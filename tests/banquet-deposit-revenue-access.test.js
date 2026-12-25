@@ -72,9 +72,9 @@ test('banquet financial routes use capability guards and shape mixed reads centr
         "router.get('/:id', requireRevenueView, async",
         "router.post('/:id/review-start', requireRevenueView, requireDepositReview, async",
         "router.post('/:id/confirm', requireRevenueView, requireDepositConfirm, async",
-        "router.patch('/:id/accounting', requireRevenueView, requireDepositReview, async",
-        "router.patch('/:id', requireRevenueView, requireDepositConfirm, async"
+        "router.patch('/:id/accounting', requireRevenueView, requireDepositReview, async"
     ]) assert.ok(deposits.includes(declaration), declaration);
+    assert.doesNotMatch(deposits, /router\.patch\('\/:id',/, 'the unused edit past the review stays removed');
 });
 
 function installMock(modulePath, exportsValue) {
@@ -110,7 +110,6 @@ async function withDepositRouter(run) {
         listDepositsForAccounting: async () => ({ deposits: [] }),
         markDepositReviewStarted: async () => ({ changed: false, projection: {} }),
         confirmDeposit: async () => { calls.confirm += 1; return { projection: {} }; },
-        patchDeposit: async () => ({ projection: {} }),
         verifyDepositAccounting: async () => ({ projection: {} })
     });
 

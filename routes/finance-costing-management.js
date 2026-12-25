@@ -83,7 +83,9 @@ async function activeSource(db, context, sourceId) {
     return source;
 }
 
-async function assertFinanceAvailable(db, context, financeId, sourceId, labor, amountMinor) {
+const LABOR_KINDS = ['piecework', 'hourly'];
+
+async function assertFinanceAvailable(db, context, financeId, sourceId, kind, amountMinor) {
     const result = await db.query(
         `SELECT l.source_id, l.kind, l.amount_minor::text FROM costing_management_links l
          WHERE l.business_context=$1 AND l.finance_transaction_id=$2 AND l.source_id<>$3
@@ -91,7 +93,9 @@ async function assertFinanceAvailable(db, context, financeId, sourceId, labor, a
                                   WHERE newest.source_id=l.source_id) AND l.kind<>'unresolved'`,
         [context, financeId, sourceId]
     );
-    if (result.rows.some(row => !labor || !['piecework', 'hourly'].includes(row.kind))) {
+    // Labor shares split one expense, and works of one booking may split one income; nothing else is shared.
+    const sharedWith = LABOR_KINDS.includes(kind) ? LABOR_KINDS : (kind === 'earned_revenue' ? ['earned_revenue'] : []);
+    if (result.rows.some(row => !sharedWith.includes(row.kind))) {
         throw conflict('Finance transaction already represents another economic operation');
     }
     return result.rows.reduce((total, row) => total + BigInt(row.amount_minor), amountMinor);
@@ -201,8 +205,8 @@ router.post('/sources/:id/links', async (req, res) => {
             if (ft.type !== (kind === 'earned_revenue' ? 'income' : 'expense')) {
                 throw conflict('Finance transaction type does not match the economic effect');
             }
-            const labor = kind === 'piecework' || kind === 'hourly';
-            if (!labor && BigInt(ft.amount_uah) * 100n !== amount) throw conflict('Finance and actual amounts differ');
+            const labor = LABOR_KINDS.includes(kind);
+            if (kind === 'direct_cost' && BigInt(ft.amount_uah) * 100n !== amount) throw conflict('Finance and actual amounts differ');
             if (kind === 'direct_cost' && ft.recognition_on !== effectOn) {
                 throw conflict('Direct cost uses the finance recognition date');
             }
@@ -218,7 +222,10 @@ router.post('/sources/:id/links', async (req, res) => {
                     throw conflict('Canonical booking is missing or not eligible for performance recognition');
                 }
             }
-            const claimed = await assertFinanceAvailable(client, context, financeId, sourceId, labor, amount);
+            const claimed = await assertFinanceAvailable(client, context, financeId, sourceId, kind, amount);
+            if (kind === 'earned_revenue' && claimed > BigInt(ft.amount_uah) * 100n) {
+                throw conflict('Revenue allocations exceed the finance income');
+            }
             if (labor && claimed > BigInt(ft.amount_uah) * 100n) {
                 throw conflict('Labor allocations exceed the finance expense');
             }

@@ -28,14 +28,14 @@ test('warehouse and finance routes scope operational data by selected business c
     assert.match(finance, /ON CONFLICT \(business_context, year, month, category_id\)/);
     assert.match(finance, /cash_register_shifts WHERE status = 'open' AND account_id IS NULL AND \$\{businessScopeSql/);
     assert.match(finance, /SELECT \* FROM finance_accounts WHERE is_active = true AND \$\{businessScopeSql/);
-    assert.match(finance, /COALESCE\(b\.business_context, \$\{BUSINESS_SQL_DEFAULT\}\) = \$1/);
+    assert.match(read('services/bookingDebtPayments.js'), /COALESCE\(b\.business_context, '\$\{DEFAULT_BUSINESS_CONTEXT\}'\) = \$1/);
 
     assert.match(products, /loadMenuAiWarehouseItems\(pool, businessContext\)/);
     assert.match(products, /COALESCE\(ws\.business_context, '\$\{DEFAULT_BUSINESS_CONTEXT\}'\) = \$2/);
     assert.match(products, /INSERT INTO warehouse_history \(stock_id, change, reason, created_by, business_context\)/);
 
-    assert.match(bookings, /INSERT INTO finance_transactions \(business_context, type/);
-    assert.match(bookings, /COALESCE\(business_context, 'event_genix'\) = \$6/);
+    assert.match(read('services/bookingFinanceSync.js'), /INSERT INTO finance_transactions\s+\(business_context, type/);
+    assert.match(read('services/bookingFinanceSync.js'), /COALESCE\(business_context, 'event_genix'\) = \$7/);
 
     assert.match(migration, /ALTER TABLE warehouse_stock[\s\S]*business_context VARCHAR\(64\)/);
     assert.match(migration, /ALTER TABLE finance_transactions[\s\S]*business_context VARCHAR\(64\)/);
@@ -319,7 +319,8 @@ test('timeline booking and line mutations stay inside the active timeline busine
     assert.match(bookings, /getScopedBookingById\(client, id, businessContext, \{ forUpdate: true \}\)/);
     assert.match(bookings, /UPDATE bookings[\s\S]*WHERE \(id = \$4 OR linked_to = \$4\)[\s\S]*bookingContextSql\('', '\$5'\)/);
     assert.match(bookings, /DELETE FROM bookings WHERE \(id = \$1 OR linked_to = \$1\) AND \$\{bookingContextSql\('', '\$2'\)\}/);
-    assert.match(bookings, /DELETE FROM finance_transactions WHERE booking_id = \$1 AND COALESCE\(business_context, 'event_genix'\) = \$2/);
+    assert.match(bookings, /DELETE FROM finance_transactions WHERE booking_id = \$1 AND COALESCE\(business_context, 'event_genix'\) = \$2 AND type = 'income' AND certificate_id IS NULL/,
+        'cancelling a booking keeps its recorded payments and expenses');
     assert.match(bookings, /Customer does not belong to this business context/);
     assert.match(bookings, /updateAtomicLinkedBookingFields\(client, id, mainPatch, businessContext\)/);
     assert.match(bookings, /SELECT \* FROM bookings[\s\S]*id = ANY\(\$1::text\[\]\)[\s\S]*bookingContextSql\('', '\$2'\)/);

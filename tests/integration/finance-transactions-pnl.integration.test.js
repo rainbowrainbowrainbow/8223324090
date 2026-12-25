@@ -42,9 +42,9 @@ test('finance amount and P&L regressions with migrated disposable PostgreSQL and
     ('advanced-cancelled',$1,'16:00','fixture','cancelled',400,NULL,'event_genix','Fixture room','fixture-room')`,[day,prior,next]);
    const own=await api('GET','/advanced-dashboard');
    assert.equal(own.status,200,JSON.stringify(own.body));
-   assert.deepEqual(own.body.metrics,{monthIncome:1080,monthExpense:20,monthProfit:1060,bookingsRevenue:200,bookingsCount:2,avgBookingPrice:200,margin:98});
+   assert.deepEqual(own.body.metrics,{monthIncome:1280,monthReceived:1000,monthPlanned:0,monthExpense:20,monthProfit:1260,bookingsRevenue:200,bookingsCount:2,avgBookingPrice:200,margin:98});
    const dar=await api('GET','/advanced-dashboard',undefined,'dar');
-   assert.equal(dar.status,200);assert.equal(dar.body.metrics.monthIncome,700);
+   assert.equal(dar.status,200);assert.equal(dar.body.metrics.monthIncome,1400);assert.equal(dar.body.metrics.monthReceived,700);
    assert.equal(dar.body.metrics.bookingsRevenue,700);assert.equal(dar.body.metrics.bookingsCount,1);
    const malformed=(await pool.query("INSERT INTO finance_transactions(business_context,type,amount,date) VALUES('event_genix','income',1,'fixture-invalid-date') RETURNING id")).rows[0].id;
    const failure=await api('GET','/advanced-dashboard');
@@ -151,7 +151,7 @@ test('finance amount and P&L regressions with migrated disposable PostgreSQL and
   await t.test('debt totals cover more than 100 eligible bookings without broadening eligibility', async () => {
    const empty = await api('GET', '/debts');
    assert.equal(empty.status, 200);
-   assert.deepEqual(empty.body, { debts: [], totalDebt: 0, count: 0, returnedCount: 0, hasMore: false });
+   assert.deepEqual(empty.body, { debts: [], totalDebt: 0, count: 0, returnedCount: 0, offset: 0, hasMore: false });
    await pool.query(`INSERT INTO bookings(id,date,time,line_id,status,price,paid_amount,payment_status,business_context,room,room_resource_id)
     SELECT 'debt-fixture-' || n, '2000-01-01', '10:00', 'fixture', 'confirmed', 100, 20, 'partial', 'event_genix', 'Fixture room', 'fixture-room'
     FROM generate_series(1,105) AS n`);
@@ -221,6 +221,55 @@ test('finance amount and P&L regressions with migrated disposable PostgreSQL and
    assert.equal((await api('PUT','/transactions/'+id,{amount:2147483647})).status,200);
    assert.equal((await pool.query('SELECT amount FROM finance_transactions WHERE id=$1',[id])).rows[0].amount,2147483647);
    assert.equal((await api('PUT','/transactions/'+id,{amount:200})).status,200);
+  });
+  await t.test('recorded payments, a returned deposit and a changed category keep the debt and the received money right', async () => {
+   await pool.query(`INSERT INTO bookings(id,date,time,line_id,status,price,payment_status,business_context,room,room_resource_id)
+    VALUES('pay-fixture','2001-02-03','10:00','fixture','confirmed',8900,NULL,'event_genix','Fixture room','fixture-room')`);
+   const depositId = (await pool.query(`INSERT INTO banquet_deposits(business_context,primary_booking_id,event_date,amount,expected_amount,paid_amount,payment_method,status,accounting_status,verified_at)
+    VALUES('event_genix','pay-fixture','2001-02-03',1000,1000,1000,'cash','accountant_verified','Підтверджено',NOW()) RETURNING id`)).rows[0].id;
+   const { readDebts } = require('../../services/bookingDebtPayments');
+   const debt = async () => {
+    const all = [];
+    for (let offset = 0; ; offset += 100) {
+     const page = await readDebts(pool, 'event_genix', { offset, today: '2026-01-01' });
+     all.push(...page.rows);
+     if (all.length >= page.count || !page.rows.length) break;
+    }
+    const row = all.find(item => item.id === 'pay-fixture');
+    return row ? Number(row.price) - Number(row.collected_amount) : 0;
+   };
+   const pay = (amount, expectedDebt) => api('POST', '/debts/pay-fixture/mark-paid', { amount, expectedDebt, paymentMethod: 'cash', date: '2001-02-03' });
+   const stored = async () => (await pool.query("SELECT paid_amount,payment_status FROM bookings WHERE id='pay-fixture'")).rows[0];
+   assert.equal(await debt(), 7900);
+   const first = await pay(2500, 7900);
+   assert.equal(first.status, 200, JSON.stringify(first.body));
+   assert.equal(first.body.debtAmount, 5400);
+   assert.deepEqual(await stored(), { paid_amount: 2500, payment_status: 'partial' });
+   assert.equal(await debt(), 5400);
+   assert.equal((await pay(2500, 7900)).status, 409, 'a repeated form writes nothing');
+   const last = await pay(5400, 5400);
+   assert.equal(last.status, 200, JSON.stringify(last.body));
+   assert.equal(last.body.paymentStatus, 'paid');
+   assert.equal(await debt(), 0);
+   const { verifyDepositAccounting } = require('../../services/banquetDeposits');
+   const setDeposit = (accountingStatus, paidAmount) => verifyDepositAccounting({ depositId, businessContext: 'event_genix', accountingStatus, paidAmount, paymentMethod: 'cash' }, { pool });
+   const verifiedAt = async () => (await pool.query('SELECT verified_at FROM banquet_deposits WHERE id=$1', [depositId])).rows[0].verified_at.getTime();
+   const before = await verifiedAt();
+   await setDeposit('Підтверджено', 1000);
+   assert.equal(await verifiedAt(), before, 'saving a confirmed deposit again keeps its day');
+   await setDeposit('Оплату не знайдено');
+   assert.equal(await debt(), 1000, 'a deposit that was not found becomes debt again');
+   await setDeposit('Підтверджено', 1000);
+   assert.equal(await debt(), 0);
+   assert.equal((await api('DELETE', '/transactions/' + last.body.transactionId)).status, 200);
+   assert.deepEqual(await stored(), { paid_amount: 2500, payment_status: 'partial' });
+   assert.equal(await debt(), 5400);
+
+   const { receivedMovementsSql } = require('../../services/financeReceivedMoney');
+   const received = async () => Number((await pool.query(`SELECT COALESCE(SUM(amount_minor),0) AS sum FROM (${receivedMovementsSql('$1')}) r WHERE r.day='2001-02-03'`, [['event_genix']])).rows[0].sum);
+   const receivedBefore = await received();
+   await pool.query("INSERT INTO finance_transactions(type,category_id,amount,description,date,booking_id,source,business_context) VALUES('income',$1,8900,'Synthetic booking price','2001-02-03','pay-fixture','booking_sync','event_genix')", [category]);
+   assert.equal(await received(), receivedBefore, 'a booking price in another category is not received money');
   });
  }finally{await pool.end();}
 });

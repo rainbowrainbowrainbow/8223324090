@@ -7,6 +7,7 @@ const {
     formatMenuQuantityWithServingUnit
 } = require('./bookingPackage');
 const { buildBanquetPreorderStatus } = require('./banquetPreorderRules');
+const { depositMoneyState } = require('./depositMoneyState');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     businessContextCatalog,
@@ -1518,14 +1519,20 @@ function canonicalDepositProjectionOf(projection = null) {
     const sourcePayload = deposit?.sourcePayload && typeof deposit.sourcePayload === 'object' ? deposit.sourcePayload : {};
     const meta = deposit?.meta && typeof deposit.meta === 'object' ? deposit.meta : {};
     const confirmation = sourcePayload.accountantConfirmation || meta.accountantConfirmation || {};
-    const receivedDate = cleanText(
+    // Money that was not found or was returned must not lower what the client owes.
+    const moneyState = depositMoneyState({
+        status: deposit?.status || status,
+        accountingStatus: deposit?.accountingStatus || projection.accountingStatus
+    });
+    const notCollected = moneyState === 'problem' || moneyState === 'cancelled';
+    const receivedDate = notCollected ? null : cleanText(
         confirmation.receivedDate
         || (deposit?.verifiedAt ? String(deposit.verifiedAt).slice(0, 10) : null),
         40
     );
     return {
         found: true,
-        amount: money(
+        amount: notCollected ? 0 : money(
             deposit?.paidAmount
             ?? deposit?.paid_amount
             ?? deposit?.expectedAmount

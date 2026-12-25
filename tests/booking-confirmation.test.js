@@ -67,6 +67,7 @@ function makeDb(initialRows) {
         rows: initialRows.map(row => ({ ...row })),
         tx: [],
         histories: [],
+        income: [],
         released: 0
     };
 
@@ -146,6 +147,25 @@ function makeDb(initialRows) {
             return { rows: [], rowCount: 0 };
         }
         if (/^SELECT id, pipeline_stage FROM leads WHERE booking_id = \$1/i.test(sql)) return { rows: [], rowCount: 0 };
+        // Income follows the booking state: confirm adds the row, un-confirm removes it.
+        if (/^(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT) booking_finance_optional_step$/.test(sql)) {
+            return { rows: [], rowCount: 0 };
+        }
+        if (/^SELECT pg_advisory_xact_lock/i.test(sql)) return { rows: [], rowCount: 1 };
+        if (/FROM finance_categories/i.test(sql)) return { rows: [{ id: 11 }], rowCount: 1 };
+        if (/^SELECT id, amount, description, date, payment_method FROM finance_transactions/i.test(sql)) {
+            const rows = state.income.filter(row => row.bookingId === params[0]);
+            return { rows, rowCount: rows.length };
+        }
+        if (/^INSERT INTO finance_transactions/i.test(sql)) {
+            const row = { id: state.income.length + 1, bookingId: params[6], amount: params[2] };
+            state.income.push(row);
+            return { rows: [{ id: row.id }], rowCount: 1 };
+        }
+        if (/^DELETE FROM finance_transactions/i.test(sql)) {
+            state.income = state.income.filter(row => row.id !== params[0]);
+            return { rows: [{ id: params[0] }], rowCount: 1 };
+        }
         throw new Error(`Unexpected booking confirmation query: ${sql}`);
     }
 
@@ -252,6 +272,11 @@ test('POST /api/bookings/:id/confirm confirms preliminary booking with accountab
         assert.equal(sideEffects.broadcasts.length, 2);
         assert.equal(sideEffects.events[0][0], 'booking.confirmed');
         assert.deepEqual(state.tx, ['BEGIN', 'COMMIT']);
+        assert.deepEqual(state.income.map(row => [row.bookingId, row.amount]), [['BK-2099-0001', 1000]]);
+
+        const undone = await requestPreliminary(baseUrl, 'BK-2099-0001', 'manager', { source: 'booking_panel' });
+        assert.equal(undone.status, 200, JSON.stringify(undone.data));
+        assert.deepEqual(state.income, []);
     });
 });
 

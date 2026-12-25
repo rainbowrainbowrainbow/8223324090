@@ -13,7 +13,7 @@ const { requireAction } = require('../middleware/auth');
 const { publish } = require('../services/eventBus');
 const { getSalaryReport } = require('../services/payroll');
 const { normalizeFinanceTransactionAmount } = require('../utils/financeAmounts');
-const { shiftCalendarDate, getForecastPeriod, buildForecastSummary,
+const { shiftCalendarDate, kyivCalendarDate, weekStartDate, getTrendPeriods, getForecastPeriod, buildForecastSummary,
     buildHistoricalAverage } = require('../utils/financeReporting');
 const { createFinanceMoneyService, isLocalManualMoneyEnabled,
     assertLegacyAccountWritable, assertLegacyBookingWritable } = require('../services/financeMoneyMovements');
@@ -21,6 +21,9 @@ const manualMoney = createFinanceMoneyService(pool);
 const { requestQaToken } = require('../services/trustedQaRuns');
 const { resolveFinanceQaAccess, createFinanceQaAccount, createFinanceQaCategory } = require('../services/financeMoneyQa');
 const { businessBookingSql } = require('../services/financeQaReadScope');
+const { refreshAnalyticsAfterWrite } = require('../services/analyticsCache');
+const { BOOKING_PAYMENT_TYPE, readMoneySummary, mergeDailyMoney, readShiftCash } = require('../services/financeReceivedMoney');
+const { readDebts, readDebtSummary, recordBookingPayment, reverseBookingPayment } = require('../services/bookingDebtPayments');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { classifyLegacyManualSalaryFinance } = require('../services/payrollSettlement');
 const {
@@ -38,6 +41,7 @@ const FINANCE_MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const requireFinanceRevenueView = requireAction('view_revenue');
 const requireFinanceExport = requireAction('finance.export');
 router.use(requireFinanceRevenueView);
+router.use(refreshAnalyticsAfterWrite);
 const requireFinanceManagement = requireAction('finance.manage');
 router.use((req, res, next) => {
     if (!FINANCE_MUTATION_METHODS.has(req.method)) return next();
@@ -425,41 +429,51 @@ router.delete('/categories/:id', async (req, res) => {
 // ==========================================
 
 // GET /api/finance/transactions
+const TRANSACTION_TYPE_LABELS = { income: 'Дохід', expense: 'Витрата', [BOOKING_PAYMENT_TYPE]: 'Оплата бронювання' };
+const PAYMENT_METHOD_LABELS = { cash: 'Готівка', card: 'Картка', transfer: 'Переказ', mixed: 'Змішаний' };
+
+// The list and both exports share one filter, so a file always holds what the screen shows.
+function financeTransactionFilter(query, businessContext) {
+    const { type, categoryId, from, to, paymentMethod, search } = query;
+    let where = `WHERE ${businessScopeSql('ft', '$1')}`;
+    const params = [businessContext];
+
+    if (type && Object.hasOwn(TRANSACTION_TYPE_LABELS, type)) {
+        params.push(type);
+        where += ` AND ft.type = $${params.length}`;
+    }
+    if (categoryId) {
+        params.push(parseInt(categoryId));
+        where += ` AND ft.category_id = $${params.length}`;
+    }
+    if (from && isValidDate(from)) {
+        params.push(from);
+        where += ` AND ft.date >= $${params.length}`;
+    }
+    if (to && isValidDate(to)) {
+        params.push(to);
+        where += ` AND ft.date <= $${params.length}`;
+    }
+    if (paymentMethod) {
+        params.push(paymentMethod);
+        where += ` AND ft.payment_method = $${params.length}`;
+    }
+    if (search) {
+        params.push(`%${search}%`);
+        where += ` AND ft.description ILIKE $${params.length}`;
+    }
+    return { where, params };
+}
+
 router.get('/transactions', async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;
-        const { type, categoryId, from, to, paymentMethod, search, page, limit: lim, sortBy } = req.query;
+        const { page, limit: lim, sortBy } = req.query;
         const limit = Math.min(parseInt(lim) || 50, 200);
         const offset = ((parseInt(page) || 1) - 1) * limit;
 
-        let where = `WHERE ${businessScopeSql('ft', '$1')}`;
-        const params = [businessContext];
-
-        if (type && ['income', 'expense'].includes(type)) {
-            params.push(type);
-            where += ` AND ft.type = $${params.length}`;
-        }
-        if (categoryId) {
-            params.push(parseInt(categoryId));
-            where += ` AND ft.category_id = $${params.length}`;
-        }
-        if (from && isValidDate(from)) {
-            params.push(from);
-            where += ` AND ft.date >= $${params.length}`;
-        }
-        if (to && isValidDate(to)) {
-            params.push(to);
-            where += ` AND ft.date <= $${params.length}`;
-        }
-        if (paymentMethod) {
-            params.push(paymentMethod);
-            where += ` AND ft.payment_method = $${params.length}`;
-        }
-        if (search) {
-            params.push(`%${search}%`);
-            where += ` AND ft.description ILIKE $${params.length}`;
-        }
+        const { where, params } = financeTransactionFilter(req.query, businessContext);
 
         const allowedSorts = {
             'date': 'ft.date DESC, ft.id DESC',
@@ -562,6 +576,10 @@ router.put('/transactions/:id', async (req, res) => {
         const { type, categoryId, amount, description, date, paymentMethod, accountId } = req.body;
         const normalizedAmount = Object.prototype.hasOwnProperty.call(req.body, 'amount')
             ? normalizeFinanceTransactionAmount(amount) : null;
+        if (type && !['income', 'expense'].includes(type)) {
+            return res.status(400).json({ error: 'Тип операції може бути лише «Дохід» або «Витрата»' });
+        }
+        if (date && !isValidDate(date)) return res.status(400).json({ error: 'Вкажіть дату' });
 
         const updated = await withFinanceTransaction(async client => {
             const initial = await client.query(
@@ -590,6 +608,12 @@ router.put('/transactions/:id', async (req, res) => {
                 error.code = 'finance_transaction_changed';
                 throw error;
             }
+            if (current.type === BOOKING_PAYMENT_TYPE) {
+                const error = new Error('Оплату бронювання не редагують. Видаліть її та запишіть правильну у вкладці «Борги».');
+                error.status = 409;
+                error.code = 'BOOKING_PAYMENT_NOT_EDITABLE';
+                throw error;
+            }
             await assertFinanceTransactionNotPayrollManaged(id, businessContext, client);
             for (const relatedAccount of [...new Set([current.account_id, accountId].filter(Boolean))].sort((a, b) => Number(a) - Number(b))) {
                 await assertLegacyAccountWritable(client, businessContext, relatedAccount);
@@ -600,23 +624,30 @@ router.put('/transactions/:id', async (req, res) => {
                     staffId: current.staff_id, certificateId: current.certificate_id }, businessContext, req.user, client);
                 if (!categoryId) await validateFinanceCategory(current.category_id, businessContext, null, client);
             }
-            await validateFinanceCategory(categoryId, businessContext, type || current.type, client);
+            // A field sent empty is really cleared; a field that was not sent keeps its value.
+            const sent = field => Object.prototype.hasOwnProperty.call(req.body, field);
+            const nextCategoryId = sent('categoryId') ? (categoryId || null) : current.category_id;
+            const typeChanged = Boolean(type) && type !== current.type;
+            if (nextCategoryId && (sent('categoryId') || typeChanged)) {
+                await validateFinanceCategory(nextCategoryId, businessContext, type || current.type, client);
+            }
             const effectiveAccountId = accountId || (membershipMode ? current.account_id : null);
             const account = await validateFinanceAccount(effectiveAccountId, businessContext, client);
             const accountName = accountId ? account?.name : null;
             await client.query(
                 `UPDATE finance_transactions SET
                     type = COALESCE($1, type),
-                    category_id = COALESCE($2, category_id),
+                    category_id = $2,
                     amount = COALESCE($3, amount),
-                    description = COALESCE($4, description),
+                    description = $4,
                     date = COALESCE($5, date),
-                    payment_method = COALESCE($6, payment_method),
+                    payment_method = $6,
                     account_id = COALESCE($9, account_id),
                     account_name = COALESCE($10, account_name),
                     updated_at = NOW()
                  WHERE id = $7 AND ${businessScopeSql('', '$8')}`,
-                [type, categoryId, normalizedAmount, description, date, paymentMethod, id, businessContext,
+                [type || null, nextCategoryId, normalizedAmount, sent('description') ? (description || null) : current.description,
+                    date || null, sent('paymentMethod') ? (paymentMethod || null) : current.payment_method, id, businessContext,
                     accountId === undefined ? null : (accountId || null),
                     accountId === undefined ? null : accountName]
             );
@@ -653,6 +684,8 @@ router.delete('/transactions/:id', async (req, res) => {
             await assertFinanceTransactionNotPayrollManaged(id, businessContext, client);
             await assertLegacyAccountWritable(client, businessContext, existing.rows[0].account_id);
             await client.query(`DELETE FROM finance_transactions WHERE id = $1 AND ${businessScopeSql('', '$2')}`, [id, businessContext]);
+            // Removing a booking payment gives the debt back to the booking.
+            await reverseBookingPayment(client, existing.rows[0]);
             return true;
         });
         if (!deleted) return res.status(404).json({ error: 'Transaction not found' });
@@ -682,30 +715,18 @@ router.get('/dashboard', async (req, res) => {
             to = range.to;
         }
 
-        // Totals
+        // Delivered value and received money are separate: a booking price is not a payment.
+        const money = await readMoneySummary(pool, { from, to, scope: businessContext, byRecognitionDate: true });
+
         const totalsResult = await pool.query(`
-            SELECT
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS total_income,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS total_expense,
-                COUNT(*) FILTER (WHERE type = 'income')::int AS income_count,
-                COUNT(*) FILTER (WHERE type = 'expense')::int AS expense_count
+            SELECT COALESCE(SUM(amount), 0)::int AS total_expense, COUNT(*)::int AS expense_count
             FROM finance_transactions
-            WHERE ${financeRecognitionDateSql('')} >= $1::date
+            WHERE type = 'expense'
+              AND ${financeRecognitionDateSql('')} >= $1::date
               AND ${financeRecognitionDateSql('')} <= $2::date
               AND ${businessScopeSql('', '$3')}
         `, [from, to, businessContext]);
-
         const t = totalsResult.rows[0];
-        const profit = t.total_income - t.total_expense;
-
-        // Booking revenue (from bookings table, for cross-reference)
-        const bookingRevenue = await pool.query(`
-            SELECT COALESCE(SUM(price), 0)::int AS revenue, COUNT(*)::int AS count
-            FROM bookings
-            WHERE ${businessBookingSql()} AND date >= $1 AND date <= $2
-              AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3
-              AND linked_to IS NULL AND status = 'confirmed'
-        `, [from, to, businessContext]);
 
         // Income by category
         const incomeByCategory = await pool.query(`
@@ -735,40 +756,43 @@ router.get('/dashboard', async (req, res) => {
             ORDER BY total DESC
         `, [from, to, businessContext]);
 
-        // Daily cash flow uses payment dates; P&L totals above use recognition dates.
+        // Daily expenses use payment dates; the expense total above uses recognition dates.
         const dailyResult = await pool.query(`
-            SELECT date,
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS income,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS expense
+            SELECT date, COALESCE(SUM(amount), 0)::int AS expense
             FROM finance_transactions
-            WHERE date >= $1 AND date <= $2
+            WHERE date >= $1 AND date <= $2 AND type = 'expense'
               AND ${businessScopeSql('', '$3')}
             GROUP BY date ORDER BY date
         `, [from, to, businessContext]);
 
         // Payment methods breakdown
-        const paymentMethods = await pool.query(`
-            SELECT payment_method, type,
-                COALESCE(SUM(amount), 0)::int AS total, COUNT(*)::int AS count
+        const expenseMethods = await pool.query(`
+            SELECT payment_method, COALESCE(SUM(amount), 0)::int AS total, COUNT(*)::int AS count
             FROM finance_transactions
-            WHERE date >= $1 AND date <= $2 AND payment_method IS NOT NULL
+            WHERE type = 'expense' AND date >= $1 AND date <= $2 AND payment_method IS NOT NULL
               AND ${businessScopeSql('', '$3')}
-            GROUP BY payment_method, type
+            GROUP BY payment_method
             ORDER BY total DESC
         `, [from, to, businessContext]);
 
         res.json({
             period: { from, to },
             totals: {
-                income: t.total_income,
+                income: money.held,
+                held: money.held,
+                otherIncome: money.otherIncome,
+                received: money.received,
+                receivedCount: money.receivedCount,
+                planned: money.planned,
+                plannedCount: money.plannedCount,
                 expense: t.total_expense,
-                profit,
-                incomeCount: t.income_count,
+                profit: money.held - t.total_expense,
+                incomeCount: money.heldCount,
                 expenseCount: t.expense_count
             },
             bookingRevenue: {
-                revenue: bookingRevenue.rows[0].revenue,
-                count: bookingRevenue.rows[0].count
+                revenue: money.bookingsHeld + money.planned,
+                count: money.bookingsHeldCount + money.plannedCount
             },
             incomeByCategory: incomeByCategory.rows.map(r => ({
                 name: r.name, icon: r.icon, color: r.color, total: r.total
@@ -776,12 +800,11 @@ router.get('/dashboard', async (req, res) => {
             expenseByCategory: expenseByCategory.rows.map(r => ({
                 name: r.name, icon: r.icon, color: r.color, total: r.total
             })),
-            daily: dailyResult.rows.map(r => ({
-                date: r.date, income: r.income, expense: r.expense
-            })),
-            paymentMethods: paymentMethods.rows.map(r => ({
-                method: r.payment_method, type: r.type, total: r.total, count: r.count
-            }))
+            daily: mergeDailyMoney(money.daily, dailyResult.rows),
+            paymentMethods: [
+                ...money.receivedMethods.map(r => ({ method: r.method, type: 'income', total: r.total, count: r.count })),
+                ...expenseMethods.rows.map(r => ({ method: r.payment_method, type: 'expense', total: r.total, count: r.count }))
+            ]
         });
     } catch (err) {
         log.error('GET /dashboard error', err);
@@ -917,6 +940,10 @@ router.put('/budget', async (req, res) => {
         if (typeof plannedAmount !== 'number' || plannedAmount < 0) {
             return res.status(400).json({ error: 'plannedAmount must be a non-negative number' });
         }
+        // The column holds whole hryvnias, so kopecks are refused instead of being cut off or failing in SQL.
+        if (!Number.isInteger(plannedAmount) || plannedAmount > 2147483647) {
+            return res.status(400).json({ error: 'План записується в цілих гривнях. Введіть суму без копійок.' });
+        }
         await validateFinanceCategory(categoryId, businessContext);
 
         const result = await pool.query(`
@@ -967,7 +994,7 @@ router.get('/budget/comparison', async (req, res) => {
 
         // Get budget plans for this month
         const plans = await pool.query(`
-            SELECT bp.category_id, bp.planned_amount, fc.name, fc.type, fc.icon, fc.color
+            SELECT bp.id, bp.category_id, bp.planned_amount, fc.name, fc.type, fc.icon, fc.color
             FROM budget_plans bp
             JOIN finance_categories fc ON bp.category_id = fc.id AND ${businessScopeSql('fc', '$3')}
             WHERE bp.year = $1 AND bp.month = $2 AND ${businessScopeSql('bp', '$3')}
@@ -1004,6 +1031,7 @@ router.get('/budget/comparison', async (req, res) => {
             const diff = act.actual_amount - p.planned_amount;
             const pct = p.planned_amount > 0 ? Math.round((act.actual_amount / p.planned_amount) * 100) : null;
             return {
+                planId: p.id,
                 categoryId: p.category_id,
                 categoryName: p.name,
                 categoryType: p.type,
@@ -1061,29 +1089,27 @@ router.get('/budget/comparison', async (req, res) => {
 // EXCEL EXPORT (v17.0)
 // ==========================================
 
+async function readTransactionsForExport(query, businessContext) {
+    const { where, params } = financeTransactionFilter(query, businessContext);
+    const { rows } = await pool.query(`
+        SELECT ft.*, fc.name AS category_name
+        FROM finance_transactions ft
+        LEFT JOIN finance_categories fc ON ft.category_id = fc.id AND ${businessScopeSql('fc', '$1')}
+        ${where}
+        ORDER BY ft.date, ft.id
+    `, params);
+    return rows;
+}
+
 router.get('/export-xlsx', requireFinanceExport, async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;
-        let { from, to, type } = req.query;
+        const { from, to } = req.query;
         if (!from || !to || !isValidDate(from) || !isValidDate(to)) {
-            return res.status(400).json({ error: 'from and to dates required' });
+            return res.status(400).json({ error: 'Вкажіть початок і кінець періоду' });
         }
-
-        let where = `WHERE ft.date >= $1 AND ft.date <= $2 AND ${businessScopeSql('ft', '$3')}`;
-        const params = [from, to, businessContext];
-        if (type && ['income', 'expense'].includes(type)) {
-            params.push(type);
-            where += ` AND ft.type = $${params.length}`;
-        }
-
-        const result = await pool.query(`
-            SELECT ft.*, fc.name AS category_name
-            FROM finance_transactions ft
-            LEFT JOIN finance_categories fc ON ft.category_id = fc.id AND ${businessScopeSql('fc', '$3')}
-            ${where}
-            ORDER BY ft.date, ft.id
-        `, params);
+        const rows = await readTransactionsForExport(req.query, businessContext);
 
         const ExcelJS = require('exceljs');
         const workbook = new ExcelJS.Workbook();
@@ -1098,8 +1124,8 @@ router.get('/export-xlsx', requireFinanceExport, async (req, res) => {
             { header: 'Опис', key: 'description', width: 30 },
             { header: 'Дата', key: 'date', width: 14 },
             { header: 'Спосіб оплати', key: 'payment', width: 16 },
-            { header: 'Payroll historical classification', key: 'payrollHistoricalClassification', width: 34 },
-            { header: 'Payroll historical note', key: 'payrollHistoricalMessage', width: 60 },
+            { header: 'Стара виплата зарплати: код', key: 'payrollHistoricalClassification', width: 34 },
+            { header: 'Стара виплата зарплати: пояснення', key: 'payrollHistoricalMessage', width: 60 },
             { header: 'Створив', key: 'createdBy', width: 16 }
         ];
 
@@ -1107,16 +1133,16 @@ router.get('/export-xlsx', requireFinanceExport, async (req, res) => {
         sheet.getRow(1).font = { bold: true };
         sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8E8E8' } };
 
-        for (const r of result.rows) {
+        for (const r of rows) {
             const historicalClassification = financePayrollHistoricalClassification(r);
             sheet.addRow({
                 id: r.id,
-                type: r.type === 'income' ? 'Дохід' : 'Витрата',
+                type: TRANSACTION_TYPE_LABELS[r.type] || r.type,
                 category: r.category_name || '',
                 amount: r.amount,
                 description: r.description || '',
                 date: r.date,
-                payment: r.payment_method || '',
+                payment: PAYMENT_METHOD_LABELS[r.payment_method] || r.payment_method || '',
                 payrollHistoricalClassification: historicalClassification?.classification || '',
                 payrollHistoricalMessage: historicalClassification?.message || '',
                 createdBy: r.created_by || ''
@@ -1137,41 +1163,34 @@ router.get('/export-xlsx', requireFinanceExport, async (req, res) => {
 // CSV EXPORT
 // ==========================================
 
+// Quotes keep separators and line breaks inside their cell; the apostrophe stops
+// a spreadsheet from running text as a formula.
+function csvCell(value) {
+    if (typeof value === 'number') return String(value);
+    const text = String(value ?? '');
+    return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+}
+
 router.get('/export', requireFinanceExport, async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;
-        let { from, to, type } = req.query;
+        const { from, to } = req.query;
         if (!from || !to || !isValidDate(from) || !isValidDate(to)) {
-            return res.status(400).json({ error: 'from and to dates required' });
+            return res.status(400).json({ error: 'Вкажіть початок і кінець періоду' });
         }
-
-        let where = `WHERE ft.date >= $1 AND ft.date <= $2 AND ${businessScopeSql('ft', '$3')}`;
-        const params = [from, to, businessContext];
-        if (type && ['income', 'expense'].includes(type)) {
-            params.push(type);
-            where += ` AND ft.type = $${params.length}`;
-        }
-
-        const result = await pool.query(`
-            SELECT ft.*, fc.name AS category_name
-            FROM finance_transactions ft
-            LEFT JOIN finance_categories fc ON ft.category_id = fc.id AND ${businessScopeSql('fc', '$3')}
-            ${where}
-            ORDER BY ft.date, ft.id
-        `, params);
 
         // Build CSV (UTF-8 BOM + semicolon separator for Excel)
         const BOM = '\uFEFF';
-        const header = 'ID;Тип;Категорія;Сума (₴);Опис;Дата;Спосіб оплати;Payroll historical classification;Payroll historical note;Створив';
-        const rows = result.rows.map(r => {
+        const header = 'ID;Тип;Категорія;Сума (₴);Опис;Дата;Спосіб оплати;Стара виплата зарплати: код;Стара виплата зарплати: пояснення;Створив';
+        const rows = (await readTransactionsForExport(req.query, businessContext)).map(r => {
             const historicalClassification = financePayrollHistoricalClassification(r);
-            return [r.id, r.type === 'income' ? 'Дохід' : 'Витрата', r.category_name || '',
-                r.amount, (r.description || '').replace(/;/g, ','), r.date,
-                r.payment_method || '',
-                historicalClassification?.classification || '',
-                (historicalClassification?.message || '').replace(/;/g, ','),
-                r.created_by || ''].join(';');
+            return [r.id, TRANSACTION_TYPE_LABELS[r.type] || r.type, r.category_name,
+                r.amount, r.description, r.date,
+                PAYMENT_METHOD_LABELS[r.payment_method] || r.payment_method,
+                historicalClassification?.classification,
+                historicalClassification?.message,
+                r.created_by].map(csvCell).join(';');
         });
 
         const csv = BOM + header + '\n' + rows.join('\n');
@@ -1201,22 +1220,13 @@ router.get('/shift/current', async (req, res) => {
             return res.json({ shift: null, isOpen: false });
         }
         const s = result.rows[0];
-        // Calculate cash transactions during this shift
-        const cashTx = await pool.query(`
-            SELECT
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS cash_income,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS cash_expense
-            FROM finance_transactions
-            WHERE payment_method = 'cash' AND created_at >= $1
-              AND ${businessScopeSql('', '$2')}
-        `, [s.opened_at, businessContext]);
-        const ct = cashTx.rows[0];
+        const cash = await readShiftCash(pool, { openedAt: s.opened_at, scope: businessContext });
         res.json({
             shift: {
                 id: s.id, openedBy: s.opened_by, openedAt: s.opened_at,
                 openingCash: s.opening_cash, notes: s.notes,
-                cashIncome: ct.cash_income, cashExpense: ct.cash_expense,
-                expectedCash: s.opening_cash + ct.cash_income - ct.cash_expense
+                cashIncome: cash.income, cashExpense: cash.expense,
+                expectedCash: s.opening_cash + cash.income - cash.expense
             },
             isOpen: true
         });
@@ -1226,15 +1236,23 @@ router.get('/shift/current', async (req, res) => {
     }
 });
 
+// An empty or unreadable field must never become a zero in the till.
+function shiftCashAmount(value) {
+    const text = typeof value === 'number' ? String(value) : (typeof value === 'string' ? value.trim() : '');
+    if (!/^\d{1,10}$/.test(text)) return null;
+    const amount = Number(text);
+    return amount <= 2147483647 ? amount : null;
+}
+const SHIFT_CASH_ERROR = 'Вкажіть суму готівки в касі цілим числом гривень. Якщо каса порожня, введіть 0.';
+
 // POST /api/finance/shift/open
 router.post('/shift/open', async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;
-        const { openingCash, notes } = req.body;
-        if (openingCash === undefined || openingCash < 0) {
-            return res.status(400).json({ error: 'openingCash (>=0) обовʼязковий' });
-        }
+        const { notes } = req.body || {};
+        const openingCash = shiftCashAmount(req.body?.openingCash);
+        if (openingCash === null) return res.status(400).json({ error: SHIFT_CASH_ERROR });
         // Check if shift already open
         const existing = await pool.query(
             `SELECT id FROM cash_register_shifts WHERE status = 'open' AND account_id IS NULL AND ${businessScopeSql('', '$1')} LIMIT 1`,
@@ -1245,7 +1263,7 @@ router.post('/shift/open', async (req, res) => {
         }
         const result = await pool.query(
             `INSERT INTO cash_register_shifts (business_context, opened_by, opening_cash, notes) VALUES ($1, $2, $3, $4) RETURNING *`,
-            [businessContext, req.user.id, parseInt(openingCash), notes || null]
+            [businessContext, req.user.id, openingCash, notes || null]
         );
         res.status(201).json({ success: true, shift: result.rows[0] });
     } catch (err) {
@@ -1259,10 +1277,9 @@ router.post('/shift/close', async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;
-        const { closingCash, notes } = req.body;
-        if (closingCash === undefined || closingCash < 0) {
-            return res.status(400).json({ error: 'closingCash (>=0) обовʼязковий' });
-        }
+        const { notes } = req.body || {};
+        const closingCash = shiftCashAmount(req.body?.closingCash);
+        if (closingCash === null) return res.status(400).json({ error: SHIFT_CASH_ERROR });
         const current = await pool.query(
             `SELECT * FROM cash_register_shifts WHERE status = 'open' AND account_id IS NULL AND ${businessScopeSql('', '$1')} ORDER BY opened_at DESC LIMIT 1`,
             [businessContext]
@@ -1271,33 +1288,28 @@ router.post('/shift/close', async (req, res) => {
             return res.status(400).json({ error: 'Немає відкритої зміни' });
         }
         const shift = current.rows[0];
-        // Calculate expected cash
-        const cashTx = await pool.query(`
-            SELECT
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS cash_income,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS cash_expense
-            FROM finance_transactions
-            WHERE payment_method = 'cash' AND created_at >= $1
-              AND ${businessScopeSql('', '$2')}
-        `, [shift.opened_at, businessContext]);
-        const ct = cashTx.rows[0];
-        const expectedCash = shift.opening_cash + ct.cash_income - ct.cash_expense;
-        const cashDiff = parseInt(closingCash) - expectedCash;
+        const cash = await readShiftCash(pool, { openedAt: shift.opened_at, scope: businessContext });
+        // Shift totals are stored in whole hryvnias.
+        const expectedCash = Math.round(shift.opening_cash + cash.income - cash.expense);
+        const cashDiff = closingCash - expectedCash;
 
-        await pool.query(
+        const closed = await pool.query(
             `UPDATE cash_register_shifts SET status = 'closed', closed_by = $1, closed_at = NOW(),
              closing_cash = $2, expected_cash = $3, cash_difference = $4, notes = COALESCE($5, notes)
-             WHERE id = $6 AND account_id IS NULL AND ${businessScopeSql('', '$7')}`,
-            [req.user.id, parseInt(closingCash), expectedCash, cashDiff, notes, shift.id, businessContext]
+             WHERE id = $6 AND status = 'open' AND account_id IS NULL AND ${businessScopeSql('', '$7')}`,
+            [req.user.id, closingCash, expectedCash, cashDiff, notes, shift.id, businessContext]
         );
+        if (!closed.rowCount) {
+            return res.status(409).json({ error: 'Зміну вже закрив хтось інший. Оновіть сторінку.' });
+        }
         res.json({
             success: true,
             summary: {
                 openingCash: shift.opening_cash,
-                cashIncome: ct.cash_income,
-                cashExpense: ct.cash_expense,
+                cashIncome: cash.income,
+                cashExpense: cash.expense,
                 expectedCash,
-                closingCash: parseInt(closingCash),
+                closingCash,
                 difference: cashDiff
             }
         });
@@ -1537,136 +1549,26 @@ router.get('/report/pnl', async (req, res) => {
 });
 
 // ==========================================
-// v30.6: RECEIPT / CHECK GENERATION
-// ==========================================
-
-router.post('/receipt', async (req, res) => {
-    try {
-        const businessContext = requestFinanceBusinessContext(req, res);
-        if (!businessContext) return;
-        const { bookingId, transactionId, amount, paymentMethod, customerName, items } = req.body;
-        if (!amount || amount <= 0) {
-            return res.status(400).json({ error: 'amount обовʼязковий' });
-        }
-
-        if (bookingId) {
-            const booking = await pool.query(
-                `SELECT id FROM bookings WHERE ${businessBookingSql()} AND id = $1 AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $2`,
-                [bookingId, businessContext]
-            );
-            if (!booking.rowCount) return res.status(404).json({ error: 'Booking not found in selected business' });
-        }
-        if (transactionId) {
-            const transaction = await pool.query(
-                `SELECT id FROM finance_transactions WHERE id = $1 AND ${businessScopeSql('', '$2')}`,
-                [transactionId, businessContext]
-            );
-            if (!transaction.rowCount) return res.status(404).json({ error: 'Transaction not found in selected business' });
-        }
-
-        // Generate receipt number: RCP-YYYY-NNNN
-        const yearStr = new Date().getFullYear().toString();
-        const countResult = await pool.query(
-            `SELECT COUNT(*)::int AS cnt FROM receipts WHERE receipt_number LIKE $1 AND ${businessScopeSql('', '$2')}`,
-            [`RCP-${yearStr}-%`, businessContext]
-        );
-        const num = (countResult.rows[0].cnt + 1).toString().padStart(4, '0');
-        const receiptNumber = `RCP-${yearStr}-${num}`;
-
-        // QR data: simple payment info
-        const qrData = JSON.stringify({
-            receipt: receiptNumber,
-            amount,
-            date: new Date().toISOString(),
-            paymentMethod: paymentMethod || 'cash',
-            company: 'Парк Закревського Періоду'
-        });
-
-        const result = await pool.query(
-            `INSERT INTO receipts (business_context, booking_id, transaction_id, amount, payment_method, receipt_number, qr_data, customer_name, items, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-            [businessContext, bookingId || null, transactionId || null, parseInt(amount),
-             paymentMethod || null, receiptNumber, qrData,
-             customerName || null, items ? JSON.stringify(items) : null, req.user?.username]
-        );
-
-        res.status(201).json({
-            success: true,
-            receipt: {
-                id: result.rows[0].id,
-                receiptNumber,
-                amount: parseInt(amount),
-                qrData,
-                createdAt: result.rows[0].created_at
-            }
-        });
-    } catch (err) {
-        log.error('POST /receipt error', err);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-// GET /api/finance/receipt/:id — get receipt for printing
-router.get('/receipt/:id', async (req, res) => {
-    try {
-        const businessContext = requestFinanceBusinessContext(req, res);
-        if (!businessContext) return;
-        const result = await pool.query(
-            `SELECT * FROM receipts WHERE id = $1 AND ${businessScopeSql('', '$2')}`,
-            [req.params.id, businessContext]
-        );
-        if (result.rows.length === 0) return res.status(404).json({ error: 'Чек не знайдено' });
-        const r = result.rows[0];
-        res.json({
-            id: r.id, receiptNumber: r.receipt_number, amount: r.amount,
-            paymentMethod: r.payment_method, qrData: r.qr_data,
-            customerName: r.customer_name, items: r.items,
-            bookingId: r.booking_id, createdBy: r.created_by, createdAt: r.created_at
-        });
-    } catch (err) {
-        log.error('GET /receipt/:id error', err);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-// ==========================================
 // v30.6: DEBT NOTIFICATIONS
 // ==========================================
+
+const DEBTS_PAGE_SIZE = 100;
 
 router.get('/debts', async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;
-        const result = await pool.query(`
-            SELECT b.id, b.date, b.time, b.label, b.program_name, b.price,
-                b.payment_status, b.paid_amount, b.customer_id,
-                c.name AS customer_name, c.phone AS customer_phone,
-                (COALESCE(b.price, 0) - COALESCE(b.paid_amount, 0)) AS debt_amount,
-                SUM(COALESCE(b.price, 0) - COALESCE(b.paid_amount, 0)) OVER () AS total_debt,
-                COUNT(*) OVER ()::int AS total_count
-            FROM bookings b
-            LEFT JOIN customers c ON b.customer_id = c.id
-            WHERE ${businessBookingSql('b')} AND b.status = 'confirmed'
-              AND COALESCE(b.business_context, ${BUSINESS_SQL_DEFAULT}) = $1
-              AND b.linked_to IS NULL
-              AND b.price > 0
-              AND (b.payment_status IS NULL OR b.payment_status != 'paid')
-              AND COALESCE(b.paid_amount, 0) < COALESCE(b.price, 0)
-              AND b.date::date <= CURRENT_DATE
-            ORDER BY b.date DESC, b.id
-            LIMIT 100
-        `, [businessContext]);
-
-        // Window totals cover the full eligible set before the displayed-row limit.
-        const totalDebt = Number(result.rows[0]?.total_debt || 0);
-        const count = result.rows[0]?.total_count || 0;
+        const offset = Math.max(0, Math.trunc(Number(req.query.offset)) || 0);
+        const { count, totalDebt, rows } = await readDebts(pool, businessContext, {
+            limit: DEBTS_PAGE_SIZE, offset, today: kyivCalendarDate()
+        });
 
         res.json({
-            debts: result.rows.map(r => ({
+            debts: rows.map(r => ({
                 bookingId: r.id, date: r.date, time: r.time,
                 label: r.label, programName: r.program_name,
-                price: r.price, paidAmount: r.paid_amount,
-                debtAmount: r.debt_amount,
+                price: r.price, paidAmount: Number(r.collected_amount),
+                debtAmount: Number(r.debt_amount),
                 paymentStatus: r.payment_status,
                 customerId: r.customer_id,
                 customerName: r.customer_name,
@@ -1674,8 +1576,9 @@ router.get('/debts', async (req, res) => {
             })),
             totalDebt,
             count,
-            returnedCount: result.rows.length,
-            hasMore: count > result.rows.length
+            offset,
+            returnedCount: rows.length,
+            hasMore: count > offset + rows.length
         });
     } catch (err) {
         log.error('GET /debts error', err);
@@ -1688,85 +1591,17 @@ router.post('/debts/:bookingId/mark-paid', async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;
-        const { bookingId } = req.params;
-        const { paidAmount } = req.body;
-        const result = await withFinanceTransaction(async client => {
-            const booking = await client.query(
-                `SELECT price FROM bookings WHERE ${businessBookingSql()} AND id = $1 AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $2 FOR UPDATE`,
-                [bookingId, businessContext]
-            );
-            if (!booking.rowCount) return null;
-            await assertLegacyBookingWritable(client, businessContext, bookingId);
-            const amount = paidAmount ? parseInt(paidAmount) : booking.rows[0].price;
-            const status = amount >= booking.rows[0].price ? 'paid' : 'partial';
-            await client.query(
-                `UPDATE bookings SET paid_amount = $1, payment_status = $2 WHERE id = $3 AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $4`,
-                [amount, status, bookingId, businessContext]
-            );
-            return { success: true, paymentStatus: status, paidAmount: amount };
-        });
-        if (!result) return res.status(404).json({ error: 'Бронювання не знайдено' });
-        res.json(result);
+        const payment = await withFinanceTransaction(client => recordBookingPayment(client, {
+            businessContext,
+            bookingId: req.params.bookingId,
+            input: req.body || {},
+            createdBy: req.user?.username || null,
+            today: kyivCalendarDate()
+        }));
+        res.json({ success: true, ...payment });
     } catch (err) {
         log.error('POST /debts/:bookingId/mark-paid error', err);
         sendFinanceError(res, err);
-    }
-});
-
-// ==========================================
-// v30.6: MULTI-CURRENCY CONVERSION
-// ==========================================
-
-const CURRENCY_RATES = {
-    EUR: 44.5,
-    USD: 41.2,
-    GBP: 52.1,
-    PLN: 10.3,
-    CZK: 1.7
-};
-
-router.get('/currency/rates', (req, res) => {
-    res.json({
-        base: 'UAH',
-        rates: CURRENCY_RATES,
-        updatedAt: new Date().toISOString()
-    });
-});
-
-router.post('/currency/convert', async (req, res) => {
-    try {
-        const businessContext = requestFinanceBusinessContext(req, res);
-        if (!businessContext) return;
-        const { amount, currency, bookingId } = req.body;
-        if (!amount || amount <= 0) return res.status(400).json({ error: 'amount обовʼязковий' });
-        const curr = (currency || 'EUR').toUpperCase();
-        const rate = CURRENCY_RATES[curr];
-        if (!rate) return res.status(400).json({ error: `Невідома валюта: ${curr}` });
-
-        const converted = Math.round(amount * rate);
-        if (bookingId) {
-            const booking = await pool.query(
-                `SELECT id FROM bookings WHERE ${businessBookingSql()} AND id = $1 AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $2`,
-                [bookingId, businessContext]
-            );
-            if (!booking.rowCount) return res.status(404).json({ error: 'Booking not found in selected business' });
-        }
-
-        await pool.query(
-            `INSERT INTO currency_conversions (business_context, from_currency, to_currency, original_amount, rate, converted_amount, booking_id, created_by)
-             VALUES ($1, $2, 'UAH', $3, $4, $5, $6, $7)`,
-            [businessContext, curr, amount, rate, converted, bookingId || null, req.user?.username]
-        );
-
-        res.json({
-            original: { amount, currency: curr },
-            converted: { amount: converted, currency: 'UAH' },
-            rate,
-            formatted: `${amount} ${curr} = ${converted.toLocaleString('uk-UA')} ₴`
-        });
-    } catch (err) {
-        log.error('POST /currency/convert error', err);
-        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -1789,7 +1624,7 @@ router.get('/act/:bookingId', requireFinanceExport, async (req, res) => {
         if (booking.rows.length === 0) return res.status(404).json({ error: 'Бронювання не знайдено' });
         const b = booking.rows[0];
 
-        const actNumber = `ACT-${b.id}`;
+        const actNumber = _escH(`ACT-${b.id}`);
         const actDate = new Date().toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' });
 
         const html = `<!DOCTYPE html>
@@ -1817,15 +1652,15 @@ ${financeBookingDateLineHtml(b)}
 <table>
 <thead><tr><th>№</th><th>Послуга</th><th>Тривалість</th><th>Сума, ₴</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>${_escH(b.program_name) || b.label || b.program_code || 'Розважальна програма'}</td>
-<td>${b.duration || 0} хв</td><td>${(b.price || 0).toLocaleString('uk-UA')}</td></tr>
+<tr><td>1</td><td>${_escH(b.program_name || b.label || b.program_code || 'Розважальна програма')}</td>
+<td>${_escH(b.duration || 0)} хв</td><td>${(b.price || 0).toLocaleString('uk-UA')}</td></tr>
 </tbody>
 <tfoot><tr><td colspan="3" class="total">РАЗОМ:</td><td class="total">${(b.price || 0).toLocaleString('uk-UA')} ₴</td></tr></tfoot>
 </table>
 <p>Роботи виконані в повному обсязі. Замовник претензій до якості та обсягу наданих послуг не має.</p>
 <div class="signatures">
 <div class="sign-block">Виконавець<br><br>_______________<br>ФОП "Парк Закревського Періоду"</div>
-<div class="sign-block">Замовник<br><br>_______________<br>${b.customer_name || '_______________'}</div>
+<div class="sign-block">Замовник<br><br>_______________<br>${_escH(b.customer_name) || '_______________'}</div>
 </div>
 <br><button onclick="window.print()" style="padding:12px 24px;background:#10B981;color:white;border:none;border-radius:8px;font-size:16px;cursor:pointer">Друкувати</button>
 </body></html>`;
@@ -1846,31 +1681,45 @@ router.get('/advanced-dashboard', async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
         if (!businessContext) return;
-        // Revenue trend (last 6 months)
-        const revenueTrend = await pool.query(`
+        // Whole months and weeks: a bar never starts in the middle of its period.
+        const trend = getTrendPeriods();
+        const trendMoney = await readMoneySummary(pool, { from: trend.monthsFrom, to: trend.to, scope: businessContext, byRecognitionDate: true });
+        const trendExpenses = await pool.query(`
             SELECT TO_CHAR(${financeRecognitionDateSql('')}, 'YYYY-MM') AS month,
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS income,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS expense
+                COALESCE(SUM(amount), 0)::int AS expense
             FROM finance_transactions
-            WHERE ${financeRecognitionDateSql('')} >= (CURRENT_DATE - INTERVAL '6 months')
-              AND ${businessScopeSql('', '$1')}
+            WHERE type = 'expense'
+              AND ${financeRecognitionDateSql('')} >= $1::date AND ${financeRecognitionDateSql('')} <= $2::date
+              AND ${businessScopeSql('', '$3')}
             GROUP BY month ORDER BY month
-        `, [businessContext]);
-
-        // Cash flow (income vs expense by week, last 8 weeks)
-        const cashFlow = await pool.query(`
-            SELECT DATE_TRUNC('week', date::date)::date AS week,
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS inflow,
-                COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS outflow
+        `, [trend.monthsFrom, trend.to, businessContext]);
+        const flowExpenses = await pool.query(`
+            SELECT date, COALESCE(SUM(amount), 0)::int AS expense
             FROM finance_transactions
-            WHERE date::date >= (CURRENT_DATE - INTERVAL '8 weeks')
-              AND ${businessScopeSql('', '$1')}
-            GROUP BY week ORDER BY week
-        `, [businessContext]);
+            WHERE type = 'expense' AND date >= $1 AND date <= $2
+              AND ${businessScopeSql('', '$3')}
+            GROUP BY date ORDER BY date
+        `, [trend.weeksFrom, trend.to, businessContext]);
+
+        const months = new Map();
+        const monthRow = month => months.get(month)
+            || months.set(month, { month, income: 0, received: 0, expense: 0 }).get(month);
+        const weeks = new Map();
+        const weekRow = date => {
+            const week = weekStartDate(date);
+            return weeks.get(week) || weeks.set(week, { week, inflow: 0, outflow: 0 }).get(week);
+        };
+        for (const day of trendMoney.daily) {
+            const month = monthRow(day.date.slice(0, 7));
+            month.income += day.held;
+            month.received += day.received;
+            if (day.received && day.date >= trend.weeksFrom) weekRow(day.date).inflow += day.received;
+        }
+        for (const row of trendExpenses.rows) monthRow(row.month).expense += row.expense;
+        for (const row of flowExpenses.rows) weekRow(row.date).outflow += row.expense;
 
         // Top 5 expenses (current month)
-        const now = new Date();
-        const range = getMonthRange(now.getFullYear(), now.getMonth() + 1);
+        const range = getMonthRange(Number(trend.to.slice(0, 4)), Number(trend.to.slice(5, 7)));
         const topExpenses = await pool.query(`
             SELECT ft.description, ft.amount, ft.date, fc.name AS category_name, fc.icon
             FROM finance_transactions ft
@@ -1882,22 +1731,12 @@ router.get('/advanced-dashboard', async (req, res) => {
             ORDER BY ft.amount DESC LIMIT 5
         `, [range.from, range.to, businessContext]);
 
-        // Payment method distribution (current month)
-        const paymentDist = await pool.query(`
-            SELECT payment_method,
-                COALESCE(SUM(amount), 0)::int AS total,
-                COUNT(*)::int AS count
-            FROM finance_transactions
-            WHERE date >= $1 AND date <= $2 AND payment_method IS NOT NULL
-              AND ${businessScopeSql('', '$3')}
-            GROUP BY payment_method ORDER BY total DESC
-        `, [range.from, range.to, businessContext]);
+        const monthMoney = await readMoneySummary(pool, { from: range.from, to: range.to, scope: businessContext, byRecognitionDate: true });
 
         // Shared bounds are inferred as DATE by recognition metrics. Bookings
         // store ISO dates as VARCHAR, so preserve their text comparisons explicitly.
         const metrics = await pool.query(`
             SELECT
-                (SELECT COALESCE(SUM(amount), 0)::int FROM finance_transactions WHERE type = 'income' AND ${financeRecognitionDateSql('')} >= $1::date AND ${financeRecognitionDateSql('')} <= $2::date AND ${businessScopeSql('', '$3')}) AS month_income,
                 (SELECT COALESCE(SUM(amount), 0)::int FROM finance_transactions WHERE type = 'expense' AND ${financeRecognitionDateSql('')} >= $1::date AND ${financeRecognitionDateSql('')} <= $2::date AND ${businessScopeSql('', '$3')}) AS month_expense,
                 (SELECT COALESCE(SUM(price), 0)::int FROM bookings WHERE ${businessBookingSql()} AND date >= $1::text AND date <= $2::text AND status = 'confirmed' AND linked_to IS NULL AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3) AS month_bookings_revenue,
                 (SELECT COUNT(*)::int FROM bookings WHERE ${businessBookingSql()} AND date >= $1::text AND date <= $2::text AND status = 'confirmed' AND linked_to IS NULL AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3) AS month_bookings_count,
@@ -1905,40 +1744,31 @@ router.get('/advanced-dashboard', async (req, res) => {
         `, [range.from, range.to, businessContext]);
 
         // Debt summary
-        const debtSummary = await pool.query(`
-            SELECT COUNT(*)::int AS count,
-                COALESCE(SUM(COALESCE(price, 0) - COALESCE(paid_amount, 0)), 0)::int AS total_debt
-            FROM bookings
-            WHERE ${businessBookingSql()} AND status = 'confirmed' AND linked_to IS NULL AND price > 0
-              AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $1
-              AND (payment_status IS NULL OR payment_status != 'paid')
-              AND COALESCE(paid_amount, 0) < COALESCE(price, 0)
-              AND date::date <= CURRENT_DATE
-        `, [businessContext]);
+        const debtSummary = await readDebtSummary(pool, businessContext, kyivCalendarDate());
 
         const m = metrics.rows[0];
 
         res.json({
-            revenueTrend: revenueTrend.rows,
-            cashFlow: cashFlow.rows.map(r => ({
-                week: r.week, inflow: r.inflow, outflow: r.outflow,
-                netFlow: r.inflow - r.outflow
-            })),
+            revenueTrend: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
+            cashFlow: [...weeks.values()].sort((a, b) => a.week.localeCompare(b.week))
+                .map(r => ({ ...r, netFlow: r.inflow - r.outflow })),
             topExpenses: topExpenses.rows.map(r => ({
                 description: r.description, amount: r.amount,
                 date: r.date, category: r.category_name, icon: r.icon
             })),
-            paymentDistribution: paymentDist.rows,
+            paymentDistribution: monthMoney.receivedMethods.map(r => ({ payment_method: r.method, total: r.total, count: r.count })),
             metrics: {
-                monthIncome: m.month_income,
+                monthIncome: monthMoney.held,
+                monthReceived: monthMoney.received,
+                monthPlanned: monthMoney.planned,
                 monthExpense: m.month_expense,
-                monthProfit: m.month_income - m.month_expense,
+                monthProfit: monthMoney.held - m.month_expense,
                 bookingsRevenue: m.month_bookings_revenue,
                 bookingsCount: m.month_bookings_count,
                 avgBookingPrice: m.avg_booking_price,
-                margin: m.month_income > 0 ? Math.round(((m.month_income - m.month_expense) / m.month_income) * 100) : 0
+                margin: monthMoney.held > 0 ? Math.round(((monthMoney.held - m.month_expense) / monthMoney.held) * 100) : 0
             },
-            debt: debtSummary.rows[0]
+            debt: { count: debtSummary.count, total_debt: debtSummary.totalDebt }
         });
     } catch (err) {
         log.error('GET /advanced-dashboard error', err);
@@ -2010,7 +1840,12 @@ router.patch('/accounts/:id', requireAction('finance.accounts.manage'), async (r
         const { name, emoji, description, isActive, sortOrder, isPersonal } = req.body;
         const sets = [], vals = [];
         let idx = 1;
-        if (name !== undefined)        { sets.push(`name = $${idx++}`);        vals.push(String(name).trim()); }
+        if (name !== undefined) {
+            const accountName = String(name ?? '').trim();
+            if (!accountName) return res.status(400).json({ error: 'Вкажіть назву рахунку.' });
+            sets.push(`name = $${idx++}`);
+            vals.push(accountName);
+        }
         if (emoji !== undefined)       { sets.push(`emoji = $${idx++}`);       vals.push(String(emoji).slice(0, 10)); }
         if (description !== undefined) { sets.push(`description = $${idx++}`); vals.push(description?.trim() || null); }
         if (isActive !== undefined)    { sets.push(`is_active = $${idx++}`);   vals.push(isActive === true || isActive === 'true'); }

@@ -266,3 +266,37 @@ test('manager bookings and lead conversion are separate shares', () => {
     assert.equal(withLeads.total_bookings, 20);
     assert.equal(run([row], {})[0].lead_conversion, null, 'no leads is not zero percent');
 });
+
+test('a day with only a payment is named as received and every chart colour has a legend', async t => {
+    const f = fixture(t, { widgets: true });
+    const days = [
+        { date: '2026-12-08', income: 0, received: 3000, expense: 0 },
+        { date: '2026-12-09', income: 5000, received: 0, expense: 1000 },
+        { date: '2026-12-10', income: 0, received: 0, expense: 0 }
+    ];
+    const expected = ['отримано 3 тис ₴', 'проведено 5 тис ₴ · витрати 1 тис ₴', '0 ₴'];
+    const chips = id => [...f.window.document.querySelectorAll(`[data-chart="${id}"] > span > span`)]
+        .map(chip => chip.textContent.replace(/\s+/g, ' ').trim());
+
+    f.window.renderDailyChart(days);
+    assert.deepEqual(chips('dailyFinanceLegacy'), expected);
+    const legacyLegend = [...f.el('dailyChart').closest('.fin-chart').querySelectorAll('.an-legend-item')].map(item => item.textContent.trim());
+    assert.deepEqual(legacyLegend, ['Проведено', 'Отримано', 'Витрати']);
+
+    f.state.analyticsCharts = { ...CHARTS, dailyFinance: days };
+    f.window.renderOverviewWorkspace();
+    assert.deepEqual(chips('dailyFinance'), expected);
+
+    f.window.renderInsightsWorkspace();
+    const bookingsLegend = [...f.el('dailyBookingsChart').closest('section').querySelectorAll('.an-legend-item')].map(item => item.textContent.trim());
+    assert.deepEqual(bookingsLegend, ['Виручка', 'Кількість бронювань']);
+});
+
+test('income categories say how much of them is still planned', t => {
+    const f = fixture(t);
+    f.window.renderIncomeCategoryNote({ planned: 15000 });
+    assert.equal(f.el('incomeCatsNote').hidden, false);
+    assert.match(f.el('incomeCatsNote').textContent.replace(/\s+/g, ' '), /запланованими бронюваннями на 15 000 ₴/);
+    f.window.renderIncomeCategoryNote({ planned: 0 });
+    assert.equal(f.el('incomeCatsNote').hidden, true);
+});

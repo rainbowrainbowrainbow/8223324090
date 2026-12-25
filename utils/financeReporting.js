@@ -6,6 +6,28 @@ function shiftCalendarDate(date, days) {
     return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
+function kyivCalendarDate(now = new Date()) {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(now);
+}
+
+/** Monday of the week of an ISO date. */
+function weekStartDate(date) {
+    return shiftCalendarDate(date, 1 - (new Date(`${date}T00:00:00Z`).getUTCDay() || 7));
+}
+
+/** Whole calendar months and whole weeks up to today, so the first bar is never cut. */
+function getTrendPeriods(now = new Date(), months = 6, weeks = 8) {
+    const to = kyivCalendarDate(now);
+    const [year, month] = to.split('-').map(Number);
+    return {
+        to,
+        monthsFrom: new Date(Date.UTC(year, month - months, 1)).toISOString().slice(0, 10),
+        weeksFrom: shiftCalendarDate(weekStartDate(to), -7 * (weeks - 1))
+    };
+}
+
 function getForecastPeriod(value, now = new Date()) {
     const days = value === undefined ? 30 : Number(value);
     if ((value !== undefined && (typeof value !== 'string' || !/^\d+$/.test(value)))
@@ -67,4 +89,5 @@ function buildHistoricalAverage(rows, period) {
         calendar_day_count: row.calendar_day_count }));
 }
 
-module.exports = { shiftCalendarDate, getForecastPeriod, buildForecastSummary, buildHistoricalAverage };
+module.exports = { shiftCalendarDate, kyivCalendarDate, weekStartDate, getTrendPeriods, getForecastPeriod,
+    buildForecastSummary, buildHistoricalAverage };

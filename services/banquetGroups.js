@@ -3958,9 +3958,15 @@ async function updateBanquetBookingSet({
                 .map(row => [cleanId(row.id), row])
                 .filter(([bookingId]) => bookingId)
         );
-        for (const row of financeRowsById.values()) {
+        const previousFinanceRowsById = new Map(
+            [primaryRow, packageOwner.row, ...existingActivityRows.values()]
+                .filter(Boolean)
+                .map(row => [cleanId(row.id), row])
+        );
+        for (const [bookingId, row] of financeRowsById) {
             await syncBookingFinanceInTransaction(client, row, {
                 businessContext: context,
+                previousBooking: previousFinanceRowsById.get(bookingId) || null,
                 createdBy: actorName(user),
                 optional: false,
                 label: 'Atomic banquet booking finance synchronization'

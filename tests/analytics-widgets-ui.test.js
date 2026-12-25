@@ -165,3 +165,11 @@ test('comparison explains calendar versus equal-day ranges and tolerates unmount
     document.getElementById('comparisonContent').remove();
     assert.doesNotThrow(() => widgets.renderComparison(data));
 });
+
+test('a Sunday sent by the API as ISO day 7 is counted, not treated as broken data', t => {
+    const { document, widgets } = fixture(t);
+    widgets.renderWeekdayChart([{ dow: 6, name: 'Сб', count: 2 }, { dow: 7, name: 'Нд', count: 3 }]);
+    const chart = document.getElementById('weekdayChart');
+    assert.doesNotMatch(chart.textContent, /недоступні/);
+    assert.match(chart.querySelector('[data-weekday="0"]').getAttribute('aria-label'), /Неділя: 3/);
+});

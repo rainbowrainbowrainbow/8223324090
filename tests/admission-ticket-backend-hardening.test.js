@@ -84,10 +84,10 @@ test('payment patch keeps ticket finance and banquet optimistic version in one t
     assert.ok(financeIndex > bookingUpdateIndex);
     assert.ok(groupVersionIndex > financeIndex);
     assert.ok(commitIndex > groupVersionIndex);
-    assert.match(route, /optional:\s*false/);
+    assert.match(route, /optional:\s*!strictPaymentFinance/);
     assert.match(
         route,
-        /bookingRequiresStrictFinanceSync\(updatedBooking\) \|\| activeBanquetMembership/
+        /const strictPaymentFinance = bookingRequiresStrictFinanceSync\(updatedBooking\) \|\| activeBanquetMembership/
     );
     assert.match(route, /SET updated_at = NOW\(\),\s*updated_by = \$3/);
 });

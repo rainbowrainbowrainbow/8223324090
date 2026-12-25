@@ -12,6 +12,7 @@ const { createLogger } = require('../utils/logger');
 const { requireAction } = require('../middleware/auth');
 const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
+const { readMoneySummary, mergeDailyMoney } = require('../services/financeReceivedMoney');
 const { LEAD_PIPELINE_STAGE_ORDER } = require('../services/leadStageTransition');
 const {
     resolveBusinessScope,
@@ -42,7 +43,7 @@ router.use(requireAction('view_revenue'));
 // ==========================================
 
 const { businessBookingSql } = require('../services/financeQaReadScope');
-const cache = new Map();
+const { analyticsCache: cache } = require('../services/analyticsCache');
 const CACHE_TTL = 5 * 60 * 1000;
 
 function getCached(key) {
@@ -526,7 +527,7 @@ router.get('/overview', async (req, res) => {
             bookingsCurr, bookingsPrev,
             financeCurr, financePrev,
             customersCurr, customersPrev,
-            hrCurr
+            hrCurr, moneyCurr, moneyPrev
         ] = await Promise.all([
             // Bookings — current
             pool.query(`
@@ -555,20 +556,17 @@ router.get('/overview', async (req, res) => {
             // Finance — current
             pool.query(`
                 SELECT
-                    COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END), 0)::int AS income,
-                    COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END), 0)::int AS expense,
-                    COUNT(*) FILTER (WHERE type='income')::int AS income_count,
-                    COUNT(*) FILTER (WHERE type='expense')::int AS expense_count
+                    COALESCE(SUM(amount), 0)::int AS expense,
+                    COUNT(*)::int AS expense_count
                 FROM finance_transactions WHERE date::date >= $1::date AND date::date <= $2::date
-                  AND ${financeCurrBusiness}
+                  AND type = 'expense' AND ${financeCurrBusiness}
             `, financeCurrParams),
             // Finance — previous
             pool.query(`
                 SELECT
-                    COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END), 0)::int AS income,
-                    COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END), 0)::int AS expense
+                    COALESCE(SUM(amount), 0)::int AS expense
                 FROM finance_transactions WHERE date::date >= $1::date AND date::date <= $2::date
-                  AND ${financePrevBusiness}
+                  AND type = 'expense' AND ${financePrevBusiness}
             `, financePrevParams),
             // Customers — current period new
             pool.query(`
@@ -591,7 +589,9 @@ router.get('/overview', async (req, res) => {
                     COUNT(DISTINCT staff_id)::int AS active_staff
                 FROM hr_time_records WHERE record_date >= $1 AND record_date <= $2
                   AND ${hrCurrBusiness}
-            `, hrCurrParams)
+            `, hrCurrParams),
+            readMoneySummary(pool, { from, to, scope: businessScope }),
+            readMoneySummary(pool, { from: prev.from, to: prev.to, scope: businessScope })
         ]);
 
         const bc = bookingsCurr.rows[0], bp = bookingsPrev.rows[0];
@@ -611,12 +611,17 @@ router.get('/overview', async (req, res) => {
                 prevRevenue: bp.revenue, prevCount: bp.total
             },
             finance: {
-                income: fc.income, expense: fc.expense, profit: fc.income - fc.expense,
-                incomeCount: fc.income_count, expenseCount: fc.expense_count,
-                incomeGrowth: growthPct(fc.income, fp.income),
+                // `income` keeps its name for old readers and equals `held`.
+                income: moneyCurr.held, held: moneyCurr.held, otherIncome: moneyCurr.otherIncome,
+                received: moneyCurr.received, receivedCount: moneyCurr.receivedCount,
+                planned: moneyCurr.planned, plannedCount: moneyCurr.plannedCount,
+                expense: fc.expense, profit: moneyCurr.held - fc.expense,
+                incomeCount: moneyCurr.heldCount, expenseCount: fc.expense_count,
+                incomeGrowth: growthPct(moneyCurr.held, moneyPrev.held),
+                receivedGrowth: growthPct(moneyCurr.received, moneyPrev.received),
                 expenseGrowth: growthPct(fc.expense, fp.expense),
-                profitGrowth: growthPct(fc.income - fc.expense, fp.income - fp.expense),
-                prevIncome: fp.income, prevExpense: fp.expense
+                profitGrowth: growthPct(moneyCurr.held - fc.expense, moneyPrev.held - fp.expense),
+                prevIncome: moneyPrev.held, prevReceived: moneyPrev.received, prevExpense: fp.expense
             },
             customers: {
                 newCustomers: cc.new_customers,
@@ -662,7 +667,7 @@ router.get('/charts', async (req, res) => {
         const weekdayLoadScope = getVisibleBookingScope(req.user, weekdayLoadParams, 'b');
         const { params: customerSegmentsParams, businessCondition: customerSegmentsBusiness } = scopedParams(businessScope, '', []);
 
-        const [dailyBookings, dailyFinance, topPrograms, topCategories, weekdayLoad, customerSegments] = await Promise.all([
+        const [dailyBookings, dailyExpenses, topPrograms, topCategories, weekdayLoad, customerSegments, money] = await Promise.all([
             // Daily bookings
             pool.query(`
                 SELECT date, COUNT(*)::int AS count, COALESCE(SUM(price), 0)::int AS revenue
@@ -672,13 +677,11 @@ router.get('/charts', async (req, res) => {
                 ${dailyBookingsScope.sql}
                 GROUP BY date ORDER BY date
             `, dailyBookingsParams),
-            // Daily finance
+            // Daily expenses
             pool.query(`
-                SELECT date,
-                    COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END), 0)::int AS income,
-                    COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END), 0)::int AS expense
+                SELECT date, COALESCE(SUM(amount), 0)::int AS expense
                 FROM finance_transactions WHERE date::date >= $1::date AND date::date <= $2::date
-                  AND ${dailyFinanceBusiness}
+                  AND type = 'expense' AND ${dailyFinanceBusiness}
                 GROUP BY date ORDER BY date
             `, dailyFinanceParams),
             // Top programs
@@ -702,7 +705,7 @@ router.get('/charts', async (req, res) => {
                 FROM finance_transactions ft
                 JOIN finance_categories fc ON ft.category_id = fc.id
                 WHERE ft.date::date >= $1::date AND ft.date::date <= $2::date
-                  AND ${topCategoriesBusiness}
+                  AND ft.type IN ('income', 'expense') AND ${topCategoriesBusiness}
                 GROUP BY fc.id, fc.name, fc.icon, fc.color
                 ORDER BY total DESC
             `, topCategoriesParams),
@@ -727,7 +730,8 @@ router.get('/charts', async (req, res) => {
                 FROM customers
                 WHERE ${customerSegmentsBusiness}
                   AND archived_at IS NULL
-            `, customerSegmentsParams)
+            `, customerSegmentsParams),
+            readMoneySummary(pool, { from, to, scope: businessScope })
         ]);
 
         const DOW_NAMES = ['', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
@@ -736,7 +740,7 @@ router.get('/charts', async (req, res) => {
             period: { from, to },
             businessScope: businessScopeMeta(businessScope),
             dailyBookings: dailyBookings.rows.map(r => ({ date: r.date, count: r.count, revenue: r.revenue })),
-            dailyFinance: dailyFinance.rows.map(r => ({ date: r.date, income: r.income, expense: r.expense })),
+            dailyFinance: mergeDailyMoney(money.daily, dailyExpenses.rows),
             topPrograms: topPrograms.rows.map(r => ({
                 name: r.program_name, category: r.category, count: r.count, revenue: r.revenue
             })),
@@ -776,11 +780,22 @@ router.get('/comparison', async (req, res) => {
         const metrics = [
             { key: 'bookingRevenue', label: 'Виручка бронювань', bookingScoped: true },
             { key: 'bookingCount', label: 'Кількість бронювань', bookingScoped: true },
-            { key: 'finIncome', label: 'Фінанси: доходи' },
+            { key: 'finIncome', label: 'Фінанси: проведено' },
+            { key: 'finReceived', label: 'Фінанси: отримано' },
             { key: 'finExpense', label: 'Фінанси: витрати' },
             { key: 'newCustomers', label: 'Нових клієнтів' },
             { key: 'hrHours', label: 'Робочих годин' }
         ];
+
+        // Two metrics read the same summary: ask the database once per period.
+        const moneyByPeriod = new Map();
+        const moneyOf = (metricFrom, metricTo) => {
+            const key = `${metricFrom}|${metricTo}`;
+            if (!moneyByPeriod.has(key)) {
+                moneyByPeriod.set(key, readMoneySummary(pool, { from: metricFrom, to: metricTo, scope: businessScope }));
+            }
+            return moneyByPeriod.get(key);
+        };
 
         const runMetric = (metric, metricFrom, metricTo) => {
             if (metric.key === 'bookingRevenue') {
@@ -807,11 +822,14 @@ router.get('/comparison', async (req, res) => {
                       ${visibility.sql}
                 `, params);
             }
-            if (metric.key === 'finIncome' || metric.key === 'finExpense') {
+            if (metric.key === 'finIncome' || metric.key === 'finReceived') {
+                return moneyOf(metricFrom, metricTo).then(money =>
+                    ({ rows: [{ val: metric.key === 'finIncome' ? money.held : money.received }] }));
+            }
+            if (metric.key === 'finExpense') {
                 const { params, businessCondition } = scopedParams(businessScope, 'ft', [metricFrom, metricTo]);
-                const type = metric.key === 'finIncome' ? 'income' : 'expense';
                 return pool.query(`
-                    SELECT COALESCE(SUM(CASE WHEN ft.type = '${type}' THEN ft.amount ELSE 0 END), 0)::int AS val
+                    SELECT COALESCE(SUM(CASE WHEN ft.type = 'expense' THEN ft.amount ELSE 0 END), 0)::int AS val
                     FROM finance_transactions ft
                     WHERE ft.date::date >= $1::date
                       AND ft.date::date <= $2::date
@@ -1321,7 +1339,7 @@ router.get('/revenue', async (req, res) => {
                 FROM finance_transactions ft
                 LEFT JOIN finance_categories fc ON ft.category_id = fc.id
                 WHERE ft.date::date >= $1::date AND ft.date::date <= $2::date
-                  AND ${byCategoryBusiness}
+                  AND ft.type IN ('income', 'expense') AND ${byCategoryBusiness}
                 GROUP BY fc.id, fc.name, fc.type, fc.icon, fc.color ORDER BY total DESC
             `, byCategoryParams),
             pool.query(`

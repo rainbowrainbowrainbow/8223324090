@@ -91,7 +91,6 @@ async function withApp(run) {
     const calls = {
         confirm: [],
         listAccounting: [],
-        patch: [],
         projectionById: [],
         projectionForBooking: [],
         projectionForGroup: [],
@@ -172,10 +171,6 @@ async function withApp(run) {
         verifyDepositAccounting: async input => {
             calls.verifyAccounting.push(input);
             return { projection: projection({ accountingStatus: input.accountingStatus }) };
-        },
-        patchDeposit: async input => {
-            calls.patch.push(input);
-            return { projection: projection({ state: 'pending', status: input.status || 'manager_reported' }) };
         }
     });
 
@@ -200,7 +195,7 @@ async function withApp(run) {
         const text = await res.text();
         return {
             status: res.status,
-            data: text ? JSON.parse(text) : null
+            data: /json/.test(res.headers.get('content-type') || '') ? JSON.parse(text) : null
         };
     };
 
@@ -380,19 +375,10 @@ test('accountant confirm forwards required fields and business context', async (
     });
 });
 
-test('director can patch deposit metadata without finance transaction write intent', async () => {
+test('a deposit cannot be edited past the accounting review', async () => {
     await withApp(async ({ request, calls }) => {
-        const res = await request('PATCH', '/api/banquet-deposits/10?businessContext=event_genix', {
-            clientName: 'Updated Client',
-            status: 'manager_reported',
-            note: 'operator correction'
-        }, 'director');
-
-        assert.equal(res.status, 200, JSON.stringify(res.data));
-        assert.equal(res.data.success, true);
-        assert.equal(calls.patch.length, 1);
-        assert.equal(calls.patch[0].businessContext, 'event_genix');
-        assert.equal(calls.patch[0].clientNameSnapshot, 'Updated Client');
-        assert.equal(Object.prototype.hasOwnProperty.call(calls.patch[0], 'financeTransactionId'), false);
+        const res = await request('PATCH', '/api/banquet-deposits/10?businessContext=event_genix', { amount: 1, status: 'corrected' }, 'director');
+        assert.equal(res.status, 404);
+        assert.equal(calls.verifyAccounting.length + calls.confirm.length, 0);
     });
 });

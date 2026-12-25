@@ -4887,12 +4887,11 @@ test('booking workspace exposes adaptive event toggle, client, lead, kitchen, su
     assert.match(route, /banquetLinks: mapBookingVisualLinkRowsForResponse\(banquetLinkRows, main\.id\)/);
     assert.match(route, /sharedRoomLinks: mapBookingVisualLinkRowsForResponse\(/);
     assert.match(route, /activity_count: activityRows\.length/);
-    assert.match(route, /Finance auto-record \(create\/full activity\)/);
+    assert.match(route, /Full-booking activity finance creation/);
     assert.match(route, /booking_durable_read_missing/);
     assert.match(route, /serverVerified = true/);
-    assert.match(route, /runOptionalBookingTransactionStep\(client, 'Finance auto-record'/);
-    assert.match(route, /runOptionalBookingTransactionStep\(client, 'Finance auto-record \(create\/full\)'/);
-    assert.match(route, /runOptionalBookingTransactionStep\(client, 'Finance auto-record sync \(update\)'/);
+    assert.match(route, /label: 'Booking confirmation finance synchronization'/);
+    assert.match(route, /'Full-booking finance creation'/);
     assert.match(route, /commitBookingTransaction\(client, 'booking update'\)/);
     assert.match(bookingJs, /createResult\.serverVerified === false/);
     assert.match(bookingJs, /record\?\.serverVerified !== false/);
@@ -6959,15 +6958,10 @@ test('booking modal banquet root header shows planned schedule instead of techni
 
 test('booking finance inserts use one explicit PostgreSQL type for business context', () => {
     const route = read('routes', 'bookings.js');
-    const financeInsertValues = route.match(
-        /INSERT INTO finance_transactions \(business_context,[\s\S]*?VALUES \(\$1::varchar,[\s\S]*?COALESCE\(business_context, 'event_genix'\) = \$1::varchar/gi
-    ) || [];
-
-    assert.ok(financeInsertValues.length >= 5);
-    assert.doesNotMatch(
-        route,
-        /INSERT INTO finance_transactions \(business_context,[\s\S]{0,400}?VALUES \(\$1,[\s\S]{0,300}?COALESCE\(business_context, 'event_genix'\) = \$1(?:\s|LIMIT)/
-    );
+    const sync = read('services', 'bookingFinanceSync.js');
+    assert.doesNotMatch(route, /INSERT INTO finance_transactions/, 'one service writes booking income');
+    assert.match(sync, /INSERT INTO finance_transactions\s*\(business_context,[\s\S]*?VALUES\s*\(\$1::varchar,/);
+    assert.doesNotMatch(sync, /VALUES\s*\(\$1,/);
 });
 
 test('booking modal banquet overview separates work summary from technical metadata', () => {

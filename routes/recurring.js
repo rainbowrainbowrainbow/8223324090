@@ -27,6 +27,7 @@ const {
     logSkip
 } = require('../services/recurring');
 const { mapBookingRow, getKyivDateStr } = require('../services/booking');
+const { syncCancelledBookingsFinanceInTransaction } = require('../services/bookingFinanceSync');
 const { normalizePinataFields } = require('../services/pinataMode');
 const { insertHistory } = require('../services/historyLog');
 const { createLogger } = require('../utils/logger');
@@ -510,9 +511,10 @@ router.delete('/:id', async (req, res) => {
                 const cancelled = await client.query(
                     `UPDATE bookings SET status = 'cancelled', updated_at = NOW()
                       WHERE id = ANY($1::text[]) AND status != 'cancelled'
-                      RETURNING id`,
+                      RETURNING id, linked_to, business_context`,
                     [bookingIds]
                 );
+                await syncCancelledBookingsFinanceInTransaction(client, cancelled.rows);
                 cancelledCount = cancelled.rowCount;
             }
         }
@@ -702,10 +704,11 @@ router.delete('/:id/series/future', async (req, res) => {
             ? await client.query(
                 `UPDATE bookings SET status = 'cancelled', updated_at = NOW()
                   WHERE id = ANY($1::text[]) AND status != 'cancelled'
-                  RETURNING id`,
+                  RETURNING id, linked_to, business_context`,
                 [bookingIds]
             )
-            : { rowCount: 0 };
+            : { rows: [], rowCount: 0 };
+        await syncCancelledBookingsFinanceInTransaction(client, cancelled.rows);
         const cancelledCount = cancelled.rowCount;
 
         // Log to history
@@ -799,9 +802,10 @@ router.post('/:id/skips', async (req, res) => {
         const cancelled = bookingIds.length ? await client.query(
             `UPDATE bookings SET status = 'cancelled', updated_at = NOW()
              WHERE id = ANY($1::text[]) AND status != 'cancelled'
-             RETURNING id`,
+             RETURNING id, linked_to, business_context`,
             [bookingIds]
-        ) : { rowCount: 0 };
+        ) : { rows: [], rowCount: 0 };
+        await syncCancelledBookingsFinanceInTransaction(client, cancelled.rows);
 
         await client.query('COMMIT');
 

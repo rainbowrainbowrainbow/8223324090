@@ -56,10 +56,24 @@ function cleanText(value, maxLength = 500) {
     return text ? text.slice(0, maxLength) : null;
 }
 
+const FIELD_LABELS = {
+    depositId: 'номер завдатку',
+    accountantTaskId: 'номер задачі бухгалтера',
+    customerId: 'клієнт',
+    leadId: 'лід',
+    actorUserId: 'користувач',
+    receivedDate: 'дата отримання',
+    eventDate: 'дата події',
+    dueDate: 'дедлайн',
+    date: 'дата',
+    timestamp: 'час'
+};
+const fieldLabel = fieldName => FIELD_LABELS[fieldName] || fieldName;
+
 function positiveInteger(value, fieldName, { required = false } = {}) {
     if (value === undefined || value === null || value === '') {
         if (required) {
-            throw new BanquetDepositError(`${fieldName} is required`, {
+            throw new BanquetDepositError(`Не заповнено поле «${fieldLabel(fieldName)}»`, {
                 code: 'VALIDATION_REQUIRED',
                 details: { field: fieldName }
             });
@@ -68,7 +82,7 @@ function positiveInteger(value, fieldName, { required = false } = {}) {
     }
     const parsed = Number(value);
     if (!Number.isInteger(parsed) || parsed <= 0) {
-        throw new BanquetDepositError(`${fieldName} must be a positive integer`, {
+        throw new BanquetDepositError(`Поле «${fieldLabel(fieldName)}» має бути цілим числом, більшим за нуль`, {
             code: 'VALIDATION_INVALID_INTEGER',
             details: { field: fieldName }
         });
@@ -76,10 +90,10 @@ function positiveInteger(value, fieldName, { required = false } = {}) {
     return parsed;
 }
 
-function normalizeAmount(value, { required = false, allowZero = true } = {}) {
+function normalizeAmount(value, { required = false, allowZero = true, whole = false } = {}) {
     if (value === undefined || value === null || value === '') {
         if (required) {
-            throw new BanquetDepositError('amount is required', {
+            throw new BanquetDepositError('Вкажіть суму завдатку', {
                 code: 'VALIDATION_AMOUNT_REQUIRED',
                 details: { field: 'amount' }
             });
@@ -89,7 +103,7 @@ function normalizeAmount(value, { required = false, allowZero = true } = {}) {
 
     const text = String(value).trim().replace(/\s+/g, '').replace(',', '.');
     if (!/^\d+(\.\d+)?$/.test(text)) {
-        throw new BanquetDepositError('amount must be a non-negative number', {
+        throw new BanquetDepositError('Сума має бути числом, не меншим за нуль', {
             code: 'VALIDATION_AMOUNT_INVALID',
             details: { field: 'amount' }
         });
@@ -97,15 +111,22 @@ function normalizeAmount(value, { required = false, allowZero = true } = {}) {
 
     const parsed = Number(text);
     if (!Number.isFinite(parsed) || parsed > 2147483647) {
-        throw new BanquetDepositError('amount is out of supported range', {
+        throw new BanquetDepositError('Сума завелика', {
             code: 'VALIDATION_AMOUNT_RANGE',
             details: { field: 'amount' }
         });
     }
 
+    // The amount columns are INTEGER: refuse kopecks aloud instead of rounding someone's money.
+    if (whole && !Number.isInteger(parsed)) {
+        throw new BanquetDepositError('Сума записується в цілих гривнях. Введіть її без копійок, а копійки вкажіть у коментарі', {
+            code: 'VALIDATION_AMOUNT_WHOLE',
+            details: { field: 'amount' }
+        });
+    }
     const amount = Math.round(parsed);
     if (!allowZero && amount <= 0) {
-        throw new BanquetDepositError('amount must be greater than zero', {
+        throw new BanquetDepositError('Сума має бути більшою за нуль', {
             code: 'VALIDATION_AMOUNT_REQUIRED',
             details: { field: 'amount' }
         });
@@ -117,7 +138,7 @@ function normalizePaymentMethod(value, { required = false } = {}) {
     const method = cleanText(value, 20);
     if (!method) {
         if (required) {
-            throw new BanquetDepositError('paymentMethod is required', {
+            throw new BanquetDepositError('Вкажіть, як оплатили: готівкою чи карткою', {
                 code: 'VALIDATION_PAYMENT_METHOD_REQUIRED',
                 details: { field: 'paymentMethod' }
             });
@@ -126,7 +147,7 @@ function normalizePaymentMethod(value, { required = false } = {}) {
     }
     const normalized = method.toLowerCase();
     if (!PAYMENT_METHODS.has(normalized)) {
-        throw new BanquetDepositError('paymentMethod must be cash or card', {
+        throw new BanquetDepositError('Спосіб оплати може бути лише готівка або картка', {
             code: 'VALIDATION_PAYMENT_METHOD_INVALID',
             details: { field: 'paymentMethod', value: method }
         });
@@ -137,7 +158,7 @@ function normalizePaymentMethod(value, { required = false } = {}) {
 function normalizeStatus(value, fallback = 'manager_reported') {
     const status = cleanText(value, 32) || fallback;
     if (!DEPOSIT_STATUSES.has(status)) {
-        throw new BanquetDepositError('Unsupported deposit status', {
+        throw new BanquetDepositError('Невідомий стан завдатку', {
             code: 'VALIDATION_STATUS_INVALID',
             details: { field: 'status', value: status }
         });
@@ -148,7 +169,7 @@ function normalizeStatus(value, fallback = 'manager_reported') {
 function normalizeManagerStatus(value, fallback = DEFAULT_MANAGER_DEPOSIT_STATUS) {
     const status = cleanText(value, 64) || fallback;
     if (!MANAGER_DEPOSIT_STATUSES.has(status)) {
-        throw new BanquetDepositError('Unsupported manager deposit status', {
+        throw new BanquetDepositError('Невідомий стан завдатку в менеджера', {
             code: 'VALIDATION_MANAGER_STATUS_INVALID',
             details: { field: 'managerStatus', value: status }
         });
@@ -159,7 +180,7 @@ function normalizeManagerStatus(value, fallback = DEFAULT_MANAGER_DEPOSIT_STATUS
 function normalizeAccountingStatus(value, fallback = DEFAULT_ACCOUNTING_DEPOSIT_STATUS) {
     const status = cleanText(value, 64) || fallback;
     if (!ACCOUNTING_DEPOSIT_STATUSES.has(status)) {
-        throw new BanquetDepositError('Unsupported accounting deposit status', {
+        throw new BanquetDepositError('Невідомий стан перевірки завдатку', {
             code: 'VALIDATION_ACCOUNTING_STATUS_INVALID',
             details: { field: 'accountingStatus', value: status }
         });
@@ -168,9 +189,9 @@ function normalizeAccountingStatus(value, fallback = DEFAULT_ACCOUNTING_DEPOSIT_
 }
 
 function normalizeFinalAccountingStatus(value) {
-    const status = normalizeAccountingStatus(value, null);
+    const status = cleanText(value, 64) && normalizeAccountingStatus(value, null);
     if (!FINAL_ACCOUNTING_DEPOSIT_STATUSES.has(status)) {
-        throw new BanquetDepositError('Final accounting status is required', {
+        throw new BanquetDepositError('Оберіть рішення за завдатком', {
             code: 'VALIDATION_ACCOUNTING_FINAL_STATUS_REQUIRED',
             details: { field: 'accountingStatus', value: status }
         });
@@ -184,9 +205,9 @@ function isFinalAccountingStatus(status) {
 
 function legacyStatusForAccountingStatus(accountingStatus, fallback = 'manager_reported') {
     if (accountingStatus === 'Підтверджено') return 'accountant_verified';
-    if (accountingStatus === 'Сума не збігається' || accountingStatus === 'Оплату не знайдено') return 'corrected';
     if (accountingStatus === 'Скасовано / повернено') return 'cancelled';
-    return fallback || 'manager_reported';
+    // A problem decision is not a confirmation: the deposit goes back to waiting.
+    return fallback === 'needs_booking_link' ? fallback : 'manager_reported';
 }
 
 function accountingStatusFromLegacyStatus(status) {
@@ -202,7 +223,7 @@ function normalizeDateOnly(value, fieldName = 'date') {
     }
     const text = String(value).trim().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-        throw new BanquetDepositError(`${fieldName} must be YYYY-MM-DD`, {
+        throw new BanquetDepositError(`Поле «${fieldLabel(fieldName)}» має бути датою`, {
             code: 'VALIDATION_DATE_INVALID',
             details: { field: fieldName }
         });
@@ -217,7 +238,7 @@ function normalizeTimestamp(value, fieldName = 'timestamp') {
     const candidate = /^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T00:00:00.000Z` : text;
     const date = new Date(candidate);
     if (Number.isNaN(date.getTime())) {
-        throw new BanquetDepositError(`${fieldName} must be a valid date or timestamp`, {
+        throw new BanquetDepositError(`Поле «${fieldLabel(fieldName)}» має бути датою`, {
             code: 'VALIDATION_TIMESTAMP_INVALID',
             details: { field: fieldName }
         });
@@ -677,7 +698,7 @@ async function resolveDepositContextFromLead(leadIdInput, businessContextInput, 
     const db = queryable(options);
     const lead = await loadLeadById(db, leadId, businessContext);
     if (!lead) {
-        throw new BanquetDepositError('Lead not found', {
+        throw new BanquetDepositError('Лід не знайдено', {
             status: 404,
             code: 'LEAD_NOT_FOUND',
             details: { leadId, businessContext }
@@ -745,7 +766,7 @@ async function resolveContextForHandoff(input, db) {
             reason: group ? null : 'group_not_found'
         });
     }
-    throw new BanquetDepositError('leadId, bookingId, or banquetGroupId is required', {
+    throw new BanquetDepositError('Не вказано, до чого належить завдаток: лід, бронювання чи група', {
         code: 'DEPOSIT_CONTEXT_REQUIRED'
     });
 }
@@ -835,7 +856,7 @@ function normalizeManagerDepositOperation(value) {
     if (!operation) return null;
     const normalized = operation.toLowerCase();
     if (normalized === MANAGER_DEPOSIT_OPERATION_CLEAR) return MANAGER_DEPOSIT_OPERATION_CLEAR;
-    throw new BanquetDepositError('Unsupported manager deposit operation', {
+    throw new BanquetDepositError('Невідома дія із завдатком', {
         code: 'VALIDATION_MANAGER_OPERATION_INVALID',
         details: { field: 'operation', value: operation }
     });
@@ -926,7 +947,7 @@ async function upsertManagerBookingDeposit(input = {}, options = {}) {
 
         const bookingId = cleanText(input.bookingId || input.booking_id || input.primaryBookingId || input.primary_booking_id, 80);
         if (!bookingId) {
-            throw new BanquetDepositError('bookingId is required', {
+            throw new BanquetDepositError('Не вказано бронювання', {
                 code: 'VALIDATION_BOOKING_REQUIRED',
                 details: { field: 'bookingId' }
             });
@@ -1237,19 +1258,22 @@ async function confirmDeposit(input = {}, options = {}) {
         const businessContext = normalizeBusinessContext(input.businessContext || input.business_context);
         const row = await loadDepositForConfirmation(db, input, businessContext);
         if (!row) {
-            throw new BanquetDepositError('Deposit handoff not found', {
+            throw new BanquetDepositError('Завдаток не знайдено', {
                 status: 404,
                 code: 'DEPOSIT_NOT_FOUND'
             });
         }
 
         const current = mapDepositRow(row);
-        const amount = normalizeAmount(input.paidAmount ?? input.paid_amount ?? input.amount, { required: true, allowZero: false });
+        const amount = normalizeAmount(input.paidAmount ?? input.paid_amount ?? input.amount, { required: true, allowZero: false, whole: true });
         const paymentMethod = normalizePaymentMethod(input.paymentMethod || input.payment_method, { required: true });
         const receivedDate = normalizeDateOnly(input.receivedDate || input.received_date || input.depositReceivedDate || input.deposit_received_date, 'receivedDate');
-        const verifiedAt = normalizeTimestamp(
-            input.verifiedAt || input.verified_at || input.receivedAt || input.received_at || receivedDate
-        ) || new Date().toISOString();
+        // The day the money came in is receivedDate. This is the moment it was confirmed:
+        // midnight of that day would fall before the shift was opened.
+        const statedVerifiedAt = normalizeTimestamp(
+            input.verifiedAt || input.verified_at || input.receivedAt || input.received_at
+        );
+        const verifiedAt = statedVerifiedAt || new Date().toISOString();
         const actorId = actorUserId(input.verifiedBy || input.verified_by || input.actor || input.user);
         const eventDate = normalizeDateOnly(input.eventDate || input.event_date || current.eventDate, 'eventDate');
         const clientName = cleanText(input.clientNameSnapshot || input.client_name_snapshot || current.clientNameSnapshot, 500);
@@ -1278,6 +1302,9 @@ async function confirmDeposit(input = {}, options = {}) {
             : current.status === 'needs_booking_link';
         // The locked row is the source of truth for identical HTTP retries.
         // Keep the original verification/correction history when nothing changed.
+        // A moment the caller did not state is not a change.
+        const sameConfirmation = (stored, next) => isDeepStrictEqual(
+            statedVerifiedAt ? stored : { ...jsonObject(stored), verifiedAt }, next);
         if (alreadyConfirmed
             && current.accountingStatus === accountingStatusFromLegacyStatus('accountant_verified')
             && current.amount === amount && current.paidAmount === amount
@@ -1285,8 +1312,8 @@ async function confirmDeposit(input = {}, options = {}) {
             && current.clientNameSnapshot === clientName && current.eventDate === eventDate
             && current.banquetNumberSnapshot === banquetNumber
             && (accountingNote === null || current.accountingNote === accountingNote)
-            && isDeepStrictEqual(current.sourcePayload.accountantConfirmation, sourcePayload.accountantConfirmation)
-            && isDeepStrictEqual(current.meta.accountantConfirmation, meta.accountantConfirmation)) {
+            && sameConfirmation(current.sourcePayload.accountantConfirmation, sourcePayload.accountantConfirmation)
+            && sameConfirmation(current.meta.accountantConfirmation, meta.accountantConfirmation)) {
             return {
                 deposit: current,
                 projection: depositProjection(row, {
@@ -1314,7 +1341,8 @@ async function confirmDeposit(input = {}, options = {}) {
                     event_date = COALESCE($5::date, event_date),
                     banquet_number_snapshot = COALESCE($6, banquet_number_snapshot),
                     source_payload = $7::jsonb,
-                    verified_at = COALESCE(verified_at, $8),
+                    verified_at = CASE WHEN accounting_status = 'Підтверджено'
+                        THEN COALESCE(verified_at, $8) ELSE $8 END,
                     verified_by = COALESCE(verified_by, $9),
                     corrected_at = CASE WHEN $3 = 'corrected' THEN $8 ELSE corrected_at END,
                     corrected_by = CASE WHEN $3 = 'corrected' THEN $9 ELSE corrected_by END,
@@ -1354,186 +1382,81 @@ async function confirmDeposit(input = {}, options = {}) {
     });
 }
 
-function patchValueProvided(input, ...keys) {
-    return keys.some(key => Object.prototype.hasOwnProperty.call(input, key) && input[key] !== undefined);
+const DEPOSIT_PAGE_SIZE = 200;
+const PENDING_ACCOUNTING_STATUSES = ['Не перевірено', 'На перевірці'];
+// The same order of sources as the amount shown on the screen.
+const WITHOUT_AMOUNT_SQL = 'COALESCE(paid_amount, expected_amount, amount, 0) = 0';
+
+/** Queue filters: 'pending' waits for a decision, 'no_amount' is the pending part without a sum. */
+function depositQueueFilter(value) {
+    const name = cleanText(value, 64);
+    if (!name || name === 'all') return { name: null, statuses: null };
+    if (name === 'pending' || name === 'no_amount') return { name, statuses: PENDING_ACCOUNTING_STATUSES };
+    return { name, statuses: [normalizeAccountingStatus(name)] };
 }
 
-async function patchDeposit(input = {}, options = {}) {
-    return withTransaction(options, async db => {
-        const depositId = positiveInteger(input.depositId || input.id, 'depositId', { required: true });
-        const businessContext = normalizeBusinessContext(input.businessContext || input.business_context);
-        const currentResult = await db.query(
-            `SELECT *
-               FROM banquet_deposits
-              WHERE id = $1
-                AND business_context = $2
-              LIMIT 1
-              FOR UPDATE`,
-            [depositId, businessContext]
-        );
-        if (!currentResult.rows.length) {
-            throw new BanquetDepositError('Deposit handoff not found', {
-                status: 404,
-                code: 'DEPOSIT_NOT_FOUND'
-            });
+function depositQueueCounts(rows) {
+    const counts = { all: 0, pending: 0, noAmount: 0, byStatus: {} };
+    for (const row of rows) {
+        counts.byStatus[row.accounting_status] = row.count;
+        counts.all += row.count;
+        if (PENDING_ACCOUNTING_STATUSES.includes(row.accounting_status)) {
+            counts.pending += row.count;
+            counts.noAmount += row.without_amount;
         }
-
-        const current = mapDepositRow(currentResult.rows[0]);
-        const updates = {};
-        if (patchValueProvided(input, 'clientNameSnapshot', 'client_name_snapshot')) {
-            const value = cleanText(input.clientNameSnapshot ?? input.client_name_snapshot, 500);
-            if (!value) {
-                throw new BanquetDepositError('clientNameSnapshot cannot be empty', {
-                    code: 'VALIDATION_CLIENT_NAME_REQUIRED',
-                    details: { field: 'clientNameSnapshot' }
-                });
-            }
-            updates.clientNameSnapshot = value;
-        }
-        if (patchValueProvided(input, 'eventDate', 'event_date')) {
-            updates.eventDate = normalizeDateOnly(input.eventDate ?? input.event_date, 'eventDate');
-        }
-        if (patchValueProvided(input, 'banquetNumberSnapshot', 'banquet_number_snapshot')) {
-            const value = cleanText(input.banquetNumberSnapshot ?? input.banquet_number_snapshot, 100);
-            if (!value) {
-                throw new BanquetDepositError('banquetNumberSnapshot cannot be empty', {
-                    code: 'VALIDATION_BANQUET_NUMBER_REQUIRED',
-                    details: { field: 'banquetNumberSnapshot' }
-                });
-            }
-            updates.banquetNumberSnapshot = value;
-        }
-        if (patchValueProvided(input, 'amount')) {
-            updates.amount = normalizeAmount(input.amount, { required: false, allowZero: true });
-        }
-        if (patchValueProvided(input, 'paymentMethod', 'payment_method')) {
-            updates.paymentMethod = normalizePaymentMethod(input.paymentMethod ?? input.payment_method, { required: false });
-        }
-        if (patchValueProvided(input, 'status')) {
-            updates.status = normalizeStatus(input.status, current.status);
-        }
-        if (patchValueProvided(input, 'accountantTaskId', 'accountant_task_id')) {
-            updates.accountantTaskId = positiveInteger(input.accountantTaskId ?? input.accountant_task_id, 'accountantTaskId');
-        }
-
-        const editableKeys = Object.keys(updates);
-        if (!editableKeys.length && !input.meta && !input.sourcePayload && !input.source_payload) {
-            throw new BanquetDepositError('No supported deposit fields to update', {
-                code: 'VALIDATION_EMPTY_PATCH'
-            });
-        }
-
-        const actorId = actorUserId(input.correctedBy || input.corrected_by || input.actor || input.user);
-        const now = new Date().toISOString();
-        const sourcePayload = {
-            ...jsonObject(current.sourcePayload),
-            lastApiPatch: {
-                source: 'banquetDeposits.patchDeposit',
-                actorUserId: actorId,
-                patchedAt: now,
-                fields: editableKeys,
-                sourcePayload: jsonObject(input.sourcePayload || input.source_payload)
-            }
-        };
-        const meta = {
-            ...jsonObject(current.meta),
-            ...jsonObject(input.meta),
-            lastApiPatch: {
-                actorUserId: actorId,
-                patchedAt: now,
-                fields: editableKeys,
-                note: cleanText(input.note || input.comment, 500)
-            }
-        };
-
-        const result = await db.query(
-            `UPDATE banquet_deposits
-                SET client_name_snapshot = COALESCE($1, client_name_snapshot),
-                    event_date = COALESCE($2::date, event_date),
-                    banquet_number_snapshot = COALESCE($3, banquet_number_snapshot),
-                    amount = COALESCE($4, amount),
-                    payment_method = COALESCE($5, payment_method),
-                    status = COALESCE($6, status),
-                    accountant_task_id = COALESCE($7, accountant_task_id),
-                    source_payload = $8::jsonb,
-                    meta = $9::jsonb,
-                    corrected_at = CASE WHEN $10::integer IS NOT NULL THEN $11 ELSE corrected_at END,
-                    corrected_by = COALESCE($10, corrected_by),
-                    updated_at = NOW()
-              WHERE id = $12
-                AND business_context = $13
-              RETURNING *`,
-            [
-                updates.clientNameSnapshot ?? null,
-                updates.eventDate ?? null,
-                updates.banquetNumberSnapshot ?? null,
-                updates.amount ?? null,
-                updates.paymentMethod ?? null,
-                updates.status ?? null,
-                updates.accountantTaskId ?? null,
-                JSON.stringify(sourcePayload),
-                JSON.stringify(meta),
-                actorId,
-                now,
-                current.id,
-                businessContext
-            ]
-        );
-        const updated = result.rows[0];
-        return {
-            deposit: mapDepositRow(updated),
-            projection: depositProjection(updated, {
-                businessContext,
-                clientName: updates.clientNameSnapshot || current.clientNameSnapshot,
-                eventDate: updates.eventDate || current.eventDate,
-                banquetNumber: updates.banquetNumberSnapshot || current.banquetNumberSnapshot,
-                needsBookingLink: updated.status === 'needs_booking_link'
-            })
-        };
-    });
+    }
+    return counts;
 }
 
 async function listDepositsForAccounting(input = {}, options = {}) {
     const businessContext = normalizeBusinessContext(input.businessContext || input.business_context);
-    const rawStatus = cleanText(input.accountingStatus || input.accounting_status || input.status, 64);
-    const accountingStatus = rawStatus && rawStatus !== 'all'
-        ? normalizeAccountingStatus(rawStatus, DEFAULT_ACCOUNTING_DEPOSIT_STATUS)
-        : null;
+    const filter = depositQueueFilter(input.accountingStatus || input.accounting_status || input.status);
+    const offset = Math.max(0, Math.trunc(Number(input.offset)) || 0);
     const db = queryable(options);
-    const params = [businessContext];
-    const conditions = [
-        'business_context = $1',
-        "NOT (status = 'cancelled' AND accounting_status = $2)"
-    ];
-    params.push(DEFAULT_ACCOUNTING_DEPOSIT_STATUS);
-    if (accountingStatus) {
-        params.push(accountingStatus);
-        conditions.push(`accounting_status = $${params.length}`);
-    }
+    const visible = "business_context = $1 AND NOT (status = 'cancelled' AND accounting_status = $2)";
+    const params = [businessContext, DEFAULT_ACCOUNTING_DEPOSIT_STATUS];
+    const counted = await db.query(
+        `SELECT accounting_status, COUNT(*)::int AS count,
+                COUNT(*) FILTER (WHERE ${WITHOUT_AMOUNT_SQL})::int AS without_amount
+           FROM banquet_deposits
+          WHERE ${visible}
+          GROUP BY accounting_status`,
+        params
+    );
     const result = await db.query(
         `SELECT *
            FROM banquet_deposits
-          WHERE ${conditions.join(' AND ')}
+          WHERE ${visible}
+            AND ($3::text[] IS NULL OR accounting_status = ANY($3::text[]))
+            AND (NOT $4::boolean OR ${WITHOUT_AMOUNT_SQL})
           ORDER BY
             CASE accounting_status
                 WHEN 'Не перевірено' THEN 0
-                WHEN 'На перевірці' THEN 1
+                WHEN 'На перевірці' THEN 0
                 WHEN 'Сума не збігається' THEN 2
                 WHEN 'Оплату не знайдено' THEN 3
                 WHEN 'Підтверджено' THEN 4
                 WHEN 'Скасовано / повернено' THEN 5
                 ELSE 9
             END,
+            (${WITHOUT_AMOUNT_SQL}),
             COALESCE(due_date, event_date) ASC NULLS LAST,
             updated_at DESC NULLS LAST,
             id DESC
-          LIMIT 200`,
-        params
+          LIMIT ${DEPOSIT_PAGE_SIZE} OFFSET $5`,
+        [...params, filter.statuses, filter.name === 'no_amount', offset]
     );
+    const counts = depositQueueCounts(counted.rows);
+    const count = filter.name === null ? counts.all
+        : filter.name === 'pending' ? counts.pending
+            : filter.name === 'no_amount' ? counts.noAmount
+                : counts.byStatus[filter.name] || 0;
     return {
         businessContext,
-        accountingStatus,
-        count: result.rows.length,
+        accountingStatus: filter.name,
+        count,
+        counts,
+        hasMore: result.rows.length === DEPOSIT_PAGE_SIZE && offset + result.rows.length < count,
         deposits: result.rows.map(row => depositProjection(row, {
             businessContext,
             bookingId: row.primary_booking_id || null,
@@ -1558,7 +1481,7 @@ async function markDepositReviewStarted(input = {}, options = {}) {
             [depositId, businessContext]
         );
         if (!currentResult.rows.length) {
-            throw new BanquetDepositError('Deposit handoff not found', {
+            throw new BanquetDepositError('Завдаток не знайдено', {
                 status: 404,
                 code: 'DEPOSIT_NOT_FOUND'
             });
@@ -1610,7 +1533,8 @@ async function verifyDepositAccounting(input = {}, options = {}) {
         const accountingStatus = normalizeFinalAccountingStatus(input.accountingStatus || input.accounting_status || input.status);
         const paidAmount = normalizeAmount(input.paidAmount ?? input.paid_amount ?? input.amount, {
             required: accountingStatus === 'Підтверджено',
-            allowZero: accountingStatus !== 'Підтверджено'
+            allowZero: accountingStatus !== 'Підтверджено',
+            whole: true
         });
         const paymentMethod = normalizePaymentMethod(input.paymentMethod || input.payment_method, { required: false });
         const accountingNote = cleanText(input.accountingNote || input.accounting_note || input.note || input.comment, 1000);
@@ -1626,13 +1550,15 @@ async function verifyDepositAccounting(input = {}, options = {}) {
             [depositId, businessContext]
         );
         if (!currentResult.rows.length) {
-            throw new BanquetDepositError('Deposit handoff not found', {
+            throw new BanquetDepositError('Завдаток не знайдено', {
                 status: 404,
                 code: 'DEPOSIT_NOT_FOUND'
             });
         }
 
         const current = mapDepositRow(currentResult.rows[0]);
+        // Confirmed money without a method would be lost from the cash and card totals.
+        normalizePaymentMethod(paymentMethod || current.paymentMethod, { required: accountingStatus === 'Підтверджено' });
         const legacyStatus = legacyStatusForAccountingStatus(accountingStatus, current.status);
         const sourcePayload = {
             ...jsonObject(current.sourcePayload),
@@ -1655,13 +1581,14 @@ async function verifyDepositAccounting(input = {}, options = {}) {
         const result = await db.query(
             `UPDATE banquet_deposits
                 SET paid_amount = $1,
-                    amount = COALESCE($1, expected_amount, amount),
+                    amount = COALESCE($1, amount),
                     payment_method = COALESCE($2, payment_method),
-                    status = $3,
-                    accounting_status = $4,
+                    status = $3::varchar,
+                    accounting_status = $4::varchar,
                     accounting_note = $5,
                     source_payload = $6::jsonb,
-                    verified_at = $7,
+                    verified_at = CASE WHEN accounting_status = 'Підтверджено' AND $4::varchar = 'Підтверджено'
+                        THEN COALESCE(verified_at, $7) ELSE $7 END,
                     verified_by = COALESCE($8, verified_by),
                     corrected_at = CASE WHEN $3 = 'corrected' THEN $7 ELSE corrected_at END,
                     corrected_by = CASE WHEN $3 = 'corrected' THEN COALESCE($8, corrected_by) ELSE corrected_by END,
@@ -1713,7 +1640,7 @@ async function attachAccountantTask(input = {}, options = {}) {
             [depositId, businessContext]
         );
         if (!currentResult.rows.length) {
-            throw new BanquetDepositError('Deposit handoff not found', {
+            throw new BanquetDepositError('Завдаток не знайдено', {
                 status: 404,
                 code: 'DEPOSIT_NOT_FOUND'
             });
@@ -1858,7 +1785,7 @@ async function getDepositProjectionById(depositIdInput, businessContextInput, op
     );
     const row = result.rows[0] || null;
     if (!row) {
-        throw new BanquetDepositError('Deposit handoff not found', {
+        throw new BanquetDepositError('Завдаток не знайдено', {
             status: 404,
             code: 'DEPOSIT_NOT_FOUND',
             details: { depositId, businessContext }
@@ -1885,7 +1812,6 @@ module.exports = {
     getDepositProjectionForKnownContext,
     listDepositsForAccounting,
     markDepositReviewStarted,
-    patchDeposit,
     resolveDepositContextFromBooking,
     resolveDepositContextFromLead,
     upsertManagerBookingDeposit,

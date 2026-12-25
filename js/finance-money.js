@@ -29,7 +29,7 @@
     }
 
     function mount(options) {
-        const { container, apiRequest, canManage, getBusinessKey, getCategories = () => [], onCreateAccount, onCreateCategory } = options;
+        const { container, apiRequest, canManage, getBusinessKey, getCategories = () => [], onCreateAccount, onCreateCategory, onAvailability } = options;
         if (!container || typeof apiRequest !== 'function' || typeof getBusinessKey !== 'function') throw new Error('Manual money workspace requires a container, transport and scope.');
         let storage;
         try { storage = options.storage === undefined ? global.sessionStorage : options.storage; } catch (_) { storage = null; }
@@ -77,7 +77,7 @@
                         <label class="fm-full">Дія<select id="fmAction"></select></label>
                         <div id="fmCategoryField" class="fm-full" hidden><label for="fmCategory">Категорія</label><div class="fm-category-control"><select id="fmCategory"></select><button type="button" id="fmCreateCategory" class="btn-page-secondary">+ Категорія</button></div></div>
                         <label id="fmToAccountField" class="fm-full" hidden>На рахунок<select id="fmToAccount"></select></label>
-                        <div id="fmBookingField" class="fm-full" hidden><label>Номер бронювання<input id="fmBookingRef" maxlength="80" autocomplete="off" placeholder="Номер із бронювання"></label><div class="fm-actions"><button type="button" id="fmFindBooking" class="btn-page-secondary">Перевірити бронювання</button></div><p id="fmBookingSummary" class="fm-note" role="status" aria-live="polite"></p></div>
+                        <div id="fmBookingField" class="fm-full" hidden><label>Номер бронювання<input id="fmBookingRef" maxlength="50" autocomplete="off" placeholder="Номер із бронювання"></label><div class="fm-actions"><button type="button" id="fmFindBooking" class="btn-page-secondary">Перевірити бронювання</button></div><p id="fmBookingSummary" class="fm-note" role="status" aria-live="polite"></p></div>
                         <label id="fmOriginalField" class="fm-full" hidden>Початкова операція<select id="fmOriginal"></select></label>
                         <label id="fmAmountField" hidden><span id="fmAmountLabel">Сума, ₴</span><input id="fmAmount" inputmode="decimal" autocomplete="off" maxlength="24" placeholder="0,00"></label>
                         <label id="fmDescriptionField" hidden>Опис<input id="fmDescription" maxlength="500" autocomplete="off"></label>
@@ -266,6 +266,7 @@
                     if (!state.qaVerified) throw new Error('Тестовий запуск завершено або його контекст не збігається. Оновіть доступ до перевірки.');
                 }
                 state.data = data;
+                onAvailability?.(data.available !== false);
                 fillSelect('fmAccount', data.accounts || [], state.pending?.accountId || el('fmAccount').value, account => `${account.emoji || ''} ${account.name}${account.enrolled ? '' : ' · не підключено'}`, 'Оберіть рахунок');
                 setText('fmAvailability', data.available === false ? (data.reason || 'Ручний облік поки недоступний.') : (data.limitations || []).join(' '));
                 setText('fmLoadStatus', data.available === false ? '' : data.accounts.length ? '' : 'Додайте рахунок, щоб почати окремий ручний облік.');

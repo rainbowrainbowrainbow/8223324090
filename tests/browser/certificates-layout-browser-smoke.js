@@ -69,9 +69,23 @@ async function main() {
     }));
     app.get('/api/certificates', (_req, res) => res.json({ items: issued, total: issued.length }));
     const printOrders = new Map();
+    let reprintRequests = 0;
     app.get('/api/certificates/batch-print', (_req, res) => res.json({ enabled: true }));
+    app.get('/api/certificates/batch-print/station', (_req, res) => res.json({
+        station: { state: 'blocked', reason: 'PrinterPaperOut', queueName: 'Тестовий принтер' }
+    }));
+    app.get('/api/certificates/batch-print/history', (_req, res) => res.json({ items: [...printOrders.values()].reverse() }));
     app.get('/api/certificates/batch-print/:id', (req, res) => printOrders.has(req.params.id)
         ? res.json({ id: req.params.id, status: 'submitted' }) : res.sendStatus(404));
+    app.post('/api/certificates/batch-print/:id/reprint', (req, res) => {
+        reprintRequests++;
+        const source = printOrders.get(req.params.id);
+        if (!source?.canReprint || req.body.confirmed !== true) return res.sendStatus(400);
+        source.canReprint = false;
+        const item = { ...source, id: randomUUID(), status: 'queued', reprintOf: source.id };
+        printOrders.set(item.id, item);
+        return res.status(201).json(item);
+    });
     app.get('/api/certificates/:id', (req, res) => {
         const cert = issued.find(item => String(item.id) === req.params.id);
         if (!cert) return res.sendStatus(404);
@@ -85,7 +99,8 @@ async function main() {
     });
     app.post('/api/certificates/batch', (req, res) => {
         const id = req.body.printRequest ? randomUUID() : null;
-        if (id) printOrders.set(id, req.body.printRequest);
+        if (id) printOrders.set(id, { id, status: 'submitted', eventName: "Тестовий пакет",
+            createdAt: '2026-09-27T10:00:00Z', quantity: Number(req.body.quantity), canReprint: true });
         return res.json({ success: true,
             certificates: Array.from({ length: Number(req.body.quantity) }, (_, index) => ({
                 certCode: `SYNTHETIC-BATCH-${index + 1}`, typeText: 'на одноразовий вхід'
@@ -212,8 +227,32 @@ async function main() {
             await page.waitForFunction(() => document.activeElement === document.querySelector('#certBatchResultTitle'));
             await assertFits(page, '#certBatchCopyBtn', 'batch copy action');
             await page.getByRole('status').filter({ hasText: 'Передано в чергу Windows' }).waitFor();
+            await page.getByRole('status').filter({ hasText: 'Немає паперу' }).waitFor();
+            await assertFits(page, '#certPrintHistory', 'print history');
             if (viewport.width === 390) {
                 await page.screenshot({ path: path.join(OUTPUT, 'batch-windows-print-390.png') });
+                const action = page.getByRole('button', { name: 'Повторити друк' }).first();
+                await action.click();
+                const dialog = page.getByRole('dialog', { name: 'Повторити друк?' });
+                await dialog.waitFor();
+                await assertFits(page, '#certReprintDialog', 'reprint confirmation');
+                assert.equal(await dialog.evaluate(node => {
+                    const rect = node.getBoundingClientRect();
+                    return Math.abs(rect.left + rect.width / 2 - innerWidth / 2) <= 2 &&
+                        Math.abs(rect.top + rect.height / 2 - innerHeight / 2) <= 2;
+                }), true);
+                assert.equal(await dialog.getByRole('button', { name: 'Скасувати' }).evaluate(node => node === document.activeElement), true);
+                await page.screenshot({ path: path.join(OUTPUT, 'batch-reprint-390-light.png') });
+                await page.keyboard.press('Escape');
+                await dialog.waitFor({ state: 'hidden' });
+                assert.equal(await action.evaluate(node => node === document.activeElement), true);
+                assert.equal(reprintRequests, 0);
+                await page.evaluate(() => document.body.classList.add('dark-mode'));
+                await action.click();
+                await page.screenshot({ path: path.join(OUTPUT, 'batch-reprint-390-dark.png') });
+                await dialog.getByRole('button', { name: 'Підтвердити друк' }).click();
+                await page.locator('#certPrintOrders').getByText(/Повторний друк/).waitFor();
+                assert.equal(reprintRequests, 1);
             }
             assert.deepEqual(errors, [], `${viewport.width}x${viewport.height}: no browser errors`);
             await context.close();

@@ -2446,11 +2446,22 @@ main.page-std .leads-table tbody td {
     main.page-std .leads-app .leads-table td.lead-col-phone > * {
         display: inline-block;
         min-width: 88px;
+        overflow-wrap: normal;
+    }
+
+    /* A long unbroken name or contact id wraps instead of pushing the actions off the card. */
+    main.page-std .leads-app .leads-table td.lead-col-client,
+    main.page-std .leads-app .leads-table td.lead-col-phone {
+        overflow-wrap: anywhere;
+    }
+
+    main.page-std .leads-app .leads-table td.lead-col-client {
+        min-width: 120px;
     }
 }
 
 /* Laptops: tighter cells and stacked action buttons keep the actions column on screen. */
-@media (min-width: 769px) and (max-width: 1399px) {
+@media (min-width: 769px) and (max-width: 1439px) {
     main.page-std .leads-app .leads-table td {
         font-size: 13px;
     }
@@ -2468,7 +2479,7 @@ main.page-std .leads-table tbody td {
 }
 
 /* Wider screens fit two action buttons on one line, the widest also whole phone numbers. */
-@media (min-width: 1400px) {
+@media (min-width: 1440px) {
     main.page-std .leads-app .leads-table td.lead-actions {
         width: 230px;
         min-width: 230px;

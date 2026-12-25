@@ -2119,6 +2119,18 @@ html[data-theme="dark"] .customer-channel-type option {
     overflow-wrap: anywhere;
 }
 
+.customer-child-review {
+    display: block;
+    color: var(--warning-dark);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+html[data-theme="dark"] .customer-child-review,
+body.dark-mode .customer-child-review {
+    color: #FCD34D;
+}
+
 .customer-child-facts {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

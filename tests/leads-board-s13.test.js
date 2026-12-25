@@ -106,6 +106,59 @@ test('leads that failed in a bulk stage change stay selected (П7-27)', async t 
     assert.deepEqual(plain(h.run('[...selectedLeadIds]')), [2]);
 });
 
+function bulkLost(t) {
+    const h = board(t);
+    h.run(`leadsData = [1, 2, 3, 4].map(id => ({ id, pipeline_stage: id === 4 ? 'lost' : 'new', updated_at: 'v' + id }));
+        [1, 2, 3, 4].forEach(id => selectedLeadIds.add(id));
+        currentView = 'table';
+        window.sent = [];
+        apiFetch = async (url, options) => {
+            window.sent.push({ url, body: JSON.parse(options.body) });
+            const ok = !url.includes('/2/');
+            return { ok, json: async () => ({ success: ok }) };
+        };
+        renderLeadBulkStageOptions();
+        renderLeadBulkBar();
+        document.getElementById('leadsBulkStage').value = 'lost';
+        renderLeadBulkBar();`);
+    return h;
+}
+const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+
+test('bulk loss asks for the count and a reason, then keeps failed leads selected (EG-L61)', async t => {
+    const h = bulkLost(t);
+    assert.equal(h.document.getElementById('leadsBulkStage').value, 'lost');
+    assert.equal(h.document.getElementById('leadsBulkStageApply').disabled, false);
+    const done = h.run('applyLeadBulkStage()');
+    await settle();
+    assert.equal(plain(h.run('window.sent')).length, 0);
+    // One of the four is already lost, so three will change.
+    assert.match(h.document.getElementById('lostReasonTitle').textContent, /: 3\?$/);
+    await h.run('saveLostReason()');
+    assert.equal(plain(h.run('window.sent')).length, 0, 'nothing is sent without a reason');
+    h.document.getElementById('lostReasonSelect').value = 'Дорого';
+    await h.run('saveLostReason()');
+    await done;
+    const sent = plain(h.run('window.sent'));
+    assert.deepEqual(sent.map(item => item.url), [1, 2, 3].map(id => `/api/leads/${id}/stage`));
+    assert.deepEqual(sent[0].body, { pipeline_stage: 'lost', updated_at: 'v1', lost_reason: 'Дорого' });
+    assert.deepEqual(plain(h.run('[...selectedLeadIds]')), [2]);
+    assert.ok(h.notices.some(([text, type]) => /3 з 4/.test(text) && type === 'warning'));
+});
+
+test('cancelling a bulk loss sends nothing and keeps the selection (EG-L61)', async t => {
+    const h = bulkLost(t);
+    const done = h.run('applyLeadBulkStage()');
+    await settle();
+    await h.run('closeLostReasonModal(true)');
+    await done;
+    assert.equal(plain(h.run('window.sent')).length, 0);
+    assert.deepEqual(plain(h.run('[...selectedLeadIds]')), [1, 2, 3, 4]);
+    // The next single-lead dialog gets its usual button back.
+    h.run("showLostReasonModal(1, 'lost')");
+    assert.equal(h.document.querySelector('[data-lost-reason-save]').textContent, 'Зберегти');
+});
+
 test('a second click does not save the quick note twice (П7-23)', async t => {
     const h = board(t);
     h.document.body.insertAdjacentHTML('beforeend', '<textarea id="leadQuickNoteText">Тест</textarea>');
@@ -125,4 +178,51 @@ test('phone styles expose the row menu and the selection mode (Т2-06, Т2-07)',
     assert.match(css, /not\(\.btn-type, \.btn-restore, \.lead-archived-chip, \.lead-row-more\)/);
     assert.match(css, /#tableView:not\(\.is-selecting\) \.leads-bulk-bar/);
     assert.match(read('leads.html'), /id="leadsSelectToggle"/);
+});
+
+const L10_LEADS = `[
+    { id: 1, client_name: 'Test A', lead_type: 'quality', lead_type_unrated: true, pipeline_stage: 'new' },
+    { id: 2, client_name: 'Test B', lead_type: 'quality', lead_type_unrated: false, pipeline_stage: 'new' },
+    { id: 3, client_name: 'Test C', lead_type: 'spam', lead_type_unrated: true, pipeline_stage: 'new' }
+]`;
+
+test('an unrated lead is shown as «Не оцінено» on the board and in the table, old ratings stay (EG-L10)', t => {
+    const h = board(t);
+    h.run(`leadsData = ${L10_LEADS};`);
+    const label = id => {
+        const holder = h.document.createElement('div');
+        holder.innerHTML = h.run(`renderLeadTypeSelect(leadsData.find(l => l.id === ${id}))`);
+        return [holder.querySelector('.lead-type-select-label').textContent, holder.firstElementChild.className.match(/type-(?!select)\w+/)[0]];
+    };
+    assert.deepEqual([label(1), label(2), label(3)], [['Не оцінено', 'type-unrated'], ['Якісний', 'type-quality'], ['Спам', 'type-spam']]);
+    h.run("currentView = 'table'; renderTable();");
+    assert.deepEqual([...h.document.querySelectorAll('.lead-type-badge')].map(item => item.textContent), ['Не оцінено', 'Якісний', 'Спам']);
+});
+
+test('«Якісний» can be chosen for an unrated lead, and no menu offers to unrate one (EG-L10)', async t => {
+    const h = board(t);
+    h.run(`leadsData = ${L10_LEADS}; globalThis.asked = []; showQualityCategoryModal = id => asked.push(id);`);
+    await h.run("setLeadType(1, 'quality')");
+    await h.run("updateLeadTypeFromKanbanSelect(1, 'quality')");
+    await h.run("updateLeadTypeFromKanbanSelect(2, 'quality')");
+    assert.deepEqual(plain(h.run('asked')), [1, 1]);
+    h.document.body.insertAdjacentHTML('beforeend', h.run('renderLeadTypeSelect(leadsData[0])'));
+    h.run('showKanbanLeadTypeMenu(1)');
+    const options = [...h.document.querySelectorAll('.lead-type-popover [role="menuitemradio"]')];
+    assert.equal(options.length, 5);
+    assert.ok(options.every(option => option.getAttribute('aria-checked') === 'false'));
+});
+
+test('the queue «Не оцінені» filters by the marker and counts open unrated leads (EG-L10)', t => {
+    const h = board(t);
+    h.run("currentView = 'table'; currentLeadQueue = 'unrated'; currentTypeFilter = leadTypeForCurrentQueue();");
+    const params = h.run('leadListParams()');
+    assert.equal(params.get('lead_type'), 'unrated');
+    assert.equal(params.get('lifecycle'), 'active');
+    assert.equal(h.run("leadQueueFromLeadType('unrated')"), 'unrated');
+    const counts = plain(h.run('leadQueueCountsFromStats({ salesOpenTotal: 9, unratedOpenTotal: 4, classificationStats: { quality: 12 }, allTotal: 15 })'));
+    assert.equal(counts.unrated, 4);
+    assert.equal(counts.active, 9);
+    assert.equal(counts.all, 15);
+    assert.ok(plain(h.run('LEAD_QUEUE_SUMMARY_ORDER')).includes('unrated'));
 });

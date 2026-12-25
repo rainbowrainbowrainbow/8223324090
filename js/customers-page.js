@@ -404,6 +404,12 @@ function customerChildrenStateSignature() {
     return JSON.stringify(serializedCustomerEditingChildren());
 }
 
+// NEW-DOB: a birthday saved in the future is a mistake somebody has to check; it is never corrected on its own.
+function customerChildBirthdayNeedsReview(child = {}) {
+    const birthday = dateInputValue(child.birthday);
+    return Boolean(birthday) && birthday > new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date());
+}
+
 function renderCustomerChildrenValue(customer = {}) {
     const children = customerChildrenForEdit(customer);
     if (!children.length) return '<div class="customer-children-empty">Дітей не вказано</div>';
@@ -420,7 +426,7 @@ function renderCustomerChildrenValue(customer = {}) {
             <dl class="customer-child-facts">
                 <div>
                     <dt>ДН</dt>
-                    <dd>${child.birthday ? formatDateOnly(child.birthday) : '—'}</dd>
+                    <dd>${child.birthday ? formatDateOnly(child.birthday) : '—'}${customerChildBirthdayNeedsReview(child) ? '<span class="customer-child-review">Потрібно уточнити</span>' : ''}</dd>
                 </div>
                 <div>
                     <dt>Вік</dt>
@@ -3081,6 +3087,9 @@ function customerChildrenListHtml(customer = {}) {
         const name = escapeHtml(child.name || 'Дитина');
         const birthday = dateInputValue(child.birthday);
         if (!birthday) return `<span class="customer-child-chip">${name}</span>`;
+        if (customerChildBirthdayNeedsReview(child)) {
+            return `<span class="customer-child-chip customer-child-chip--birthday" title="Дата народження ${formatDateOnly(birthday)} ще не настала">${name} · дату потрібно уточнити</span>`;
+        }
         const [, month, day] = birthday.split('-');
         return `<span class="customer-child-chip customer-child-chip--birthday" title="Дата народження ${formatDateOnly(birthday)}"><span aria-hidden="true">🎂</span> ${name} · ${day}.${month}</span>`;
     });

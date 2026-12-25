@@ -861,6 +861,9 @@ function normalizeLeadPatchStageStatus({ pipelineStage, status }) {
     return { stageProvided: false };
 }
 
+// EG-L10: list filter value for quality leads nobody has rated yet.
+const LEAD_UNRATED_FILTER = 'unrated';
+
 function normalizeLeadType(value) {
     const normalized = cleanText(value);
     if (!normalized || !VALID_LEAD_TYPES.has(normalized)) {
@@ -1027,10 +1030,12 @@ function buildLeadListFilters(query, businessScope) {
         conditions.push(`l.source = $${params.length}`);
     }
     if (lead_type) {
-        const normalizedLeadType = normalizeLeadType(lead_type);
+        // EG-L10: "unrated" is a marker on a quality lead, not a type of its own.
+        const unratedOnly = cleanText(lead_type) === LEAD_UNRATED_FILTER;
+        const normalizedLeadType = normalizeLeadType(unratedOnly ? SALES_LEAD_TYPE : lead_type);
         if (normalizedLeadType.error) return { error: normalizedLeadType.error };
         params.push(normalizedLeadType.value);
-        conditions.push(`COALESCE(NULLIF(l.lead_type, ''), '${SALES_LEAD_TYPE}') = $${params.length}`);
+        conditions.push(`COALESCE(NULLIF(l.lead_type, ''), '${SALES_LEAD_TYPE}') = $${params.length}${unratedOnly ? ' AND l.lead_type_unrated' : ''}`);
     }
     if (attention) {
         const normalizedAttention = cleanText(attention);
@@ -2449,6 +2454,7 @@ function mapWorkspaceLead(row) {
         assignedName: row.assigned_name || row.assigned_username || null,
         substitution: row.substitution,
         leadType: row.lead_type,
+        leadTypeUnrated: row.lead_type_unrated === true,
         qualityCategory: row.quality_category,
         eventDate: toDateOnly(row.event_date),
         eventPreference,
@@ -3033,7 +3039,7 @@ router.get('/stats', async (req, res) => {
 
         const [byStatusAll, byType, byStageAll, byStatusSales, byStageSales] = await Promise.all([
             pool.query(`SELECT ${LEAD_STATUS_FROM_STAGE_SQL} AS status, COUNT(*) AS count FROM leads WHERE ${allStatusScopeSql} ${dateFilter} GROUP BY ${LEAD_STATUS_FROM_STAGE_SQL}`, allStatusParams),
-            pool.query(`SELECT COALESCE(NULLIF(lead_type, ''), 'quality') AS lead_type, COUNT(*) AS count FROM leads WHERE ${typeScopeSql} ${dateFilter} GROUP BY COALESCE(NULLIF(lead_type, ''), 'quality')`, typeParams),
+            pool.query(`SELECT COALESCE(NULLIF(lead_type, ''), 'quality') AS lead_type, COUNT(*) AS count, COUNT(*) FILTER (WHERE lead_type_unrated AND COALESCE(NULLIF(pipeline_stage, ''), 'new') IN ${LEAD_OPEN_STAGES_SQL}) AS unrated_open FROM leads WHERE ${typeScopeSql} ${dateFilter} GROUP BY COALESCE(NULLIF(lead_type, ''), 'quality')`, typeParams),
             pool.query(`SELECT COALESCE(NULLIF(pipeline_stage, ''), 'new') AS pipeline_stage, COUNT(*) AS count FROM leads WHERE ${allStageScopeSql} ${dateFilter} GROUP BY COALESCE(NULLIF(pipeline_stage, ''), 'new')`, allStageParams),
             pool.query(`SELECT ${LEAD_STATUS_FROM_STAGE_SQL} AS status, COUNT(*) AS count FROM leads WHERE ${salesStatusScopeSql} ${dateFilter} AND COALESCE(lead_type, 'quality') = 'quality' GROUP BY ${LEAD_STATUS_FROM_STAGE_SQL}`, salesStatusParams),
             pool.query(`SELECT COALESCE(NULLIF(pipeline_stage, ''), 'new') AS pipeline_stage, COUNT(*) AS count FROM leads WHERE ${salesStageScopeSql} ${dateFilter} AND COALESCE(lead_type, 'quality') = 'quality' GROUP BY COALESCE(NULLIF(pipeline_stage, ''), 'new')`, salesStageParams),
@@ -3084,6 +3090,8 @@ router.get('/stats', async (req, res) => {
             allTotal,
             // L-05: "Активні" counts only open stages; one honest conversion number.
             salesOpenTotal: leadOpenStageTotal(salesStageStats),
+            // EG-L10: part of salesOpenTotal that nobody has rated yet.
+            unratedOpenTotal: parseInt(byType.rows.find(r => r.lead_type === SALES_LEAD_TYPE)?.unrated_open, 10) || 0,
             conversion30d: boardSignals.conversion30d,
             returnLater: boardSignals.returnLater,
             meta: {
@@ -3687,6 +3695,8 @@ router.patch('/:id', requireRevenueForExplicitFields('potential_value', 'potenti
             return res.status(400).json({ success: false, error: 'Немає полів для оновлення' });
         }
 
+        // EG-L10: any explicit rating ends "not rated yet"; there is no way back.
+        if (lead_type !== undefined) updates.push('lead_type_unrated = false');
         if (updates.length > 0) {
             params.push(leadId);
             params.push(businessContext);
@@ -3979,7 +3989,8 @@ router.post('/:id/collaboration-task', shapeRevenueResponse, async (req, res) =>
             `UPDATE leads
                 SET lead_type = $1,
                     pipeline_stage = $2,
-                    status = $3
+                    status = $3,
+                    lead_type_unrated = false
               WHERE id = $4
                 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $5
               RETURNING *`,

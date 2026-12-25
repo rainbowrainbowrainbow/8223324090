@@ -781,10 +781,10 @@ const Sidebar = (() => {
     }
 
     // Cakes are a tab of the products page; the kitchen still opens them in one tap.
+    // Whoever only reads the queue finds it in its group; it takes no starting place from them.
     function _kitchenFavoriteHrefs(role) {
-        // The creator only looks into the queue: it stays in its group and takes no place here.
-        if (role === 'creator') return [];
-        return KITCHEN_ROLES.includes(role) ? ['/kitchen-queue', '/programs#kitchen-cakes'] : ['/kitchen-queue'];
+        if (KITCHEN_ROLES.includes(role)) return ['/kitchen-queue', '/programs#kitchen-cakes'];
+        return _sidebarCapabilityAllowed(_getCurrentSidebarUser(), 'kitchen.queue.reschedule') ? ['/kitchen-queue'] : [];
     }
 
     // Daily pages, then the pages of the role; the rest only fills the free places.

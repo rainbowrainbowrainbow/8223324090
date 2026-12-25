@@ -782,6 +782,8 @@ const Sidebar = (() => {
 
     // Cakes are a tab of the products page; the kitchen still opens them in one tap.
     function _kitchenFavoriteHrefs(role) {
+        // The creator may read the queue, but it does not take one of their starting places.
+        if (role === 'creator') return [];
         return KITCHEN_ROLES.includes(role) ? ['/kitchen-queue', '/programs#kitchen-cakes'] : ['/kitchen-queue'];
     }
 

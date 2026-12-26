@@ -46,5 +46,5 @@ test('the profile links to the page and the page stays outside the public texts'
     const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
     assert.match(read('js/profile-page.js'), /href="\/job-instructions"/);
     assert.match(read('job-instructions.html'), /js\/job-instructions-page\.js/);
-    assert.doesNotMatch(read('db/migrations/506_job_instructions.sql'), /INSERT INTO/i, 'the repository is public: no instruction text is seeded');
+    assert.doesNotMatch(read('db/migrations/508_job_instructions.sql'), /INSERT INTO/i, 'the repository is public: no instruction text is seeded');
 });

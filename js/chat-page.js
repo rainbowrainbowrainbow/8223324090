@@ -6197,6 +6197,11 @@
     }
     if (_messagesEl) _keepEndWhileMediaLoads(_messagesEl);
 
+    // The same for a message that grew on the spot: a reaction, a longer text after an edit.
+    function _followGrownMessage() {
+        if (_messagesEl && _stayAtEnd) _messagesEl.scrollTop = _messagesEl.scrollHeight;
+    }
+
     // A message joins the previous bubble group only when the same person wrote
     // it within a few minutes; a longer pause starts a new group.
     var GROUP_WINDOW_MS = 5 * 60 * 1000;
@@ -9106,7 +9111,7 @@
                 _toggleReaction(payload.messageId, chip.dataset.emoji);
             });
         });
-
+        _followGrownMessage();
     }
 
     // chat:edit (a person edited) and chat:message-edited (a bot reworded) update the same bubble.
@@ -9157,6 +9162,7 @@
             var timeEl = msgEl.querySelector('.chat-bubble-time');
             if (timeEl) timeEl.insertAdjacentHTML('beforebegin', '<span class="chat-bubble-edited">(ред.)</span>');
         }
+        _followGrownMessage();
     }
 
     // One event keeps the bubble, the conversation preview and the unread badge in step.

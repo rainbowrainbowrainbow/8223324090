@@ -69,8 +69,10 @@ async function run() {
                 const page = await context.newPage();
                 await page.goto(origin + '/staff', { waitUntil: 'commit', timeout: 60000 });
                 await page.locator('#sidebarAlertsButton').waitFor({ state: 'attached', timeout: 60000 });
-                if (width < 640 && !await page.locator('#sidebarAlertsButton').isVisible()) {
-                    await page.locator('#sidebarToggle').click({ timeout: 30000 });
+                if (width < 640) {
+                    // The closed phone menu is inert; its toggle works only after the sidebar binds it.
+                    await page.locator('#sidebarToggle[data-sidebar-toggle-bound="true"]').click({ timeout: 30000 });
+                    await page.locator('#sidebarNav.open').waitFor({ state: 'visible', timeout: 15000 });
                 }
                 await page.locator('#sidebarAlertsButton').click({ timeout: 60000 });
                 await page.locator('#alertsPanel.open .ap-item-main').filter({ hasText: title }).click({ timeout: 45000 });

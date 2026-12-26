@@ -106,7 +106,7 @@
 .rm-page { max-width: 1360px; margin: 0 auto; padding: 32px clamp(16px, 4vw, 48px) 72px; }
 
 /* Overall progress */
-.rm-hero { display: grid; grid-template-columns: 320px minmax(0, 1fr); align-items: center; gap: 56px; }
+.rm-hero { display: grid; grid-template-columns: 320px minmax(0, 1fr); align-items: center; gap: 40px; }
 .rm-dial { position: relative; width: 100%; max-width: 320px; aspect-ratio: 1; }
 .rm-gear--big { width: 100%; height: 100%; }
 .rm-dial-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
@@ -122,7 +122,7 @@
     align-items: center;
     gap: 8px;
     min-height: 44px;
-    padding: 8px 14px;
+    padding: 8px 11px;
     background: var(--rm-sheet);
     border: 1px solid var(--rm-line);
     border-radius: 12px;
@@ -206,11 +206,24 @@
 
 @media (max-width: 760px) {
     .rm-top { flex-wrap: wrap; gap: 8px 12px; padding-bottom: 12px; }
-    .rm-picker { display: block; order: 3; flex: 1 0 100%; }
+    .rm-picker { display: block; position: relative; order: 3; flex: 1 0 100%; }
+    .rm-picker::after {
+        content: '';
+        position: absolute;
+        top: 16px;
+        right: 18px;
+        width: 9px;
+        height: 9px;
+        border: solid var(--rm-text);
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
+        pointer-events: none;
+    }
     .roadmap .rm-picker select {
         width: 100%;
         min-height: 46px;
-        padding: 8px 12px;
+        padding: 8px 44px 8px 14px;
+        appearance: none;
         background-color: var(--rm-sheet);
         border: 1px solid var(--rm-edge);
         border-radius: 12px;
@@ -225,7 +238,7 @@
     .rm-switch { display: flex; }
     .rm-switch .rm-chip { padding-inline: 6px; gap: 6px; }
     .rm-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .rm-chips .rm-chip { padding-inline: 10px; line-height: 1.2; }
+    .rm-chips .rm-chip { gap: 7px; padding-inline: 9px 10px; font-size: 14px; line-height: 1.2; }
     .rm-chips .rm-chip-label { flex: 1; min-width: 0; }
     .rm-stamp { display: flex; }
     .rm-stamp div { flex: 1 1 auto; padding-inline: 12px; }

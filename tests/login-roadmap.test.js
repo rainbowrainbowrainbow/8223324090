@@ -30,9 +30,12 @@ function loginPage(t) {
             queueMicrotask(() => node.onerror());
             return node;
         }
-        if (node.tagName === 'SCRIPT') window.eval(read(address.split('?')[0]));
-        else append(node);
-        queueMicrotask(() => node.onload());
+        // The small data file arrives last: the view must still wait for it.
+        setTimeout(() => {
+            if (node.tagName === 'SCRIPT') window.eval(read(address.split('?')[0]));
+            else append(node);
+            node.onload();
+        }, address.includes('roadmap-data') ? 40 : 0);
         return node;
     };
     window.eval(read('js/login-secret.js'));
@@ -48,7 +51,7 @@ function loginPage(t) {
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function openRoadmap(page) {
     ORDER.forEach(selector => page.press(selector));
-    await wait(230);
+    await wait(260);
     assert.ok(page.overlay(), 'roadmap is open');
 }
 

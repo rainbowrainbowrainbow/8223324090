@@ -41,8 +41,9 @@
     function loadRoadmap() {
         loading = loading || Promise.all([
             load('link', { rel: 'stylesheet', href: 'css/roadmap.css' + version }),
-            load('script', { src: 'js/roadmap-data.js' + version }),
-            load('script', { src: 'js/roadmap.js' + version })
+            // Injected scripts run in arrival order, and the view reads the data while it starts.
+            load('script', { src: 'js/roadmap-data.js' + version })
+                .then(() => load('script', { src: 'js/roadmap.js' + version }))
         ]).catch(error => { loading = null; throw error; });
         return loading;
     }

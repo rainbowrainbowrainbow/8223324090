@@ -445,11 +445,11 @@ test('registered profile KPI QA operator exercises both recipients and cleans on
         assert.equal((await request('GET', `/api/tasks/${transferred}?${contextQuery}`, undefined, primary.token)).status, 404);
         assert.equal((await request('GET', `/api/tasks/${shared}?${contextQuery}`, undefined, primary.token)).status, 200);
         const [ownAlert] = await inbox(primary);
-        const [primaryAlert] = await inbox(primary.peer);
         assert.equal(ownAlert.kpiCredit, 'self');
         assert.equal(ownAlert.read, true);
-        assert.equal(primaryAlert.kpiCredit, 'primary');
-        assert.equal(primaryAlert.message, 'Виконав(ла): Тестовий виконавець');
+        assert.equal(ownAlert.message, 'Виконав(ла): Тестовий виконавець');
+        // The peer authored and completed the transferred task (ACCESS-2026-12-26-task-author).
+        assert.deepEqual(await inbox(primary.peer), []);
 
         const unexpected = await db.query("INSERT INTO task_action_history (task_id, action_type) VALUES ($1,'unexpected') RETURNING id", [shared]);
         await assert.rejects(runOperator('finish'), /unregistered related records/);
@@ -874,13 +874,13 @@ test('park edition paginates all periods and disables legacy module writes', {
         assert.equal((await request('POST', `/api/tasks/${selfClosed}/complete`, {}, author.token)).status, 200);
         assert.equal(await noticesFor(author, selfClosed), 0);
         // The full edit form records the same completion as a status change.
-        const managerAuthor = await testActor('manager_author', 'event_genix', 'manager');
-        const selfEdited = await delegate('Delegated task closed from the edit form', managerAuthor.id);
+        const editingAuthor = await testActor('editing_author');
+        const selfEdited = await delegate('Delegated task closed from the edit form', editingAuthor.id);
         const edited = await request('PUT', `/api/tasks/${selfEdited}`, {
             title: 'Delegated task closed from the edit form', status: 'done'
-        }, managerAuthor.token);
+        }, editingAuthor.token);
         assert.equal(edited.status, 200, JSON.stringify(edited.data));
-        assert.equal(await noticesFor(managerAuthor, selfEdited), 0);
+        assert.equal(await noticesFor(editingAuthor, selfEdited), 0);
 
         const systemTask = await delegate('System task without an author', null);
         assert.equal((await request('POST', `/api/tasks/${systemTask}/complete`, {}, assignee.token)).status, 200);

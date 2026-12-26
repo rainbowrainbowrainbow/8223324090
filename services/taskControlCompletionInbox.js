@@ -17,6 +17,17 @@ function completionEventKey(value) {
     return { taskId: Number(match[1]), micros: match[2] };
 }
 
+// The first completion record at or after the task timestamp belongs to that completion:
+// some paths write the history in a separate query, a moment after the task itself.
+function completionActorSql(taskIdSql, completedAtSql) {
+    return `(SELECT actor_history.actor_user_id FROM task_action_history actor_history
+        WHERE actor_history.task_id = ${taskIdSql} AND (actor_history.action_type = 'task_completed'
+              OR (actor_history.action_type = 'task_status_changed' AND actor_history.new_value_json->>'status' = 'done'))
+          AND actor_history.created_at >= ${completedAtSql} AT TIME ZONE 'UTC'
+          AND actor_history.created_at < ${completedAtSql} AT TIME ZONE 'UTC' + INTERVAL '1 minute'
+        ORDER BY actor_history.created_at, actor_history.id LIMIT 1)`;
+}
+
 function eventScope(user, businessScope, params) {
     const userId = normalizeUserId(user);
     const { author, control } = buildTaskControlPredicates(user, params, 't');
@@ -71,6 +82,8 @@ function eventScope(user, businessScope, params) {
         ), keyed AS (
             SELECT events.*, (EXTRACT(EPOCH FROM completed_at) * 1000000)::bigint AS micros
             FROM events
+            -- Nobody needs a notice about a task they completed themselves.
+            WHERE ${completionActorSql('events.task_id', 'events.completed_at')} IS DISTINCT FROM ${recipient}
         )`
     };
 }
@@ -147,4 +160,4 @@ async function markControlCompletionsRead(db, user, scope, { eventKey, all = fal
     return true;
 }
 
-module.exports = { completionEventKey, listControlCompletions, markControlCompletionsRead };
+module.exports = { completionActorSql, completionEventKey, listControlCompletions, markControlCompletionsRead };

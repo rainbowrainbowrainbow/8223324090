@@ -1385,6 +1385,13 @@ function addTaskListTextFilters(conditions, params, { source, search, q }) {
     }
 }
 
+// The author of a delegated task sees the task, not its participants or blocking tasks.
+function hideTeamDetailsFromAuthor(row) {
+    Object.assign(row, {
+        observer_count: 0, dependency_count: 0, open_dependency_count: 0, blocked_by_titles: null
+    });
+}
+
 router.get('/', async (req, res) => {
     try {
         const businessScope = requireTaskReadScope(req, res);
@@ -1402,6 +1409,7 @@ router.get('/', async (req, res) => {
         const params = [];
         let idx = 1;
         let hasOnlyTerminalStatuses = false;
+        let standardVisibilitySelect = '';
 
         if (status) {
             const statusFilter = parseTaskStatusFilter(status, FILTERABLE_STATUSES);
@@ -1576,8 +1584,14 @@ router.get('/', async (req, res) => {
 
         // Role/object visibility: typed owner_user_id first, legacy string fallback for unmapped tasks.
         if (req.user) {
-            const visibility = buildTaskVisibilityScope(req.user, params, 't');
-            if (visibility) conditions.push(visibility.replace(/^AND\s+/i, ''));
+            const visibility = buildTaskVisibilityScope(req.user, params, 't').replace(/^AND\s+/i, '');
+            if (visibility && (isTruthy(mine) || view === 'my')) {
+                // Personal lists also show team tasks the viewer created for somebody else.
+                conditions.push(`((${visibility}) OR ${buildAuthoredTeamTaskMatch(req.user, params, 't')})`);
+                standardVisibilitySelect = `(${visibility}) AS task_standard_visibility,`;
+            } else if (visibility) {
+                conditions.push(visibility);
+            }
             idx = params.length + 1;
         }
 
@@ -1724,6 +1738,7 @@ router.get('/', async (req, res) => {
              SELECT t.*, u.name AS owner_name, u.username AS owner_username,
                     ${taskAutomaticOriginSql('t')} AS is_automatic,
                     ${workloadDateSql}::text AS workload_date,
+                    ${standardVisibilitySelect}
                     t.deadline AT TIME ZONE 'UTC' AS deadline,
                     (SELECT COUNT(participants.user_id)::int FROM task_co_assignees participants WHERE participants.task_id = t.id) AS additional_assignee_count,
                     EXISTS (SELECT 1 FROM task_co_assignees viewer_ca WHERE viewer_ca.task_id = t.id AND viewer_ca.user_id = $${viewerUserIdParam}) AS viewer_is_co_assignee,
@@ -1758,7 +1773,13 @@ router.get('/', async (req, res) => {
             LIMIT $${idx++} OFFSET $${idx++}`,
             params
         );
-        const tasks = result.rows.map(row => normalizeTaskPayload(row, { user: req.user }));
+        const tasks = result.rows.map(row => {
+            if (standardVisibilitySelect && !row.task_standard_visibility) {
+                hideTeamDetailsFromAuthor(row);
+                row.additional_assignee_count = 0;
+            }
+            return normalizeTaskPayload(row, { user: req.user });
+        });
         if (!paginatedResponse) return res.json(tasks);
         const responsePayload = {
             success: true,
@@ -2863,11 +2884,8 @@ router.get('/:id', async (req, res) => {
             row.co_assignee_user_ids = [];
             row.co_assignees = [];
             row.observers = [];
-            row.observer_count = 0;
             row.dependencies = [];
-            row.dependency_count = 0;
-            row.open_dependency_count = 0;
-            row.blocked_by_titles = null;
+            hideTeamDetailsFromAuthor(row);
         }
         const task = withTaskDrawerContract(normalizeTaskPayload(row, { user: req.user }), req.user,
             { authorReadOnly: !row.task_standard_visibility });
@@ -3440,7 +3458,7 @@ router.post('/:id/complete', async (req, res) => {
             }
         });
         if (!result.idempotent && !req.frontlinePilot) {
-            void refreshTaskAuthorAlerts(result.task);
+            void refreshTaskAuthorAlerts(result.task, req.user);
             _alertPush();
         }
     } catch (err) {
@@ -4453,7 +4471,7 @@ router.put('/:id', requireTaskMutationActor, async (req, res) => {
             updatedTask.observer_count = updatedTask.observers.length;
         }
 
-        if (old.status !== 'done' && updatedTask.status === 'done') void refreshTaskAuthorAlerts(updatedTask);
+        if (old.status !== 'done' && updatedTask.status === 'done') void refreshTaskAuthorAlerts(updatedTask, req.user);
 
         // v19.10/v0.48.12: Notify only when assignment actually changes.
         if (taskAssigneeChanged(old, updatedTask) && (updatedTask.owner_user_id || updatedTask.assigned_to)) {
@@ -4504,7 +4522,7 @@ router.patch('/:id/status', requireTaskMutationActor, async (req, res) => {
                 reportId: req.body?.reportId || req.body?.report_id,
                 businessScope
             });
-            void refreshTaskAuthorAlerts(result.task);
+            void refreshTaskAuthorAlerts(result.task, req.user);
             _alertPush();
             return res.json({
                 success: true,
@@ -4672,7 +4690,7 @@ router.post('/bulk', requireTaskMutationActor, async (req, res) => {
             URGENT_PRIORITY_ESCALATION_MINUTES,
             URGENT_PRIORITY_NOTIFICATION_COOLDOWN_MINUTES,
             afterCompleted: tasks => {
-                if (!req.frontlinePilot) for (const task of tasks) void refreshTaskAuthorAlerts(task);
+                if (!req.frontlinePilot) for (const task of tasks) void refreshTaskAuthorAlerts(task, req.user);
                 _alertPush();
             },
             afterAssigned: tasks => {

@@ -112,9 +112,10 @@ function emitTaskAssignedToOwner(task = {}, actor = {}, options = {}) {
     }
 }
 
-async function refreshTaskAuthorAlerts(task = {}) {
+async function refreshTaskAuthorAlerts(task = {}, actor = null) {
     const authorId = normalizeNotificationUserId(task.created_by_user_id);
     if (!authorId || authorId === taskOwnerUserId(task) || task.visibility !== 'team') return;
+    if (authorId === normalizeNotificationUserId(actor?.id)) return;
     try {
         const { sendToUser } = require('./websocket');
         // The client must read the notification through its own scoped API session.

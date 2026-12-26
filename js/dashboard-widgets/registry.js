@@ -478,7 +478,7 @@
             currency: '<path d="M16 6H9a4 4 0 0 0 0 8h6a4 4 0 0 1 0 8H6M12 2v20"/>',
             announcements: '<path d="m3 9 15-5v16L3 15zm3 7 2 6m13-12v4"/>'
         };
-        const aliases = { day_timeline: 'nearest_event', afisha_today: 'announcements', bookings_today: 'nearest_event', my_schedule: 'nearest_event', team_tasks: 'tasks', team_online: 'staff_today', hr_overview: 'staff_today', leads_new: 'funnel', alerts: 'event_risk_summary', exceptions: 'event_risk_summary', finance_today: 'quick_stats', director_pnl: 'quick_stats' };
+        const aliases = { day_timeline: 'nearest_event', afisha_today: 'announcements', bookings_today: 'nearest_event', my_schedule: 'nearest_event', team_tasks: 'tasks', repairs_open: 'tasks', team_online: 'staff_today', hr_overview: 'staff_today', leads_new: 'funnel', alerts: 'event_risk_summary', exceptions: 'event_risk_summary', finance_today: 'quick_stats', director_pnl: 'quick_stats' };
         return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[key] || paths[aliases[key]] || '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>') + '</svg>';
     }
 

@@ -132,7 +132,7 @@ ${focusButton}
                         class="focus-task-action-btn secondary"
                         data-dashboard-task-action="snooze"
                         data-dashboard-task-id="${id}"
-                        onclick="${actions}.snoozeDashboardTask(${id}, this, event)"
+                        ${task.category === 'repair' ? 'data-repair="true" ' : ''}onclick="${actions}.snoozeDashboardTask(${id}, this, event)"
                         onpointerdown="event.stopPropagation()"
                         onmousedown="event.stopPropagation()"
                         ${pending ? 'disabled aria-busy="true"' : ''}>

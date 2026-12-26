@@ -2443,6 +2443,10 @@ const DashboardPage = (() => {
         event?.stopPropagation?.();
         const id = Number(taskId || 0);
         if (!id) return;
+        const reason = button?.dataset?.repair
+            ? await window.TaskUiShared.askRepairHoldReason({ category: 'repair' }, 'Чому відкладаєте цей ремонт?')
+            : '';
+        if (reason === null) return;
         return runDashboardTaskAction(id, 'snooze', async currentTaskId => {
             const resp = await fetch(dashboardScopedApiUrl(`/api/tasks/${encodeURIComponent(currentTaskId)}/snooze`), {
                 method: 'POST',
@@ -2452,7 +2456,8 @@ const DashboardPage = (() => {
                 },
                 body: JSON.stringify({
                     hours: 24,
-                    sourceSurface: 'dashboard_my_focus'
+                    sourceSurface: 'dashboard_my_focus',
+                    ...(reason && { reason })
                 })
             });
             return dashboardMutationJson(resp, 'Не вдалося відкласти задачу');

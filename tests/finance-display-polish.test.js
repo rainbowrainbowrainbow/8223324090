@@ -292,11 +292,38 @@ test('a day with only a payment is named as received and every chart colour has 
     assert.deepEqual(bookingsLegend, ['Виручка', 'Кількість бронювань']);
 });
 
-test('income categories say how much of them is still planned', t => {
+test('journal categories do not assume planned bookings have income entries', t => {
     const f = fixture(t);
+    const category = f.el('incomeCats').closest('.fin-cat-section');
+    assert.match(category.textContent, /фінансового журналу за датою визнання/);
     f.window.renderIncomeCategoryNote({ planned: 15000 });
     assert.equal(f.el('incomeCatsNote').hidden, false);
-    assert.match(f.el('incomeCatsNote').textContent.replace(/\s+/g, ' '), /запланованими бронюваннями на 15 000 ₴/);
+    const note = f.el('incomeCatsNote').textContent.replace(/\s+/g, ' ');
+    assert.match(note, /Майбутні події на 15 000 ₴ не входять до «Проведено»/);
+    assert.match(note, /лише за наявності запису доходу/);
     f.window.renderIncomeCategoryNote({ planned: 0 });
     assert.equal(f.el('incomeCatsNote').hidden, true);
+    assert.match(category.textContent, /Дохід може бути записаний до оплати/);
+    f.window.renderInsightsWorkspace();
+    assert.match(f.el('finCatsChart').closest('section').textContent, /фінансового журналу за датою операції/);
+});
+
+test('event value, received money and monthly journal income retain distinct labels and amounts', t => {
+    const f = fixture(t);
+    f.state.analyticsOverview = { finance: {
+        income: 5300, otherIncome: 300, planned: 15000, plannedCount: 2, received: 1700
+    } };
+    f.window.renderExecutiveCards();
+    const cards = [...f.el('faExecutiveZone').querySelectorAll('.fa-exec-card')].map(card =>
+        card.textContent.replace(/\s+/g, ' ').trim());
+    assert.match(cards[0], /Проведено 5 300 ₴ Вартість підтверджених подій до сьогодні включно/);
+    assert.match(cards[0], /інші доходи 300 ₴ · окремо заплановано 15 000 ₴ \(2\)/);
+    assert.match(cards[1], /Отримано 1 700 ₴ Фактичні надходження.*повернень/);
+    assert.match(f.el('dailyChart').closest('.fin-chart').textContent, /фактичні надходження за вирахуванням повернень/);
+    f.window.renderMonthlyChart([{ monthName: 'Січень', income: 7400, expense: 1800 }]);
+    const monthly = f.el('tabMonthly');
+    assert.match(monthly.textContent, /дата визнання.*дата операції/);
+    assert.match(monthly.textContent, /Фактичні надходження.*«Отримано»/);
+    assert.match(monthly.querySelector('.income').title.replace(/\s+/g, ' '), /доходи за обліком 7 400 ₴/);
+    assert.match(monthly.querySelector('.expense').title.replace(/\s+/g, ' '), /витрати за обліком 1 800 ₴/);
 });

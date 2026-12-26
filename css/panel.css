@@ -6,6 +6,37 @@
    SIDEBAR PANEL
    ========================================== */
 
+.timeline-empty-state button.timeline-reserve-room {
+    color: var(--gray-900);
+    background: var(--white);
+    border: 1px solid var(--primary);
+    min-height: 44px;
+    font-weight: 700;
+}
+body.timeline-board .timeline-empty-state .timeline-reserve-room { display: none; }
+
+#bookingRoomOptions > div { margin-top: 12px; }
+#bookingRoomHintMode { display: block; margin-top: 6px; line-height: 1.45; }
+#bookingRentalFreeSection .toggle-label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    text-transform: none;
+}
+#bookingRentalFreeSection input[type="checkbox"] {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    accent-color: var(--primary);
+}
+
+/* Leave space for the reconnect control without covering booking actions. */
+body.panel-open:has(> .crm-connection-lost) #bookingPanel {
+    height: calc(100dvh - var(--crm-tabbar-h, 0px) - 112px);
+    max-height: calc(100dvh - var(--crm-tabbar-h, 0px) - 112px);
+}
+
 .booking-panel {
     --booking-panel-pad-x: 24px;
     --booking-footer-space: calc(28px + env(safe-area-inset-bottom, 0px));
@@ -174,7 +205,7 @@
 
 .booking-context-card {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr) minmax(196px, 1fr) minmax(0, 1fr);
     gap: 10px;
 }
 
@@ -5869,3 +5900,61 @@ html[data-theme="dark"] .booking-menu-position-kind--entertainment {
         min-height: 44px;
     }
 }
+#bookingPromoBox {
+    margin-block: 12px;
+    min-width: 0;
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--gray-50);
+    border: 1px solid var(--gray-200);
+}
+#bookingPromoBox label, #bookingPartyMove label {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--gray-700);
+}
+#bookingPromoBox :is(input, select), #bookingPartyMove input {
+    box-sizing: border-box;
+    font: inherit;
+    font-size: 15px;
+    padding-inline: 10px;
+    border-radius: 9px;
+    border: 1px solid var(--gray-300);
+    background: var(--white);
+    color: var(--gray-900);
+}
+#bookingPromoBox select, #bookingPartyMove input { display: block; margin-block: 6px 12px; }
+#bookingPromoBox :is(input, select):focus-visible, #bookingPartyMove input:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+}
+#bookingPromoCheck, #bookingPartyScope {
+    flex: 1 0 auto;
+    background: var(--primary-50);
+    border: 1px solid var(--primary);
+    color: var(--primary-dark);
+    border-radius: 9px;
+    padding: 9px 14px;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+#bookingPromoMessage:not(:empty) { display: block; font-size: 13px; margin-top: 8px; }
+#bookingPromoMessage[data-state="error"] { color: var(--danger); }
+#bookingPromoMessage[data-state="applied"] { color: var(--primary-dark); font-weight: 700; }
+#bookingPromoProgram { width: 100%; min-width: 0; min-height: 44px; }
+#bookingPromoProgramLabel[hidden], #bookingPromoBox[hidden], #extraHostPrograms[hidden] { display: none; }
+.booking-promo-row { display: flex; gap: 8px; margin-block: 5px; flex-wrap: wrap; }
+.booking-promo-row input { min-width: 0; flex: 1 1 115px; text-transform: uppercase; }
+.booking-promo-row > * { min-height: 44px; }
+#extraHostPrograms label { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+#extraHostPrograms input { width: auto; flex-shrink: 0; }
+#bookingPartyMove {
+    padding: 10px 12px;
+    border: 1px solid var(--border, #ccd6da);
+    border-radius: 12px;
+}
+#bookingPartyMove summary { cursor: pointer; font-weight: 600; }
+#bookingPartyMove label, #bookingPartyMove small { display: block; margin-block: 8px; }
+#bookingPartyMove input, #bookingPartyScope { display: block; width: 100%; max-width: 100%; min-height: 42px; }

@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const zlib = require('node:zlib');
 const path = require('node:path');
+const requirePlaywright = require('../helpers/playwright');
 const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -59,20 +60,6 @@ const BUSINESS_PROFILE = {
     scope: { mode: 'single', activeContext: 'event_genix', selectedContexts: ['event_genix'], readOnly: false },
     businesses: [{ key: 'event_genix', id: 'event_genix', businessContext: 'event_genix', modules: { enabled: { chat: true } } }]
 };
-
-function requirePlaywright() {
-    try {
-        return require('playwright');
-    } catch (error) {
-        for (const entry of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-            const normalized = entry.replace(/[\\/]+$/, '');
-            if (!/node_modules[\\/]?\.bin$/i.test(normalized)) continue;
-            const packageDir = path.join(path.dirname(normalized), 'playwright');
-            if (fs.existsSync(packageDir)) return require(packageDir);
-        }
-        throw error;
-    }
-}
 
 function createStaticServer() {
     const server = http.createServer((req, res) => {
@@ -197,6 +184,11 @@ async function openChat(browser, baseUrl, device, options = {}) {
         serviceWorkers: 'block', locale: 'uk-UA', reducedMotion: options.reducedMotion || 'no-preference', ...device
     });
     await context.addInitScript(installPhone, { user: USER, permissions: AUTH_PERMISSIONS, dark: options.dark });
+    // Keep the delayed push banner from resizing the feed during geometry checks.
+    // chat-composer-layout-browser-smoke covers the banner itself.
+    if (options.dismissPush) {
+        await context.addInitScript(() => localStorage.setItem('crm:push:banner-dismissed-at', String(Date.now())));
+    }
     await installRoutes(context, baseUrl, state);
     const page = await context.newPage();
     page.setDefaultTimeout(20000);
@@ -240,7 +232,7 @@ const CHECKS = {
         const check = async ([name, device, dark]) => {
             const channels = makeChannels();
             channels.push({ ...channels[1], id: 3, name: 'Анна Тестова', isDm: true, dmOtherUserId: 2, unreadCount: 0 });
-            const chat = await openChat(browser, baseUrl, device, { dark, channels, messages: { 1: makeMessages(40) } });
+            const chat = await openChat(browser, baseUrl, device, { dark, channels, dismissPush: true, messages: { 1: makeMessages(40) } });
             const { page } = chat;
             const look = () => page.evaluate(() => {
                 const box = selector => {
@@ -302,7 +294,7 @@ const CHECKS = {
     // With one to three messages the phone keyboard must not hide them.
     async keyboard(browser, baseUrl) {
         for (const count of [1, 2, 3, 50]) {
-            const chat = await openChat(browser, baseUrl, PHONE, { messages: { 1: makeMessages(count) } });
+            const chat = await openChat(browser, baseUrl, PHONE, { dismissPush: true, messages: { 1: makeMessages(count) } });
             const { page } = chat;
             const look = () => page.evaluate(() => {
                 const rows = [...document.querySelectorAll('.chat-message')].map(el => el.getBoundingClientRect());

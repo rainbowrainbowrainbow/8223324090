@@ -85,11 +85,11 @@ const PAYMENT_LABELS = {
     mixed: 'Змішаний'
 };
 
-// «Проведено» is the value of bookings that already took place; «Отримано» is money that really came in.
-function plannedMoneyNote(money) {
-    return Number(money?.planned) > 0
-        ? `Ще заплановано ${formatMoney(money.planned)} (${Number(money.plannedCount) || 0})`
-        : 'Ціна бронювань, що вже відбулися';
+function heldMoneyNote(money) {
+    const parts = ['Вартість підтверджених подій до сьогодні включно'];
+    if (Number(money.otherIncome) > 0) parts.push(`інші доходи ${formatMoney(money.otherIncome)}`);
+    if (Number(money.planned) > 0) parts.push(`окремо заплановано ${formatMoney(money.planned)} (${Number(money.plannedCount) || 0})`);
+    return parts.join(' · ');
 }
 
 const DEPT_LABELS = {
@@ -642,13 +642,13 @@ function renderCategoryBreakdown(incomeData, expenseData) {
     renderCatSection('expenseCats', expenseData, '#EF4444');
 }
 
-// Categories list every booking of the period, so they exceed «Проведено» by the planned part.
+// Planned value comes from bookings, independently of the income entries in the journal.
 function renderIncomeCategoryNote(totals = {}) {
     const el = document.getElementById('incomeCatsNote');
     if (!el) return;
     const planned = Number(totals.planned) || 0;
     el.hidden = planned <= 0;
-    el.textContent = planned > 0 ? `Разом із запланованими бронюваннями на ${formatMoney(planned)}, яких немає в «Проведено».` : '';
+    el.textContent = planned > 0 ? `Майбутні події на ${formatMoney(planned)} не входять до «Проведено». Тут вони враховані лише за наявності запису доходу за цей період.` : '';
 }
 
 function renderCatSection(elId, data, color) {
@@ -698,17 +698,16 @@ function renderExecutiveCards() {
         return;
     }
     const { finance, income, received, expense, profit, margin } = financeMetricParts();
-    const otherIncome = Number(finance.otherIncome) || 0;
     el.innerHTML = `
         <article class="fa-exec-card green">
             <div class="fa-exec-label">Проведено</div>
             <div class="fa-exec-value">${formatMoney(income)}</div>
-            <div class="fa-exec-meta">${plannedMoneyNote(finance)}${otherIncome > 0 ? ` · з них інші доходи ${formatMoney(otherIncome)}` : ''}</div>
+            <div class="fa-exec-meta">${heldMoneyNote(finance)}</div>
         </article>
         <article class="fa-exec-card blue">
             <div class="fa-exec-label">Отримано</div>
             <div class="fa-exec-value">${formatMoney(received)}</div>
-            <div class="fa-exec-meta">Оплати, підтверджені завдатки й каса</div>
+            <div class="fa-exec-meta">Фактичні надходження з урахуванням завдатків і повернень</div>
         </article>
         <article class="fa-exec-card red">
             <div class="fa-exec-label">Витрати</div>
@@ -786,7 +785,7 @@ function renderInsightsWorkspace() {
                 </div></section>
             <section class="an-chart-container"><h3 class="an-chart-title">Топ програм за виручкою</h3><div id="topProgramsChart"></div></section>
         </div>
-        <section class="an-chart-container"><h3 class="an-chart-title">Фінансові категорії</h3><p class="fa-scope-note">Доходи тут разом із запланованими бронюваннями, тому можуть бути більші за «Проведено».</p><div id="finCatsChart"></div></section>
+        <section class="an-chart-container"><h3 class="an-chart-title">Фінансові категорії</h3><p class="fa-scope-note">Доходи й витрати з фінансового журналу за датою операції. Дохід за бронюванням може потрапити сюди ще до події та оплати.</p><div id="finCatsChart"></div></section>
         <div id="comparisonContent"></div>
         <div id="dealsLifecycleContent"></div>
         <section class="an-section">
@@ -940,8 +939,8 @@ function renderMonthlyChart(months) {
         return `
             <div class="fin-bar-group">
                 <div class="fin-bar-pair">
-                    <div class="fin-bar income" style="height:${incH}px" title="${m.monthName}: ${formatMoney(m.income)}"></div>
-                    <div class="fin-bar expense" style="height:${expH}px" title="${m.monthName}: ${formatMoney(m.expense)}"></div>
+                    <div class="fin-bar income" style="height:${incH}px" title="${m.monthName} · доходи за обліком ${formatMoney(m.income)}"></div>
+                    <div class="fin-bar expense" style="height:${expH}px" title="${m.monthName} · витрати за обліком ${formatMoney(m.expense)}"></div>
                 </div>
                 <div class="fin-bar-label">${SHORT_MONTHS[i]}</div>
             </div>

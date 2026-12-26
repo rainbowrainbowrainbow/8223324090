@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const requirePlaywright = require('../helpers/playwright');
 const { TABS, tabsForRole } = require('../../js/chat-app-mode');
 const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
 
@@ -61,20 +62,6 @@ const BUSINESS_PROFILE = {
     businesses: [{ key: 'event_genix', id: 'event_genix', businessContext: 'event_genix', modules: { enabled: { chat: true } } }]
 };
 const CHANNELS = [{ id: 1, name: 'Загальний', type: 'group', unreadCount: 0, memberCount: 3, isDm: false }];
-
-function requirePlaywright() {
-    try {
-        return require('playwright');
-    } catch (error) {
-        for (const entry of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-            const normalized = entry.replace(/[\\/]+$/, '');
-            if (!/node_modules[\\/]?\.bin$/i.test(normalized)) continue;
-            const packageDir = path.join(path.dirname(normalized), 'playwright');
-            if (fs.existsSync(packageDir)) return require(packageDir);
-        }
-        throw error;
-    }
-}
 
 function createStaticServer() {
     const server = http.createServer((req, res) => {

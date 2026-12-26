@@ -570,7 +570,7 @@
             ? $('catalogCheckoutActions')
             : $('defaultCheckoutActions');
         if (!target) return;
-        ['paymentTenderGroup', 'createPaymentOrderBtn', 'cancelDraftOrderBtn', 'createPaymentDisabledReason']
+        ['cashierPromo', 'paymentTenderGroup', 'createPaymentOrderBtn', 'cancelDraftOrderBtn', 'createPaymentDisabledReason']
             .map(id => $(id))
             .filter(Boolean)
             .forEach(el => target.appendChild(el));
@@ -2534,6 +2534,12 @@
             const lineDiscount = rows[index].querySelector('[data-catalog-line-discount]');
             if (lineDiscount) lineDiscount.hidden = true;
         }
+        if (promoPreview) {
+            let key;
+            try { key=JSON.stringify(promoInput(buildCatalogSalePayload())); } catch { key=null; }
+            if (promoPreview.key!==key) clearPromo();
+            else finalTotalMinor=BigInt(Math.round(promoPreview.offer.finalPrice*100));
+        }
         const discountTotalMinor = originalTotalMinor - finalTotalMinor;
         setText('catalogOriginalTotal', formatMoneyMinor(String(originalTotalMinor)));
         setText('catalogDiscountTotal', formatMoneyMinor(String(discountTotalMinor)));
@@ -2719,6 +2725,83 @@
             }
             return { itemCode, quantityMillis };
         });
+    }
+
+    let promoPreview=null, promoRequest=0;
+    function promoInput(payload) {
+        return {
+            code:$('cashierPromoCode')?.value.trim().toUpperCase() || '',
+            customerId:Number($('cashierPromoCustomer')?.value) || null,
+            businessContext:payload.businessContext,items:payload.items,
+            discountCodes:payload.discountCodes,admissionTicket:payload.admissionTicket
+        };
+    }
+    function promoPayload(payload) {
+        const input=promoInput(payload);
+        if (!input.code && !input.customerId) return payload;
+        if (!promoPreview || promoPreview.key!==JSON.stringify(input)) {
+            $('cashierPromo').open=true;
+            throw Object.assign(new Error('Спочатку перевірте промокод і суму кнопкою «Застосувати».'),{code:'promo_review'});
+        }
+        return {...payload,promoCode:input.code,promoCustomerId:input.customerId,promoExpectedPrice:promoPreview.offer.finalPrice};
+    }
+    function clearPromo(erase=false) {
+        promoPreview=null;
+        promoRequest++;
+        setText('cashierPromoResult','');
+        if (erase && $('cashierPromo')) {
+            $('cashierPromoCode').value='';
+            $('cashierPromoSearch').value='';
+            $('cashierPromoCustomer').replaceChildren();
+            $('cashierPromoCustomer').classList.add('hidden');
+        }
+    }
+    function bindCashierPromo() {
+        const panel=$('cashierPromo');
+        if (!panel || !canAccess('promos.apply')) return;
+        panel.classList.remove('hidden');
+        const customer=$('cashierPromoCustomer');
+        let timer,lookup=0;
+        $('cashierPromoSearch').oninput=e=>{
+            const text=e.target.value.trim();
+            const generation=++lookup;
+            clearTimeout(timer);
+            customer.replaceChildren();
+            customer.classList.add('hidden');
+            if (text.length<2) return;
+            timer=setTimeout(async()=>{
+                try {
+                    const params=new URLSearchParams({q:text,businessContext:assertSelectedRouteScope().businessContext});
+                    const rows=await apiRequest('/api/customers/search?'+params,{headers:apiHeaders(),timeoutMs:PAGE_LOAD_TIMEOUT_MS});
+                    if (generation!==lookup || text!==$('cashierPromoSearch').value.trim()) return;
+                    customer.replaceChildren(new Option(rows.length?'Оберіть клієнта':'Клієнта не знайдено',''),
+                        ...rows.map(c=>new Option(c.name+' · №'+c.id,c.id)));
+                    customer.classList.remove('hidden');
+                } catch { if (lookup===generation) setText('cashierPromoResult','Не вдалося завантажити клієнтів.'); }
+            },300);
+        };
+        const invalidate=()=>{
+            clearPromo();
+            if (state.saleMode==='catalog_sale') updateCatalogCartSummary();
+        };
+        panel.addEventListener('input',invalidate);
+        for (const id of ['paymentDate','paymentKidsCount','paymentAdultsCount','catalogDiscountRule']) $(id)?.addEventListener('input',invalidate);
+        $('cashierPromoClear').onclick=()=>{clearPromo(true);invalidate();};
+        $('cashierPromoApply').onclick=async()=>{
+            invalidate();
+            const generation=promoRequest;
+            try {
+                const payload=state.saleMode==='catalog_sale' ? buildCatalogSalePayload() : buildAdmissionTicketPayload();
+                const input=promoInput(payload);
+                if (!input.code && !input.customerId) return setText('cashierPromoResult','Введіть код або оберіть клієнта.');
+                setText('cashierPromoResult','Перевіряємо умови…');
+                const offer=await apiRequest('/api/loyalty/promos/quote',{method:'POST',headers:apiHeaders(),body:JSON.stringify(input),timeoutMs:PAGE_LOAD_TIMEOUT_MS});
+                if (generation!==promoRequest) return;
+                promoPreview={key:JSON.stringify(input),offer};
+                setText('cashierPromoResult',offer.reason+' Знижка '+offer.discountAmount+' ₴. До оплати '+offer.finalPrice+' ₴. Резерв після створення оплати — 15 хв.');
+                if (state.saleMode==='catalog_sale') updateCatalogCartSummary();
+            } catch(error) { if (generation===promoRequest) setText('cashierPromoResult',paymentUiError(error)); }
+        };
     }
 
     function buildCatalogSalePayload() {
@@ -3360,7 +3443,7 @@
                     return;
                 }
                 repeatedDraft = Boolean(createDraft()?.payload);
-                const payload = createDraft()?.payload || (state.saleMode === 'catalog_sale' ? buildCatalogSalePayload() : buildAdmissionTicketPayload());
+                const payload = createDraft()?.payload || promoPayload(state.saleMode === 'catalog_sale' ? buildCatalogSalePayload() : buildAdmissionTicketPayload());
                 const idempotencyKey = getCreateIdempotencyKey();
                 window.localStorage.setItem(storageKey('createDraft'), JSON.stringify({ ...createDraft(), payload }));
                 const endpoint = state.saleMode === 'catalog_sale'
@@ -3388,7 +3471,7 @@
             // A terminal refusal comes earlier: it proves that only for the first attempt of this draft.
             const rejectedBeforeCreate = terminalRejected
                 ? !repeatedDraft
-                : [400, 403, 404, 422].includes(Number(error?.status)) || code === 'catalog_item_unavailable';
+                : [400, 403, 404, 422].includes(Number(error?.status)) || code === 'catalog_item_unavailable' || code.startsWith('promo_');
             if (rejectedBeforeCreate && !storageGet('lastOrderId')) clearCreateIdempotencyKey();
             notify(paymentUiError(error), 'error');
             if (terminalRejected) await refreshTerminalSession({ silent: true });
@@ -3658,6 +3741,7 @@
     }
 
     function paymentUiError(error) {
+        if (error?.code?.startsWith('promo_')) return error.message;
         const code = error?.name === 'AbortError' ? 'request_timeout' : (error?.code || error?.message);
         const details = error?.details && typeof error.details === 'object' ? error.details : {};
         const unavailableItems = (Array.isArray(details.itemCodes) ? details.itemCodes : [])
@@ -3809,6 +3893,8 @@
         setText('cashierHeroDescription', `Продаж RCP-${order.id}`);
         setText('paymentSnapshotTitle', paymentConfirmed ? 'Поточний продаж' : 'Підтвердження грошей');
         setText('internalReceiptLabel', `RCP-${order.id} · ${INTERNAL_RECEIPT_TEXT}`);
+        const applied = order.sourceSnapshot?.promotion;
+        setText('cashierPromoReceipt', applied ? (applied.code || 'Лояльність')+' · '+applied.originalPrice+' ₴ − '+applied.discountAmount+' ₴' : '');
         setText('paymentTotalAmount', formatMoneyMinor(order.totalAmountMinor));
         setText('cardExactAmount', formatMoneyMinor(order.totalAmountMinor));
         renderItems(items);
@@ -6330,6 +6416,7 @@
     }
 
     function resetForNextCustomer() {
+        clearPromo(true);
         if (state.confirmOutcomePending || !orderAllowsNextCustomer() || state.createInFlight || state.confirmInFlight) return;
         if (!unresolvedQueueIsFresh()) {
             notify(queueUnavailableReason(), 'error');
@@ -6367,6 +6454,7 @@
         updateCatalogCartSummary();
         setText('cashierHeroDescription', 'Новий продаж');
         setText('paymentSnapshotTitle', 'Оплата');
+        setText('cashierPromoReceipt','');
         setText('internalReceiptLabel', 'RCP-* · номер продажу CRM');
         setStatus('cashierPaymentStatus', 'unpaid');
         setStatus('cashierFiscalStatus', 'not_created');
@@ -6618,6 +6706,7 @@
                 setDenied('Немає доступу до сторінки оплати або запуску спільного термінала. Розширений доступ до фінансів для цієї сторінки не потрібен.');
                 return;
             }
+            bindCashierPromo();
             await loadRouteOptions();
             await loadLocalQaStatus();
             await loadSelectedRouteWorkspace();

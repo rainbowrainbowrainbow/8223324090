@@ -64,7 +64,7 @@ const ROOT_HTML_SURFACE = [
         canonicalPath: '/center',
         owner: 'center',
         status: 'canonical-page',
-        aliases: [],
+        aliases: ['/promos'],
         purpose: 'Entertainment center operations page.'
     },
     {

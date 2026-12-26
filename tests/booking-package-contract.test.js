@@ -931,6 +931,7 @@ function createMultiActivityScheduleHarness(options = {}) {
         },
         getProductsSync: () => programs,
         isParkTimelineBookingMode: () => true,
+        isBookingKitchenEnabled: () => options.lineId === 'banquet-service',
         isMaysternyaBookingContext: () => false,
         isEducationTimelineBookingMode: () => false,
         isPinataProgram: program => String(program?.category || '').toLowerCase() === 'pinata',
@@ -1247,6 +1248,7 @@ function createBookingDrawerSummaryHarness(options = {}) {
         toBookingMoney: value => Math.round(Number(value || 0) * 100) / 100,
         formatPrice: value => `${Number(value || 0)} грн`,
         bookingActivityPriceValue: program => Math.round(Number(program?.price || 0) * 100) / 100,
+        bookingActivityPriceLabel: program => `${Number(program?.price || 0)} грн`,
         formatBookingPackageEntryAmount: entry => `${Number(entry?.subtotal || 0)} грн`,
         formatBookingMenuPositionQuantity: item => `${item.quantity} portions`,
         getSelectedActivityScheduleRows: () => options.scheduleRows || [
@@ -1507,6 +1509,62 @@ test('booking drawer package summary renders all selected activities, pinata det
     assert.match(text, /рекомендована група: до 15 дітей/);
     assert.equal(bookingSummaryRowValue(ctx, 'Сума тривалостей активностей'), '45 хв');
     assert.doesNotMatch(text, /за активностями|макс\./);
+});
+
+test('banquet edit preview includes the saved host, discount, confirmed deposit, and actual menu minimum', () => {
+    const ctx = createBookingDrawerSummaryHarness();
+    ctx.BookingDrawerState.banquetEditContext = {
+        groupId: 'G-1', primaryIsActivity: true,
+        primaryBooking: { programId: 'pinata', extraData: { promotion: { discountAmount: 70 } } },
+        activities: [{ programId: 'bubble', extraData: { extraHost: {
+            lineId: 'other', minutes: 30, amount: 350, hourlyRate: 700
+        } } }]
+    };
+    ctx.BookingPackageState.menuWorkflow = {
+        mode: 'actual', status: 'awaiting_actual', minimumSnapshot: { minimumAmount: 2500 }
+    };
+    ctx.getBookingDepositFormData = () => ({ provided: true, expectedAmount: 900 });
+    ctx.BookingDrawerState.depositHydration = { status: 'loaded', confirmedAmount: 300 };
+    ctx.__summaryHooks.renderBookingPackageSummary();
+    assert.equal(bookingSummaryRowValue(ctx, 'Додатковий ведучий · 30 хв'), '350 грн');
+    assert.equal(bookingSummaryRowValue(ctx, 'Донарахування до мінімуму меню'), '2000 грн');
+    assert.equal(bookingSummaryRowValue(ctx, 'Знижка'), '−70 грн');
+    assert.equal(bookingSummaryRowValue(ctx, 'Попередня сума'), '5880 грн');
+    assert.equal(bookingSummaryRowValue(ctx, 'Залишок після завдатку'), '5580 грн');
+    ctx.BookingDrawerState.depositHydration.confirmedAmount = 0;
+    ctx.__summaryHooks.renderBookingPackageSummary();
+    assert.equal(bookingSummaryRowValue(ctx, 'До оплати'), '5880 грн');
+});
+
+test('the drawer withholds partial totals and amount due until a child count is valid', () => {
+    const ctx = createBookingDrawerSummaryHarness();
+    ctx.getBookingDepositFormData = () => ({ provided: true, expectedAmount: 500 });
+    ctx.BookingDrawerState.depositHydration = { status: 'loaded', confirmedAmount: 200 };
+    ctx.getSmartBookingValidationState = () => ({ canSubmit: false, issues: [{ key: 'kids_count' }] });
+    ctx.__summaryHooks.renderBookingPackageSummary();
+    assert.equal(bookingSummaryRowByLabel(ctx, 'Разом'), null);
+    assert.equal(bookingSummaryRowByLabel(ctx, 'Залишок після завдатку'), null);
+    assert.equal(bookingSummaryRowByLabel(ctx, 'Активності'), null);
+    ctx.getSmartBookingValidationState = () => ({ canSubmit: true, issues: [] });
+    ctx.__summaryHooks.renderBookingPackageSummary();
+    assert.equal(bookingSummaryRowValue(ctx, 'Разом'), '3600 грн');
+    assert.equal(bookingSummaryRowValue(ctx, 'Залишок після завдатку'), '3400 грн');
+});
+
+test('the drawer quotes the selected extra host intervals only while checked', () => {
+    const ctx = createBookingDrawerSummaryHarness();
+    let selected = true;
+    ctx.window.BookingPriceControls = {
+        participation: programs => selected ? { minutes: programs[1].duration, amount: 350 } : { amount: 0 },
+        updateOffer: () => 0
+    };
+    ctx.__summaryHooks.renderBookingPackageSummary();
+    assert.equal(bookingSummaryRowValue(ctx, 'Додатковий ведучий · 30 хв'), '350 грн');
+    assert.equal(bookingSummaryRowValue(ctx, 'Разом'), '3950 грн');
+    selected = false;
+    ctx.__summaryHooks.renderBookingPackageSummary();
+    assert.equal(bookingSummaryRowByLabel(ctx, 'Додатковий ведучий · 30 хв'), null);
+    assert.equal(bookingSummaryRowValue(ctx, 'Разом'), '3600 грн');
 });
 
 test('booking drawer package summary uses the edited custom activity duration', () => {
@@ -4641,7 +4699,7 @@ test('booking workspace exposes adaptive event toggle, client, lead, kitchen, su
     assert.match(bookingJs, /Завантажую меню/);
     assert.match(bookingJs, /Меню ще не налаштоване/);
     assert.match(bookingJs, /Очистити пошук/);
-    assert.match(bookingJs, /const hasEvent = roomFirst \? false : true;/);
+    assert.match(bookingJs, /const hasEvent = getBookingWorkspaceHasEvent\(\);/);
     assert.match(bookingJs, /ROOM_FIRST_BANQUET_SERVICE_LINE_ID = 'banquet-service'/);
     assert.match(bookingJs, /resourceType: 'service'/);
     assert.match(bookingJs, /prefillRoomFirstCustomerFromRoomLine/);
@@ -4678,7 +4736,7 @@ test('booking workspace exposes adaptive event toggle, client, lead, kitchen, su
     assert.match(bookingJs, /formatBookingValidationList/);
     assert.match(bookingJs, /showBookingValidationErrors/);
     assert.match(bookingJs, /submitBtn\.disabled = false/);
-    assert.match(bookingJs, /setAttribute\('aria-disabled', validation\.canSubmit \? 'false' : 'true'\)/);
+    assert.match(bookingJs, /submitBtn\.setAttribute\('aria-disabled', String\(isEducationTimelineBookingMode\(\) && !validation\.canSubmit\)\)/, 'the park issues list stays actionable while incomplete lessons signal that saving is blocked');
     assert.match(bookingJs, /collectCreatedBookingRecords/);
     assert.match(bookingJs, /NO_EVENT_TIMELINE_DURATION/);
     assert.doesNotMatch(bookingJs, /function getBookingScenarioContentState/);
@@ -5116,7 +5174,7 @@ test('activity-first kitchen room open initializes source context after programm
         bookingJs.indexOf('async function openBookingPanel')
     );
 
-    assert.match(openPanelBlock, /await loadBookingRoomResourcesForSelect\(\{ selectedRoom: line\.name \}\);[\s\S]*ensureTimelineRoomOption\(line\.name,\s*\{[\s\S]*resourceId:[\s\S]*resourceType:[\s\S]*document\.getElementById\('roomSelect'\)\.value = line\.name;/);
+    assert.match(openPanelBlock, /await loadBookingRoomResourcesForSelect\(\{ selectedRoom: options\.emptyRoom \? '' : line\.name \}\);[\s\S]*ensureTimelineRoomOption\(line\.name,\s*\{[\s\S]*resourceId:[\s\S]*resourceType:[\s\S]*document\.getElementById\('roomSelect'\)\.value = options\.emptyRoom \? '' : line\.name;/);
     assert.match(openPanelBlock, /await refreshBookingRoomAvailabilityForSelectedDate\(\);\s*if \(stale\(\)\) return false;\s*if \(!options\.leadContext && !appliedExplicitBanquetContext && !BookingDrawerState\.legacyReplacementMode\) \{\s*await initializeRoomFirstBookingSourceContext\(\);/);
     assert.match(initBlock, /handleBookingRoomSelectionContextChange\(\)/);
     assert.match(initBlock, /BookingDrawerState\.roomSelectionBanquetContext\?\.sourceBookingId/);
@@ -6437,6 +6495,47 @@ test('booking update calculates package only after locked legacy data and canoni
         false,
         'an unvalidated client quote must not overwrite the legacy package base before canonical resolution'
     );
+});
+
+test('per-child amounts follow a workshop in either position and never truncate invalid input', t => {
+    const context = createBookingChildrenCountHarness({ kitchenEnabled: false });
+    const fixed = { id: 'show', price: 1200 };
+    const workshop = { id: 'mk_tshirt', perChild: true, price: 540 };
+    const dom = new JSDOM(`<div id="kidsCountSection"><label></label><input id="kidsCountInput"></div>
+        <div id="tshirtSizesSection"><input id="tshirtM" value="3"></div><input id="banquetGuests">`);
+    t.after(() => dom.window.close());
+    context.document = dom.window.document;
+    const get = id => context.document.getElementById(id);
+    context.isParkTimelineBookingMode = () => true;
+    context.toBookingMoney = Number;
+    context.formatPrice = String;
+    context.getPinataModeValue = () => 'none';
+    context.isPinataProgram = () => false;
+    const source = read('js', 'booking.js');
+    vm.runInContext(['syncBookingParticipantFields', 'validBookingChildCount', 'bookingActivityBasePriceValue',
+        'bookingActivityPriceValue', 'bookingActivityPriceLabel', 'getProgramBasePrice', 'resetBookingTshirtSizes']
+        .map(name => extractNamedFunction(source, name)).join('\n'), context);
+    for (const programs of [[fixed, workshop], [workshop, fixed], [workshop]]) {
+        context.syncBookingParticipantFields(programs);
+        assert.equal(get('kidsCountInput').required, true);
+        assert.equal(get('tshirtSizesSection').classList.contains('hidden'), false);
+        assert.equal(get('tshirtM').value, '3');
+    }
+    for (const kitchen of [false, true]) {
+        context.isBookingKitchenEnabled = () => kitchen;
+        for (const value of ['', '0', '-1', '1.5', '51', '999', '2x', '1e1', '1', '8', '50']) {
+            get(kitchen ? 'banquetGuests' : 'kidsCountInput').value = value;
+            const expected = ['1', '8', '50'].includes(value) ? Number(value) * 540 : 0;
+            assert.equal(context.bookingActivityBasePriceValue(workshop), expected, value);
+            assert.equal(context.getProgramBasePrice(workshop), expected, value);
+            assert.equal(context.bookingActivityPriceLabel(workshop), expected ? String(expected) : '540/дит');
+            assert.equal(context.bookingActivityBasePriceValue(fixed), 1200);
+        }
+    }
+    context.syncBookingParticipantFields([fixed]);
+    assert.equal(get('kidsCountInput').required, false);
+    assert.equal(get('tshirtSizesSection').classList.contains('hidden'), true);
+    assert.equal(get('tshirtM').value, '0');
 });
 
 test('booking children count source preserves explicit banquet zero separately from empty fields', () => {

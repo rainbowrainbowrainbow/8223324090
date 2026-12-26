@@ -16,6 +16,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const requirePlaywright = require('../helpers/playwright');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TARGET_URL = process.argv.find(arg => /^https?:\/\//i.test(arg))
@@ -48,20 +49,6 @@ function readEnv(...names) {
 function fail(message) {
     console.error(`Customer card layout browser smoke failed: ${message}`);
     process.exit(1);
-}
-
-function requirePlaywright() {
-    try {
-        return require('playwright');
-    } catch (error) {
-        for (const entry of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-            const normalized = entry.replace(/[\\/]+$/, '');
-            if (!/node_modules[\\/]?\.bin$/i.test(normalized)) continue;
-            const packageDir = path.join(path.dirname(normalized), 'playwright');
-            if (fs.existsSync(packageDir)) return require(packageDir);
-        }
-        throw error;
-    }
 }
 
 function normalizeBase(value) {

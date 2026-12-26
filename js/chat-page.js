@@ -3730,13 +3730,17 @@
     _applyWallpaper();
     setTimeout(_loadMyPreferences, 500);
 
-    // Keep the mute flag in sync on the open channel and in the channel list
-    // (sounds and the list icon read it from there).
-    function _setChannelMuted(channelId, muted) {
-        if (_currentChannel && String(_currentChannel.id) === String(channelId)) _currentChannel.muted = muted;
-        var listed = (_channels || []).find(function (c) { return String(c.id) === String(channelId); });
-        if (listed) listed.muted = muted;
-        if (typeof _renderChannels === 'function') _renderChannels();
+    // The response belongs to the requested channel, even if another chat is now open.
+    async function _setChannelMuted(channelId, muted) {
+        var result = await _api('PUT', '/channels/' + channelId + '/mute', { muted: muted });
+        if (!result || typeof result.muted !== 'boolean') throw new Error('Missing channel mute state');
+        var listed = _findChannel(channelId);
+        if (listed) listed.muted = result.muted;
+        if (_isOpenChannel(channelId)) {
+            _currentChannel.muted = result.muted;
+            _paintMuteState(result.muted);
+        }
+        _renderChannels();
     }
 
     async function _toggleChannelPinned(ch) {
@@ -3770,16 +3774,14 @@
         }
         var menuItem = document.getElementById('chatMoreMute');
         if (menuItem) menuItem.textContent = label;
+        var toggle = document.getElementById('_infoPanelMute');
+        if (toggle) toggle.checked = !muted;
     }
     if (_muteBtn) {
         _muteBtn.addEventListener('click', async function () {
             if (!_currentChannel) return;
             try {
-                var result = await _api('PUT', '/channels/' + _currentChannel.id + '/mute', { muted: !_currentChannel.muted });
-                if (result) {
-                    _setChannelMuted(_currentChannel.id, !!result.muted);
-                    _paintMuteState(!!result.muted);
-                }
+                await _setChannelMuted(_currentChannel.id, !_currentChannel.muted);
             } catch (err) {
                 console.error('[Chat] Mute error:', err);
                 if (typeof showNotification === 'function') showNotification('Не вдалося змінити сповіщення. Спробуйте ще раз', 'error');
@@ -4189,7 +4191,8 @@
 
     async function _sendThreadReply() {
         if (!_currentThreadId || !_threadInput) return;
-        var content = _threadInput.value.trim();
+        var draftText = _threadInput.value;
+        var content = draftText.trim();
         if (!content) return;
         var threadId = _currentThreadId;
         var threadKeyText = threadId + '\n' + content;
@@ -4200,13 +4203,18 @@
             var reply = await _apiTimed('POST', '/messages/' + threadId + '/thread', { content: content, clientMessageId: threadKey });
             if (!reply) throw new Error('Немає відповіді від сервера');
             _forgetStableSendKey('thread', threadKeyText);
-            // The server has the reply: that thread's saved draft is done. The panel may show another
-            // thread by now, so the field is only cleared for the same thread and unchanged text.
-            _composerStore.clear(_composerThreadKey(threadId));
-            if (String(_currentThreadId) === String(threadId) && _threadInput.value.trim() === content) { _threadInput.value = ''; _paintDraft(_threadInput); }
-
-            // Add to thread panel
-            if (String(_currentThreadId) === String(threadId)) _appendThreadMessage(reply);
+            // The next draft may already be in the field or saved when the panel closed.
+            if (String(_currentThreadId) === String(threadId)) {
+                if (_threadInput.value === draftText) {
+                    _threadInput.value = '';
+                    _paintDraft(_threadInput);
+                }
+                _composerSaveThread();
+                _appendThreadMessage(reply);
+            } else {
+                var key = _composerThreadKey(threadId);
+                if (_composerStore.load(key).text === draftText) _composerStore.clear(key);
+            }
         } catch (err) {
             console.error('[Chat] Thread reply error:', err);
             var threadFailure = _classifySendFailure(err);
@@ -5237,9 +5245,7 @@
         if (muteEl) {
             muteEl.addEventListener('change', async function() {
                 try {
-                    var result = await _api('PUT', '/channels/' + _currentChannel.id + '/mute', { muted: !muteEl.checked });
-                    _setChannelMuted(_currentChannel.id, !!(result && result.muted));
-                    _paintMuteState(!!_currentChannel.muted);
+                    await _setChannelMuted(infoChannel.id, !muteEl.checked);
                 } catch(e) {
                     console.error('[Chat] Mute error:', e);
                     muteEl.checked = !muteEl.checked;
@@ -8231,6 +8237,8 @@
             }
         });
         _plusMenu.addEventListener('keydown', function (e) {
+            // A picker can open one tick before focus leaves its hidden menu item.
+            if (!_plusMenuIsOpen()) return;
             var items = _plusItems();
             var idx = items.indexOf(document.activeElement);
             if (e.key === 'ArrowDown') { e.preventDefault(); items[(idx + 1) % items.length].focus(); }

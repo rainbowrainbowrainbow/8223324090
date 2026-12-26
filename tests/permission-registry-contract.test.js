@@ -100,13 +100,13 @@ test('registry describes the current page catalog and active action contract', (
     const pageKeys = registry.PAGE_PERMISSIONS.map(entry => entry.key);
     const actionKeys = registry.ACTION_PERMISSIONS.filter(entry => entry.deprecated !== true).map(entry => entry.key);
 
-    assert.equal(pageKeys.length, 44);
+    assert.equal(pageKeys.length, 45);
     assert.equal(pageKeys.includes('/copilot'), false);
     // Entries in the access-fix stream blocks are counted separately so stream
     // merges do not fight over these numbers.
     const baselineActions = registry.ACTION_PERMISSIONS.filter(entry => !entry.accessFixStream);
-    assert.equal(baselineActions.length, 66);
-    assert.equal(baselineActions.filter(entry => entry.deprecated !== true).length, 62);
+    assert.equal(baselineActions.length, 69);
+    assert.equal(baselineActions.filter(entry => entry.deprecated !== true).length, 65);
     assertUnique(pageKeys, 'page permission keys');
     assertUnique(actionKeys, 'action permission keys');
     assert.deepEqual(sorted(pageKeys), sorted(Object.keys(backend.PAGE_ACCESS)), 'unknown or missing page permission key');
@@ -163,7 +163,7 @@ test('sidebar links are fully represented by page permission entries', () => {
     assert.ok(start >= 0 && end > start, 'unable to locate NAV_ITEMS block');
     const navBlock = source.slice(start, end);
     const navHrefs = Array.from(navBlock.matchAll(/href:\s*'([^']+)'/g), match => match[1]);
-    assert.equal(navHrefs.length, 47, 'sidebar link count drift');
+    assert.equal(navHrefs.length, 48, 'sidebar link count drift');
     assert.equal(navHrefs.filter(href => href === '/chat').length, 1, 'team chat must have exactly one sidebar entry');
     assert.deepEqual(registry.PAGE_PERMISSION_BY_KEY['/chat'].sidebarLinks, ['/chat']);
     assert.equal(navHrefs.includes('/copilot'), false);

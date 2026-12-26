@@ -79,3 +79,24 @@ test('version sync owns both Checkbox release package markers', () => {
     assert.match(synced, /Release `0\.80\.142` is the package baseline prepared in this handoff\./);
     assert.doesNotMatch(synced, /0\.80\.141/);
 });
+
+test('successive version bumps replace both markers after labels containing parentheses', () => {
+    const markers = (version, label) => [
+        'Before',
+        `- Release package baseline prepared for this handoff: \`${version}\` (\`${label}\`).`,
+        `- Release \`${version}\` is the package baseline prepared in this handoff.`,
+        'After'
+    ].join('\r\n');
+    const first = syncCheckboxStatusText(markers('1.0.0', 'Start'), '1.0.1', 'Release (chat)');
+    assert.equal(first, markers('1.0.1', 'Release (chat)'));
+    assert.equal(syncCheckboxStatusText(first, '1.0.2', 'Next patch'), markers('1.0.2', 'Next patch'));
+});
+
+test('version sync rejects an incomplete marker pair instead of reporting a partial fix', () => {
+    for (const onlyMarker of [
+        '- Release package baseline prepared for this handoff: `1.0.0` (`Start`).',
+        '- Release `1.0.0` is the package baseline prepared in this handoff.'
+    ]) {
+        assert.throws(() => syncCheckboxStatusText(onlyMarker, '1.0.1', 'Next patch'), /release package markers/);
+    }
+});

@@ -815,39 +815,11 @@ async function checkWorkDayTriggers() {
             }, createTask);
         }
 
-        // Send task digest for today
-        const todayTasks = await pool.query(
-            `SELECT * FROM tasks
-             WHERE date = $1
-               AND archived_at IS NULL AND status NOT IN ('done', 'archived', 'cancelled')
-               AND COALESCE(business_context, '${DEFAULT_TIMELINE_CONTEXT}') = $2
-             ORDER BY priority DESC, created_at`,
-            [todayStr, DEFAULT_TIMELINE_CONTEXT]
-        );
-
-        if (todayTasks.rows.length > 0) {
-            const chatId = await getConfiguredChatId();
-            if (chatId) {
-                let text = `🤖 <b>Помічник — Задачі на сьогодні</b>\n`;
-                text += `📅 ${todayStr} | Задач: <b>${todayTasks.rows.length}</b>\n\n`;
-
-                const priorityIcon = { high: '🔴', normal: '⚪', low: '🔵' };
-                const statusIcon = { todo: '⬜', in_progress: '🔄', done: '✅' };
-
-                for (let i = 0; i < todayTasks.rows.length; i++) {
-                    const t = todayTasks.rows[i];
-                    const isLast = i === todayTasks.rows.length - 1;
-                    const prefix = isLast ? '└' : '├';
-                    const pIcon = priorityIcon[t.priority] || '';
-                    const sIcon = statusIcon[t.status] || '?';
-                    text += `${prefix} ${sIcon}${pIcon} #${t.id} ${t.title}`;
-                    if (t.assigned_to) text += ` → ${t.assigned_to}`;
-                    text += '\n';
-                }
-
-                text += `\n🤖 Помічник тримає все під контролем`;
-                await sendTelegramMessage(chatId, text, { silent: false });
-            }
+        const { loadParkTaskDigest, sendParkTaskDigest } = require('./parkTaskDigest');
+        const digest = await loadParkTaskDigest(pool, todayStr, { detailed: true });
+        const delivery = await sendParkTaskDigest(digest, { getConfiguredChatId, sendTelegramMessage });
+        if (delivery === 'failed' || delivery === 'no_chat') {
+            log.warn(`Workday task digest was not confirmed: ${delivery}`);
         }
     } catch (err) {
         if (!err.message.includes('does not exist')) {
@@ -1500,7 +1472,7 @@ async function checkAutoReport() {
         const bookingsResult = await pool.query(
             "SELECT COUNT(*)::int AS total, SUM(CASE WHEN status='confirmed' THEN 1 ELSE 0 END)::int AS confirmed, " +
             "COALESCE(SUM(price),0)::numeric AS revenue, COALESCE(AVG(price),0)::numeric AS avg_check " +
-            `FROM bookings b WHERE b.date = $1 AND b.status != 'cancelled' AND ${TRUSTED_QA_BOOKING_EXCLUSION} AND ${reportBookingBusinessScope} ${reportBookingVisibility.sql}`,
+            `FROM bookings b WHERE b.date = $1 AND b.linked_to IS NULL AND b.status != 'cancelled' AND ${TRUSTED_QA_BOOKING_EXCLUSION} AND ${reportBookingBusinessScope} ${reportBookingVisibility.sql}`,
             reportBookingParams
         );
         const stats = bookingsResult.rows[0];
@@ -1523,7 +1495,7 @@ async function checkAutoReport() {
         const topProgramResult = await pool.query(
             `SELECT b.program_name AS program, COUNT(*)::int AS cnt
              FROM bookings b
-             WHERE b.date = $1 AND b.status != 'cancelled'
+             WHERE b.date = $1 AND b.status != 'cancelled' AND b.linked_to IS NULL
                AND ${TRUSTED_QA_BOOKING_EXCLUSION}
                AND ${topProgramBusinessScope}
                ${topProgramVisibility.sql}

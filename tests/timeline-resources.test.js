@@ -3405,7 +3405,7 @@ test('room timeline banquet preview hydration is guarded against stale async mut
     assert.match(booking, /function invalidateBookingBanquetPreviewFreshness\(options = \{\}\)/);
     assert.match(booking, /apiUpdateBooking\(booking\.id, booking\)[\s\S]*invalidateBookingBanquetPreviewFreshness\(/);
     assert.match(booking, /collectCreatedBookingRecords\(createResult\)[\s\S]*invalidateBookingBanquetPreviewFreshness\(/);
-    assert.match(booking, /apiDeleteBooking\(mainBookingId,\s*\{\s*idempotencyKey\s*\}\)[\s\S]*invalidateBookingBanquetPreviewFreshness\(/);
+    assert.match(booking, /apiDeleteBooking\(mainBookingId,\s*\{\s*idempotencyKey,\s*\.\.\.\(scope === 'all' \? \{ partyId \} : \{\}\)\s*\}\)[\s\S]*invalidateBookingBanquetPreviewFreshness\(/);
 });
 
 test('room timeline banquet preview state only top-aligns headers with rendered cards', () => {
@@ -3704,7 +3704,13 @@ test('timeline activity blocks use catalog timeline codes without truncated name
     assert.match(timelinePresentation, /function timelineActivityBookingBlockDensity\(width, baseDensity, presentation, duration\) \{[\s\S]*estimateTextWidth\(fullTitle\)[\s\S]*durationBadgeWidth[\s\S]*availableContentWidth[\s\S]*: 'short';/);
     assert.match(timeline, /function timelineFallbackActivityCode\(booking, renderBooking, bookingTitle, bookingTitleTail\) \{/);
     assert.match(timeline, /function timelinePinataNumberValue\(booking, renderBooking,[\s\S]*function timelinePinataNumberDisplay\(value\)/);
-    assert.match(timelinePresentation, /const categoryCode = isPinata \? CATEGORY_CODES\.pinata : categoryCodeFor\(category, haystack\)/);
+    assert.match(timelinePresentation, /const categoryCode = roomLabel \? '' : \(isPinata \? CATEGORY_CODES\.pinata : categoryCodeFor\(category, haystack\)\)/);
+    const { resolveTimelineActivityPresentation } = require('../js/timeline-presentation');
+    for (const [programCode, label] of [['ROOM_RESERVE', 'Резерв'], ['ROOM_RENTAL', 'Оренда']]) {
+        const presentation = resolveTimelineActivityPresentation({ category: 'custom', programCode });
+        assert.equal(presentation.categoryCode, '');
+        assert.equal(presentation.compactLabel, label);
+    }
     assert.match(timelinePresentation, /pinataMode === 'client'[\s\S]*productCode = 'КЛ'/);
     assert.match(timelinePresentation, /pinataNumber[\s\S]*productCode = normalizePinataNumber\(pinataNumber, options\)/);
     assert.match(timelinePresentation, /categoryCode/);
@@ -5471,7 +5477,9 @@ test('banquet delete flow invalidates snapshot-backed room preview caches', () =
     assert.match(timeline, /window\.invalidateTimelineBanquetPreviewFreshness = invalidateTimelineBanquetPreviewFreshness/);
     assert.match(timeline, /async function removeBookingBanquetLink[\s\S]*invalidateTimelineBanquetPreviewFreshness\(\{ bookingIds: \[sourceId, targetId\] \}\)/);
     assert.match(booking, /function invalidateBookingBanquetPreviewFreshness\(options = \{\}\)[\s\S]*window\.invalidateTimelineBanquetPreviewFreshness/);
-    assert.match(booking, /apiDeleteBooking\(mainBookingId,\s*\{\s*idempotencyKey\s*\}\)[\s\S]*const affectedIds = result\.affectedBookingIds \|\| readiness\.affectedBookingIds \|\| allToCancel\.map\(item => item\.id\)[\s\S]*invalidateBookingBanquetPreviewFreshness\(\{\s*bookingIds: affectedIds/);
+    assert.match(booking, /const partyId = operation === 'standalone_cancel' && bookings\.find\(item => item\.id === mainBookingId\)\?\.extraData\?\.partyId/);
+    assert.match(booking, /const scope = partyId \? await chooseLeadBookingAction[\s\S]*if \(!scope\) return;/);
+    assert.match(booking, /apiDeleteBooking\(mainBookingId,\s*\{\s*idempotencyKey,\s*\.\.\.\(scope === 'all' \? \{ partyId \} : \{\}\)\s*\}\)[\s\S]*const affectedIds = result\.affectedBookingIds \|\| readiness\.affectedBookingIds \|\| allToCancel\.map\(item => item\.id\)[\s\S]*invalidateBookingBanquetPreviewFreshness\(\{\s*bookingIds: affectedIds/);
 });
 
 test('room timeline keeps banquet root teaser visible when activity count reaches zero', () => {
@@ -6376,4 +6384,38 @@ test('bulk selection never survives a change of day', async () => {
     assert.deepEqual(during.events.deleted, [], 'a day changed under the open confirm cancels nothing');
     f.dom.window.close();
     during.dom.window.close();
+});
+
+test('empty park day offers an authorized room hold even without a toolbar or animator cells', () => {
+    const dom = new JSDOM('<div id="timelineLines" data-timeline-state="ready" data-resource-count="0"></div>');
+    try {
+        const { document } = dom.window;
+        let allowed = true;
+        let trigger = null;
+        const context = vm.createContext({
+            document, AppState: { multiDayMode: false },
+            isParkAnimatorTimelineView: () => true, isRoomTimelineView: () => false,
+            canAccess: action => allowed && action === 'create_booking', isViewer: () => false,
+            openTimelineCreateBookingFromToolbar: options => { trigger = options.trigger; }
+        });
+        const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'timeline.js'), 'utf8');
+        vm.runInContext(source.slice(source.indexOf('function clearTimelineDayEmptyState('),
+            source.indexOf('function clearTimelineAfishaNotice(')) + source.slice(
+            source.indexOf('function updateTimelineEmptyStates('),
+            source.indexOf('function queueTimelineRenderAfterAuthenticatedRuntimeReady(')), context);
+        context.updateTimelineEmptyStates();
+        const button = document.querySelector('.timeline-reserve-room');
+        assert.ok(button);
+        button.click();
+        assert.equal(trigger, button);
+        allowed = false;
+        context.updateTimelineEmptyStates();
+        assert.equal(document.querySelector('.timeline-reserve-room'), null);
+        allowed = true;
+        document.getElementById('timelineLines').dataset.resourceCount = '1';
+        context.updateTimelineEmptyStates();
+        assert.equal(document.querySelector('.timeline-reserve-room'), null);
+    } finally {
+        dom.window.close();
+    }
 });

@@ -164,6 +164,83 @@ async function withTrainingApp(options, run) {
     }
 }
 
+test('quiz submission atomically replays a lost result, accepts retakes and scopes attempts to staff and test', async () => {
+    const saved = new Map();
+    const grades = [];
+    let pending;
+    let failStore = false;
+    let correct = 0;
+    await withTrainingApp({
+        poolQuery: async (sql, params) => {
+            if (sql.includes('FROM employee_profiles profile')) return { rows: [{ staff_id: params[0] + 10, is_active: true }] };
+            if (sql.includes('FROM training_tests test')) return { rows: [{
+                id: Number(params[0]), passing_score: 70, questions: [{ question: 'Test?', correct, explanation: 'Example' }]
+            }] };
+            if (sql.startsWith('INSERT INTO training_test_results')) grades.push(params); // Legacy client.
+            if (sql.includes('FROM knowledge_base_progress')) return { rows: [{ count: 0 }] };
+            return { rows: [] };
+        },
+        clientQuery: async (sql, params) => {
+            const key = params[0] + '/' + params[1];
+            if (sql === 'BEGIN') pending = {};
+            else if (sql === 'ROLLBACK') pending = null;
+            else if (sql === 'COMMIT') {
+                if (pending.grade) {
+                    saved.set(pending.key, pending.record);
+                    grades.push(pending.grade);
+                }
+                pending = null;
+            } else if (sql.startsWith('INSERT INTO integration_idempotency_keys')) {
+                if (saved.has(key)) return { rows: [] };
+                pending.key = key;
+                pending.record = { request_hash: params[2] };
+                return { rows: [pending.record] };
+            } else if (sql.startsWith('SELECT') && sql.includes('FROM integration_idempotency_keys')) {
+                return { rows: [saved.get(key)] };
+            } else if (sql.startsWith('INSERT INTO training_test_results')) {
+                pending.grade = params;
+            } else if (sql.startsWith('UPDATE integration_idempotency_keys')) {
+                if (failStore) return { rows: [] };
+                assert.equal(pending.key, key);
+                Object.assign(pending.record, { response_status: params[3], response_body: JSON.parse(params[4]) });
+                return { rows: [pending.record] };
+            } else if (!sql.startsWith('DELETE FROM integration_idempotency_keys')) throw new Error(sql);
+            return { rows: [] };
+        }
+    }, async ({ request, calls }) => {
+        const attempt = { attemptId: '11111111-1111-4111-8111-111111111111', timeSpent: 0, answers: [1] };
+        const submit = (data = attempt, id = 7, user = 99) => request('POST', '/api/training/tests/' + id + '/submit', data,
+            { 'x-test-user-id': String(user) });
+        const first = await submit();
+        assert.equal(first.status, 200);
+        assert.equal(first.data.score, 0);
+        assert.deepEqual(first.data.results, []);
+        assert.equal(grades[0][4], 0);
+        assert.equal(calls.clientQueries.find(q => q.sql.startsWith('INSERT INTO integration_idempotency_keys')).params[3], 48);
+        correct = 1;
+        assert.deepEqual(await submit(), first, 'retry replays the saved response rather than the new answer key');
+        assert.equal(grades.length, 1);
+        assert.equal(calls.poolQueries.filter(q => q.sql.includes('FROM knowledge_base_progress')).length, 1);
+        assert.equal((await submit({ ...attempt, timeSpent: 4 })).status, 409);
+        assert.equal((await submit({ ...attempt, answers: [0] })).status, 409);
+        assert.equal((await submit({ ...attempt, attemptId: 'invalid' })).status, 400);
+        assert.equal(grades.length, 1);
+
+        const retake = { ...attempt, attemptId: '22222222222222222222222222222222' };
+        failStore = true;
+        assert.equal((await submit(retake)).status, 500);
+        assert.equal(calls.clientQueries.at(-1).sql, 'ROLLBACK');
+        assert.equal(grades.length, 1);
+        failStore = false;
+        assert.equal((await submit(retake)).data.score, 100);
+        assert.equal((await submit(attempt, 8)).data.score, 100);
+        assert.equal((await submit(attempt, 7, 100)).data.score, 100);
+        assert.equal((await submit({ answers: [1] })).status, 200);
+        assert.equal(grades.length, 5);
+        assert.equal(calls.released, calls.clientQueries.filter(q => q.sql === 'BEGIN').length);
+    });
+});
+
 test('training leaderboard follows the edition and never reads ranks in Park', async () => {
     await withTrainingApp({ gamification: 'disabled-for-park' }, async ({ request, calls }) => {
         const response = await request('GET', '/api/training/leaderboard');

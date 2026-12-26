@@ -171,6 +171,13 @@ test('every lead listing scope hides archived leads unless the archive view is a
     assert.match(between(source, 'async function findExistingWebhookLead(', 'async function '), /AND archived_at IS NULL\n\s+AND \$\{normalizedPhoneSql\('phone'\)\}/);
 });
 
+test('every phone-based booking writer uses the shared active-customer lookup', () => {
+    const source = read('routes/bookings.js');
+    const lookup = between(source, 'async function bookingCustomerByPhone(', 'async function resolveBookingCustomerId(');
+    assert.match(lookup, /normalizedPhoneSql\('phone'\)[\s\S]*archived_at IS NULL[\s\S]*LIMIT 2/);
+    assert.equal((source.match(/await bookingCustomerByPhone\(client, c, businessContext\)/g) || []).length, 4);
+});
+
 test('counters, dashboards, queues, omni and audiences outside the two routes skip archived rows', () => {
     const expectations = {
         'services/businessLiveCounters.js': 2,
@@ -184,7 +191,7 @@ test('counters, dashboards, queues, omni and audiences outside the two routes sk
         'routes/analytics.js': 5,
         'routes/search.js': 1,
         'routes/loyalty.js': 1,
-        'routes/bookings.js': 4,
+        'routes/bookings.js': 1, // All four writers share bookingCustomerByPhone, checked separately below.
         'routes/graduation.js': 1,
         'routes/education-groups.js': 1,
         'services/banquetGroups.js': 1,

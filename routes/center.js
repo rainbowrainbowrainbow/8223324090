@@ -18,10 +18,11 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
-const { canUseAction, requireAction, requirePageCapability, authenticateToken } = require('../middleware/auth');
+const { canUseAction, pageCapabilityDecision, requireAction, requirePageCapability, authenticateToken } = require('../middleware/auth');
 const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
-const { businessBookingSql } = require('../services/financeQaReadScope');
+const { businessBookingSql, businessBookingIdSql } = require('../services/financeQaReadScope');
+const { readReceivedMoney } = require('../services/financeReceivedMoney');
 const { PARK_CONTEXT, getParkWeekLoad } = require('../services/weekLoad');
 const { activeTaskSql, overdueTaskSql } = require('../services/dashboardSignals');
 const {
@@ -37,6 +38,7 @@ const {
     requireBusinessScope,
     pushBusinessScopeCondition,
     businessContextFromRequest,
+    canAccessBusinessContext,
     requireBusinessContext
 } = require('../services/businessContext');
 const {
@@ -981,6 +983,9 @@ router.post('/goals', requireCenterSettings, requireCenterRevenue, async (req, r
 
 router.get('/briefing', async (req, res) => {
     try {
+        const context = businessContextFromRequest(req);
+        const showCodes = canUseAction(req.user,'promos.report') && canUseAction(req.user,'view_revenue')
+            && pageCapabilityDecision(req.user,'/promos').allowed && canAccessBusinessContext(req.user,context);
         const now = getKyivNow();
         const weekStart = getWeekStart(now);
         const weekEnd = new Date(weekStart);
@@ -1009,11 +1014,12 @@ router.get('/briefing', async (req, res) => {
                 ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, date
             `, [from, to]),
             pool.query(`
-                SELECT code, name, valid_until
+                SELECT COALESCE(public_code,code) AS code, name, valid_until
                 FROM discount_codes
                 WHERE is_active = true AND valid_until IS NOT NULL AND valid_until >= $1 AND valid_until <= $2
+                  AND business_context=$3 AND $4::boolean
                 ORDER BY valid_until
-            `, [from, to]).catch(() => ({ rows: [] })),
+            `, [from, to, context, showCodes]).catch(() => ({ rows: [] })),
             pool.query(`
                 SELECT ss.date, s.name, ss.shift_start, ss.shift_end, ss.status
                 FROM staff_schedule ss
@@ -1462,9 +1468,17 @@ router.get('/reconciliation', requireCenterRevenue, async (req, res) => {
         const today = formatDateISO(now);
         const from = req.query.from || monthStart;
         const to = req.query.to || today;
+        const scope = resolveBusinessScope(req);
+        if (!requireBusinessScope(req, res, scope)) return;
         const bookingsScope = scopedBookingParams(req.user, [from, to]);
-
-        const [bookingsRes, paymentsRes] = await Promise.all([
+        // Receipts have a business scope but cannot be narrowed to a staff line.
+        if (bookingsScope.condition !== 'TRUE') {
+            return res.json({ success: true, available: false, reason: 'visibility' });
+        }
+        const bookingContext = pushBusinessScopeCondition(bookingsScope.params, scope, 'b');
+        const expensesParams = [from, to];
+        const expensesContext = pushBusinessScopeCondition(expensesParams, scope, 'ft');
+        const [bookingsRes, receipts, expenses] = await Promise.all([
             pool.query(`
                 SELECT
                     COUNT(*)::int AS total_bookings,
@@ -1474,23 +1488,26 @@ router.get('/reconciliation', requireCenterRevenue, async (req, res) => {
                     COUNT(*) FILTER (WHERE b.status = 'preliminary')::int AS preliminary,
                     COALESCE(SUM(CASE WHEN b.status = 'preliminary' THEN b.price ELSE 0 END), 0)::int AS preliminary_revenue
                 FROM bookings b
-                WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date AND b.linked_to IS NULL AND b.status != 'cancelled'
+                WHERE ${businessBookingSql('b')} AND ${bookingContext} AND b.date::date >= $1::date AND b.date::date <= $2::date AND b.linked_to IS NULL AND b.status != 'cancelled'
                 ${bookingsScope.sql}
             `, bookingsScope.params),
+            readReceivedMoney(pool, { from, to, scope }),
             pool.query(`
-                SELECT
-                    COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS total_income,
-                    COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS total_expense,
-                    COUNT(*) FILTER (WHERE type = 'income')::int AS income_count,
-                    COUNT(*) FILTER (WHERE type = 'expense')::int AS expense_count
-                FROM finance_transactions
-                WHERE date::date >= $1::date AND date::date <= $2::date
-            `, [from, to]).catch(() => ({ rows: [{ total_income: 0, total_expense: 0, income_count: 0, expense_count: 0 }] }))
+                SELECT COALESCE(SUM(ft.amount), 0)::numeric AS total_expense,
+                       COUNT(*)::int AS expense_count
+                FROM finance_transactions ft
+                WHERE ft.type = 'expense' AND ${expensesContext}
+                  AND ft.date::date BETWEEN $1::date AND $2::date
+                  AND (ft.booking_id IS NULL OR ${businessBookingIdSql('ft.booking_id')})
+            `, expensesParams)
         ]);
 
         const b = bookingsRes.rows[0];
-        const p = paymentsRes.rows[0];
-        const gap = b.confirmed_revenue - p.total_income;
+        const p = {
+            total_income: receipts.total, income_count: receipts.count,
+            total_expense: Number(expenses.rows[0].total_expense), expense_count: expenses.rows[0].expense_count
+        };
+        const gap = Math.round((Number(b.confirmed_revenue) - p.total_income) * 100) / 100;
 
         res.json({
             success: true,

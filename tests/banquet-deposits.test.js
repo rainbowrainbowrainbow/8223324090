@@ -10,6 +10,7 @@ const {
     createOrLoadDepositHandoff,
     getDepositProjectionById,
     getDepositProjectionForBooking,
+    syncDepositEventDate,
     verifyDepositAccounting,
     listDepositsForAccounting
 } = require('../services/banquetDeposits');
@@ -522,6 +523,35 @@ test('attachAccountantTask links task id without marking accountant correction',
     assert.equal(result.deposit.correctedAt, null);
     assert.equal(result.deposit.correctedBy, null);
     assert.equal(result.deposit.sourcePayload.accountantTask.taskId, 88);
+});
+
+test('deposit date-only values keep the Kyiv calendar day when a booking moves without a deposit patch', async () => {
+    const originalZone = process.env.TZ;
+    try {
+        process.env.TZ = 'Europe/Kyiv';
+        const original = new Date(2099, 2, 1);
+        const next = new Date(2099, 6, 1);
+        const fixture = fakeDb(async (text, params) => {
+            if (/FROM banquet_deposits/i.test(text)) {
+                return { rows: [depositRow({ event_date: original, due_date: next })] };
+            }
+            assert.match(text, /UPDATE banquet_deposits SET event_date/);
+            assert.match(text, /status <> 'cancelled'/);
+            assert.deepEqual(params, ['2099-07-01', 'BK-1', 'event_genix']);
+            return { rows: [], rowCount: 1 };
+        });
+        const projection = await getDepositProjectionById({ depositId: 10, businessContext: 'event_genix' }, null, { db: fixture.db });
+        assert.equal(projection.deposit.eventDate, '2099-03-01');
+        assert.equal(projection.deposit.dueDate, '2099-07-01');
+        const before = { id: 'BK-1', date: original };
+        await syncDepositEventDate(fixture.db, before, { ...before, date: next }, 'event_genix');
+        await syncDepositEventDate(fixture.db, before, before, 'event_genix');
+        await syncDepositEventDate(fixture.db, before, { ...before, date: next, linked_to: 'BK-A' }, 'event_genix');
+        assert.equal(fixture.queries.length, 2);
+    } finally {
+        if (originalZone === undefined) delete process.env.TZ;
+        else process.env.TZ = originalZone;
+    }
 });
 
 test('getDepositProjectionById reads canonical deposit by id and business context', async () => {

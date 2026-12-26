@@ -878,7 +878,7 @@ function filterAndRenderTeam() {
     }
     activePeopleBucket = normalizeVisiblePeopleBucket(activePeopleBucket);
     syncTeamBucketHash(activePeopleBucket);
-    const query = normalizeSearchText(document.getElementById('teamSearch')?.value);
+    const query = teamPhoneSearchText(document.getElementById('teamSearch')?.value);
     const fixtureCount = teamStaff.filter(item => bucketForStaff(item) === 'dismissed' && isQaFixtureStaff(item)
         && buckets.some(bucket => bucket.id === 'dismissed')).length;
     syncTeamFilterChrome({ fixtureCount });

@@ -85,6 +85,7 @@ let itemSaveInFlight = false;
 let qtyModalMode = null; // 'use' or 'restock'
 let qtyModalItemId = null;
 let qtyModalInitialState = '';
+let qtySaveInFlight = false;
 
 const WAREHOUSE_COSTUME_CONDITIONS = {
     new: 'Новий',
@@ -180,6 +181,8 @@ async function initPage() {
 
     renderCategoryTabs();
     setupEventListeners();
+    window.addEventListener('hashchange', openWarehouseHashTab);
+    openWarehouseHashTab();
     await Promise.all([loadLocationsSummary(), loadWarehouseContractors({ silent: true })]);
     await Promise.all([loadStock(), loadHistory()]);
     await loadWarehousePhotoIntake({ silent: true });
@@ -1017,6 +1020,7 @@ function isQtyModalDirty() {
 }
 
 function openUseModal(itemId) {
+    if (qtySaveInFlight) return;
     qtyModalMode = 'use';
     qtyModalItemId = itemId;
     const item = allItems.find(x => x.id === itemId);
@@ -1036,6 +1040,7 @@ function openUseModal(itemId) {
 }
 
 function openRestockModal(itemId) {
+    if (qtySaveInFlight) return;
     qtyModalMode = 'restock';
     qtyModalItemId = itemId;
     const item = allItems.find(x => x.id === itemId);
@@ -1055,6 +1060,7 @@ function openRestockModal(itemId) {
 }
 
 async function closeQtyModal(force = false) {
+    if (qtySaveInFlight && !force) return false;
     const modal = document.getElementById('qtyModal');
     if (!modal || modal.style.display === 'none') return true;
 
@@ -1089,6 +1095,7 @@ async function closeQtyModal(force = false) {
 }
 
 async function confirmQtyModal() {
+    if (qtySaveInFlight || !qtyModalItemId || !['use', 'restock'].includes(qtyModalMode)) return;
     const amount = parseInt(document.getElementById('qtyModalAmount')?.value);
     const reason = document.getElementById('qtyModalReason')?.value.trim();
 
@@ -1097,22 +1104,35 @@ async function confirmQtyModal() {
         return;
     }
 
-    let result;
-    if (qtyModalMode === 'use') {
-        result = await apiUseWarehouseItem(qtyModalItemId, amount, reason);
-    } else {
-        result = await apiRestockWarehouseItem(qtyModalItemId, amount, reason);
-    }
-
-    if (result && result.success) {
-        const msg = qtyModalMode === 'use' ? `Списано ${amount}` : `Поповнено +${amount}`;
+    qtySaveInFlight = true;
+    const modal = document.getElementById('qtyModal');
+    const controls = ['qtyModalConfirm', 'qtyModalCancel', 'qtyModalAmount', 'qtyModalReason']
+        .map(id => document.getElementById(id)).filter(el => el && !el.disabled);
+    controls.forEach(el => { el.disabled = true; });
+    modal?.setAttribute('aria-busy', 'true');
+    const use = qtyModalMode === 'use';
+    let saved = false;
+    try {
+        const result = use
+            ? await apiUseWarehouseItem(qtyModalItemId, amount, reason)
+            : await apiRestockWarehouseItem(qtyModalItemId, amount, reason);
+        if (!result?.success) {
+            showNotification(result?.error || 'Не вдалося підтвердити рух. Перевірте залишок перед повтором.', 'error');
+            return;
+        }
+        saved = true;
+        const msg = use ? `Списано ${amount}` : `Поповнено +${amount}`;
         showNotification(msg, 'success');
-        const modal = document.getElementById('qtyModal');
         if (window.UnsafeDismissGuard && modal) window.UnsafeDismissGuard.markClean(modal);
         await closeQtyModal(true);
         await Promise.all([loadStock(), loadHistory()]);
-    } else {
-        showNotification(result?.error || 'Помилка', 'error');
+    } catch {
+        showNotification(saved ? 'Рух збережено. Оновіть сторінку, щоб побачити залишок.'
+            : 'Не вдалося підтвердити рух. Перевірте залишок перед повтором.', 'error');
+    } finally {
+        qtySaveInFlight = false;
+        controls.forEach(el => { el.disabled = false; });
+        modal?.removeAttribute('aria-busy');
     }
 }
 
@@ -1258,6 +1278,7 @@ function switchPageTab(tab) {
     if (costumesEl) costumesEl.hidden = tab !== 'costumes';
     var pinataEl = document.getElementById('pinataTab');
     if (pinataEl) pinataEl.style.display = tab === 'pinata' ? '' : 'none';
+    if (tab === 'pinata') loadPinataTab();
     if (tab === 'procurement') {
         if (procLists.length === 0) loadProcLists();
         loadProcurementKitchenDemand();
@@ -1265,17 +1286,13 @@ function switchPageTab(tab) {
     if (tab === 'contractors') loadWarehouseContractors();
     if (tab === 'costumes') loadWarehouseCostumes();
 }
-// Hash-based tab switch (from alerts: /warehouse#procurement)
-(function() {
-    var hash = window.location.hash.replace('#', '');
-    if (hash === 'procurement' || hash === 'pinata' || hash === 'contractors' || hash === 'costumes') {
-        document.addEventListener('DOMContentLoaded', function() { setTimeout(function() { switchPageTab(hash); }, 100); });
+
+function openWarehouseHashTab() {
+    const hash = window.location.hash.slice(1);
+    if (hash === 'stock' || hash === 'procurement' || hash === 'pinata' || hash === 'contractors' || hash === 'costumes') {
+        switchPageTab(hash);
     }
-    window.addEventListener('hashchange', function() {
-        var h = window.location.hash.replace('#', '');
-        if (h === 'procurement' || h === 'pinata' || h === 'stock' || h === 'contractors' || h === 'costumes') switchPageTab(h);
-    });
-})();
+}
 
 // ==========================================
 // CONTRACTORS
@@ -1488,21 +1505,33 @@ let currentProcListId = null;
 let currentProcDetail = null;
 let procurementDetailRequest = 0;
 let procurementKitchenDemand = [];
+let kitchenDemandRequest = 0;
 
 async function loadProcurementKitchenDemand() {
     const container = document.getElementById('procKitchenDemandSignals');
     if (!container) return;
+    const request = ++kitchenDemandRequest;
+    procurementKitchenDemand = [];
     container.innerHTML = '<div class="proc-demand-card"><div class="proc-demand-title">Завантажуємо попит кухні...</div></div>';
     const data = await apiGetProcurementKitchenDemand();
-    procurementKitchenDemand = data.suggestions || [];
+    if (request !== kitchenDemandRequest) return;
+    if (data?.success === false || !Array.isArray(data?.suggestions)) {
+        container.innerHTML = `<div class="proc-demand-card">
+            <div class="proc-demand-title">Не вдалося завантажити сигнали кухні.</div>
+            <button type="button" class="wh-mini-btn" onclick="loadProcurementKitchenDemand()">Повторити</button>
+        </div>`;
+        return;
+    }
+    procurementKitchenDemand = data.suggestions;
     renderProcurementKitchenDemand();
+    syncProcurementRevenueMutationUi(container);
 }
 
 function renderProcurementKitchenDemand() {
     const container = document.getElementById('procKitchenDemandSignals');
     if (!container) return;
     if (!procurementKitchenDemand.length) {
-        container.innerHTML = '';
+        container.innerHTML = '<div class="proc-demand-card">Наразі немає сигналів від кухні.</div>';
         return;
     }
 

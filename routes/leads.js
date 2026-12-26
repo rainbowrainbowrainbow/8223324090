@@ -2654,7 +2654,7 @@ function landingPackageLabel(value) {
 }
 
 function landingNotes(body) {
-    // Optional landing form extras are stored in the lead note only.
+    // Preserve a readable copy of the structured product request for the owner.
     const notePart = (label, value) => {
         const text = String(value || '').replace(/\s+/g, ' ').trim().slice(0, 160);
         return text ? `${label}: ${text}` : '';
@@ -2688,7 +2688,7 @@ router.post('/landing', async (req, res) => {
     if (isLandingHoneypotFilled(body)) {
         // Answer like an accepted request so the bot learns nothing; store nothing.
         log.info('Landing request ignored: honeypot field filled');
-        return res.json({ success: true, lead: { id: null } });
+        return res.json({ success: true, created: false, lead: { id: null } });
     }
     const contact = normalizeLandingContact(body);
     if (contact.error) {
@@ -2697,6 +2697,11 @@ router.post('/landing', async (req, res) => {
 
     const { name, phone } = contact;
     const phoneDigits = phone.replace(/\D/g, '');
+    const clientName = name || 'Невідомий';
+    const packageLabel = landingField(landingPackageLabel(body.package), 80);
+    const parkName = landingField(body.park, 160);
+    const contactMethod = landingField(body.contactMethod, 160);
+    const consent = body.consent === true;
     const notes = landingNotes(body);
     let client;
     let request = null;
@@ -2707,13 +2712,20 @@ router.post('/landing', async (req, res) => {
         if (phoneDigits) {
             // Serialise submissions of one phone so a double click cannot pass the repeat check twice.
             await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`landing-lead:${phoneDigits}`]);
+            // A shared phone can represent distinct parks and requests. Compare the
+            // normalized form fields, excluding UTM/referrer attribution on a retry.
             const recent = await client.query(`
                 SELECT id FROM product_requests
                 WHERE regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') = $1
                   AND created_at > NOW() - make_interval(mins => $2)
+                  AND client_name = $3
+                  AND package_label IS NOT DISTINCT FROM $4
+                  AND park_name IS NOT DISTINCT FROM $5
+                  AND contact_method IS NOT DISTINCT FROM $6
+                  AND consent = $7
                 ORDER BY id DESC
                 LIMIT 1
-            `, [phoneDigits, LANDING_DUPLICATE_WINDOW_MINUTES]);
+            `, [phoneDigits, LANDING_DUPLICATE_WINDOW_MINUTES, clientName, packageLabel, parkName, contactMethod, consent]);
             duplicateOfId = recent.rows[0]?.id || null;
         }
         if (!duplicateOfId) {
@@ -2723,13 +2735,13 @@ router.post('/landing', async (req, res) => {
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'new')
                 RETURNING id, client_name, phone, package_label, park_name, contact_method, source_label, consent, notes, status, created_at
             `, [
-                name || 'Невідомий',
+                clientName,
                 phone || null,
-                landingField(landingPackageLabel(body.package), 80),
-                landingField(body.park, 160),
-                landingField(body.contactMethod, 160),
+                packageLabel,
+                parkName,
+                contactMethod,
                 landingField(body.source, 160),
-                body.consent === true,
+                consent,
                 notes
             ]);
             request = result.rows[0];
@@ -2744,9 +2756,9 @@ router.post('/landing', async (req, res) => {
     }
 
     if (duplicateOfId) {
-        // The same phone already reached the CRM a moment ago: keep one request and one notification.
+        // A retry of the same request keeps the original ID and sends no notification.
         log.info(`Product request repeated within ${LANDING_DUPLICATE_WINDOW_MINUTES} min: request #${duplicateOfId}`);
-        return res.json({ success: true, lead: { id: duplicateOfId }, request: { id: duplicateOfId } });
+        return res.json({ success: true, created: false, lead: { id: duplicateOfId }, request: { id: duplicateOfId } });
     }
 
     log.info(`Product request created: request #${request.id}`);
@@ -2756,7 +2768,7 @@ router.post('/landing', async (req, res) => {
         .catch(() => {});
 
     // `lead` stays in the answer for the current landing script.
-    res.json({ success: true, lead: { id: request.id }, request: { id: request.id } });
+    res.json({ success: true, created: true, lead: { id: request.id }, request: { id: request.id } });
 });
 
 // Public provider-secret guarded webhook for external CRM/bot lead capture.

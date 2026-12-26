@@ -14,15 +14,15 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.86.54">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.54">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.54">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.54">
-    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.86.54">
-    <link rel="stylesheet" href="css/pages-finance.css?v=0.86.54">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.54">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.54">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.54">
+    <link rel="stylesheet" href="css/base.css?v=0.86.55">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.55">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.55">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.55">
+    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.86.55">
+    <link rel="stylesheet" href="css/pages-finance.css?v=0.86.55">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.55">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.55">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.55">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1203,8 +1203,8 @@
             .an-segments { grid-template-columns: repeat(2, 1fr); }
         }
     </style>
-    <link rel="stylesheet" href="css/finance-redesign.css?v=0.86.54">
-    <link rel="stylesheet" href="css/finance-money.css?v=0.86.54">
+    <link rel="stylesheet" href="css/finance-redesign.css?v=0.86.55">
+    <link rel="stylesheet" href="css/finance-money.css?v=0.86.55">
 
     <link rel="manifest" href="/manifest.json">
 </head>
@@ -1326,8 +1326,8 @@
             <div id="tabDashboard">
                 <!-- Daily chart -->
                 <div class="fin-chart">
-                    <h4>Гроші по днях</h4>
-                    <p class="fa-scope-note">«Проведено» стоїть у день свята, «Отримано» — у день оплати, витрати — у день витрати.</p>
+                    <h4>Вартість подій, надходження й витрати за днями</h4>
+                    <p class="fa-scope-note">«Проведено» включає вартість підтверджених подій до сьогодні включно та інші доходи. «Отримано» показує фактичні надходження за вирахуванням повернень. Події враховано за датою проведення, оплати й витрати за датою руху коштів.</p>
                     <div id="dailyChart" class="fin-bar-chart"></div>
                     <div class="an-legend">
                         <span class="an-legend-item"><span class="an-legend-dot an-legend-dot--success"></span>Проведено</span>
@@ -1339,12 +1339,13 @@
                 <!-- Category breakdown -->
                 <div class="fin-categories">
                     <div class="fin-cat-section">
-                        <h4 style="color:#10B981">Доходи по категоріях</h4>
+                        <h4 style="color:#10B981">Облік доходів за категоріями</h4>
+                        <p class="fa-scope-note">Записи фінансового журналу за датою визнання, а якщо її немає, за датою операції. Дохід може бути записаний до оплати.</p>
                         <p id="incomeCatsNote" class="fa-scope-note" hidden></p>
                         <div id="incomeCats"></div>
                     </div>
                     <div class="fin-cat-section">
-                        <h4 style="color:#EF4444">Витрати по категоріях</h4>
+                        <h4 style="color:#EF4444">Облік витрат за категоріями</h4>
                         <div id="expenseCats"></div>
                     </div>
                 </div>
@@ -1405,7 +1406,8 @@
 
                 <!-- Monthly chart -->
                 <div class="fin-chart">
-                    <h4>Доходи / Витрати / Прибуток по місяцях</h4>
+                    <h4>Доходи, витрати й прибуток за даними обліку</h4>
+                    <p class="fa-scope-note">Місяць визначає дата визнання доходу чи витрати у фінансовому журналі. Якщо її немає, діє дата операції. Фактичні надходження дивіться в показнику «Отримано».</p>
                     <div id="monthlyChart" class="fin-bar-chart"></div>
                 </div>
 
@@ -1414,7 +1416,7 @@
                         <thead>
                             <tr>
                                 <th>Місяць</th>
-                                <th>Доходи ₴</th>
+                                <th>Доходи за обліком ₴</th>
                                 <th>Витрати ₴</th>
                                 <th>Прибуток ₴</th>
                             </tr>
@@ -1959,18 +1961,18 @@
         document.body.classList.add('embed-mode');
     }
     </script>
-    <script src="js/ui.js?v=0.86.54"></script>
-    <script src="js/config.js?v=0.86.54"></script>
-    <script src="js/notification.js?v=0.86.54"></script>
-    <script src="js/api.js?v=0.86.54"></script>
-    <script src="js/auth.js?v=0.86.54"></script>
-    <script src="js/push-client.js?v=0.86.54" defer></script>
-    <script src="js/components/sidebar.js?v=0.86.54"></script>
+    <script src="js/ui.js?v=0.86.55"></script>
+    <script src="js/config.js?v=0.86.55"></script>
+    <script src="js/notification.js?v=0.86.55"></script>
+    <script src="js/api.js?v=0.86.55"></script>
+    <script src="js/auth.js?v=0.86.55"></script>
+    <script src="js/push-client.js?v=0.86.55" defer></script>
+    <script src="js/components/sidebar.js?v=0.86.55"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/analytics-page.js?v=0.86.54"></script>
-    <script src="js/finance-money.js?v=0.86.54"></script>
-    <script src="js/finance-page.js?v=0.86.54"></script>
-    <script src="js/finance-costing.js?v=0.86.54"></script>
-<script src="js/alerts.js?v=0.86.54"></script>
+    <script src="js/analytics-page.js?v=0.86.55"></script>
+    <script src="js/finance-money.js?v=0.86.55"></script>
+    <script src="js/finance-page.js?v=0.86.55"></script>
+    <script src="js/finance-costing.js?v=0.86.55"></script>
+<script src="js/alerts.js?v=0.86.55"></script>
 </body>
 </html>

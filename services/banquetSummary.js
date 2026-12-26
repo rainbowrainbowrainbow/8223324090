@@ -1519,12 +1519,13 @@ function canonicalDepositProjectionOf(projection = null) {
     const sourcePayload = deposit?.sourcePayload && typeof deposit.sourcePayload === 'object' ? deposit.sourcePayload : {};
     const meta = deposit?.meta && typeof deposit.meta === 'object' ? deposit.meta : {};
     const confirmation = sourcePayload.accountantConfirmation || meta.accountantConfirmation || {};
-    // Money that was not found or was returned must not lower what the client owes.
+    // A manager's estimate is not a payment. Only an accountant confirmation
+    // can lower the balance. Older verified rows may predate paid_amount.
     const moneyState = depositMoneyState({
         status: deposit?.status || status,
         accountingStatus: deposit?.accountingStatus || projection.accountingStatus
     });
-    const notCollected = moneyState === 'problem' || moneyState === 'cancelled';
+    const notCollected = moneyState !== 'verified';
     const receivedDate = notCollected ? null : cleanText(
         confirmation.receivedDate
         || (deposit?.verifiedAt ? String(deposit.verifiedAt).slice(0, 10) : null),
@@ -1535,10 +1536,8 @@ function canonicalDepositProjectionOf(projection = null) {
         amount: notCollected ? 0 : money(
             deposit?.paidAmount
             ?? deposit?.paid_amount
-            ?? deposit?.expectedAmount
-            ?? deposit?.expected_amount
-            ?? deposit?.amount
-            ?? display.amount
+            ?? (deposit?.expectedAmount == null && deposit?.expected_amount == null ? deposit?.amount : null)
+            ?? 0
         ),
         paymentMethod: cleanText(deposit?.paymentMethod || display.paymentMethod, 80),
         paymentStatus: status || null,
@@ -1556,8 +1555,11 @@ function canonicalDepositProjectionOf(projection = null) {
 function summaryDepositOf(mainBooking = {}, canonicalDepositProjection = null) {
     const canonical = canonicalDepositProjectionOf(canonicalDepositProjection);
     if (canonical.found) return canonical;
+    const legacy = explicitDepositOf(mainBooking);
+    const paid = ['paid', 'partial', 'legacy_paid', 'accountant_verified', 'corrected', 'Підтверджено'].includes(legacy.paymentStatus);
     return {
-        ...explicitDepositOf(mainBooking),
+        ...legacy,
+        amount: paid || legacy.amount == null ? legacy.amount : 0,
         status: null,
         sourceKind: null,
         id: null,
@@ -1783,11 +1785,19 @@ function buildBanquetSummary({ mainBooking, customer = null, linkedBookings = []
         ? money(valueOf(ticketPackage, 'ticketSubtotal', 'ticket_subtotal'))
         : money(valueOf(bookingPackage, 'entrySubtotal', 'entry_subtotal')))
         ?? (ticketRows.length ? sumKnown(ticketRows) : money(entryRow?.subtotal));
+    const menuFinancialSubtotal = menuWorkflow?.mode === 'actual' ? (menuChargedSubtotal ?? menuSubtotal) : menuSubtotal;
+    const primaryExtra = extraDataOf(primaryBooking);
+    const discount = money(primaryExtra.promotion?.discountAmount) || 0;
+    const hostCharge = money(primaryExtra.extraHost?.amount) || 0;
     const explicitProgramBasePrice = money(valueOf(primaryPackage, 'programBasePrice', 'program_base_price'));
     const inferredProgramBasePrice = samePrimaryAndKitchen && bookingPrice !== null
-        ? money(Math.max(0, bookingPrice - (menuSubtotal || 0) - (entrySubtotal || 0)))
+        ? money(Math.max(0, bookingPrice - (menuFinancialSubtotal || 0) - (entrySubtotal || 0)))
         : bookingPrice;
-    const programBasePrice = explicitProgramBasePrice ?? inferredProgramBasePrice;
+    // The package base is gross, whereas the stored booking and activity
+    // prices already include the host fee and the program-only discount.
+    const programBasePrice = explicitProgramBasePrice == null
+        ? inferredProgramBasePrice
+        : subtractMoney(addMoney(explicitProgramBasePrice, hostCharge), discount);
     const programRow = shouldIncludeProgramOrderRow(primaryBooking, programBasePrice, menuRows)
         ? buildProgramRow(primaryBooking, programBasePrice)
         : null;
@@ -1804,10 +1814,9 @@ function buildBanquetSummary({ mainBooking, customer = null, linkedBookings = []
     });
     const rowsTotal = sumKnown(orderRows);
     const packageTotal = samePrimaryAndKitchen ? money(valueOf(bookingPackage, 'finalTotal', 'final_total')) : null;
-    const menuFinancialSubtotal = menuWorkflow?.mode === 'actual' ? (menuChargedSubtotal ?? menuSubtotal) : menuSubtotal;
     const computedTotal = addMoney(programBasePrice, activitySubtotal, menuFinancialSubtotal, entrySubtotal);
     const orderTotal = menuWorkflow?.mode === 'actual'
-        ? (packageTotal ?? computedTotal ?? rowsTotal ?? bookingPrice)
+        ? (computedTotal ?? rowsTotal ?? packageTotal ?? bookingPrice)
         : (rowsTotal ?? computedTotal ?? packageTotal ?? bookingPrice);
     const deposit = summaryDepositOf(primaryBooking, canonicalDepositProjection || depositProjection);
     const banquetPreorderStatus = buildBanquetPreorderStatus({

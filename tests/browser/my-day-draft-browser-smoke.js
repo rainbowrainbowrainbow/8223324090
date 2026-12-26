@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const requirePlaywright = require('../helpers/playwright');
 const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -99,20 +100,6 @@ function cabinetProjection(state = {}) {
         preferences: {},
         stats: { active: 0, today: 0, overdue: 0, completedToday: 0 }
     };
-}
-
-function requirePlaywright() {
-    try {
-        return require('playwright');
-    } catch (error) {
-        for (const entry of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-            const normalized = entry.replace(/[\\/]+$/, '');
-            if (!/node_modules[\\/]?\.bin$/i.test(normalized)) continue;
-            const packageDir = path.join(path.dirname(normalized), 'playwright');
-            if (fs.existsSync(packageDir)) return require(packageDir);
-        }
-        throw error;
-    }
 }
 
 function staticFilePath(requestUrl) {

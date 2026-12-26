@@ -400,7 +400,7 @@ test('background booking notifications and legacy bot reads stay inside a timeli
 
     assert.match(bookings, /notifyTelegram\('create', notifyPayload,[\s\S]*businessContext: booking\.businessContext \|\| DEFAULT_TIMELINE_CONTEXT/);
     assert.match(bookings, /notifyTelegram\('delete', booking, \{ username: req\.user\?\.username, lineName, businessContext \}\)/);
-    assert.match(bookings, /notifyTelegram\('edit', bookingForNotify, \{ username, bookingId: id, lineName, businessContext \}\)/);
+    assert.match(bookings, /notifyTelegram\('edit', bookingForNotify, \{ changes: changeSummary, username, bookingId: id, lineName, businessContext \}\)/);
 
     assert.match(scheduler, /pushDefaultTimelineBusinessContext\(bookingParams, 'b'\)/);
     assert.match(scheduler, /FROM bookings b[\s\S]*AND \$\{bookingBusinessScope\}/);

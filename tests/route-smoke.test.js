@@ -1531,6 +1531,10 @@ function createFakePool() {
                     && (customer.business_context || 'event_genix') === params[1]);
                 return { rows: row ? [{ ...row }] : [], rowCount: row ? 1 : 0 };
             }
+            if (/FROM products p/i.test(text) && /WHERE p\.id = \$1/i.test(text)) {
+                const row = hrState.leadReferenceProducts.find(product => product.id === params[0] && product.business_context === params[2]);
+                return { rows: row ? [{ ...row }] : [], rowCount: row ? 1 : 0 };
+            }
             if (/^SELECT \* FROM products WHERE id = \$1 AND COALESCE\(business_context, 'event_genix'\) = \$2 FOR SHARE$/i.test(text)) {
                 const row = hrState.leadReferenceProducts.find(product => product.id === params[0] && product.business_context === params[1]);
                 return { rows: row ? [{ ...row }] : [], rowCount: row ? 1 : 0 };
@@ -2850,7 +2854,8 @@ function createFakePool() {
                 return { rows: [] };
             }
             if (/SELECT id FROM product_requests/i.test(text)) {
-                return { rows: params[0] === '380000000099' ? [{ id: 612 }] : [] };
+                const prior = ['380000000099', 10, 'Lead Smoke', 'Базовий', 'Test Park', 'Telegram', true];
+                return { rows: prior.every((value, index) => params[index] === value) ? [{ id: 612 }] : [] };
             }
             if (/INSERT INTO product_requests/i.test(text)) {
                 return { rows: [{ id: 501, client_name: params[0], phone: params[1], package_label: params[2], park_name: params[3], contact_method: params[4], source_label: params[5], consent: params[6], notes: params[7], status: 'new', created_at: new Date('2026-12-11T00:00:00Z').toISOString() }] };
@@ -4980,6 +4985,7 @@ describe('route-level API safety smoke', () => {
         assert.equal(res.data.success, true);
         assert.equal(res.data.lead.id, 501);
         assert.equal(res.data.request.id, 501);
+        assert.equal(res.data.created, true);
         assert.equal(notifiedProductRequests.length, 1);
         assert.equal(notifiedLeads.length, 0, 'a product request is not announced as a park lead');
         assert.ok(queries.some(q => /INSERT INTO product_requests/i.test(q.text)));
@@ -5023,7 +5029,7 @@ describe('route-level API safety smoke', () => {
         });
 
         assert.equal(res.status, 200, JSON.stringify(res.data));
-        assert.deepEqual(res.data, { success: true, lead: { id: 501 }, request: { id: 501 } });
+        assert.deepEqual(res.data, { success: true, created: true, lead: { id: 501 }, request: { id: 501 } });
         const insert = queries.find(q => /INSERT INTO product_requests/i.test(q.text));
         assert.equal(insert.params[0].length, 80);
         assert.ok(insert.params[0].startsWith('Lead <b>Smoke</b> xxx'));
@@ -5111,19 +5117,46 @@ describe('route-level API safety smoke', () => {
         assert.equal(notifiedProductRequests.length, 1, 'an empty honeypot is a normal request');
     });
 
-    it('keeps one product request when the same phone repeats within 10 minutes', async () => {
-        const res = await request('POST', '/api/leads/landing', { name: 'Lead Smoke', phone: '+38 (000) 000-00-99' });
+    it('keeps one identical landing request within 10 minutes across formatting and attribution changes', async () => {
+        const res = await request('POST', '/api/leads/landing', {
+            name: '  Lead   Smoke ', phone: '+38 (000) 000-00-99', package: 'basic',
+            park: 'Test   Park', contactMethod: 'Telegram ', consent: true, source: 'new-referrer'
+        });
 
         assert.equal(res.status, 200, JSON.stringify(res.data));
-        assert.deepEqual(res.data, { success: true, lead: { id: 612 }, request: { id: 612 } });
+        assert.deepEqual(res.data, { success: true, created: false, lead: { id: 612 }, request: { id: 612 } });
         const lock = queries.find(q => /pg_advisory_xact_lock/i.test(q.text));
         assert.deepEqual(lock.params, ['landing-lead:380000000099']);
         const recent = queries.find(q => /SELECT id FROM product_requests/i.test(q.text));
-        assert.deepEqual(recent.params, ['380000000099', 10]);
+        assert.deepEqual(recent.params, ['380000000099', 10, 'Lead Smoke', 'Базовий', 'Test Park', 'Telegram', true]);
+        assert.match(recent.text, /client_name = \$3\s+AND package_label IS NOT DISTINCT FROM \$4\s+AND park_name IS NOT DISTINCT FROM \$5\s+AND contact_method IS NOT DISTINCT FROM \$6\s+AND consent = \$7/i);
         assert.ok(queries.indexOf(lock) < queries.indexOf(recent), 'the phone lock is taken before the repeat check');
         assert.ok(!queries.some(q => /INSERT INTO product_requests/i.test(q.text)));
         assert.ok(queries.some(q => q.text === 'COMMIT'));
         assert.equal(notifiedProductRequests.length, 0);
+    });
+
+    it('preserves a changed landing request from the same phone as a separate submission', async () => {
+        const original = {
+            name: 'Lead Smoke', phone: '+380000000099', package: 'basic',
+            park: 'Test Park', contactMethod: 'Telegram', consent: true
+        };
+        for (const changes of [
+            { name: 'Second person' }, { park: 'Other Park' }, { package: 'hr' },
+            { contactMethod: 'Viber' }, { consent: false }, { park: '' }
+        ]) {
+            queries.length = 0;
+            notifiedProductRequests.length = 0;
+            const res = await request('POST', '/api/leads/landing', { ...original, ...changes });
+            assert.equal(res.status, 200);
+            assert.equal(res.data.created, true);
+            assert.equal(res.data.request.id, 501);
+            assert.equal(notifiedProductRequests.length, 1);
+            const insert = queries.find(q => /INSERT INTO product_requests/i.test(q.text));
+            const recent = queries.find(q => /SELECT id FROM product_requests/i.test(q.text));
+            assert.deepEqual(recent.params.slice(2), [insert.params[0], ...insert.params.slice(2, 5), insert.params[6]]);
+            assert.ok(!queries.some(q => /UPDATE product_requests/i.test(q.text)));
+        }
     });
 
     it('lists product requests only for the platform owner (creator)', async () => {

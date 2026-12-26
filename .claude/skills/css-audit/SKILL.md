@@ -6,20 +6,8 @@ allowed-tools: Read, Grep, Glob, Bash(wc *)
 
 # CSS Audit — Парк Закревського Періоду
 
-Проведи повний аудит CSS-архітектури проекту (11 файлів у `css/`).
-
-## Архітектура CSS (11 файлів)
-- `base.css` — Design System v4.0, токени, змінні
-- `auth.css` — логін/реєстрація
-- `layout.css` — хедер, навігація, основний layout
-- `timeline.css` — таймлайн бронювань
-- `panel.css` — бокова панель бронювання
-- `modals.css` — модальні вікна
-- `controls.css` — кнопки, інпути, контроли
-- `features.css` — дешборд, статистика, фічі
-- `dark-mode.css` — темна тема
-- `responsive.css` — медіа-запити
-- `pages.css` — стилі standalone сторінок
+Визнач актуальні файли стилів за `config/cssSurface.js` та `docs/CSS_SURFACE.md`. Зістав їх із CSS у `css/` і `landing/`.
+Перевір порядок `@import`, підключення в HTML і JavaScript, динамічні класи, тему та кеш Service Worker. Підтвердь кандидата на видалення на сторінці, де застосовується стиль.
 
 ## Що перевіряти
 

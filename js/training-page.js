@@ -473,8 +473,11 @@
 
             const questions = test.questions;
             let currentQ = 0;
-            let answers = [];
-            let startTime = Date.now();
+            const answers = [];
+            const startTime = Date.now();
+            const attemptId = window.crypto.randomUUID?.() || Array.from(
+                window.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')
+            ).join('');
             let answered = false;
 
             function renderQuestion() {
@@ -519,7 +522,11 @@
                     if (currentQ < questions.length) {
                         renderQuestion();
                     } else {
-                        submitQuiz(test.id, answers, startTime);
+                        // A transport retry resends this exact snapshot. A retake starts a new quiz.
+                        submitQuiz(test.id, {
+                            attemptId, answers: answers.slice(),
+                            timeSpent: Math.max(0, Math.round((Date.now() - startTime) / 1000))
+                        });
                     }
                 });
             }
@@ -535,11 +542,11 @@
         }
     }
 
-    async function submitQuiz(testId, answers, startTime) {
+    async function submitQuiz(testId, attempt) {
         const overlay = document.getElementById('quizModalOverlay');
         const modal = document.getElementById('quizModal');
-        const timeSpent = Math.round((Date.now() - startTime) / 1000);
         const sendButton = modal.querySelector('#quizNext');
+        if (sendButton?.disabled) return;
         if (sendButton) {
             sendButton.disabled = true;
             sendButton.textContent = 'Перевіряємо…';
@@ -548,9 +555,10 @@
         try {
             const result = await trainingJson(API + '/api/training/tests/' + testId + '/submit', {
                 method: 'POST',
-                body: JSON.stringify({ answers, timeSpent })
+                body: JSON.stringify(attempt)
             });
-            if (!result) return;
+            if (sendButton && !modal.contains(sendButton)) return;
+            if (!result || !Number.isFinite(result.score)) throw new Error('Missing quiz result');
 
             const icon = result.passed ? '🎉' : '😔';
             const label = result.passed ? 'Вітаємо! Тест пройдено!' : 'Спробуйте ще раз';
@@ -563,7 +571,7 @@
                     <div class="result-details">
                         Правильних: ${result.correct} з ${result.total}<br>
                         Прохідний бал: ${result.passingScore}%<br>
-                        Час: ${formatTime(timeSpent)}
+                        Час: ${formatTime(attempt.timeSpent)}
                     </div>
                     <button type="button" class="quiz-btn-next" id="quizClose">Закрити</button>
                 </div>
@@ -577,6 +585,7 @@
 
             if (result.passed) fireConfetti();
         } catch (e) {
+            if (sendButton && !modal.contains(sendButton)) return;
             console.error('Submit quiz error', e);
             modal.innerHTML = `
                 <button type="button" class="modal-close" id="quizDismiss" aria-label="Закрити тест">✕</button>
@@ -587,7 +596,7 @@
                     <button type="button" class="quiz-btn-next" id="quizNext">Надіслати ще раз</button>
                 </div>
             `;
-            modal.querySelector('#quizNext').addEventListener('click', () => submitQuiz(testId, answers, startTime));
+            modal.querySelector('#quizNext').addEventListener('click', () => submitQuiz(testId, attempt));
             modal.querySelector('#quizDismiss').addEventListener('click', () => overlay.classList.remove('active'));
         }
     }

@@ -125,7 +125,8 @@ describe('backoffice foundation v2 contracts', () => {
         assert.match(centerHtml, /id="tabOperations"/);
         assert.match(centerHtml, /id="operationsCenter"/);
         assert.match(centerHtml, /center:tab-change/);
-        assert.match(centerHtml, /\['operations', 'tickets'\]/);
+        assert.match(centerHtml, /\['operations', 'tickets', 'promos'\]/);
+        assert.match(centerPage, /canAccess\('promos\.report'\) && canAccessPage\('\/promos'\)/);
         for (const target of ['finance', 'analytics', 'reports']) {
             assert.ok(centerHtml.includes(`data-former-tab="${target}"`));
         }

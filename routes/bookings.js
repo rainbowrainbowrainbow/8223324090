@@ -23,6 +23,7 @@ const {
     validateBanquetCreationContext,
     validateBookingWithinWorkingHours
 } = require('../services/booking');
+const { isStandaloneRoomBooking, validateRoomReservation, syncRoomReminder } = require('../services/bookingRoomReservation');
 
 function mapBookingRowWithVersion(row) {
     if (typeof mapBookingRowWithVersionFromService === 'function') {
@@ -35,6 +36,9 @@ function mapBookingRowWithVersion(row) {
 
 const { normalizePinataFields } = require('../services/pinataMode');
 const { assertBookingLinkedParent } = require('../services/bookingLinkOwnership');
+const party = require('../services/bookingParty');
+const { syncOffer, sanitizeOffer } = require('../services/bookingPromotion');
+const bookingNotifications = require('../services/bookingNotifications');
 const { notifyTelegram } = require('../services/telegram');
 const { processBookingAutomation } = require('../services/bookingAutomation');
 const { insertHistory } = require('../services/historyLog');
@@ -47,15 +51,16 @@ const { kitchenServingChanged } = require('../services/kitchenQueue');
 const { loadBanquetPreorderRuleContract, sanitizeBanquetPreorderRuleContract } = require('../services/banquetPreorderRules');
 const { buildFinalizedBanquetMenuPackage } = require('../services/banquetMenuFinalization');
 const { syncBanquetActualMenuTask } = require('../services/banquetMenuTaskSync');
-const { syncBookingTshirtSizesTask } = require('../services/bookingTshirtTaskSync');
+const { syncBookingPreparationTasks } = require('../services/bookingPreparationTaskSync');
 const { buildBanquetSummary, normalizeBanquetSummaryMode } = require('../services/banquetSummary');
 const {
     buildBanquetSummaryPdfBuffer,
     banquetSummaryPdfFilename
 } = require('../services/banquetSummaryPdf');
 const { loadBanquetTermsDefaults, snapshotBanquetTermsForBooking } = require('../services/banquetTerms');
-const { upsertManagerBookingDeposit } = require('../services/banquetDeposits');
+const { upsertManagerBookingDeposit, syncDepositEventDate } = require('../services/banquetDeposits');
 const { depositMoneyState } = require('../services/depositMoneyState');
+const { toPostgresDateOnly } = require('../services/postgresDateOnly');
 const {
     loadBanquetGroupByBookingId,
     loadBanquetGroupById,
@@ -66,7 +71,8 @@ const {
     persistDerivedBookingSetMetadata,
     validateSingleBookingActivitySetUpdate
 } = require('../services/banquetGroups');
-const { applyEffectiveBookingPrice, refreshMultiActivityPriceTotals } = require('../services/productPricing');
+const { applyEffectiveBookingPrice, refreshMultiActivityPriceTotals, checkStoredChildCount } = require('../services/productPricing');
+const extraHostService = require('../services/bookingExtraHost');
 const { syncBookingFinanceInTransaction } = require('../services/bookingFinanceSync');
 const {
     BookingCancellationGuardError,
@@ -1463,7 +1469,7 @@ function runBookingConfirmationSideEffects(row, actor, source, updatedRows = [])
     const notifyPayload = bookingNotificationPayload(row);
     const notifyCatch = err => log.error(`Telegram notify failed (confirm): ${err.message}`);
 
-    getLineName(booking.lineId, booking.date, booking.businessContext || DEFAULT_TIMELINE_CONTEXT)
+    if (!row.skip_notification && !row.linked_to) getLineName(booking.lineId, booking.date, booking.businessContext || DEFAULT_TIMELINE_CONTEXT)
         .then(lineName => notifyTelegram('create', notifyPayload, {
             username,
             bookingId: booking.id,
@@ -1481,13 +1487,14 @@ function runBookingConfirmationSideEffects(row, actor, source, updatedRows = [])
         broadcastBookingEvent('booking:updated', updatedBooking, actor?.id?.toString());
     }
 
-    publishEvent('booking.confirmed', {
+    if (!row.skip_notification && !row.linked_to) publishEvent('booking.confirmed', {
         booking_id: booking.id,
         business_context: booking.businessContext || DEFAULT_TIMELINE_CONTEXT,
         date: booking.date,
         time: booking.time,
         room: booking.room,
         program_code: booking.programCode,
+        program_name: booking.programName,
         old_status: 'preliminary',
         new_status: 'confirmed',
         updated_by: username,
@@ -1505,6 +1512,10 @@ function runBookingPreliminarySideEffects(row, actor, source, updatedRows = [], 
         broadcastBookingEvent('booking:updated', updatedBooking, actor?.id?.toString());
     }
 
+    if (bookingNotifications.visible({ ...row, status: previousStatus })) {
+        notifyTelegram('status_change', bookingNotificationPayload(row), { username, bookingId: row.id, businessContext: row.business_context })
+            .catch(error => log.error('Preliminary notification failed', error));
+    }
     publishEvent('booking.status_changed', {
         booking_id: booking.id,
         business_context: booking.businessContext || DEFAULT_TIMELINE_CONTEXT,
@@ -2187,6 +2198,7 @@ function bookingPastValidationError(booking, { confirmedPastDate, today = bookin
 
 function isRoomProjectableBanquetServiceRootBooking(booking = {}) {
     if (!isBanquetServiceRootBooking(booking) || !isRealRoom(booking.room)) return false;
+    if (isStandaloneRoomBooking(booking)) return true;
     const extra = getBookingExtraDataObject(booking);
     const workspace = extra.bookingWorkspace || extra.booking_workspace || {};
     const bookingPackage = bookingPackageFromPayload(booking);
@@ -2277,7 +2289,7 @@ function hasAdmissionTicketPayload(booking = {}) {
 }
 
 function bookingRequiresStrictFinanceSync(booking = {}) {
-    return Boolean(readAdmissionTicketSnapshot(booking));
+    return Boolean(readAdmissionTicketSnapshot(booking) || booking.extra_data?.promotion || booking.extra_data?.extraHost);
 }
 
 function financeFollowsBooking(booking, businessContext) {
@@ -2623,15 +2635,30 @@ function findEducationSeriesLocalConflict(candidates, currentIndex) {
     return null;
 }
 
+async function bookingCustomerByPhone(client, customer, context) {
+    const { normalizePhone, normalizedPhoneSql } = require('../services/phone');
+    const phone = normalizePhone(customer.phone);
+    if (!phone.valid) return { rows: [] };
+    customer.phone = phone.e164;
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['booking-phone:' + context + ':' + phone.digits]);
+    const matches = await client.query(
+        "SELECT id FROM customers WHERE " + normalizedPhoneSql('phone') +
+        " = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL ORDER BY id LIMIT 2",
+        [phone.digits, context]
+    );
+    if (matches.rows.length > 1) {
+        const message = 'Цей номер мають кілька клієнтів. Оберіть потрібного в пошуку.';
+        throw Object.assign(new Error(message), { publicMessage: message, statusCode: 409, code: 'CUSTOMER_SELECTION_REQUIRED' });
+    }
+    return matches;
+}
+
 async function resolveBookingCustomerId(client, booking, businessContext) {
     let customerId = booking.customerId ? parseInt(booking.customerId, 10) : null;
     if (sideEffectsAllowedForContext(businessContext) && booking.customer && booking.customer.name && !customerId) {
         const c = booking.customer;
         if (c.phone && c.phone.trim()) {
-            const existing = await client.query(
-                "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL LIMIT 1",
-                [c.phone.trim(), businessContext]
-            );
+            const existing = await bookingCustomerByPhone(client, c, businessContext);
             if (existing.rows.length > 0) customerId = existing.rows[0].id;
         }
         if (!customerId) {
@@ -2689,6 +2716,76 @@ async function findAtomicRoomConflict(client, candidate, excludeIds) {
     );
 }
 
+// The scope is explicit. Only records stamped together at creation can move or cancel together.
+async function changeEntireParty(client, req, res, anchor, scope, context, move = null) {
+    const { owners, rows } = await party.loadParty(client, anchor, scope, context);
+    const actor = req.user;
+    const cancelled = !move;
+    if (rows.some(row => hasTrustedQaBookingMarker(row) || !canViewBooking(actor, row)
+        || (move && !canEditBooking(actor, row)))) party.fail('Немає доступу до всіх програм свята.');
+    for (const row of owners) {
+        const readiness = await getBookingCancellationReadiness({
+            db: client, bookingId: row.id, businessContext: context, forUpdate: true
+        });
+        if (!readiness.allowed || readiness.operation !== 'standalone_cancel' || readAdmissionTicketSnapshot(row)
+            || row.certificate_id || Number(row.paid_amount) > 0 || row.payment_status === 'paid'
+            || row.extra_data?.bookingPackage?.menuPositions?.length) {
+            party.fail('Для броні з банкетом, квитками або оплатою скористайтеся окремою формою.');
+        }
+    }
+    const deposits = await client.query(
+        "SELECT 1 FROM banquet_deposits WHERE business_context=$1 AND primary_booking_id=ANY($2::text[]) AND status<>'cancelled' LIMIT 1 FOR UPDATE",
+        [context, owners.map(row => row.id)]);
+    if (deposits.rowCount) party.fail('Спочатку перевірте завдаток за свято.');
+    let candidates;
+    if (move) {
+        if (!validateTime(move.time) || !validateDate(move.date)) party.fail('Перевірте час і дату перенесення.');
+        candidates = party.translatedRows(rows, anchor, move.date, move.time);
+        for (const row of candidates) {
+            if (validateAtomicLinkedCandidate(row) || !validateBookingWorkingHoursForWrite(row, { businessContext: context }).valid
+                || bookingPastValidationError(row)) party.fail('Одна з програм потрапляє в минуле або поза робочі години.');
+        }
+        await party.checkMove(client, rows, candidates, context, findAtomicRoomConflict);
+    }
+    const saved = [];
+    for (const [index, old] of rows.entries()) {
+        const candidate = candidates?.[index];
+        const patch = cancelled ? { status: 'cancelled' }
+            : { date: candidate.date, time: candidate.time, extra_data: JSON.stringify(candidate.extra_data) };
+        const row = await updateAtomicLinkedBookingFields(client, old.id, patch, context);
+        if (!row) party.fail('Склад свята змінився. Оновіть бронювання.');
+        saved.push(row);
+        if (old.linked_to) continue;
+        if (cancelled && old.extra_data?.promotion) {
+            await require('../services/promotions').cancelBookingPromo(client, { row: old, businessContext: context });
+        }
+        await syncBookingPreparationTasks(client, row, { businessContext: context, actor, previous: old });
+        await syncBookingFinanceInTransaction(client, row, {
+            previousBooking: old, createdBy: actor.username, businessContext: context, optional: false
+        });
+        await syncBookingLeadStagesAfterChange(client, row.id, context, actor, cancelled ? 'booking_cancel' : 'booking_update');
+        await insertScopedHistory(client, cancelled ? 'delete' : 'edit', actor.username, {
+            ...mapBookingRowWithVersion(cancelled ? old : row), partyScope: 'all', previousDate: old.date, previousTime: old.time
+        }, context);
+    }
+    const primary = owners.find(bookingNotifications.visible);
+    const current = primary && saved.find(row => row.id === primary.id);
+    let changes = '';
+    if (primary) {
+        if (cancelled) await bookingNotifications.queueCancellation(client, primary, actor);
+        else changes = await bookingNotifications.queueChange(client, primary, current, actor, ['Усе свято · програм ' + owners.length]);
+    }
+    await client.query('COMMIT');
+    if (primary) bookingNotifications.notifyBanquet(cancelled ? primary : current, actor, cancelled ? 'delete' : 'edit', changes);
+    for (const [index, row] of saved.entries()) {
+        broadcastBookingEvent(cancelled ? 'booking:deleted' : 'booking:updated', mapBookingRowWithVersion(row), actor.id?.toString(), {
+            businessContext: context, previousBooking: mapBookingRowWithVersion(rows[index])
+        });
+    }
+    return res.json({ success: true, affectedBookingIds: saved.map(row => row.id),
+        booking: mapBookingRowWithVersion(saved.find(row => row.id === anchor.id)), programCount: owners.length });
+}
+
 async function updateAtomicLinkedBookingFields(client, id, patch, businessContext) {
     const entries = Object.entries(patch);
     if (!entries.length) {
@@ -2715,6 +2812,16 @@ async function updateAtomicLinkedBookingFields(client, id, patch, businessContex
 }
 
 // GET /api/bookings/banquet-menu-rules — authenticated canonical menu/deposit rule contract.
+router.get('/extra-host-rate', async (req, res) => {
+    const context = timelineContextFromRequest(req);
+    if (!requireTimelineContext(req, res, context) || !requireTimelineAction(req, res, context, 'view')) return;
+    try {
+        res.json({ hourlyRate: await extraHostService.hourlyRate(pool) });
+    } catch (error) {
+        res.status(error.statusCode || 500).json({ error: error.publicMessage || 'Не вдалося отримати тариф ведучого.' });
+    }
+});
+
 router.get('/banquet-menu-rules', async (req, res) => {
     try {
         const businessContext = timelineContextFromRequest(req);
@@ -3110,7 +3217,7 @@ function banquetSummaryDepositProjection(row = null, context = {}) {
             customerId: row.customer_id || null,
             accountantTaskId: row.accountant_task_id || null,
             clientNameSnapshot: row.client_name_snapshot || null,
-            eventDate: row.event_date || null,
+            eventDate: toPostgresDateOnly(row.event_date),
             banquetNumberSnapshot: row.banquet_number_snapshot || null,
             amount: row.amount ?? null,
             expectedAmount: row.expected_amount ?? null,
@@ -3119,10 +3226,10 @@ function banquetSummaryDepositProjection(row = null, context = {}) {
             status: row.status || 'manager_reported',
             managerStatus: row.manager_status || null,
             accountingStatus: row.accounting_status || null,
-            dueDate: row.due_date || null,
+            dueDate: toPostgresDateOnly(row.due_date),
             sourceKind: row.source_kind || null,
             sourcePayload,
-            verifiedAt: row.verified_at || null,
+            verifiedAt: row.verified_at instanceof Date ? row.verified_at.toISOString() : row.verified_at || null,
             verifiedBy: row.verified_by || null,
             correctedAt: row.corrected_at || null,
             correctedBy: row.corrected_by || null,
@@ -3705,6 +3812,10 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
             error: 'Ticket snapshot can be saved only on the canonical package owner booking'
         });
     }
+    if (businessContext === 'event_genix') {
+        const reservationError = await validateRoomReservation(pool, b);
+        if (reservationError) return res.status(422).json(reservationError);
+    }
     let qaContext = { trusted: false, suppressSideEffects: false };
     const leadQa = require('../services/leadQaScope').inLeadQa();
     const bookingCreateSideEffectsAllowed = () => !leadQa && sideEffectsAllowedForContext(businessContext) && !qaContext.suppressSideEffects;
@@ -3749,7 +3860,12 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
             booking: b,
             newBanquetFlow: banquetContext?.mode === 'new'
         });
-        await applyEffectiveBookingPrice(client, b, { businessContext });
+        sanitizeOffer(ensureBookingExtraDataObject(b));
+        if (b.extraHost) {
+            await client.query('ROLLBACK');
+            return res.status(422).json({ error: 'Додайте ведучого разом із програмою у повній формі бронювання.' });
+        }
+        const priceSnapshot = await applyEffectiveBookingPrice(client, b, { businessContext });
         await applyBookingPackageEntryCharge(client, b, { businessContext, menuWorkflowActor: req.user });
         await snapshotBanquetTermsForBooking(client, b);
         normalizeBookingSecondAnimatorFields(b);
@@ -3848,10 +3964,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
             const c = b.customer;
             // A detached lead draft already has an explicit customer choice.
             if (!receipt && b.leadAction !== 'skip' && c.phone && c.phone.trim()) {
-                const existing = await client.query(
-                    "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL LIMIT 1",
-                    [c.phone.trim(), businessContext]
-                );
+                const existing = await bookingCustomerByPhone(client, c, businessContext);
                 if (existing.rows.length > 0) {
                     customerId = existing.rows[0].id;
                 }
@@ -3889,11 +4002,12 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         }
 
         const insertResult = await client.query(
-            `INSERT INTO bookings (id, business_context, date, time, line_id, program_id, program_code, label, program_name, category, duration, price, hosts, second_animator, pinata_filler, pinata_mode, pinata_number, pinata_filler_number, client_pinata_service_price, client_pinata_service_note, costume, room, room_resource_id, notes, created_by, linked_to, status, kids_count, group_name, extra_data, skip_notification, customer_id, payment_method, certificate_id, banquet_guests, banquet_adults, banquet_tables, banquet_menu)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38)
+            `INSERT INTO bookings (id, business_context, date, time, line_id, program_id, program_code, label, program_name, category, duration, price, hosts, second_animator, pinata_filler, pinata_mode, pinata_number, pinata_filler_number, client_pinata_service_price, client_pinata_service_note, costume, room, room_resource_id, notes, created_by, linked_to, status, kids_count, group_name, extra_data, skip_notification, customer_id, payment_method, certificate_id, banquet_guests, banquet_adults, banquet_tables, banquet_menu, stock_allocation)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39::jsonb)
              RETURNING *`,
-            [b.id, businessContext, b.date, b.time, b.lineId, b.programId, b.programCode, b.label, b.programName, b.category, b.duration, b.price, b.hosts, b.secondAnimator, b.pinataFiller, b.pinataMode, b.pinataNumber, b.pinataFillerNumber, b.clientPinataServicePrice, b.clientPinataServiceNote, b.costume || null, b.room, b.roomResourceId || null, b.notes, b.createdBy, b.linkedTo, b.status, nullableBookingCount(b.kidsCount), b.groupName || null, b.extraData ? JSON.stringify(b.extraData) : null, bookingCreateSideEffectsAllowed() ? (b.skipNotification || false) : true, customerId, b.paymentMethod || null, certificateId, nullableBookingCount(b.banquetGuests), nullableBookingCount(b.banquetAdults), nullableBookingCount(b.banquetTables), b.banquetMenu || null]
+            [b.id, businessContext, b.date, b.time, b.lineId, b.programId, b.programCode, b.label, b.programName, b.category, b.duration, b.price, b.hosts, b.secondAnimator, b.pinataFiller, b.pinataMode, b.pinataNumber, b.pinataFillerNumber, b.clientPinataServicePrice, b.clientPinataServiceNote, b.costume || null, b.room, b.roomResourceId || null, b.notes, b.createdBy, b.linkedTo || null, b.status, nullableBookingCount(b.kidsCount), b.groupName || null, b.extraData ? JSON.stringify(b.extraData) : null, bookingCreateSideEffectsAllowed() ? (b.skipNotification || false) : true, customerId, b.paymentMethod || null, certificateId, nullableBookingCount(b.banquetGuests), nullableBookingCount(b.banquetAdults), nullableBookingCount(b.banquetTables), b.banquetMenu || null, parkBookingCreateSideEffectsAllowed() ? 'true' : null]
         );
+        await syncOffer(client, insertResult.rows[0], req.user, b, priceSnapshot, businessContext);
         const managerDepositResult = bookingCreateSideEffectsAllowed()
             ? await syncManagerDepositForBooking(client, b, insertResult.rows[0], businessContext, req.user)
             : null;
@@ -3933,7 +4047,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
 
         // v19.10: CRM aggregates now handled by DB trigger (trg_booking_customer_aggregates)
         // Update first_visit which is not covered by the trigger
-        if (bookingCreateSideEffectsAllowed() && customerId) {
+        if (bookingCreateSideEffectsAllowed() && b.status !== 'preliminary' && !b.skipNotification && customerId) {
             await client.query(
                 `UPDATE customers SET
                     first_visit = LEAST(COALESCE(first_visit, $1::date), $1::date),
@@ -3969,7 +4083,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
             });
         }
 
-        if (bookingCreateSideEffectsAllowed() && !b.linkedTo) {
+        if (bookingCreateSideEffectsAllowed() && !b.linkedTo && b.status !== 'preliminary' && !b.skipNotification) {
             await queueBookingEventInTransaction(client, 'booking.created', {
                 booking_id: b.id, business_context: businessContext, date: b.date, time: b.time, room: b.room,
                 program_code: b.programCode, program_name: b.programName,
@@ -4012,6 +4126,9 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         }
 
         await enqueueTrustedQaBookingDayTask(client, qaContext, b.id, businessContext);
+        if (parkBookingCreateSideEffectsAllowed() && isStandaloneRoomBooking(b)) {
+            await syncRoomReminder(client, b, null, req.user);
+        }
         await commitBookingTransaction(client, 'booking create');
 
         const durableRows = await assertDurableCreatedBookings(
@@ -4033,7 +4150,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         }
 
         // v8.3: Run automation rules (fire-and-forget after commit)
-        if (bookingCreateSideEffectsAllowed() && !b.linkedTo) {
+        if (bookingCreateSideEffectsAllowed() && !b.linkedTo && b.status !== 'preliminary' && !b.skipNotification) {
             processBookingAutomation(b)
                 .catch(err => log.error(`Automation failed (non-blocking): ${err.message}`));
         }
@@ -4101,54 +4218,9 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         // v33.8.0: Post-commit integrations (all fire-and-forget)
         // ==========================================
 
-        // Integration 1: Warehouse stock deduction
-        if (parkBookingCreateSideEffectsAllowed() && b.programId) {
-            const trustedQaRunPublicId = trustedQaRunPublicIdFromBooking(b);
-            setImmediate(async () => {
-                try {
-                    const reqs = await pool.query(
-                        `SELECT psr.stock_id, psr.quantity, ws.name, ws.quantity AS current_qty
-                         FROM product_stock_requirements psr
-                         JOIN warehouse_stock ws ON ws.id = psr.stock_id
-                         WHERE psr.product_id = $1 AND ws.is_active = true`,
-                        [b.programId]
-                    );
-                    // Batch stock deductions in fewer queries
-                    if (reqs.rows.length > 0) {
-                        const stockIds = reqs.rows.map(r => r.stock_id);
-                        const quantities = reqs.rows.map(r => r.quantity);
-                        const bookingId = insertResult.rows[0].id;
-
-                        // Log warnings for low stock
-                        for (const req of reqs.rows) {
-                            if (req.current_qty < req.quantity) {
-                                log.warn(`[StockDeduct] Low stock: ${req.name} (${req.current_qty} < ${req.quantity}) for booking ${bookingId}`);
-                            }
-                        }
-
-                        // Batch UPDATE using unnest
-                        await pool.query(
-                            `UPDATE warehouse_stock SET quantity = GREATEST(0, quantity - batch.qty), updated_at = NOW(), updated_by = 'booking'
-                             FROM (SELECT unnest($1::int[]) AS sid, unnest($2::int[]) AS qty) batch
-                             WHERE warehouse_stock.id = batch.sid`,
-                            [stockIds, quantities]
-                        );
-
-                        // Batch INSERT history
-                        const histValues = reqs.rows.map((r, i) => `($${i*4+1}, $${i*4+2}, $${i*4+3}, 'booking', NOW(), $${i*4+4})`).join(',');
-                        const histParams = reqs.rows.flatMap(r => [r.stock_id, -r.quantity, `Бронювання ${bookingId}`, trustedQaRunPublicId]);
-                        await pool.query(
-                            `INSERT INTO warehouse_history (stock_id, change, reason, created_by, created_at, trusted_qa_run_public_id) VALUES ${histValues}`,
-                            histParams
-                        );
-                    }
-                } catch (e) { log.warn('[StockDeduct] Error:', e.message); }
-            });
-        }
-
         // Integration 2: HR shift warning (no block)
         // Note: bookings.hosts is INTEGER (animator count). Use second_animator for name matching.
-        if (bookingCreateSideEffectsAllowed() && b.secondAnimator && b.date) {
+        if (bookingCreateSideEffectsAllowed() && b.status !== 'preliminary' && !b.skipNotification && b.secondAnimator && b.date) {
             setImmediate(async () => {
                 try {
                     const animName = String(b.secondAnimator).split(',')[0].trim();
@@ -4179,7 +4251,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         }
 
         // Integration 7: Loyalty tier auto-upgrade
-        if (bookingCreateSideEffectsAllowed() && customerId) {
+        if (bookingCreateSideEffectsAllowed() && b.status !== 'preliminary' && !b.skipNotification && customerId) {
             setImmediate(async () => {
                 try {
                     const cust = await pool.query(
@@ -4220,7 +4292,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         }
 
         // Integration 10: Gamification achievements check
-        if (bookingCreateSideEffectsAllowed()) setImmediate(async () => {
+        if (bookingCreateSideEffectsAllowed() && b.status !== 'preliminary' && !b.skipNotification) setImmediate(async () => {
             try {
                 const { checkAchievements } = require('../services/gamification');
                 const hostUsername = b.hosts ? String(b.hosts).split(',')[0].trim() : null;
@@ -4237,7 +4309,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         });
 
         // v33.9.0: Post message to room channel
-        if (parkBookingCreateSideEffectsAllowed() && b.lineId) {
+        if (parkBookingCreateSideEffectsAllowed() && b.lineId && !b.linkedTo && b.status !== 'preliminary' && !b.skipNotification) {
             const trustedQaRunPublicId = trustedQaRunPublicIdFromBooking(b);
             setImmediate(async () => {
                 try {
@@ -4254,25 +4326,6 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
                         [roomChan.rows[0].id, sysUser.rows[0].id, seqRes.rows[0].seq,
                          `📅 ${b.date} ${b.time} — ${b.programName || b.label}${b.kidsCount ? ' | 👶' + b.kidsCount : ''}`,
                          trustedQaRunPublicId]
-                    );
-                } catch (e) { /* silent */ }
-            });
-        }
-
-        // v33.15.0: Auto birthday announcement
-        if (parkBookingCreateSideEffectsAllowed() && (b.programName || '').toLowerCase().match(/день народж|birthday|дн\b/i) && b.date && b.time) {
-            const trustedQaRunPublicId = trustedQaRunPublicIdFromBooking(b);
-            setImmediate(async () => {
-                try {
-                    const eventTime = new Date(`${b.date}T${b.time}`);
-                    const annTime = new Date(eventTime.getTime() - 5 * 60000);
-                    if (annTime <= new Date()) return;
-                    const childName = (b.label || '').replace(/[^а-яА-ЯіІїЇєЄa-zA-Z\s]/g, '').trim().split(/\s+/)[0] || '';
-                    const text = `Шановні відвідувачі! Сьогодні у нас особливий гість${childName ? ' — ' + childName : ''}! Святкування починається о ${b.time.slice(0, 5)}. Бажаємо прекрасного свята! 🎉`;
-                    await pool.query(
-                        `INSERT INTO announcements (title, text_content, announcement_type, schedule_type, scheduled_at, status, priority, created_by, trusted_qa_run_public_id)
-                         VALUES ($1, $2, 'birthday', 'once', $3, 'scheduled', 5, 'booking_auto', $4)`,
-                        [`🎂 ДН: ${childName || b.label}`, text, annTime.toISOString(), trustedQaRunPublicId]
                     );
                 } catch (e) { /* silent */ }
             });
@@ -4605,6 +4658,16 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             return res.status(400).json({ error: 'Missing required fields: date, time, lineId' });
         }
         if (rejectBookingWriteAliasConflict(res, main)) return;
+        if (businessContext === 'event_genix') {
+            for (const item of [main, ...linked, ...banquetActivities]) {
+                if (!item) continue;
+                const reservationError = await validateRoomReservation(client, item);
+                if (reservationError) return res.status(422).json(reservationError);
+                if (isStandaloneRoomBooking(item)) {
+                    return res.status(422).json({ success: false, code: 'ROOM_SINGLE_BOOKING_REQUIRED', error: 'Резерв та оренда оформлюються окремо.' });
+                }
+            }
+        }
         if (hasAnyBanquetGroupPayload(main, linked, banquetActivities)) {
             return res.status(409).json({
                 success: false,
@@ -4649,18 +4712,22 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
         }
         if (Array.isArray(linked)) {
             for (const lb of linked) {
-                if (!lb.date) lb.date = main.date;
-                if (!lb.time) lb.time = main.time;
-                if (lb.duration === undefined) lb.duration = main.duration;
+                // Host links use the full selected activity slot before overlapping minutes are removed.
+                const owner = lb.programId === 'anim_extra' && Number.isInteger(lb.activityIndex) && lb.activityIndex > 0
+                    ? banquetActivities[lb.activityIndex - 1] || main
+                    : main;
+                if (!lb.date) lb.date = owner.date || main.date;
+                if (!lb.time) lb.time = owner.time || main.time;
+                if (lb.duration === undefined) lb.duration = owner.duration;
                 const linkedDuration = parseInt(lb.duration, 10) || 0;
                 if (linkedDuration < 0 || linkedDuration > 1440) {
                     return res.status(400).json({ success: false, error: 'Linked booking duration must be between 0 and 1440 minutes' });
                 }
                 lb.duration = linkedDuration;
                 if (rejectBookingOutsideWorkingHours(res, lb, { businessContext })) return;
-                if (!String(lb.room || '').trim()) lb.room = main.room;
+                if (!String(lb.room || '').trim()) lb.room = owner.room || main.room;
                 if (!String(lb.roomResourceId || lb.room_resource_id || '').trim()) {
-                    lb.roomResourceId = main.roomResourceId || main.room_resource_id || null;
+                    lb.roomResourceId = owner.roomResourceId || owner.room_resource_id || main.roomResourceId || main.room_resource_id || null;
                 }
                 if (!String(lb.room || '').trim()) await hydrateBookingRoomFromTimelineResource(pool, lb, businessContext);
                 const linkedRoomResourceError = await validateBookingRoomResourceForWrite(pool, lb, businessContext);
@@ -4671,7 +4738,7 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
                 if (linkedCapacityError) return res.status(409).json({ success: false, error: linkedCapacityError.error, resource: linkedCapacityError.resource });
                 const linkedPinataFields = applyPinataNormalization(lb);
                 if (linkedPinataFields.error) return res.status(400).json({ success: false, error: linkedPinataFields.error });
-                if (applyBookingStatusForCreate(lb, main.status) === 'invalid') {
+                if (applyBookingStatusForCreate(lb, normalizeBookingStatus(owner.status, main.status)) === 'invalid') {
                     return res.status(400).json({ success: false, error: 'Invalid linked booking status' });
                 }
             }
@@ -4753,13 +4820,29 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             booking: main,
             newBanquetFlow: banquetContext?.mode === 'new'
         });
-        await applyEffectiveBookingPrice(client, main, { businessContext });
+        sanitizeOffer(ensureBookingExtraDataObject(main));
+        for (const row of [...linked, ...banquetActivities]) sanitizeOffer(ensureBookingExtraDataObject(row));
+        // A single code is applied once to the explicitly chosen program.
+        const targetIndex = main.promoActivityIndex ?? 0;
+        const target = [main, ...banquetActivities][targetIndex];
+        if (!Number.isInteger(targetIndex) || !target || banquetActivities.some(item => item.promoCode != null)) {
+            await client.query('ROLLBACK');
+            return res.status(422).json({ error: 'Оберіть одну програму для промокоду.' });
+        }
+        if (targetIndex) {
+            target.promoCode = main.promoCode;
+            target.promoExpectedPrice = main.promoExpectedPrice;
+            delete main.promoCode;
+            delete main.promoExpectedPrice;
+        }
+        const activitySnapshots = new Map();
+        const mainSnapshot = await applyEffectiveBookingPrice(client, main, { businessContext });
         await applyBookingPackageEntryCharge(client, main, { businessContext, menuWorkflowActor: req.user });
         for (const activity of banquetActivities) {
-            await applyEffectiveBookingPrice(client, activity, { businessContext });
+            activitySnapshots.set(activity, await applyEffectiveBookingPrice(client, activity, { businessContext }));
             await applyBookingPackageEntryCharge(client, activity, { businessContext, menuWorkflowActor: req.user });
         }
-        refreshMultiActivityPriceTotals([main, ...banquetActivities]);
+
         await snapshotBanquetTermsForBooking(client, main);
         for (const activity of banquetActivities) {
             await snapshotBanquetTermsForBooking(client, activity);
@@ -4866,6 +4949,8 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             }
         }
 
+        const paidHosts = await extraHostService.prepareHosts(client, [main, ...banquetActivities], linked, businessContext);
+        refreshMultiActivityPriceTotals([main, ...banquetActivities]);
         const lockTargets = [main, ...linked, ...banquetActivities];
         for (const [activity, ensuredSecondLine] of activitySecondAnimatorLines.entries()) {
             lockTargets.push({
@@ -4920,10 +5005,7 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
         if (fullCreateSideEffectsAllowed() && main.customer && main.customer.name && !customerId) {
             const c = main.customer;
             if (!receipt && main.leadAction !== 'skip' && c.phone && c.phone.trim()) {
-                const existing = await client.query(
-                    "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL LIMIT 1",
-                    [c.phone.trim(), businessContext]
-                );
+                const existing = await bookingCustomerByPhone(client, c, businessContext);
                 if (existing.rows.length > 0) customerId = existing.rows[0].id;
             }
             if (!customerId) {
@@ -4950,12 +5032,14 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             main.id = await generateBookingNumber(client);
         }
 
+        party.setPartyMembership([main, ...banquetActivities], businessContext === 'event_genix' && !banquetContext && fullCreateSideEffectsAllowed());
         const mainInsert = await client.query(
-            `INSERT INTO bookings (id, business_context, date, time, line_id, program_id, program_code, label, program_name, category, duration, price, hosts, second_animator, pinata_filler, pinata_mode, pinata_number, pinata_filler_number, client_pinata_service_price, client_pinata_service_note, costume, room, room_resource_id, notes, created_by, linked_to, status, kids_count, group_name, extra_data, skip_notification, customer_id, payment_method, banquet_guests, banquet_adults, banquet_tables, banquet_menu)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37)
+            `INSERT INTO bookings (id, business_context, date, time, line_id, program_id, program_code, label, program_name, category, duration, price, hosts, second_animator, pinata_filler, pinata_mode, pinata_number, pinata_filler_number, client_pinata_service_price, client_pinata_service_note, costume, room, room_resource_id, notes, created_by, linked_to, status, kids_count, group_name, extra_data, skip_notification, customer_id, payment_method, banquet_guests, banquet_adults, banquet_tables, banquet_menu, stock_allocation)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38::jsonb)
              RETURNING *`,
-            [main.id, businessContext, main.date, main.time, main.lineId, main.programId, main.programCode, main.label, main.programName, main.category, main.duration, main.price, main.hosts, main.secondAnimator, main.pinataFiller, main.pinataMode, main.pinataNumber, main.pinataFillerNumber, main.clientPinataServicePrice, main.clientPinataServiceNote, main.costume || null, main.room, main.roomResourceId || null, main.notes, main.createdBy, null, main.status, nullableBookingCount(main.kidsCount), main.groupName || null, main.extraData ? JSON.stringify(main.extraData) : null, fullCreateSideEffectsAllowed() ? (main.skipNotification || false) : true, customerId, main.paymentMethod || null, nullableBookingCount(main.banquetGuests), nullableBookingCount(main.banquetAdults), nullableBookingCount(main.banquetTables), main.banquetMenu || null]
+            [main.id, businessContext, main.date, main.time, main.lineId, main.programId, main.programCode, main.label, main.programName, main.category, main.duration, main.price, main.hosts, main.secondAnimator, main.pinataFiller, main.pinataMode, main.pinataNumber, main.pinataFillerNumber, main.clientPinataServicePrice, main.clientPinataServiceNote, main.costume || null, main.room, main.roomResourceId || null, main.notes, main.createdBy, null, main.status, nullableBookingCount(main.kidsCount), main.groupName || null, main.extraData ? JSON.stringify(main.extraData) : null, fullCreateSideEffectsAllowed() ? (main.skipNotification || false) : true, customerId, main.paymentMethod || null, nullableBookingCount(main.banquetGuests), nullableBookingCount(main.banquetAdults), nullableBookingCount(main.banquetTables), main.banquetMenu || null, parkFullCreateSideEffectsAllowed() ? 'true' : null]
         );
+        await syncOffer(client, mainInsert.rows[0], req.user, main, mainSnapshot, businessContext);
         const managerDepositResult = fullCreateSideEffectsAllowed()
             ? await syncManagerDepositForBooking(client, main, mainInsert.rows[0], businessContext, req.user)
             : null;
@@ -4979,6 +5063,7 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
         const linkedRows = [];
         if (Array.isArray(linked)) {
             for (const lb of linked) {
+                if (lb.programId === 'anim_extra') continue;
                 lb.price = 0;
                 attachLinkedBookingTimelineIdentity(lb, businessContext, {
                     lineId: lb.lineId,
@@ -5050,12 +5135,13 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
 
             activity.id = await generateBookingNumber(client);
             const activityInsert = await client.query(
-                `INSERT INTO bookings (id, business_context, date, time, line_id, program_id, program_code, label, program_name, category, duration, price, hosts, second_animator, pinata_filler, pinata_mode, pinata_number, pinata_filler_number, client_pinata_service_price, client_pinata_service_note, costume, room, room_resource_id, notes, created_by, linked_to, status, kids_count, group_name, extra_data, skip_notification, customer_id, payment_method, banquet_guests, banquet_adults, banquet_tables, banquet_menu)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37)
+                `INSERT INTO bookings (id, business_context, date, time, line_id, program_id, program_code, label, program_name, category, duration, price, hosts, second_animator, pinata_filler, pinata_mode, pinata_number, pinata_filler_number, client_pinata_service_price, client_pinata_service_note, costume, room, room_resource_id, notes, created_by, linked_to, status, kids_count, group_name, extra_data, skip_notification, customer_id, payment_method, banquet_guests, banquet_adults, banquet_tables, banquet_menu, stock_allocation)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38::jsonb)
                  RETURNING *`,
-                [activity.id, businessContext, activity.date, activity.time, activity.lineId, activity.programId, activity.programCode, activity.label, activity.programName, activity.category, activity.duration, activity.price || 0, activity.hosts, activity.secondAnimator, activity.pinataFiller, activity.pinataMode, activity.pinataNumber, activity.pinataFillerNumber, activity.clientPinataServicePrice, activity.clientPinataServiceNote, activity.costume || null, activity.room, activity.roomResourceId || null, activity.notes, activity.createdBy || main.createdBy, null, activity.status || main.status, nullableBookingCount(activity.kidsCount), activity.groupName || main.groupName || null, activity.extraData ? JSON.stringify(activity.extraData) : null, fullCreateSideEffectsAllowed() ? Boolean(activity.skipNotification) : true, customerId, activity.paymentMethod || main.paymentMethod || null, nullableBookingCount(activity.banquetGuests), nullableBookingCount(activity.banquetAdults), nullableBookingCount(activity.banquetTables), activity.banquetMenu || null]
+                [activity.id, businessContext, activity.date, activity.time, activity.lineId, activity.programId, activity.programCode, activity.label, activity.programName, activity.category, activity.duration, activity.price || 0, activity.hosts, activity.secondAnimator, activity.pinataFiller, activity.pinataMode, activity.pinataNumber, activity.pinataFillerNumber, activity.clientPinataServicePrice, activity.clientPinataServiceNote, activity.costume || null, activity.room, activity.roomResourceId || null, activity.notes, activity.createdBy || main.createdBy, null, activity.status || main.status, nullableBookingCount(activity.kidsCount), activity.groupName || main.groupName || null, activity.extraData ? JSON.stringify(activity.extraData) : null, fullCreateSideEffectsAllowed() ? Boolean(activity.skipNotification) : true, customerId, activity.paymentMethod || main.paymentMethod || null, nullableBookingCount(activity.banquetGuests), nullableBookingCount(activity.banquetAdults), nullableBookingCount(activity.banquetTables), activity.banquetMenu || null, parkFullCreateSideEffectsAllowed() ? 'true' : null]
             );
             if (activityInsert.rows[0]) {
+                await syncOffer(client, activityInsert.rows[0], req.user, activity, activitySnapshots.get(activity), businessContext);
                 activityRows.push(activityInsert.rows[0]);
                 const linkRow = await upsertBanquetLink(client, businessContext, main.id, activity.id, main.groupName || activity.groupName || null, req.user);
                 if (linkRow) banquetLinkRows.push(linkRow);
@@ -5086,6 +5172,20 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             }
         }
 
+        if (banquetActivities.length && target.promoCode !== undefined) {
+            const owners = [mainInsert.rows[0], ...activityRows];
+            const total = owners.reduce((sum, row) => sum + Number(row.price || 0), 0);
+            for (const row of owners) {
+                if (!row.extra_data?.multiActivity) continue;
+                row.extra_data.multiActivity.totalPrice = total;
+                await client.query("UPDATE bookings SET extra_data=jsonb_set(extra_data,'{multiActivity,totalPrice}',to_jsonb($1::integer)) WHERE id=$2 AND business_context=$3",
+                    [total, row.id, businessContext]);
+            }
+        }
+        for (const [owner, host] of paidHosts) {
+            const row = await extraHostService.saveHost(client, owner, host, businessContext);
+            if (row) linkedRows.push(row);
+        }
         const sharedRoomLinkRows = [];
         for (const rootRow of [mainInsert.rows[0], ...activityRows].filter(Boolean)) {
             const createdRoomLinks = await createSharedRoomActivityLinks(client, businessContext, rootRow, req.user);
@@ -5149,12 +5249,13 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
                 }, {
                     businessContext,
                     createdBy: activityRow.created_by || main.createdBy || req.user?.username,
+                    optional: !bookingRequiresStrictFinanceSync(activityRow),
                     label: 'Full-booking activity finance creation'
                 });
             }
         }
 
-        if (fullCreateSideEffectsAllowed()) {
+        if (fullCreateSideEffectsAllowed() && main.status !== 'preliminary' && !main.skipNotification) {
             await queueBookingEventInTransaction(client, 'booking.created', {
                 booking_id: main.id, business_context: businessContext, date: main.date, time: main.time, room: main.room,
                 program_code: main.programCode, program_name: main.programName,
@@ -5166,6 +5267,7 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
                 shared_room_link_count: sharedRoomLinkRows.length
             }, main.id, `booking_created_${main.id}`);
             for (const activityRow of activityRows) {
+                if (activityRow.status === 'preliminary') continue;
                 await queueBookingEventInTransaction(client, 'booking.created', {
                     booking_id: activityRow.id,
                     business_context: businessContext,
@@ -5241,7 +5343,11 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
         }
 
         // v8.3: Run automation rules (fire-and-forget after commit)
-        if (fullCreateSideEffectsAllowed()) {
+        if (fullCreateSideEffectsAllowed() && main.status !== 'preliminary' && !main.skipNotification) {
+            for (const row of activityRows) {
+                processBookingAutomation(mapBookingRowWithVersion(row))
+                    .catch(err => log.error('Activity automation failed', err));
+            }
             processBookingAutomation(main)
                 .catch(err => log.error(`Automation failed (non-blocking): ${err.message}`));
         }
@@ -5391,7 +5497,7 @@ router.post('/:id/menu-workflow/finalize', requireAction('edit_booking'), async 
                 success: true,
                 idempotent: true,
                 booking: mapBookingRowWithVersion(booking),
-                calculation: finalizeResult.calculation
+                calculation: { ...finalizeResult.calculation, finalTotal: Number(booking.price) }
             });
         }
 
@@ -5419,6 +5525,27 @@ router.post('/:id/menu-workflow/finalize', requireAction('edit_booking'), async 
             return res.status(409).json({ success: false, code: 'MENU_WORKFLOW_FINALIZE_UPDATE_CONFLICT', error: 'Booking changed during menu finalization' });
         }
 
+        if (booking.extra_data?.promotion || booking.discount_code_id) {
+            // Only menu items changed. The original product amount is still
+            // the eligible portion; the menu and extra host are never discounted.
+            const offer = booking.extra_data?.promotion;
+            try {
+                Object.assign(updatedBooking, await require('../services/promotions').syncBookingPromo(client, {
+                    row: updatedBooking, user: req.user, businessContext,
+                    originalPrice: finalizeResult.nextTotal,
+                    eligiblePrice: offer?.eligiblePrice ?? finalizeResult.bookingPackage.programBasePrice,
+                    category: offer?.category || booking.category
+                }));
+            } catch (err) {
+                if (String(err.code).startsWith('promo_')) {
+                    err.statusCode = err.status;
+                    err.publicMessage = err.message;
+                }
+                throw err;
+            }
+            finalizeResult.nextTotal = Number(updatedBooking.price);
+            finalizeResult.calculation.finalTotal = finalizeResult.nextTotal;
+        }
         await syncBookingFinanceInTransaction(client, updatedBooking, {
             businessContext,
             createdBy: req.user?.username,
@@ -5524,8 +5651,15 @@ router.delete('/:id', requireAction('delete_booking'), async (req, res) => {
             ));
         }
 
+        if (req.query.partyId !== undefined) {
+            if (permanent) party.fail('Для всього свята доступне лише скасування.');
+            return await changeEntireParty(client, req, res, booking, req.query.partyId, businessContext);
+        }
         const action = permanent ? 'permanent_delete' : 'delete';
         await insertScopedHistory(client, action, req.user?.username, mapBookingRowWithVersion(booking), businessContext);
+        if (booking.discount_code_id || booking.extra_data?.promotion) {
+            await require('../services/promotions').cancelBookingPromo(client, { row: booking, businessContext });
+        }
 
         if (permanent) {
             const journal = await client.query(
@@ -5537,6 +5671,14 @@ router.delete('/:id', requireAction('delete_booking'), async (req, res) => {
                 return res.status(409).json({ success: false, error: 'Attendance history prevents permanent deletion of this lesson' });
             }
             await syncBanquetActualMenuTask(client, { ...booking, status: 'cancelled' }, { businessContext, actor: req.user, cancel: true });
+            await syncBookingPreparationTasks(client, { ...booking, status: 'cancelled' }, { businessContext, actor: req.user });
+            if (booking.stock_allocation && booking.status === 'confirmed') {
+                // The same allocation trigger handles soft and permanent cancellation.
+                await client.query(
+                    `UPDATE bookings SET status = 'cancelled' WHERE id = $1 AND ${bookingContextSql('', '$2')}`,
+                    [id, businessContext]
+                );
+            }
             await client.query(
                 `DELETE FROM bookings WHERE (id = $1 OR linked_to = $1) AND ${bookingContextSql('', '$2')}`,
                 [id, businessContext]
@@ -5550,6 +5692,7 @@ router.delete('/:id', requireAction('delete_booking'), async (req, res) => {
             );
             for (const cancelledBooking of cancelledRows.rows || []) {
                 await syncBanquetActualMenuTask(client, cancelledBooking, { businessContext, actor: req.user, cancel: true });
+                await syncBookingPreparationTasks(client, cancelledBooking, { businessContext, actor: req.user });
             }
             if (banquetCancellationPreflight) {
                 await cancelBanquetGroupAfterPrimaryCancellation(
@@ -5579,32 +5722,18 @@ router.delete('/:id', requireAction('delete_booking'), async (req, res) => {
         }
 
         if (!suppressTrustedQaSideEffects && !booking.linked_to) {
+            if (businessContext === 'event_genix' && isStandaloneRoomBooking(booking)) {
+                await syncRoomReminder(client, null, booking, req.user);
+            }
             await syncBookingLeadStagesAfterChange(client, id, businessContext, req.user,
                 permanent ? 'booking_permanent_delete' : 'booking_cancel');
         }
 
         await client.query('COMMIT');
 
-        // v33.8.0: Restore stock on cancel (fire-and-forget — non-critical)
-        if (!suppressTrustedQaSideEffects && parkSideEffectsAllowedForContext(businessContext) && booking.program_id) {
-            setImmediate(async () => {
-                try {
-                    const reqs = await pool.query(
-                        `SELECT psr.stock_id, psr.quantity, ws.name FROM product_stock_requirements psr
-                         JOIN warehouse_stock ws ON ws.id = psr.stock_id WHERE psr.product_id = $1`,
-                        [booking.program_id]
-                    );
-                    for (const r of reqs.rows) {
-                        await pool.query('UPDATE warehouse_stock SET quantity = quantity + $1, updated_at = NOW() WHERE id = $2', [r.quantity, r.stock_id]);
-                        await pool.query(
-                            'INSERT INTO warehouse_history (stock_id, change, reason, created_by, created_at) VALUES ($1, $2, $3, $4, NOW())',
-                            [r.stock_id, r.quantity, `Скасування ${id}`, req.user?.username || 'system']
-                        );
-                    }
-                } catch (e) { log.warn('[StockRestore] Error:', e.message); }
-            });
-        }
-        if (!suppressTrustedQaSideEffects && sideEffectsAllowedForContext(businessContext)) {
+        const notifyCancellation = !suppressTrustedQaSideEffects && sideEffectsAllowedForContext(businessContext)
+            && booking.status === 'confirmed' && !booking.skip_notification && !booking.linked_to;
+        if (notifyCancellation) {
             getLineName(booking.line_id, booking.date, businessContext).then(lineName =>
                 notifyTelegram('delete', booking, { username: req.user?.username, lineName, businessContext }))
                 .catch(err => log.error(`Telegram notify failed (delete): ${err.message}`));
@@ -5614,7 +5743,7 @@ router.delete('/:id', requireAction('delete_booking'), async (req, res) => {
         broadcastBookingEvent('booking:deleted', booking, req.user?.id?.toString(), { businessContext });
 
         // v19.1: Publish to event queue
-        if (!suppressTrustedQaSideEffects && sideEffectsAllowedForContext(businessContext)) {
+        if (notifyCancellation) {
             publishEvent('booking.cancelled', {
                 booking_id: id,
                 booking_number: booking.booking_number || booking.id,
@@ -5700,6 +5829,12 @@ router.post('/:id/linked-atomic', requireAction('edit_booking'), async (req, res
             await client.query('ROLLBACK');
             return res.status(400).json({ error: 'Atomic linked update must target the main booking' });
         }
+        if (body.partyId !== undefined) {
+            if (Object.keys(mainPatch).some(key => !['date', 'time'].includes(key)) || linkedInput.length) {
+                party.fail('Під час перенесення свята можна змінювати лише час і дату.');
+            }
+            return await changeEntireParty(client, req, res, oldMain, body.partyId, businessContext, mainPatch);
+        }
         const existingTicketSnapshot = readAdmissionTicketSnapshot(oldMain);
         const ticketPricingIdentityChanged = Object.prototype.hasOwnProperty.call(mainPatch, 'date')
             || Object.prototype.hasOwnProperty.call(mainPatch, 'room')
@@ -5756,6 +5891,13 @@ router.post('/:id/linked-atomic', requireAction('edit_booking'), async (req, res
             }
         }
 
+        if (linkedRows.some(row => row.program_id === 'anim_extra' && (
+            Number(mainPatch.duration ?? oldMain.duration) !== Number(oldMain.duration)
+            || ['duration', 'line_id'].some(key => Object.hasOwn(linkedPatchById.get(row.id) || {}, key)
+                && String(linkedPatchById.get(row.id)[key]) !== String(row[key]))))) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ success: false, code: 'EXTRA_HOST_FULL_EDIT_REQUIRED', error: 'Змініть тривалість або ведучого у формі бронювання для перерахунку вартості.' });
+        }
         const mainTimeShapeChanged = ['date', 'time', 'duration'].some(field =>
             Object.prototype.hasOwnProperty.call(mainPatch, field)
         );
@@ -5805,6 +5947,13 @@ router.post('/:id/linked-atomic', requireAction('edit_booking'), async (req, res
 
         const groupIds = [oldMain.id, ...linkedRows.map(row => row.id)];
         const mainCandidate = buildAtomicLinkedCandidate(oldMain, mainPatch);
+        if (businessContext === 'event_genix' && isStandaloneRoomBooking(oldMain)) {
+            const reservationError = await validateRoomReservation(client, { ...oldMain, ...mainCandidate }, oldMain);
+            if (reservationError) {
+                await client.query('ROLLBACK');
+                return res.status(422).json(reservationError);
+            }
+        }
         const mainValidationError = validateAtomicLinkedCandidate(mainCandidate);
         if (mainValidationError) {
             await client.query('ROLLBACK');
@@ -5921,7 +6070,7 @@ router.post('/:id/linked-atomic', requireAction('edit_booking'), async (req, res
                 await client.query('ROLLBACK');
                 return res.status(409).json({
                     success: false,
-                    error: `РљС–РјРЅР°С‚Р° Р·Р°Р№РЅСЏС‚Р° Сѓ РїРѕРІ'СЏР·Р°РЅРѕРіРѕ Р±СЂРѕРЅСЋРІР°РЅРЅСЏ: ${linkedRoomConflict.label || linkedRoomConflict.program_code || linkedRoomConflict.id}`,
+                    error: `Кімната зайнята у пов’язаного бронювання: ${linkedRoomConflict.label || linkedRoomConflict.program_code || linkedRoomConflict.id}`,
                     conflictBookingId: linkedRoomConflict.id
                 });
             }
@@ -5947,6 +6096,20 @@ router.post('/:id/linked-atomic', requireAction('edit_booking'), async (req, res
             );
         }
 
+        if (savedMainRow && businessContext === 'event_genix' && isStandaloneRoomBooking(oldMain) && !hasTrustedQaBookingMarker(oldMain)) {
+            await syncRoomReminder(client, savedMainRow, oldMain, req.user);
+        }
+        if (savedMainRow && !hasTrustedQaBookingMarker(oldMain) && businessContext === 'event_genix') {
+            await syncBookingPreparationTasks(client, savedMainRow, { businessContext, actor: req.user, previous: oldMain });
+            if (savedMainRow.extra_data?.bookingPackage?.menuWorkflow?.mode === 'actual') {
+                await syncBanquetActualMenuTask(client, savedMainRow, { businessContext, actor: req.user });
+            }
+            if (savedMainRow.date !== oldMain.date) {
+                await syncDepositEventDate(client, oldMain, savedMainRow, businessContext);
+                await syncBookingFinanceInTransaction(client, savedMainRow, { businessContext, previousBooking: oldMain, createdBy: req.user.username, optional: false });
+            }
+        }
+        const changeSummary = await bookingNotifications.queueChange(client, oldMain, savedMainRow, req.user);
         await client.query('COMMIT');
 
         const mainBooking = savedMainRow ? mapBookingRowWithVersion(savedMainRow) : mapBookingRowWithVersion(oldMain);
@@ -5965,14 +6128,14 @@ router.post('/:id/linked-atomic', requireAction('edit_booking'), async (req, res
             });
         }
 
-        if (sideEffectsAllowedForContext(businessContext) && mainBooking.status !== 'preliminary') {
+        if (sideEffectsAllowedForContext(businessContext) && !oldMain.skip_notification && mainBooking.status === 'confirmed' && (changeSummary || businessContext !== DEFAULT_TIMELINE_CONTEXT)) {
             getLineName(mainBooking.lineId, mainBooking.date, businessContext).then(lineName => notifyTelegram('edit', {
                 ...mainBooking,
                 program_code: mainBooking.programCode,
                 program_name: mainBooking.programName,
                 kids_count: mainBooking.kidsCount,
                 created_by: mainBooking.createdBy
-            }, { username: req.user?.username, bookingId: id, lineName, businessContext }))
+            }, { changes: changeSummary, username: req.user?.username, bookingId: id, lineName, businessContext }))
                 .catch(err => log.error(`Telegram notify failed (linked-atomic): ${err.message}`));
         }
 
@@ -5980,6 +6143,7 @@ router.post('/:id/linked-atomic', requireAction('edit_booking'), async (req, res
     } catch (err) {
         await client.query('ROLLBACK').catch(rbErr => log.error('Rollback failed (linked-atomic)', rbErr));
         if (isBookingSubstitutionGuard(err)) return bookingSubstitutionConflict(res);
+        if (err.publicMessage) return res.status(err.status || 409).json({ success: false, error: err.publicMessage, code: err.code });
         log.error('Error updating linked booking group atomically', err);
         res.status(500).json({ error: 'Failed to update linked bookings atomically' });
     } finally {
@@ -6048,6 +6212,14 @@ router.post('/:id/confirm', requireAction('edit_booking'), async (req, res) => {
             });
         }
 
+        if (businessContext === 'event_genix') {
+            await checkStoredChildCount(client, current);
+            const reservationError = await validateRoomReservation(client, { ...current, status: 'confirmed' });
+            if (reservationError) {
+                await client.query('ROLLBACK');
+                return res.status(422).json(reservationError);
+            }
+        }
         if (current.status !== 'preliminary') {
             await client.query('ROLLBACK');
             return res.status(409).json({
@@ -6086,6 +6258,10 @@ router.post('/:id/confirm', requireAction('edit_booking'), async (req, res) => {
             note,
             confirmedAt: confirmedRow.confirmed_at
         });
+        await syncOffer(client, confirmedRow, req.user, null, null, businessContext);
+        if (confirmedRow.extra_data?.bookingPackage?.menuWorkflow?.mode === 'actual') {
+            await syncBanquetActualMenuTask(client, confirmedRow, { businessContext, actor });
+        }
         await syncBookingStatusFinance(client, confirmedRow, {
             businessContext, actor,
             strictLabel: 'Admission ticket confirmation finance synchronization',
@@ -6099,6 +6275,7 @@ router.post('/:id/confirm', requireAction('edit_booking'), async (req, res) => {
     } catch (err) {
         await client.query('ROLLBACK').catch(rbErr => log.error('Rollback failed (confirm)', rbErr));
         log.error('Error confirming booking', err);
+        if (err.publicMessage) return res.status(err.statusCode || 422).json({ success: false, error: err.publicMessage, code: err.code });
         return res.status(500).json({ success: false, error: 'Failed to confirm booking' });
     } finally {
         client.release();
@@ -6242,6 +6419,12 @@ router.post('/:id/preliminary', requireAction('edit_booking'), async (req, res) 
             previousStatus,
             changedAt: preliminaryRows[0]?.updated_at || preliminaryRow.updated_at
         });
+        await bookingNotifications.queueChange(client, rootBooking, preliminaryRow, actor);
+        await syncOffer(client, preliminaryRow, req.user, null, null, businessContext);
+        if (preliminaryRow.extra_data?.bookingPackage?.menuWorkflow?.mode === 'actual') {
+            await syncBanquetActualMenuTask(client, preliminaryRow, { businessContext, actor });
+        }
+        await syncBookingPreparationTasks(client, preliminaryRow, { businessContext, actor, previous: rootBooking });
         await syncBookingStatusFinance(client, preliminaryRow, {
             businessContext, actor,
             strictLabel: 'Admission ticket preliminary finance synchronization',
@@ -6252,6 +6435,7 @@ router.post('/:id/preliminary', requireAction('edit_booking'), async (req, res) 
     } catch (err) {
         await client.query('ROLLBACK').catch(rbErr => log.error('Rollback failed (preliminary)', rbErr));
         log.error('Error marking booking preliminary', err);
+        if (err.publicMessage) return res.status(err.statusCode || 422).json({ success: false, error: err.publicMessage, code: err.code });
         return res.status(500).json({ success: false, error: 'Failed to mark booking preliminary' });
     } finally {
         client.release();
@@ -6313,9 +6497,18 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
     if (b.room === undefined) b.room = old.room;
     if (b.label === undefined) b.label = old.label;
     if (b.status === undefined) b.status = old.status;
+    b.linkedTo = old.linked_to || null;
     if (b.price === undefined) b.price = old.price;
     if (b.programId === undefined) b.programId = old.program_id;
     if (b.category === undefined) b.category = old.category;
+    if (b.hosts === undefined) b.hosts = old.hosts;
+    if (b.secondAnimator === undefined) b.secondAnimator = old.second_animator;
+    if (b.programCode === undefined) b.programCode = old.program_code;
+    if (b.programName === undefined) b.programName = old.program_name;
+    if (b.createdBy === undefined) b.createdBy = old.created_by;
+    if (old.program_id === 'anim_extra' && old.linked_to) {
+        return res.status(409).json({ error: 'Змінюйте додаткового ведучого в основній броні.' });
+    }
     if (b.kidsCount === undefined) b.kidsCount = old.kids_count;
     if (b.banquetGuests === undefined) b.banquetGuests = old.banquet_guests;
     if (b.banquetAdults === undefined) b.banquetAdults = old.banquet_adults;
@@ -6415,6 +6608,13 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             businessContext
         });
         mergeExistingExtraDataForBookingUpdate(b, oldBooking);
+        if (businessContext === 'event_genix') {
+            const reservationError = await validateRoomReservation(client, b, oldBooking);
+            if (reservationError) {
+                await client.query('ROLLBACK');
+                return res.status(422).json(reservationError);
+            }
+        }
         const educationJournalError = await educationJournalChangeError(client, b, oldBooking, businessContext);
         if (educationJournalError) {
             await client.query('ROLLBACK');
@@ -6538,10 +6738,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         if (sideEffectsAllowedForContext(businessContext) && !updateCustomerId && b.customer && b.customer.name) {
             const c = b.customer;
             if (c.phone && c.phone.trim()) {
-                const existing = await client.query(
-                    "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL LIMIT 1",
-                    [c.phone.trim(), businessContext]
-                );
+                const existing = await bookingCustomerByPhone(client, c, businessContext);
                 if (existing.rows.length > 0) {
                     updateCustomerId = existing.rows[0].id;
                 }
@@ -6567,12 +6764,27 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         }
         b.customerId = updateCustomerId;
 
+        sanitizeOffer(ensureBookingExtraDataObject(b), oldBooking);
+        // A client-supplied pinata service is priced independently of the catalog.
+        // Its normalized amount replaces any earlier base, even if it equals the previous gross.
+        const pinataServicePriced = pinataFields.pinataMode === 'client' || (pinataFields.pinataMode === 'none'
+            && (b.category === 'pinata' || String(b.programId || '').startsWith('pinata')));
+        if (pinataServicePriced && (b.extraData.bookingPackage || b.extraData.booking_package || b.programBasePrice != null)) {
+            b.programBasePrice = b.price;
+        }
         const priceSnapshot = await applyEffectiveBookingPrice(client, b, { businessContext, existingBooking: oldBooking });
         await applyBookingPackageEntryCharge(client, b, {
             businessContext,
             preserveNoTicketPackage: ticketResolution.preserveNoTicketPackage === true,
             menuWorkflowActor: req.user
         });
+        if (!oldBooking.linked_to && businessContext === DEFAULT_TIMELINE_CONTEXT) {
+            if (!priceSnapshot && !pinataServicePriced && oldBooking.extra_data?.extraHost && b.programId === oldBooking.program_id
+                && Number(b.price) === Number(oldBooking.price) && !b.extraData?.bookingPackage) {
+                b.price = Number(oldBooking.price) - Number(oldBooking.extra_data.extraHost.amount);
+            }
+            await extraHostService.editHost(client, b, oldBooking, businessContext, ensureParkAnimatorLine);
+        }
         if (priceSnapshot) priceSnapshot.finalPrice = b.price;
         await snapshotBanquetTermsForBooking(client, b);
         const updateExtraDataSql = bookingExtraDataSqlValue(b);
@@ -6668,8 +6880,9 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             });
         }
 
+        await syncOffer(client, updateResult.rows[0], req.user, b, priceSnapshot, businessContext);
         await syncBanquetActualMenuTask(client, updateResult.rows[0], { businessContext, actor: req.user });
-        await syncBookingTshirtSizesTask(client, updateResult.rows[0], { businessContext, actor: req.user });
+        await syncBookingPreparationTasks(client, updateResult.rows[0], { businessContext, actor: req.user, previous: oldBooking });
         const savedBooking = mapBookingRowWithVersion(updateResult.rows[0]);
         if (readAdmissionTicketSnapshot(updateResult.rows[0])?.kind === 'v3') {
             const ticketMembership = await client.query(
@@ -6690,19 +6903,32 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             }
         }
         const managerDepositResult = await syncManagerDepositForBooking(client, b, updateResult.rows[0], businessContext, req.user);
+        if (!managerDepositResult) await syncDepositEventDate(client, oldBooking, updateResult.rows[0], businessContext);
 
         // v8.7: Sync linked bookings when secondAnimator changes
         if (!b.linkedTo) {
             const linkedResult = await client.query(
                 `SELECT id, line_id, second_animator, program_id, price
                    FROM bookings
-                  WHERE linked_to = $1 AND ${bookingContextSql('', '$2')} AND ${bookingActiveStatusSql()}`,
+                  WHERE linked_to = $1 AND program_id IS DISTINCT FROM 'anim_extra' AND ${bookingContextSql('', '$2')} AND ${bookingActiveStatusSql()}`,
                 [id, businessContext]
             );
             const oldSecond = String(oldBooking.second_animator || '').trim();
             const newSecond = bookingSecondAnimatorName(b);
             const secondChanged = (oldSecond || '') !== (newSecond || '');
             const shouldHaveSecondLink = bookingRequiresSecondAnimatorLink(b);
+            const secondLinks = linkedResult.rows.filter(link => link.second_animator && oldSecond
+                && String(link.second_animator).trim() === oldSecond);
+            if (!secondChanged && shouldHaveSecondLink && secondLinks.length &&
+                (oldBooking.time !== b.time || oldBooking.date !== b.date || oldBooking.duration !== b.duration)) {
+                const lineId = ensuredSecondAnimatorLineForUpdate.lineId;
+                await lockBookingConflictResources(client, [{ ...b, lineId }], businessContext);
+                const busy = await checkServerConflicts(client, b.date, lineId, b.time, b.duration, secondLinks.map(row => row.id), businessContext);
+                if (busy.overlap) {
+                    await client.query('ROLLBACK');
+                    return res.status(409).json({ error: 'Другий ведучий уже зайнятий у цей час.' });
+                }
+            }
 
             const ensureSecondAnimatorLinkedBooking = async () => {
                 const ensuredLine = ensuredSecondAnimatorLineForUpdate
@@ -6744,9 +6970,9 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
                 });
             };
 
-            if (secondChanged && linkedResult.rows.length > 0) {
-                // Delete old linked bookings — secondAnimator changed or was cleared
-                for (const linked of linkedResult.rows) {
+            if (secondChanged) {
+                // Only replace the previous second animator. Other linked services are independent.
+                for (const linked of secondLinks) {
                     await client.query(
                         `DELETE FROM bookings WHERE id = $1 AND ${bookingContextSql('', '$2')}`,
                         [linked.id, businessContext]
@@ -6754,7 +6980,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
                 }
                 // Create new linked booking if secondAnimator is set
                 if (shouldHaveSecondLink) await ensureSecondAnimatorLinkedBooking();
-            } else if (!secondChanged && linkedResult.rows.length > 0) {
+            } else if (secondLinks.length > 0) {
                 // No change in secondAnimator — cascade basic fields to existing linked
                 for (const linked of linkedResult.rows) {
                     await client.query(
@@ -6768,7 +6994,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
                          b.pinataFillerNumber, linked.id, businessContext, b.roomResourceId || b.room_resource_id || null]
                     );
                 }
-            } else if (shouldHaveSecondLink && linkedResult.rows.length === 0) {
+            } else if (shouldHaveSecondLink && secondLinks.length === 0) {
                 // Was missing linked booking (old bug) — create it now
                 await ensureSecondAnimatorLinkedBooking();
             }
@@ -6794,6 +7020,11 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             });
         }
 
+        const changeSummary = await bookingNotifications.queueChange(client, oldBooking, updateResult.rows[0], req.user);
+        if (businessContext === 'event_genix' && !hasTrustedQaBookingMarker(oldBooking)
+            && (isStandaloneRoomBooking(oldBooking) || isStandaloneRoomBooking(b))) {
+            await syncRoomReminder(client, { ...b, id, status: newStatus }, oldBooking, req.user);
+        }
         if (!b.linkedTo && (oldBooking.status !== newStatus || String(oldBooking.date || '') !== String(b.date || ''))) {
             await syncBookingLeadStagesAfterChange(client, id, businessContext, req.user, 'booking_update');
         }
@@ -6811,14 +7042,14 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
 
         const statusChanged = oldBooking.status !== newStatus;
         const notifyCatch = err => log.error(`Telegram notify failed (update): ${err.message}`);
-        if (sideEffectsAllowedForContext(businessContext)) {
+        if (sideEffectsAllowedForContext(businessContext) && !oldBooking.skip_notification && !oldBooking.linked_to) {
             getLineName(b.lineId, b.date, businessContext).then(lineName => {
                 if (statusChanged && oldBooking.status === 'preliminary' && newStatus === 'confirmed') {
                     notifyTelegram('create', bookingForNotify, { username, bookingId: id, lineName, businessContext }).catch(notifyCatch);
                 } else if (statusChanged) {
                     notifyTelegram('status_change', bookingForNotify, { username, bookingId: id, lineName, businessContext }).catch(notifyCatch);
-                } else if (!b.linkedTo && newStatus !== 'preliminary') {
-                    notifyTelegram('edit', bookingForNotify, { username, bookingId: id, lineName, businessContext }).catch(notifyCatch);
+                } else if (!b.linkedTo && newStatus === 'confirmed' && (changeSummary || businessContext !== DEFAULT_TIMELINE_CONTEXT)) {
+                    notifyTelegram('edit', bookingForNotify, { changes: changeSummary, username, bookingId: id, lineName, businessContext }).catch(notifyCatch);
                 }
             }).catch(notifyCatch);
         }
@@ -6840,11 +7071,11 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         });
 
         // v19.1: Publish status change events to event queue
-        if (sideEffectsAllowedForContext(businessContext) && statusChanged) {
+        if (sideEffectsAllowedForContext(businessContext) && !oldBooking.skip_notification && !oldBooking.linked_to && statusChanged) {
             const eventType = newStatus === 'confirmed' ? 'booking.confirmed' : `booking.status_changed`;
             publishEvent(eventType, {
                 booking_id: id, business_context: businessContext, date: b.date, time: b.time, room: b.room,
-                program_code: b.programCode, old_status: oldBooking.status,
+                program_code: b.programCode, program_name: b.programName, old_status: oldBooking.status,
                 new_status: newStatus, updated_by: req.user?.username
             }, `booking_status_${id}_${Date.now()}`);
         }

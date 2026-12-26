@@ -236,6 +236,18 @@ test('actual awaiting menu sync is idempotent, closes duplicates, and reschedule
     assert.equal(db.tasks.find(task => task.id === 999).status, 'cancelled');
 });
 
+test('menu preparation only remains active while a booking is confirmed', async () => {
+    const db = new FakeTaskDb();
+    for (const [status, expected] of [
+        ['preliminary', 0], ['confirmed', 1], ['preliminary', 0], ['confirmed', 1], ['confirmed', 1], ['cancelled', 0]
+    ]) {
+        await syncBanquetActualMenuTask(db, actualBooking({ status }), {
+            businessContext: 'event_genix', actor: { username: 'olena' }
+        });
+        assert.equal(db.tasks.filter(isActive).length, expected);
+    }
+});
+
 test('finalization completes active actual menu task and cancellation resolves it', async () => {
     const finalizedDb = new FakeTaskDb();
     await syncBanquetActualMenuTask(finalizedDb, actualBooking(), { businessContext: 'event_genix', actor: { username: 'olena' } });

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const requirePlaywright = require('../helpers/playwright');
 const { waitForStableLayout } = require('../helpers/browser-smoke-sync');
 const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
 const { buildTaskTeamControlProjection } = require('../../services/taskTeamControlProjection');
@@ -254,20 +255,6 @@ function classifiedTeamPayload(taskClass) {
     const tasks = [work, personal].filter(task => !taskClass || task.taskMode === taskClass);
     const projection = buildTaskTeamControlProjection(tasks, { from, to, today: from });
     return { success: true, ...projection, meta: { ...projection.meta, paginationIndependent: true } };
-}
-
-function requirePlaywright() {
-    try {
-        return require('playwright');
-    } catch (error) {
-        for (const entry of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-            const normalized = entry.replace(/[\\/]+$/, '');
-            if (!/node_modules[\\/]?\.bin$/i.test(normalized)) continue;
-            const packageDir = path.join(path.dirname(normalized), 'playwright');
-            if (fs.existsSync(packageDir)) return require(packageDir);
-        }
-        throw error;
-    }
 }
 
 function staticFilePath(requestUrl) {

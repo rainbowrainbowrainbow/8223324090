@@ -187,6 +187,7 @@ function clearModules() {
         '../middleware/auth',
         '../services/bookingVisibility',
         '../services/banquetGroups',
+        '../services/bookingExtraHost',
         '../services/banquetDeposits',
         '../services/banquetSummary',
         '../services/admissionTickets',
@@ -422,6 +423,30 @@ function makeDb(rows, links = [], options = {}) {
     async function query(text, params = []) {
         const sql = String(text).replace(/\s+/g, ' ').trim();
         state.queries.push({ sql, params });
+        if (/FROM tasks t LEFT JOIN automation_rules r/i.test(sql)) return { rows: [], rowCount: 0 };
+        if (/FROM products p .*WHERE p.id = \$1/i.test(sql)) {
+            return { rows: [{ id: params[0], price: params[0] === 'workshop' ? 540 : 99, is_per_child: params[0] === 'workshop' }] };
+        }
+        if (/FROM price_rules WHERE code='second_host'/.test(sql)) return { rows: [{ value: 900 }] };
+        if (/^INSERT INTO bookings\(id,business_context,linked_to/.test(sql) && sql.includes("'anim_extra'")) {
+            const [id, business_context, linked_to, date, time, duration, line_id, price, room, room_resource_id, status] = params;
+            const row = bookingRow({ id, business_context, linked_to, date, time, duration, line_id, price, room,
+                room_resource_id, status, program_id: 'anim_extra', extra_data: params[12] });
+            state.rows.push(row);
+            return { rows: [row], rowCount: 1 };
+        }
+        if (/UPDATE bookings SET status='cancelled'.+WHERE id=ANY.+program_id='anim_extra'/.test(sql)) {
+            const links = state.rows.filter(row => row.program_id === 'anim_extra' && params[0].includes(row.id));
+            for (const link of links) link.status = 'cancelled';
+            return { rows: [], rowCount: links.length };
+        }
+        if (/UPDATE bookings SET date=\$4, time=\$5.+program_id='anim_extra'/.test(sql)) {
+            const [id, context, parent, date, time, duration, lineId, price, room, roomResourceId, status] = params;
+            const row = state.rows.find(item => item.id === id && item.linked_to === parent && item.business_context === context);
+            if (!row) return { rows: [], rowCount: 0 };
+            Object.assign(row, { date, time, duration, line_id: lineId, price, room, room_resource_id: roomResourceId, status });
+            return { rows: [row], rowCount: 1 };
+        }
         const normalizeContext = value => {
             const raw = String(value || 'event_genix').trim().toLowerCase();
             return ['park_zakrevsky', 'park', 'pzp'].includes(raw) ? 'event_genix' : raw;
@@ -1193,6 +1218,7 @@ function makeDb(rows, links = [], options = {}) {
             let rowCount = 0;
             state.rows.forEach(row => {
                 if (String(row.linked_to || '') !== String(params[11])) return;
+                if (row.program_id === 'anim_extra') return;
                 row.date = params[0];
                 row.time = params[1];
                 row.duration = params[2];
@@ -1234,6 +1260,13 @@ function makeDb(rows, links = [], options = {}) {
             return {
                 rows: banquetTermsPriceRuleRows().filter(row => requested.has(row.code))
             };
+        }
+        if (/UPDATE banquet_deposits SET event_date = \$1::date/i.test(sql)) {
+            const [date, bookingId, context] = params;
+            const deposits = state.banquetDeposits.filter(row => row.primary_booking_id === bookingId
+                && row.business_context === context && row.status !== 'cancelled');
+            for (const row of deposits) row.event_date = date;
+            return { rows: [], rowCount: deposits.length };
         }
         if (/UPDATE banquet_deposits SET expected_amount = NULL,\s*amount = NULL/i.test(sql)) {
             const row = state.banquetDeposits.find(item =>
@@ -1375,7 +1408,8 @@ async function listen(app) {
 async function withApp(rows, links, fn, options = {}) {
     clearModules();
     const { pool, state } = makeDb(rows, links, options);
-    installMock('../db', { pool, generateBookingNumber: async () => 'BK-2099-9999' });
+    let nextBooking = 9999;
+    installMock('../db', { pool, generateBookingNumber: async () => 'BK-2099-' + nextBooking-- });
     installMock('../middleware/auth', {
         authenticateToken: (req, _res, next) => {
             req.user = { id: 7, username: 'banquet-test', role: 'creator' };
@@ -1396,7 +1430,7 @@ async function withApp(rows, links, fn, options = {}) {
     installMock('../services/telegram', { notifyTelegram: async () => null });
     installMock('../services/bookingAutomation', { processBookingAutomation: async () => null });
     installMock('../services/websocket', { broadcastBookingEvent: () => null });
-    installMock('../services/eventBus', { publish: () => null });
+    installMock('../services/eventBus', { publish: () => null, publishInTransaction: async () => null });
     installMock('../routes/dashboard', { triggerAlertBroadcast: () => null });
     if (options.mockAdmissionTicketResolver) {
         const actualAdmissionTickets = require('../services/admissionTickets');
@@ -2829,6 +2863,63 @@ test('POST banquet source member-booking rolls back group and booking when membe
     });
 });
 
+for (const existing of [false, true]) {
+    test('POST banquet activity uses catalog child count and one paid host for ' + (existing ? 'existing group' : 'kitchen first'), async () => {
+        const source = kitchenFirstSourceBooking();
+        await withApp([source], [], async ({ baseUrl, state }) => {
+            async function submit(kidsCount, hourlyRate = 900, host = {}) {
+                const payload = sourceActivityPayload({
+                    booking: { programId: 'workshop', price: 1, kidsCount },
+                    linkedBookings: [{ programId: 'anim_extra', lineId: 'host', duration: 60, price: 1, hourlyRate, ...host }]
+                });
+                if (!existing) return postSourceActivityBooking(baseUrl, payload);
+                const res = await fetch(baseUrl + '/api/banquets/BQ-ROOT/activity-booking?businessContext=event_genix', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+                });
+                return { res, data: await res.json() };
+            }
+            for (const count of [null, 0, '8.5', 51]) {
+                const { res, data } = await submit(count);
+                assert.equal(res.status, 422, JSON.stringify(data));
+                assert.equal(data.code, 'BOOKING_CHILD_COUNT_REQUIRED');
+                assert.equal(state.rows.length, 1);
+                assert.equal(state.tx.at(-1), 'ROLLBACK');
+            }
+            const mismatch = await submit(8, 900, { duration: 30 });
+            assert.equal(mismatch.res.status, 422, JSON.stringify(mismatch.data));
+            assert.equal(mismatch.data.code, 'EXTRA_HOST_INVALID');
+            assert.equal(state.rows.length, 1);
+            assert.equal(state.tx.at(-1), 'ROLLBACK');
+            const stale = await submit(8, 700);
+            assert.equal(stale.res.status, 409, JSON.stringify(stale.data));
+            assert.equal(state.rows.length, 1);
+            assert.equal(state.banquetGroups.length, existing ? 1 : 0);
+            state.rows.push(bookingRow({ id: 'BK-BUSY', time: '13:15', line_id: 'host', room: 'Room B' }));
+            const busy = await submit(8);
+            assert.equal(busy.res.status, 409, JSON.stringify(busy.data));
+            assert.equal(busy.data.code, 'EXTRA_HOST_INVALID');
+            assert.equal(state.tx.at(-1), 'ROLLBACK');
+            assert.deepEqual(state.rows.map(row => row.id), [source.id, 'BK-BUSY']);
+            assert.equal(state.banquetGroups.length, existing ? 1 : 0);
+            state.rows.pop();
+            const { res, data } = await submit('8');
+            assert.equal(res.status, 201, JSON.stringify(data));
+            assert.equal(data.booking.price, 8 * 540 + 900);
+            assert.equal(data.booking.extraData.extraHost.hourlyRate, 900);
+            assert.equal(data.booking.extraData.priceSnapshot.finalPrice, data.booking.price);
+            assert.equal(data.linkedBookings.length, 1);
+            assert.equal(data.linkedBookings[0].linkedTo, data.booking.id);
+            assert.equal(data.linkedBookings[0].price, 900);
+            assert.equal(state.tx.at(-1), 'COMMIT');
+        }, existing ? {
+            banquetGroups: [{ id: 'BQ-ROOT', business_context: 'event_genix', primary_booking_id: source.id,
+                customer_id: 101, date: source.date, room: source.room, status: 'active', source: 'test', meta: {} }],
+            banquetMemberships: [{ id: 1, group_id: 'BQ-ROOT', business_context: 'event_genix',
+                booking_id: source.id, role: 'primary', sort_order: 10 }]
+        } : {});
+    });
+}
+
 test('POST banquet source activity-booking creates group from kitchen-first booking atomically', async () => {
     await withApp([
         kitchenFirstSourceBooking()
@@ -3118,6 +3209,7 @@ test('POST banquet member-booking creates kitchen booking, membership, and compa
                     hosts: 0,
                     programBasePrice: 0,
                     groupName: 'must not persist as booking group_name',
+                    kidsCount: '8.5',
                     banquetGuests: 18,
                     banquetAdults: 12,
                     banquetTables: 3,
@@ -3144,6 +3236,7 @@ test('POST banquet member-booking creates kitchen booking, membership, and compa
 
         const created = state.rows.find(row => row.id === 'BK-2099-9999');
         assert.ok(created, 'member booking should be inserted');
+        assert.equal(created.kids_count, null, 'a fractional child count must not silently become eight');
         assert.equal(created.customer_id, 101);
         assert.equal(created.group_name, null);
         assert.equal(created.price, 6400);
@@ -4448,9 +4541,10 @@ test('banquet summary keeps kitchen menu and canonical ticket owner separate and
     assert.equal(summary.totals.entrySubtotal, 350);
     assert.equal(summary.totals.orderTotal, 1850);
     assert.equal(summary.finance.rows.find(row => row.key === 'total')?.amount, 1850);
-    assert.equal(summary.finance.rows.find(row => row.key === 'deposit')?.amount, 500);
-    assert.equal(summary.finance.rows.find(row => row.key === 'amount_due')?.amount, 1350);
-    assert.equal(summary.finance.amountDue, 1350);
+    // The manager recorded the expectation, but accounting has not received it.
+    assert.equal(summary.finance.rows.find(row => row.key === 'deposit')?.amount, 0);
+    assert.equal(summary.finance.rows.find(row => row.key === 'amount_due')?.amount, 1850);
+    assert.equal(summary.finance.amountDue, 1850);
     assert.equal(
         summary.warnings.some(warning => warning.code === 'banquet_ticket_snapshot_conflict'),
         true
@@ -4947,6 +5041,24 @@ test('banquet summary shows zero deposit without using paid_amount as deposit', 
     assert.equal(summary.finance.rows.find(row => row.key === 'deposit')?.amount, 0);
     assert.equal(summary.warnings.some(warning => warning.code === 'deposit_not_specified'), false);
     assert.equal(summary.warnings.some(warning => warning.code === 'paid_amount_not_used_as_deposit'), false);
+});
+
+test('banquet balance deducts only confirmed money, never an estimate or unverified legacy amount', () => {
+    const { buildBanquetSummary } = require('../services/banquetSummary');
+    const due = deposit => buildBanquetSummary({
+        businessContext: 'event_genix',
+        mainBooking: bookingRow({ id: 'BK-DUE', price: 1000, extra_data: {
+            banquetDeposit: { paymentStatus: 'manager_reported', amount: 850 }
+        } }),
+        canonicalDepositProjection: deposit ? { success: true, status: deposit.status, deposit } : null
+    }).finance.amountDue;
+    assert.equal(due(null), 1000);
+    const pending = { status: 'manager_reported', amount: 500, expectedAmount: 500 };
+    assert.equal(due(pending), 1000);
+    const verified = { ...pending, status: 'accountant_verified', accountingStatus: 'Підтверджено' };
+    assert.equal(due(verified), 1000);
+    assert.equal(due({ ...verified, paidAmount: 300 }), 700);
+    assert.equal(due({ ...verified, paidAmount: 300, status: 'cancelled' }), 1000);
 });
 
 test('banquet summary does not deduct a deposit that was not found or was returned', () => {
@@ -7019,6 +7131,86 @@ test('PUT banquet booking-set creates and attaches an inline customer for a cust
     });
 });
 
+test('PUT banquet booking-set keeps a legacy host unpriced and moves its reservation with the root', async () => {
+    const version = '2099-01-01T00:00:00.000Z';
+    const booking = bookingRow({ id: 'BK-ROOT', line_id: 'line-bubble', program_id: 'bubble',
+        category: 'show', price: 850, customer_id: 101 });
+    const host = bookingRow({ id: 'BK-HOST', line_id: 'host', linked_to: booking.id, program_id: 'anim_extra', price: 0 });
+    await withApp([booking, host], [], async ({ baseUrl, state }) => {
+        const res = await fetch(baseUrl + '/api/banquets/BQ-ROOT/booking-set?businessContext=event_genix', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                primaryBookingId: booking.id, expectedGroupUpdatedAt: version,
+                primaryPatch: { date: '2099-06-02', time: '15:00' }, activities: []
+            })
+        });
+        const data = await res.json();
+        assert.equal(res.status, 200, JSON.stringify(data));
+        const extra = state.rows.find(row => row.id === host.id);
+        assert.deepEqual([extra.date, extra.time, extra.duration, extra.price, extra.status],
+            ['2099-06-02', '15:00', 60, 0, 'confirmed']);
+        assert.equal(state.rows.find(row => row.id === booking.id).price, 850);
+        assert.equal(state.queries.some(item => item.sql.includes("code='second_host'")), false);
+        assert.deepEqual(state.tx, ['BEGIN', 'COMMIT']);
+    }, {
+        mockProductPricing: true,
+        banquetGroups: [{ id: 'BQ-ROOT', business_context: 'event_genix', primary_booking_id: booking.id,
+            customer_id: 101, date: booking.date, room: booking.room, status: 'active', source: 'test',
+            meta: {}, updated_at: version }],
+        banquetMemberships: [{ id: 1, group_id: 'BQ-ROOT', business_context: 'event_genix',
+            booking_id: booking.id, role: 'primary', sort_order: 10 }]
+    });
+});
+
+test('PUT banquet booking-set moves the paid host, checks the destination, and reprices once', async () => {
+    const version = '2099-01-01T00:00:00.000Z';
+    for (const busy of [false, true]) {
+        const booking = bookingRow({
+            id: 'BK-ROOT', line_id: 'line-bubble', program_id: 'bubble', label: 'Bubble show',
+            category: 'show', price: 1550, customer_id: 101,
+            extra_data: { extraHost: { lineId: 'host', name: 'QA', minutes: 60, hourlyRate: 700, amount: 700 } }
+        });
+        const host = bookingRow({ id: 'BK-HOST', line_id: 'host', linked_to: booking.id, program_id: 'anim_extra', price: 700 });
+        const rows = [booking, host];
+        if (busy) rows.push(bookingRow({
+            id: 'BK-OTHER', line_id: 'host', room: 'Room B', date: '2099-06-02', time: '15:00'
+        }));
+        await withApp(rows, [], async ({ baseUrl, state }) => {
+            const res = await fetch(`${baseUrl}/api/banquets/BQ-ROOT/booking-set?businessContext=event_genix`, {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    primaryBookingId: booking.id, expectedGroupUpdatedAt: version,
+                    primaryPatch: { date: '2099-06-02', time: '15:00', duration: 90 }, activities: []
+                })
+            });
+            const data = await res.json();
+            assert.equal(res.status, busy ? 409 : 200, JSON.stringify(data));
+            assert.ok(state.queries.some(q => /pg_advisory_xact_lock/.test(q.sql)
+                && q.params.includes('line:event_genix:2099-06-02:host')));
+            if (busy) {
+                assert.equal(data.code, 'EXTRA_HOST_INVALID');
+                assert.deepEqual(state.tx, ['BEGIN', 'ROLLBACK']);
+            } else {
+                const extra = state.rows.find(row => row.id === host.id);
+                assert.deepEqual([extra.date, extra.time, extra.duration, extra.price, extra.status],
+                    ['2099-06-02', '15:00', 90, 1050, 'confirmed']);
+                assert.equal(state.rows.find(row => row.id === booking.id).price, 1900);
+                assert.deepEqual(state.tx, ['BEGIN', 'COMMIT']);
+            }
+        }, {
+            mockProductPricing: true,
+            banquetGroups: [{
+                id: 'BQ-ROOT', business_context: 'event_genix', primary_booking_id: booking.id, customer_id: 101,
+                date: booking.date, room: booking.room, group_name: 'Extra host', status: 'active', source: 'test',
+                meta: {}, updated_at: version
+            }],
+            banquetMemberships: [{
+                id: 1, group_id: 'BQ-ROOT', business_context: 'event_genix', booking_id: booking.id, role: 'primary', sort_order: 10
+            }]
+        });
+    }
+});
+
 test('PUT banquet booking-set cancels omitted activity and preserves non-activity members', async () => {
     const groupUpdatedAt = '2099-01-01T00:00:00.000Z';
     await withApp([
@@ -7558,4 +7750,44 @@ test('banquet activity metadata repair handles only proven cancelled-group and s
         }, 'event_genix'),
         /Inactive primary requires manual repair/
     );
+});
+
+test('PUT banquet booking-set rejects a desired activity on its own reserved host line before writing', async () => {
+    const version = '2099-01-01T00:00:00.000Z';
+    const booking = bookingRow({
+        id: 'BK-ROOT', line_id: 'line-main', time: '12:30', program_id: 'bubble', category: 'show',
+        customer_id: 101, price: 1550, room: 'Room A',
+        extra_data: { extraHost: { lineId: 'line-host', minutes: 60, hourlyRate: 700, amount: 700 } }
+    });
+    const host = bookingRow({
+        id: 'BK-HOST', time: '12:30', line_id: 'line-host', program_id: 'anim_extra', linked_to: booking.id, price: 700
+    });
+    await withApp([booking, host], [], async ({ baseUrl, state }) => {
+        const before = JSON.stringify(state.rows);
+        const res = await fetch(baseUrl + '/api/banquets/BQ-ROOT/booking-set?businessContext=event_genix', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                primaryBookingId: booking.id, expectedGroupUpdatedAt: version,
+                primaryPatch: { time: '12:15', duration: 90 }, activities: [{
+                    date: booking.date, time: '12:15', duration: 15, lineId: 'line-host', room: 'Room B',
+                    programId: 'other', label: 'Other', programName: 'Other', category: 'show', price: 100
+                }]
+            })
+        });
+        const data = await res.json();
+        assert.equal(res.status, 409, JSON.stringify(data));
+        assert.equal(data.code, 'BANQUET_BOOKING_SET_LINE_CONFLICT');
+        assert.equal(JSON.stringify(state.rows), before);
+        assert.deepEqual(state.tx, ['BEGIN', 'ROLLBACK']);
+    }, {
+        mockProductPricing: true,
+        banquetGroups: [{
+            id: 'BQ-ROOT', business_context: 'event_genix', primary_booking_id: booking.id, customer_id: 101,
+            date: booking.date, room: booking.room, status: 'active', updated_at: version
+        }],
+        banquetMemberships: [{
+            id: 1, group_id: 'BQ-ROOT', business_context: 'event_genix', booking_id: booking.id,
+            role: 'primary', sort_order: 10
+        }]
+    });
 });

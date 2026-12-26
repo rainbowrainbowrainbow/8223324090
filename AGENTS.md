@@ -132,8 +132,8 @@ existing drift, expiry, CI, and Red stop conditions intact.
 
 - Canonical runtime: Node `22.x`, npm `10.x`.
 - Verify runtime: `npm run check:runtime`.
-- Fast repository baseline: `npm test`.
-- Full local baseline when explicitly needed: `npm run verify`.
+- Full local baseline for Fast CI: `npm test`.
+- First stage of that baseline: `npm run verify`. The remaining stages are `test:sys-mb`, `test:timeline-marketing`, and `test:telegram-crm`.
 - Syntax: `npm run check:syntax`.
 - Unit tests: `npm run test:unit`.
 - UI smoke: `npm run test:ui`.

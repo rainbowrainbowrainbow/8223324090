@@ -218,6 +218,8 @@ function finalizedRequestFingerprint({ positions = [], allowBelowMinimumExceptio
 
 function buildFinalizedBanquetMenuPackage({ booking = {}, actualPositions = null, actor = null, now = null, allowBelowMinimumException = false, exceptionReason = null } = {}) {
     const bookingPackage = { ...packageFromBooking(booking) };
+    const hostCharge = money((booking.extraData || booking.extra_data)?.extraHost?.amount, 0);
+    const programAndHost = money(bookingPackage.programBasePrice, 0) + hostCharge;
     const workflow = workflowFromPackage(bookingPackage);
     if (workflow.mode !== 'actual' || workflow.status !== 'awaiting_actual') {
         if (workflow.mode === 'actual' && workflow.status === 'finalized') {
@@ -231,7 +233,7 @@ function buildFinalizedBanquetMenuPackage({ booking = {}, actualPositions = null
                     calculation: calculateBanquetMenuFinancials({
                         positionsSubtotal: bookingPackage.positionsSubtotal,
                         minimumAmount: minimumFromWorkflow(workflow),
-                        programBasePrice: bookingPackage.programBasePrice,
+                        programBasePrice: programAndHost,
                         entrySubtotal: bookingPackage.entrySubtotal,
                         mode: 'actual',
                         status: 'finalized',
@@ -264,7 +266,7 @@ function buildFinalizedBanquetMenuPackage({ booking = {}, actualPositions = null
     const calculation = calculateBanquetMenuFinancials({
         positionsSubtotal: actualSubtotal,
         minimumAmount,
-        programBasePrice: bookingPackage.programBasePrice,
+        programBasePrice: programAndHost,
         entrySubtotal: bookingPackage.entrySubtotal,
         mode: 'actual',
         status: 'finalized',

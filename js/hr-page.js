@@ -1033,6 +1033,17 @@ function syncStaffProfileHeaderName(value, staff = null) {
     if (role && staff) role.textContent = staffTeamPrimaryProfessionLabel(staff);
 }
 
+function teamPhoneSearchText(value) {
+    const text = normalizeSearchText(value);
+    if (!/^\+?[\d\s().\-\u2010-\u2015]+$/.test(text)) return text;
+    const digits = text.replace(/\D/g, '');
+    if (!digits) return text;
+    // Keep fragments searchable. A complete local number and its international
+    // forms share a searchable prefix, even when the stored value has no trunk 0.
+    const local = digits.match(/^(?:00380|380|80|0)?([1-9]\d{8})$/);
+    return local ? '380' + local[1] : digits;
+}
+
 function teamSearchHaystack(staff = {}) {
     const professionTexts = normalizeProfessionList([staff.role_type, ...staffSecondaryProfessions(staff)])
         .flatMap(key => [key, professionTitle(key)]);
@@ -1045,6 +1056,7 @@ function teamSearchHaystack(staff = {}) {
         staff.telegram_username,
         staffStructureNodeTitle(staff),
         HR_POOL_LABELS[staffPoolStatus(staff)],
+        teamPhoneSearchText(staff.phone),
         ...professionTexts
     ].filter(Boolean).join(' '));
 }

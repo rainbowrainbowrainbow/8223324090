@@ -82,14 +82,13 @@ Do not place OpenAI keys in HTML, browser JavaScript, localStorage, screenshots,
 
 Task AI rollout evidence is collected through sanitized metadata only. Prefer `npm run task-ai-rollout-collect -- --service <service> --deployment-id <id> --version <version> --sha <40-char-sha> --stage <stage> --scope <single|bundle> --database`: the operator wrapper reads Railway deploy/HTTP logs in memory, never saves raw logs, and writes redacted JSON/Markdown artifacts under `output/task-ai-rollout/` or `output/task-ai-bundle-rollout/`. A dedicated process-local read-only `TASK_AI_ROLLOUT_DATABASE_URL` is required for DB safety gates; `DATABASE_URL` is intentionally ignored. Reports distinguish true zero traffic (`HOLD_INSUFFICIENT_TRAFFIC`) from missing structured telemetry despite HTTP traffic (`TELEMETRY_GAP`), and pass only with 30 actionable non-fallback proposals or a 24-hour exact-deployment window containing real preview attempts plus clean DB/provider gates. Paid real Luna eval remains separate: `npm run eval:task-ai:live` requires explicit `TASK_AI_LIVE_EVAL_CONFIRM=RUN_LUNA_PROPOSAL_EVAL` and never runs in CI/test.
 
-## Public Landing Materials
+## Public landing page and guided demos
 
-Current public sales/manager materials live under `landing/`:
+Share `/landing/` for demo requests. The internal manager guide and sales deck are intentionally absent from the public site. Their former root and landing URLs return 404, as checked in `tests/static-cleanup.test.js`.
 
-- `/landing/manager-guide.html`
-- `/landing/sales-deck.html`
+Use an isolated demo workspace with fictional customers, contacts and bookings. Confirm the actual modules for a new business before a presentation using `services/businessModuleRegistry.js` and the configured integrations. Features in the original park's screenshots may be unavailable in a new workspace.
 
-Legacy root URLs `/manager-guide`, `/manager-guide.html`, `/sales-deck`, and `/sales-deck.html` are kept as temporary 302 redirects to those canonical landing pages. Do not add new loose root HTML pages unless the route, docs, and static-exposure intent are explicit.
+A demo submission is stored in `product_requests`, separate from the park's leads. The platform creator can review the latest 200 requests through `GET /api/leads/product-requests` even if the notification fails. The landing page counts a conversion only when the server confirms a newly created request.
 
 ## User Bootstrap And Credential Safety
 
@@ -143,7 +142,7 @@ npm run health
 
 Notes:
 - `npm test` runs the fast local baseline: runtime check, version sync check, access/sidebar drift check, auth-boundary ownership, static/CSS/API/storage/service-worker/scheduler/DB-startup surface ownership, migration governance check, JavaScript parser check, unit tests, and UI/static smoke.
-- `npm run verify` is the same baseline command spelled explicitly for agents.
+- `npm run verify` runs the first part of `npm test`. The full local baseline also runs `test:sys-mb`, `test:timeline-marketing`, and `test:telegram-crm`.
 - `npm run check:runtime` requires Node 22.x and npm 10.x so local verification matches the Railway baseline. If the host runtime is wrong, use `npx -y -p node@22 -p npm@10 -c "<command>"`.
 - `npm run check:version` checks version references without editing files.
 - `npm run check:access` verifies role metadata, backend/frontend page access, sidebar navigation access, static page access ownership, and documented modal/public/embedded exceptions.
@@ -174,6 +173,8 @@ Notes:
 - There is no current style lint, TypeScript typecheck, or build pipeline.
 
 ## Dead Code Audit
+
+Start with `npm run cleanup:inventory` for the current directory and route inventory. Run `npm run knip` for file and export candidates. Check `config/knip.js` against scripts loaded at runtime before removing anything. A route missing from the direct mounts in `server.js` can still be mounted by another router. Verify the complete route inventory with `npm run check:api-surface`.
 
 Run the pinned [shrink-anything](https://github.com/EL4CTEO/shrink-anything) scanner from the repository root in an isolated worktree. To save a JSON report outside the checkout, run:
 

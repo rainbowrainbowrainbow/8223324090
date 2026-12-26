@@ -207,6 +207,7 @@
     var websiteInput = document.getElementById('formWebsite');
     var modalLead = overlay ? overlay.querySelector('.modal__lead') : null;
     var lastTrigger = null;
+    var formSession = 0;
 
     if (!overlay || !form) return;
 
@@ -275,7 +276,7 @@
     function updateSelectedPackage() {
         priceHint.textContent = formPackageDisplay.value === 'hr'
             // Non-breaking spaces keep "4 000 ₴" on one line on narrow phones.
-            ? 'Базовий 2' + NBSP + '000' + NBSP + '₴ + HR-модуль 2' + NBSP + '000' + NBSP + '₴ = 4' + NBSP + '000' + NBSP + '₴/міс'
+            ? 'Базовий 2' + NBSP + '000' + NBSP + '₴ + HR-модуль 2' + NBSP + '000' + NBSP + '₴ = 4' + NBSP + '000' + NBSP + '₴/міс. HR поки недоступний для нових парків. Можна обговорити потреби на демо.'
             : '';
         priceHint.hidden = !priceHint.textContent;
     }
@@ -291,6 +292,7 @@
     }
 
     function closeModal() {
+        formSession++;
         overlay.hidden = true;
         document.body.classList.remove('modal-open');
         form.hidden = false;
@@ -335,6 +337,7 @@
 
     form.addEventListener('submit', async function (e) {
         e.preventDefault();
+        if (submitBtn.disabled) return;
         errorEl.hidden = true;
 
         var firstInvalid = null;
@@ -351,7 +354,10 @@
         submitBtn.disabled = true;
         submitBtn.textContent = 'Надсилаємо…';
 
+        var session = formSession;
+        var submittedPackage = formPackageDisplay.value;
         var saved = false;
+        var created = false;
         var failure = '';
         try {
             var resp = await fetch('/api/leads/landing', {
@@ -360,7 +366,7 @@
                 body: JSON.stringify({
                     name: nameInput.value.trim().slice(0, 80),
                     phone: normalizePhone(phoneInput.value),
-                    package: PACKAGE_LABELS[formPackageDisplay.value] || PACKAGE_LABELS.basic,
+                    package: PACKAGE_LABELS[submittedPackage] || PACKAGE_LABELS.basic,
                     park: document.getElementById('formPark').value.trim(),
                     contactMethod: document.getElementById('formContact').value,
                     source: visitSource,
@@ -371,6 +377,7 @@
             if (resp.ok) {
                 var result = await resp.json();
                 saved = !!result.success;
+                created = saved && result.created === true;
             } else {
                 failure = await readError(resp);
             }
@@ -382,8 +389,9 @@
 
         submitBtn.disabled = false;
         submitBtn.textContent = 'Надіслати заявку';
+        if (created) track('generate_lead', { package: submittedPackage });
+        if (session !== formSession) return;
         if (saved) {
-            track('generate_lead', { package: formPackageDisplay.value });
             form.hidden = true;
             if (modalLead) modalLead.hidden = true;
             successEl.hidden = false;

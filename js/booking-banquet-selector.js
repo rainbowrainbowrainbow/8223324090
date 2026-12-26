@@ -493,6 +493,7 @@ function renderBookingBanquetGroupSelector(options = {}) {
     const customerId = bookingBanquetGroupSelectedCustomerId();
     const date = bookingBanquetGroupDateValue();
     const visible = isParkTimelineBookingMode()
+        && !['rental', 'reserve'].includes(BookingDrawerState.roomMode)
         && !BookingDrawerState.legacyReplacementMode
         && Boolean(customerId && date);
     section.classList.toggle('hidden', !visible);

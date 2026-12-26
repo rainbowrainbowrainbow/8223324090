@@ -9,14 +9,14 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.86.54">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.54">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.54">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.54">
-    <link rel="stylesheet" href="css/cashier-payments.css?v=0.86.54">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.54">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.54">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.54">
+    <link rel="stylesheet" href="css/base.css?v=0.86.55">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.55">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.55">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.55">
+    <link rel="stylesheet" href="css/cashier-payments.css?v=0.86.55">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.55">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.55">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.55">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -239,6 +239,15 @@
                         </div>
                     </div>
                     <div id="defaultCheckoutActions" class="cashier-checkout-actions">
+                        <details id="cashierPromo" class="hidden" style="grid-column:1/-1;width:100%;min-width:0">
+                            <summary style="cursor:pointer;font-weight:700;padding:10px 0">Промокод та лояльність</summary>
+                            <label class="cashier-field"><span>Промокод</span><input id="cashierPromoCode" maxlength="40" autocomplete="off" placeholder="Введіть код"></label>
+                            <label class="cashier-field"><span>Клієнт для лояльності або особистого ліміту</span><input id="cashierPromoSearch" type="search" autocomplete="off" placeholder="Ім’я або телефон"></label>
+                            <select class="hidden" style="width:100%;min-height:42px" id="cashierPromoCustomer" aria-label="Оберіть клієнта"></select>
+                            <button type="button" id="cashierPromoApply" class="btn-page-secondary">Застосувати</button>
+                            <button type="button" id="cashierPromoClear" class="btn-page-secondary">Прибрати</button>
+                            <p id="cashierPromoResult" aria-live="polite" class="cashier-help"></p>
+                        </details>
                         <fieldset id="paymentTenderGroup" class="cashier-tender-group">
                             <legend>Спосіб оплати</legend>
                             <label><input type="radio" name="paymentTender" value="cash" checked> Готівка</label>
@@ -268,6 +277,7 @@
                             <tbody id="paymentItemsBody"><tr><td colspan="4" class="cashier-empty">Оплату ще не створено.</td></tr></tbody>
                         </table>
                     </div>
+                    <p id="cashierPromoReceipt" class="cashier-help" aria-live="polite"></p>
                     <div class="cashier-total-row"><span>До сплати</span><strong id="paymentTotalAmount">0,00 ₴</strong></div>
                     <p id="confirmDisabledReason" class="cashier-help" aria-live="polite"></p>
                     <div id="cashConfirmationPanel" class="cashier-confirm-panel">
@@ -538,6 +548,6 @@
         </div>
     </div>
     <div id="notification" class="notification hidden"><span id="notificationText"></span></div>
-    <script src="js/ui.js?v=0.86.54"></script><script src="js/config.js?v=0.86.54"></script><script src="js/notification.js?v=0.86.54"></script><script src="js/api.js?v=0.86.54"></script><script src="js/auth.js?v=0.86.54"></script><script src="js/components/sidebar.js?v=0.86.54"></script><script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script><script src="js/catalog-discount-calculator.js?v=0.86.54"></script><script src="js/cashier-payments-page.js?v=0.86.54"></script><script src="js/alerts.js?v=0.86.54"></script>
+    <script src="js/ui.js?v=0.86.55"></script><script src="js/config.js?v=0.86.55"></script><script src="js/notification.js?v=0.86.55"></script><script src="js/api.js?v=0.86.55"></script><script src="js/auth.js?v=0.86.55"></script><script src="js/components/sidebar.js?v=0.86.55"></script><script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script><script src="js/catalog-discount-calculator.js?v=0.86.55"></script><script src="js/cashier-payments-page.js?v=0.86.55"></script><script src="js/alerts.js?v=0.86.55"></script>
 </body>
 </html>

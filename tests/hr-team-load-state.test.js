@@ -42,7 +42,6 @@ function createHarness() {
         ensureCompanyStructureNodesLoaded = async () => [];
         visiblePeopleBuckets = () => window.__teamBuckets;
         bucketForStaff = staff => staff.bucket || 'workers';
-        teamSearchHaystack = staff => String(staff.name || '').toLowerCase();
         renderTeamCards = staff => staff.map(person => '<span data-person="' + person.id + '">' + person.name + '</span>').join('');
         initTeamDragAndDrop = () => {};
         syncHrNavActive = () => {};
@@ -71,6 +70,30 @@ function createHarness() {
         close() { window.close(); }
     };
 }
+
+test('phone search matches Ukrainian formats and keeps ordinary text and bucket visibility', async () => {
+    const h = createHarness();
+    try {
+        const variants = ['+380671234567', '380671234567', '00380 67 123 45 67', '0671234567',
+            '67 123 45 67', '+38 (067) 123-45-67', '067.123.45.67', '067\u00a0123\u201145\u201167'];
+        for (const phone of variants) {
+            h.setFetch(async () => ({ success: true, data: [
+                { id: 1, name: 'Видима людина', phone, bucket: 'workers' },
+                { id: 2, name: 'Інша людина', phone: '067 123 45 68', bucket: 'interns' },
+                { id: 3, name: 'Прихована людина', phone, bucket: 'dismissed', is_active: false }
+            ] }));
+            await h.api.load();
+            for (const query of [...variants, '123-45-67', 'видима']) {
+                h.api.search(query);
+                assert.match(h.grid().textContent, /Видима людина/, phone + ' / ' + query);
+                assert.doesNotMatch(h.grid().textContent, /Прихована людина|Інша людина/);
+            }
+            h.api.search('Інша');
+            assert.match(h.grid().textContent, /Інша людина/);
+            h.api.search('');
+        }
+    } finally { h.close(); }
+});
 
 test('team states distinguish success, empty, restricted and recoverable failures', async () => {
     const h = createHarness();

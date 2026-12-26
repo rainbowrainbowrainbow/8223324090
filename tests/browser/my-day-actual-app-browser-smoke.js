@@ -3,9 +3,8 @@
 
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const fs = require('node:fs');
 const http = require('node:http');
-const path = require('node:path');
+const requirePlaywright = require('../helpers/playwright');
 const { assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
 const { trackRequests } = require('../helpers/browser-smoke-sync');
 const navigationTrackers = new WeakMap();
@@ -33,18 +32,6 @@ function requireIsolatedTarget() {
     assert.equal(String(process.env.OPENAI_API_KEY || ''), 'isolated-my-day-openai-mock-key', 'actual-app My Day smoke must not use a real OpenAI key');
     assert.match(String(process.env.OPENAI_API_BASE_URL || ''), /^http:\/\/127\.0\.0\.1:\d+\/v1$/, 'actual-app My Day smoke must use local OpenAI mock');
     assert.ok(Number(process.env.MY_DAY_OPENAI_MOCK_PORT) > 0, 'MY_DAY_OPENAI_MOCK_PORT is required');
-}
-
-function requirePlaywright() {
-    try { return require('playwright'); } catch (error) {
-        for (const entry of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-            const normalized = entry.replace(/[\\/]+$/, '');
-            if (!/node_modules[\\/]?\.bin$/i.test(normalized)) continue;
-            const packageDir = path.join(path.dirname(normalized), 'playwright');
-            if (fs.existsSync(packageDir)) return require(packageDir);
-        }
-        throw error;
-    }
 }
 
 function jsonResponse(payload, status = 200) {

@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.resolve(__dirname, '../js/booking.js'), 'utf8');
 function form() {
     let text = 'Запланувати заняття', node = {};
-    const button = { disabled: false, dataset: {}, classList: { toggle() {} }, setAttribute() {},
+    const button = { disabled: false, dataset: {}, classList: { toggle() {} }, setAttribute(key, value) { this[key] = value; },
         get textContent() { return text; }, set textContent(value) { text = value; node = {}; },
         get firstChild() { return node; } };
     const hint = {}, state = { canSubmit: true, warnings: [] };
@@ -29,6 +29,21 @@ test('education validation still updates incomplete and restored labels', () => 
     const { context, button, state } = form(); state.canSubmit = false;
     context.updateBookingSubmitState(); assert.equal(button.textContent, 'Показати що заповнити');
     state.canSubmit = true; context.updateBookingSubmitState(); assert.equal(button.textContent, 'Запланувати заняття');
+});
+test('invalid lesson dates and durations block saving while park guidance stays available', () => {
+    const { context, button, state } = form();
+    state.canSubmit = false;
+    context.updateBookingSubmitState();
+    assert.equal(button['aria-disabled'], 'true');
+    state.canSubmit = true;
+    context.updateBookingSubmitState();
+    assert.equal(button['aria-disabled'], 'false');
+    context.isEducationTimelineBookingMode = () => false;
+    state.canSubmit = false;
+    context.updateBookingSubmitState();
+    assert.equal(button['aria-disabled'], 'false');
+    assert.equal(button.disabled, false);
+    assert.equal(button.textContent, 'Показати що заповнити');
 });
 test('saving remains disabled and is not relabelled by validation refresh', () => {
     const { context, button } = form(); button.textContent = 'Збереження...'; button.disabled = true;

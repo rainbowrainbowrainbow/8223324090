@@ -80,6 +80,7 @@ const notificationTemplates = {
 
     edit(booking, extra) {
         let text = `✏️ <b>Бронювання змінено</b>\n\n`;
+        if (extra.changes) text += esc(extra.changes) + '\n';
         text += `🎭 ${esc(booking.label || booking.program_code)}: ${esc(booking.program_name)}\n`;
         text += bookingScheduleLine(booking, { includeEndTime: true });
         text += `🏠 ${esc(booking.room)}\n`;

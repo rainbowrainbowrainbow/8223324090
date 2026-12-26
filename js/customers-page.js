@@ -17,7 +17,6 @@
 const CUSTOMER_CREATE_ACTION_PARAM = 'action';
 const CUSTOMER_CREATE_ORIGIN_PARAM = 'origin';
 const CUSTOMER_CREATE_HANDOFF_PARAM = 'handoff';
-const CUSTOMER_BOOKING_CREATE_ORIGIN = 'booking';
 
 let activeCustomerCreateHandoffRequest = null;
 const CrmState = {

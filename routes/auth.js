@@ -635,13 +635,13 @@ router.get('/profile', authenticateToken, async (req, res) => {
             // 8: Bookings created + by status
             pool.query(
                 `SELECT status, COUNT(*)::int as count, COALESCE(SUM(price), 0)::int as revenue FROM bookings
-                 WHERE created_by = $1 GROUP BY status`,
+                 WHERE created_by = $1 AND linked_to IS NULL GROUP BY status`,
                 [username]
             ),
             // 9: Top 3 programs
             pool.query(
                 `SELECT program_name, COUNT(*)::int as count FROM bookings
-                 WHERE created_by = $1 AND status != 'cancelled'
+                 WHERE created_by = $1 AND linked_to IS NULL AND status != 'cancelled'
                  GROUP BY program_name ORDER BY count DESC LIMIT 3`,
                 [username]
             ),

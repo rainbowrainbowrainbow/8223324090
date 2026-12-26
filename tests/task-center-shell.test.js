@@ -67,13 +67,14 @@ test('Task Center shell keeps legacy controls available but hidden by default, w
     assert.match(sidebar, /href: '\/tasks'.*label: 'Центр задач'.*access: 'tasks'/);
 });
 
+function slice(start, end) {
+    const from = tasksSource.indexOf(start);
+    const to = tasksSource.indexOf(end, from);
+    assert.ok(from >= 0 && to > from, start);
+    return tasksSource.slice(from, to);
+}
+
 function queryState(expression) {
-    const slice = (start, end) => {
-        const from = tasksSource.indexOf(start);
-        const to = tasksSource.indexOf(end, from);
-        assert.ok(from >= 0 && to > from, start);
-        return tasksSource.slice(from, to);
-    };
     const sandbox = {
         URL, URLSearchParams, window: { location: { href: 'https://crm.test/tasks', search: '' } },
         getTodayStr: () => '2026-12-23', currentUserId: () => 7
@@ -84,15 +85,15 @@ function queryState(expression) {
 }
 
 const fromUrl = query => queryState(`taskCenterQueryStateFromUrl(new URLSearchParams(${JSON.stringify(query)}))`);
-const pick = ({ mode, queue, ownerUserId, status, dateFrom, dateTo }) => ({ mode, queue, ownerUserId, status, dateFrom, dateTo });
-const base = { mode: 'team', queue: 'team', ownerUserId: '', status: [], dateFrom: '', dateTo: '' };
+const pick = ({ mode, queue, mine, ownerUserId, status, dateFrom, dateTo }) => ({ mode, queue, mine, ownerUserId, status, dateFrom, dateTo });
+const base = { mode: 'team', queue: 'team', mine: false, ownerUserId: '', status: [], dateFrom: '', dateTo: '' };
 
 test('links to the five retired views open the main view with the matching filter', () => {
     const today = { ...base, dateFrom: '2026-12-23', dateTo: '2026-12-23' };
     const expected = {
-        'view=my': { ...base, ownerUserId: '7' },
-        'mode=overview&queue=my': { ...base, ownerUserId: '7' },
-        'mode=overview&view=my': { ...base, ownerUserId: '7' },
+        'view=my': { ...base, mine: true },
+        'mode=overview&queue=my': { ...base, mine: true },
+        'mode=overview&view=my': { ...base, mine: true },
         'view=done_today': { ...base, status: ['done'] },
         'view=waiting': { ...base, status: ['waiting'] },
         'mode=team&queue=waiting': { ...base, status: ['waiting'] },
@@ -107,12 +108,74 @@ test('a retired view keeps the filters its link or saved view already had', () =
     assert.equal(fromUrl('view=my&owner=9').ownerUserId, '9');
     assert.deepEqual(pick(fromUrl('view=today&from=2026-12-01')), { ...base, dateFrom: '2026-12-01' });
     const saved = queryState("normalizeTaskCenterQueryState({ mode: 'overview', queue: 'my', priority: ['high'], search: 'торт' })");
-    assert.deepEqual(pick(saved), { ...base, ownerUserId: '7' });
+    assert.deepEqual(pick(saved), { ...base, mine: true });
     assert.deepEqual(saved.priority, ['high']);
     assert.equal(saved.search, 'торт');
 });
 
 test('clearing the filter of a retired view does not bring it back', () => {
-    const cleared = queryState("normalizeTaskCenterQueryState({ ...normalizeTaskCenterQueryState({ queue: 'my' }), ownerUserId: '' })");
+    const cleared = queryState("normalizeTaskCenterQueryState({ ...normalizeTaskCenterQueryState({ queue: 'my' }), mine: false })");
     assert.deepEqual(pick(cleared), base);
+});
+
+test('personal filtering survives links and saved views without inventing an owner', () => {
+    const { normalizeSavedTaskViews } = require('../services/taskSavedViews');
+    const state = fromUrl('view=my&status=done');
+    const url = queryState(`taskCenterUrlForState(${JSON.stringify(state)}).search`);
+    assert.deepEqual(fromUrl(url), state);
+    const stored = queryState(`taskCenterStoredState(${JSON.stringify(state)})`);
+    const [saved] = normalizeSavedTaskViews([{ id: '80f7dfc2-e1e0-4c44-ad21-545d96a715c5', name: 'Доручення', state: stored }]);
+    assert.deepEqual(queryState(`normalizeTaskCenterQueryState(${JSON.stringify(saved.state)})`), state);
+    assert.equal(queryState("normalizeTaskCenterQueryState({ mine: true, queue: 'archive' }).mine"), false);
+    assert.equal(fromUrl('view=my&dashboardFilter=my-overdue').mine, false);
+});
+
+test('MD-REG-01 personal API includes delegated work and its completion without an implicit executor filter', async () => {
+    const requests = [];
+    const sandbox = {
+        URLSearchParams, API_BASE: '/api', getAuthHeaders: () => ({}), handleAuthError: () => false,
+        taskApiFetch: async url => {
+            requests.push(Object.fromEntries(new URL(url, 'https://crm.test').searchParams));
+            return { ok: true, json: async () => ({ success: true, tasks: [], pagination: {} }) };
+        }
+    };
+    vm.runInNewContext(slice('async function apiGetTasksPage', 'async function apiGetTaskOverview'), sandbox);
+    for (const query of ['view=my', 'view=my&status=done', 'view=my&owner=9', 'view=team']) {
+        sandbox.taskCenterQueryState = fromUrl(query);
+        await sandbox.apiGetTasksPage({ view: sandbox.taskCenterQueryState.queue, page: 2 });
+    }
+    const paging = { pagination: '1', page: '2', limit: '100' };
+    assert.deepEqual(requests, [
+        { ...paging, mine: '1' }, { ...paging, mine: '1', status: 'done' },
+        { ...paging, mine: '1', owner_user_id: '9' }, { ...paging, view: 'team' }
+    ]);
+});
+
+test('MD-REG-01 an author sees the assignee and completion without receiving controls or unrelated private access', () => {
+    const { canViewTask, canChangeTaskStatus, canMutateTask } = require('../services/taskPolicy');
+    const { taskViewerRoles } = require('../services/taskPersonalScope');
+    const viewer = { id: 7, username: 'author', role: 'animator' };
+    const task = { id: 1, title: 'Доручення', created_by_user_id: 7, owner_user_id: 9, owner_label: 'Виконавець',
+        visibility: 'team', status: 'todo', viewer_is_co_assignee: false };
+    assert.deepEqual(taskViewerRoles(viewer, task), ['author']);
+    assert.equal(canViewTask(viewer, { ...task, created_by_user_id: 8, visibility: 'private' }), false);
+    task.actionPermissions = { canChangeStatus: canChangeTaskStatus(viewer, task), canMutate: canMutateTask(viewer, task) };
+    const sandbox = {
+        pageCurrentUser: viewer, escapeHtml: String, getTodayStr: () => '2026-12-23',
+        window: { TaskUiShared: { daysBetweenTaskDates: () => 0, taskExplicitTime: () => '' } },
+        STATUS_LABELS: { todo: 'До виконання', done: 'Виконано' }, WORKFLOW_LABELS: {},
+        taskDueDate: () => '', taskWorkflow: t => t.status, taskCompletedAt: t => t.completed_at,
+        isActiveTask: t => t.status !== 'done', taskCenterQueryState: fromUrl('view=my'),
+        allTasks: [task], taskPagination: { total: 1 }
+    };
+    vm.runInNewContext(slice('function getTasksCurrentUser', 'function getTaskAssignmentView') +
+        slice('function renderCompactTeamList', 'function renderTaskOverview('), sandbox);
+    const container = {};
+    sandbox.renderCompactTeamList(container);
+    assert.match(container.innerHTML, /Виконавець\s*<small>Я доручив/);
+    assert.doesNotMatch(container.innerHTML, /data-task-action="status"|Співвиконавець/);
+    Object.assign(task, { status: 'done', completed_at: '2026-12-23T13:15:00Z' });
+    sandbox.taskCenterQueryState = fromUrl('view=my&status=done');
+    sandbox.renderCompactTeamList(container);
+    assert.match(container.innerHTML, /Виконано <small>[^<]*15:15/);
 });

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const requirePlaywright = require('../helpers/playwright');
 const { Pool } = require('pg');
 const { checkLeadEditorModes } = require('./lead-editor-mode-fixtures');
 const { checkLeadEditorNavigation } = require('./lead-editor-navigation-fixtures');
@@ -34,18 +35,6 @@ function requireIsolatedTarget() {
     assertSafeTestDatabaseUrl(DATABASE_URL, process.env);
     assert.ok(process.env.TEST_USER, 'TEST_USER is required');
     assert.ok(process.env.TEST_PASS, 'TEST_PASS is required');
-}
-
-function requirePlaywright() {
-    try { return require('playwright'); } catch (error) {
-        for (const entry of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-            const normalized = entry.replace(/[\\/]+$/, '');
-            if (!/node_modules[\\/]?\.bin$/i.test(normalized)) continue;
-            const packageDir = path.join(path.dirname(normalized), 'playwright');
-            if (fs.existsSync(packageDir)) return require(packageDir);
-        }
-        throw error;
-    }
 }
 
 function parseBody(text) {

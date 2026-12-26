@@ -15,6 +15,10 @@ const {
     toggleStaffProfessionChecklistProgress
 } = require('../services/professionChecklists');
 const { syncProfessionOnboardingProgress } = require('../services/hrOnboarding');
+const {
+    buildHermesRequestHash, claimHermesIdempotencyKey, storeHermesIdempotencyResponse,
+    IDEMPOTENCY_KEY_CONFLICT, IDEMPOTENCY_KEY_IN_PROGRESS
+} = require('../services/hermesIdempotency');
 
 const log = createLogger('Training');
 const PROFESSION_SEED_SOURCE = 'hr_profession_seed';
@@ -507,14 +511,59 @@ router.get('/tests-list', async (req, res) => {
     }
 });
 
+// Keep the grade and its replay record in the same transaction. The existing
+// integration key store serializes identical keys across workers for 48 hours.
+async function saveQuizAttempt({ testId, staffId, attemptId, answers, timeSpent, results, response }) {
+    const insert = db => db.query(
+        `INSERT INTO training_test_results (test_id, staff_id, score, answers, time_spent_seconds, passed)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [testId, staffId, response.score, JSON.stringify(results), timeSpent, response.passed]
+    );
+    // Older clients do not send an attempt ID. Their deliberate retakes remain independent.
+    if (attemptId === undefined) {
+        await insert(pool);
+        return { response, created: true };
+    }
+
+    const client = await pool.connect();
+    try {
+        const key = {
+            pool: client,
+            integrationId: `training-quiz:${staffId}:${testId}`,
+            idempotencyKey: attemptId.toLowerCase(),
+            requestHash: buildHermesRequestHash({ method: 'POST', path: '/training/quiz', body: { answers, timeSpent } })
+        };
+        await client.query('BEGIN');
+        const claim = await claimHermesIdempotencyKey(key);
+        if (claim.state === 'replay') {
+            await client.query('COMMIT');
+            return { response: claim.record.response_body, created: false };
+        }
+        await insert(client);
+        const stored = await storeHermesIdempotencyResponse({ ...key, responseStatus: 200, responseBody: response });
+        if (!stored) throw new Error('Failed to persist training attempt response');
+        await client.query('COMMIT');
+        return { response, created: true };
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
 // POST /api/training/tests/:testId/submit — submit test answers
 router.post('/tests/:testId/submit', async (req, res) => {
     try {
         const staffId = req.trainingStaffId;
         if (!staffId) return res.status(401).json({ error: 'Потрібна авторизація' });
 
-        const { answers, timeSpent } = req.body;
+        const { answers, timeSpent = null, attemptId } = req.body;
         if (!answers || !Array.isArray(answers)) return res.status(400).json({ error: 'Потрібні відповіді' });
+        if (attemptId !== undefined && (typeof attemptId !== 'string'
+            || !/^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(attemptId))) {
+            return res.status(400).json({ error: 'Некоректний ідентифікатор спроби', code: 'TRAINING_ATTEMPT_INVALID' });
+        }
 
         // Get test with correct answers
         const testRes = await pool.query('SELECT test.* FROM training_tests test JOIN knowledge_base article ON article.id = test.article_id WHERE test.id = $1 AND test.is_active IS TRUE AND article.is_active IS TRUE', [req.params.testId]);
@@ -535,19 +584,19 @@ router.post('/tests/:testId/submit', async (req, res) => {
         const score = Math.round((correct / questions.length) * 100);
         const passed = score >= test.passing_score;
 
-        // Save result
-        await pool.query(
-            `INSERT INTO training_test_results (test_id, staff_id, score, answers, time_spent_seconds, passed)
-             VALUES ($1, $2, $3, $4, $5, $6)`,
-            [test.id, staffId, score, JSON.stringify(results), timeSpent || null, passed]
-        );
-
-        // Check badges
-        await checkTrainingBadges(staffId);
-
         // Correct answers are revealed only after a pass, otherwise a retry is a free 100%.
-        res.json({ score, passed, correct, total: questions.length, results: passed ? results : [], passingScore: test.passing_score });
+        const saved = await saveQuizAttempt({
+            testId: test.id, staffId, attemptId, answers, timeSpent, results,
+            response: { score, passed, correct, total: questions.length, results: passed ? results : [], passingScore: test.passing_score }
+        });
+        if (saved.created) await checkTrainingBadges(staffId);
+        res.json(saved.response);
     } catch (err) {
+        if (err.code === IDEMPOTENCY_KEY_CONFLICT || err.code === IDEMPOTENCY_KEY_IN_PROGRESS) {
+            return res.status(409).json({ code: err.code, error: err.code === IDEMPOTENCY_KEY_CONFLICT
+                ? 'Спробу вже надіслано з іншими даними. Почніть тест заново.'
+                : 'Спроба ще обробляється. Повторіть надсилання.' });
+        }
         log.error('test submit error', err);
         res.status(500).json({ error: 'Помилка' });
     }

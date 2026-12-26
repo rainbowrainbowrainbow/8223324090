@@ -925,8 +925,16 @@ test('trusted QA side-effect writers preserve public attribution when a row is e
     assert.match(notificationOutbox, /INSERT INTO notification_outbox[\s\S]*trusted_qa_run_public_id/);
     assert.match(notificationOutbox, /isTrustedDisposableQaSource\(disposableQa\?\.source\)/);
     assert.match(bookingRoutes, /trustedQaRunPublicIdFromBooking/);
-    assert.match(bookingRoutes, /INSERT INTO warehouse_history[\s\S]*trusted_qa_run_public_id/);
-    assert.match(bookingRoutes, /INSERT INTO announcements[\s\S]*trusted_qa_run_public_id/);
+    assert.match(bookingRoutes, /INSERT INTO chat_messages[\s\S]*trusted_qa_run_public_id/);
+    // QA writes never enroll in stock allocation or the birthday scheduler.
+    const migration = name => fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', name), 'utf8');
+    assert.doesNotMatch(bookingRoutes, /INSERT INTO (warehouse_history|announcements)/);
+    assert.match(bookingRoutes, /parkBookingCreateSideEffectsAllowed\(\) \? 'true' : null/);
+    assert.equal((bookingRoutes.match(/parkFullCreateSideEffectsAllowed\(\) \? 'true' : null/g) || []).length, 2);
+    assert.match(migration('513_booking_stock_allocation.sql'), /NEW.stock_allocation IS DISTINCT FROM 'true'::jsonb THEN RETURN NEW/);
+    assert.match(bookingRoutes, /bookingCreateSideEffectsAllowed\(\) \? \(b.skipNotification \|\| false\) : true/);
+    assert.match(bookingRoutes, /fullCreateSideEffectsAllowed\(\) \? \(main.skipNotification \|\| false\) : true/);
+    assert.match(migration('515_booking_birthday.sql'), /NEW.skip_notification IS TRUE[\s\S]*?RETURN NULL;[\s\S]*INSERT INTO announcements/);
 });
 
 test('side-effect inventory classifies optional absent capabilities as non-blocking', async () => {

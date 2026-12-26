@@ -3125,7 +3125,7 @@ async function apiDeleteBooking(id, options = {}) {
     try {
         const headers = getTimelineAuthHeaders(false);
         if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
-        const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(`/bookings/${id}`)}`, {
+        const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(`/bookings/${id}` + (options.partyId ? '?partyId=' + encodeURIComponent(options.partyId) : ''))}`, {
             method: 'DELETE',
             headers
         });
@@ -5990,12 +5990,12 @@ async function apiGetProcurementSuggestions() {
 async function apiGetProcurementKitchenDemand() {
     try {
         const response = await apiNetworkFetch(`${API_BASE}/procurement/suggestions/kitchen-demand`, { headers: getAuthHeaders(false) });
-        if (handleAuthError(response)) return { suggestions: [] };
-        if (!response.ok) throw new Error('API error');
-        return await response.json();
+        if (handleAuthError(response) || !response.ok) return { success: false };
+        const data = await response.json();
+        return Array.isArray(data?.suggestions) ? data : { success: false };
     } catch (err) {
         console.error('API getProcurementKitchenDemand error:', err);
-        return { suggestions: [] };
+        return { success: false };
     }
 }
 

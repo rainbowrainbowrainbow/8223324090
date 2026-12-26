@@ -299,8 +299,15 @@ test('the chat «Ще» menu keeps one notification entry that names its state',
     assert.equal(doc.getElementById('chatMoreMute').textContent, 'Увімкнути сповіщення для цього чату');
     run(false);
     assert.equal(button.classList.contains('muted-bell'), false);
-    // The panel switch reads «notifications on», so the server gets the opposite.
-    assert.match(chat, /\/mute', \{ muted: !muteEl\.checked \}/);
+    // The panel switch reads «notifications on», so it displays the inverse of muted.
+    const toggle = doc.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.id = '_infoPanelMute';
+    doc.body.append(toggle);
+    run(false);
+    assert.equal(toggle.checked, true);
+    run(true);
+    assert.equal(toggle.checked, false);
 });
 
 test('phone chat has no «Вийти», toasts stay off the message field, sound links lead to the settings tab', () => {

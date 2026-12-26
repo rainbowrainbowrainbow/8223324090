@@ -391,7 +391,8 @@ async function handleStats(chatId, threadId) {
                     COUNT(*) FILTER (WHERE status = 'confirmed') as confirmed,
                     COUNT(*) FILTER (WHERE status = 'preliminary') as preliminary,
                     SUM(price) as revenue
-             FROM bookings WHERE date >= $1 AND date <= $2 AND ${businessScope}`,
+             FROM bookings WHERE date >= $1 AND date <= $2 AND ${businessScope}
+               AND linked_to IS NULL AND status != 'cancelled'`,
             params
         );
 

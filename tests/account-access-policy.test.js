@@ -169,12 +169,12 @@ test('capability snapshot preserves compatibility maps and structured decisions'
         action_denylist: ['export_data']
     });
 
-    assert.equal(Object.keys(snapshot.pages).length, 44);
+    assert.equal(Object.keys(snapshot.pages).length, 45);
     assert.equal(snapshot.pages['/kitchen-queue'], true);
     assert.equal(snapshot.pages['/copilot'], undefined);
     const streamActionKeys = new Set(require('../config/permissionRegistry').ACTION_PERMISSIONS
         .filter(entry => entry.accessFixStream).map(entry => entry.key));
-    assert.equal(Object.keys(snapshot.actions).filter(key => !streamActionKeys.has(key)).length, 62);
+    assert.equal(Object.keys(snapshot.actions).filter(key => !streamActionKeys.has(key)).length, 65);
     assert.equal(snapshot.pages['/analytics'], undefined);
     assert.equal(snapshot.pages['/finance'], false);
     assert.equal(snapshot.actions.export_data, false);

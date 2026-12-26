@@ -15,7 +15,7 @@ const { CONTEXT, TIME_PATTERN, canRescheduleKitchenServing,
 const router = express.Router();
 const log = createLogger('KitchenQueue');
 const ACTIVE_PARK_BOOKING = `COALESCE(business_context, 'event_genix') = $1
-    AND LOWER(COALESCE(NULLIF(BTRIM(status), ''), 'confirmed')) != 'cancelled'`;
+    AND LOWER(COALESCE(NULLIF(BTRIM(status), ''), 'confirmed')) = 'confirmed'`;
 const VERSION = "to_char(updated_at, 'YYYY-MM-DD HH24:MI:SS.US')";
 
 router.use((req, res, next) => {

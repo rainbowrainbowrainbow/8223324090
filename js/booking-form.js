@@ -230,7 +230,11 @@ window.BookingForm = {
         const kidsCountSection = document.getElementById('kidsCountSection');
         if (kidsCountSection) kidsCountSection.classList.add('hidden');
         const kidsCountInput = document.getElementById('kidsCountInput');
-        if (kidsCountInput) kidsCountInput.value = '';
+        if (kidsCountInput) {
+            kidsCountInput.value = '';
+            kidsCountInput.required = false;
+        }
+        if (typeof resetBookingTshirtSizes === 'function') resetBookingTshirtSizes();
         if (typeof resetEducationLessonFields === 'function') resetEducationLessonFields();
 
         // v15.1: Reset CRM customer fields

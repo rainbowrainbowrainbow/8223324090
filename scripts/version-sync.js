@@ -359,44 +359,33 @@ function syncServiceWorker(version) {
 }
 
 function syncCheckboxStatusText(content, version, releaseLabel) {
-    const label = normalizeLabel(releaseLabel);
-    return String(content)
-        .replace(
-            /^(- (?:Live production|Release) package baseline prepared for this handoff: `)[\d.]+` \([^)]*\)\.$/m,
-            (line, prefix) => `${prefix}${version}\` (\`${label}\`).`
-        )
-        .replace(
-            /(- Release `)[\d.]+(` is the package baseline prepared in this handoff\.)/,
-            `$1${version}$2`
-        );
+    const heading = /^- (?:Live production|Release) package baseline prepared for this handoff: `[\d.]+` \(`[^\r\n]*`\)\.$/gm;
+    const baseline = /^- Release `[\d.]+` is the package baseline prepared in this handoff\.$/gm;
+    const text = String(content);
+    if (text.match(heading)?.length !== 1 || text.match(baseline)?.length !== 1) {
+        throw new Error('Expected exactly one pair of Checkbox release package markers.');
+    }
+    return text
+        .replace(heading, () => `- Release package baseline prepared for this handoff: \`${version}\` (\`${normalizeLabel(releaseLabel)}\`).`)
+        .replace(baseline, () => `- Release \`${version}\` is the package baseline prepared in this handoff.`);
 }
 
 function syncCheckboxImplementationStatus(version, releaseLabel) {
     const file = 'docs/integrations/checkbox/IMPLEMENTATION_STATUS.md';
-    if (!exists(file)) return;
-
-    const current = read(file);
-    const expected = syncCheckboxStatusText(current, version, releaseLabel);
-    const currentMatches = current.includes(`Release package baseline prepared for this handoff: \`${version}\` (\`${releaseLabel}\`).`)
-        && current.includes(`Release \`${version}\` is the package baseline prepared in this handoff.`);
-    if (currentMatches) {
+    const current = exists(file) ? read(file) : '';
+    let expected;
+    try {
+        expected = syncCheckboxStatusText(current, version, releaseLabel);
+    } catch (error) {
+        report(file, 'release package markers', error.message, `v${version} ${releaseLabel}`, false);
+        return;
+    }
+    if (current === expected) {
         ok(file, 'release package markers');
         return;
     }
     report(file, 'release package markers', 'stale or missing', `v${version} ${releaseLabel}`);
     if (FIX) write(file, expected);
-}
-
-// AC-37: every bump prints the «Зміни доступу» release-notes section from the
-// effective-access snapshot diff. Informational here; it never blocks the bump.
-function printAccessChanges() {
-    const { spawnSync } = require('node:child_process');
-    const result = spawnSync(process.execPath, [path.join(__dirname, 'version-access-changes.js')], {
-        cwd: ROOT, encoding: 'utf8', windowsHide: true, timeout: 120000
-    });
-    console.log(`\n${BOLD}Release notes — access changes${RESET} (npm run version:access-changes -- --json <release-notes.json> to add it)`);
-    if (result.status === 0) console.log(result.stdout.trim());
-    else console.log(`${RED}Access changes unavailable:${RESET} ${String(result.stderr || result.error || '').trim().split('\n').pop()}`);
 }
 
 function main() {

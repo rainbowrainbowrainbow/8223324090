@@ -552,21 +552,26 @@ test('phone Back closes the open menu first and keeps the page', async t => {
     window.addEventListener('popstate', event => seen.push(event.state));
     const sidebar = document.getElementById('sidebarNav');
     const before = window.history.length;
+    // JSDOM traverses history across multiple tasks. Wait for the change, not a fixed delay.
+    const waitForLayer = layer => t.waitFor(
+        () => assert.equal(window.history.state?.sidebarLayer, layer),
+        { interval: 10, timeout: 1000 }
+    );
     document.getElementById('sidebarToggle').click();
-    await pause();
+    await waitForLayer(1);
     assert.equal(sidebar.classList.contains('open'), true);
     assert.equal(window.history.state?.sidebarLayer, 1, 'the open menu owns one step of history');
     window.history.back();
-    await pause(60);
+    await waitForLayer(undefined);
     assert.equal(sidebar.classList.contains('open'), false);
     assert.equal(window.location.pathname, '/customers');
     assert.equal(window.history.state?.sidebarLayer, undefined);
     assert.deepEqual(seen, [], 'pages do not see a step that only closed the menu');
 
     document.getElementById('sidebarToggle').click();
-    await pause();
+    await waitForLayer(1);
     document.getElementById('sidebarToggle').click();
-    await pause(60);
+    await waitForLayer(undefined);
     assert.equal(window.history.state?.sidebarLayer, undefined, 'closing by hand takes the step away again');
     assert.equal(window.history.length, before + 1, 'repeated opening does not pile up steps');
 });

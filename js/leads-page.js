@@ -118,8 +118,6 @@ const LOSS_REASONS = [
     'Інше'
 ];
 
-const SOURCE_MAP = LEAD_DICTIONARY.SOURCE_LABELS;
-
 const LEAD_VIEW_MODES = new Set(['table', 'kanban']);
 let currentView = 'table'; // table | kanban
 let currentFilter = '';

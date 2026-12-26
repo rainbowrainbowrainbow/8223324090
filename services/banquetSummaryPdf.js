@@ -1011,17 +1011,6 @@ function commentsTableRows(comments = []) {
     ]);
 }
 
-function drawFinance(doc, summary = {}) {
-    const rows = financeRowsForSummary(summary).map(row => [
-        row.label,
-        formatMoney(row.amount, row.currency || summary.totals?.currency || 'UAH')
-    ]);
-    drawTable(doc, [
-        { label: 'Позиція', weight: 2 },
-        { label: 'Сума', weight: 1 }
-    ], rows);
-}
-
 function buildOrderTableRows(view, summary = {}) {
     const currency = summary.totals?.currency || 'UAH';
     if (view.mode === 'client') {

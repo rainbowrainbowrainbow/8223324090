@@ -225,7 +225,7 @@ const TASK_CENTER_TODAY_ALIAS = Object.freeze({
 const TASK_CENTER_MERGED_VIEWS = Object.freeze({
     today: TASK_CENTER_TODAY_ALIAS,
     focus: TASK_CENTER_TODAY_ALIAS,
-    my: Object.freeze({ mode: 'team', queue: 'team', defaults: () => ({ ownerUserId: currentUserId() }) }),
+    my: Object.freeze({ mode: 'team', queue: 'team', mine: true }),
     done_today: Object.freeze({ mode: 'team', queue: 'team', status: 'done' }),
     waiting: Object.freeze({ mode: 'team', queue: 'team', status: 'waiting' }),
     week: Object.freeze({ mode: 'planning', queue: 'next' })
@@ -315,7 +315,7 @@ function normalizeTaskCenterQueryState(input = {}) {
     const queue = merged?.queue || (TASK_CENTER_LEGACY_VIEWS.includes(requestedQueue)
         ? requestedQueue
         : TASK_CENTER_MODE_CONFIG[mode].defaultView);
-    const owner = String((input.ownerUserId ?? input.owner) || mergedDefaults.ownerUserId || '');
+    const owner = String((input.ownerUserId ?? input.owner) || '');
     const ownerUserId = /^\d+$/.test(owner) && Number(owner) > 0 && Number(owner) <= 2147483647
         ? String(Number(owner)) : '';
     const requestedFrom = taskCenterDateParam(input.dateFrom ?? input.from);
@@ -327,6 +327,8 @@ function normalizeTaskCenterQueryState(input = {}) {
     return {
         mode,
         queue,
+        mine: queue === 'team' && (merged?.mine === true || input.mine === true)
+            && input.bookingOverdue !== true && input.personalOverdue !== true,
         ownerUserId,
         dateFrom,
         dateTo: dateFrom && dateTo && dateTo < dateFrom ? dateFrom : dateTo,
@@ -372,8 +374,13 @@ function taskCenterQueryStateFromUrl(params = new URLSearchParams(window.locatio
     });
 }
 
+// Both links and saved views already support the "my" queue.
+function taskCenterStoredState({ mine, ...state }) {
+    return mine ? { ...state, queue: 'my' } : state;
+}
+
 function taskCenterUrlForState(state = taskCenterQueryState) {
-    const normalized = normalizeTaskCenterQueryState(state);
+    const normalized = taskCenterStoredState(normalizeTaskCenterQueryState(state));
     const url = new URL(window.location.href);
     ['view', 'queue', 'owner', 'from', 'to', 'status', 'department', 'team_tasks', 'priority', 'category', 'scope', 'source', 'source_type', 'overdue', 'overdue_work', 'unassigned', 'automatic', 'dashboardFilter', 'search', 'q'].forEach(key => url.searchParams.delete(key));
     url.searchParams.set('mode', normalized.mode);
@@ -1314,7 +1321,7 @@ function taskCenterSelectOptions(values, labels, emptyLabel) {
 
 // Shown on the phone button so a collapsed filter never narrows the list unnoticed.
 function countTaskCenterFilters(state) {
-    return [state.overdue, state.unassigned, state.automatic, state.ownerUserId, state.dateFrom, state.dateTo,
+    return [state.mine, state.overdue, state.unassigned, state.automatic, state.ownerUserId, state.dateFrom, state.dateTo,
         state.status.length, state.priority.length, state.category, state.source,
         state.scope && state.scope !== 'all', state.bookingOverdue, state.personalOverdue].filter(Boolean).length;
 }
@@ -1342,7 +1349,7 @@ function renderTaskCenterQueryControls() {
     const savedOptions = [`<option value="">\u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043d\u0456 \u0432\u0438\u0433\u043b\u044f\u0434\u0438</option>`, ...taskSavedViews.map(view =>
         `<option value="${escapeHtml(view.id)}">${escapeHtml(view.name)}</option>`
     )].join('');
-    const quickFilters = [['overdue', 'Прострочені'], ['unassigned', 'Без відповідального'], ['automatic', 'Автоматичні']];
+    const quickFilters = [['mine', 'Мої й делеговані'], ['overdue', 'Прострочені'], ['unassigned', 'Без відповідального'], ['automatic', 'Автоматичні']];
     const defaultQuery = normalizeTaskCenterQueryState({ mode: state.mode, queue: state.queue });
     const allSelected = JSON.stringify(state) === JSON.stringify(defaultQuery);
     if (!host.dataset.bound) {
@@ -1395,6 +1402,7 @@ function renderTaskCenterQueryControls() {
     for (const [key, active] of [['all', allSelected], ...quickFilters.map(([key]) => [key, state[key]])]) {
         host.querySelector(`[data-task-quick-filter="${key}"]`).setAttribute('aria-pressed', String(active));
     }
+    host.querySelector('[data-task-quick-filter="mine"]').hidden = state.queue !== 'team' || drilldownActive;
     const activeFilters = countTaskCenterFilters(state);
     const phoneFilters = host.querySelector('[data-task-phone-filters]');
     phoneFilters.textContent = activeFilters ? `Фільтри · ${activeFilters}` : 'Фільтри';
@@ -1502,7 +1510,7 @@ async function saveCurrentTaskCenterView() {
     const name = String(values?.name || '').trim();
     const id = window.crypto?.randomUUID?.();
     if (!name || !id) return;
-    if (await persistTaskSavedViews([...taskSavedViews, { id, name, state: taskCenterQueryState }])) {
+    if (await persistTaskSavedViews([...taskSavedViews, { id, name, state: taskCenterStoredState(taskCenterQueryState) }])) {
         showNotification('\u0412\u0438\u0433\u043b\u044f\u0434 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043d\u043e.', 'success');
     }
 }
@@ -1926,6 +1934,10 @@ async function apiGetTasksPage({ view = currentView, page = 1, limit = 100, sign
     if (state.bookingOverdue || state.personalOverdue) {
         params.set('view', 'board');
         params.set('include_duplicates', '1');
+    } else if (state.mine && view === 'team') {
+        // The personal API includes authored tasks. The legacy "my" view excludes completed work.
+        params.delete('view');
+        params.set('mine', '1');
     }
     if (state.bookingOverdue) {
         params.set('source_type', 'booking');
@@ -2907,7 +2919,8 @@ function renderBoard() {
 
 function renderCompactTeamList(container) {
     const tasks = allTasks;
-    container.innerHTML = `<h2 class="task-team-heading">Задачі команди <span aria-live="polite">· ${taskPagination.total || 0}</span></h2>
+    const heading = taskCenterQueryState.mine ? 'Мої й делеговані задачі' : 'Задачі команди';
+    container.innerHTML = `<h2 class="task-team-heading">${heading} <span aria-live="polite">· ${taskPagination.total || 0}</span></h2>
         ${tasks.length ? `<div class="task-team-list">${tasks.map(renderCompactTeamRow).join('')}</div>`
             : '<p class="empty-state">Немає доступних задач за цими умовами.</p>'}`;
 }
@@ -2937,7 +2950,7 @@ function renderCompactTeamRow(task) {
     return `<article class="task-team-row" data-task-id="${id}" data-task-status="${escapeHtml(task.status)}">
         <button type="button" class="task-team-title" data-task-action="open-detail" data-task-id="${id}">${escapeHtml(task.title)}</button>
         <span class="task-team-owner">${escapeHtml(owner || 'Без відповідального')}${extraAssignees ? ' · +' + extraAssignees : ''}
-            ${authorIsCoAssignee ? '<small>Я поставив · Співвиконавець</small>' : ''}
+            ${authorIsCoAssignee ? '<small>Я поставив · Співвиконавець</small>' : isTaskDelegatedByCurrentUser(task) ? '<small>Я доручив</small>' : ''}
             ${assignedShift?.label && assignedShift?.date ? `<small>${escapeHtml(assignedShift.label)} · ${escapeHtml(formatDateShort(assignedShift.date))}</small>` : ''}</span>
         <span class="task-team-due">${due ? `<time datetime="${due}">${escapeHtml(formatDateShort(due))}${time ? ` · ${escapeHtml(time)}` : ''}</time>` : 'Без дати'}
             ${overdue ? `<small>Прострочено: ${days} дн.</small>` : ''}</span>

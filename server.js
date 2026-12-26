@@ -496,39 +496,24 @@ app.get('/api/shifts/daily-digest', async (req, res) => {
         const { buildAndSendDigest } = require('./services/scheduler');
         const todayStr = getKyivDateStr();
 
-        // Also gather today's tasks
-        const tasksResult = await pool.query(
-            "SELECT title, status, priority FROM tasks WHERE date = $1 ORDER BY priority DESC, created_at",
-            [todayStr]
-        );
-
-        // Send digest via existing scheduler logic (bookings + afisha)
-        const digestResult = await buildAndSendDigest(todayStr);
-
-        // If there are tasks, send a separate tasks digest
-        if (tasksResult.rows.length > 0) {
-            const { sendTelegramMessage, getConfiguredChatId } = require('./services/telegram');
-            const chatId = await getConfiguredChatId();
-            if (chatId) {
-                const [y, m, d] = todayStr.split('-');
-                let taskText = `📝 <b>ЗАДАЧІ НА ${d}.${m}.${y}</b>\n\n`;
-                for (const task of tasksResult.rows) {
-                    const icon = task.status === 'done' ? '✅' : task.status === 'in_progress' ? '🔄' : '⬜';
-                    taskText += `${icon} ${task.title}\n`;
-                }
-                await sendTelegramMessage(chatId, taskText);
-            }
-        }
-
-        res.json({
-            success: true,
-            date: todayStr,
-            bookings: digestResult?.count || 0,
-            tasks: tasksResult.rows.length
+        const { loadParkTaskDigest, sendParkTaskDigest } = require('./services/parkTaskDigest');
+        const tasks = await loadParkTaskDigest(pool, todayStr);
+        const digest = await buildAndSendDigest(todayStr);
+        const bookingDelivery = digest?.success === true ? 'sent' : digest?.code === 'NO_CHAT_ID' ? 'no_chat' : 'failed';
+        const taskDelivery = await sendParkTaskDigest(tasks, require('./services/telegram'));
+        const bookingsSent = bookingDelivery === 'sent';
+        const tasksSent = taskDelivery === 'sent';
+        const success = bookingsSent && (tasksSent || taskDelivery === 'not_required');
+        const partial = !success && (bookingsSent || tasksSent);
+        res.status(success ? 200 : partial ? 207 : 502).json({
+            success, partial, date: todayStr,
+            delivery: { bookings: bookingDelivery, tasks: taskDelivery },
+            bookings: bookingsSent ? digest.count || 0 : 0,
+            tasks: tasksSent ? tasks.count : 0
         });
     } catch (err) {
         log.error('Daily digest endpoint error', err);
-        res.status(500).json({ error: 'Failed to send digest' });
+        res.status(500).json({ success: false, error: 'Failed to send digest' });
     }
 });
 
@@ -615,6 +600,9 @@ app.get('/analytics', (req, res) => {
     const requested = String(req.query.mode || req.query.tab || 'insights');
     const mode = requested === 'overview' || requested === 'operations' ? requested : 'insights';
     res.redirect(301, `/finance?mode=${encodeURIComponent(mode)}`);
+});
+app.get('/promos', (req, res) => {
+    res.sendFile(path.join(__dirname, 'center.html'));
 });
 app.get('/center', (req, res) => {
     res.sendFile(path.join(__dirname, 'center.html'));
@@ -767,7 +755,7 @@ app.get('/catalog/:slug/:token', async (req, res) => {
         const catalog = cat.rows[0];
         const { escapeHtml: esc, renderPublicCatalogPages } = require('./services/publicCatalogPage');
         const pagesHtml = renderPublicCatalogPages(pages.rows);
-        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.86.54"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
+        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.86.55"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
     } catch (err) {
         res.status(500).send('Помилка сервера');
     }

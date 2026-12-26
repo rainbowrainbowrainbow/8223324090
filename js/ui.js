@@ -3422,118 +3422,121 @@ function updateUndoRedoButtons() {
 // v30.3: Backward compat alias
 function updateUndoButton() { updateUndoRedoButtons(); }
 
-async function handleUndo() {
-    if (AppState.undoStack.length === 0) return;
-    const item = AppState.undoStack.pop();
-    // v30.3: Push to redo stack for redo support
-    AppState.redoStack.push(item);
-    if (AppState.redoStack.length > 10) AppState.redoStack.shift();
-
-    if (item.action === 'create') {
-        for (const b of item.data) {
-            await apiDeleteBooking(b.id);
+// Keep the source entry until the server confirms the requested action.
+async function replayBookingHistory(redo) {
+    const source = redo ? AppState.redoStack : AppState.undoStack;
+    const item = source.at(-1);
+    if (!item || AppState.bookingHistoryPending) return;
+    AppState.bookingHistoryPending = true;
+    const action = item.action;
+    let message;
+    let history;
+    const accepted = result => {
+        if (result?.success === true) return true;
+        showNotification(result?.error || 'Дію не підтверджено. Перевірте бронювання.', 'error');
+        if (result?.conflictBookingId && typeof revealHiddenBooking === 'function') {
+            revealHiddenBooking(result.conflictBookingId);
         }
-        await apiAddHistory('undo_create', AppState.currentUser?.username, item.data[0]);
-        showNotification('Створення скасовано', 'warning');
-    } else if (item.action === 'delete') {
-        for (const b of item.data) {
-            await apiCreateBooking(b);
-        }
-        await apiAddHistory('undo_delete', AppState.currentUser?.username, item.data[0]);
-        showNotification('Видалення скасовано', 'warning');
-    } else if (item.action === 'edit') {
-        const old = item.data.old;
-        await apiUpdateBooking(old.id, old);
-        await apiAddHistory('undo_edit', AppState.currentUser?.username, old);
-        showNotification('Редагування скасовано', 'warning');
-    } else if (item.action === 'shift') {
-        const { bookingId, minutes, linked } = item.data;
-        const bookings = await getBookingsForDate(AppState.selectedDate);
-        const booking = bookings.find(b => b.id === bookingId);
-        if (booking) {
-            const revertedTime = addMinutesToTime(booking.time, minutes);
-            const result = await apiUpdateLinkedBookingsAtomic(bookingId, {
-                main: { time: revertedTime },
-                linked: linked
-                    .map(linkedId => bookings.find(b => b.id === linkedId))
-                    .filter(Boolean)
-                    .map(lb => ({ id: lb.id, time: addMinutesToTime(lb.time, minutes) })),
-                historyAction: 'undo_shift',
-                historyData: { ...booking, time: revertedTime, shiftMinutes: minutes }
-            });
-            if (result && result.success === false) {
-                showNotification(result.error || 'Помилка скасування переносу часу', 'error');
-                if (result.conflictBookingId && typeof revealHiddenBooking === 'function') {
-                    revealHiddenBooking(result.conflictBookingId);
-                }
+        return false;
+    };
+    try {
+        if (action === 'shift') {
+            const { bookingId, minutes, linked = [], date } = item.data;
+            const day = date ? new Date(date + 'T00:00:00') : AppState.selectedDate;
+            const bookings = await getBookingsForDate(day, { force: true });
+            const booking = bookings.find(b => b.id === bookingId);
+            const children = linked.map(id => bookings.find(b => b.id === id));
+            if (!booking || children.some(row => !row)) {
+                showNotification('Склад бронювання змінився. Оновіть графік.', 'error');
                 return;
             }
+            const delta = redo ? -minutes : minutes;
+            const time = addMinutesToTime(booking.time, delta);
+            if (item.data.expectedTime && booking.time !== item.data.expectedTime) {
+                showNotification('Час бронювання вже змінено. Оновіть графік.', 'error');
+                return;
+            }
+            const result = await apiUpdateLinkedBookingsAtomic(bookingId, {
+                main: { time },
+                linked: children.map(row => ({ id: row.id, time: addMinutesToTime(row.time, delta) })),
+                historyAction: redo ? 'shift' : 'undo_shift',
+                historyData: { ...booking, time, shiftMinutes: delta }
+            });
+            if (!accepted(result)) return;
+            item.data.expectedTime = time;
+            message = redo ? 'Перенос часу повторено' : 'Перенос часу скасовано';
+        } else if (action === 'edit') {
+            const record = redo ? item.data.updated : item.data.old;
+            if (!record) {
+                showNotification('Для повтору редагування відкрийте бронювання.', 'warning');
+                return;
+            }
+            const payload = { ...record, ...item.data.version };
+            const result = await apiUpdateBooking(item.data.old.id, payload);
+            if (!accepted(result)) return;
+            if (result.booking?.updatedAt || result.booking?.updatedAtVersion) {
+                item.data.version = {
+                    updatedAt: result.booking.updatedAt || null,
+                    updatedAtVersion: result.booking.updatedAtVersion || null
+                };
+            }
+            message = redo ? 'Редагування повторено' : 'Редагування скасовано';
+            if (!redo) history = ['undo_edit', record];
+        } else if (action === 'create' || action === 'delete') {
+            const remove = (action === 'create') !== redo;
+            // Resume at the first unconfirmed record if a multi-row operation failed.
+            for (let i = item.nextRecord || 0; i < item.data.length; i++) {
+                const row = item.data[i];
+                const result = remove ? await apiDeleteBooking(row.id) : await apiCreateBooking(row);
+                if (!accepted(result)) return;
+                const createdId = result.booking?.id || result.bookingId || result.id;
+                if (!remove && createdId && createdId !== row.id) {
+                    const previousId = row.id;
+                    item.data[i] = { ...row, id: createdId };
+                    for (const child of item.data.slice(i + 1)) {
+                        if (child.linkedTo === previousId) child.linkedTo = createdId;
+                        if (child.linked_to === previousId) child.linked_to = createdId;
+                    }
+                }
+                item.nextRecord = i + 1;
+            }
+            delete item.nextRecord;
+            if (!redo) history = ['undo_' + action, item.data[0]];
+            message = action === 'create'
+                ? (redo ? 'Створення повторено' : 'Створення скасовано')
+                : (redo ? 'Видалення повторено' : 'Видалення скасовано');
+        } else {
+            return;
         }
-        showNotification('Перенос часу скасовано', 'warning');
+        // A different edit may have completed while the request was in flight.
+        const current = redo ? AppState.redoStack : AppState.undoStack;
+        if (current === source && source.at(-1) === item) {
+            source.pop();
+            const target = redo ? AppState.undoStack : AppState.redoStack;
+            target.push(item);
+            if (target.length > 10) target.shift();
+        } else if (source.includes(item)) {
+            source.splice(source.indexOf(item), 1);
+        }
+        AppState.cachedBookings = {};
+        updateUndoRedoButtons();
+        showNotification(message, redo ? 'info' : 'warning');
+        if (history) await apiAddHistory(history[0], AppState.currentUser?.username, history[1]);
+        await renderTimeline();
+    } catch (error) {
+        console.warn('[Timeline] booking history action failed', error);
+        showNotification('Не вдалося завершити дію. Оновіть графік і перевірте бронювання.', 'error');
+    } finally {
+        AppState.bookingHistoryPending = false;
     }
-
-    AppState.cachedBookings = {};
-    await renderTimeline();
-    updateUndoRedoButtons();
 }
 
-// ==========================================
-// v30.3: REDO
-// ==========================================
+async function handleUndo() {
+    return replayBookingHistory(false);
+}
 
 async function handleRedo() {
-    if (AppState.redoStack.length === 0) return;
-    const item = AppState.redoStack.pop();
-    // Push back to undo without clearing redo
-    AppState.undoStack.push(item);
-    if (AppState.undoStack.length > 10) AppState.undoStack.shift();
-
-    if (item.action === 'create') {
-        for (const b of item.data) {
-            await apiCreateBooking(b);
-        }
-        showNotification('Створення повторено', 'info');
-    } else if (item.action === 'delete') {
-        for (const b of item.data) {
-            await apiDeleteBooking(b.id);
-        }
-        showNotification('Видалення повторено', 'info');
-    } else if (item.action === 'edit') {
-        const old = item.data.old;
-        // For redo of edit, we need the "new" state — but we stored "old"
-        // After undo, the server has the "old" state, so redo re-applies the original edit
-        // Since we don't store the new state separately, we just notify
-        showNotification('Для повтору редагування — повторіть дію вручну', 'warning');
-    } else if (item.action === 'shift') {
-        const { bookingId, minutes, linked } = item.data;
-        const bookings = await getBookingsForDate(AppState.selectedDate);
-        const booking = bookings.find(b => b.id === bookingId);
-        if (booking) {
-            // Re-apply the shift (opposite of undo direction)
-            const newTime = addMinutesToTime(booking.time, -minutes);
-            const result = await apiUpdateLinkedBookingsAtomic(bookingId, {
-                main: { time: newTime },
-                linked: linked
-                    .map(linkedId => bookings.find(b => b.id === linkedId))
-                    .filter(Boolean)
-                    .map(lb => ({ id: lb.id, time: addMinutesToTime(lb.time, -minutes) })),
-                historyAction: 'shift',
-                historyData: { ...booking, time: newTime, shiftMinutes: -minutes }
-            });
-            if (result && result.success === false) {
-                showNotification(result.error || 'Помилка повтору переносу часу', 'error');
-                if (result.conflictBookingId && typeof revealHiddenBooking === 'function') {
-                    revealHiddenBooking(result.conflictBookingId);
-                }
-                return;
-            }
-        }
-        showNotification('Перенос часу повторено', 'info');
-    }
-
-    AppState.cachedBookings = {};
-    await renderTimeline();
-    updateUndoRedoButtons();
+    return replayBookingHistory(true);
 }
 
 // ==========================================

@@ -3,24 +3,12 @@
 
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { Pool } = require('pg');
+const requirePlaywright = require('../helpers/playwright');
 const { getCertificateTestDatabase } = require('../helpers/certificate-test-database');
-
-function requirePlaywright() {
-    try { return require('playwright'); } catch (error) {
-        for (const entry of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-            const normalized = entry.replace(/[\\/]+$/, '');
-            if (!/node_modules[\\/]?\.bin$/i.test(normalized)) continue;
-            const packageDir = path.join(path.dirname(normalized), 'playwright');
-            if (fs.existsSync(packageDir)) return require(packageDir);
-        }
-        throw error;
-    }
-}
 
 async function freePort() {
     return new Promise((resolve, reject) => {

@@ -12,6 +12,8 @@
     var inviteId = null;
     var source = null;
     var reconnectTimer = 0;
+    var subtitleTimer = 0;
+    var checkingSource = null;
     var seen = new Set();
     var lastId = 0;
 
@@ -39,6 +41,7 @@
 
     function stopLive() {
         clearTimeout(reconnectTimer);
+        clearInterval(subtitleTimer);
         if (source) source.close();
         source = null;
     }
@@ -87,11 +90,12 @@
         if (atEnd || message.own) list.scrollTop = list.scrollHeight;
     }
 
-    async function loadMessages() {
+    async function loadMessages(current) {
         var data;
         do {
             var after = lastId;
             data = await call('GET', '/' + inviteId + '/messages?after=' + after);
+            if (source !== current) return;
             data.messages.forEach(add);
             // Only a full read moves the mark: a live message may overtake an earlier one.
             data.messages.forEach(function (message) { lastId = Math.max(lastId, message.id); });
@@ -105,8 +109,11 @@
     function goLive(confirmed) {
         stopLive();
         var current = source = new EventSource(API + '/' + inviteId + '/stream');
+        if (confirmed) subtitleTimer = setInterval(refreshSubtitle, 15000);
         source.addEventListener('ready', function () {
-            if (confirmed) loadMessages().catch(function (error) { if (error.status === 401) ended(); });
+            if (confirmed && source === current) loadMessages(current).catch(function (error) {
+                if (source === current && error.status === 401) ended();
+            });
         });
         source.addEventListener('message', function (event) {
             add(JSON.parse(event.data));
@@ -130,6 +137,25 @@
         if (!session.expiresAt) return '';
         var day = session.eventDate && new Date(session.eventDate + 'T12:00:00');
         return (day ? day.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' }) + ' · ' : '') + 'доступ до ' + time(session.expiresAt);
+    }
+
+    // The message stream does not send booking-date changes. Read the current
+    // session without redeeming another invite or reopening the conversation.
+    async function refreshSubtitle() {
+        var current = source;
+        if (!current || checkingSource === current || document.hidden || $('guestChat').hidden) return;
+        checkingSource = current;
+        try {
+            var session = await call('GET', '/' + inviteId + '/me');
+            if (source !== current) return;
+            if (session.state !== 'confirmed') return ended();
+            var text = subtitle(session);
+            if ($('guestSub').textContent !== text) $('guestSub').textContent = text;
+        } catch (error) {
+            if (source === current && error.status === 401) ended();
+        } finally {
+            if (checkingSource === current) checkingSource = null;
+        }
     }
 
     async function enter() {
@@ -224,6 +250,7 @@
     });
 
     $('guestRetry').addEventListener('click', start);
+    document.addEventListener('visibilitychange', refreshSubtitle);
     window.addEventListener('hashchange', function () { stopLive(); start(); });
     start();
 }());

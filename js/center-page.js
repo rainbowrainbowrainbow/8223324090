@@ -326,33 +326,6 @@ async function apiGetDiscounts() {
     }
 }
 
-async function apiCreateDiscount(data) {
-    try {
-        const response = await fetch(`${API_BASE}/loyalty/discounts`, {
-            method: 'POST',
-            headers: getAuthHeaders(),
-            body: JSON.stringify(data)
-        });
-        return await centerMutationJson(response, 'Не вдалося створити промокод');
-    } catch (err) {
-        console.error('API create discount error:', err);
-        return centerApiFailure(err, 'Не вдалося створити промокод');
-    }
-}
-
-async function apiDeleteDiscount(id) {
-    try {
-        const response = await fetch(`${API_BASE}/loyalty/discounts/${id}`, {
-            method: 'DELETE',
-            headers: getAuthHeaders()
-        });
-        return await centerMutationJson(response, 'Не вдалося видалити промокод');
-    } catch (err) {
-        console.error('API delete discount error:', err);
-        return centerApiFailure(err, 'Не вдалося видалити промокод');
-    }
-}
-
 async function apiGetProposals() {
     try {
         const response = await fetch(`${API_BASE}/loyalty/proposals`, { headers: getAuthHeaders(false) });
@@ -1386,134 +1359,6 @@ async function recalculateLoyalty() {
 // RENDER: DISCOUNTS (v19.7)
 // ==========================================
 
-function renderDiscounts(codes) {
-    const container = document.getElementById('discountsList');
-    if (!container) return;
-
-    if (!codes || codes.length === 0) {
-        container.innerHTML = '<div class="center-empty">Немає промокодів</div>';
-        return;
-    }
-
-    const now = new Date();
-
-    container.innerHTML = codes.map(d => {
-        const isExpired = d.valid_until && new Date(d.valid_until) < now;
-        const isActive = d.is_active && !isExpired;
-        const statusClass = isActive ? 'active' : isExpired ? 'expired' : 'inactive';
-        const statusText = isActive ? 'Активний' : isExpired ? 'Закінчився' : 'Неактивний';
-
-        const valueText = d.type === 'percent' ? `${d.value}%` : `${d.value} ₴`;
-        const usageText = d.max_uses ? `${d.usage_count || 0}/${d.max_uses}` : `${d.usage_count || 0}`;
-
-        let dateRange = '';
-        if (d.valid_from || d.valid_until) {
-            const from = d.valid_from ? new Date(d.valid_from).toLocaleDateString('uk-UA') : '...';
-            const to = d.valid_until ? new Date(d.valid_until).toLocaleDateString('uk-UA') : '...';
-            dateRange = `${from} — ${to}`;
-        }
-
-        return `
-        <div class="discount-row">
-            <span class="discount-code-badge">${escapeHtml(d.code)}</span>
-            <div class="discount-info">
-                <div class="discount-info-name">${escapeHtml(d.name)}</div>
-                <div class="discount-info-details">
-                    ${dateRange ? dateRange + ' | ' : ''}
-                    ${d.min_order > 0 ? 'мін. ' + formatPrice(d.min_order) + ' | ' : ''}
-                    ${d.category ? 'категорія: ' + escapeHtml(d.category) : ''}
-                </div>
-            </div>
-            <span class="discount-value-badge">${valueText}</span>
-            <span class="discount-usage">Використань: ${usageText}</span>
-            <span class="discount-status ${statusClass}">${statusText}</span>
-            <div class="discount-actions">
-                <button class="btn-price-delete" onclick="deleteDiscount(${d.id})" title="Деактивувати">✕</button>
-            </div>
-        </div>`;
-    }).join('');
-}
-
-function showAddDiscountForm() {
-    const form = document.getElementById('addDiscountForm');
-    if (!form) return;
-
-    if (!form.classList.contains('hidden')) {
-        form.classList.add('hidden');
-        return;
-    }
-
-    form.classList.remove('hidden');
-    form.innerHTML = `
-        <div class="discount-form-grid">
-            <input type="text" id="dcCode" placeholder="Код (напр. SPRING25)" style="text-transform:uppercase">
-            <input type="text" id="dcName" placeholder="Назва знижки">
-            <select id="dcType">
-                <option value="percent">Відсоток (%)</option>
-                <option value="fixed">Фіксована (₴)</option>
-            </select>
-            <input type="number" id="dcValue" placeholder="Значення (5-100 або сума)">
-            <input type="number" id="dcMinOrder" placeholder="Мін. замовлення (₴)">
-            <input type="number" id="dcMaxUses" placeholder="Макс. використань">
-            <input type="date" id="dcFrom" placeholder="Дійсний з">
-            <input type="date" id="dcUntil" placeholder="Дійсний до">
-            <input type="text" id="dcCategory" placeholder="Категорія (необ.)">
-        </div>
-        <div class="discount-form-actions">
-            <button onclick="submitNewDiscount()" style="background:var(--primary);color:#fff">Створити</button>
-            <button onclick="document.getElementById('addDiscountForm')?.classList.add('hidden')" style="background:var(--gray-100);color:var(--gray-600)">Скасувати</button>
-        </div>
-    `;
-}
-
-let _submitDiscountBusy = false;
-async function submitNewDiscount() {
-    if (_submitDiscountBusy) return;
-    const code = document.getElementById('dcCode').value.trim();
-    const name = document.getElementById('dcName').value.trim();
-    const type = document.getElementById('dcType').value;
-    const value = parseInt(document.getElementById('dcValue').value);
-    const min_order = parseInt(document.getElementById('dcMinOrder').value) || 0;
-    const max_uses = parseInt(document.getElementById('dcMaxUses').value) || null;
-    const valid_from = document.getElementById('dcFrom').value || null;
-    const valid_until = document.getElementById('dcUntil').value || null;
-    const category = document.getElementById('dcCategory').value.trim() || null;
-
-    if (!code || !name || isNaN(value)) {
-        showNotification('Заповніть код, назву та значення', 'error');
-        return;
-    }
-
-    _submitDiscountBusy = true;
-    try {
-        const result = await apiCreateDiscount({ code, name, type, value, min_order, max_uses, valid_from, valid_until, category });
-        if (result.id) {
-            showNotification(`Промокод ${code.toUpperCase()} створено`, 'success');
-            document.getElementById('addDiscountForm')?.classList.add('hidden');
-            loadDiscounts();
-        } else {
-            showNotification(result.error || 'Помилка створення', 'error');
-        }
-    } finally {
-        _submitDiscountBusy = false;
-    }
-}
-
-async function deleteDiscount(id) {
-    if (!await confirmModal('Деактивувати цей промокод?', { type: 'warning', okText: 'Деактивувати' })) return;
-    const result = await apiDeleteDiscount(id);
-    if (result.success) {
-        showNotification('Промокод деактивовано', 'success');
-        loadDiscounts();
-    } else {
-        showNotification(result.error || 'Помилка', 'error');
-    }
-}
-
-// ==========================================
-// RENDER: PROPOSALS (v19.7)
-// ==========================================
-
 function renderProposals(items) {
     const container = document.getElementById('proposalsList');
     if (!container) return;
@@ -1560,7 +1405,7 @@ function renderProposals(items) {
                 ${dateRange ? `<span>${dateRange}</span>` : ''}
                 <span>${isExpired ? 'Закінчилась' : isActive ? 'Активна' : 'Неактивна'}</span>
             </div>
-            <div class="proposal-card-actions">
+            <div class="proposal-card-actions" ${canAccess('promos.manage')?'':'hidden'}>
                 <button class="btn-price-delete" onclick="deleteProposal(${p.id})" title="Видалити">✕</button>
             </div>
         </div>`;
@@ -2432,6 +2277,10 @@ function renderReconciliation(data) {
     const el = document.getElementById('reconciliationContent');
     if (!el) return;
 
+    if (data?.available === false && data.reason === 'visibility') {
+        el.textContent = 'Звірка потребує доступу до всіх бронювань вибраного бізнесу.';
+        return;
+    }
     if (!data || !data.reconciliation) {
         el.innerHTML = '<div class="center-empty">Немає даних для звірки</div>';
         return;
@@ -2440,7 +2289,7 @@ function renderReconciliation(data) {
     const r = data.reconciliation;
     const b = r.bookings;
     const p = r.payments;
-    const gapClass = Math.abs(r.gapPercent) <= 5 ? 'ok' : Math.abs(r.gapPercent) <= 20 ? 'warn' : 'danger';
+    const gapClass = r.gap === 0 ? 'ok' : Math.abs(r.gapPercent) <= 20 ? 'warn' : 'danger';
     const gapIcon = gapClass === 'ok' ? '&#10004;' : gapClass === 'warn' ? '&#9888;' : '&#10060;';
 
     el.innerHTML = `
@@ -2462,9 +2311,10 @@ function renderReconciliation(data) {
         </div>
     </div>
     <div class="recon-gap-bar ${gapClass}">
-        <span>${gapIcon} Різниця: <strong>${formatPrice(Math.abs(r.gap))}</strong> (${r.gapPercent}%)</span>
-        <span style="font-size:11px">${r.gap > 0 ? 'Не зібрано' : r.gap < 0 ? 'Зібрано більше' : 'Збігається'}</span>
-    </div>`;
+        <span>${gapIcon} Різниця: <strong>${formatPrice(Math.abs(r.gap))}</strong> ${b.confirmed_revenue > 0 ? '(' + r.gapPercent + '%)' : ''}</span>
+        <span style="font-size:11px">${r.gap > 0 ? 'Вартість бронювань вища' : r.gap < 0 ? 'Надходження вищі' : 'Збігається'}</span>
+    </div>
+    <p class="recon-card-sub">Бронювання враховано за датою події, кошти — за датою надходження або повернення. Різниця може включати передоплати й інші доходи.</p>`;
 }
 
 // ==========================================
@@ -2617,12 +2467,20 @@ async function sendReportToTelegram() {
     try {
         showNotification('Надсилання звіту в Telegram...', '');
         const response = await fetch(`${API_BASE}/shifts/daily-digest`, { headers: getAuthHeaders(false) });
-        if (!response.ok) throw new Error('API error');
         const data = await response.json();
-        if (data.success) {
+        const { bookings, tasks } = data.delivery || {};
+        if (data.partial === true) {
+            const detail = bookings === 'sent'
+                ? 'Бронювання надіслано. Доставку задач не підтверджено.'
+                : 'Задачі надіслано. Доставку бронювань не підтверджено.';
+            showNotification('Звіт надіслано частково. ' + detail, 'warning');
+        } else if (response.ok && data.success === true && bookings === 'sent'
+            && (tasks === 'sent' || tasks === 'not_required')) {
             showNotification(`Звіт надіслано! Бронювань: ${data.bookings}, задач: ${data.tasks}`, 'success');
+        } else if (bookings === 'no_chat' || tasks === 'no_chat') {
+            showNotification('Чат Telegram не налаштовано. Перевірте налаштування звіту.', 'error');
         } else {
-            showNotification('Не вдалось надіслати звіт', 'error');
+            showNotification('Telegram не підтвердив доставку звіту. Перевірте чат.', 'error');
         }
     } catch (err) {
         console.error('Send report error:', err);
@@ -3443,10 +3301,11 @@ async function loadDiscounts() {
         return;
     }
     discountCodes = codes;
-    renderDiscounts(discountCodes);
+    return discountCodes;
 }
 
 async function loadProposals() {
+    if (canAccess('promos.manage')) await loadDiscounts();
     const loaded = await apiGetProposals();
     if (!loaded) {
         setContainerState('proposalsList', 'Пропозиції не завантажились', 'Натисніть «Повторити».', 'error');
@@ -3763,7 +3622,7 @@ async function initAuth() {
     }
 
     AppState.currentUser = user;
-    initCenterClientLookup();
+    if (window.location.pathname !== '/promos') initCenterClientLookup();
     if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
     else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
     // AC-22/AC-26: page and price editing follow the same registry rights as routes/center.js.
@@ -4119,6 +3978,14 @@ async function initCenterPage() {
     const authed = await initAuth();
     if (!authed) return;
 
+    const showPromos = canViewCenterRevenue && canAccess('promos.report') && canAccessPage('/promos');
+    document.getElementById('promoSettingsLink')?.classList.toggle('hidden',!showPromos);
+    if (window.location.pathname === '/promos' || new URLSearchParams(window.location.search).get('tab') === 'promos') {
+        const root = document.getElementById('promoApp');
+        if (!showPromos) root.textContent = 'Для перегляду звіту потрібне право «Бачити промокоди».';
+        else await openPromoDirectory(root);
+        return;
+    }
     // Page access comes from the /center page capability (same guard as the API).
     if (!canOpenCenterPage) {
         document.querySelector('.center-page').innerHTML = `
@@ -4134,6 +4001,11 @@ async function initCenterPage() {
     if (await initFormerTabLinks()) return;
     bindAdmissionTicketCatalogUi();
     syncCenterRevenueUi();
+    const proposalSection = document.getElementById('proposalsSection');
+    if (proposalSection) {
+        proposalSection.hidden = !showPromos;
+        proposalSection.querySelector('button')?.classList.toggle('hidden',!canAccess('promos.manage'));
+    }
     if (new URLSearchParams(window.location.search).get('tab') === 'tickets') {
         void loadAdmissionTicketCatalog();
     }
@@ -4247,7 +4119,6 @@ function centerSectionLoader(sectionId) {
         heatmapSection: loadHeatmap,
         crossSellSection: loadCrossSell,
         loyaltySection: loadLoyalty,
-        discountsSection: loadDiscounts,
         proposalsSection: loadProposals,
         pricesSection: loadPrices,
         catalogSection: loadCatalog,
@@ -4324,3 +4195,169 @@ function bindCenterSectionLoading() {
 }
 
 document.addEventListener('DOMContentLoaded', initCenterPage);
+
+async function openPromoDirectory(root) {
+    const categories = { all:'Усі послуги', workshop:'Майстер-класи', party:'Свята', tickets:'Квитки', catalog:'Каса' };
+    const esc = text => escapeHtml(String(text ?? ''));
+    const cost = price => new Intl.NumberFormat('uk-UA',{maximumFractionDigits:2}).format(Number(price))+' ₴';
+    const format = day => day ? day.slice(0,10).split('-').reverse().join('.') : '';
+    const period = item => item.valid_from || item.valid_until ? (format(item.valid_from)||'…')+' — '+(format(item.valid_until)||'…') : 'Безстроково';
+    const rate = item => '−'+item.value+(item.type==='fixed'?' ₴':'%');
+    const label = item => categories[item.category || 'all'] || item.category;
+    const uses = item => item.usage_count+' / '+(item.max_uses || '∞');
+    const pair = (key,value) => `<div class="pc-pair"><span>${esc(key)}</span><b>${esc(value)}</b></div>`;
+    const button = (key,text,primary=false) => `<button type="button" data-pc="${key}" class="${primary?'pc-primary':''}">${esc(text)}</button>`;
+    const centerLink = canOpenCenterPage ? '<a href="/center">Центр керування</a>　 /　 ' : '';
+    const header = '<div class="pc-nav">'+centerLink+'Клієнти й продажі</div>';
+    const back = button('list','← Усі коди');
+    const focus = () => { root.querySelector('h1')?.focus(); };
+    const message = text => {
+        let box=root.querySelector('[role="alert"]');
+        if (!box) { box=document.createElement('p');box.setAttribute('role','alert');root.prepend(box); }
+        box.textContent=text;
+        if (text) box.scrollIntoView({block:'nearest'});
+    };
+    const request = async (path,method='GET',body) => {
+        const fallback = method === 'GET' ? 'Не вдалося завантажити промокоди.' : 'Не вдалося зберегти зміни.';
+        const response = await fetch('/api/loyalty/'+path, {
+            method, headers:getAuthHeaders(!!body), body:body ? JSON.stringify(body) : undefined, cache:'no-store'
+        });
+        const result = await centerMutationJson(response, fallback);
+        if (!result || result.success === false) throw result || centerApiFailure({}, fallback);
+        return result;
+    };
+    let codes=[],settings={},current,query='',filter='',busy=false;
+    function state(item) {
+        if (item.valid_until && item.valid_until<settings.today) return 'Завершено';
+        if (!item.is_active) return 'Пауза';
+        if (item.valid_from && item.valid_from>settings.today) return 'Заплановано';
+        if (item.max_uses && Number(item.usage_count)+Number(item.holds)>=item.max_uses) return 'Вичерпано';
+        return 'Активний';
+    }
+    const chip = item => `<span class="pc-status pc-${state(item).toLowerCase()}">${state(item)}</span>`;
+    function drawRows() {
+        const rows=codes.filter(d=>(!filter || filter===state(d)) && (d.name+' '+d.code).toLowerCase().includes(query.trim().toLowerCase()));
+        root.querySelector('#pcRows').innerHTML=rows.length ? rows.map(d=>`<button type="button" class="pc-row" data-pc="detail" data-id="${d.id}">
+            <span><b>${esc(d.code)}</b><small>${esc(d.name)}</small></span>
+            <span>${esc(rate(d))} · ${esc(label(d))}</span><span>${esc(period(d))}</span>
+            <span class="pc-count">${esc(uses(d))}${d.holds?'<small>Резервів '+Number(d.holds)+'</small>':''}</span>${chip(d)}</button>`).join('') :
+            '<p style="padding:24px 4px">'+(codes.length?'За цими умовами кодів немає.':'Промокодів ще немає.')+'</p>';
+    }
+    function audit(history) {
+        const describe = d => d.cap_percent ? 'Межа '+d.cap_percent+'%' :
+            [d.public_code || d.code,d.name,rate(d),label(d),period(d),'від '+cost(d.min_order || 0),
+             'ліміт '+(d.max_uses||'∞')+', на клієнта '+(d.per_customer||'∞'),d.is_active?'увімкнено':'пауза'].join(' · ');
+        return history.map(h=>`<div class="pc-pair"><span><strong>${esc(h.actor)} · ${esc(new Date(h.changed_at).toLocaleString('uk-UA',{timeZone:'Europe/Kyiv'}))}</strong>
+            ${h.previous?'<small>Було · '+esc(describe(h.previous))+'</small>':''}<small>Стало · ${esc(describe(h.current_value))}</small></span></div>`).join('') || '<p>Змін поки немає.</p>';
+    }
+    async function list() {
+        [settings,codes]=await Promise.all([request('promos'),request('discounts')]);
+        current=null;
+        root.innerHTML=header+`<div class="pc-top"><h1 tabindex="-1">Промокоди</h1>${settings.canManage?button('new','＋ Новий код',true):''}</div>
+        <div class="pc-grid"><label>Пошук<input type="search" id="pcQuery" value="${esc(query)}" placeholder="Код або назва"></label>
+        <label>Стан<select id="pcFilter"><option value="">Усі · ${codes.length}</option>${['Активний','Заплановано','Пауза','Вичерпано','Завершено'].map(k=>`<option ${k===filter?'selected':''} value="${k}">${k} · ${codes.filter(d=>state(d)===k).length}</option>`).join('')}</select></label></div>
+        <div class="pc-row pc-head" style="margin-top:20px"><span>Код і назва</span><span>Знижка</span><span>Строк</span><span>Використано</span><span style="justify-self:end">Стан</span></div>
+        <div id="pcRows"></div><details><summary>Максимальна знижка · ${settings.capPercent}%</summary>
+        <p>Для придатних позицій діє одна найвигідніша знижка. Пільгові квитки не входять.</p>
+        ${settings.canManage?`<form id="pcCap" class="pc-top"><label>Межа, %<input name="cap" type="number" value="${settings.capPercent}" min="1" max="99" required></label><button>Зберегти межу</button></form>`:''}
+        ${audit(settings.history)}</details>`;
+        drawRows();
+        focus();
+    }
+    function edit(item={}) {
+        const field = (name,text,type='text',attrs='')=>`<label>${text}<input name="${name}" type="${type}" ${attrs} value="${esc(item[name]??'')}"></label>`;
+        root.innerHTML=header+back+`<form id="pcEditor"><div class="pc-top"><h1 tabindex="-1">${item.id?'Редагування коду':'Новий код'}</h1>
+        <button class="pc-primary">${item.id?'Зберегти зміни':'Створити код'}</button></div><div role="alert"></div>
+        <div class="pc-grid"><div class="pc-grid">
+        ${field('name','Назва','text','required maxlength="200"')}${field('code','Код','text','required maxlength="40" autocomplete="off"')}
+        <label>Тип знижки<select name="type"><option value="percent">Відсоток</option><option value="fixed" ${item.type==='fixed'?'selected':''}>Сума у ₴</option></select></label>
+        ${field('value','Розмір','number','min="1" required')}
+        <label>Послуги<select name="category">${Object.entries(categories).map(([k,v])=>`<option value="${k}" ${k===item.category?'selected':''}>${v}</option>`).join('')}</select></label>
+        ${field('min_order','Мінімальна сума, ₴','number','min="0" placeholder="0"')}
+        ${field('valid_from','Початок за Києвом','date')}${field('valid_until','До кінця дня','date')}
+        ${field('max_uses','Використань усього','number','min="1" placeholder="Без обмежень"')}
+        ${field('per_customer','На одного клієнта','number','min="1" placeholder="Без обмежень"')}
+        </div><aside class="pc-preview"><h2>Як зміниться ціна</h2><label>Приклад замовлення, ₴<input type="number" min="1" step="1" name="sample" value="4320"></label>
+        <div id="pcExample"></div><small>Знижки не додаються. Межа — ${settings.capPercent}%. Система обирає найвигіднішу пропозицію.</small></aside></div></form>`;
+        preview();
+        focus();
+    }
+    function preview() {
+        const data=new FormData(root.querySelector('#pcEditor'));
+        const gross=Number(data.get('sample') || 0);
+        const amount=Number(data.get('value') || 0);
+        const requested=data.get('type')==='fixed'?amount:Math.round(amount*gross/100);
+        const saving=Math.min(requested,Math.floor(gross*settings.capPercent/100));
+        root.querySelector('#pcExample').innerHTML=gross<Number(data.get('min_order') || 0)?'<p>Менше мінімальної суми.</p>':
+            pair(categories[data.get('category')],cost(gross))+pair(data.get('code')?.toUpperCase() || 'Знижка','−'+cost(saving))+
+            '<h3>'+pair('До оплати',cost(gross-saving))+'</h3>'+(requested>saving?'<p>Знижку обмежено до '+settings.capPercent+'%.</p>':'');
+    }
+    async function detail(item) {
+        const result=await request('promos/'+item.id+'/report');
+        current=item;
+        const sum=k=>result.sources.reduce((n,r)=>n+Number(r[k]),0);
+        const net=(sum('gross')-sum('savings'))/100;
+        const stats=[['Використано',uses(item)],['До знижки',cost(sum('gross')/100)],['Надано знижок',cost(sum('savings')/100)],['Після повернень',cost(net-sum('refunds')/100)]];
+        root.innerHTML=header+`<div class="pc-top">${back}${settings.canManage?button('edit','Редагувати')+button('toggle',item.is_active?'Призупинити':'Увімкнути',true):''}</div>
+         <h1 tabindex="-1">${esc(item.code)} / ${esc(item.name)}</h1><p>${chip(item)}　 ${esc(rate(item))} · ${esc(label(item))} · ${esc(period(item))}</p>
+         <small>Від ${cost(item.min_order || 0)} · На одного клієнта ${item.per_customer || 'без обмежень'}</small>
+         <div class="pc-stats">${stats.map(([k,v])=>`<div><small>${k}</small><b>${esc(v)}</b></div>`).join('')}</div>
+         <div class="pc-grid"><div><h2>Звідки прийшли клієнти</h2>${result.sources.filter(r=>r.payments).map(r=>pair(r.source_name,r.payments)).join('') || 'Оплат ще немає.'}</div>
+         <div><h2>Що враховано</h2>${pair('Оплачено',cost(net))}${pair('Повернено',cost(sum('refunds')/100))}${pair('Скасовано до оплати',sum('cancellations'))}${pair('Резервів зараз',sum('holds'))}</div></div>
+         <details><summary>Журнал змін · час за Києвом</summary>${audit(result.history)}</details>`;
+        focus();
+    }
+    async function run(action) {
+        if (busy) return;
+        busy=true;
+        root.setAttribute('aria-busy','true');
+        try { await action(); }
+        catch (err) {
+            const failure = err?.success === false ? err : centerApiFailure(err, 'Не вдалося оновити дані.');
+            message(failure.offline ? 'Перевірте з’єднання і спробуйте ще раз.' : failure.error);
+        }
+        finally { busy=false;root.removeAttribute('aria-busy'); }
+    }
+    root.oninput=e=>{
+        if (e.target.id==='pcQuery') {query=e.target.value;drawRows();}
+        if (e.target.id==='pcFilter') {filter=e.target.value;drawRows();}
+        if (e.target.closest('#pcEditor')) preview();
+    };
+    root.onclick=e=>{
+        const btn=e.target.closest('button[data-pc]');
+        if (!btn) return;
+        run(async()=>{
+            switch(btn.dataset.pc) {
+            case 'new':current=null;return edit();
+            case 'edit':return edit(current);
+            case 'detail':return detail(codes.find(d=>String(d.id)===btn.dataset.id));
+            case 'toggle': {
+                if (!await confirmModal((current.is_active?'Призупинити ':'Увімкнути ')+current.code+'?')) return;
+                await request('discounts/'+current.id,'PUT',{is_active:!current.is_active});
+                return list();
+            }
+            default:return list();
+            }
+        });
+    };
+    root.onsubmit=e=>{
+        e.preventDefault();
+        const f=e.target;
+        run(async()=>{
+            const form=Object.fromEntries(new FormData(f));
+            if (f.id==='pcCap') await request('promos/cap','PUT',{capPercent:Number(form.cap)});
+            else {
+                delete form.sample;
+                for (const key of ['value','min_order','max_uses','per_customer']) form[key]=form[key]?Number(form[key]):null;
+                form.min_order ||= 0;
+                form.valid_from ||= null;
+                form.valid_until ||= null;
+                await request(current?'discounts/'+current.id:'discounts',current?'PUT':'POST',form);
+                query='';filter='';
+            }
+            await list();
+        });
+    };
+    root.innerHTML='Завантаження промокодів… '+button('list','Повторити');
+    await run(list);
+}

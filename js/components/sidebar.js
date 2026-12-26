@@ -138,6 +138,7 @@ const Sidebar = (() => {
         { href: '/omni#accounts', icon: '🔌', label: 'Підключення чатів', access: 'omni', group: 'sales', businessModule: 'omni', tabOf: '/omni' },
         { href: '/customers',    icon: '👥', label: 'Клієнти',       access: 'customers',      group: 'sales' },
         { href: '/certificates', icon: '🎫', label: 'Сертифікати',   access: 'certificates',   group: 'sales' },
+        { href: '/promos', icon: '🏷️', label: 'Промокоди', access: 'promos', group: 'sales', pageAccess: '/promos', capabilityActions: ['promos.report'] },
         { href: '/certificates/new', icon: '🎫', label: 'Видати сертифікат або абонемент', access: 'certificates', group: 'sales', quickAccessOnly: true },
         { href: '/certificates/batch', icon: '📦', label: 'Пакет сертифікатів на одноразовий вхід', access: 'certificates', group: 'sales', quickAccessOnly: true },
 

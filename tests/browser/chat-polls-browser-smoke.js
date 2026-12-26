@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const requirePlaywright = require('../helpers/playwright');
 const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -56,20 +57,6 @@ const MEMBERS = [
     { id: 905, userId: 905, username: 'chat.polls.qa', name: 'Chat Polls QA', displayName: 'Chat Polls QA' },
     { id: 2, userId: 2, username: 'person', name: 'Олександра-Вікторія Тестова-Довгопрізвищенко', displayName: 'Олександра-Вікторія Тестова-Довгопрізвищенко' }
 ];
-
-function requirePlaywright() {
-    try {
-        return require('playwright');
-    } catch (error) {
-        for (const entry of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
-            const normalized = entry.replace(/[\\/]+$/, '');
-            if (!/node_modules[\\/]?\.bin$/i.test(normalized)) continue;
-            const packageDir = path.join(path.dirname(normalized), 'playwright');
-            if (fs.existsSync(packageDir)) return require(packageDir);
-        }
-        throw error;
-    }
-}
 
 function createStaticServer() {
     const server = http.createServer((req, res) => {

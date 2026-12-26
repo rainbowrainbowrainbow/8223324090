@@ -93,6 +93,23 @@ test('only personal lists add team tasks the viewer created for somebody else', 
     }
 });
 
+test('MD-REG-01 the paginated personal list admits completed delegations but limits author access to team work', async () => {
+    const query = { mine: '1', pagination: '1' };
+    const active = await callRoute('/', query, 'animator');
+    const done = await callRoute('/', { ...query, status: 'done' }, 'animator');
+    const activeOnly = /COALESCE\(t\.status,'todo'\) NOT IN \('done','cancelled','archived'\)/;
+    assert.match(active.list.sql, activeOnly);
+    assert.doesNotMatch(done.list.sql, activeOnly);
+    assert.ok(done.list.params.some(value => Array.isArray(value) && value.length === 1 && value[0] === 'done'));
+    for (const result of [active, done]) {
+        const queries = result.calls.filter(call => /FROM tasks t\b/.test(call.sql));
+        assert.equal(queries.length, 2, 'the count and the page use the same scope');
+        for (const { sql } of queries) {
+            assert.match(sql, /COALESCE\(t\.visibility, 'team'\) = 'team'\s+AND COALESCE\(t\.task_mode, 'work'\) NOT IN \('personal', 'private'\) AND \(\(t\.created_by_user_id = \$\d+/);
+        }
+    }
+});
+
 test('every placeholder of a fully filtered list has its own value', async () => {
     const { calls } = await callRoute('/', {
         pagination: '1', view: 'board', status: 'todo,waiting', scope: 'private', source: 'booking', priority: 'high',

@@ -195,10 +195,21 @@ async function executeCreateTask(action, booking, rule, operation = null) {
     if (ownerUserId) taskPayload.owner_user_id = ownerUserId;
 
     if (operation && bookingId) {
+        const preparation = ['pinata_print', 'tshirt_sizes', 'tshirt_order'].includes(operation);
         return createBookingActionOnce(pool, {
-            operation, businessContext, bookingId, fields: taskPayload,
-            defer: (client, canonical) => operation === 'tshirt_sizes'
-                ? hasConfirmedTshirtSizes(canonical) : managedBookingRule(client, businessContext, operation, canonical)
+            operation, businessContext, bookingId,
+            // A delayed confirmation can finish after the booking moved, was
+            // cancelled or went back to preliminary. Read it under the task lock.
+            fields: canonical => preparation ? {
+                ...taskPayload,
+                date: calculateTaskDate(canonical.date, rule.days_before),
+                title: interpolate(action.title, { ...booking, date: canonical.date, time: canonical.time })
+            } : taskPayload,
+            defer: (client, canonical) => {
+                if (preparation && (canonical.status !== 'confirmed' || !matchesCondition(rule.trigger_condition, canonical))) return true;
+                return operation === 'tshirt_sizes'
+                    ? hasConfirmedTshirtSizes(canonical) : managedBookingRule(client, businessContext, operation, canonical);
+            }
         }, getTaskEngine().createTask);
     }
     const task = await getTaskEngine().createTask(taskPayload);
@@ -350,7 +361,7 @@ async function handleContractorCallback(action, bookingId, contractorId, callbac
  * Called after booking INSERT + COMMIT (fire-and-forget pattern).
  */
 async function processBookingAutomation(booking) {
-    if (!booking || !booking.date) return;
+    if (!booking || !booking.date || ['preliminary', 'cancelled'].includes(booking.status)) return;
 
     // v12.6: Skip automation if skip_notification flag is set
     if (booking.skipNotification || booking.skip_notification) {
@@ -368,7 +379,7 @@ async function processBookingAutomation(booking) {
         const event = booking._event || 'create';
         for (const rule of rules.rows) {
             // Filter by trigger_type vs event
-            if (rule.trigger_type === 'booking_create' && event !== 'create') continue;
+            if (rule.trigger_type === 'booking_create' && !['create', 'confirm'].includes(event)) continue;
             if (rule.trigger_type === 'booking_confirm' && event !== 'confirm') continue;
 
             if (matchesCondition(rule.trigger_condition, booking)) {
@@ -440,4 +451,4 @@ async function processBookingAutomation(booking) {
     }
 }
 
-module.exports = { processBookingAutomation, handleContractorCallback, interpolate, matchesCondition };
+module.exports = { processBookingAutomation, handleContractorCallback, interpolate, matchesCondition, calculateTaskDate };

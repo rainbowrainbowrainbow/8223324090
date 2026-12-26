@@ -14,15 +14,15 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.86.54">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.54">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.54">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.54">
-    <link rel="stylesheet" href="css/pages-center-operations.css?v=0.86.54">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.54">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.54">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.54">
-    <link rel="stylesheet" href="css/page-standard.css?v=0.86.54">
+    <link rel="stylesheet" href="css/base.css?v=0.86.55">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.55">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.55">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.55">
+    <link rel="stylesheet" href="css/pages-center-operations.css?v=0.86.55">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.55">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.55">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.55">
+    <link rel="stylesheet" href="css/page-standard.css?v=0.86.55">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1080,6 +1080,55 @@
                 grid-template-columns: 1fr;
             }
         }
+        .center-page.promo-open>:not(#tabPromos) {display:none!important}
+        #tabPromos {--pg:#00795f;--pb:#d8e2eb;--pt:#152740;--pm:#486078;--pw:white;--pl:#f4f7fa;--ps:#ddf6eb;
+            color:var(--pt);background:var(--pw);padding:clamp(14px,3vw,34px);border-radius:20px;border:1px solid var(--pb);margin:10px auto;max-width:1170px}
+        .dark-mode #tabPromos {--pg:#4ce0ae;--pb:#3f5063;--pt:#edf5fc;--pm:#b8cde1;--pw:#182637;--pl:#23384c;--ps:#15473f}
+        #promoApp {font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+        #promoApp :is(h1,h2,h3,p) {margin:0 0 14px;color:inherit}
+        #promoApp h1 {font-size:clamp(23px,3vw,30px);line-height:1.2}
+        #promoApp small {display:block;color:var(--pm);font-size:13px}
+        #promoApp :is(button,input,select) {box-sizing:border-box;font:inherit;border-radius:10px;background:var(--pw);color:var(--pt);min-height:44px;padding:9px 13px;border:1px solid var(--pb);max-width:100%;min-width:0}
+        #promoApp :is(input,select) {width:100%}
+        #promoApp button {cursor:pointer;font-weight:650}
+        #promoApp button:hover {border-color:var(--pg);background:var(--ps)}
+        #promoApp button:disabled {opacity:.6;cursor:wait}
+        #promoApp .pc-primary {background:var(--pg);border-color:var(--pg);color:var(--pw)}
+        #promoApp button.pc-primary:hover {background:var(--pg);color:var(--pw);filter:brightness(.92)}
+        #promoApp .pc-top {display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+        #promoApp .pc-top h1 {margin:0;flex:1 0 45%}
+        #promoApp .pc-nav {font-size:14px;color:var(--pg);font-weight:650;margin-bottom:20px}
+        #promoApp .pc-nav a {color:inherit}
+        #promoApp .pc-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+        #promoApp .pc-row {border:0;border-bottom:1px solid var(--pb);border-radius:0;display:grid;grid-template-columns:1.4fr 1fr 1.15fr .8fr 1fr;gap:12px;align-items:center;width:100%;padding:17px 12px;text-align:left;font-weight:500}
+        #promoApp .pc-row b {font:700 17px monospace;color:var(--pg)}
+        #promoApp .pc-row small {margin-top:5px}
+        #promoApp .pc-head {background:var(--pl);font-weight:650;border-radius:8px;border:none;font-size:13px;color:var(--pm)}
+        #promoApp .pc-status {border-radius:20px;background:var(--pl);color:var(--pm);padding:5px 10px;justify-self:end;font-size:13px;font-weight:700}
+        #promoApp .pc-активний {background:var(--ps);color:var(--pg)}
+        #promoApp .pc-пауза {background:#fff1df;color:#a64000}
+        #promoApp .pc-preview {background:var(--ps);padding:22px;border-radius:16px}
+        #promoApp .pc-pair {display:flex;gap:8px;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--pb)}
+        #promoApp .pc-pair b {flex-shrink:0}
+        #promoApp .pc-stats {display:grid;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr));margin:20px 0}
+        #promoApp .pc-stats>div,#promoApp details {background:var(--pl);padding:14px;border-radius:12px}
+        #promoApp .pc-stats b {font-size:clamp(19px,2vw,23px)}
+        #promoApp label {display:grid;gap:6px;color:var(--pm);font-size:14px;font-weight:600;min-width:0}
+        #promoApp summary {cursor:pointer;color:var(--pm);font-weight:650}
+        #promoApp :is(details,form) {margin-top:16px}
+        #promoApp [role=alert] {color:#b24113;background:#fff0e8;padding:10px;border-radius:10px;margin:12px 0}
+        #promoApp [role=alert]:empty {display:none}
+        @media(max-width:800px) {
+            #promoApp .pc-head {display:none}
+            #promoApp .pc-row {grid-template-columns:1fr auto;gap:6px;padding:15px 2px;font-size:14px}
+            #promoApp .pc-row .pc-status {grid-area:1/2}
+            #promoApp .pc-row .pc-count {grid-area:2/2;justify-self:end}
+            #promoApp .pc-grid {grid-template-columns:1fr}
+            #promoApp .pc-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+            #promoApp .pc-top .pc-primary {width:100%}
+            #promoApp .pc-stats>div {padding:10px}
+            #promoApp .pc-preview {padding:13px}
+        }
     </style>
     <link rel="manifest" href="/manifest.json">
 </head>
@@ -1147,6 +1196,9 @@
                     <button type="button" class="center-tab-btn std-tab" data-tab="tickets" role="tab" aria-selected="false">Квитки</button>
                 </div>
 
+                <section class="center-tab-panel hidden" id="tabPromos" aria-label="Промокоди">
+                    <div id="promoApp" aria-live="polite">Завантаження промокодів…</div>
+                </section>
                 <section class="center-truth-strip" id="centerTruthStrip" aria-label="Операційний стан">
                     <div class="center-truth-card is-loading">
                         <span>Дані</span>
@@ -1452,19 +1504,7 @@
                     </div>
                 </div>
 
-                <!-- Block 6: Discount Codes (v19.7) -->
-                <div class="center-section" id="discountsSection">
-                    <div class="center-section-title" onclick="toggleSection(this)">
-                        <span class="collapse-arrow">▼</span> Промокоди
-                        <button type="button" class="btn-center-action" onclick="event.stopPropagation();showAddDiscountForm()">+ Додати</button>
-                    </div>
-                    <div class="section-body">
-                        <div id="discountsList">
-                            <div class="center-empty" style="text-align:center;padding:20px;color:var(--gray-400);font-size:13px">📊 Дані з'являться коли буде активність</div>
-                        </div>
-                        <div id="addDiscountForm" class="discount-add-form hidden"></div>
-                    </div>
-                </div>
+                <a class="btn-page-secondary hidden" href="/promos" id="promoSettingsLink">Промокоди →</a>
 
                 <!-- Block 7: Discount Proposals (v19.7) -->
                 <div class="center-section" id="proposalsSection">
@@ -1554,23 +1594,23 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-    <script src="js/ui.js?v=0.86.54"></script>
-    <script src="js/config.js?v=0.86.54"></script>
-    <script src="js/notification.js?v=0.86.54"></script>
-    <script src="js/api.js?v=0.86.54"></script>
-    <script src="js/auth.js?v=0.86.54"></script>
-    <script src="js/push-client.js?v=0.86.54" defer></script>
-    <script src="js/components/sidebar.js?v=0.86.54"></script>
+    <script src="js/ui.js?v=0.86.55"></script>
+    <script src="js/config.js?v=0.86.55"></script>
+    <script src="js/notification.js?v=0.86.55"></script>
+    <script src="js/api.js?v=0.86.55"></script>
+    <script src="js/auth.js?v=0.86.55"></script>
+    <script src="js/push-client.js?v=0.86.55" defer></script>
+    <script src="js/components/sidebar.js?v=0.86.55"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/task-links.js?v=0.86.54"></script>
-    <script src="js/center-page.js?v=0.86.54"></script>
+    <script src="js/task-links.js?v=0.86.55"></script>
+    <script src="js/center-page.js?v=0.86.55"></script>
     <script>
     // v20.3.0: Center tabs
     (function() {
         const tabs = document.getElementById('centerTabs');
         if (!tabs) return;
         // Check URL param ?tab=
-        const urlTab = new URLSearchParams(window.location.search).get('tab');
+        const urlTab = window.location.pathname === '/promos' ? 'promos' : new URLSearchParams(window.location.search).get('tab');
 
         tabs.addEventListener('click', (e) => {
             const btn = e.target.closest('.center-tab-btn');
@@ -1580,7 +1620,9 @@
 
         function switchCenterTab(tab) {
             // The tickets tab is its own menu item, so the page is named after it.
-            const pageName = tab === 'tickets' ? 'Квитки' : 'Центр керування';
+            const pageName = tab === 'tickets' ? 'Квитки' : tab === 'promos' ? 'Промокоди' : 'Центр керування';
+            document.querySelector('.center-page').classList.toggle('promo-open',tab==='promos');
+            document.getElementById('tabPromos').classList.toggle('hidden',tab!=='promos');
             document.getElementById('centerPageTitle').textContent = pageName;
             document.title = `Event Genix | ${pageName}`;
 
@@ -1602,7 +1644,7 @@
             window.dispatchEvent(new CustomEvent('center:tab-change', { detail: { tab } }));
         }
 
-        if (urlTab && ['operations', 'tickets'].includes(urlTab)) {
+        if (urlTab && ['operations', 'tickets', 'promos'].includes(urlTab)) {
             switchCenterTab(urlTab);
         }
     })();
@@ -1709,6 +1751,6 @@
         loadSubscriptionBanner();
     })();
     </script>
-    <script src="js/alerts.js?v=0.86.54"></script>
+    <script src="js/alerts.js?v=0.86.55"></script>
 </body>
 </html>

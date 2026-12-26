@@ -98,7 +98,7 @@ async function listRepairZones(db, businessContext) {
 async function parseRepairZone(db, body, { category, businessContext }) {
     const value = body.repairZoneId ?? body.repair_zone_id;
     if (body.repairZoneId === undefined && body.repair_zone_id === undefined) return undefined;
-    if (value === null || value === '' || category !== 'repair') return null;
+    if (value == null || value === '' || category !== 'repair') return null;
     const zone = (await listRepairZones(db, businessContext)).find(item => item.id === Number(value));
     if (!zone) throw Object.assign(new Error('Виберіть зону зі списку.'), { statusCode: 400, code: 'REPAIR_ZONE_INVALID' });
     return zone.id;

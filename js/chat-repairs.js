@@ -159,7 +159,7 @@
                 '<div class="chat-modal-field"><label for="chatRepairName">Що зламалося</label><input id="chatRepairName" name="title" type="text" maxlength="200" required value="' + esc(draft.title) + '"></div>' +
                 '<div class="chat-modal-field"><label for="chatRepairZone">Зона</label><select id="chatRepairZone" name="repairZoneId">' + options(form.zones, draft.repairZoneId, 'Не вказано') + '</select></div>' +
                 '<div class="chat-modal-field"><label for="chatRepairOwner">Хто полагодить</label><select id="chatRepairOwner" name="ownerUserId">' +
-                options(ownersFor(form, draft.repairZoneId), draft.ownerUserId, 'Без відповідального') + '</select>' +
+                options(ownersFor(form, draft.repairZoneId), draft.ownerUserId, 'Не вибрано: задача буде на мені') + '</select>' +
                 (draft.unavailable.length ? '<p class="chat-repair-hint">Згадано: ' + esc(draft.unavailable.join(', ')) + '. Призначити цю людину зараз не можна.</p>' : '') + '</div>' +
                 '<div class="chat-modal-field"><label for="chatRepairDeadline">Термін (за Києвом)</label><input id="chatRepairDeadline" name="deadline" type="datetime-local" value="' + esc(draft.deadline || '') + '"></div>' +
                 '<p class="chat-repair-error" role="alert"></p>' +
@@ -174,7 +174,7 @@
                 var zone = form.zones.find(function (item) { return item.id === zoneId; });
                 var owners = ownersFor(form, zoneId);
                 var owner = ownerChosen ? Number(fields.ownerUserId.value) : zone && zone.ownerUserId;
-                fields.ownerUserId.innerHTML = options(owners, owner, 'Без відповідального');
+                fields.ownerUserId.innerHTML = options(owners, owner, 'Не вибрано: задача буде на мені');
             });
             dialog.querySelector('[data-close]').addEventListener('click', function () { dialog.close(); });
             dialog.addEventListener('close', function () { dialog.remove(); });

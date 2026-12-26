@@ -47,3 +47,11 @@ test('a zone adds only its own people', () => {
 test('the task links back to the chat', () => {
     assert.equal(taskSourceSummary({ source_type: 'chat_message', source_id: '9', chatChannelId: 4 }).href, '/chat?channelId=4');
 });
+
+test('an empty zone means no zone, not a wrong one', async () => {
+    const { parseRepairZone } = require('../services/repairs');
+    const db = { query: async () => { throw new Error('zones are not read'); } };
+    const parse = body => parseRepairZone(db, body, { category: 'repair', businessContext: 'event_genix' });
+    assert.equal(await parse({}), undefined);
+    for (const repairZoneId of [null, '']) assert.equal(await parse({ repairZoneId }), null);
+});

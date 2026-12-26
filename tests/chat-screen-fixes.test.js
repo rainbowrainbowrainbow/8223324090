@@ -163,7 +163,9 @@ describe('without the live connection', () => {
         let live = false;
         chat.window.ParkWS.isConnected = () => live;
         const status = (connected) => chat.window.dispatchEvent(new chat.window.CustomEvent('wsStatusChange', { detail: { connected } }));
-        const tick = async () => { const timer = chat.timers.pop(); timer.fn(); await chat.flush(20); return timer.ms; };
+        // Requests set timers of their own (their time limit), so the polling ones are told apart by length.
+        const polling = () => chat.timers.filter((timer) => timer.ms === 5000 || timer.ms === 12000);
+        const tick = async () => { const timer = polling().at(-1); timer.fn(); await chat.flush(20); return timer.ms; };
         const asked = () => chat.sent('GET', /\/channels\/7\/changes/).length;
         const missed = [message(101, 2), message(102, 3), message(103, 4)];
         chat.route('GET', /\/channels\/7\/changes\?/, () => jsonResponse(200, { messages: missed, changed: [], cursor: 'x', hasMore: false }));
@@ -186,15 +188,15 @@ describe('without the live connection', () => {
         Object.defineProperty(chat.doc, 'visibilityState', { configurable: true, get: () => 'visible' });
 
         live = true;
-        const late = chat.timers.at(-1);
+        const late = polling().at(-1);
         status(true);
         await chat.flush(20);
         assert.equal(asked(), 3, 'one catch-up on reconnect');
-        const waiting = chat.timers.length;
+        const waiting = polling().length;
         late.fn();
         await chat.flush();
         assert.equal(asked(), 3);
-        assert.equal(chat.timers.length, waiting, 'the polling is over');
+        assert.equal(polling().length, waiting, 'the polling is over');
     });
 });
 

@@ -92,6 +92,7 @@ function loadChat() {
     vm.runInContext(uiSource, context, { filename: 'js/ui.js' });
     vm.runInContext(outboxSource, context, { filename: 'js/chat-outbox.js' });
     vm.runInContext(historySource, context, { filename: 'js/chat-history-cache.js' });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/chat-ui-helpers.js'), 'utf8'), context, { filename: 'js/chat-ui-helpers.js' });
     vm.runInContext(chatSource, context, { filename: 'js/chat-page.js' });
     window.showNotification = () => {};
 

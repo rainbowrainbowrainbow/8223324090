@@ -30,6 +30,10 @@ describe('short person name', () => {
             ['Коваль Сергій Петрович', 'Сергій К.'],
             ['Наталія Дарʼївна', 'Наталія Д.'],
             ['Іваненко Мар\'яна', 'Мар\'яна І.'],
+            ['Ліза Дар', 'Ліза Д.'],
+            ['Коваленко Іра', 'Іра К.'],
+            ['Даша Коваленко', 'Даша К.'],
+            ['Test Manager', 'Test M.'],
             ['Незвичне Імʼярідкісне', 'Імʼярідкісне Н.'],
             ['Chat Header QA', 'Chat Q.'],
             ['Guardian 🛡️', 'Guardian'],
@@ -133,8 +137,7 @@ describe('logins elsewhere', () => {
         const chat = await opened([message(12, 12, { reactions: [{ emoji: '👍', userId: 9, username: 'sergey' }] })], ch);
         assert.equal(chat.bubble(12).querySelector('.chat-reaction-chip').title, 'Сергій К.');
         chat.receive.handleChatEvent({ eventType: 'chat:typing', payload: { channelId: 7, userId: 9, username: 'sergey' } });
-        assert.match(chat.doc.getElementById('chatTyping').textContent, /Сергій К\./);
-        assert.doesNotMatch(chat.doc.getElementById('chatTyping').textContent, /sergey/);
+        assert.equal(chat.doc.getElementById('chatHeaderDesc').textContent, 'Сергій К. друкує');
     });
 });
 

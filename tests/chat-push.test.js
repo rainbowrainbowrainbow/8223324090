@@ -195,6 +195,16 @@ describe('sendPushToChannel', () => {
         assert.ok(!JSON.stringify(hidden).includes('4815'));
     });
 
+    it('names the author as the chat does, also when the card cannot be read', async () => {
+        const named = async (name, options) => {
+            const { push, webpush } = setup({ ...twoPeople, ...options });
+            await push.sendPushToChannel(5, 1, name, { content: 'Глянь' });
+            return webpush.sent[0].payload.title;
+        };
+        assert.equal(await named('Ліза Дар'), 'Ліза Д. в Загальний');
+        assert.equal(await named('Коваль Сергій', { avatar: new Error('db') }), 'Сергій К. в Загальний');
+    });
+
     it('hides the text from everybody when the choices cannot be read, and in a vanishing message', async () => {
         const broken = setup({ ...twoPeople, hiders: new Error('db') });
         assert.equal((await broken.push.sendPushToChannel(5, 1, 'Олена', { content: SECRET_TEXT })).sent, 2);

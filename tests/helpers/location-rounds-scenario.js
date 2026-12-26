@@ -93,6 +93,7 @@ async function runLocationRoundScenario(pool) {
         const view = user => roundView(pool, { taskId: first.task_id, user, scope, now: at(day(2), '09:00') });
         assert.deepEqual((await view(ira)).items.map(item => item.section), ['manual', 'scan', 'scan', 'final']);
 
+        assert.equal((await view(ira)).deadline.toISOString().slice(0, 16), `${day(2)}T10:00`);
         // The minute scheduler calls the round with its own clock value.
         await checkRecurringTasks({ db: pool, now: at(day(2), '08:30').getTime() });
 

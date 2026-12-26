@@ -170,8 +170,10 @@ async function runLocationRounds(db, createTask, { now = new Date(), onError = (
 
 async function loadRound(db, taskId) {
     const { rows } = await db.query(
-        `SELECT round.*, round.round_date::text AS round_date, rule.title, rule.business_context, rule.updated_by_user_id
+        `SELECT round.*, round.round_date::text AS round_date, rule.title, rule.business_context, rule.updated_by_user_id,
+                task.deadline AT TIME ZONE 'UTC' AS deadline
          FROM location_round_tasks round JOIN location_round_rules rule ON rule.id = round.rule_id
+         JOIN tasks task ON task.id = round.task_id
          WHERE round.task_id = $1`, [taskId]
     );
     if (!rows[0]) throw checklistError('Обхід не знайдено.', 404, 'ROUND_NOT_FOUND');
@@ -258,7 +260,7 @@ async function roundView(db, { taskId, user, scope, now = new Date() }) {
         taskId: task.id,
         title: round.title,
         date: round.round_date,
-        deadline: task.deadline,
+        deadline: round.deadline,
         status: task.status,
         canClose: isToday && !CLOSED_STATUSES.includes(task.status) && isParticipant(round, shift, normalizeUserId(user)),
         needsLocation: settings.geo_enabled && settings.lat !== null,

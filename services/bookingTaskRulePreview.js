@@ -5,11 +5,7 @@ const { getVisibleBookingScope } = require('./bookingVisibility');
 const { getAssignableTaskOwners } = require('./taskExecution');
 const { bookingBanquetWaiterName } = require('./banquetSummary');
 const { trustedQaRegisteredBookingExclusionSql } = require('./trustedQaSchedulerGuard');
-
-const localWorkTime = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-});
+const { scheduledOwnerIds } = require('./shiftTaskOwner');
 
 async function loadRuleBooking(query, { bookingId, businessContext, actor, excludeQa = false, lockForTaskRun = false }) {
     const params = [bookingId, businessContext];
@@ -72,42 +68,6 @@ async function searchRuleBookings(query, { businessContext, actor, search }) {
          ORDER BY (b.id = $2) DESC, b.date, b.time, b.id LIMIT 20`, params
     );
     return rows;
-}
-
-async function scheduledOwnerIds(query, professionKey, dueAt) {
-    const [day, time] = localWorkTime.format(new Date(dueAt)).split(' ');
-    const { rows } = await query.query(
-        `SELECT DISTINCT ep.user_id AS id
-         FROM staff_schedule ss
-         JOIN staff s ON s.id = ss.staff_id AND s.is_active IS DISTINCT FROM FALSE
-         JOIN employee_profiles ep ON ep.staff_id = ss.staff_id AND ep.is_active IS TRUE
-         LEFT JOIN hr_shifts hs ON hs.staff_id = ss.staff_id AND hs.shift_date = ss.date::date
-         WHERE ss.date BETWEEN (($1::date - 1)::text) AND $1::text
-           AND ss.status = 'working' AND ep.user_id IS NOT NULL
-           AND (
-               EXISTS (
-                   SELECT 1 FROM hr_shift_segments segment
-                   WHERE segment.hr_shift_id = hs.id
-                     AND segment.cancelled_at IS NULL
-                     AND hs.shift_date + segment.planned_start + COALESCE(segment.start_day_offset, 0) * INTERVAL '1 day' <= $1::date + $2::time
-                     AND $1::date + $2::time < hs.shift_date + segment.planned_end
-                         + COALESCE(segment.end_day_offset, (segment.planned_end < segment.planned_start)::int) * INTERVAL '1 day'
-                     AND (segment.profession_key = $3 OR EXISTS (
-                         SELECT 1 FROM hr_shift_segment_roles role
-                         WHERE role.segment_id = segment.id AND role.profession_key = $3
-                     ))
-               )
-               OR (
-                   NOT EXISTS (SELECT 1 FROM hr_shift_segments segment WHERE segment.hr_shift_id = hs.id)
-                   AND ss.profession_key = $3
-                   AND ss.date::date + NULLIF(ss.shift_start, '')::time <= $1::date + $2::time
-                   AND $1::date + $2::time < ss.date::date + NULLIF(ss.shift_end, '')::time
-                       + (NULLIF(ss.shift_end, '')::time < NULLIF(ss.shift_start, '')::time)::int * INTERVAL '1 day'
-               )
-           )`,
-        [day, time, professionKey]
-    );
-    return rows.map(row => Number(row.id));
 }
 
 async function resolveRuleOwner(query, rule, booking, decision, actor) {

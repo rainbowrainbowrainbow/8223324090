@@ -265,6 +265,7 @@ describe('static-only scheduler job behavior coverage', () => {
         onQuery('active template', queryIncludes('SELECT * FROM task_templates', 'FOR SHARE'), () => rows([template]));
         onQuery('claim occurrence', queryIncludes('INSERT INTO recurring_task_occurrences'), () => rows([], 1));
         onQuery('no preexisting task', queryIncludes('SELECT id FROM tasks', 'template_id'), () => rows());
+        onQuery('person named in the template', queryIncludes('SELECT 1 FROM users'), () => rows([{}]));
         onQuery('task receipt', queryIncludes('UPDATE recurring_task_occurrences'), () => rows([], 1));
         onQuery('commit', text => text === 'COMMIT', () => rows());
         // The park schedule rule is read on every tick; switched off here so this test covers templates only.

@@ -65,7 +65,7 @@
   "js/staff-page.js": {
    "role-compare|!systemUsers.includes(u.username) && u.role !== 'bot' && u.role !== 'viewer'": 1,
    "role-set|new Set([ 'creator', 'director', 'vice_director', 'senior_manager', 'hr', 'accountant' ])": 1,
-   "role-set|new Set(['manager', 'senior_manager', 'admin', 'vice_director', 'art_director'])": 2,
+   "role-set|new Set(['manager', 'senior_manager', 'admin', 'vice_director', 'art_director'])": 1,
    "role-set|new Set(['reception', 'manager', 'senior_manager'])": 1,
    "role-set|new Set(['reception', 'tech', 'admin'])": 1
   },

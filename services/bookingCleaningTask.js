@@ -5,6 +5,9 @@ const { createBookingActionOnce } = require('./bookingTaskOccurrence');
 const { buildMachineTaskControlMetaPatch, MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING } = require('./taskAutomationPolicy');
 const { getVisibleBookingScope } = require('./bookingVisibility');
 const { trustedQaRegisteredBookingExclusionSql } = require('./trustedQaSchedulerGuard');
+const { SHIFT_TASK_OWNERS_ENABLED } = require('../config/shiftTaskOwners');
+const { assignBookingCleaning } = require('./bookingShiftAssignment');
+const { namesActiveUser, shiftOwnerFields } = require('./shiftTaskOwner');
 
 const SLA_MINUTES = 15;
 const SLA_MS = SLA_MINUTES * 60_000;
@@ -63,7 +66,7 @@ function ensureBookingCleaningTask(pool, { bookingId, businessContext, fields, n
             return current.status !== 'confirmed' || current.banquet_group_status === 'cancelled'
                 || !current.room || !deadline || now < Date.parse(deadline) - SLA_MS;
         },
-        fields: current => {
+        fields: async (current, client) => {
             const deadline = cleaningDeadline(current);
             const metadata = fields.control_meta || buildMachineTaskControlMetaPatch('event_rule_engine', {
                 ruleCode: 'booking_cleaning_auto', lifecycleAutoArchivePolicy: MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING
@@ -71,7 +74,14 @@ function ensureBookingCleaningTask(pool, { bookingId, businessContext, fields, n
             // Cancelling one booking cannot cancel cleanup for other members in this room.
             const controlMeta = current.cleaningRoom
                 ? { ...metadata, machineLifecycle: { ...metadata.machineLifecycle, autoArchivePolicy: null } } : metadata;
-            return { ...fields, date: kyivDay.format(new Date(deadline)), deadline, sla_minutes: SLA_MINUTES, control_meta: controlMeta };
+            const task = { ...fields, date: kyivDay.format(new Date(deadline)), deadline, sla_minutes: SLA_MINUTES, control_meta: controlMeta };
+            if (!SHIFT_TASK_OWNERS_ENABLED || await namesActiveUser(client, fields.assigned_to)) return task;
+            const endsAt = Date.parse(deadline) - SLA_MS;
+            const { owner, marker } = await assignBookingCleaning(client, {
+                // The last minute of the event covers a shift that ends together with it.
+                businessContext, moments: [endsAt, endsAt - 60_000], now
+            });
+            return { ...task, ...shiftOwnerFields(owner), control_meta: { ...controlMeta, shiftAssignment: marker } };
         }
     }, createTask);
 }

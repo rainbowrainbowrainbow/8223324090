@@ -5,6 +5,9 @@ const { bookingActionIdentity, listBookingActionTasks, lockBookingTaskBusiness, 
 const { loadRuleBooking } = require('./bookingTaskRulePreview');
 const { taskControlMeta } = require('./taskDetailContract');
 const { isTerminalOrArchived } = require('./taskAutomationPolicy');
+const { SHIFT_TASK_OWNERS_ENABLED } = require('../config/shiftTaskOwners');
+const { assignBookingPreparation } = require('./bookingShiftAssignment');
+const { namesActiveUser, shiftOwnerFields } = require('./shiftTaskOwner');
 
 const ROOM = 'room_preparation';
 const EQUIPMENT = 'equipment_check';
@@ -52,6 +55,23 @@ function preparationFields(operation, booking) {
     };
 }
 
+/** A person named in the rule stays; otherwise the task goes to whoever is on shift for this event. */
+async function withShiftAssignment(client, { businessContext, booking, operation, fields, now }) {
+    if (!SHIFT_TASK_OWNERS_ENABLED) return fields;
+    const { owner, dueAt, marker } = await assignBookingPreparation(client, { businessContext, booking, operation, now });
+    const named = await namesActiveUser(client, fields.assigned_to);
+    return {
+        ...fields,
+        ...(named ? {} : shiftOwnerFields(owner)),
+        ...(dueAt ? { deadline: dueAt } : {}),
+        control_meta: {
+            ...fields.control_meta,
+            // Without an automatic owner the sync job never replaces the named person.
+            shiftAssignment: named ? { ...marker, automaticOwnerId: null, reason: 'named_in_rule', professionKey: null } : marker
+        }
+    };
+}
+
 async function ensureDayOfBookingPreparation(pool, { businessContext, bookingId, bookingDate, operation, fields }, createTask) {
     const client = await pool.connect();
     const afterCommit = [];
@@ -79,7 +99,10 @@ async function ensureDayOfBookingPreparation(pool, { businessContext, bookingId,
             if (missing.length) {
                 const remainingOperation = missing.length === 2 ? CHECKLIST : missing[0];
                 const original = fields(booking);
-                const taskFields = missing.length === requested.length ? original : { ...original, ...preparationFields(remainingOperation, booking) };
+                const taskFields = await withShiftAssignment(client, {
+                    businessContext, booking, operation: remainingOperation, now,
+                    fields: missing.length === requested.length ? original : { ...original, ...preparationFields(remainingOperation, booking) }
+                });
                 created = await createTask({
                     ...taskFields,
                     businessContext, date: booking.date, source_type: 'booking', source_id: booking.id,

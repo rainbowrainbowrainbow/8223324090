@@ -3,8 +3,9 @@
 const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
 const { createTask } = require('../../services/taskEngine');
-const { closeRoundItem, roundView, runLocationRounds, scanLocation } = require('../../services/locationRounds');
+const { closeRoundItem, followRepair, roundView, runLocationRounds, scanLocation } = require('../../services/locationRounds');
 const rules = require('../../services/locationRoundRules');
+const { loadZones, zoneAssignee, zoneResponsible } = require('../../services/workZones');
 const { checkRecurringTasks } = require('../../services/recurringTaskWorker');
 
 const PARK = { lat: 10, lng: 20 };
@@ -56,13 +57,33 @@ async function runLocationRoundScenario(pool) {
          JOIN location_round_items item ON item.rule_id = rule.id WHERE rule.title = 'Ранковий обхід' GROUP BY rule.id ORDER BY rule.id LIMIT 1`)).rows[0];
     assert.deepEqual(seeded, { enabled: false, items: 14 });
 
+    // The start zones follow the owner's list, and a zone needs either people or a group.
+    const start = await loadZones(pool, businessContext);
+    assert.deepEqual(start.filter(zone => zone.code).map(zone => [zone.code, zone.group_keys.join()]), [
+        ['games', ''], ['tech', ''], ['cleaning', 'cleaners'], ['kitchen', 'kitchen'],
+        ['party_rooms', 'cleaners,waiters'], ['bar', 'barista'], ['shift', '']]);
+    const [master, deputy, cleaner, resting] = [await person('master'), await person('deputy'), await person('cleaner'), await person('resting')];
+    await pool.query(`UPDATE staff SET role_type = 'cleaner' WHERE id = ANY($1::int[])`, [[cleaner.staffId, resting.staffId]]);
+    await pool.query(`UPDATE staff SET role_type = 'technician' WHERE id = ANY($1::int[])`, [[master.staffId, deputy.staffId]]);
+    const zone = async (name, body) => {
+        await rules.saveZone(pool, { body: { name: `${name} ${suffix}`, ...body }, user: reserve, businessContext });
+        return (await loadZones(pool, businessContext)).find(item => item.name === `${name} ${suffix}`);
+    };
+    const wrong = (body) => assert.rejects(zone('Помилка', body), error => error.statusCode === 400);
+    await wrong({ ownerUserId: master.id, groupKeys: ['cleaners'] });
+    await wrong({ groupKeys: ['nobody'] });
+    await wrong({ ownerUserId: master.id, deputyUserId: master.id });
+    const tech = await zone('Техніка', { ownerUserId: master.id, deputyUserId: deputy.id });
+    const clean = await zone('Чистота', { groupKeys: ['cleaners'] });
+    const nobody = await zone('Нічия', {});
+
     const form = {
         title: `QA обхід ${suffix}`, enabled: true, weekdays: [1, 2, 3, 4, 5, 6, 7],
         createTime: '08:00', weekdayDeadline: '12:00', weekendDeadline: '10:00',
         items: [
-            { section: 'manual', title: 'Каси', checks: ['Відкрито'] },
-            { section: 'scan', title: `Гардероб ${suffix}`, checks: ['Чистота'] },
-            { section: 'scan', title: `Кафе ${suffix}`, checks: ['Столи'] },
+            { section: 'manual', title: 'Батутна зона', checks: ['Відкрито'], zoneId: tech.id },
+            { section: 'scan', title: `Гардероб ${suffix}`, checks: ['Чистота'], zoneId: clean.id },
+            { section: 'scan', title: `Кафе ${suffix}`, checks: ['Столи'], zoneId: nobody.id },
             { section: 'final', title: 'Підсумок', checks: [] }
         ]
     };
@@ -121,6 +142,57 @@ async function runLocationRoundScenario(pool) {
         await rejects(close(reserve, items[3], 'ok'), 'ROUND_NOT_ON_SHIFT');
         await rejects(close(ira, items[3], 'ok', { now: at(day(3), '09:10') }), 'ROUND_NOT_TODAY');
 
+        // The zone of the item decides who may get the task; the title "Батутна зона" does not.
+        const subtasks = (await pool.query('SELECT id, title, zone_id FROM task_subtasks WHERE task_id = $1 ORDER BY sort_order', [first.task_id])).rows;
+        const about = (item, now = at(day(2), '09:10')) => ({ task, item, user: ira, businessScope: scope, businessContext, now });
+        const responsible = async (item, now) => {
+            const found = await zoneResponsible(pool, about(item, now));
+            return { ...found, ids: found.people.map(one => one.id) };
+        };
+        const byPerson = await responsible(subtasks[0]);
+        assert.deepEqual([byPerson.ids, byPerson.defaultOwnerId], [[master.id, deputy.id], master.id]);
+        await shift(deputy, day(2));
+        assert.equal((await responsible(subtasks[0])).defaultOwnerId, deputy.id);
+        await pool.query('UPDATE users SET is_active = false WHERE id = $1', [master.id]);
+        assert.deepEqual((await responsible(subtasks[0], at(day(9), '09:00'))).ids, [deputy.id]);
+        await pool.query('UPDATE users SET is_active = true WHERE id = $1', [master.id]);
+
+        await pool.query(
+            `INSERT INTO staff_schedule (staff_id, date, shift_start, shift_end, status, profession_key)
+             VALUES ($1, $2, '09:00', '21:00', 'working', 'cleaner')`, [cleaner.staffId, day(2)]);
+        const byGroup = await responsible(subtasks[1]);
+        assert.equal(byGroup.defaultOwnerId, null);
+        assert.deepEqual([byGroup.ids[0], byGroup.people[0].onShift], [cleaner.id, true]);
+        assert.ok(byGroup.ids.includes(resting.id));
+        assert.ok(await zoneAssignee(pool, about(subtasks[1]), resting.id));
+        assert.equal(await zoneAssignee(pool, about(subtasks[1]), master.id), null);
+        assert.equal(await zoneAssignee(pool, about(subtasks[0]), cleaner.id), null);
+        const unassigned = await responsible(subtasks[2]);
+        assert.deepEqual([unassigned.ids, unassigned.zone.assigned], [[], false]);
+        assert.deepEqual((await zoneResponsible(pool, { ...about(subtasks[1]), task: { ...task, visibility: 'private' } })).people, []);
+        await rejects(rules.archiveZone(pool, { zoneId: clean.id, user: reserve, businessContext }), 'WORK_ZONE_IN_USE');
+
+        // The administrators of the round see the reported task, remind its executor and confirm the result.
+        const repair = (await pool.query(
+            `INSERT INTO tasks (title, status, owner_user_id, source_type, business_context, visibility, task_mode, date)
+             VALUES ($1, 'todo', $2, 'checklist_repair', $3, 'team', 'work', $4) RETURNING id`,
+            [`Поломка · QA ${suffix}`, cleaner.id, businessContext, day(2)])).rows[0];
+        await pool.query('INSERT INTO task_checklist_repairs (subtask_id, repair_task_id) VALUES ($1, $2)', [subtasks[1].id, repair.id]);
+        const sent = [];
+        const follow = (user, action, time = '10:00') => followRepair(pool, { taskId: first.task_id, repairId: repair.id, action, user, scope,
+            now: at(day(2), time), deliver: async message => sent.push(message) });
+        const shown = async user => (await view(user)).items[1].repairs[0];
+        assert.deepEqual([(await shown(olia)).owner, (await shown(olia)).canRemind], [cleaner.name, true]);
+        await rejects(follow(olia, 'check'), 'ROUND_REPAIR_OPEN');
+        await follow(olia, 'remind');
+        await rejects(follow(ira, 'remind', '10:29'), 'ROUND_REMINDER_NOT_NOW');
+        await follow(ira, 'remind', '10:30');
+        assert.deepEqual(sent.map(message => message.userId), [cleaner.id, cleaner.id]);
+        await assert.rejects(follow(cleaner, 'remind', '12:00'), error => [403, 404].includes(error.statusCode));
+        await pool.query(`UPDATE tasks SET status = 'done' WHERE id = $1`, [repair.id]);
+        await follow(olia, 'check');
+        assert.equal((await shown(ira)).checkedBy, olia.name);
+
         // The place check: refused, then outside the park. The admin answer never carries the mark.
         await setting({ geo_enabled: true, wifi_enabled: true, ...PARK, radius_m: 150, wifi_network: HOME_IP });
         await rejects(scan(ira, locations[1].code, { geo: { status: 'denied' } }), 'ROUND_GEO_DENIED');
@@ -171,6 +243,7 @@ async function runLocationRoundScenario(pool) {
         assert.deepEqual(errors, []);
     } finally {
         await rules.archiveRule(pool, { ruleId, user: reserve, businessContext });
+        for (const item of [tech, clean, nobody]) await rules.archiveZone(pool, { zoneId: item.id, user: reserve, businessContext });
         const { business_context: ignored, ...original } = before;
         await setting(original);
     }

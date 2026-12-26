@@ -9,7 +9,7 @@ const { createTask } = require('../services/taskEngine');
 const {
     activeTaskBusinessContext, ensureTaskBusinessScope, ensureWritableTaskBusinessScope
 } = require('../services/taskBusinessScope');
-const { closeRoundItem, roundView, scanLocation } = require('../services/locationRounds');
+const { closeRoundItem, followRepair, roundView, scanLocation } = require('../services/locationRounds');
 const rules = require('../services/locationRoundRules');
 
 const log = createLogger('LocationRounds');
@@ -58,6 +58,12 @@ router.post('/tasks/:taskId/items/:itemId', scanLimiter, write((req, context) =>
     geo: req.body?.geo, acceptUnknown: req.body?.acceptUnknown === true
 })));
 
+for (const action of ['remind', 'check']) {
+    router.post(`/tasks/:taskId/repairs/:repairId/${action}`, scanLimiter, write(async (req, context) => ({
+        round: await followRepair(pool, { ...context, taskId: req.params.taskId, repairId: req.params.repairId, action })
+    })));
+}
+
 const manage = requireAction('manage_settings');
 
 router.get('/tasks/:taskId/marks', manage, read((req, context) => rules.roundMarks(pool, { ...context, taskId: req.params.taskId })));
@@ -78,6 +84,18 @@ router.delete('/rules/:ruleId', manage, write(async (req, context) => {
 }));
 router.put('/settings/people', manage, write(async (req, context) => {
     await rules.savePeople(pool, { ...context, body: req.body });
+    return savedSettings(context);
+}));
+router.post('/zones', manage, write(async (req, context) => {
+    await rules.saveZone(pool, { ...context, body: req.body });
+    return savedSettings(context);
+}));
+router.put('/zones/:zoneId', manage, write(async (req, context) => {
+    await rules.saveZone(pool, { ...context, zoneId: req.params.zoneId, body: req.body });
+    return savedSettings(context);
+}));
+router.delete('/zones/:zoneId', manage, write(async (req, context) => {
+    await rules.archiveZone(pool, { ...context, zoneId: req.params.zoneId });
     return savedSettings(context);
 }));
 router.put('/settings/presence', manage, write(async (req, context) => {

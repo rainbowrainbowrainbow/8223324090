@@ -9,7 +9,8 @@
     const sections = { manual: 'Вручну', scan: 'Скан QR', final: 'Наприкінці' };
     const history = {
         rule_saved: 'змінено правило', rule_created: 'додано чек-лист', rule_archived: 'прибрано чек-лист', people_saved: 'змінено людей',
-        presence_saved: 'змінено перевірку місця', network_saved: 'запам’ятано мережу Wi-Fi', code_rotated: 'замінено QR-код'
+        presence_saved: 'змінено перевірку місця', network_saved: 'запам’ятано мережу Wi-Fi', code_rotated: 'замінено QR-код',
+        zone_saved: 'змінено зону', zone_archived: 'прибрано зону'
     };
     let state = null;
     let rule = null;
@@ -25,7 +26,7 @@
     const personName = id => state.people.options.find(person => person.id === id)?.name;
     const blankRule = () => ({
         id: null, title: 'Новий обхід', enabled: false, weekdays: [1, 2, 3, 4, 5, 6, 7], createTime: '08:00',
-        weekdayDeadline: '12:00', weekendDeadline: '10:00', items: [{ section: 'manual', title: '', checks: [], locationId: null }]
+        weekdayDeadline: '12:00', weekendDeadline: '10:00', items: [{ section: 'manual', title: '', checks: [], locationId: null, zoneId: null }]
     });
 
     const row = (key, title, summary, body) => `<details class="lr-setting" data-row="${key}"${open.has(key) ? ' open' : ''}>
@@ -52,6 +53,8 @@
         <div class="lr-fields"><label>Пункт ${index + 1}<input data-field="title" maxlength="200" required value="${esc(item.title)}"></label>
         <label>Як закривається<select data-field="section">${Object.entries(sections).map(([value, label]) =>
             option(value, label, value === item.section)).join('')}</select></label></div>
+        <label>Зона<select data-field="zone">${option('', 'Не вибрано', !item.zoneId)}${state.zones.map(zone =>
+            option(zone.id, zone.name, zone.id === item.zoneId)).join('')}</select></label>
         <label>Що перевірити, кожне з нового рядка<textarea data-field="checks" rows="3">${esc(item.checks.join('\n'))}</textarea></label>
         <div class="lr-actions"><button type="button" data-move="-1"${index ? '' : ' disabled'} aria-label="Вище: пункт ${index + 1}">↑</button>
         <button type="button" data-move="1"${index + 1 < rule.items.length ? '' : ' disabled'} aria-label="Нижче: пункт ${index + 1}">↓</button>
@@ -96,6 +99,32 @@
             <button type="submit" class="lr-primary">Зберегти</button></form>`);
     }
 
+    const zoneOwner = zone => zone.groupKeys.length
+        ? zone.groupKeys.map(key => state.zoneGroups.find(group => group.key === key)?.name || key).join(' і ')
+        : personName(zone.ownerUserId);
+
+    function zoneForm(zone) {
+        const people = (name, label, selected) => `<label>${label}<select name="${name}">${option('', 'Не вибрано', !selected)}
+            ${state.people.options.map(person => option(person.id, person.name, person.id === selected)).join('')}</select></label>`;
+        const groups = (name, label, selected) => `<label>${label}<select name="${name}">${option('', 'Не вибрано', !selected)}
+            ${state.zoneGroups.map(group => option(group.key, group.name, group.key === selected)).join('')}</select></label>`;
+        return row(`zone-${zone.id || 'new'}`, zone.name || 'Нова зона', zone.id ? zoneOwner(zone) || '⚠ Без відповідального' : 'Додати',
+            `<form data-form="zone" data-zone="${zone.id || ''}"><label>Назва<input name="name" maxlength="80" required value="${esc(zone.name)}"></label>
+            <p class="lr-hint">Вибери або людину, або групу. Для групи виконавця щоразу вибирає адміністратор.</p>
+            <div class="lr-fields">${people('ownerUserId', 'Відповідальний', zone.ownerUserId)}${people('deputyUserId', 'Заступник', zone.deputyUserId)}</div>
+            <div class="lr-fields">${groups('group1', 'Група', zone.groupKeys[0])}${groups('group2', 'Друга група', zone.groupKeys[1])}</div>
+            <div class="lr-actions"><button type="submit" class="lr-primary">Зберегти зону</button>
+            ${zone.id ? `<button type="button" class="lr-danger" data-zone-remove="${zone.id}" data-name="${esc(zone.name)}">Прибрати зону</button>` : ''}</div></form>`);
+    }
+
+    function zonesRow() {
+        const empty = state.zones.filter(zone => !zoneOwner(zone));
+        return row('zones', 'Зони й відповідальні', count(state.zones.length, 'зона', 'зони', 'зон')
+            + (empty.length ? ` · ⚠ без відповідального: ${empty.map(zone => zone.name).join(', ')}` : ''),
+        `<p>Коли адміністратор натискає «Є проблема», CRM підставляє відповідального за зону цього пункту.</p>
+            ${state.zones.map(zoneForm).join('')}${zoneForm({ name: '', groupKeys: [] })}`);
+    }
+
     function peopleRow() {
         const p = state.people;
         const select = (name, label, selected, empty) => `<label>${label}<select name="${name}">${option('', empty, !selected)}
@@ -105,6 +134,7 @@
             <p>Обхід отримують усі адміністратори, які сьогодні в графіку. Резервна людина отримує його, коли на зміні нікого немає або ні в кого немає акаунта CRM.</p>
             ${select('reserveUserId', 'Резервна людина', p.reserveUserId, fallback)}
             ${select('qrOwnerUserId', 'Хто відновлює пошкоджені QR', p.qrOwnerUserId, fallback)}
+            ${select('observerUserId', 'Хто спостерігає за поломками', p.observerUserId, 'Не вибрано')}
             <button type="submit" class="lr-primary">Зберегти</button></form>`);
     }
 
@@ -114,7 +144,7 @@
                 ${rule.id ? '' : option('', rule.title, true)}</select></label>
                 <span class="lr-actions"><button type="button" data-new-rule>Додати чек-лист</button>
                 ${rule.id && state.rules.length > 1 ? '<button type="button" class="lr-danger" data-archive>Прибрати чек-лист</button>' : ''}</span></div>
-            ${whenRow()}${itemsRow()}${qrRow()}${presenceRow()}${peopleRow()}
+            ${whenRow()}${itemsRow()}${zonesRow()}${qrRow()}${presenceRow()}${peopleRow()}
             ${row('history', 'Хто й коли змінював', state.history[0] ? `Останнє: ${stamp(state.history[0].at)}` : 'Змін ще не було',
                 `<ul>${state.history.map(item => `<li>${stamp(item.at)} · ${esc(item.by || 'CRM')} · ${esc(history[item.action] || item.action)}</li>`).join('')}</ul>`)}`;
     }
@@ -147,13 +177,14 @@
         rule.items = [...root.querySelectorAll('[data-item]')].map((node, index) => {
             const field = name => node.querySelector(`[data-field="${name}"]`).value;
             return { ...rule.items[index], section: field('section'), title: field('title').trim(),
+                zoneId: Number(field('zone')) || null,
                 checks: field('checks').split('\n').map(line => line.trim()).filter(Boolean) };
         });
     }
     const ruleBody = () => ({
         title: rule.title, enabled: rule.enabled, weekdays: rule.weekdays, createTime: rule.createTime,
         weekdayDeadline: rule.weekdayDeadline, weekendDeadline: rule.weekendDeadline,
-        items: rule.items.map(({ section, title, checks, locationId }) => ({ section, title, checks, locationId }))
+        items: rule.items.map(({ section, title, checks, locationId, zoneId }) => ({ section, title, checks, locationId, zoneId }))
     });
     const saveRule = message => save(rule.id ? `/rules/${rule.id}` : '/rules', rule.id ? 'PUT' : 'POST', ruleBody(), message);
 
@@ -181,7 +212,15 @@
             return void saveRule('Збережено.');
         }
         if (form.dataset.form === 'people') {
-            return void save('/settings/people', 'PUT', { reserveUserId: number('reserveUserId'), qrOwnerUserId: number('qrOwnerUserId') }, 'Збережено.');
+            return void save('/settings/people', 'PUT', { reserveUserId: number('reserveUserId'), qrOwnerUserId: number('qrOwnerUserId'),
+                observerUserId: number('observerUserId') }, 'Збережено.');
+        }
+        if (form.dataset.form === 'zone') {
+            const id = form.dataset.zone;
+            return void save(id ? `/zones/${id}` : '/zones', id ? 'PUT' : 'POST', {
+                name: data.get('name'), ownerUserId: number('ownerUserId'), deputyUserId: number('deputyUserId'),
+                groupKeys: [data.get('group1'), data.get('group2')].filter(Boolean)
+            }, 'Зону збережено.');
         }
         return void save('/settings/presence', 'PUT', {
             geoEnabled: on('geoEnabled'), wifiEnabled: on('wifiEnabled'), fastEnabled: on('fastEnabled'),
@@ -199,7 +238,7 @@
         if ('add' in data || 'remove' in data || 'move' in data) {
             readItems();
             const index = Number(button.closest('[data-item]')?.dataset.item);
-            if ('add' in data) rule.items.push({ section: 'manual', title: '', checks: [], locationId: null });
+            if ('add' in data) rule.items.push({ section: 'manual', title: '', checks: [], locationId: null, zoneId: null });
             else {
                 const [item] = rule.items.splice(index, 1);
                 if ('move' in data) rule.items.splice(index + Number(data.move), 0, item);
@@ -208,6 +247,9 @@
         }
         if ('rotate' in data && confirm(`Замінити QR для «${data.name}»? Старий код одразу перестане діяти.`)) {
             return void save(`/locations/${data.rotate}/rotate`, 'POST', {}, 'Код замінено. Надрукуй новий.');
+        }
+        if ('zoneRemove' in data && confirm(`Прибрати зону «${data.name}»?`)) {
+            return void save(`/zones/${data.zoneRemove}`, 'DELETE', undefined, 'Зону прибрано.');
         }
         if ('network' in data) return void save('/settings/network', 'POST', {}, 'Мережу запам’ятано.');
         if ('here' in data) {

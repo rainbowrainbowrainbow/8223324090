@@ -72,15 +72,24 @@
     const closedLine = item => item.status === 'pending' ? ''
         : [item.closedBy?.name, item.closedAt && time(item.closedAt), methods[item.method]].filter(Boolean).join(' · ');
 
+    // The two kinds differ in wording and in where the task goes: cleaning never lands in the list of open repairs.
+    const kinds = {
+        repair: { name: 'Полагодити', title: 'Що зламалося' },
+        cleaning: { name: 'Прибрати', title: 'Що прибрати' }
+    };
+
     function problemForm(item) {
         const id = Number(item.id);
         return `<form data-round-problem hidden>
-            <label for="round-title-${id}">Що зламалося</label>
+            <fieldset class="lr-kinds"><legend>Що потрібно зробити</legend>${Object.entries(kinds).map(([value, kind]) =>
+                `<label class="lr-switch"><input type="radio" name="kind" value="${value}" required>${kind.name}</label>`).join('')}</fieldset>
+            <label for="round-title-${id}" data-round-title>${kinds.repair.title}</label>
             <input id="round-title-${id}" name="title" maxlength="180" required>
             <label for="round-note-${id}">Де саме й що видно</label>
             <textarea id="round-note-${id}" name="note" maxlength="2000" rows="2" required></textarea>
             <label for="round-owner-${id}">Відповідальний</label>
             <select id="round-owner-${id}" name="owner" required><option value="">Обери людину</option></select>
+            <p class="lr-hint" data-round-zone></p>
             <button type="submit" class="lr-primary">Створити задачу</button>
         </form>`;
     }
@@ -90,6 +99,24 @@
         return `<form data-round-reason="${action}" hidden><label for="${id}">${label}</label>
             <textarea id="${id}" name="note" maxlength="500" rows="2" required></textarea>
             <button type="submit" class="lr-primary">${button}</button></form>`;
+    }
+
+    const repairStates = { todo: 'нова', done: 'виконано', archived: 'в архіві', cancelled: 'скасовано' };
+    const repairName = repair => {
+        const name = `№${Number(repair.id)}: ${esc(repair.title)}`;
+        return repair.canOpen ? `<a href="${esc(taskHref(repair.id))}">${name}</a>` : name;
+    };
+
+    function repairMarkup(repair) {
+        const due = repair.deadline || repair.date;
+        const day = due && new Date(due).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', timeZone: 'Europe/Kyiv' });
+        return `<li data-round-repair="${Number(repair.id)}" tabindex="-1"><b>${repairName(repair)}</b>
+            <span>${esc([repair.owner || 'без виконавця', repairStates[repair.status] || 'у роботі', day && `до ${day}`].filter(Boolean).join(' · '))}</span>
+            ${repair.checkedAt ? `<span>Перевірено: ${esc([repair.checkedBy, time(repair.checkedAt)].filter(Boolean).join(', '))}</span>` : ''}
+            ${repair.remindedAt && !DONE.includes(repair.status) ? `<span>Нагадано о ${esc(time(repair.remindedAt))}</span>` : ''}
+            ${repair.canRemind ? '<div class="lr-actions"><button type="button" data-round-follow="remind">Нагадати</button></div>' : ''}
+            ${repair.canCheck ? '<div class="lr-actions"><button type="button" data-round-follow="check">Перевірено, усе зроблено</button></div>' : ''}
+            <p role="status" data-round-status></p></li>`;
     }
 
     function itemMarkup(item, view, open) {
@@ -112,7 +139,7 @@
             <div class="lr-body">
                 ${item.checks.length ? `<ul>${item.checks.map(check => `<li>${esc(check)}</li>`).join('')}</ul>` : ''}
                 ${item.note && item.status !== 'issue' ? `<p>${esc(item.note)}</p>` : ''}
-                ${item.repairs.map(repair => `<p><a href="${esc(taskHref(repair.id))}">Задача №${Number(repair.id)}: ${esc(repair.title)}</a>${DONE.includes(repair.status) ? ' · закрито' : ''}</p>`).join('')}
+                ${item.repairs.map(repair => `<p>${repairName(repair)} · ${repairStates[repair.status] || 'у роботі'}</p>`).join('')}
                 ${actions}
                 <p role="status" data-round-status></p>
             </div></details></li>`;
@@ -125,6 +152,7 @@
         const percent = view.total ? Math.round(view.closed / view.total * 100) : 0;
         const people = view.people.map(person =>
             `<li>${esc(person.name)} · закрито ${person.closed}${person.onShift ? '' : ' · зараз не на зміні'}</li>`).join('');
+        const repairs = view.items.flatMap(item => item.repairs);
         return `<header class="lr-head">
                 <h3 tabindex="-1">Обхід відділу адміністраторів</h3>
                 <p>${view.deadline ? `Закрити до ${esc(time(view.deadline))}` : ''}</p>
@@ -140,6 +168,7 @@
                 const items = view.items.filter(item => item.section === section);
                 return items.length ? `<h4>${title}</h4><ul class="lr-list">${items.map(item => itemMarkup(item, view, open.has(item.id))).join('')}</ul>` : '';
             }).join('')}
+            ${repairs.length ? `<h4>Задачі з обходу</h4><ul class="lr-marks">${repairs.map(repairMarkup).join('')}</ul>` : ''}
             <section data-round-marks hidden></section>`;
     }
 
@@ -165,7 +194,7 @@
         let busy = false;
         const path = `/tasks/${Number(task.id)}`;
         const seesMarks = typeof global.canAccess === 'function' && global.canAccess('manage_settings');
-        const row = id => root.querySelector(`[data-round-item="${Number(id)}"]`);
+        const row = id => root.querySelector(typeof id === 'object' ? `[data-round-repair="${Number(id.repair)}"]` : `[data-round-item="${Number(id)}"]`);
         const say = (id, text) => { const node = row(id)?.querySelector('[data-round-status]'); if (node) node.textContent = text; };
         const typing = () => Boolean(root.querySelector('form:not([hidden])'));
 
@@ -197,7 +226,7 @@
                 const result = await work();
                 await refresh();
                 say(id, result?.already ? `Уже закрито: ${closedLine(result.item)}` : message);
-                row(id)?.querySelector('summary').focus({ preventScroll: true });
+                (row(id)?.querySelector('summary') || row(id))?.focus({ preventScroll: true });
                 if (view.closed === view.total) await reload?.();
             } catch (error) {
                 say(id, error.message);
@@ -220,11 +249,35 @@
             if (!owner || owner.options.length > 1) return;
             const result = await api.people(Number(node.dataset.roundItem), signal);
             if (!result?.success) throw new Error(result?.error || 'Не вдалося завантажити людей.');
-            for (const person of result.people) owner.add(new Option(person.label, person.id));
+            const groups = [['Відповідальні за зону', result.people.filter(person => person.zone)],
+                ['Інші', result.people.filter(person => !person.zone)]];
+            for (const [label, people] of groups) {
+                if (!people.length) continue;
+                const group = document.createElement('optgroup');
+                group.label = label;
+                people.forEach(person => group.append(new Option(person.label + (person.onShift ? ' · на зміні' : ''), person.id)));
+                owner.add(group);
+            }
+            const zone = result.zone;
+            form.querySelector('[data-round-zone]').textContent = !zone ? ''
+                : !zone.assigned ? `Зона «${zone.name}» поки без відповідального.`
+                    : `Зона «${zone.name}»${zone.group ? ': вибери, хто саме це зробить.' : '.'}`;
             if (result.defaultOwnerId) owner.value = String(result.defaultOwnerId);
         }
 
+        root.addEventListener('change', event => {
+            if (event.target.name === 'kind') {
+                event.target.form.querySelector('[data-round-title]').textContent = kinds[event.target.value].title;
+            }
+        }, { signal });
         root.addEventListener('click', event => {
+            const follow = event.target.closest('[data-round-follow]');
+            if (follow) {
+                const repair = Number(follow.closest('[data-round-repair]').dataset.roundRepair);
+                const action = follow.dataset.roundFollow;
+                return void act({ repair }, () => call(`${path}/repairs/${repair}/${action}`, { method: 'POST', body: {} }),
+                    action === 'remind' ? 'Нагадування надіслано.' : 'Позначено як перевірене.');
+            }
             const node = event.target.closest('[data-round-item]');
             const button = event.target.closest('button');
             if (!node || !button) return;

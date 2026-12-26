@@ -4,13 +4,14 @@ const { businessRecipientSql } = require('./businessUserAccess');
 const { staffProfessionCategoryRule } = require('./staffDisplayGroups');
 const { taskPersonLabel } = require('./taskExecution');
 
-function isAdministrator(row) {
+function worksAs(row, subgroupKeys) {
     return [row.segment_profession || row.profession_key || row.role_type, ...(row.role_keys || [])]
-        .some(profession => staffProfessionCategoryRule(profession)?.subgroupKey === 'administrators');
+        .some(profession => subgroupKeys.includes(staffProfessionCategoryRule(profession)?.subgroupKey));
 }
 
 // The worker has no signed-in user, so membership comes from the business itself (same shift rules as taskShiftAssignment).
-async function listAdministratorsOnShift(db, businessContext, date) {
+// Without subgroup keys it returns everyone on shift.
+async function listOnShift(db, businessContext, date, subgroupKeys = null) {
     const params = [date];
     const { condition } = businessRecipientSql(businessContext, params, 'users');
     const { rows } = await db.query(
@@ -47,7 +48,7 @@ async function listAdministratorsOnShift(db, businessContext, date) {
     );
     const users = new Map();
     const staff = new Map();
-    for (const row of rows.filter(isAdministrator)) {
+    for (const row of rows.filter(item => !subgroupKeys || worksAs(item, subgroupKeys))) {
         const userId = Number(row.user_id) || null;
         if (userId) users.set(userId, { id: userId, username: row.username, name: taskPersonLabel({ id: userId, name: row.user_name, username: row.username }) });
         staff.set(row.staff_id, { name: row.staff_name, hasAccount: Boolean(userId) || staff.get(row.staff_id)?.hasAccount === true });
@@ -58,4 +59,6 @@ async function listAdministratorsOnShift(db, businessContext, date) {
     };
 }
 
-module.exports = { listAdministratorsOnShift };
+const listAdministratorsOnShift = (db, businessContext, date) => listOnShift(db, businessContext, date, ['administrators']);
+
+module.exports = { listAdministratorsOnShift, listOnShift };

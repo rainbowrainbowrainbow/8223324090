@@ -7,6 +7,7 @@ const { activeUser, inTransaction, loadRound, loadSettings } = require('./locati
 const { businessRecipientSql } = require('./businessUserAccess');
 const { normalizeUserId } = require('./taskPolicy');
 const { taskPersonLabel } = require('./taskExecution');
+const { ZONE_GROUPS, assertZones, loadZones } = require('./workZones');
 
 const SECTIONS = ['manual', 'scan', 'final'];
 const MAX_ITEMS = 60;
@@ -61,7 +62,8 @@ function normalizeRule(body = {}) {
             section: item.section,
             title: checklistText(item.title, 200, true),
             checks: checks.map(check => checklistText(check, 300, true)),
-            locationId: item.section === 'scan' && item.locationId ? checklistId(item.locationId) : null
+            locationId: item.section === 'scan' && item.locationId ? checklistId(item.locationId) : null,
+            zoneId: item.zoneId ? checklistId(item.zoneId) : null
         };
     });
     return rule;
@@ -71,6 +73,7 @@ function normalizeRule(body = {}) {
 async function saveRule(db, { ruleId, body, user, businessContext }) {
     const rule = normalizeRule(body);
     return inTransaction(db, async client => {
+        await assertZones(client, businessContext, rule.items.map(item => item.zoneId));
         const values = [businessContext, rule.title, rule.enabled, rule.weekdays, rule.createTime,
             rule.weekdayDeadline, rule.weekendDeadline, normalizeUserId(user)];
         const saved = ruleId
@@ -100,8 +103,8 @@ async function saveRule(db, { ruleId, body, user, businessContext }) {
                 locationId = location.rows[0].id;
             }
             await client.query(
-                `INSERT INTO location_round_items (rule_id, section, title, checks, location_id, sort_order)
-                 VALUES ($1, $2, $3, $4, $5, $6)`, [id, item.section, item.title, item.checks, locationId, index + 1]);
+                `INSERT INTO location_round_items (rule_id, section, title, checks, location_id, sort_order, zone_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)`, [id, item.section, item.title, item.checks, locationId, index + 1, item.zoneId]);
         }
         await archiveUnusedLocations(client, businessContext);
         await audit(client, businessContext, user, ruleId ? 'rule_saved' : 'rule_created',
@@ -146,21 +149,70 @@ async function listPeople(db, businessContext) {
     return rows.map(row => ({ id: row.id, name: taskPersonLabel(row) }));
 }
 
-async function savePeople(db, { body = {}, user, businessContext }) {
+async function personReader(db, businessContext) {
     const people = new Set((await listPeople(db, businessContext)).map(person => person.id));
-    const read = value => {
+    return value => {
         if (value === null) return null;
         const id = checklistId(value);
         if (!people.has(id)) throw checklistError('Вибери людину зі списку.');
         return id;
     };
+}
+
+async function saveZone(db, { zoneId = null, body = {}, user, businessContext }) {
+    const read = await personReader(db, businessContext);
+    const name = checklistText(body.name, 80, true);
+    const owner = read(body.ownerUserId ?? null);
+    const deputy = read(body.deputyUserId ?? null);
+    const groups = Array.isArray(body.groupKeys) ? [...new Set(body.groupKeys)] : [];
+    if (groups.length > 2 || groups.some(key => !ZONE_GROUPS.some(group => group.key === key))) {
+        throw checklistError('Вибери одну або дві групи зі списку.');
+    }
+    if (groups.length && (owner || deputy)) throw checklistError('Вибери або людину, або групу.');
+    if (deputy && (!owner || deputy === owner)) throw checklistError('Заступник має бути іншою людиною, ніж відповідальний.');
+    await inTransaction(db, async client => {
+        const values = [businessContext, name, owner, deputy, groups, normalizeUserId(user)];
+        const saved = zoneId
+            ? await client.query(
+                `UPDATE work_zones SET name = $2, owner_user_id = $3, deputy_user_id = $4, group_keys = $5, updated_by_user_id = $6,
+                        updated_at = NOW() WHERE business_context = $1 AND id = $7 AND archived_at IS NULL RETURNING id`,
+                [...values, checklistId(zoneId)])
+            : await client.query(
+                `INSERT INTO work_zones (business_context, name, owner_user_id, deputy_user_id, group_keys, updated_by_user_id, sort_order)
+                 VALUES ($1, $2, $3, $4, $5, $6, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM work_zones WHERE business_context = $1))
+                 RETURNING id`, values);
+        if (!saved.rowCount) throw checklistError('Зону не знайдено. Онови сторінку.', 404, 'WORK_ZONE_NOT_FOUND');
+        await audit(client, businessContext, user, 'zone_saved',
+            { zoneId: saved.rows[0].id, name, ownerUserId: owner, deputyUserId: deputy, groupKeys: groups });
+    });
+}
+
+async function archiveZone(db, { zoneId, user, businessContext }) {
+    await inTransaction(db, async client => {
+        const id = checklistId(zoneId);
+        const used = await client.query(
+            `SELECT 1 FROM location_round_items item JOIN location_round_rules rule ON rule.id = item.rule_id
+             WHERE item.zone_id = $1 AND rule.archived_at IS NULL LIMIT 1`, [id]);
+        if (used.rowCount) throw checklistError('До цієї зони належать пункти обходу. Спершу вибери для них іншу зону.', 409, 'WORK_ZONE_IN_USE');
+        const { rows, rowCount } = await client.query(
+            `UPDATE work_zones SET archived_at = NOW(), updated_by_user_id = $3, updated_at = NOW()
+             WHERE id = $1 AND business_context = $2 AND archived_at IS NULL RETURNING name`, [id, businessContext, normalizeUserId(user)]);
+        if (!rowCount) throw checklistError('Зону не знайдено. Онови сторінку.', 404, 'WORK_ZONE_NOT_FOUND');
+        await audit(client, businessContext, user, 'zone_archived', { zoneId: id, name: rows[0].name });
+    });
+}
+
+async function savePeople(db, { body = {}, user, businessContext }) {
+    const read = await personReader(db, businessContext);
     const reserve = read(body.reserveUserId ?? null);
     const qrOwner = read(body.qrOwnerUserId ?? null);
+    const observer = read(body.observerUserId ?? null);
     await inTransaction(db, async client => {
         await client.query(
-            `UPDATE location_round_settings SET reserve_user_id = $2, qr_owner_user_id = $3, updated_by_user_id = $4, updated_at = NOW()
-             WHERE business_context = $1`, [businessContext, reserve, qrOwner, normalizeUserId(user)]);
-        await audit(client, businessContext, user, 'people_saved', { reserveUserId: reserve, qrOwnerUserId: qrOwner });
+            `UPDATE location_round_settings SET reserve_user_id = $2, qr_owner_user_id = $3, updated_by_user_id = $4, observer_user_id = $5,
+                    updated_at = NOW()
+             WHERE business_context = $1`, [businessContext, reserve, qrOwner, normalizeUserId(user), observer]);
+        await audit(client, businessContext, user, 'people_saved', { reserveUserId: reserve, qrOwnerUserId: qrOwner, observerUserId: observer });
     });
 }
 
@@ -254,15 +306,20 @@ async function settingsView(db, { businessContext, ip }) {
             weekendDeadline: String(rule.weekend_deadline).slice(0, 5),
             items: items.filter(item => item.rule_id === rule.id).map(item => ({
                 section: item.section, title: item.location_name || item.title, checks: item.checks,
-                locationId: item.location_id, codeRotatedAt: item.code_rotated_at
+                locationId: item.location_id, codeRotatedAt: item.code_rotated_at, zoneId: item.zone_id
             }))
         })),
         people: {
             reserveUserId: settings.reserve_user_id,
             qrOwnerUserId: settings.qr_owner_user_id,
+            observerUserId: settings.observer_user_id,
             fallbackName: fallbackOwner ? taskPersonLabel(fallbackOwner) : null,
             options: await listPeople(db, businessContext)
         },
+        zones: (await loadZones(db, businessContext)).map(zone => ({
+            id: zone.id, name: zone.name, ownerUserId: zone.owner_user_id, deputyUserId: zone.deputy_user_id, groupKeys: zone.group_keys
+        })),
+        zoneGroups: ZONE_GROUPS,
         presence: {
             geoEnabled: settings.geo_enabled, wifiEnabled: settings.wifi_enabled, lat: settings.lat, lng: settings.lng,
             radius: settings.radius_m, fastEnabled: settings.fast_enabled, fastSeconds: settings.fast_seconds,
@@ -303,5 +360,5 @@ async function roundMarks(db, { taskId, user, scope }) {
 }
 
 module.exports = {
-    archiveRule, normalizeRule, qrSheets, rememberNetwork, rotateCode, roundMarks, savePeople, savePresence, saveRule, settingsView
+    archiveRule, archiveZone, normalizeRule, qrSheets, rememberNetwork, rotateCode, roundMarks, savePeople, savePresence, saveRule, saveZone, settingsView
 };

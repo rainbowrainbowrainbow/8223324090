@@ -3,13 +3,17 @@
 const { checklistError, checklistId, checklistText, insertChecklistItems, loadChecklistTask, lockChecklistItem, saveChecklistResult } = require('./taskChecklists');
 const { evaluatePresence } = require('./locationRoundPresence');
 const { listAdministratorsOnShift } = require('./locationRoundShift');
-const { normalizeUserId } = require('./taskPolicy');
+const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
+const { defaultDeliverers } = require('./taskKpiReminder');
+const { buildAuthoredTeamTaskMatch } = require('./taskPersonalScope');
+const { buildTaskVisibilityScope, normalizeUserId } = require('./taskPolicy');
 const { taskPersonLabel } = require('./taskExecution');
 
 const ROUND_SOURCE = 'location_rounds';
 const QR_REPAIR_SOURCE = 'location_round_qr';
 const CLOSED_STATUSES = ['done', 'archived', 'cancelled'];
 const POINT_RETENTION_DAYS = 7;
+const REMIND_PAUSE_MS = 30 * 60 * 1000;
 
 function kyivNow(now = new Date()) {
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
@@ -79,7 +83,7 @@ async function createRound(db, createTask, rule, clock, shift) {
         );
         if (!claim.rowCount) return null;
         const items = (await client.query(
-            `SELECT item.section, item.title, item.checks, item.location_id, location.name AS location_name
+            `SELECT item.section, item.title, item.checks, item.location_id, item.zone_id, location.name AS location_name
              FROM location_round_items item LEFT JOIN location_round_locations location ON location.id = item.location_id
              WHERE item.rule_id = $1
              ORDER BY array_position(ARRAY['manual', 'scan', 'final'], item.section), item.sort_order, item.id`, [rule.id]
@@ -124,6 +128,12 @@ async function createRound(db, createTask, rule, clock, shift) {
              FROM task_subtasks subtask
              JOIN jsonb_array_elements($2::jsonb) WITH ORDINALITY AS source(item, position) ON source.position = subtask.sort_order
              WHERE subtask.task_id = $1`,
+            [created.id, JSON.stringify(items)]
+        );
+        await client.query(
+            `UPDATE task_subtasks subtask SET zone_id = (source.item->>'zone_id')::int
+             FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS source(item, position)
+             WHERE subtask.task_id = $1 AND source.position = subtask.sort_order`,
             [created.id, JSON.stringify(items)]
         );
         await addShiftToRound(client, created.id, shift.users);
@@ -233,6 +243,87 @@ function itemView(row) {
     };
 }
 
+const REPAIR_SQL = `SELECT link.subtask_id, link.checked_at, link.reminded_at, repair.id, repair.title, repair.status, repair.source_type,
+        repair.date, repair.deadline, repair.owner_user_id, owner.name AS owner_name, owner.username AS owner_username,
+        checker.name AS checker_name, checker.username AS checker_username
+    FROM task_checklist_repairs link
+    JOIN task_subtasks subtask ON subtask.id = link.subtask_id
+    JOIN tasks repair ON repair.id = link.repair_task_id
+    LEFT JOIN users owner ON owner.id = repair.owner_user_id
+    LEFT JOIN users checker ON checker.id = link.checked_by_user_id
+    WHERE subtask.task_id = $1`;
+
+const canRemind = (repair, now) => !CLOSED_STATUSES.includes(repair.status) && Boolean(repair.owner_user_id)
+    && (!repair.reminded_at || now - new Date(repair.reminded_at) >= REMIND_PAUSE_MS);
+
+function repairView(repair, { userId, participant, canOpen, now }) {
+    return {
+        id: repair.id,
+        title: repair.title,
+        status: repair.status,
+        kind: repair.source_type === 'checklist_cleaning' ? 'cleaning' : 'repair',
+        owner: repair.owner_user_id
+            ? taskPersonLabel({ id: repair.owner_user_id, name: repair.owner_name, username: repair.owner_username }) : null,
+        date: repair.date,
+        deadline: repair.deadline,
+        remindedAt: repair.reminded_at,
+        checkedAt: repair.checked_at,
+        checkedBy: repair.checked_at ? taskPersonLabel({ name: repair.checker_name, username: repair.checker_username }) : null,
+        canOpen,
+        canRemind: participant && Number(repair.owner_user_id) !== userId && canRemind(repair, now),
+        canCheck: participant && repair.status === 'done' && !repair.checked_at
+    };
+}
+
+// Reporting a problem does not open somebody else's task: the link appears only for those who can read it anyway.
+async function openableTasks(db, ids, user, scope) {
+    if (!ids.length) return new Set();
+    const params = [ids];
+    const visibility = buildTaskVisibilityScope(user, params, 't').replace(/^AND\s+/i, '');
+    const authored = buildAuthoredTeamTaskMatch(user, params, 't');
+    const business = appendTaskBusinessScopeSql(params, scope, 't');
+    const { rows } = await db.query(
+        `SELECT t.id FROM tasks t WHERE t.id = ANY($1::int[]) AND (${visibility || 'TRUE'} OR ${authored || 'FALSE'}) ${business}`, params);
+    return new Set(rows.map(row => row.id));
+}
+
+// Any administrator of the round may remind the executor or confirm the result, without editing the task itself.
+async function followRepair(db, { taskId, repairId, action, user, scope, now = new Date(), deliver = defaultDeliverers().crm }) {
+    const userId = normalizeUserId(user);
+    const reminder = await inTransaction(db, async client => {
+        const task = await loadChecklistTask(client, taskId, user, scope);
+        const round = await loadRound(client, task.id);
+        const shift = await listAdministratorsOnShift(client, round.business_context, round.round_date);
+        if (!isParticipant(round, shift, userId)) {
+            throw checklistError('Це можуть робити адміністратори, які були на зміні цього обходу.', 403, 'ROUND_NOT_ON_SHIFT');
+        }
+        const repair = (await client.query(`${REPAIR_SQL} AND repair.id = $2 FOR UPDATE OF link`,
+            [task.id, checklistId(repairId)])).rows[0];
+        if (!repair) throw checklistError('Задачу з цього обходу не знайдено.', 404, 'ROUND_REPAIR_NOT_FOUND');
+        if (action === 'check') {
+            if (repair.status !== 'done') throw checklistError('Задачу ще не виконано.', 409, 'ROUND_REPAIR_OPEN');
+            await client.query(
+                `UPDATE task_checklist_repairs link SET checked_at = $3, checked_by_user_id = $4 FROM task_subtasks subtask
+                 WHERE subtask.id = link.subtask_id AND subtask.task_id = $1 AND link.repair_task_id = $2 AND link.checked_at IS NULL`,
+                [task.id, repair.id, now, userId]);
+            return null;
+        }
+        if (Number(repair.owner_user_id) === userId || !canRemind(repair, now)) {
+            throw checklistError('Нагадати можна про відкриту задачу раз на 30 хвилин.', 409, 'ROUND_REMINDER_NOT_NOW');
+        }
+        await client.query(
+            `UPDATE task_checklist_repairs link SET reminded_at = $3 FROM task_subtasks subtask
+             WHERE subtask.id = link.subtask_id AND subtask.task_id = $1 AND link.repair_task_id = $2`, [task.id, repair.id, now]);
+        return {
+            userId: repair.owner_user_id,
+            text: `Нагадування з обходу: ${repair.title}. Нагадує ${taskPersonLabel({ id: userId, name: user.name, username: user.username })}.`,
+            metadata: { type: 'round_repair_reminder', taskId: repair.id, task_id: repair.id }
+        };
+    });
+    if (reminder) await deliver(reminder);
+    return roundView(db, { taskId, user, scope, now });
+}
+
 // The admin sees that an item is closed and by whom; the place check result stays with the director (roundMarks).
 async function roundView(db, { taskId, user, scope, now = new Date() }) {
     const task = await loadChecklistTask(db, taskId, user, scope);
@@ -241,13 +332,12 @@ async function roundView(db, { taskId, user, scope, now = new Date() }) {
     const [items, repairs, shift] = [
         (await db.query(`${ITEM_SQL} ORDER BY subtask.sort_order, subtask.id`, [task.id])).rows.map(itemView),
         (await db.query(
-            `SELECT link.subtask_id, repair.id, repair.title, repair.status FROM task_checklist_repairs link
-             JOIN task_subtasks subtask ON subtask.id = link.subtask_id
-             JOIN tasks repair ON repair.id = link.repair_task_id
-             WHERE subtask.task_id = $1 ORDER BY repair.id`, [task.id]
+            `${REPAIR_SQL} ORDER BY repair.id`, [task.id]
         )).rows,
         await listAdministratorsOnShift(db, round.business_context, round.round_date)
     ];
+    const openable = await openableTasks(db, repairs.map(repair => repair.id), user, scope);
+    const participant = isParticipant(round, shift, normalizeUserId(user));
     const people = new Map(shift.users.map(person => [person.id, { id: person.id, name: person.name, onShift: true, closed: 0 }]));
     for (const { closedBy } of items) {
         if (!closedBy) continue;
@@ -262,7 +352,7 @@ async function roundView(db, { taskId, user, scope, now = new Date() }) {
         date: round.round_date,
         deadline: round.deadline,
         status: task.status,
-        canClose: isToday && !CLOSED_STATUSES.includes(task.status) && isParticipant(round, shift, normalizeUserId(user)),
+        canClose: isToday && !CLOSED_STATUSES.includes(task.status) && participant,
         needsLocation: settings.geo_enabled && settings.lat !== null,
         fallbackReason: round.fallback_reason,
         withoutAccount: shift.withoutAccount,
@@ -270,7 +360,9 @@ async function roundView(db, { taskId, user, scope, now = new Date() }) {
         closed: items.filter(item => item.status !== 'pending').length,
         total: items.length,
         items: items.map(item => ({
-            ...item, repairs: repairs.filter(repair => repair.subtask_id === item.id).map(({ id, title, status }) => ({ id, title, status }))
+            ...item,
+            repairs: repairs.filter(repair => repair.subtask_id === item.id)
+                .map(repair => repairView(repair, { userId: normalizeUserId(user), participant, canOpen: openable.has(repair.id), now }))
         }))
     };
 }
@@ -411,6 +503,6 @@ async function closeRoundItem(db, createTask, { taskId, itemId, action, note, ge
 }
 
 module.exports = {
-    QR_REPAIR_SOURCE, ROUND_SOURCE, activeUser, closeRoundItem, inTransaction, kyivNow, loadRound, loadSettings, roundView,
+    QR_REPAIR_SOURCE, ROUND_SOURCE, activeUser, closeRoundItem, followRepair, inTransaction, kyivNow, loadRound, loadSettings, roundView,
     runLocationRounds, scanLocation
 };

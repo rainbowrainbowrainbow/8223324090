@@ -288,6 +288,7 @@ module.exports = {
     normalizeChannelMode,
     buildReminderText,
     buildGeneralChatText,
+    defaultDeliverers,
     reminderUrl,
     runTaskKpiReminders
 };

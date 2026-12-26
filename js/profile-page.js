@@ -6254,7 +6254,7 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
                 date: cabinetDateKeyOffset(0),
                 category: 'admin',
                 source_module: 'task_checklist_repair',
-                inspectionIssue: { taskId, itemId, note: fields.note, stepsTaken: fields.stepsTaken, nextSteps: fields.nextSteps }
+                inspectionIssue: { taskId, itemId, kind: fields.kind, note: fields.note, stepsTaken: fields.stepsTaken, nextSteps: fields.nextSteps }
             }, { idempotencyKey })
         },
         load: signal => apiGetScopedJson(`/tasks/${taskId}`, { signal, cache: 'no-store' }),

@@ -69,8 +69,10 @@ async function run() {
                 const page = await context.newPage();
                 await page.goto(origin + '/staff', { waitUntil: 'commit', timeout: 60000 });
                 await page.locator('#sidebarAlertsButton').waitFor({ state: 'attached', timeout: 60000 });
-                if (width < 640 && !await page.locator('#sidebarAlertsButton').isVisible()) {
-                    await page.locator('#sidebarToggle').click({ timeout: 30000 });
+                if (width < 640) {
+                    // The closed phone menu is inert; its toggle works only after the sidebar binds it.
+                    await page.locator('#sidebarToggle[data-sidebar-toggle-bound="true"]').click({ timeout: 30000 });
+                    await page.locator('#sidebarNav.open').waitFor({ state: 'visible', timeout: 15000 });
                 }
                 await page.locator('#sidebarAlertsButton').click({ timeout: 60000 });
                 await page.locator('#alertsPanel.open .ap-item-main').filter({ hasText: title }).click({ timeout: 45000 });
@@ -88,8 +90,21 @@ async function run() {
                     await page.screenshot({ path: path.join(output, `viewport-failure-${width}.png`) });
                     throw error;
                 }
+                const hide = reminder.getByRole('button', { name: 'Сховати на 2 дні' });
+                await hide.click({ trial: true }); // waits until the page entrance animation settles
                 await page.screenshot({ path: path.join(output, `reminders-${width}-${dark ? 'dark' : 'light'}.png`) });
                 if (dark) {
+                    assert.ok(await hide.evaluate(button => button.offsetHeight) >= 44, 'the hide button is a full touch target');
+                    await hide.click();
+                    await reminder.waitFor({ state: 'detached', timeout: 15000 });
+                    await page.screenshot({ path: path.join(output, `hidden-${width}-dark.png`) });
+                    await page.reload({ waitUntil: 'commit', timeout: 60000 });
+                    await page.locator('#cabinetMyDaySegmentPanel').waitFor({ state: 'visible', timeout: 45000 });
+                    assert.equal(await page.locator('#hr-personal-reminders').count(), 0, 'stays hidden after a reload');
+                    await db.query(`UPDATE task_user_preferences SET hr_reminders_hidden_until = NOW() - interval '1 minute'
+                        WHERE user_id = $1`, [session.user.id]);
+                    await page.reload({ waitUntil: 'commit', timeout: 60000 });
+                    await reminder.waitFor({ state: 'visible', timeout: 45000 });
                     await db.query("UPDATE staff_resource_assignments SET status = 'returned' WHERE id = $1", [assignment.id]);
                     await page.reload({ waitUntil: 'commit', timeout: 60000 });
                     const cabinet = await api('/api/tasks/my-cabinet', { token: session.token });

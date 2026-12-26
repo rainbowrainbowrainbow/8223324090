@@ -25,7 +25,8 @@ function businessScopeWriteGuard(req, res, next) {
   const path = normalizedApiPath(req);
   if (EXEMPT_PATHS.has(path)) return next();
   // This changes only the authenticated recipient's read state; the route still checks the selected businesses.
-  if (method === 'POST' && ['/tasks/control-completions/read', '/api/tasks/control-completions/read'].includes(path)) return next();
+  if (method === 'POST' && ['/tasks/control-completions/read', '/api/tasks/control-completions/read',
+    '/tasks/hr-reminders/hide', '/api/tasks/hr-reminders/hide'].includes(path)) return next();
 
   const requestedMode = businessScopeModeFromRequest(req);
   if (requestedMode === BUSINESS_SCOPE_SINGLE) return next();

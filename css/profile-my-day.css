@@ -1191,6 +1191,7 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 }
 .park-task-list-header h2 { margin: 0; font-size: 1rem; }
 .park-task-list-header button,
+.hr-reminders-header button,
 .park-my-day .cabinet-capture .park-composer-cancel,
 .park-task-menu > summary,
 .park-undated > summary {
@@ -1205,7 +1206,7 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     font: inherit;
     cursor: pointer;
 }
-.park-composer-cancel:disabled { opacity: .6; cursor: default; }
+:is(.park-composer-cancel, .hr-reminders-header button):disabled { opacity: .6; cursor: default; }
 .park-undated > summary { display: list-item; padding-block: .55rem; }
 .park-task-menu { position: relative; }
 .park-task-menu > summary { justify-content: center; min-inline-size: 44px; padding: 0; }

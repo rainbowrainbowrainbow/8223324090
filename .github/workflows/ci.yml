@@ -307,6 +307,12 @@ jobs:
           TEST_DATABASE_RESET_CONFIRM: RESET_DISPOSABLE_TEST_DATABASE
         run: npm run test:browser:my-day-actual-app:isolated
 
+      - name: Run HR reminders actual app browser smoke
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/eventgenix_my_day_browser_ci_test
+          TEST_DATABASE_RESET_CONFIRM: RESET_DISPOSABLE_TEST_DATABASE
+        run: npm exec --yes --package=playwright -c "node scripts/run-isolated-postgres-tests.js hr-reminders-browser"
+
       - name: Run My Day actual app in WebKit
         env:
           MY_DAY_BROWSER: webkit
@@ -324,6 +330,7 @@ jobs:
           if-no-files-found: ignore
           path: |
             output/qa/task-entry-*.png
+            output/playwright/hr-reminders-actual/*.png
             output/qa/task-center/*/team-drilldown-*.png
             output/qa/profile-task-kpi-*.png
             output/qa/hr-task-kpi-*.png

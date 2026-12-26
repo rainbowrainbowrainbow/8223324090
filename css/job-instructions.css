@@ -36,7 +36,7 @@
 .ji-section .ji-section { margin-left: 12px; }
 .ji-text { max-width: 75ch; padding-bottom: 16px; line-height: 1.6; white-space: pre-line; }
 
-.ji-table { width: 100%; border-collapse: collapse; }
+.ji-table { width: 100%; border-collapse: collapse; overflow-wrap: break-word; }
 .ji-table :is(th, td) { padding: 8px; border-top: 1px solid var(--gray-200); text-align: left; }
 .ji-table thead th { color: var(--gray-500); font-size: 14px; }
 .ji-table a { display: inline-flex; align-items: center; min-height: 36px; margin-right: 8px; }

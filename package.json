@@ -146,6 +146,7 @@
     "test:browser:booking-theme": "npx --yes --package playwright node tests/browser/booking-theme-browser-smoke.js",
     "test:browser:task-center": "npx --yes --package playwright node tests/browser/task-center-parity-browser-smoke.js && npx --yes --package playwright node tests/browser/task-center-mobile-close-browser-smoke.js",
     "test:browser:chat-header-menu": "npx --yes --package playwright node tests/browser/chat-header-menu-pinned-browser-smoke.js",
+    "test:browser:chat-screen-fixes": "npx --yes --package playwright node tests/browser/chat-screen-fixes-browser-smoke.js",
     "test:browser:chat-composer": "npx --yes --package playwright node tests/browser/chat-composer-layout-browser-smoke.js",
     "test:browser:chat-app-install": "npx --yes --package playwright node tests/browser/chat-app-install-browser-smoke.js",
     "test:browser:chat-voice-layout": "npx --yes --package playwright node tests/browser/chat-voice-layout-browser-smoke.js",

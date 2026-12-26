@@ -473,6 +473,8 @@
     var _emojiPanelOpen = false;
     var _emojiFrequent = [];
     var _channelMembers = [];
+    // Who is in the open conversation: { channelId, ids }. Null while unknown.
+    var _memberIds = null;
     var _taskOwnerCandidates = null;
     var CHAT_LAST_ACTIVE_CHANNEL_KEY = 'chatLastActiveChannelId';
     var _inboxFilter = 'all';
@@ -753,6 +755,11 @@
                 s.play().catch(function () {});
             }
         } catch (e) { /* ignore */ }
+    }
+
+    // Open on the page, whether or not the window has the focus.
+    function _isOpenChannel(channelId) {
+        return Boolean(_currentChannel && String(channelId) === String(_currentChannel.id));
     }
 
     // Theme «Призма»: SoundEngine/SoundPolicy decide (mapping, priority, dedupe).
@@ -1129,12 +1136,20 @@
     // The address always names the open conversation, so a reload, a bookmark or a copied
     // address returns to it. The entry is replaced, not added: Back belongs to ChatLayers.
     var _urlFollowsChat = false;
+    // The open channel went to the archive: the person is back at the list and picks the next chat.
+    var _chatListShown = false;
 
     function _syncChatUrl() {
-        if (!_currentChannel || !_toPositiveId(_currentChannel.id)) return;
+        if (!_chatListShown && (!_currentChannel || !_toPositiveId(_currentChannel.id))) return;
         _urlFollowsChat = true;
         try {
             var url = new URL(window.location.href);
+            if (_chatListShown) {
+                if (!url.searchParams.has('channelId')) return;
+                url.searchParams.delete('channelId');
+                window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+                return;
+            }
             var id = String(_currentChannel.id);
             if (url.searchParams.get('channelId') === id) return;
             url.searchParams.set('channelId', id);
@@ -1279,6 +1294,44 @@
         _setChatComposerEnabled(false);
     }
 
+    // The archived channel leaves the screen, and no other conversation opens by itself:
+    // it would be marked read, and the next words would go to the wrong people.
+    function _showChatList(channel) {
+        var name = (channel && channel.name) || '';
+        var focused = document.activeElement;
+        if (focused && focused.id === 'chatInput') focused.blur(); // before the composer is disabled
+        _composerSaveCurrent();
+        _closeAllChatPanels();
+        _closeThreadPanel();
+        _closeSearchBar(false);
+        _resetNewMessagesPill();
+        _pendingReadSeq = 0;
+        _openingToken = null;
+        _channels = _channels.filter(function (c) { return Number(c.id) !== Number(channel && channel.id); });
+        _renderDialogEmptyState({
+            title: 'Виберіть чат',
+            hint: 'Канал «' + name + '» тепер в архіві. Його можна відкрити й відновити в «Архіві».',
+            primary: { label: 'Відкрити архів', action: 'open-archive' }
+        });
+        _syncPinnedMessageState([]);
+        _renderPinnedSummary([]);
+        _composerRestore();
+        _voicePaint();
+        _chatListShown = true;
+        _syncChatUrl();
+        _rememberPendingDialogOpen(null);
+        try {
+            if (_getLastActiveChannelId() === Number(channel && channel.id)) localStorage.removeItem(CHAT_LAST_ACTIVE_CHANNEL_KEY);
+        } catch (e) { /* ignore storage errors */ }
+        _renderChannels();
+        if (_isPhoneLayout()) {
+            if (_sidebar) _sidebar.classList.add('open');
+            if (_overlay) _overlay.classList.add('visible');
+        }
+        // A list asked for before the archiving may still hold the channel: ask once more after it.
+        return Promise.resolve(_channelListRefresh).then(_refreshChannelList);
+    }
+
     function _hideDialogTransientStates() {
         var state = document.getElementById('chatDialogState');
         if (state) {
@@ -1388,6 +1441,11 @@
             if (!_canCreateChannels()) return;
             var channelBtn = document.getElementById('chatNewChannel');
             if (channelBtn) channelBtn.click();
+            return;
+        }
+        if (action === 'open-archive') {
+            var archiveOpenBtn = document.getElementById('chatArchiveBtn');
+            if (archiveOpenBtn) archiveOpenBtn.click();
             return;
         }
         if (action === 'refresh-channels') return _loadChannels();
@@ -2753,6 +2811,7 @@
             try {
                 await _api('POST', '/channels/' + channelId + '/members', { userId: users[i].id });
                 added.push(users[i]);
+                _noteMemberAdded(channelId, users[i].id);
             } catch (err) {
                 console.error('[Chat] Add member error:', err);
             }
@@ -5039,6 +5098,7 @@
             var members = await _api('GET', '/channels/' + infoChannel.id + '/members');
             if (_currentChannel !== infoChannel) return;
             _channelMembers = members || [];
+            _rememberMembers(infoChannel.id, _channelMembers);
             if (!isDm) _setHeaderMemberCount(infoChannel, _channelMembers.length);
         } catch (err) {
             if (_currentChannel !== infoChannel) return;
@@ -5168,10 +5228,14 @@
             btn.addEventListener('click', async function(e) {
                 e.stopPropagation();
                 var uid = btn.dataset.removeUid;
-                if (!await confirmModal('Видалити учасника з каналу?', { type: 'danger' })) return;
+                var member = _channelMembers.find(function (m) { return String(m.id) === String(uid); }) || {};
+                // The dialog names the person, and Enter pressed by accident cancels.
+                if (!await confirmModal('Прибрати ' + (member.displayName || member.username || 'учасника') + ' з каналу?', {
+                    type: 'danger', okText: 'Прибрати', safeDefault: true, initialFocus: '.confirm-cancel'
+                })) return;
                 try {
-                    await _api('DELETE', '/channels/' + _currentChannel.id + '/members/' + uid);
-                    _renderInfoPanel(true);
+                    await _api('DELETE', '/channels/' + infoChannel.id + '/members/' + uid);
+                    if (_isOpenChannel(infoChannel.id)) _renderInfoPanel(true);
                 } catch(e2) { if (typeof showNotification === 'function') showNotification('Помилка видалення', 'error'); }
             });
         });
@@ -5180,12 +5244,14 @@
         var archiveBtn = body.querySelector('#_infoPanelArchive');
         if (archiveBtn) {
             archiveBtn.addEventListener('click', async function() {
-                if (!await confirmModal('Архівувати канал "' + _currentChannel.name + '"? Він перейде в «Архів»: повідомлення, файли й учасники збережуться, канал можна буде відновити.', { type: 'warning', okText: 'Архівувати' })) return;
-                _archivingChannelId = _currentChannel.id;
+                var channel = _currentChannel;
+                if (!channel) return;
+                if (!await confirmModal('Архівувати канал "' + channel.name + '"? Він перейде в «Архів»: повідомлення, файли й учасники збережуться, канал можна буде відновити.', { type: 'warning', okText: 'Архівувати' })) return;
+                _archivingChannelId = channel.id;
                 try {
-                    await _api('PATCH', '/channels/' + _currentChannel.id, { isArchived: true });
-                    _closeAllChatPanels();
-                    _loadChannels();
+                    await _api('PATCH', '/channels/' + channel.id, { isArchived: true });
+                    if (_isOpenChannel(channel.id)) _showChatList(channel);
+                    else _refreshChannelList();
                     if (typeof showNotification === 'function') showNotification('Канал архівовано', 'success');
                 } catch(e) { _archivingChannelId = null; if (typeof showNotification === 'function') showNotification('Помилка архівування', 'error'); }
             });
@@ -5512,10 +5578,11 @@
         if (own) return;
         var isOpen = archived && _currentChannel && Number(_currentChannel.id) === Number(channelId);
         if (isOpen) {
-            _closeAllChatPanels();
             _notifyChat('Канал «' + _currentChannel.name + '» перенесено в архів', 'info');
+            _showChatList(_currentChannel);
+            return;
         }
-        _loadChannels(isOpen ? {} : { showLoading: false, reselect: false });
+        _loadChannels({ showLoading: false, reselect: false });
     }
 
     function _notifyChat(text, type) {
@@ -5830,9 +5897,33 @@
         }
         _setHeaderDescText(channel.description || '', channel.description || '');
         _api('GET', '/channels/' + channel.id + '/members').then(function (members) {
-            if (!isCurrent() || !Array.isArray(members)) return;
+            if (!Array.isArray(members)) return;
+            if (_isOpenChannel(channel.id) && !_isMemberListKnown()) _rememberMembers(channel.id, members);
+            if (!isCurrent()) return;
             _setHeaderMemberCount(channel, members.length);
         }).catch(function () { /* the count is optional */ });
+    }
+
+    function _rememberMembers(channelId, members) {
+        _memberIds = { channelId: String(channelId), ids: new Set(members.map(function (m) { return String(m.id); })) };
+    }
+
+    function _noteMemberAdded(channelId, userId) {
+        if (_memberIds && _memberIds.channelId === String(channelId)) _memberIds.ids.add(String(userId));
+    }
+
+    function _isMemberListKnown() {
+        return Boolean(_memberIds && _currentChannel && _memberIds.channelId === String(_currentChannel.id));
+    }
+
+    // True or false for the open conversation, null while its member list is unknown.
+    function _isMember(user) {
+        if (!_currentChannel) return null;
+        if (_currentChannel.isDm) {
+            if (_currentChannel.dmOtherUserId == null) return null;
+            return String(user.id) === String(_currentChannel.dmOtherUserId) || String(user.id) === String(_currentUserId);
+        }
+        return _isMemberListKnown() ? _memberIds.ids.has(String(user.id)) : null;
     }
 
     function _setHeaderMemberCount(channel, count) {
@@ -5850,6 +5941,7 @@
         if (_currentChannel && String(_currentChannel.id) !== String(channel.id)) _leaveChannelUnlessListed(_currentChannel.id);
 
         _currentChannel = channel;
+        _chatListShown = false;
         _syncChatUrl();
         try { window.dispatchEvent(new CustomEvent('chat:channel-selected', { detail: { id: channel.id, isDm: !!channel.isDm } })); } catch (_) { /* ignore */ }
         var openReadSeq = channel.lastReadSeq;
@@ -8413,10 +8505,14 @@
         var query = beforeCursor.substring(atIdx + 1).toLowerCase();
         _mentionStart = atIdx;
 
-        var filtered = _chatUsers.filter(function (u) {
+        var matching = _chatUsers.filter(function (u) {
             return u.username.toLowerCase().startsWith(query) ||
                    (u.displayName && u.displayName.toLowerCase().startsWith(query));
-        }).slice(0, 6);
+        });
+        // Members first. Nobody else reads a private chat, so there the others are not offered at all.
+        var isDm = Boolean(_currentChannel && _currentChannel.isDm);
+        var filtered = matching.filter(function (u) { return _isMember(u) !== false; }).slice(0, 6)
+            .concat(isDm ? [] : matching.filter(function (u) { return _isMember(u) === false; }).slice(0, 4));
 
         if (filtered.length === 0) {
             _closeMentionPopup();
@@ -8430,22 +8526,34 @@
     function _renderMentionPopup(users) {
         var popup = document.getElementById('chatMentionPopup');
         if (!popup) return;
-        popup.innerHTML = '<div class="chat-mention-popup-header">Учасники</div>';
+        popup.innerHTML = '';
         popup.classList.add('visible');
+        var lastHeading = '';
 
         users.forEach(function (u, idx) {
+            var member = _isMember(u);
+            var heading = member === false ? 'Не в каналі' : member ? 'Учасники' : 'Люди';
+            if (heading !== lastHeading) {
+                lastHeading = heading;
+                var header = document.createElement('div');
+                header.className = 'chat-mention-popup-header';
+                header.textContent = heading;
+                popup.appendChild(header);
+            }
             var item = document.createElement('div');
-            item.className = 'chat-mention-item' + (idx === _mentionActiveIdx ? ' active' : '');
+            item.className = 'chat-mention-item' + (idx === _mentionActiveIdx ? ' active' : '') + (member === false ? ' outside' : '');
             item.dataset.username = u.username;
             var avatarColor = 'chat-avatar-color-' + _colorIdx(u.id || idx);
             item.innerHTML =
                 '<div class="chat-mention-item-avatar ' + avatarColor + '">' + renderPersonAvatar(u.avatarUrl, u.displayName || u.username) + '</div>' +
                 '<div>' +
                     '<div class="chat-mention-item-name">' + _esc(u.displayName || u.username) + '</div>' +
-                    '<div class="chat-mention-item-role">' + _esc(u.position || _roleLabel(u.role)) + '</div>' +
-                '</div>';
+                    '<div class="chat-mention-item-role">' + _esc(u.position || _roleLabel(u.role)) +
+                        (member === false ? ' · не в каналі' : '') + '</div>' +
+                '</div>' +
+                (member === false && _canAddMembers() ? '<span class="chat-mention-item-add">Додати в канал</span>' : '');
             item.addEventListener('click', function () {
-                _insertMention(u.username);
+                _pickMention(u.username);
             });
             popup.appendChild(item);
         });
@@ -8463,8 +8571,43 @@
     function _selectMention() {
         var active = document.querySelector('.chat-mention-item.active') || document.querySelector('.chat-mention-item');
         if (active) {
-            _insertMention(active.dataset.username);
+            _pickMention(active.dataset.username);
         }
+    }
+
+    // The server decides who may add people (canManage) and checks it again on every request.
+    function _canAddMembers() {
+        return Boolean(_currentChannel && !_currentChannel.isDm && _currentChannel.canManage === true);
+    }
+
+    // A mention adds nobody. A person outside the channel sees neither the text nor a notification,
+    // so instead of a silent mention the one who manages the channel is asked to add them.
+    async function _pickMention(username) {
+        var user = _chatUsers.find(function (u) { return u.username === username; });
+        if (!user || _isMember(user) !== false) return _insertMention(username);
+        var channel = _currentChannel;
+        var name = _person(user).name;
+        var input = document.getElementById('chatInput');
+        var start = _mentionStart;
+        var text = input.value;
+        var end = input.selectionStart;
+        _closeMentionPopup();
+        if (!_canAddMembers()) {
+            _notifyChat(name + ' не в каналі й не побачить згадки. Додати людину може той, хто керує каналом.', 'info');
+            return;
+        }
+        if (!await confirmModal(name + ' не в каналі. Додати в канал? Людина побачить усю переписку каналу.', {
+            okText: 'Додати в канал', initialFocus: '.confirm-cancel'
+        })) return;
+        if (!(await _addPeopleToChannel(channel.id, [user])).length) return;
+        if (!_isOpenChannel(channel.id)) return;
+        _notifyChat(name + ' тепер у каналі', 'success');
+        _headerRequest++;
+        _setHeaderMemberCount(channel, _memberIds.ids.size);
+        if (input.value !== text) return; // the text changed meanwhile: the place of the mention is gone
+        input.setSelectionRange(end, end);
+        _mentionStart = start;
+        _insertMention(username);
     }
 
     function _insertMention(username) {
@@ -8548,7 +8691,11 @@
                 _showIncomingNotice(payload.channelId, payload.messageId, true);
                 break;
             case 'chat:channel-invite':
-                _loadChannels();
+                if (_chatListShown) _refreshChannelList();
+                else _loadChannels();
+                break;
+            case 'chat:member-added':
+                _noteMemberAdded(payload && payload.channelId, payload && payload.userId);
                 break;
             case 'chat:scheduled-changed':
                 _refreshScheduledList(payload && payload.channelId);

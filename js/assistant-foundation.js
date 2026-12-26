@@ -1082,9 +1082,13 @@
         }
     }
 
+    function kyivDay(date) {
+        return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(date);
+    }
+
     function assistantToday(offsetDays = 0) {
         // The Kyiv calendar day: by UTC the day is still yesterday until 02:00 or 03:00.
-        const date = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date()));
+        const date = new Date(kyivDay(new Date()));
         date.setUTCDate(date.getUTCDate() + offsetDays);
         return date.toISOString().slice(0, 10);
     }
@@ -1718,16 +1722,12 @@
         return normalized;
     }
 
-    function todayDateString(offsetDays = 0) {
-        const date = new Date();
-        date.setDate(date.getDate() + offsetDays);
-        return date.toISOString().slice(0, 10);
-    }
-
     function taskDateOnly(task = {}) {
         const raw = task.deadline || task.remindAt || task.remind_at || task.date || '';
         if (!raw) return '';
-        return String(raw).slice(0, 10);
+        // A moment with a zone belongs to its Kyiv day; a plain date keeps its own.
+        const moment = /T.*(?:Z|[+-]\d\d:?\d\d)$/.test(raw) ? new Date(raw) : null;
+        return moment && !Number.isNaN(moment.getTime()) ? kyivDay(moment) : String(raw).slice(0, 10);
     }
 
     function isActiveTask(task = {}) {
@@ -1835,8 +1835,8 @@
         const inbox = numberValue(stats.inboxCount, cabinet?.inbox?.length || 0);
         const next = numberValue(cabinet?.next?.length, 0);
         const missingOwner = visibleTasks.filter(isMissingTaskOwner).length;
-        const today = todayDateString();
-        const inTwoDays = todayDateString(2);
+        const today = assistantToday();
+        const inTwoDays = assistantToday(2);
         const nearDeadline = visibleTasks.filter(task => {
             const due = taskDateOnly(task);
             return isActiveTask(task) && due && due >= today && due <= inTwoDays;

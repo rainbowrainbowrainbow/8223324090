@@ -228,6 +228,7 @@
         xReportCreateInFlight: false,
         serviceOutOperations: [],
         serviceOutLoadInFlight: false,
+        serviceOutLoaded: false,
         serviceOutCreateInFlight: false,
         serviceOutApproveInFlight: false,
         serviceOutCancelInFlight: false,
@@ -320,6 +321,7 @@
         state.actionPinCheckInFlight = false;
         state.actionPinCheckMessage = null;
         if ($('actionPinCheckValue')) $('actionPinCheckValue').value = '';
+        state.serviceOutLoaded = false;
         state.serviceOutLastError = null;
         state.serviceOutCapabilityDenied = false;
         syncUnresolvedControls();
@@ -1318,6 +1320,7 @@
             });
             if (contextKey !== interactionContextKey()) return state.serviceOutOperations;
             state.serviceOutOperations = normalizeServiceOutPayload(result);
+            state.serviceOutLoaded = true;
             state.serviceOutLastError = null;
             state.serviceOutCapabilityDenied = false;
             if (!silent) notify('Список службових видач оновлено.', 'success');
@@ -2150,6 +2153,7 @@
         state.unresolvedQueueState = 'unknown';
         state.unresolvedFastRefreshStartedAt = 0;
         state.serviceOutOperations = [];
+        state.serviceOutLoaded = false;
         state.serviceOutLastError = null;
         state.serviceOutCapabilityDenied = false;
         state.actionPinBindings = [];
@@ -5257,6 +5261,10 @@
                 ? ((state.serviceOutLastError.code || state.serviceOutLastError.message) === 'fiscal_route_mapping_missing'
                     ? 'Список з’явиться, коли касу буде налаштовано.'
                     : 'Службові видачі не показано через помилку. Натисніть «Оновити».')
+                : !state.serviceOutLoaded
+                ? (registerNotConfigured()
+                    ? 'Список з’явиться, коли касу буде налаштовано.'
+                    : 'Список ще не завантажено. Натисніть «Оновити».')
                 : 'Активних службових видач немає.';
             return;
         }
@@ -6707,6 +6715,7 @@
         renderTerminalPanel,
         terminalMutationHeaders,
         loadServiceOutRequests,
+        renderServiceOutPanel,
         createServiceOutRequest,
         cancelServiceOutOperation,
         approveServiceOutOperation,

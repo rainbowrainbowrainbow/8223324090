@@ -43,19 +43,25 @@ function sharedStorage(user) {
     const tabs = new Map();
     const pending = [];
     const writes = [];
+    // Chromium gives every renderer its own localStorage cache: until a tab handles the
+    // peer's IPC it reads old values, and its own later write still replaces the peer's.
+    const staleViews = new Map();
     function write(source, key, value) {
         const oldValue = store.get(key) ?? null;
         const newValue = value === null ? null : String(value);
         if (oldValue === newValue) return;
         if (newValue === null) store.delete(key);
         else store.set(key, newValue);
+        staleViews.get(source)?.set(key, newValue);
         writes.push({ source, key, oldValue, newValue, userAtWrite: JSON.parse(store.get(USER_KEY) || 'null') });
         for (const target of tabs.keys()) if (target !== source) pending.push({ target, event: { key, oldValue, newValue } });
     }
     return {
         store, tabs, writes,
+        holdPeerUpdates: id => staleViews.set(id, new Map(store)),
+        receivePeerUpdates: id => staleViews.delete(id),
         forTab(id) {
-            return { getItem: key => store.get(key) ?? null,
+            return { getItem: key => (staleViews.get(id) || store).get(key) ?? null,
                 setItem: (key, value) => write(id, key, value), removeItem: key => write(id, key, null) };
         },
         flush() {
@@ -108,8 +114,10 @@ function loadTab(hub, id, url, user = JSON.parse(hub.store.get(USER_KEY))) {
         `const AUTH_SESSION_GENERATION_KEY = '${GENERATION_KEY}';`,
         "const AUTH_LOGIN_INTENT_KEY = 'pzp_auth_login_intent';",
         'let crossTabLogoutInProgress = false;', 'let crossTabSessionSyncInProgress = false;',
-        ...['readAuthBootstrapStoredUser', 'authBootstrapUsersShareIdentity', 'synchronizeSharedBusinessRoute',
-            'handleCrossTabAuthStorageChange'].map(authFunction)
+        'let announcedSharedUser = null;',
+        ...['readAuthBootstrapStoredUser', 'authBootstrapUsersShareIdentity', 'hasNewerSharedBusinessContext',
+            'syncWorkingRoleToCurrentUser', 'synchronizeSharedBusinessRoute',
+            'restoreAnnouncedSharedUser', 'handleCrossTabAuthStorageChange'].map(authFunction)
     ].join('\n'), context, { filename: 'js/auth.js' });
     const tab = { context, calls, location };
     hub.tabs.set(id, tab);
@@ -272,4 +280,45 @@ test('dirty same-actor transition keeps a recovery choice while preventing authe
     assert.equal(closes, 1, 'identity replacement ends recovery and forces shell invalidation');
     assert.equal(peer.context.window.crmSharedSessionRecovery, null);
     assert.equal(peer.calls.filter(call => call.type === 'reload').length, 1);
+});
+
+test('a stale user write from the receiving tab does not drop its unsaved draft on a business change', () => {
+    const user = businessUser('event_genix');
+    const hub = sharedStorage(user);
+    const source = loadTab(hub, 'source', 'http://localhost/profile?tab=myday&businessContext=dar', user);
+    const peer = loadTab(hub, 'peer', 'http://localhost/profile?tab=myday&open=18&businessContext=event_genix', user);
+    let offers = 0;
+    let closes = 0;
+    let clearedDrafts = 0;
+    peer.context.document.querySelector = () => ({
+        offerSessionChange() { offers++; return true; },
+        endForSessionChange() { closes++; }
+    });
+    peer.context.window.ProfileMyDay = { clearSessionDrafts() { clearedDrafts++; } };
+
+    hub.holdPeerUpdates('peer');
+    source.context.mergeApiCurrentUser(businessUser('dar'));
+    peer.context.syncWorkingRoleToCurrentUser({ activeRole: 'manager', effectiveRole: 'manager' });
+    assert.equal(JSON.parse(hub.store.get(USER_KEY)).activeBusinessContext, 'event_genix',
+        'Precondition: the stale write replaced the published business while the generation is already new');
+    hub.receivePeerUpdates('peer');
+    hub.flush();
+
+    assert.deepEqual({ offers, closes, clearedDrafts }, { offers: 1, closes: 0, clearedDrafts: 0 });
+    assert.equal(peer.calls.some(call => call.type === 'reload'), false);
+    assert.equal(peer.location.searchParams.get('businessContext'), 'dar');
+    assert.equal(JSON.parse(hub.store.get(USER_KEY)).activeBusinessContext, 'dar',
+        'The shared user must match the business that owns the new generation');
+    assert.equal(peer.context.AppState.currentUser, null);
+});
+
+test('a newer business switch back is not overwritten by an older announced user', () => {
+    const user = businessUser('event_genix');
+    const hub = sharedStorage(user);
+    const source = loadTab(hub, 'source', 'http://localhost/profile?tab=myday&businessContext=dar', user);
+    loadTab(hub, 'peer', 'http://localhost/profile?tab=myday&businessContext=event_genix', user);
+    source.context.mergeApiCurrentUser(businessUser('dar'));
+    source.context.mergeApiCurrentUser(businessUser('event_genix'));
+    hub.flush();
+    assert.equal(JSON.parse(hub.store.get(USER_KEY)).activeBusinessContext, 'event_genix');
 });

@@ -18,7 +18,7 @@ function loginPage(t) {
     t.after(() => window.close());
     document.getElementById('loginScreen').classList.remove('hidden');
     const marker = document.createElement('script');
-    marker.setAttribute('src', 'js/login-secret.js?v=1.2.3');
+    marker.setAttribute('src', 'js/login-secret.js?v=test');
     document.body.appendChild(marker);
     const loaded = [];
     const network = { online: true };
@@ -63,7 +63,7 @@ test('three presses in order load and open the roadmap once', async t => {
     page.press(ORDER[2]);
     await wait(230);
     assert.deepEqual(page.loaded.sort(), [
-        'css/roadmap.css?v=1.2.3', 'js/roadmap-data.js?v=1.2.3', 'js/roadmap.js?v=1.2.3'
+        'css/roadmap.css?v=test', 'js/roadmap-data.js?v=test', 'js/roadmap.js?v=test'
     ]);
     assert.equal(page.overlay().getAttribute('role'), 'dialog');
     assert.equal(page.overlay().getAttribute('aria-modal'), 'true');

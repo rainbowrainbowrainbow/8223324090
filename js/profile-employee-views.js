@@ -290,6 +290,13 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
                 simultaneous.length && `суміщення — ${simultaneous.join(', ')}`].filter(Boolean).join(' · ');
             return [label, substitutionStates[item.state]];
         });
+        const breakTime = value => new Date(value).toLocaleTimeString('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit' });
+        const breaks = (data.breaks || []).map(day => [
+            profileEmployeeDateText(day.date),
+            [day.intervals.map(item => item.endedAt
+                ? `${breakTime(item.startedAt)}–${breakTime(item.endedAt)}` : `з ${breakTime(item.startedAt)}, без завершення`).join(', '),
+            ...day.warnings.map(text => `⚠ ${text}`)].join(' · ')
+        ]);
         return `
             ${data.dailyTasks?.monthDays?.length
                 ? renderMonthlyTaskChart(data.dailyTasks.monthDays, data.dailyTasks.days.at(-1)?.date) : ''}
@@ -306,6 +313,8 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
             </details>
             ${Array.isArray(data.substitutions)
                 ? renderProfileEmployeeDetails('Мої підміни', substitutions, 'За цей місяць підмін немає.') : ''}
+            ${Array.isArray(data.breaks)
+                ? renderProfileEmployeeDetails('Мої перерви', breaks, 'За цей місяць перерв немає.') : ''}
             ${renderProfileEmployeeDetails('Завершені курси', courses)}
         `;
     }

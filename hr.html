@@ -431,6 +431,11 @@
                                     <label>Вузол структури<select id="professionWorkspaceStructureNode"></select></label>
                                     <label>Колір<input id="professionWorkspaceColor" type="color"></label>
                                     <label>Порядок<input id="professionWorkspaceSortOrder" type="number" value="100"></label>
+                                    <div id="professionWorkspaceBreakLimits" class="hr-profession-workspace-wide hr-profession-break-limits">
+                                        <label>Перерв за зміну, не більше<input id="professionWorkspaceBreakMaxCount" class="hr-profession-break-limit" type="number" inputmode="numeric" min="1" max="20" step="1" placeholder="Без обмеження" aria-describedby="professionWorkspaceBreakHint"></label>
+                                        <label>Хвилин перерв за зміну, не більше<input id="professionWorkspaceBreakMaxMinutes" class="hr-profession-break-limit" type="number" inputmode="numeric" min="1" max="480" step="1" placeholder="Без обмеження" aria-describedby="professionWorkspaceBreakHint"></label>
+                                        <small id="professionWorkspaceBreakHint" class="hr-profession-workspace-wide">Порожнє поле — без обмеження. Понад ліміт CRM лише попереджає: перерву не блокує, на зарплату не впливає. Зміни діють для змін, де перерв ще не було.</small>
+                                    </div>
                                     <label>Статус<select id="professionWorkspaceActive"><option value="true">Активна</option><option value="false">Архівна</option></select></label>
                                 </div>
                             </section>

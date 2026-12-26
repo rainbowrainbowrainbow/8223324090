@@ -2039,6 +2039,11 @@
                 else if (_slashOpen()) _pickSlash();
                 else _sendMessage();
             }
+            // At the end of the text Delete has nothing to erase, so there it offers to delete the highlighted template.
+            if (e.key === 'Delete' && _slashOpen() && e.target.selectionStart === e.target.value.length) {
+                var slashDelete = _slashPopup.querySelector('.chat-slash-item.active .chat-slash-delete');
+                if (slashDelete) { e.preventDefault(); slashDelete.click(); }
+            }
             if (e.key === 'Escape') {
                 // One step per press: close the @ list, then edit mode, then the reply.
                 // Typed text is never erased. A press that closed something stops here;
@@ -5517,9 +5522,10 @@
             if (!_statusPicker.contains(e.target)) _closeStatusPicker(false);
         });
     }
-    window._setUserStatus = async function(emoji, text) {
+    // `endsIn` is for a status that is short by nature; a time chosen in the menu wins over it.
+    window._setUserStatus = async function(emoji, text, endsIn) {
         try {
-            var until = text ? ChatUiHelpers.statusUntil(_statusFor, new Date()) : null;
+            var until = text ? ChatUiHelpers.statusUntil(_statusFor || endsIn, new Date()) : null;
             await _api('PATCH', '/users/me/status', { status: text || null, emoji: emoji || null, until: until ? until.toISOString() : null });
             var me = (_chatUsers || []).find(function (u) { return String(u.id) === String(_currentUserId); });
             if (me) { me.chatStatus = text || null; me.chatStatusEmoji = emoji || null; me.chatStatusUntil = until; }
@@ -8545,6 +8551,20 @@
                 }
                 _closeSlashPopup();
             });
+            if (!t.builtin) {
+                var remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'chat-slash-delete';
+                remove.tabIndex = -1;
+                remove.title = 'Видалити шаблон (клавіша Delete)';
+                remove.setAttribute('aria-label', 'Видалити шаблон /' + t.shortcut);
+                remove.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5"/></svg>';
+                remove.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    _deleteTemplate(t, input);
+                });
+                item.appendChild(remove);
+            }
             _slashPopup.appendChild(item);
         });
         _moveSlash(0);
@@ -8572,6 +8592,22 @@
     function _pickSlash() {
         var item = _slashPopup.querySelector('.chat-slash-item.active');
         if (item) item.click();
+    }
+
+    async function _deleteTemplate(template, input) {
+        _closeSlashPopup();
+        if (await confirmModal('Видалити шаблон «/' + template.shortcut + '»?', { type: 'danger', okText: 'Видалити' })) {
+            try {
+                await _api('DELETE', '/templates/' + template.id);
+                _templates = _templates.filter(function (t) { return t.id !== template.id; });
+                showNotification('Шаблон видалено', 'success');
+            } catch (err) {
+                console.error('Template delete error:', err);
+                showNotification('Шаблон не видалено. Спробуйте ще раз.', 'error');
+            }
+        }
+        input.focus();
+        _handleSlashCommand(input);
     }
 
     function _closeSlashPopup() {

@@ -266,6 +266,26 @@ describe('status', () => {
         assert.equal(chat.$('[data-status-for][aria-checked="true"]').dataset.statusFor, 'always');
     });
 
+    it('«Перекур» ends after 15 minutes, unless another time was chosen', async () => {
+        const chat = await loadChat();
+        const option = [...chat.doc.querySelectorAll('#chatStatusPicker .chat-status-option')].find((o) => o.textContent === 'Перекур');
+        const args = option.getAttribute('onclick').match(/'([^']*)'/g).map((a) => a.slice(1, -1));
+        const minutesOf = async () => {
+            const before = Date.now();
+            await chat.window._setUserStatus(...args);
+            const saved = chat.requests.filter((r) => r.method === 'PATCH' && /\/users\/me\/status$/.test(r.url)).at(-1);
+            assert.equal(saved.body.status, 'Перекур');
+            return Math.floor((new Date(saved.body.until) - before) / 60000);
+        };
+        await chat.click('#chatStatusBtn');
+        assert.equal(await minutesOf(), 15);
+        assert.match(chat.$('#chatMyStatus').textContent, /^Перекур · до /);
+        assert.equal(option.getAttribute('aria-checked'), 'true');
+        await chat.click('#chatStatusBtn');
+        await chat.click('[data-status-for="30"]');
+        assert.equal(await minutesOf(), 30);
+    });
+
     it('that has an end leaves the page by itself', async () => {
         const chat = await loadChat();
         chat.event('user:status', { userId: OTHER, status: 'На дзвінку', until: new Date(Date.now() + 80).toISOString() });

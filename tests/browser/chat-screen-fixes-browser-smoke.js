@@ -564,6 +564,62 @@ const CHECKS = {
         await chat.close();
     },
 
+    // A template is deleted after a question, by its button or by Delete; the built-in line has no button.
+    async template(browser, baseUrl) {
+        for (const viewport of [DESKTOP, PHONE]) {
+            const templates = ['адреса', 'аванс', 'акція'].map((shortcut, i) => ({ id: i + 1, shortcut, content: `Дуже довгий текст шаблону ${shortcut} для перевірки рядка` }));
+            let refuse = false;
+            const deleted = [];
+            const chat = await openChat(browser, baseUrl, viewport, { routes: [
+                [/GET \/api\/chat\/templates$/, route => json(route, templates)],
+                [/DELETE \/api\/chat\/templates\/\d+$/, route => {
+                    if (refuse) return json(route, { error: 'x' }, 500);
+                    deleted.push(Number(route.request().url().split('/').pop()));
+                    return json(route, { success: true });
+                }]
+            ] });
+            const { page } = chat;
+            const names = () => page.locator('.chat-slash-cmd').allInnerTexts();
+            const input = page.locator('#chatInput');
+            await input.focus();
+            await page.keyboard.type('/');
+            await page.waitForSelector('.chat-slash-popup');
+            assert.equal(await page.locator('.chat-slash-delete').count(), 3);
+            assert.equal(await page.locator('.chat-slash-item', { hasText: '/шаблон' }).locator('.chat-slash-delete').count(), 0);
+            const box = await page.locator('.chat-slash-delete').first().boundingBox();
+            assert.ok(box.width >= 44 && box.height >= 44 && box.x + box.width <= viewport.viewport.width, JSON.stringify(box));
+            await shot(page, `template-${viewport === PHONE ? 'phone' : 'desktop'}`);
+
+            // «Скасувати» leaves everything as it was.
+            await page.locator('.chat-slash-delete').nth(1).click();
+            await page.getByRole('button', { name: 'Скасувати' }).click();
+            await page.waitForSelector('.chat-slash-popup', { state: 'visible' });
+            assert.deepEqual(deleted, []);
+            assert.equal(await input.inputValue(), '/');
+
+            await page.locator('.chat-slash-delete').nth(1).click();
+            await page.locator('.confirm-overlay').getByRole('button', { name: 'Видалити' }).click();
+            await page.waitForFunction(() => document.querySelectorAll('.chat-slash-delete').length === 2);
+            assert.deepEqual(deleted, [2]);
+            assert.deepEqual(await names(), ['/адреса', '/акція', '/шаблон']);
+
+            await page.keyboard.press('Delete');
+            await page.locator('.confirm-overlay').getByRole('button', { name: 'Видалити' }).click();
+            await page.waitForFunction(() => document.querySelectorAll('.chat-slash-delete').length === 1);
+            assert.deepEqual(deleted, [2, 1]);
+            assert.deepEqual(chat.state.errors, []);
+
+            // A refusal keeps the template.
+            refuse = true;
+            await page.locator('.chat-slash-delete').first().click();
+            await page.locator('.confirm-overlay').getByRole('button', { name: 'Видалити' }).click();
+            await page.getByText('Шаблон не видалено').first().waitFor();
+            assert.deepEqual(await names(), ['/акція', '/шаблон']);
+            assert.equal(await input.inputValue(), '/');
+            await chat.close();
+        }
+    },
+
     // The first own message of the day gets «Сьогодні» above it, the second one does not.
     async today(browser, baseUrl) {
         const old = makeMessages(3).map(row => ({ ...row, createdAt: new Date(Date.now() - 86400000).toISOString() }));

@@ -57,9 +57,15 @@ BEGIN
 END
 $$;
 
-DROP TRIGGER IF EXISTS trg_revoke_event_guests_on_archive ON chat_channels;
-CREATE TRIGGER trg_revoke_event_guests_on_archive
-    AFTER UPDATE OF is_archived ON chat_channels
-    FOR EACH ROW
-    WHEN (NEW.is_archived IS TRUE AND OLD.is_archived IS DISTINCT FROM TRUE)
-    EXECUTE FUNCTION revoke_event_guests_on_archive();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                    WHERE tgname = 'trg_revoke_event_guests_on_archive' AND tgrelid = 'chat_channels'::regclass) THEN
+        CREATE TRIGGER trg_revoke_event_guests_on_archive
+            AFTER UPDATE OF is_archived ON chat_channels
+            FOR EACH ROW
+            WHEN (NEW.is_archived IS TRUE AND OLD.is_archived IS DISTINCT FROM TRUE)
+            EXECUTE FUNCTION revoke_event_guests_on_archive();
+    END IF;
+END
+$$;

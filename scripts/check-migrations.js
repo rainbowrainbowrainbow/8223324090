@@ -37,7 +37,9 @@ const RESERVED_MIGRATIONS = new Map([
     // claude/certificate-print-recovery owns 495-497; the audio console fault columns took 498.
     [495, '495_certificate_print_claim_recovery.sql'],
     [496, '496_certificate_printer_station_status.sql'],
-    [497, '497_certificate_print_reprint_attempts.sql']
+    [497, '497_certificate_print_reprint_attempts.sql'],
+    // claude/break-limits owns 499; event guest chats (claude/chat-guests) took 500.
+    [499, '499_profession_break_limits.sql']
 ]);
 const VERBOSE = process.argv.includes('--verbose');
 

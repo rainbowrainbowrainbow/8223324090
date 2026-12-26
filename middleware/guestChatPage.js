@@ -16,14 +16,15 @@ const POLICY = [
     "frame-ancestors 'none'"
 ].join('; ');
 
-function mountGuestChatPage(app) {
-    app.get(['/guest-chat', '/guest-chat.html'], (_req, res) => {
+function guestChatPage(file) {
+    const page = path.join(__dirname, '..', file);
+    return (_req, res) => {
         res.set('Content-Security-Policy', POLICY);
         res.set('Referrer-Policy', 'no-referrer');
         res.set('X-Frame-Options', 'DENY');
         res.set('X-Robots-Tag', 'noindex, nofollow');
-        res.sendFile(path.join(__dirname, '..', 'guest-chat.html'), { cacheControl: false });
-    });
+        res.sendFile(page, { cacheControl: false });
+    };
 }
 
-module.exports = { mountGuestChatPage, POLICY };
+module.exports = { guestChatPage, POLICY };

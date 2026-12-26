@@ -222,7 +222,7 @@ app.use('/uploads/sounds', (req, res, next) => {
 });
 mountParkGamificationPageBoundary(app);
 // Before express.static, so the guest page always gets its own strict headers.
-require('./middleware/guestChatPage').mountGuestChatPage(app);
+app.get(['/guest-chat', '/guest-chat.html'], require('./middleware/guestChatPage').guestChatPage('guest-chat.html'));
 app.use(require('./services/changelog-page').createChangelogRouter());
 // Old messages/bookmarks must reach My Day before static tasks.html is served.
 app.use(require('./middleware/taskLinkRedirect'));

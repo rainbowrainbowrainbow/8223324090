@@ -40,6 +40,8 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/certificate-image-export.css` | certificates | `feature-shared` | active | Shared in-page certificate PNG preview and save/share controls for standalone and legacy CRM flows. |
 | `css/chat-wallpapers.css` | chat | `page-scoped` | active | Eight selectable chat wallpaper themes (inline SVG, light and dark), linked directly by `chat.html`. |
 | `css/chat.css` | chat | `page-scoped-large` | active-large | Team messenger (/chat) styles in one file: chat tokens, layout, messages, attachments, panels, popups, dark mode, and responsive rules. |
+| `css/chat-guests.css` | chat | `page-scoped` | active | Manager window for guests of an event chat: link terms, confirmation and guest messages, linked directly by chat.html. |
+| `css/guest-chat.css` | chat | `page-scoped` | active | Public guest page of one event chat (/guest-chat), linked directly by guest-chat.html. |
 | `css/chat-media.css` | chat | `page-scoped` | active | Built-in sticker/GIF picker panel and catalog sticker/GIF message styles, linked directly by `chat.html`. |
 | `css/chat-notes.css` | chat | `page-scoped` | active | Channel notes tab and channel archive panel styles, linked directly by `chat.html`. |
 | `css/chat-polls.css` | chat | `page-scoped` | active | Poll cards in messages and the poll creation dialog, linked directly by `chat.html`. |

@@ -47,6 +47,7 @@ and focused tests in the same pack.
 | `guardian-ops.html` | `/guardian-ops` | guardian | canonical-page | Guardian operations console. |
 | `hr.html` | `/hr` | hr | canonical-page | HR operations page. |
 | `index.html` | `/` | timeline | root-shell | Main CRM shell and final non-API fallback. |
+| `guest-chat.html` | `/guest-chat` | chat | public-page | Public shell for one invited guest of one event chat; no staff scripts, and no data without a confirmed guest session. |
 | `install.html` | `/install` | chat | public-page | Public steps for adding the Genix Chat app to a phone. No auth scripts, API calls, or internal data. |
 | `invite.html` | `/invite` | invite | public-page | Invite/onboarding page. |
 | `leads.html` | `/sales-funnel` | leads | canonical-page | `/leads` redirects to `/sales-funnel`. |
@@ -106,6 +107,7 @@ Static root files are not all equivalent:
 - CRM exchange shell: `secret-santa.html` at `/secret-santa.html`. All exchange data uses authenticated CRM routes.
 - Public game creation: `secret-santa-organizer.html` at `/santa/create`. Only the owner link permits management.
 - Guest registration: `secret-santa-guest.html` at `/santa`. The shell contains no participant data.
+- Event guest chat: `guest-chat.html` at `/guest-chat`. The shell contains no event data; the API answers only a manager-confirmed guest session.
 - Root shell: `index.html` at `/`.
 - Public landing files: `landing/index.html`.
 - Embedded aliases: `/embed/designs`, `/embed/programs`, and

@@ -158,6 +158,7 @@ const MODES = {
     ],
     'chat-mention-ladder': ['tests/integration/chat-mention-ladder.integration.test.js'],
     'chat-guests': ['tests/integration/event-guest-chat.integration.test.js'],
+    'chat-guests-browser': ['tests/browser/event-guest-chat-actual-app.js'],
     'event-chat': ['tests/integration/event-chat-backfill.integration.test.js'],
     'my-day-full-edition': ['tests/integration/my-day-postgres.integration.test.js'],
     'my-day-park': ['tests/integration/my-day-park.integration.test.js'],

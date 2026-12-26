@@ -1,4 +1,4 @@
-# CHAT-GUESTS-01 — owner decision
+# ACCESS-2026-12-26-chat-guests — owner decision
 
 - Finding: Окремий гостьовий чат події з доступом за посиланням
 - Area: Чат · Severity: High · Red: yes

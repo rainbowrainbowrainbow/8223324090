@@ -72,7 +72,6 @@
     function add(message) {
         if (seen.has(message.id)) return;
         seen.add(message.id);
-        lastId = Math.max(lastId, message.id);
         var list = $('guestMessages');
         var atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
         var item = document.createElement('li');
@@ -92,6 +91,8 @@
             var after = lastId;
             data = await call('GET', '/' + inviteId + '/messages?after=' + after);
             data.messages.forEach(add);
+            // Only a full read moves the mark: a live message may overtake an earlier one.
+            data.messages.forEach(function (message) { lastId = Math.max(lastId, message.id); });
             // The first request returns the newest page; later ones walk forward to the end.
             if (!after) break;
         } while (data.messages.length);
@@ -202,7 +203,6 @@
         try {
             var answer = await call('POST', '/' + inviteId + '/messages', { text: field.value });
             field.value = '';
-            // Not through lastId: an earlier message may still be on its way.
             add(answer.message);
             $('guestNet').textContent = '';
         } catch (error) {

@@ -178,6 +178,11 @@ deduplication, and stale-heartbeat behavior are covered by
 | `POST /leads/webhook/universal` | leads | Universal Bearer token, required | Lead upsert: context + source + external ID | Normalized public context | Lead ID/dry-run only or 401 |
 | `POST /leads/webhook/maysternya-booking` | leads | Universal Bearer token, required | Canonical booking conflict/idempotency behavior | Forced `maysternya_doli` | Scoped booking/dry-run only or 401 |
 | `POST /leads/webhook/maysternya-availability` | leads | Universal Bearer token, required | Read-only projection | Canonical Maysternya scope | Scoped slots only or 401 |
+| `POST /guest-chat/join` | chat | Single-use link token, required | Token is consumed once, atomically | One event guest chat | Session cookie for an unconfirmed guest, or a uniform 404 |
+| `GET /guest-chat/:inviteId/me` | chat | HttpOnly guest session cookie bound to one invitation, required | Read-only | One event guest chat | Own session status or 401 |
+| `GET /guest-chat/:inviteId/messages` | chat | HttpOnly guest session cookie bound to one invitation, required | Read-only | One event guest chat | Own guest chat since confirmation, or 401/403 |
+| `POST /guest-chat/:inviteId/messages` | chat | HttpOnly guest session cookie bound to one invitation, required | Rate limited; no retry key | One event guest chat | Own message or 401/403 |
+| `GET /guest-chat/:inviteId/stream` | chat | HttpOnly guest session cookie bound to one invitation, required | Read-only; server closes it when access ends | One event guest chat | Own guest chat events or 401/403 |
 | `GET /leads/webhook/status` | leads | None: public readiness state only | No mutation | No business record access | Boolean configured flags and static dry-run instructions |
 
 All remaining entries in the public allowlist are non-integration endpoints:
@@ -192,9 +197,10 @@ machine business integrations.
 Route guards: `routes/telegram.js`, `routes/omnichannel.js`,
 `routes/checkbox-webhook.js`, `server.js`, `routes/report-bot.js`, `middleware/hermesAuth.js`, `routes/hermes.js`, `routes/hermes-schedule.js`,
 `routes/personal-accounts.js`, `routes/kleshnya.js`, `routes/music.js`, and
-`routes/leads.js`.
+`routes/leads.js`. Event guests: `routes/guest-chat.js` with `services/eventGuestChat.js`.
 
 Focused coverage: `tests/auth-boundary.test.js`,
+`tests/event-guest-chat.test.js`, `tests/integration/event-guest-chat.integration.test.js`,
 `tests/omni-provider-lifecycle.test.js`, `tests/checkbox-webhook-reconciliation.test.js`, `tests/hermes-auth.test.js`, `tests/hermes-schedule-routes.test.js`,
 `tests/personal-accounts-jwt-telegram.test.js`, `tests/kleshnya.test.js`, and
 `tests/route-smoke.test.js`.

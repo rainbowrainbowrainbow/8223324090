@@ -29,7 +29,7 @@
     }
 
     function isEventChannel(channel) {
-        return Boolean(channel) && !channel.isDm && channel.linkedEntityType === 'booking';
+        return Boolean(channel) && !channel.isDm && (channel.type === 'booking' || channel.linkedEntityType === 'booking');
     }
 
     function canManageGuests() {

@@ -134,13 +134,19 @@ async function repairDraft(db, { message, user, now = new Date() }) {
     const { rows: mentioned } = await db.query(
         `SELECT users.id, users.name, users.username FROM chat_mentions mention JOIN users ON users.id = mention.user_id
          WHERE mention.message_id = $1 ORDER BY mention.user_id`, [message.id]);
-    const owner = mentioned.find(person => people.get(person.id)?.always);
+    // Somebody who may be chosen only through a zone brings that zone along, when there is just one.
+    const zoneOf = person => {
+        const own = zones.filter(zone => zone.people.includes(person.id));
+        return own.length === 1 ? own[0].id : null;
+    };
+    const owner = mentioned.find(person => people.get(person.id)?.always || zoneOf(person));
     return {
         repair: null,
         draft: {
             title: titleFromMessage(message.content),
             deadline: deadlineFromMessage(message.content, now),
             ownerUserId: owner?.id || null,
+            repairZoneId: owner ? zoneOf(owner) : null,
             unavailable: owner ? [] : mentioned.map(taskPersonLabel)
         },
         people: [...people.values()],

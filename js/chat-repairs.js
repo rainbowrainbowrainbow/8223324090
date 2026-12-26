@@ -157,9 +157,9 @@
             dialog.setAttribute('aria-labelledby', 'chatRepairTitle');
             dialog.innerHTML = '<form><h3 class="chat-modal-title" id="chatRepairTitle">Створити ремонт</h3>' +
                 '<div class="chat-modal-field"><label for="chatRepairName">Що зламалося</label><input id="chatRepairName" name="title" type="text" maxlength="200" required value="' + esc(draft.title) + '"></div>' +
-                '<div class="chat-modal-field"><label for="chatRepairZone">Зона</label><select id="chatRepairZone" name="repairZoneId">' + options(form.zones, null, 'Не вказано') + '</select></div>' +
+                '<div class="chat-modal-field"><label for="chatRepairZone">Зона</label><select id="chatRepairZone" name="repairZoneId">' + options(form.zones, draft.repairZoneId, 'Не вказано') + '</select></div>' +
                 '<div class="chat-modal-field"><label for="chatRepairOwner">Хто полагодить</label><select id="chatRepairOwner" name="ownerUserId">' +
-                options(ownersFor(form, null), draft.ownerUserId, 'Без відповідального') + '</select>' +
+                options(ownersFor(form, draft.repairZoneId), draft.ownerUserId, 'Без відповідального') + '</select>' +
                 (draft.unavailable.length ? '<p class="chat-repair-hint">Згадано: ' + esc(draft.unavailable.join(', ')) + '. Призначити цю людину зараз не можна.</p>' : '') + '</div>' +
                 '<div class="chat-modal-field"><label for="chatRepairDeadline">Термін (за Києвом)</label><input id="chatRepairDeadline" name="deadline" type="datetime-local" value="' + esc(draft.deadline || '') + '"></div>' +
                 '<p class="chat-repair-error" role="alert"></p>' +

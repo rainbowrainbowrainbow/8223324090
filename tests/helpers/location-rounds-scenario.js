@@ -105,6 +105,9 @@ async function runLocationRoundScenario(pool) {
         assert.deepEqual(await cards(reader), { isRepairChannel: true, canCreate: true, repairs: [] });
         // A person may be chosen freely only within the usual task rules; the zone adds its own people.
         await rejects(create(first, { title: 'Кавомашина', ownerUserId: master.id }), 'REPAIR_OWNER_INVALID');
+        await pool.query('INSERT INTO chat_mentions (message_id, user_id) VALUES ($1, $2)', [messageId, master.id]);
+        const { draft } = await chatRepairs.repairDraft(pool, { message, user: first });
+        assert.deepEqual([draft.title, draft.ownerUserId, draft.repairZoneId, draft.unavailable], ['Не працює кавомашина', master.id, tech.id, []]);
         const made = await Promise.all([
             create(first, { title: 'Кавомашина', ownerUserId: master.id, repairZoneId: tech.id, deadline: `${year}-03-02T15:00` }), create(second, { title: 'Кавомашина в барі', ownerUserId: master.id, repairZoneId: tech.id })]);
         assert.deepEqual(made.map(result => result.created).sort(), [false, true]);

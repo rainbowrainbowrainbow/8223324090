@@ -67,6 +67,7 @@ async function restoreChannel(db, user, channelId, canManage) {
 // Every member's open pages re-read the channel list; the socket layer checks each recipient again.
 async function notifyChannelArchiveChange(db, channelId, archived) {
     try {
+        if (archived) await require('./eventGuestStream').recheckChannel(channelId);
         const { sendToUser } = require('./websocket');
         const { rows } = await db.query('SELECT user_id FROM chat_channel_members WHERE channel_id = $1', [channelId]);
         const type = archived ? 'chat:channel-archived' : 'chat:channel-restored';

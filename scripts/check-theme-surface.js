@@ -12,6 +12,7 @@ const { ROOT_HTML_SURFACE } = require('../config/staticSurface');
 const {
     THEME_REDIRECT_PAGES,
     THEME_STANDALONE_PAGES,
+    THEME_SYSTEM_PAGES,
     THEME_INLINE_DEBT_BUDGETS,
     THEME_CSS_DEBT_BUDGETS
 } = require('../config/themeSurface');
@@ -87,6 +88,15 @@ function checkStandalonePage(file, html, entry) {
     assertMax(file, metrics.hardColors, entry.maxHardColors, 'hardColors');
 }
 
+function checkSystemThemePage(file, html, entry) {
+    if (!html.includes('name="color-scheme" content="light dark"')) fail(`${file}: device-theme page must declare color-scheme light dark`);
+    if (!html.includes(entry.css)) fail(`${file}: device-theme page must load ${entry.css}`);
+    if (!read(entry.css).includes('@media (prefers-color-scheme: dark)')) fail(`${entry.css}: device-theme page needs dark colours`);
+    const metrics = metricForHtml(html);
+    assertMax(file, metrics.styleBytes, 0, 'styleBytes');
+    assertMax(file, metrics.inlineStyleAttrs, 0, 'inlineStyleAttrs');
+}
+
 function checkSharedCrmPage(file, html) {
     for (const css of REQUIRED_SHARED_CSS) {
         if (!html.includes(css)) fail(`${file}: missing shared theme CSS ${css}`);
@@ -117,6 +127,9 @@ function checkHtmlSurface() {
     for (const file of Object.keys(THEME_STANDALONE_PAGES)) {
         if (!knownRootFiles.has(file)) fail(`${file}: standalone theme exception is not in static surface`);
     }
+    for (const file of Object.keys(THEME_SYSTEM_PAGES)) {
+        if (!knownRootFiles.has(file)) fail(`${file}: device theme exception is not in static surface`);
+    }
     for (const file of Object.keys(THEME_INLINE_DEBT_BUDGETS)) {
         if (!knownRootFiles.has(file)) fail(`${file}: inline debt budget is not in static surface`);
     }
@@ -130,6 +143,8 @@ function checkHtmlSurface() {
         }
         if (THEME_STANDALONE_PAGES[file]) {
             checkStandalonePage(file, html, THEME_STANDALONE_PAGES[file]);
+        } else if (THEME_SYSTEM_PAGES[file]) {
+            checkSystemThemePage(file, html, THEME_SYSTEM_PAGES[file]);
         } else {
             checkSharedCrmPage(file, html);
         }

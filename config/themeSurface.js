@@ -29,6 +29,15 @@ const THEME_STANDALONE_PAGES = {
     }
 };
 
+// Public pages for people without a CRM theme setting: they follow the device theme.
+const THEME_SYSTEM_PAGES = {
+    'guest-chat.html': {
+        owner: 'chat',
+        css: 'css/guest-chat.css',
+        reason: 'Guest page of an event chat; its strict policy allows no inline script or style.'
+    }
+};
+
 const THEME_INLINE_DEBT_BUDGETS = {
     'art-director.html': { owner: 'art-director', maxStyleBytes: 14000, maxInlineStyleAttrs: 34, maxHardColors: 70 },
     'center.html': { owner: 'center', maxStyleBytes: 54000, maxInlineStyleAttrs: 34, maxHardColors: 290 },
@@ -68,6 +77,7 @@ const THEME_CSS_DEBT_BUDGETS = {
 module.exports = {
     THEME_REDIRECT_PAGES,
     THEME_STANDALONE_PAGES,
+    THEME_SYSTEM_PAGES,
     THEME_INLINE_DEBT_BUDGETS,
     THEME_CSS_DEBT_BUDGETS
 };

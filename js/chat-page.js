@@ -5477,6 +5477,9 @@
         if (_polls && _currentChannel) _polls.openForm(_currentChannel.id);
     });
 
+    // Guests of an event chat: a separate conversation, see js/chat-guests.js.
+    var _guests = window.ChatGuests ? window.ChatGuests.create({ api: _api }) : null;
+
     // «Архів»: the server lists archived channels and checks the right to restore them.
     var _archivingChannelId = null;
     var _archive = window.ChatArchive ? window.ChatArchive.create({
@@ -5798,6 +5801,7 @@
     function _renderChatHeader(channel) {
         var header = document.querySelector('.chat-header');
         var nameEl = document.getElementById('chatHeaderName');
+        if (_guests) _guests.watch(channel);
         if (!channel) {
             if (header) header.removeAttribute('data-chat-kind');
             return;

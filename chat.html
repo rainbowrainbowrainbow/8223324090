@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="css/chat-media.css?v=0.86.50">
     <link rel="stylesheet" href="css/chat-notes.css?v=0.86.50">
     <link rel="stylesheet" href="css/chat-polls.css?v=0.86.50">
+    <link rel="stylesheet" href="css/chat-guests.css?v=0.86.50">
     <link rel="stylesheet" href="css/pwa-hints.css?v=0.86.50">
     <link rel="stylesheet" href="css/dark-mode.css?v=0.86.50">
     <link rel="stylesheet" href="css/responsive.css?v=0.86.50">
@@ -170,6 +171,9 @@
                             </button>
                             <button type="button" class="chat-header-action-btn" id="chatInfoBtn" data-kind-only="channel" title="Учасники каналу" aria-label="Учасники каналу">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                            </button>
+                            <button type="button" class="chat-header-action-btn" id="chatGuestsHeaderBtn" title="Гості події" aria-label="Гості події" hidden>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17"/><path d="M2 21h20"/><path d="M12 12h.01"/><path d="M19 9v6"/><path d="M22 12h-6"/></svg><span data-guests-count></span>
                             </button>
                             <div class="chat-more-wrapper">
                                 <button type="button" class="chat-header-action-btn" id="chatMoreBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="chatMoreMenu" title="Ще" aria-label="Ще">
@@ -547,6 +551,7 @@
     <script src="js/chat-notes.js?v=0.86.50" defer></script>
     <script src="js/chat-archive.js?v=0.86.50" defer></script>
     <script src="js/chat-polls.js?v=0.86.50" defer></script>
+    <script src="js/chat-guests.js?v=0.86.50" defer></script>
     <script src="js/chat-page.js?v=0.86.50" defer></script>
     <script src="js/ui.js?v=0.86.50"></script>
     <script src="js/alerts.js?v=0.86.50"></script>

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <meta name="color-scheme" content="light dark">
+    <title>Чат події</title>
+    <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
+    <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
+    <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
+    <link rel="stylesheet" href="/css/guest-chat.css?v=0.86.50">
+    <script src="/js/guest-chat.js?v=0.86.50" defer></script>
+</head>
+<body>
+    <main class="guest" id="guestApp">
+        <header class="guest-head">
+            <h1>Чат події</h1>
+            <p id="guestSub"></p>
+        </header>
+
+        <section class="guest-card" id="guestLoading" role="status"><p>Відкриваємо чат…</p></section>
+
+        <form class="guest-card" id="guestJoin" hidden novalidate>
+            <h2>Як вас звати?</h2>
+            <p>Це ім’я побачать менеджер та інші гості події.</p>
+            <label for="guestName">Ваше ім’я</label>
+            <input id="guestName" type="text" maxlength="60" autocomplete="name" required aria-describedby="guestJoinError">
+            <p class="guest-error" id="guestJoinError" role="alert"></p>
+            <button type="submit">Приєднатися</button>
+        </form>
+
+        <section class="guest-card" id="guestWaiting" hidden role="status">
+            <h2>Чекаємо на менеджера</h2>
+            <p>Менеджер має підтвердити ваш вхід. Чат відкриється сам, сторінку можна не оновлювати.</p>
+        </section>
+
+        <section class="guest-card" id="guestClosed" hidden role="alert">
+            <h2 id="guestClosedTitle"></h2>
+            <p id="guestClosedText"></p>
+            <button type="button" id="guestRetry" hidden>Спробувати ще раз</button>
+        </section>
+
+        <section class="guest-chat" id="guestChat" hidden aria-label="Розмова">
+            <p class="guest-net" id="guestNet" role="status"></p>
+            <ol class="guest-messages" id="guestMessages" aria-live="polite" tabindex="0" aria-label="Повідомлення"></ol>
+            <form class="guest-send" id="guestSend">
+                <textarea id="guestText" rows="1" maxlength="2000" aria-label="Повідомлення" placeholder="Повідомлення"></textarea>
+                <button type="submit">Надіслати</button>
+                <p class="guest-error" id="guestSendError" role="alert"></p>
+            </form>
+        </section>
+    </main>
+    <noscript>Щоб відкрити чат, увімкніть JavaScript у браузері.</noscript>
+</body>
+</html>

@@ -92,6 +92,7 @@ const MODES = {
         'tests/integration/chat-foreign-ids.test.js',
         'tests/integration/chat-notes-archive.test.js',
         'tests/integration/chat-thread-saved.test.js',
+        'tests/integration/event-guest-chat.integration.test.js',
         'tests/integration/business-general-chat.test.js',
         'tests/integration/work-readiness-workflow.test.js',
         'tests/integration/baseline-access-qa-lifecycle.test.js',
@@ -156,6 +157,8 @@ const MODES = {
         'tests/integration/chat-mention-ladder.integration.test.js'
     ],
     'chat-mention-ladder': ['tests/integration/chat-mention-ladder.integration.test.js'],
+    'chat-guests': ['tests/integration/event-guest-chat.integration.test.js'],
+    'chat-guests-browser': ['tests/browser/event-guest-chat-actual-app.js'],
     'event-chat': ['tests/integration/event-chat-backfill.integration.test.js'],
     'my-day-full-edition': ['tests/integration/my-day-postgres.integration.test.js'],
     'my-day-park': ['tests/integration/my-day-park.integration.test.js'],

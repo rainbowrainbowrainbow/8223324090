@@ -165,6 +165,20 @@ const CSS_SURFACE = [
         reason: 'Team messenger (/chat) styles in one file: chat tokens, layout, messages, attachments, panels, popups, dark mode, and responsive rules.'
     },
     {
+        file: 'css/chat-guests.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Manager window for guests of an event chat: link terms, confirmation and guest messages, linked directly by chat.html.'
+    },
+    {
+        file: 'css/guest-chat.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Public guest page of one event chat (/guest-chat), linked directly by guest-chat.html.'
+    },
+    {
         file: 'css/chat-media.css',
         owner: 'chat',
         category: 'page-scoped',

@@ -1307,12 +1307,19 @@ const ACTION_PERMISSIONS = Object.freeze([
         key: 'chat.channels.manage', label: 'Керування учасниками будь-якого каналу чату', group: 'chat',
         defaultRoles: ['creator', 'director', 'admin'], risk: 'high',
         accessFixStream: 'S5',
-        backendConsumers: [source('routes/chat.js', 'function canManageAllChatChannels', { enforces: true })],
-        frontendConsumers: [source('js/chat-page.js', '_currentChannel.canManage === true', { enforces: true })],
+        backendConsumers: [
+            source('routes/chat.js', 'function canManageAllChatChannels', { enforces: true }),
+            source('routes/event-guest-chat.js', "router.use(requireAction('chat.channels.manage'))", { enforces: true })
+        ],
+        frontendConsumers: [
+            source('js/chat-page.js', '_currentChannel.canManage === true', { enforces: true }),
+            source('js/chat-guests.js', "canAccess('chat.channels.manage')", { enforces: true })
+        ],
         apiConsumers: [
             api('routes/chat.js', 'POST /api/chat/channels', null, 'Enforced by canManageAllChatChannels: only management creates an ordinary channel.'),
             api('routes/chat.js', 'POST/DELETE /api/chat/channels/:id/members, PATCH/DELETE /api/chat/channels/:id', null, 'Enforced by canManageChatChannel; the channel creator also manages own channel, self-leave and the guardian invite stay open to members.'),
-            api('routes/chat.js', 'POST /api/chat/room-channels/init', null, 'Enforced by canManageAllChatChannels.')
+            api('routes/chat.js', 'POST /api/chat/room-channels/init', null, 'Enforced by canManageAllChatChannels.'),
+            api('routes/event-guest-chat.js', '/api/event-guest-chat/:channelId/*', 'chat.channels.manage', 'ACCESS-2026-12-26-chat-guests. Invites, confirms and revokes event guests and reads the guest chat; also needs access to that event chat. Creating the channel is not enough.')
         ],
         notes: 'AC-19. The channel owner (chat_channels.created_by) may manage their own channel without this right. Creating an ordinary channel also needs this right.'
     }),

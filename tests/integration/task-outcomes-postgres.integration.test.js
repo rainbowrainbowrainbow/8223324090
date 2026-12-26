@@ -14,7 +14,25 @@ test('task outcomes, excuses and overdue signals work on the real schema', { ski
     const db = new Pool({ connectionString: target.url.toString(), options: '-c timezone=UTC' });
     t.after(() => db.end());
 
-    const { decideTaskExcuse, requestTaskExcuse, setTaskOutcome } = require('../../services/taskOutcome');
+    // The routes run these actions in their own transaction; `pool` stands for the caller's open one.
+    const inTransaction = action => async (id, body, actor, options) => {
+        const client = await db.connect();
+        try {
+            await client.query('BEGIN');
+            const result = await action(id, body, actor, { ...options, pool: client });
+            await client.query('COMMIT');
+            return result;
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    };
+    const outcomes = require('../../services/taskOutcome');
+    const decideTaskExcuse = inTransaction(outcomes.decideTaskExcuse);
+    const requestTaskExcuse = inTransaction(outcomes.requestTaskExcuse);
+    const setTaskOutcome = inTransaction(outcomes.setTaskOutcome);
     const { runTaskOverdueSignals } = require('../../services/taskOverdueSignals');
     const { taskKpiStatusSql, taskTerminalExclusionSql } = require('../../services/taskAutomationPolicy');
     const { createTask } = require('../../services/taskEngine');
@@ -27,7 +45,7 @@ test('task outcomes, excuses and overdue signals work on the real schema', { ski
     const director = await user('director', 'director');
     const stranger = await user('stranger', 'waiter');
     const notices = [];
-    const options = { pool: db, sourceSurface: 'profile_my_cabinet', deliver: async message => { notices.push(message); } };
+    const options = { sourceSurface: 'profile_my_cabinet', deliver: async message => { notices.push(message); } };
 
     async function task(title, deadline, extra = {}) {
         const created = await createTask({

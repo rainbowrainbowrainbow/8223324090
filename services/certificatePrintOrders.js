@@ -44,7 +44,7 @@ async function reserveOrder(client, target, operatorId, requestId, payload) {
     );
     if (inserted.rows.length) return { created: true, row: inserted.rows[0] };
     const existing = await client.query(
-        `SELECT *, request_payload = $3::jsonb AS same_request FROM certificate_print_orders
+        `SELECT *, ${EFFECTIVE_STATUS}, request_payload = $3::jsonb AS same_request FROM certificate_print_orders
          WHERE operator_id = $1 AND request_id = $2`,
         [operatorId, requestId, payload]
     );
@@ -52,8 +52,10 @@ async function reserveOrder(client, target, operatorId, requestId, payload) {
 }
 
 const REPRINTABLE_STATUSES = new Set(['submitted', 'failed', 'unknown', 'expired']);
-// Orders older than this are never handed to the printer; the operator must requeue them explicitly.
-const PRINTABLE_SINCE = "now() - interval '24 hours'";
+// A queued order older than this is never handed out; the operator must requeue it explicitly.
+const PRINTABLE_SINCE = "now() - interval '30 minutes'";
+// A job already claimed can be recovered by its own claim ID for longer, but not indefinitely.
+const RECOVERABLE_SINCE = "now() - interval '24 hours'";
 const EFFECTIVE_STATUS = `CASE WHEN status = 'processing' AND claimed_at < now() - interval '5 minutes' THEN 'unknown'
     WHEN status = 'queued' AND created_at <= ${PRINTABLE_SINCE} THEN 'expired' ELSE status END AS status`;
 
@@ -145,7 +147,7 @@ async function claimRecoverable(pool, target, claimId) {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [lock]);
         const scope = [target.locationId, target.deviceId, claimId];
         const existing = await client.query(
-            `SELECT id, status, created_at > ${PRINTABLE_SINCE} AS printable FROM certificate_print_orders
+            `SELECT id, status, created_at > ${RECOVERABLE_SINCE} AS printable FROM certificate_print_orders
              WHERE location_id = $1 AND device_id = $2 AND claim_request_id = $3`, scope);
         let selected = existing.rows[0];
         if (!selected) {

@@ -117,7 +117,7 @@ test('transactional order, retry deduplication, isolated claims and terminal pri
             const age = (id, interval) => db.query(
                 'UPDATE certificate_print_orders SET created_at = now() - $2::interval WHERE id = $1', [id, interval]);
             const stale = (await reprint(7, attemptId)).order.id;
-            await age(stale, '24 hours');
+            await age(stale, '30 minutes');
             assert.equal(await orders.claim(db, target), null, 'the legacy claim skips a stale order');
             assert.equal(await orders.claimRecoverable(db, target, randomUUID()), null, 'the recoverable claim skips a stale order');
             assert.equal((await orders.status(db, 7, stale)).status, 'expired');
@@ -126,12 +126,20 @@ test('transactional order, retry deduplication, isolated claims and terminal pri
             assert.equal((await orders.listRecent(db, 7, target)).find(item => item.id === stale).canReprint, true);
             const requeued = await reprint(7, stale);
             assert.equal(requeued.created, true, 'an operator can explicitly requeue a stale order');
-            await age(requeued.order.id, '23 hours');
+            await age(requeued.order.id, '29 minutes');
             const lateClaimId = randomUUID();
             assert.equal((await orders.claimRecoverable(db, target, lateClaimId)).id, requeued.order.id);
+            await age(requeued.order.id, '2 hours');
+            assert.equal((await orders.claimRecoverable(db, target, lateClaimId)).id, requeued.order.id,
+                'a job already claimed is still recovered by its claim ID');
             await age(requeued.order.id, '25 hours');
             assert.equal(await orders.claimRecoverable(db, target, lateClaimId), null, 'a saved claim cannot print a stale order');
             assert.equal(await orders.claim(db, target), null, 'the stale source stays out of the queue');
+            assert.equal(await orders.finish(db, target, requeued.order.id, 'failed'), true);
+            const legacy = await reprint(7, requeued.order.id);
+            await age(legacy.order.id, '29 minutes');
+            assert.equal((await orders.claim(db, target)).id, legacy.order.id, 'the legacy claim still prints a fresh order');
+            await db.query('DELETE FROM certificate_print_orders WHERE id = $1', [legacy.order.id]);
             await db.query('DELETE FROM certificate_print_orders WHERE id = $1', [requeued.order.id]);
             await db.query('DELETE FROM certificate_print_orders WHERE id = $1', [stale]);
 

@@ -63,6 +63,24 @@ function bookingWithActualWorkflow(overrides = {}) {
     };
 }
 
+test('actual menu includes each linked activity, host fee and program discount once before confirmed deposits', () => {
+    const primary = bookingWithActualWorkflow({ price: 4000, finalTotal: 4200 });
+    primary.extra_data.bookingPackage.programBasePrice = 1000;
+    primary.extra_data.extraHost = { amount: 700 };
+    primary.extra_data.promotion = { discountAmount: 200 };
+    const summary = buildBanquetSummary({
+        businessContext: 'event_genix',
+        mainBooking: primary,
+        linkedBookings: [{ id: 'B2', status: 'confirmed', program_name: 'Show', price: 600, business_context: 'event_genix' }],
+        canonicalDepositProjection: {
+            status: 'accountant_verified', deposit: { status: 'accountant_verified', paidAmount: 300 }
+        }
+    });
+    assert.equal(summary.totals.menuChargedSubtotal, 2500);
+    assert.equal(summary.totals.orderTotal, 4600);
+    assert.equal(summary.finance.amountDue, 4300);
+});
+
 test('banquet summary exposes actual menu operational projection and charged subtotal', () => {
     const summary = buildBanquetSummary({
         mainBooking: bookingWithActualWorkflow(),

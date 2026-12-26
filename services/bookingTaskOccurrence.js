@@ -5,13 +5,14 @@ const { taskControlMeta } = require('./taskDetailContract');
 const { findBookingPinataArtwork } = require('./bookingPinataCatalog');
 const { canViewTask } = require('./taskPolicy');
 
-const BOOKING_ACTIONS = new Set(['pinata_print', 'banquet_tables', 'tshirt_sizes', 'room_preparation', 'equipment_check', 'day_of_preparation', 'cleaning']);
+const BOOKING_ACTIONS = new Set(['pinata_print', 'banquet_tables', 'tshirt_sizes', 'tshirt_order', 'room_preparation', 'equipment_check', 'day_of_preparation', 'cleaning']);
 const REVIEWABLE_REASONS = new Set(['booking_rule_no_longer_applies', 'booking_rule_cancelled',
     'booking_rule_expired', 'booking_rule_missed', 'booking_rule_confirmation_unknown',
     'booking_rule_late_confirmation', 'booking_rule_merged']);
 const TITLE_HINTS = {
     pinata_print: /(?=.*пін[ь’']?ят)(?=.*друк)/iu,
     banquet_tables: /(?=.*ст[іо]л)(?=.*(?:сервірув|накри|підготув|підготов))/iu,
+    tshirt_order: /замов(?:ити|лення).{0,50}футболок/iu,
     tshirt_sizes: /(?=.*футболок)(?=.*розмір)/iu,
     cleaning: /прибира/iu
 };

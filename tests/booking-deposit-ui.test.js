@@ -18,6 +18,18 @@ function functionBlock(source, name) {
     return source.slice(start, next >= 0 ? next : source.length);
 }
 
+test('booking drawer deducts only the amount received and confirmed by accounting', () => {
+    const source = read('js/booking.js');
+    const amount = vm.runInNewContext(`(${functionBlock(source, 'confirmedBookingDepositAmount')})`);
+    const deposit = { amount: 600, expectedAmount: 600 };
+    assert.equal(amount({ state: 'pending', deposit }), 0);
+    assert.equal(amount({ state: 'verified', deposit }), 0);
+    assert.equal(amount({ state: 'verified', deposit: { ...deposit, paidAmount: 450 } }), 450);
+    assert.equal(amount({ state: 'cancelled', deposit: { ...deposit, paidAmount: 450 } }), 0);
+    assert.equal(amount({ state: 'verified', deposit: { amount: 500 } }), 500);
+    assert.match(functionBlock(source, 'renderBookingPackageSummary'), /depositHydration\.confirmedAmount/);
+});
+
 test('booking banquet detail renders backend-backed deposit status field', () => {
     const api = read('js/api.js');
     const booking = read('js/booking.js');

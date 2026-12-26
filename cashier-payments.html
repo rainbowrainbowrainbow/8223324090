@@ -239,6 +239,15 @@
                         </div>
                     </div>
                     <div id="defaultCheckoutActions" class="cashier-checkout-actions">
+                        <details id="cashierPromo" class="hidden" style="grid-column:1/-1;width:100%;min-width:0">
+                            <summary style="cursor:pointer;font-weight:700;padding:10px 0">Промокод та лояльність</summary>
+                            <label class="cashier-field"><span>Промокод</span><input id="cashierPromoCode" maxlength="40" autocomplete="off" placeholder="Введіть код"></label>
+                            <label class="cashier-field"><span>Клієнт для лояльності або особистого ліміту</span><input id="cashierPromoSearch" type="search" autocomplete="off" placeholder="Ім’я або телефон"></label>
+                            <select class="hidden" style="width:100%;min-height:42px" id="cashierPromoCustomer" aria-label="Оберіть клієнта"></select>
+                            <button type="button" id="cashierPromoApply" class="btn-page-secondary">Застосувати</button>
+                            <button type="button" id="cashierPromoClear" class="btn-page-secondary">Прибрати</button>
+                            <p id="cashierPromoResult" aria-live="polite" class="cashier-help"></p>
+                        </details>
                         <fieldset id="paymentTenderGroup" class="cashier-tender-group">
                             <legend>Спосіб оплати</legend>
                             <label><input type="radio" name="paymentTender" value="cash" checked> Готівка</label>
@@ -268,6 +277,7 @@
                             <tbody id="paymentItemsBody"><tr><td colspan="4" class="cashier-empty">Оплату ще не створено.</td></tr></tbody>
                         </table>
                     </div>
+                    <p id="cashierPromoReceipt" class="cashier-help" aria-live="polite"></p>
                     <div class="cashier-total-row"><span>До сплати</span><strong id="paymentTotalAmount">0,00 ₴</strong></div>
                     <p id="confirmDisabledReason" class="cashier-help" aria-live="polite"></p>
                     <div id="cashConfirmationPanel" class="cashier-confirm-panel">

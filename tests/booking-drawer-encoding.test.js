@@ -785,8 +785,8 @@ test('booking drawer controls keep reliable hit targets and footer spacing', () 
     assert.match(bookingJs, /return isRoomFirstTimelineView\(\) && timelineKitchenEnabled\(\);/);
     assert.match(bookingJs, /function isBookingLeadDetailsEnabled\(\) \{\s*return false;/);
     assert.match(bookingJs, /ROOM_FIRST_BANQUET_SERVICE_LINE_ID = 'banquet-service'/);
-    assert.match(bookingJs, /const hasEvent = roomFirst \? false : true;/);
-    assert.match(bookingJs, /eventFields\.hidden = roomFirst;/);
+    assert.match(bookingJs, /const hasEvent = getBookingWorkspaceHasEvent\(\);/);
+    assert.match(bookingJs, /eventFields\.hidden = !hasEvent;/);
     assert.match(bookingJs, /prefillRoomFirstCustomerFromRoomLine/);
     assert.match(bookingJs, /openAnimationBookingInAnimatorView/);
     assert.match(bookingJs, /Оберіть програму події/);

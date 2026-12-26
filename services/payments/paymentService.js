@@ -1,4 +1,6 @@
 'use strict';
+const promo = require('./promotionQuote');
+const promoMinor = value => BigInt(require('../promotions').money(value));
 const { TestDrainError, lockFiscalRegister, assertRegisterAccepting } = require('./testDrainGate');
 
 const crypto = require('node:crypto');
@@ -831,9 +833,11 @@ async function createAdmissionTicketPaymentOrder({
     const fiscalScope = normalizeRequiredPaymentScope(body);
     const { crmProfileKey, locationAlias, registerAlias } = fiscalScope;
     const { tender, paymentMethod } = normalizeTender(body.tender || body.paymentMethod || body.payment_method);
+    const requestedPromo = promo.request(body);
     const admissionTicketInput = body.admissionTicket || body.admission_ticket || {};
     const selectedCashierBindingId = normalizeOptionalCashierBindingId(body);
     const requestFingerprint = fingerprint({
+        ...(requestedPromo ? { requestedPromo } : {}),
         endpoint: 'create_admission_ticket_payment_order',
         crmProfileKey,
         locationAlias,
@@ -940,7 +944,9 @@ async function createAdmissionTicketPaymentOrder({
             throw new PaymentServiceError('admission_snapshot_invalid', 'Admission ticket snapshot is not valid for payment', { status: 409 });
         }
 
-        const totalAmountMinor = uahWholeToMinor(quote.ticketSubtotal, 'ticketSubtotal');
+        const promotionParams={...requestedPromo,businessContext:fiscalRoute?.businessContext || crmProfileKey,lock:true,user};
+        const promotion = requestedPromo ? await promo.tickets(client,promotionParams,quote) : null;
+        const totalAmountMinor = promotion ? promoMinor(promotion.quote.finalPrice) : uahWholeToMinor(quote.ticketSubtotal, 'ticketSubtotal');
         if (totalAmountMinor <= 0n) {
             throw new PaymentServiceError('admission_snapshot_empty', 'Admission ticket payment amount must be greater than zero', { status: 422 });
         }
@@ -960,6 +966,7 @@ async function createAdmissionTicketPaymentOrder({
         const orderKey = `${ORDER_SOURCE_TYPE}:${mapping.crm_profile_key}:${mapping.location_alias}:${mapping.register_alias}:${sourceId}`;
         const sourceSnapshot = {
             source: ORDER_SOURCE_TYPE,
+            ...promo.snapshot(promotion?.quote),
             source_mode: 'standalone_walk_in',
             sale_uuid: saleUuid,
             request_fingerprint: requestFingerprint,
@@ -1024,12 +1031,13 @@ async function createAdmissionTicketPaymentOrder({
         }
         const order = inserted.rows[0];
 
+        if (promotion) await promo.reserve(client,order,promotionParams,promotion.quote);
         let lineNumber = 0;
-        for (const line of quote.ticketLines) {
+        for (const line of promotion?.lines || quote.ticketLines) {
             lineNumber += 1;
             const itemMapping = mappingByItemCode.get(String(line.ticketTypeCode || '').trim());
-            const unitPriceMinor = uahWholeToMinor(line.unitPriceUah, `ticketLines[${lineNumber}].unitPriceUah`);
-            const totalLineMinor = uahWholeToMinor(line.subtotalUah, `ticketLines[${lineNumber}].subtotalUah`);
+            const unitPriceMinor = promotion ? promoMinor(line.unitPriceUah) : uahWholeToMinor(line.unitPriceUah, `ticketLines[${lineNumber}].unitPriceUah`);
+            const totalLineMinor = promotion ? promoMinor(line.subtotalUah) : uahWholeToMinor(line.subtotalUah, `ticketLines[${lineNumber}].subtotalUah`);
             const quantityMillis = quantityToMillis(line.quantity, `ticketLines[${lineNumber}].quantity`);
             await client.query(
                 `INSERT INTO payment_order_items (
@@ -1903,6 +1911,8 @@ async function getPaymentOrderDetails({
 }
 
 function paymentErrorResponse(error) {
+    if (error.message==='promo_hold_expired') return {status:409,body:{success:false,code:'promo_hold_expired',error:'Резерв коду минув. Скасуйте чернетку та перевірте код знову.'}};
+    if (error.code?.startsWith('promo_')) return {status:error.status || 422,body:{success:false,code:error.code,error:error.message}};
     if (error instanceof PaymentServiceError
         || error instanceof TestDrainError
         || error instanceof PaymentWorkflowError

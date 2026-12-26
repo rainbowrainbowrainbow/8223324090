@@ -90,6 +90,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -643,6 +648,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -1084,6 +1104,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -1637,6 +1662,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -2058,6 +2098,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -2611,6 +2656,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -3032,6 +3092,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -3585,6 +3650,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -4006,6 +4086,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -4559,6 +4644,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -4980,6 +5080,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -5533,6 +5638,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -5954,6 +6074,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -6507,6 +6632,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -6943,6 +7083,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -7498,6 +7643,21 @@
           "action": "products.manage",
           "before": false,
           "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
+          "before": false,
+          "after": true
         },
         {
           "action": "center.prices.manage",
@@ -7827,6 +7987,11 @@
           "after": true
         },
         {
+          "capability": "action:promos.apply",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:timeline.resources.manage",
           "before": false,
           "after": true
@@ -7943,6 +8108,11 @@
         },
         {
           "page": "/center",
+          "before": false,
+          "after": false
+        },
+        {
+          "page": "/promos",
           "before": false,
           "after": false
         },
@@ -8500,6 +8670,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -8931,6 +9116,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -9484,6 +9674,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -9905,6 +10110,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -10458,6 +10668,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -10899,6 +11124,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -11452,6 +11682,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -11878,6 +12123,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -12431,6 +12681,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -12882,6 +13147,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -13435,6 +13705,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -13881,6 +14166,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -14434,6 +14724,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -14895,6 +15200,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -15448,6 +15758,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": true
         },
@@ -15834,6 +16159,11 @@
           "after": true
         },
         {
+          "capability": "action:promos.apply",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:certificates.manage",
           "before": false,
           "after": true
@@ -16015,6 +16345,11 @@
         },
         {
           "page": "/center",
+          "before": false,
+          "after": false
+        },
+        {
+          "page": "/promos",
           "before": false,
           "after": false
         },
@@ -16572,6 +16907,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -17118,6 +17468,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": false,
           "after": false
@@ -17671,6 +18026,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -18177,6 +18547,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": true,
           "after": true
@@ -18730,6 +19105,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -19251,6 +19641,11 @@
           "after": false
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": false
+        },
+        {
           "page": "/art",
           "before": true,
           "after": true
@@ -19804,6 +20199,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": true
         },
@@ -20170,6 +20580,11 @@
           "after": true
         },
         {
+          "capability": "action:promos.apply",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:dashboard.widget.bookings_today",
           "before": false,
           "after": true
@@ -20367,6 +20782,11 @@
         {
           "page": "/center",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/promos",
+          "before": false,
           "after": true
         },
         {
@@ -20923,6 +21343,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": false
         },
@@ -21234,6 +21669,11 @@
       ],
       "changes": [
         {
+          "capability": "page:/promos",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:hr.attendance.view",
           "before": false,
           "after": true
@@ -21285,6 +21725,11 @@
         },
         {
           "capability": "action:finance.deposits.confirm",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.report",
           "before": false,
           "after": true
         },
@@ -21467,6 +21912,11 @@
           "page": "/center",
           "before": true,
           "after": true
+        },
+        {
+          "page": "/promos",
+          "before": false,
+          "after": false
         },
         {
           "page": "/art",
@@ -22022,6 +22472,21 @@
         },
         {
           "action": "products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "promos.apply",
           "before": false,
           "after": true
         },
@@ -22373,6 +22838,11 @@
           "after": true
         },
         {
+          "capability": "action:promos.apply",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:center.prices.manage",
           "before": false,
           "after": true
@@ -22640,6 +23110,11 @@
         {
           "page": "/center",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/promos",
+          "before": false,
           "after": true
         },
         {
@@ -23200,6 +23675,21 @@
           "after": true
         },
         {
+          "action": "promos.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.apply",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "center.prices.manage",
           "before": false,
           "after": true
@@ -23507,6 +23997,11 @@
       ],
       "changes": [
         {
+          "capability": "page:/promos",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:hr.attendance.view",
           "before": false,
           "after": true
@@ -23548,6 +24043,21 @@
         },
         {
           "capability": "action:products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.report",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.apply",
           "before": false,
           "after": true
         },
@@ -23832,6 +24342,11 @@
           "after": true
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/art",
           "before": true,
           "after": true
@@ -24389,6 +24904,21 @@
           "after": true
         },
         {
+          "action": "promos.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.apply",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "center.prices.manage",
           "before": false,
           "after": true
@@ -24696,6 +25226,11 @@
       ],
       "changes": [
         {
+          "capability": "page:/promos",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:hr.attendance.view",
           "before": false,
           "after": true
@@ -24752,6 +25287,21 @@
         },
         {
           "capability": "action:products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.report",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.apply",
           "before": false,
           "after": true
         },
@@ -25061,6 +25611,11 @@
           "after": true
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/art",
           "before": true,
           "after": true
@@ -25618,6 +26173,21 @@
           "after": true
         },
         {
+          "action": "promos.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.apply",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "center.prices.manage",
           "before": false,
           "after": true
@@ -25925,6 +26495,11 @@
       ],
       "changes": [
         {
+          "capability": "page:/promos",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:hr.attendance.view",
           "before": false,
           "after": true
@@ -26026,6 +26601,21 @@
         },
         {
           "capability": "action:products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.report",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.apply",
           "before": false,
           "after": true
         },
@@ -26395,6 +26985,11 @@
           "after": true
         },
         {
+          "page": "/promos",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/art",
           "before": true,
           "after": true
@@ -26952,6 +27547,21 @@
           "after": true
         },
         {
+          "action": "promos.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.report",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "promos.apply",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "center.prices.manage",
           "before": false,
           "after": true
@@ -27269,6 +27879,11 @@
           "after": true
         },
         {
+          "capability": "page:/promos",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:hr.attendance.view",
           "before": false,
           "after": true
@@ -27375,6 +27990,21 @@
         },
         {
           "capability": "action:products.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.report",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:promos.apply",
           "before": false,
           "after": true
         },

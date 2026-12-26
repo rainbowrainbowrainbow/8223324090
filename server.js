@@ -616,6 +616,9 @@ app.get('/analytics', (req, res) => {
     const mode = requested === 'overview' || requested === 'operations' ? requested : 'insights';
     res.redirect(301, `/finance?mode=${encodeURIComponent(mode)}`);
 });
+app.get('/promos', (req, res) => {
+    res.sendFile(path.join(__dirname, 'center.html'));
+});
 app.get('/center', (req, res) => {
     res.sendFile(path.join(__dirname, 'center.html'));
 });

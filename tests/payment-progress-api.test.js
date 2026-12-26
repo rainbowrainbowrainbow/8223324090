@@ -25,7 +25,7 @@ function evaluate(relative, dependencies) {
 
 function loadService(dbPool, authorize) {
     const dependencies = Object.fromEntries([
-        './testDrainGate', '../admissionTickets', '../businessContext', './money', './cashierOperationsService',
+        './testDrainGate', './promotionQuote', '../admissionTickets', '../businessContext', './money', './cashierOperationsService',
         './paymentStateMachine', './paymentOutboxWakeup', './paymentReadinessService', '../checkbox/config'
     ].map(id => [id, deniedExports]));
     return evaluate('services/payments/paymentService.js', {

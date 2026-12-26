@@ -323,6 +323,22 @@ async function withApp(rows, fn) {
     }
 }
 
+test('linked-atomic requires a full edit to reprice a paid host on resize', async () => {
+    await withApp([
+        bookingRow({ extra_data: { extraHost: { amount: 700, minutes: 60, lineId: 'line-2' } } }),
+        bookingRow({ id: 'BK-2026-0002', line_id: 'line-2', program_id: 'anim_extra', linked_to: 'BK-2026-0001' })
+    ], async ({ baseUrl, state }) => {
+        const res = await request(baseUrl, {
+            main: { duration: 90 },
+            linked: [{ id: 'BK-2026-0002', duration: 90 }],
+            historyAction: 'resize'
+        });
+        assert.equal(res.status, 409);
+        assert.equal(res.data.code, 'EXTRA_HOST_FULL_EDIT_REQUIRED');
+        assert.deepEqual(state.tx, ['BEGIN', 'ROLLBACK']);
+    });
+});
+
 test('linked-atomic updates main and linked bookings in one committed transaction', async () => {
     await withApp([
         bookingRow({ id: 'BK-2026-0001', time: '10:00', line_id: 'line-1' }),

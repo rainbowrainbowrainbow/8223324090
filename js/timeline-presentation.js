@@ -190,7 +190,8 @@
         const fullName = stripDurationText(rawName || bookingTitleTail || label || programCode);
         const haystack = `${category} ${programCode} ${label} ${rawName}`;
         const isPinata = isPinataActivity(source, booking, haystack, options);
-        const categoryCode = isPinata ? CATEGORY_CODES.pinata : categoryCodeFor(category, haystack);
+        const roomLabel = programCode === 'ROOM_RESERVE' ? 'Резерв' : programCode === 'ROOM_RENTAL' ? 'Оренда' : '';
+        const categoryCode = roomLabel ? '' : (isPinata ? CATEGORY_CODES.pinata : categoryCodeFor(category, haystack));
         const configuredCode = cleanText(source.timelineCode || source.timeline_code || booking?.timelineCode || booking?.timeline_code);
         const strippedConfigured = removeCategoryPrefix(configuredCode, categoryCode);
         const strippedProgram = removeCategoryPrefix(programCode || label, categoryCode);
@@ -198,7 +199,9 @@
         const pinataNumber = isPinata ? pinataNumberValue(booking, source, [bookingTitle, bookingTitleTail, label, rawName, programCode], options) : '';
 
         let productCode = strippedConfigured || productCodeFromName(categoryCode, fullName || label, strippedProgram);
-        if (isPinata && pinataMode === 'client') {
+        if (roomLabel) {
+            productCode = roomLabel;
+        } else if (isPinata && pinataMode === 'client') {
             productCode = 'КЛ';
         } else if (isPinata && pinataNumber) {
             productCode = normalizePinataNumber(pinataNumber, options);

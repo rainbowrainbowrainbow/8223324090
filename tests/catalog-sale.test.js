@@ -201,7 +201,13 @@ class CatalogFakeDb {
         }
         if (normalized.includes('FROM payment_orders') && normalized.includes('WHERE idempotency_key = $1')) return { rows: this.orders.filter(row => row.idempotency_key === params[0]).slice(0, 1) };
         if (normalized.includes('FROM products p') && normalized.includes('JOIN price_rules pr')) return { rows: [{ id: 'park_token', name: 'Жетон', category: 'Парк', serving_unit: 'шт', sale_config: {}, price_rule_id: 90, price_rule_code: 'park_token_price', price_uah: this.priceUah }] };
-        if (normalized.includes('FROM sales_discount_rules')) return { rows: [] };
+        if (normalized.includes('FROM discount_codes') && normalized.includes('FOR UPDATE')) return { rows: [{id:9}] };
+        if (normalized.includes('FROM promotion_rules')) return { rows: this.promoRule ? [this.promoRule] : [] };
+        if (normalized.includes('FROM promotion_settings')) return {rows: [{cap_percent:20}]};
+        if (normalized.startsWith('INSERT INTO promotion_uses')) {
+            this.claims = (this.claims || 0) + 1;
+            return {rows: [], rowCount: 1};
+        }
         if (normalized.includes('FROM fiscal_item_mappings')) return { rows: [{ id: 700, item_code: 'park_token', fiscal_item_name: 'Жетон', tax_mode: 'untaxed', provider_tax_id: this.mappingProviderTaxId, tax_code: this.mappingTaxCode, tax_rate_bps: this.mappingTaxRateBps }] };
         if (normalized.startsWith('INSERT INTO payment_orders')) {
             this.orderInsertCount += 1;
@@ -233,6 +239,29 @@ test('catalog idempotency replays one order and keeps operator separate from sel
     assert.equal(dbPool.orders[0].selected_fiscal_cashier_binding_id, 7);
     assert.equal(dbPool.orders[0].created_by_user_id, 50);
     assert.equal(dbPool.orders[0].fiscal_register_id, 40);
+});
+
+test('catalog replay reserves one code and fiscal lines reconcile to the verified price', async () => {
+    const dbPool = new CatalogFakeDb();
+    dbPool.promoRule = {rule_id:9, code:'PROMO5', value:5, type:'fixed', category:'catalog', eligibility_mode:'code', is_active:true};
+    const input = {
+        dbPool, user: {id:50, role:'creator', businessContexts:['event_genix']},
+        body: {businessContext:'event_genix', routeOptionId:'park_production', cashierBindingId:7, tender:'cash',
+            items:[{itemCode:'park_token', quantityMillis:3000}], promoCode:'PROMO5', promoExpectedPrice:54},
+        idempotencyKey:'catalog-promo-once', authorizer:async () => ({ok:true})
+    };
+    await assert.rejects(createCatalogSalePaymentOrder(input), {code:'promo_changed'});
+    assert.equal(dbPool.orderInsertCount,0);
+    input.body.promoExpectedPrice = 55;
+    assert.equal((await createCatalogSalePaymentOrder(input)).replayed,false);
+    assert.equal((await createCatalogSalePaymentOrder(input)).replayed,true);
+    assert.equal(dbPool.claims,1);
+    assert.equal(dbPool.orderInsertCount,1);
+    assert.equal(dbPool.orders[0].source_snapshot.promotion.code,'PROMO5');
+    assert.equal(Number(dbPool.orders[0].total_amount_minor),5500);
+    assert.equal(dbPool.items.length,2);
+    assert.equal(dbPool.items.reduce((n,row)=>n+Number(row[8]),0),5500);
+    assert.equal(dbPool.items.reduce((n,row)=>n+Number(row[7]),0),3000);
 });
 
 test('catalog sale refuses a free line and names it before creating an order', async () => {

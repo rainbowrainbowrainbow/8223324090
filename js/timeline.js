@@ -1459,6 +1459,8 @@ function timelineStripDurationText(value) {
 }
 
 function timelineBoundedActivityCode(value) {
+    if (value === 'ROOM_RESERVE') return 'Резерв';
+    if (value === 'ROOM_RENTAL') return 'Оренда';
     const normalized = timelineStripDurationText(value).replace(/[\r\n\t]/g, '').trim();
     return Array.from(normalized).slice(0, 6).join('');
 }
@@ -4106,6 +4108,15 @@ function updateTimelineEmptyStates() {
                 : isParkAnimatorTimelineView() ? 'На цей день немає аніматорів у розкладі.' : 'На цей день немає доступних ресурсів.')
             : kind === 'bookings' ? 'Бронювань на цей день немає. Оберіть вільний час у розкладі, щоб додати бронювання.'
                 : 'Усі бронювання приховані поточним фільтром.';
+        if (kind === 'resources' && scope === container && isParkAnimatorTimelineView()
+            && typeof canAccess === 'function' && canAccess('create_booking') && !isViewer()) {
+            const reserve = document.createElement('button');
+            reserve.type = 'button';
+            reserve.className = 'timeline-reserve-room';
+            reserve.textContent = 'Зарезервувати кімнату';
+            reserve.addEventListener('click', () => void openTimelineCreateBookingFromToolbar({ trigger: reserve }));
+            notice.appendChild(reserve);
+        }
         if (kind === 'filtered') {
             const reset = document.createElement('button');
             reset.type = 'button';
@@ -4857,7 +4868,26 @@ function bookingCostumeLabel(booking = {}) {
     return costume ? `Костюм: ${costume}` : '';
 }
 
-async function openTimelineCreateBookingFromToolbar({ leadContext = null } = {}) {
+async function openTimelineCreateBookingFromToolbar({ leadContext = null, trigger = document.getElementById('timelineCreateBookingBtn') } = {}) {
+    if (trigger?.disabled) return false;
+    const label = trigger?.textContent;
+    if (trigger) {
+        trigger.disabled = true;
+        trigger.setAttribute('aria-busy', 'true');
+        trigger.textContent = 'Відкриваємо бронювання…';
+    }
+    try {
+        return await openTimelineBookingForCurrentDate(leadContext);
+    } finally {
+        if (trigger) {
+            trigger.disabled = false;
+            trigger.removeAttribute('aria-busy');
+            trigger.textContent = label;
+        }
+    }
+}
+
+async function openTimelineBookingForCurrentDate(leadContext) {
     if (isViewer()) return false;
     const view = window.TimelineBusinessContext?.presentation?.();
     if (view?.timelineEnabled === false || view?.enabledModules?.bookings === false) {
@@ -4887,13 +4917,20 @@ async function openTimelineCreateBookingFromToolbar({ leadContext = null } = {})
         && item.assignmentAllowed !== false
         && item.isUnavailable !== true);
     if (!line) {
+        if (view?.mode === 'park' && !window.TimelineView?.isRooms?.()) {
+            const time = getDefaultTimelineBookingTime(AppState.selectedDate);
+            if (leadContext && leadContext !== AppState.leadConversionContext) return false;
+            return openBookingPanel(time, 'banquet-service', { leadContext, reserveWithoutAnimator: true });
+        }
         showNotification('Немає активної лінії для створення бронювання. Додайте ресурс або оновіть таймлайн.', 'warning');
         return false;
     }
 
     const time = getDefaultTimelineBookingTime(AppState.selectedDate);
     if (leadContext && leadContext !== AppState.leadConversionContext) return false;
-    const opened = await openBookingPanel(time, line.id, { leadContext });
+    const opened = window.TimelineView?.isRooms?.()
+        ? await openBookingPanel(time, line.id, { leadContext, emptyRoom: true })
+        : await openBookingPanel(time, line.id, { leadContext });
     if (!opened) return false;
 
     const cell = document.querySelector(`.grid-cell[data-line="${bookingBlockSelectorId(line.id)}"][data-time="${bookingBlockSelectorId(time)}"]`);

@@ -1,4 +1,5 @@
 'use strict';
+const promo = require('./promotionQuote');
 const { TestDrainError, lockFiscalRegister, assertRegisterAccepting } = require('./testDrainGate');
 
 const crypto = require('node:crypto');
@@ -124,10 +125,15 @@ async function loadCatalog(client, businessContext, lines) {
     return grouped;
 }
 
+// Both the cashier's list and the final fiscal quote honor the same business cap.
+const CATALOG_RATE_BPS = `LEAST((value*100)::int,
+    100*COALESCE((SELECT cap_percent FROM promotion_settings WHERE business_context=$1),20))`;
+
 async function loadDiscounts(client, businessContext, requested) {
     const codes = [...new Set((requested || []).map(value => String(value).trim()).filter(Boolean))];
     if (!codes.length) return new Map();
-    const result = await client.query(`SELECT * FROM sales_discount_rules WHERE business_context=$1 AND code=ANY($2::text[]) AND is_active=TRUE`, [businessContext, codes]);
+    const result = await client.query(`SELECT code,name,${CATALOG_RATE_BPS} AS rate_bps, eligibility_mode FROM promotion_rules
+            WHERE business_context=$1 AND code=ANY($2::text[]) AND is_active=TRUE AND eligibility_mode<>'code'`, [businessContext, codes]);
     const byCode = new Map(result.rows.map(row => [row.code, row]));
     const missing = codes.filter(code => !byCode.has(code));
     if (missing.length) throw new PaymentServiceError('catalog_discount_invalid', 'Discount rule is unavailable', { status: 422, details: { codes: missing } });
@@ -194,9 +200,9 @@ async function listCatalogDiscounts({ dbPool = pool, businessContext, routeOptio
         const mapping = route.mapping;
         await authorizer(client, { user, action: 'payments.view', crmProfileKey: route.businessContext });
         const result = await client.query(
-            `SELECT code,name,rate_bps,eligibility_mode
-               FROM sales_discount_rules
-              WHERE business_context=$1 AND is_active=TRUE
+            `SELECT code,name,${CATALOG_RATE_BPS} AS rate_bps,eligibility_mode
+               FROM promotion_rules
+              WHERE business_context=$1 AND is_active=TRUE AND eligibility_mode<>'code'
               ORDER BY name,code`,
             [route.businessContext]
         );
@@ -238,7 +244,8 @@ async function createCatalogSalePaymentOrder({
     const lines = normalizeLines(body.items);
     const { tender, paymentMethod } = normalizeTender(body.tender || body.paymentMethod || body.payment_method);
     const discountCodes = body.discountCodes || body.discount_codes || [];
-    const requestFingerprint = fingerprint({ endpoint: 'create_catalog_sale_payment_order', businessContext: sourceScope.crmProfileKey, routeOptionId, selectedCashierBindingId, tender, lines, discountCodes });
+    const requestedPromo = promo.request(body);
+    const requestFingerprint = fingerprint({ ...(requestedPromo ? {requestedPromo} : {}), endpoint: 'create_catalog_sale_payment_order', businessContext: sourceScope.crmProfileKey, routeOptionId, selectedCashierBindingId, tender, lines, discountCodes });
     return withTransaction(dbPool, async client => {
         await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [key]);
         let route = await resolveCatalogRoute({
@@ -339,7 +346,10 @@ async function createCatalogSalePaymentOrder({
         }
         const catalog = await loadCatalog(client, route.businessContext, lines);
         const discounts = await loadDiscounts(client, route.businessContext, discountCodes);
-        const quote = quoteLines(lines, catalog, discounts);
+        const baseLines = quoteLines(lines, catalog, discounts);
+        const promotionParams = { ...requestedPromo, businessContext:route.businessContext, lock:true, user:effectiveUser };
+        const promotion = requestedPromo ? await promo.catalog(client,promotionParams,baseLines) : null;
+        const quote = promotion?.lines || baseLines;
         assertPositiveReceiptLines(quote.map(line => ({
             code: line.product.id,
             name: line.product.name,
@@ -368,6 +378,7 @@ async function createCatalogSalePaymentOrder({
         const sourceId = `catalog_${crypto.randomUUID()}`;
         const orderKey = `${CATALOG_SOURCE_TYPE}:${route.businessContext}:${sourceId}`;
         const sourceSnapshot = {
+            ...promo.snapshot(promotion?.quote),
             source: CATALOG_SOURCE_TYPE,
             request_fingerprint: requestFingerprint,
             business_context: route.businessContext,
@@ -382,6 +393,7 @@ async function createCatalogSalePaymentOrder({
         };
         const inserted = await client.query(`INSERT INTO payment_orders (fiscal_profile_id,fiscal_register_id,cashier_user_id,selected_fiscal_cashier_binding_id,source_type,source_id,order_key,idempotency_key,status,payment_status,fiscal_status,payment_method,total_amount_minor,currency,source_snapshot,created_by_user_id,fiscal_sale_route_option_id,business_context) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'draft','unpaid','pending',$9,$10,'UAH',$11::jsonb,$12,$13,$14) RETURNING *`, [mapping.fiscal_profile_id,mapping.fiscal_register_id,selectedBinding.user_id,selectedBinding.id,CATALOG_SOURCE_TYPE,sourceId,orderKey,key,paymentMethod,toPostgresBigint(total),JSON.stringify(sourceSnapshot),openerUser?.id || null,route.routeOptionId,route.businessContext]);
         const order = inserted.rows[0];
+        if (promotion) await promo.reserve(client,order,promotionParams,promotion.quote);
         for (const line of quote) {
             const fm = fiscalMappings.get(line.product.id);
             await client.query(`INSERT INTO payment_order_items (fiscal_profile_id,payment_order_id,line_number,item_type,item_code,item_name,unit_price_minor,quantity_millis,total_amount_minor,currency,tax_reference,tax_code,tax_rate_bps,provider_tax_id,tax_mode,item_snapshot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'UAH',$10,NULL,NULL,NULL,'untaxed',$11::jsonb)`, [order.fiscal_profile_id,order.id,line.index,CATALOG_SOURCE_TYPE,line.product.id,fm.fiscal_item_name,toPostgresBigint(line.finalUnitMinor),toPostgresBigint(line.quantityMillis),toPostgresBigint(line.totalMinor),`price_rule:${line.product.price_rule_id}`,JSON.stringify({ original_unit_price_minor:String(line.originalUnitMinor),discount_amount_minor:String(line.discountMinor),final_unit_price_minor:String(line.finalUnitMinor),quantity_millis:String(line.quantityMillis),price_source:'price_rules',price_rule_id:Number(line.product.price_rule_id),price_rule_code:line.product.price_rule_code,discount_rule_code:line.discount?.code || null,fiscal_item_mapping_id:Number(fm.id) })]);
@@ -401,6 +413,8 @@ module.exports = {
     itemClubDirection,
     listCatalogDiscounts,
     listCatalogItems,
+    loadCatalog,
+    loadDiscounts,
     normalizeLines,
     normalizeRouteOption,
     quoteLines,

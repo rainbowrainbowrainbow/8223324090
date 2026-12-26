@@ -1,6 +1,7 @@
 'use strict';
 
 const { isDeepStrictEqual } = require('node:util');
+const { toPostgresDateOnly } = require('./postgresDateOnly');
 const { pool: defaultPool } = require('../db');
 const {
     DEFAULT_BUSINESS_CONTEXT,
@@ -219,7 +220,7 @@ function accountingStatusFromLegacyStatus(status) {
 function normalizeDateOnly(value, fieldName = 'date') {
     if (value === undefined || value === null || value === '') return null;
     if (value instanceof Date && !Number.isNaN(value.getTime())) {
-        return value.toISOString().slice(0, 10);
+        return toPostgresDateOnly(value);
     }
     const text = String(value).trim().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
@@ -258,15 +259,8 @@ function jsonObject(value, fallback = {}) {
     }
 }
 
-function jsonParam(value) {
-    return JSON.stringify(jsonObject(value));
-}
-
 function dateOnlyFromRow(value) {
-    if (!value) return null;
-    if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
-    const text = String(value);
-    return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : null;
+    return toPostgresDateOnly(value);
 }
 
 function timestampFromRow(value) {
@@ -936,6 +930,20 @@ function managerMeta(input = {}, context = {}, payload = {}) {
             operation: payload.operation || null
         }
     };
+}
+
+// Moving a booking without editing its deposit must also update the accounting
+// calendar. Preserve the original receipt, due date and verification metadata.
+async function syncDepositEventDate(db, previous, booking, businessContext) {
+    if (businessContext !== DEFAULT_BUSINESS_CONTEXT || !booking?.id || booking.linked_to) return;
+    const eventDate = dateOnlyFromRow(booking.date);
+    if (!eventDate || eventDate === dateOnlyFromRow(previous?.date)) return;
+    await db.query(
+        `UPDATE banquet_deposits SET event_date = $1::date
+          WHERE primary_booking_id = $2 AND business_context = $3
+            AND status <> 'cancelled' AND event_date IS DISTINCT FROM $1::date`,
+        [eventDate, booking.id, businessContext]
+    );
 }
 
 async function upsertManagerBookingDeposit(input = {}, options = {}) {
@@ -1814,6 +1822,7 @@ module.exports = {
     markDepositReviewStarted,
     resolveDepositContextFromBooking,
     resolveDepositContextFromLead,
+    syncDepositEventDate,
     upsertManagerBookingDeposit,
     verifyDepositAccounting
 };

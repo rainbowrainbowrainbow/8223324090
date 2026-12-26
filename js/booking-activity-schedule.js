@@ -218,7 +218,28 @@
         return a.start < b.end && a.end > b.start;
     }
 
+    // Bill elapsed time once. Disjoint programs never include the gap between them.
+    function hostParticipation(rows, hourlyRate) {
+        const ranges = rows.map((row, index) => ({ index, ...selectedActivityScheduleRange(row) }))
+            .filter(row => row.end > row.start).sort((a, b) => a.start - b.start || a.index - b.index);
+        let through = 0;
+        let minutes = 0;
+        let amount = 0;
+        const parts = ranges.map(row => {
+            const start = Math.max(through, row.start);
+            const duration = Math.max(0, row.end - start);
+            through = Math.max(through, row.end);
+            minutes += duration;
+            const total = Math.round(hourlyRate * minutes / 60);
+            const price = total - amount;
+            amount = total;
+            return { index: row.index, time: scheduleMinutesToTime(start), duration, price };
+        });
+        return { parts, minutes, amount };
+    }
+
     return {
+        hostParticipation,
         normalizeSelectedActivityScheduleTime,
         scheduleTimeToMinutes,
         scheduleMinutesToTime,

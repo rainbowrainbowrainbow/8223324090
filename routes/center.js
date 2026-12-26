@@ -18,7 +18,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
-const { canUseAction, requireAction, requirePageCapability, authenticateToken } = require('../middleware/auth');
+const { canUseAction, pageCapabilityDecision, requireAction, requirePageCapability, authenticateToken } = require('../middleware/auth');
 const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { businessBookingSql } = require('../services/financeQaReadScope');
@@ -37,6 +37,7 @@ const {
     requireBusinessScope,
     pushBusinessScopeCondition,
     businessContextFromRequest,
+    canAccessBusinessContext,
     requireBusinessContext
 } = require('../services/businessContext');
 const {
@@ -981,6 +982,9 @@ router.post('/goals', requireCenterSettings, requireCenterRevenue, async (req, r
 
 router.get('/briefing', async (req, res) => {
     try {
+        const context = businessContextFromRequest(req);
+        const showCodes = canUseAction(req.user,'promos.report') && canUseAction(req.user,'view_revenue')
+            && pageCapabilityDecision(req.user,'/promos').allowed && canAccessBusinessContext(req.user,context);
         const now = getKyivNow();
         const weekStart = getWeekStart(now);
         const weekEnd = new Date(weekStart);
@@ -1009,11 +1013,12 @@ router.get('/briefing', async (req, res) => {
                 ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, date
             `, [from, to]),
             pool.query(`
-                SELECT code, name, valid_until
+                SELECT COALESCE(public_code,code) AS code, name, valid_until
                 FROM discount_codes
                 WHERE is_active = true AND valid_until IS NOT NULL AND valid_until >= $1 AND valid_until <= $2
+                  AND business_context=$3 AND $4::boolean
                 ORDER BY valid_until
-            `, [from, to]).catch(() => ({ rows: [] })),
+            `, [from, to, context, showCodes]).catch(() => ({ rows: [] })),
             pool.query(`
                 SELECT ss.date, s.name, ss.shift_start, ss.shift_end, ss.status
                 FROM staff_schedule ss

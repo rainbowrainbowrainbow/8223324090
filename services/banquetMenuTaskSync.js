@@ -52,7 +52,7 @@ function menuWorkflowOf(booking = {}) {
 function isActualAwaitingBooking(booking = {}) {
     const workflow = menuWorkflowOf(booking);
     return workflow.mode === 'actual' && workflow.status === 'awaiting_actual'
-        && String(booking.status || 'confirmed').trim().toLowerCase() !== 'cancelled';
+        && String(booking.status || 'confirmed').trim().toLowerCase() === 'confirmed';
 }
 
 function isActualFinalizedBooking(booking = {}) {
@@ -266,6 +266,11 @@ async function syncBanquetActualMenuTask(queryable, booking = {}, options = {}) 
     if (isActualFinalizedBooking(booking)) {
         const completed = await closeTasks(queryable, active, 'done', actor, 'actual_menu_finalized');
         return { action: completed.length ? 'completed' : 'noop', tasks: completed };
+    }
+
+    if (booking.status === 'preliminary') {
+        const cancelled = await closeTasks(queryable, active, 'cancelled', actor, 'booking_preliminary');
+        return { action: cancelled.length ? 'cancelled' : 'noop', tasks: cancelled };
     }
 
     if (String(booking.status || '').trim().toLowerCase() === 'cancelled' || options.cancel === true) {

@@ -312,6 +312,12 @@ const PAGE_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/center.js', '/api/center', null)]
     }),
     page({
+        key: '/promos', label: 'Промокоди', group: 'sales', canonicalPath: '/promos',
+        defaultRoles: [...MANAGEMENT_UP, 'accountant'], risk: 'high', sidebarLinks: ['/promos'],
+        frontendConsumers: [source('center.html', 'js/auth.js')],
+        apiConsumers: [api('routes/loyalty.js', '/api/loyalty/promos', null)]
+    }),
+    page({
         key: '/art', label: 'Арт', group: 'product', canonicalPath: '/art', aliases: ['/art-director', '/art-director.html'],
         defaultRoles: ART_ACCESS, risk: 'medium', sidebarLinks: ['/art'],
         frontendConsumers: [source('art-director.html', 'js/auth.js')],
@@ -1366,6 +1372,24 @@ const ACTION_PERMISSIONS = Object.freeze([
         key: 'products.manage', accessFixStream: 'S6a', label: 'Керувати продуктами і техкартами', group: 'product',
         defaultRoles: [...MANAGER_UP, 'admin', 'art_director'], risk: 'high',
         apiConsumers: [api('routes/products.js', '/api/products mutations, AI drafts, menu images, tech cards', 'products.manage')]
+    }),
+    action({
+        key: 'promos.manage', label: 'Створювати й змінювати промокоди', group: 'finance',
+        defaultRoles: MANAGEMENT_UP, risk: 'high', dependsOn: ['view_revenue','promos.report'],
+        backendConsumers: [source('routes/loyalty.js', "requireAction('promos.manage')", { enforces: true })],
+        apiConsumers: [api('routes/loyalty.js', '/api/loyalty/discounts mutations', 'promos.manage')]
+    }),
+    action({
+        key: 'promos.report', label: 'Бачити промокоди, звіт та журнал', group: 'finance',
+        defaultRoles: [...MANAGEMENT_UP, 'accountant'], risk: 'high', dependsOn: ['view_revenue'],
+        backendConsumers: [source('routes/loyalty.js', "requireAction('promos.report')", { enforces: true })],
+        apiConsumers: [api('routes/loyalty.js', '/api/loyalty/promos report', 'promos.report')]
+    }),
+    action({
+        key: 'promos.apply', label: 'Застосовувати промокоди в замовленні', group: 'finance',
+        defaultRoles: [...MANAGER_UP, 'admin', 'reception', 'art_director'], risk: 'high',
+        backendConsumers: [source('routes/loyalty.js', "requireAction('promos.apply')", { enforces: true })],
+        apiConsumers: [api('routes/loyalty.js', '/api/loyalty/promos/quote', 'promos.apply')]
     }),
     action({
         key: 'center.prices.manage', accessFixStream: 'S6a', label: 'Редагувати ціни центру', group: 'product',

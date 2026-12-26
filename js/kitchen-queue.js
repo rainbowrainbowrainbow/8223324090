@@ -6,6 +6,31 @@
     const list = document.getElementById('queueList');
     let requestNumber = 0;
     let canEdit = false;
+    let previous = null;
+
+    // Use only the rooms, times and menu lines already visible to this kitchen.
+    function announceChanges(servings) {
+        const next = servings.map(row => ({ key: JSON.stringify([row.room, row.time, row.items]),
+            label: (row.room || 'Без кімнати') + ' о ' + row.time }));
+        if (previous && previous.date === date.value && !canEdit) {
+            const remaining = next.slice();
+            const removed = previous.rows.filter(item => {
+                const i = remaining.findIndex(current => current.key === item.key);
+                if (i < 0) return true;
+                remaining.splice(i, 1);
+                return false;
+            });
+            const notice = document.getElementById('queueChange');
+            if (notice && (remaining.length || removed.length)) {
+                notice.textContent = [
+                    removed.length ? 'Знято з черги — ' + removed.map(item => item.label).join(', ') : '',
+                    remaining.length ? 'Додано до черги — ' + remaining.map(item => item.label).join(', ') : ''
+                ].filter(Boolean).join('. ');
+                notice.hidden = false;
+            }
+        }
+        previous = { date: date.value, rows: next };
+    }
 
     function element(tag, text, className) {
         const node = document.createElement(tag);
@@ -74,6 +99,7 @@
             const data = await request('?businessContext=event_genix&date=' + encodeURIComponent(date.value));
             if (sequence !== requestNumber) return;
             canEdit = data.canEdit;
+            announceChanges(data.servings);
             list.replaceChildren(...data.servings.map(servingRow));
             status.textContent = data.servings.length ? '' : 'На цю дату видач немає.';
             status.classList.toggle('queue-status--empty', !data.servings.length);
@@ -119,6 +145,8 @@
             if (date.value) url.searchParams.set('date', date.value);
             else url.searchParams.delete('date');
             history.replaceState(history.state, '', url);
+            previous = null;
+            document.getElementById('queueChange').hidden = true;
             list.replaceChildren();
             void load();
         });

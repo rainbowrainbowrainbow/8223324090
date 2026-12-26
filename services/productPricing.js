@@ -153,6 +153,7 @@ async function resolveProductEffectivePrice(queryable, productId, options = {}) 
     const priceFields = mapProductPriceFields(row, { priceDate });
     return {
         productId: row.id,
+        category: row.category,
         businessContext: row.business_context || DEFAULT_BUSINESS_CONTEXT,
         isPerChild: row.is_per_child === true,
         priceDate,
@@ -229,7 +230,11 @@ function savedPinataPrice(booking, next, existingBooking) {
         ? storedQuote : null;
     const packagePrice = savedMoney(storedPackage?.programBasePrice ?? storedPackage?.program_base_price);
     const quotePrice = savedMoney(quote?.total);
-    const total = savedMoney(existingBooking.price);
+    // A saved booking price can be net of a promotion and include an extra
+    // host. Both are applied after catalog pricing when the order is edited.
+    const gross = savedMoney(existingBooking.original_price ?? existingBooking.price);
+    const hostFee = savedMoney(previousExtra.extraHost?.amount) || 0;
+    const total = gross != null && gross >= hostFee ? savedMoney(gross - hostFee) : null;
     const menu = savedMoney(storedPackage?.menuChargedSubtotal ?? storedPackage?.menu_charged_subtotal
         ?? storedPackage?.positionsSubtotal ?? storedPackage?.positions_subtotal);
     const entryCharge = storedPackage?.entryCharge ?? storedPackage?.entry_charge;
@@ -259,8 +264,26 @@ function savedPinataPrice(booking, next, existingBooking) {
     };
 }
 
+async function checkStoredChildCount(client, booking) {
+    if (!booking.program_id || booking.program_id === 'custom' || booking.linked_to) return;
+    const count = Number(booking.kids_count);
+    if (Number.isInteger(count) && count >= 1 && count <= 50) return;
+    const { rows } = await client.query(`SELECT is_per_child FROM products WHERE id=$1
+        AND COALESCE(business_context,'event_genix')='event_genix'`, [booking.program_id]);
+    if (count > 50 || rows[0]?.is_per_child) {
+        const message = 'Перед підтвердженням відкрийте бронювання й укажіть від 1 до 50 дітей.';
+        throw Object.assign(new Error(message), { publicMessage: message, statusCode: 422, code: 'BOOKING_CHILD_COUNT_REQUIRED' });
+    }
+}
+
 async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
-    if (!booking || shouldSkipEffectivePrice(booking)) return null;
+    if (!booking) return null;
+    if ((options.businessContext || booking.businessContext || DEFAULT_BUSINESS_CONTEXT) === DEFAULT_BUSINESS_CONTEXT
+        && Number(booking.kidsCount ?? booking.kids_count) > 50 && (booking.programId || booking.program_id)) {
+        const message = 'У програмі може бути щонайбільше 50 дітей.';
+        throw Object.assign(new Error(message), { publicMessage: message, statusCode: 422, code: 'BOOKING_CHILD_COUNT_REQUIRED' });
+    }
+    if (shouldSkipEffectivePrice(booking)) return null;
     const programId = booking.programId || booking.program_id;
     const priceDate = normalizePriceDate(booking.date || options.priceDate);
     const businessContext = options.businessContext || booking.businessContext || booking.business_context || DEFAULT_BUSINESS_CONTEXT;
@@ -274,6 +297,21 @@ async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
         priceDate,
         businessContext
     });
+    // The banquet activity endpoints own their fixed price but must use the
+    // server's per-child catalog rate before adding any extra host.
+    if (options.perChildOnly && !resolved?.isPerChild) return null;
+    if (resolved?.isPerChild && businessContext === DEFAULT_BUSINESS_CONTEXT) {
+        const raw = booking.kidsCount ?? booking.kids_count;
+        const valid = (typeof raw === 'number' || (typeof raw === 'string' && /^[0-9]+$/.test(raw.trim())))
+            && Number.isInteger(Number(raw)) && Number(raw) >= 1 && Number(raw) <= 50;
+        if (!valid) {
+            const message = 'Для програми з оплатою за дитину вкажіть від 1 до 50 дітей.';
+            throw Object.assign(new Error(message), {
+                publicMessage: message, statusCode: 422, code: 'BOOKING_CHILD_COUNT_REQUIRED'
+            });
+        }
+        booking.kidsCount = Number(raw);
+    }
     if (!historical && resolved?.price == null) return null;
 
     booking.extraData = extra;
@@ -316,6 +354,7 @@ async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
     booking.price = finalPrice;
     extra.priceSnapshot = {
         productId: String(resolved?.productId || programId),
+        ...(resolved?.category ? { productCategory: resolved.category } : {}),
         priceCode: resolved?.priceCode || null,
         price: unitPrice,
         finalPrice,
@@ -341,6 +380,7 @@ function refreshMultiActivityPriceTotals(bookings = []) {
 }
 
 module.exports = {
+    checkStoredChildCount,
     normalizePriceDate,
     buildProductPriceJoin,
     mapProductPriceFields,

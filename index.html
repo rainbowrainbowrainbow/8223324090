@@ -42,6 +42,7 @@
         <script src="js/booking-tickets.js?v=0.86.54" data-crm></script>
         <script src="js/booking-banquet-detail.js?v=0.86.54" data-crm></script>
         <script src="js/booking-activity-schedule.js?v=0.86.54" data-crm></script>
+        <script src="js/booking-price-controls.js?v=0.86.54" data-crm></script>
         <script src="js/booking.js?v=0.86.54" data-crm></script>
         <script src="js/certificate-preview.js?v=0.86.54" data-crm></script>
         <script src="js/certificate-image-export.js?v=0.86.54" data-crm></script>
@@ -547,6 +548,13 @@
             </div>
 
             <form id="bookingForm" class="booking-form" novalidate>
+                <details id="bookingPartyMove" hidden>
+                    <summary>Перенести програму або все свято</summary>
+                    <label>Нова дата <input type="date" id="bookingPartyDate"></label>
+                    <label>Початок цієї програми <input type="time" step="900" id="bookingPartyTime"></label>
+                    <small>Під час перенесення всього свята інтервали між програмами зберігаються.</small>
+                    <button type="button" id="bookingPartyScope" class="btn-secondary">Вибрати, що перенести</button>
+                </details>
                 <!-- C1: Обрані дата, час та лінія -->
                 <div class="selected-info booking-context-card">
                     <div class="info-item">
@@ -580,6 +588,29 @@
                     </div>
                 </div>
                 <input type="hidden" id="bookingLine">
+                <section id="bookingRoomOptions" class="form-section hidden" hidden>
+                    <label for="bookingRoomMode">Що бронюємо</label>
+                    <select id="bookingRoomMode" aria-describedby="bookingRoomHintMode">
+                        <option value="event">Свято</option>
+                        <option value="rental">Оренда кімнати</option>
+                        <option value="reserve">Попереднє резервування</option>
+                        <option value="kitchen">Кухня та квитки</option>
+                    </select>
+                    <small class="form-hint" id="bookingRoomHintMode" aria-live="polite"></small>
+                    <div id="bookingRoomDurationSection" hidden>
+                        <label for="bookingRoomDuration">Тривалість у хвилинах</label>
+                        <input id="bookingRoomDuration" type="number" min="15" max="1440" step="15" value="60" inputmode="numeric">
+                    </div>
+                    <div id="bookingRentalSection" hidden>
+                        <label for="bookingRentalPrice">Ціна оренди, ₴</label>
+                        <input id="bookingRentalPrice" type="number" min="0" step="1" inputmode="numeric">
+                        <div id="bookingRentalFreeSection" hidden>
+                            <label class="toggle-label"><input id="bookingRentalFree" type="checkbox"> Підтверджую безоплатну оренду</label>
+                            <label for="bookingRentalReason">Причина безоплатної оренди</label>
+                            <input id="bookingRentalReason" type="text" maxlength="250" placeholder="Наприклад, за домовленістю з керівником">
+                        </div>
+                    </div>
+                </section>
 
                 <div id="bookingGuestArrivalSection" class="form-section hidden" hidden aria-hidden="true">
                     <label for="bookingGuestArrivalTime">Прихід гостей <span class="required-mark">*</span></label>
@@ -828,10 +859,11 @@
                 <div id="extraHostSection" class="extra-host-section">
                     <label class="toggle-label">
                         <input type="checkbox" id="extraHostToggle">
-                        <span class="toggle-text">Додати додаткового ведучого (700 ₴/год)</span>
+                        <span class="toggle-text">Додатковий ведучий (<span id="extraHostRate">700</span> ₴/год)</span>
                     </label>
                     <div id="extraHostAnimatorSection" class="hidden">
-                        <select id="extraHostAnimatorSelect">
+                        <div id="extraHostPrograms" hidden></div>
+                        <select id="extraHostAnimatorSelect" aria-label="Додатковий ведучий">
                             <option value="">Оберіть аніматора</option>
                         </select>
                     </div>
@@ -1221,6 +1253,15 @@
                             <strong>Підсумок</strong>
                             <small id="bookingSubmitHint" aria-live="polite">Оберіть кімнату та клієнта.</small>
                         </div>
+                    </div>
+                    <div id="bookingPromoBox" hidden>
+                        <label id="bookingPromoProgramLabel" hidden>Програма для знижки<select id="bookingPromoProgram"></select></label>
+                        <label for="bookingPromoCode">Промокод або лояльність</label>
+                        <div class="booking-promo-row">
+                            <input id="bookingPromoCode" type="text" maxlength="50" placeholder="Введіть код" autocapitalize="characters" autocomplete="off">
+                            <button id="bookingPromoCheck" type="button" class="btn-secondary">Перевірити</button>
+                        </div>
+                        <small id="bookingPromoMessage" aria-live="polite"></small>
                     </div>
                     <div id="bookingPackageSummary" class="booking-package-summary">
                         <div class="booking-summary-empty">Оберіть кімнату і клієнта — підсумок оновиться автоматично.</div>

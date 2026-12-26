@@ -3125,7 +3125,7 @@ async function apiDeleteBooking(id, options = {}) {
     try {
         const headers = getTimelineAuthHeaders(false);
         if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
-        const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(`/bookings/${id}`)}`, {
+        const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(`/bookings/${id}` + (options.partyId ? '?partyId=' + encodeURIComponent(options.partyId) : ''))}`, {
             method: 'DELETE',
             headers
         });

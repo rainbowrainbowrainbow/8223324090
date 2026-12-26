@@ -103,6 +103,16 @@ test('applyBookingPackage stores actual minimum billing separately from menu pro
     assert.deepEqual(booking.extraData.bookingPackage.menuPositions.map(item => item.title), ['Tea', 'Cake']);
 });
 
+test('finalization preserves the saved host charge exactly once in the package total', () => {
+    const booking = actualBooking();
+    booking.extraData.extraHost = { amount: 700 };
+    booking.extraData.bookingPackage.programBasePrice = 1000;
+    const result = buildFinalizedBanquetMenuPackage({ booking, actor: { id: 7, username: 'manager' } });
+    assert.equal(result.nextTotal, 4200);
+    assert.equal(result.bookingPackage.finalTotal, 4200);
+    assert.equal(result.bookingPackage.programBasePrice, 1000);
+});
+
 test('finalization creates a finance-only minimum adjustment when actual menu is below minimum', () => {
     const result = buildFinalizedBanquetMenuPackage({
         booking: actualBooking(),

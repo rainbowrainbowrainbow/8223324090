@@ -1,5 +1,6 @@
 'use strict';
 
+const { cancelBookingPromo } = require('./promotions');
 const { pool: defaultPool } = require('../db');
 const {
     DEFAULT_BUSINESS_CONTEXT,
@@ -7,6 +8,7 @@ const {
 } = require('./businessContext');
 const { syncBookingFinanceInTransaction } = require('./bookingFinanceSync');
 const { syncBanquetActualMenuTask } = require('./banquetMenuTaskSync');
+const { syncBookingPreparationTasks } = require('./bookingPreparationTaskSync');
 const { insertHistory } = require('./historyLog');
 const {
     broadcastBanquetEvent,
@@ -260,7 +262,11 @@ async function loadDeposits(queryable, groupId, primaryBookingId, businessContex
 }
 
 async function loadStockDependencies(queryable, bookings, { forUpdate = false } = {}) {
-    const programIds = unique(bookings.map(row => row.program_id));
+    // Enrolled roots return exactly their recorded allocation in the same
+    // transaction. Technical animator rows never own an allocation.
+    const programIds = unique(bookings
+        .filter(row => !row.linked_to && row.stock_allocation == null)
+        .map(row => row.program_id));
     if (!programIds.length) return [];
     const result = await queryable.query(
         `SELECT psr.product_id, psr.stock_id, psr.quantity
@@ -338,7 +344,7 @@ function depositHardBlockers(deposits = []) {
 
 function stockHardBlockers(stockDependencies = []) {
     if (!stockDependencies.length) return [];
-    return [blocker('stock_without_provenance', 'для програми є складська залежність без durable movement provenance', {
+    return [blocker('stock_without_provenance', 'невідомо, скільки матеріалів списали для цієї програми. Потрібна перевірка складу', {
         count: stockDependencies.length
     })];
 }
@@ -439,7 +445,9 @@ async function getBookingCancellationReadiness({
 }
 
 async function syncCancelledBookingSideEffects(client, booking, businessContext, user) {
+    await cancelBookingPromo(client, { row: booking, businessContext });
     await syncBanquetActualMenuTask(client, booking, { businessContext, actor: user, cancel: true });
+    await syncBookingPreparationTasks(client, booking, { businessContext, actor: user });
     await syncBookingFinanceInTransaction(client, booking, {
         businessContext,
         createdBy: user?.username || 'system',
@@ -615,6 +623,7 @@ async function cancelBanquetGroup({
         for (const row of cancelledRows) {
             await syncCancelledBookingSideEffects(client, row, context, user);
         }
+        await require('./bookingNotifications').queueCancellation(client, primary, user);
         await client.query(
             `UPDATE banquet_groups
                 SET status = 'cancelled',
@@ -662,6 +671,9 @@ function broadcastCancellation(result = {}, user = {}) {
     const primaryBooking = result.primaryBooking || result.readiness?.primaryBooking || result.bookings?.[0] || null;
     for (const booking of result.bookings || []) {
         broadcastBookingEvent('booking:deleted', booking, excludeUserId, { businessContext });
+    }
+    if (result.operation === 'banquet_group_cancel' && !result.noop && !result.idempotent) {
+        require('./bookingNotifications').notifyBanquet(primaryBooking, user, 'delete');
     }
     if (result.groupId && primaryBooking) {
         broadcastBanquetEvent('banquet:booking-set-updated', {

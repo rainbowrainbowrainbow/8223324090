@@ -59,6 +59,7 @@ const PAGE_PERMISSION_TEST_CONTRACTS = Object.freeze({
     '/chat': pageContract('/chat'),
     '/chat-settings': pageContract('/chat-settings'),
     '/center': pageContract('/center'),
+    '/promos': pageContract('/promos'),
     '/art': pageContract('/art'),
     '/content': pageContract('/content'),
     '/designer': pageContract('/designer'),
@@ -279,6 +280,9 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         sensitive: true,
         testFiles: ['tests/booking-visibility.test.js', 'tests/permission-bootstrap-lifecycle.test.js']
     }),
+    'promos.manage': actionContract('promos.manage',{backendScenario:'POST/PUT /api/loyalty/discounts and cap changes',sensitive:true,mutation:true,testFiles:['tests/promotions.test.js']}),
+    'promos.report': actionContract('promos.report',{backendScenario:'GET /api/loyalty/promos/:id/report',sensitive:true,testFiles:['tests/promotions.test.js']}),
+    'promos.apply': actionContract('promos.apply',{backendScenario:'POST /api/loyalty/promos/quote and checkout',sensitive:true,mutation:true,testFiles:['tests/promotions.test.js']}),
     'view_revenue': actionContract('view_revenue', {
         backendScenario: 'revenue field shaping and financial route guards',
         sensitive: true,

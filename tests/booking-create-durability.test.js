@@ -22,6 +22,7 @@ function clearModules() {
         '../db',
         '../middleware/auth',
         '../services/booking',
+        '../services/bookingExtraHost',
         '../services/timelineResources',
         '../services/telegram',
         '../services/bookingAutomation',
@@ -318,6 +319,7 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
             const prices = {
                 'anim-60': 1500,
                 'paper-show': 1600,
+                'workshop-test': 540,
                 'quest-60': 0
             };
             if (!Object.prototype.hasOwnProperty.call(prices, productId)) {
@@ -328,7 +330,7 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
                     id: productId,
                     business_context: businessContext,
                     price: prices[productId],
-                    is_per_child: false,
+                    is_per_child: productId === 'workshop-test',
                     price_query_date: priceDate,
                     price_rule_code: `${productId}_price`,
                     price_rule_name: productId,
@@ -348,6 +350,13 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
                 rows: banquetTermsPriceRuleRows().filter(row => requested.has(row.code)),
                 rowCount: requested.size
             };
+        }
+        if (sql === 'SELECT pg_advisory_xact_lock(hashtext($1))' && params[0].startsWith('booking-phone:')) return { rows: [{}] };
+        if (/SELECT id FROM customers WHERE \(CASE .+archived_at IS NULL ORDER BY id LIMIT 2/i.test(sql)) {
+            const { normalizePhone } = require('../services/phone');
+            const rows = state.customers.filter(item => !item.archived_at && normalizePhone(item.phone).digits === params[0]
+                && normalizeContext(item.business_context) === normalizeContext(params[1])).slice(0, 2);
+            return { rows, rowCount: rows.length };
         }
         if (/SELECT id FROM customers WHERE phone = \$1/i.test(sql)) {
             const [phone, businessContext] = params;
@@ -377,6 +386,22 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
         }
         if (/^UPDATE customers SET first_visit = LEAST/i.test(sql)) {
             return { rows: [], rowCount: 1 };
+        }
+        if (sql === "SELECT value FROM price_rules WHERE code='second_host'") {
+            return { rows: [{ value: 700 }], rowCount: 1 };
+        }
+        if (/^INSERT INTO bookings\(id,business_context,linked_to,/i.test(sql) && sql.includes("'anim_extra'")
+            || /^UPDATE bookings SET date=\$4, time=\$5, duration=\$6/i.test(sql) && sql.includes("program_id='anim_extra'")) {
+            const [id, business_context, linked_to, date, time, duration, line_id, price, room, room_resource_id, status, created_by, extra_data] = params;
+            const row = { id, business_context, linked_to, date, time, duration, line_id, price, room, room_resource_id, status, created_by,
+                extra_data: testExtraData(extra_data), program_id: 'anim_extra', program_name: 'Extra host', program_code: '+Host', hosts: 1, category: 'animation' };
+            if (sql.startsWith('UPDATE')) {
+                const previous = state.rows.find(item => item.id === id && item.business_context === business_context
+                    && item.linked_to === linked_to && item.program_id === 'anim_extra');
+                if (!previous) return { rows: [], rowCount: 0 };
+                Object.assign(previous, row);
+            } else state.rows.push(row);
+            return { rows: [{ ...row }], rowCount: 1 };
         }
         if (/^INSERT INTO bookings /i.test(sql) && /RETURNING \*/i.test(sql)) {
             const row = bookingRowFromInsert(sql, params);
@@ -532,7 +557,7 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
                 item.id === id &&
                 normalizeContext(item.business_context) === normalizeContext(businessContext)
             );
-            return { rows: row ? [{ ...row }] : [], rowCount: row ? 1 : 0 };
+            return { rows: row ? [{ ...row, extra_data: testExtraData(row.extra_data) }] : [], rowCount: row ? 1 : 0 };
         }
         if (/^SELECT \*, to_char\(date_trunc\('milliseconds', updated_at\)/i.test(sql)) {
             const [id, businessContext] = params;
@@ -609,10 +634,16 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
             }
             return { rows: [returned], rowCount: 1 };
         }
+        if (/^SELECT id, line_id, price, time, duration FROM bookings WHERE linked_to=\$1 AND business_context=\$2 AND program_id='anim_extra'/i.test(sql)) {
+            const rows = state.rows.filter(row => row.linked_to === params[0] && row.program_id === 'anim_extra'
+                && normalizeContext(row.business_context) === normalizeContext(params[1]) && row.status !== 'cancelled');
+            return { rows, rowCount: rows.length };
+        }
         if (/SELECT id, line_id, second_animator, program_id, price FROM bookings WHERE linked_to = \$1/i.test(sql)) {
             const [linkedTo, businessContext] = params;
             const rows = state.rows.filter(row =>
                 row.linked_to === linkedTo &&
+                (!sql.includes("program_id IS DISTINCT FROM 'anim_extra'") || row.program_id !== 'anim_extra') &&
                 normalizeContext(row.business_context) === normalizeContext(businessContext) &&
                 row.status !== 'cancelled'
             );
@@ -877,7 +908,7 @@ async function withApp(dbOptions, fn) {
                 ? String(value).trim().toLowerCase()
                 : null;
         },
-        lockBookingConflictResources: async () => [],
+        lockBookingConflictResources: dbOptions.lockBookingConflictResources || (async () => []),
         isLineConflictBlockingLine: value => {
             const lineId = String(value || '').trim().toLowerCase();
             return Boolean(lineId && lineId !== 'banquet-service' && lineId !== 'room-takeaway');
@@ -1034,14 +1065,14 @@ async function withApp(dbOptions, fn) {
     installMock('../services/banquetMenuTaskSync', {
         syncBanquetActualMenuTask: async () => ({ action: 'skipped_by_booking_create_durability_harness' })
     });
-    installMock('../services/bookingPackage', {
+    if (!dbOptions.realPackage) installMock('../services/bookingPackage', {
         normalizeMenuPosition: require('../services/bookingPackage').normalizeMenuPosition,
         applyBookingPackage: booking => booking,
         applyBookingPackageEntryCharge: async (_queryable, booking) => booking,
         bookingPackageAudit: () => ({})
     });
     installMock('../services/websocket', { broadcastBookingEvent: () => null });
-    installMock('../services/eventBus', { publish: () => null });
+    installMock('../services/eventBus', { publish: () => null, publishInTransaction: async () => null });
     installMock('../routes/dashboard', { triggerAlertBroadcast: () => null });
 
     const app = express();
@@ -1193,6 +1224,39 @@ async function createFullBooking(baseUrl, overrides = {}, options = {}) {
     const data = await res.json().catch(() => ({}));
     return { status: res.status, data, timelineView: res.headers.get('x-timeline-view') };
 }
+
+test('per-child programs reject invalid input before insert, including a second activity', async () => {
+    const workshop = {
+        programId: 'workshop-test', programName: 'Workshop', category: 'masterclass',
+        programCode: 'MK', label: 'Workshop', price: 540, hosts: 1, duration: 30
+    };
+    await withApp({}, async ({ baseUrl, state }) => {
+        for (const kidsCount of [null, '', 0, -1, 2.5, '8abc', true, 51, 999]) {
+            const response = await createBooking(baseUrl, { ...workshop, kidsCount });
+            assert.equal(response.status, 422, JSON.stringify(response));
+            assert.equal(response.data.code, 'BOOKING_CHILD_COUNT_REQUIRED');
+        }
+        const response = await createFullBooking(baseUrl, {
+            main: { programId: 'anim-60', hosts: 1, secondAnimator: null },
+            linked: [],
+            banquetActivities: [{
+                ...workshop, date: '2099-02-13', time: '14:00', lineId: 'line-second',
+                lineName: 'Second Animator', room: 'Room A', status: 'confirmed', createdBy: 'creator-user'
+            }]
+        });
+        assert.equal(response.status, 422, JSON.stringify(response));
+        assert.equal(response.data.code, 'BOOKING_CHILD_COUNT_REQUIRED');
+        assert.equal(state.rows.length, 0);
+    });
+    for (const count of [1, 8, 50]) {
+        await withApp({}, async ({ baseUrl, state }) => {
+            const result = await createBooking(baseUrl, { ...workshop, kidsCount: String(count) });
+            assert.equal(result.status, 200, JSON.stringify(result));
+            assert.equal(state.rows[0].kids_count, count);
+            assert.equal(state.rows[0].price, 540 * count);
+        });
+    }
+});
 
 function earlierPinataRow(overrides = {}) {
     return {
@@ -2715,6 +2779,141 @@ test('PUT /api/bookings allows explicit booking package clear without dropping o
     });
 });
 
+function extraHostBooking(duration = 60) {
+    return {
+        main: {
+            programId: 'anim-60', category: 'animation', duration, hosts: 1,
+            price: 1500, secondAnimator: null,
+            extraData: { bookingPackage: { programBasePrice: 1500, finalTotal: 1500 } }
+        },
+        linked: [{
+            lineId: 'line-second', lineName: 'Second Animator', programId: 'anim_extra',
+            category: 'animation', label: '+Вед', duration, price: 1, hosts: 1
+        }]
+    };
+}
+
+test('POST /api/bookings/full charges the hourly extra host once on the main program and preserves it on edit', async () => {
+    await withApp({ realPackage: true }, async ({ baseUrl, state }) => {
+        const res = await createFullBooking(baseUrl, extraHostBooking(30));
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        const main = res.data.mainBooking;
+        assert.equal(main.price, 1850);
+        assert.equal(main.bookingPackage.programBasePrice, 1500);
+        assert.equal(main.bookingPackage.finalTotal, 1850);
+        assert.equal(main.extraData.priceSnapshot.finalPrice, 1850);
+        assert.equal(main.extraData.extraHost.amount, 350);
+        assert.equal(res.data.linkedBookings[0].price, 350);
+        assert.equal(state.rows.filter(row => !row.linked_to).reduce((total, row) => total + row.price, 0), 1850);
+        const edit = await updateBooking(baseUrl, main.id, { businessContext: 'event_genix', notes: 'Keep host' });
+        assert.equal(edit.status, 200, JSON.stringify(edit.data));
+        assert.equal(state.rows.find(row => row.id === main.id).price, 1850);
+        assert.equal(state.rows.filter(row => row.linked_to === main.id).length, 1);
+    });
+});
+
+for (const mode of ['client', 'none']) {
+    test(`PUT keeps a single host charge for pinata mode ${mode} on partial edits`, async () => {
+        await withApp({ realPackage: true }, async ({ baseUrl, state }) => {
+            const request = extraHostBooking();
+            const servicePrice = mode === 'client' ? 1000 : 0;
+            Object.assign(request.main, {
+                programId: 'pinata', category: 'pinata', pinataMode: mode,
+                price: servicePrice, programBasePrice: servicePrice,
+                clientPinataServicePrice: mode === 'client' ? servicePrice : null,
+                extraData: { bookingPackage: { programBasePrice: servicePrice, finalTotal: servicePrice } }
+            });
+            const created = await createFullBooking(baseUrl, request);
+            assert.equal(created.status, 200, JSON.stringify(created.data));
+            const main = created.data.mainBooking;
+            assert.equal(main.price, servicePrice + 700);
+            const edit = await updateBooking(baseUrl, main.id, { businessContext: 'event_genix', notes: 'Same host' });
+            assert.equal(edit.status, 200, JSON.stringify(edit.data));
+            const saved = state.rows.find(row => row.id === main.id);
+            assert.equal(saved.price, servicePrice + 700);
+            const pkg = testExtraData(saved.extra_data).bookingPackage;
+            assert.equal(pkg.programBasePrice, servicePrice);
+            assert.equal(pkg.finalTotal, servicePrice + 700);
+            if (mode === 'client') {
+                const changed = await updateBooking(baseUrl, main.id, { businessContext: 'event_genix', clientPinataServicePrice: 1700 });
+                assert.equal(changed.status, 200, JSON.stringify(changed.data));
+                assert.equal(saved.price, 2400);
+                assert.equal(testExtraData(saved.extra_data).bookingPackage.programBasePrice, 1700);
+            }
+        });
+    });
+}
+
+test('PUT checks and locks the paid host slot before extending or moving the main booking', async () => {
+    const locks = [];
+    await withApp({
+        stateBackedLineConflicts: true,
+        lockBookingConflictResources: async (_client, targets) => locks.push(targets)
+    }, async ({ baseUrl, state }) => {
+        const created = await createFullBooking(baseUrl, extraHostBooking(60));
+        assert.equal(created.status, 200, JSON.stringify(created.data));
+        const mainId = created.data.mainBooking.id;
+        const hostId = created.data.linkedBookings[0].id;
+        state.rows.push({
+            ...state.rows.find(row => row.id === hostId),
+            id: 'BK-OTHER', linked_to: null, room: 'Room B', time: '14:15', duration: 60
+        });
+        const before = JSON.stringify(state.rows);
+        locks.length = 0;
+        const blocked = await updateBooking(baseUrl, mainId, { businessContext: 'event_genix', duration: 90 });
+        assert.equal(blocked.status, 409, JSON.stringify(blocked.data));
+        assert.equal(blocked.data.code, 'EXTRA_HOST_INVALID');
+        assert.equal(JSON.stringify(state.rows), before);
+        assert.ok(locks.some(targets => targets.some(slot => slot.lineId === 'line-second' && slot.duration === 90)));
+
+        const moved = await updateBooking(baseUrl, mainId, { businessContext: 'event_genix', time: '12:45', duration: 90 });
+        assert.equal(moved.status, 200, JSON.stringify(moved.data));
+        assert.equal(state.rows.find(row => row.id === hostId).time, '12:45');
+        assert.equal(state.rows.find(row => row.id === hostId).duration, 90);
+        assert.equal(state.rows.find(row => row.id === mainId).price, 1500 + 1050);
+    });
+});
+
+test('POST /api/bookings/full gives a sparse host the selected activity slot and status', async () => {
+    await withApp({}, async ({ baseUrl, state }) => {
+        const request = extraHostBooking(60);
+        request.linked = [{ programId: 'anim_extra', lineId: 'line-second', activityIndex: 1 }];
+        request.banquetActivities = [{
+            lineId: 'line-main', programId: 'paper-show', programName: 'Show', programCode: 'PAPER',
+            category: 'show', time: '14:15', duration: 30, price: 1600, hosts: 1, status: 'preliminary'
+        }];
+        const created = await createFullBooking(baseUrl, request);
+        assert.equal(created.status, 200, JSON.stringify(created.data));
+        const host = state.rows.find(row => row.program_id === 'anim_extra');
+        const activity = state.rows.find(row => row.program_id === 'paper-show');
+        assert.equal(host.linked_to, activity.id);
+        assert.equal(host.date, '2099-02-13');
+        assert.equal(host.time, '14:15');
+        assert.equal(host.duration, 30);
+        assert.equal(host.status, 'preliminary');
+        assert.equal(host.price, 350);
+        assert.equal(activity.price, 1950);
+        assert.equal(created.data.mainBooking.price, 1500);
+    });
+});
+
+test('POST /api/bookings/full rejects duplicate or misaligned extra hosts before saving', async () => {
+    await withApp({}, async ({ baseUrl, state }) => {
+        const duplicate = extraHostBooking();
+        duplicate.linked.push({ ...duplicate.linked[0], lineId: 'other-line' });
+        const wrongDuration = extraHostBooking();
+        wrongDuration.linked[0].duration = 30;
+        const sameLine = extraHostBooking();
+        sameLine.linked[0].lineId = 'line-main';
+        for (const value of [duplicate, wrongDuration, sameLine]) {
+            const res = await createFullBooking(baseUrl, value);
+            assert.equal(res.status, value === sameLine ? 409 : 422, JSON.stringify(res.data));
+            assert.equal(res.data.code, 'EXTRA_HOST_INVALID');
+            assert.equal(state.rows.length, 0);
+        }
+    });
+});
+
 test('POST /api/bookings/full keeps second animator linked booking on its own timeline line', async () => {
     await withApp({}, async ({ baseUrl, state }) => {
         const res = await createFullBooking(baseUrl);
@@ -2725,6 +2924,8 @@ test('POST /api/bookings/full keeps second animator linked booking on its own ti
         assert.equal(res.data.mainBooking.lineId, 'line-main');
         assert.equal(res.data.linkedBookings.length, 1);
         assert.equal(res.data.linkedBookings[0].lineId, 'line-second');
+        assert.equal(res.data.mainBooking.price, 1600);
+        assert.equal(res.data.linkedBookings[0].price, 0);
         assert.deepEqual(res.data.allBookings.map(item => item.id), [res.data.mainBooking.id, res.data.linkedBookings[0].id]);
         assert.deepEqual(res.data.allBookings.map(item => item.timelineProjection.lineId), ['line-main', 'line-second']);
         assert.deepEqual(res.data.allBookings.map(item => item.timelineProjection.hiddenReason), [null, null]);

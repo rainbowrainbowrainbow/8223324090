@@ -156,7 +156,7 @@ test('trusted QA markers require server token and manifest registration', () => 
     assert.match(service, /processedHistoricalCount/);
     assert.doesNotMatch(service, /DELETE FROM event_queue/);
     assert.match(service, /TRUSTED_QA_SIDE_EFFECT_TABLES/);
-    assert.match(bookings, /bookingCreateSideEffectsAllowed\(\) && b\.secondAnimator && b\.date/);
+    assert.match(bookings, /bookingCreateSideEffectsAllowed\(\) && b\.status !== 'preliminary' && !b\.skipNotification && b\.secondAnimator && b\.date/);
     assert.match(bookings, /fullCreateSideEffectsAllowed\(\) \? Boolean\(lb\.skipNotification\) : true/);
     assert.match(migration, /trusted_qa_runs/);
     assert.match(migration, /trusted_qa_run_entities/);

@@ -32,8 +32,13 @@ const {
     resolveAndApplyAdmissionTicketQuote
 } = require('./admissionTickets');
 const { normalizePinataFields } = require('./pinataMode');
+const { sanitizeOffer, syncOffer } = require('./bookingPromotion');
 const { applyEffectiveBookingPrice } = require('./productPricing');
-const { BanquetDepositError, upsertManagerBookingDeposit } = require('./banquetDeposits');
+const { hostParticipation } = require('../js/booking-activity-schedule');
+const extraHostService = require('./bookingExtraHost');
+const { BanquetDepositError, upsertManagerBookingDeposit, syncDepositEventDate } = require('./banquetDeposits');
+const { syncBanquetActualMenuTask } = require('./banquetMenuTaskSync');
+const { syncBookingPreparationTasks } = require('./bookingPreparationTaskSync');
 const { broadcastBanquetEvent = () => 0 } = require('./websocket');
 const { normalizeCustomerSource } = require('./customerSource');
 const {
@@ -161,6 +166,16 @@ function bookingPackageFromRow(row = {}) {
         || extra.bookingPackage
         || extra.booking_package
         || {};
+}
+
+async function syncGroupMenuTask(client, row, businessContext, actor, previous = {}) {
+    const isActual = booking => {
+        const pkg = bookingPackageFromRow(booking);
+        return (pkg.menuWorkflow || pkg.menu_workflow)?.mode === 'actual';
+    };
+    const actual = isActual(row);
+    if (!actual && !isActual(previous)) return;
+    await syncBanquetActualMenuTask(client, row, { businessContext, actor, cancel: !actual });
 }
 
 function hasNonEmptyArray(value) {
@@ -1551,6 +1566,11 @@ function normalizeActivityNumber(value, fallback = 0) {
     return Number.isFinite(number) ? number : fallback;
 }
 
+function normalizeActivityChildCount(value) {
+    const count = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+    return Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
+
 function normalizeActivityInteger(value, fallback = null) {
     if (value === undefined || value === null || value === '') return fallback;
     const number = parseInt(value, 10);
@@ -1756,7 +1776,7 @@ function normalizeRootActivityBooking(input = {}, { sourceBooking, group, busine
         notes: normalizeActivityText(input.notes, 2000),
         createdBy: normalizeActivityText(input.createdBy || input.created_by || actorName(user), 100),
         status: normalizeBookingStatus(input.status, sourceBooking?.status || 'confirmed'),
-        kidsCount: normalizeActivityInteger(input.kidsCount ?? input.kids_count, null),
+        kidsCount: normalizeActivityChildCount(input.kidsCount ?? input.kids_count),
         groupName: null,
         extraData: input.extraData || input.extra_data || {},
         skipNotification: Boolean(input.skipNotification || input.skip_notification),
@@ -1818,7 +1838,7 @@ function normalizeRootMemberBooking(input = {}, { sourceBooking, group, business
         notes: normalizeActivityText(input.notes, 2000),
         createdBy: normalizeActivityText(input.createdBy || input.created_by || actorName(user), 100),
         status: normalizeBookingStatus(input.status, sourceBooking?.status || 'confirmed'),
-        kidsCount: normalizeActivityInteger(input.kidsCount ?? input.kids_count, null),
+        kidsCount: normalizeActivityChildCount(input.kidsCount ?? input.kids_count),
         groupName: null,
         extraData: input.extraData || input.extra_data || {},
         skipNotification: Boolean(input.skipNotification || input.skip_notification),
@@ -1869,7 +1889,7 @@ function normalizeLinkedActivityBooking(input = {}, rootBooking = {}, { business
         notes: normalizeActivityText(input.notes, 2000),
         createdBy: normalizeActivityText(input.createdBy || input.created_by || rootBooking.createdBy || actorName(user), 100),
         status: normalizeBookingStatus(input.status, rootBooking.status || 'confirmed'),
-        kidsCount: normalizeActivityInteger(input.kidsCount ?? input.kids_count ?? rootBooking.kidsCount, null),
+        kidsCount: normalizeActivityChildCount(input.kidsCount ?? input.kids_count ?? rootBooking.kidsCount),
         groupName: null,
         extraData: input.extraData || input.extra_data || {},
         businessContext: businessContext || DEFAULT_TIMELINE_CONTEXT
@@ -2002,6 +2022,45 @@ async function assertMemberRoomSlotAvailable(db, booking, businessContext, { gro
     }
 }
 
+async function insertActivityWithLinks(client, root, linkedBookings, businessContext, user) {
+    const children = (Array.isArray(linkedBookings) ? linkedBookings : []).map(item =>
+        normalizeLinkedActivityBooking(item, root, { businessContext, user }));
+    sanitizeOffer(root.extraData);
+    await applyEffectiveBookingPrice(client, root, { businessContext, perChildOnly: true });
+    const hosts = await extraHostService.prepareHosts(client, [root], children, businessContext);
+    const host = hosts.get(root);
+    if (host && children.some(child => child !== host && child.lineId === host.lineId)) {
+        throw new BanquetGroupError('Додатковим ведучим має бути інший аніматор.', {
+            status: 409, code: 'EXTRA_HOST_INVALID'
+        });
+    }
+    if (host) await lockBookingConflictResources(client, [host], businessContext);
+    const activityRow = await insertRootActivityBooking(client, root, businessContext);
+    const linkedRows = [];
+    for (const child of children) {
+        if (child === host) {
+            const row = await extraHostService.saveHost(client, root, host, businessContext);
+            if (row) linkedRows.push(row);
+            continue;
+        }
+        child.extraData.banquetGroup.parentActivityBookingId = activityRow.id;
+        child.extraData.banquetGroup.source = root.extraData.banquetGroup.source;
+        assertCreateActivityPayload(child);
+        assertBookingWithinWorkingHoursForBanquetWrite(child);
+        const conflict = await checkServerConflicts(client, child.date, child.lineId, child.time, child.duration || 0, null, businessContext);
+        if (conflict.overlap) {
+            throw new BanquetGroupError('Linked activity line slot is busy', {
+                status: 409,
+                code: 'LINKED_ACTIVITY_LINE_CONFLICT',
+                details: { conflictBookingId: conflict.conflictWith?.id || null, time: conflict.conflictWith?.time || null }
+            });
+        }
+        const row = await insertLinkedActivityChildBooking(client, child, activityRow.id, businessContext);
+        if (row) linkedRows.push(row);
+    }
+    return { activityRow, linkedRows };
+}
+
 async function insertRootActivityBooking(db, booking, businessContext) {
     booking.id = await generateBookingNumber(db);
     const result = await db.query(
@@ -2010,12 +2069,12 @@ async function insertRootActivityBooking(db, booking, businessContext) {
              duration, price, hosts, second_animator, pinata_filler, pinata_mode, pinata_number, pinata_filler_number,
              client_pinata_service_price, client_pinata_service_note, costume, room, room_resource_id, notes, created_by, linked_to,
              status, kids_count, group_name, extra_data, skip_notification, customer_id, payment_method,
-             banquet_guests, banquet_adults, banquet_tables, banquet_menu)
+             banquet_guests, banquet_adults, banquet_tables, banquet_menu, stock_allocation)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
                  $11, $12, $13, $14, $15, $16, $17, $18,
                  $19, $20, $21, $22, $32, $23, $24, NULL,
                  $25, $26, $27, $28, $29, $30, $31,
-                 NULL, NULL, NULL, NULL)
+                 NULL, NULL, NULL, NULL, 'true'::jsonb)
          RETURNING *`,
         [
             booking.id,
@@ -2063,12 +2122,12 @@ async function insertRootMemberBooking(db, booking, businessContext) {
              duration, price, hosts, second_animator, pinata_filler, pinata_mode, pinata_number, pinata_filler_number,
              client_pinata_service_price, client_pinata_service_note, costume, room, room_resource_id, notes, created_by, linked_to,
              status, kids_count, group_name, extra_data, skip_notification, customer_id, payment_method,
-             banquet_guests, banquet_adults, banquet_tables, banquet_menu)
+             banquet_guests, banquet_adults, banquet_tables, banquet_menu, stock_allocation)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
                  $11, $12, $13, $14, $15, $16, $17, $18,
                  $19, $20, $21, $22, $35, $23, $24, NULL,
                  $25, $26, NULL, $27, $28, $29, $30,
-                 $31, $32, $33, $34)
+                 $31, $32, $33, $34, 'true'::jsonb)
          RETURNING *`,
         [
             booking.id,
@@ -2330,7 +2389,8 @@ function assertBookingSetTechnicalChildrenStable(existingRow, booking, technical
     }
 
     const existingSecondAnimator = normalizeActivityText(existingRow.second_animator, 100);
-    const children = technicalRows.filter(row => String(row.linked_to || '') === String(existingRow.id || ''));
+    const children = technicalRows.filter(row => String(row.linked_to || '') === String(existingRow.id || '')
+        && row.program_id !== 'anim_extra' && row.status !== 'cancelled');
     if (desiredSecondAnimator !== existingSecondAnimator) {
         throw new BanquetGroupError(
             'Changing the second animator requires the linked-booking endpoint',
@@ -2350,6 +2410,74 @@ function assertBookingSetTechnicalChildrenStable(existingRow, booking, technical
                 details: { bookingId: existingRow.id }
             }
         );
+    }
+}
+
+// Paid hosts have a separate time range and price from the included second
+// animator. Keep the saved host and tariff, never an incoming extraData quote.
+function planBookingSetHosts(entries, technicalRows) {
+    const groups = new Map();
+    const plans = [];
+    for (const { booking, existingRow } of entries) {
+        const saved = parseExtraData(existingRow || {}).extraHost;
+        const links = technicalRows.filter(row => row.program_id === 'anim_extra'
+            && row.status !== 'cancelled' && row.linked_to === existingRow?.id);
+        if (!saved && !links.length) continue;
+        if (!saved && links.length === 1 && Number(links[0].price) === 0) {
+            plans.push({ booking, host: extraHostService.legacyHost(booking, links[0]), existingId: links[0].id });
+            continue;
+        }
+        if (!saved?.lineId || !Number.isSafeInteger(saved.hourlyRate) || saved.hourlyRate <= 0
+            || links.length > 1 || (links.length === 0 && saved.minutes !== 0)
+            || (links.length && String(links[0].line_id) !== String(saved.lineId))) {
+            throw new BanquetGroupError('Перевірте дані додаткового ведучого перед перенесенням.', {
+                status: 409, code: 'EXTRA_HOST_INCONSISTENT', details: { bookingId: booking.id }
+            });
+        }
+        const host = { lineId: saved.lineId, lineName: saved.name };
+        const key = JSON.stringify([booking.date, saved.lineId, saved.hourlyRate]);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push({ booking, host, rate: saved.hourlyRate, existingId: links[0]?.id });
+    }
+    for (const group of groups.values()) {
+        const { parts } = hostParticipation(group.map(plan => plan.booking), group[0].rate);
+        if (parts.length !== group.length) {
+            throw new BanquetGroupError('Перевірте тривалість програми з ведучим.', { status: 409, code: 'EXTRA_HOST_INVALID' });
+        }
+        for (const part of parts) {
+            const plan = group[part.index];
+            try {
+                extraHostService.applyCharge(plan.booking, plan.host, plan.rate, part);
+            } catch (err) {
+                if (!err.publicMessage) throw err;
+                throw new BanquetGroupError(err.publicMessage, { status: err.statusCode, code: err.code });
+            }
+            plans.push(plan);
+        }
+    }
+    return plans;
+}
+
+async function saveBookingSetHosts(client, plans, context) {
+    if (!plans.length) return;
+    // Release old intervals together, so moving two adjacent programs never
+    // collides with the other program's old slot. saveHost checks the final set
+    // against the other roots, technical rows, events and external bookings.
+    const ids = plans.map(item => item.existingId).filter(Boolean);
+    if (ids.length) {
+        await client.query(
+            `UPDATE bookings SET status='cancelled', updated_at=NOW()
+              WHERE id=ANY($1::text[]) AND business_context=$2 AND program_id='anim_extra'`,
+            [ids, context]
+        );
+    }
+    for (const { booking, host, existingId } of plans) {
+        try {
+            await extraHostService.saveHost(client, booking, host, context, existingId);
+        } catch (err) {
+            if (!err.publicMessage) throw err;
+            throw new BanquetGroupError(err.publicMessage, { status: err.statusCode, code: err.code });
+        }
     }
 }
 
@@ -2520,6 +2648,7 @@ async function cascadeBookingSetTechnicalChildren(db, rootBookingId, booking, bu
             client_pinata_service_note=$9, pinata_number=$10, pinata_filler_number=$11,
             updated_at=NOW()
           WHERE linked_to=$12
+            AND program_id IS DISTINCT FROM 'anim_extra'
             AND ${bookingContextSql('', '$13')}
             AND ${bookingActiveStatusSql()}`,
         [
@@ -3782,6 +3911,12 @@ async function updateBanquetBookingSet({
                     newBanquetFlow: false
                 });
             }
+            const previousHost = parseExtraData(existingRow || {}).extraHost;
+            sanitizeOffer(booking.extraData, existingRow);
+            if (booking.extraData.bookingPackage) delete booking.extraData.bookingPackage.extraHostSubtotal;
+            if (previousHost && Number(booking.price) === Number(existingRow.price)) {
+                booking.price = Math.max(0, Number(existingRow.original_price ?? existingRow.price) - Number(previousHost.amount || 0));
+            }
             const priceSnapshot = await applyEffectiveBookingPrice(client, booking, { businessContext: context, existingBooking: existingRow });
             await applyBookingPackageEntryCharge(client, booking, {
                 businessContext: context,
@@ -3790,6 +3925,7 @@ async function updateBanquetBookingSet({
                 preserveNoTicketPackage: Boolean(ticketResolution?.preserveNoTicketPackage)
             });
             if (priceSnapshot) priceSnapshot.finalPrice = booking.price;
+            entry.catalogSnapshot = priceSnapshot;
             if (entry.kind === 'package_owner' && !packageOwnerMenuChanged) {
                 booking.banquetMenu = existingRow?.banquet_menu ?? null;
             }
@@ -3801,8 +3937,16 @@ async function updateBanquetBookingSet({
             }
         }
 
-        assertBookingSetPairwiseConflicts(normalizedBookings);
-        await lockBookingConflictResources(client, normalizedBookings, context);
+        const hostPlans = planBookingSetHosts(normalizedEntries, technicalRows);
+        // A technical host occupies a staff line, not a second room. Its billed
+        // interval may be shorter than the activity when programs overlap.
+        const hostSlots = hostPlans.filter(({ host }) => host.duration > 0)
+            .map(({ host, existingId }) => ({
+                id: existingId, lineId: host.lineId, date: host.date, time: host.time, duration: host.duration
+            }));
+        const reservedSlots = [...normalizedBookings, ...hostSlots];
+        assertBookingSetPairwiseConflicts(reservedSlots);
+        await lockBookingConflictResources(client, reservedSlots, context);
         const conflictExcludeIds = [
             ...membershipRows.map(row => row.booking_id),
             ...technicalRows.map(row => row.id)
@@ -3846,6 +3990,11 @@ async function updateBanquetBookingSet({
                 user
             );
             if (cancelledActivityRow) {
+                if (cancelledActivityRow.extra_data?.promotion || cancelledActivityRow.discount_code_id) {
+                    await require('./promotions').cancelBookingPromo(client, { row: cancelledActivityRow, businessContext: context });
+                }
+                await syncGroupMenuTask(client, cancelledActivityRow, context, user);
+                await syncBookingPreparationTasks(client, cancelledActivityRow, { businessContext: context, actor: user });
                 await syncBookingFinanceInTransaction(client, cancelledActivityRow, {
                     businessContext: context,
                     createdBy: actorName(user),
@@ -3952,6 +4101,7 @@ async function updateBanquetBookingSet({
                 updated: mapBookingRow(updatedPackageOwnerRow)
             });
         }
+        await saveBookingSetHosts(client, hostPlans, context);
         const financeRowsById = new Map(
             [updatedPrimaryRow, updatedPackageOwnerRow, ...savedActivityRows]
                 .filter(Boolean)
@@ -3964,6 +4114,15 @@ async function updateBanquetBookingSet({
                 .map(row => [cleanId(row.id), row])
         );
         for (const [bookingId, row] of financeRowsById) {
+            if (row.extra_data?.promotion || row.discount_code_id) {
+                const entry = normalizedEntries.find(item => cleanId(item.existingRow?.id) === bookingId);
+                if (!entry) throw new BanquetGroupError('Перевірте знижку на програму.', { status: 409, code: 'PROMO_SOURCE_MISSING' });
+                await syncOffer(client, row, user, entry.booking, entry.catalogSnapshot, context);
+            }
+            await syncGroupMenuTask(client, row, context, user, previousFinanceRowsById.get(bookingId));
+            await syncBookingPreparationTasks(client, row, {
+                businessContext: context, actor: user, previous: previousFinanceRowsById.get(bookingId)
+            });
             await syncBookingFinanceInTransaction(client, row, {
                 businessContext: context,
                 previousBooking: previousFinanceRowsById.get(bookingId) || null,
@@ -4018,13 +4177,14 @@ async function updateBanquetBookingSet({
             throw new BanquetGroupError('Banquet group not found', { status: 404, code: 'BANQUET_GROUP_NOT_FOUND' });
         }
 
-        await syncManagerDepositForMemberBooking(
+        const syncedDeposit = await syncManagerDepositForMemberBooking(
             client,
             resolvedPrimaryPatch,
             updatedPrimaryRow,
             context,
             user
         );
+        if (!syncedDeposit) await syncDepositEventDate(client, primaryRow, updatedPrimaryRow, context);
 
         const derived = await persistDerivedBookingSetMetadata(client, updatedGroup, context);
         await logBanquetHistory(client, context, 'banquet_booking_set_updated', user, {
@@ -4062,7 +4222,23 @@ async function updateBanquetBookingSet({
             groupPayload?.date,
             ...activityBookingPayloads.map(booking => booking?.date)
         ].filter(Boolean).map(value => String(value).slice(0, 10)))];
+        const notifications = require('./bookingNotifications');
+        const relatedChanges = savedActivityRows.map(row => {
+            const previous = previousFinanceRowsById.get(cleanId(row.id));
+            const diff = previous ? notifications.changes(previous, row) : 'додано';
+            return diff && (row.program_name || row.label) + ' · ' + diff;
+        });
+        if (removedActivityIds.length) relatedChanges.push('Прибрано програм ' + removedActivityIds.length);
+        const changes = await notifications.queueChange(client, primaryRow, updatedPrimaryRow, user, relatedChanges);
         await client.query('COMMIT');
+        notifications.notifyBanquet(updatedPrimaryRow, user, 'edit', changes);
+        for (const [bookingId, row] of financeRowsById) {
+            const previous = previousFinanceRowsById.get(bookingId);
+            if (!notifications.visible(row) || previous?.status === 'confirmed') continue;
+            const data = mapBookingRow(row);
+            require('./bookingAutomation').processBookingAutomation({ ...data, _event: previous ? 'confirm' : 'create' })
+                .catch(error => require('../utils/logger').createLogger('Banquet').error('Preparation failed', error));
+        }
 
         broadcastBanquetEvent('banquet:booking-set-updated', {
             groupId: cleanGroupId,
@@ -4526,6 +4702,7 @@ async function createMemberBookingFromSourceBooking({
         });
 
         const memberRow = await insertRootMemberBooking(client, rootMember, context);
+        await syncGroupMenuTask(client, memberRow, context, user);
         const membershipResult = await client.query(
             `INSERT INTO banquet_group_bookings
                 (group_id, business_context, booking_id, role, sort_order, created_by_user_id, created_by)
@@ -4728,31 +4905,7 @@ async function createActivityBookingFromSourceBooking({
             sourceBookingId: cleanSourceId
         });
 
-        const activityRow = await insertRootActivityBooking(client, rootActivity, context);
-        const linkedRows = [];
-        for (const item of Array.isArray(linkedBookings) ? linkedBookings : []) {
-            const child = normalizeLinkedActivityBooking(item, { ...rootActivity, id: activityRow.id }, { businessContext: context, user });
-            if (!child.extraData) child.extraData = {};
-            child.extraData.banquetGroup = {
-                ...(child.extraData.banquetGroup || {}),
-                source: 'kitchen_first_activity_bridge'
-            };
-            assertCreateActivityPayload(child);
-            assertBookingWithinWorkingHoursForBanquetWrite(child);
-            const childConflict = await checkServerConflicts(client, child.date, child.lineId, child.time, child.duration || 0, null, context);
-            if (childConflict.overlap) {
-                throw new BanquetGroupError('Linked activity line slot is busy', {
-                    status: 409,
-                    code: 'LINKED_ACTIVITY_LINE_CONFLICT',
-                    details: {
-                        conflictBookingId: childConflict.conflictWith?.id || null,
-                        time: childConflict.conflictWith?.time || null
-                    }
-                });
-            }
-            const childRow = await insertLinkedActivityChildBooking(client, child, activityRow.id, context);
-            if (childRow) linkedRows.push(childRow);
-        }
+        const { activityRow, linkedRows } = await insertActivityWithLinks(client, rootActivity, linkedBookings, context, user);
 
         const membershipResult = await client.query(
             `INSERT INTO banquet_group_bookings
@@ -4937,6 +5090,7 @@ async function createMemberBookingInBanquetGroup({
         });
 
         const memberRow = await insertRootMemberBooking(client, rootMember, businessContext);
+        await syncGroupMenuTask(client, memberRow, businessContext, user);
         const membershipResult = await client.query(
             `INSERT INTO banquet_group_bookings
                 (group_id, business_context, booking_id, role, sort_order, created_by_user_id, created_by)
@@ -5098,26 +5252,7 @@ async function createActivityBookingInBanquetGroup({
             sourceBookingId: cleanSourceId
         });
 
-        const activityRow = await insertRootActivityBooking(client, rootActivity, businessContext);
-        const linkedRows = [];
-        for (const item of Array.isArray(linkedBookings) ? linkedBookings : []) {
-            const child = normalizeLinkedActivityBooking(item, { ...rootActivity, id: activityRow.id }, { businessContext, user });
-            assertCreateActivityPayload(child);
-            assertBookingWithinWorkingHoursForBanquetWrite(child);
-            const childConflict = await checkServerConflicts(client, child.date, child.lineId, child.time, child.duration || 0, null, businessContext);
-            if (childConflict.overlap) {
-                throw new BanquetGroupError('Linked activity line slot is busy', {
-                    status: 409,
-                    code: 'LINKED_ACTIVITY_LINE_CONFLICT',
-                    details: {
-                        conflictBookingId: childConflict.conflictWith?.id || null,
-                        time: childConflict.conflictWith?.time || null
-                    }
-                });
-            }
-            const childRow = await insertLinkedActivityChildBooking(client, child, activityRow.id, businessContext);
-            if (childRow) linkedRows.push(childRow);
-        }
+        const { activityRow, linkedRows } = await insertActivityWithLinks(client, rootActivity, linkedBookings, businessContext, user);
 
         const membershipResult = await client.query(
             `INSERT INTO banquet_group_bookings

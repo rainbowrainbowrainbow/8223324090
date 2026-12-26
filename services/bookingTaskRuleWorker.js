@@ -317,4 +317,4 @@ async function checkBookingTaskRules({ db = pool, now = Date.now() } = {}) {
     for (const registry of rows) await reconcileBusiness(db, registry, now);
 }
 
-module.exports = { checkBookingTaskRules, SOURCE_MODULE };
+module.exports = { checkBookingTaskRules, SOURCE_MODULE, taskCopy, archiveRuleTask };

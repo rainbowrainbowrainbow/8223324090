@@ -8,10 +8,68 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
-const { authenticateToken, canUseAction, requirePageCapability, userHasAnyRole } = require('../middleware/auth');
+const { authenticateToken, canUseAction, requireAction, requirePageCapability, userHasAnyRole } = require('../middleware/auth');
 const { redactRevenueFieldKeys } = require('../services/revenueAccessPolicy');
 
+const { businessContextFromRequest, requireBusinessContext } = require('../services/businessContext');
+const promo = require('../services/promotions');
 const log = createLogger('Loyalty');
+const directory = requirePageCapability('/promos');
+const manage = [directory,requireAction('promos.manage')];
+const report = [directory,requireAction('promos.report')];
+const apply = requireAction('promos.apply');
+
+function scoped(req, res, next) {
+    req.promoContext = businessContextFromRequest(req);
+    if (requireBusinessContext(req,res,req.promoContext)) next();
+}
+const actor = req => String(req.user.username || req.user.id || 'system').slice(0,100);
+
+function replyError(res, error) {
+    if (error.code === '23505') return res.status(409).json({error:'Промокод уже існує.'});
+    if (error.code?.startsWith('promo_')) return res.status(error.status).json({error:error.message,code:error.code});
+    log.error('Promotion request failed',error);
+    res.status(500).json({error:'Не вдалося обробити промокод.'});
+}
+
+async function validateRule(req,res,next) {
+    try {
+        const {id} = req.params;
+        const context=req.promoContext;
+        const old=id ? (await pool.query('SELECT *,valid_from::text,valid_until::text FROM discount_codes WHERE id=$1 AND business_context=$2',[id,context])).rows[0] : {};
+        if (!old) return res.status(404).json({error:'Промокод не знайдено.'});
+        const body=req.body;
+        const rule={...old,...body};
+        const code=promo.cleanCode(body.code ?? old.public_code ?? old.code);
+        if (!/^[\p{L}0-9_-]{1,40}$/u.test(code) || !String(rule.name || '').trim() || String(rule.name).length>200) promo.fail('name','Вкажіть назву й код без пробілів (до 40 символів).');
+        if (!['percent','fixed'].includes(rule.type) || !Number.isInteger(rule.value) || rule.value < 1 || rule.value > (rule.type==='percent'?100:10000000)) promo.fail('value','Перевірте розмір знижки.');
+        for (const key of ['min_order','max_uses','per_customer']) {
+            if (rule[key]!=null && (!Number.isInteger(rule[key]) || rule[key]<(key==='min_order'?0:1) || rule[key]>100000000)) promo.fail('limit','Перевірте мінімальну суму й ліміти.');
+        }
+        for (const date of [rule.valid_from,rule.valid_until]) {
+            if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date)) promo.fail('date','Перевірте дату.');
+        }
+        if (rule.valid_from && rule.valid_until && rule.valid_from>rule.valid_until) promo.fail('date','Дата завершення раніше початку.');
+        if (body.is_active!=null && typeof body.is_active!=='boolean') promo.fail('active','Перевірте стан коду.');
+        if (body.category && !['all','party','workshop','tickets','catalog'].includes(body.category)) promo.fail('category','Оберіть тип послуги.');
+        const {rowCount}=await pool.query(`SELECT 1 FROM promotion_rules WHERE business_context=$1 AND upper(code)=$2
+            AND (rule_id IS NULL OR rule_id<>COALESCE($3::bigint,-1))`,[context,code,id || null]);
+        if (rowCount) promo.fail('duplicate','Промокод з таким кодом вже існує.',409);
+        req.publicCode=code;
+        // Keep the historical globally unique storage column; the customer sees public_code.
+        req.storageCode=context==='event_genix'?code:'@'+require('node:crypto').createHash('sha256').update(context+':'+code).digest('hex').slice(0,45);
+        next();
+    } catch(err) { replyError(res,err); }
+}
+
+async function validateProposal(req,res,next) {
+    const id=req.body.discount_code_id;
+    if (id!=null && !(await pool.query('SELECT 1 FROM discount_codes WHERE business_context=$1 AND id=$2',[req.promoContext,id])).rowCount) {
+        return res.status(422).json({error:'Оберіть промокод цього бізнесу.'});
+    }
+    next();
+}
+
 
 function hasOwnBodyField(req, field) {
     return Object.prototype.hasOwnProperty.call(req.body || {}, field);
@@ -63,7 +121,66 @@ function shapeLoyaltyRevenueResponse(req, res, next) {
 
 // All loyalty routes require authentication
 router.use(authenticateToken);
+router.use('/promos', scoped);
+router.post('/promos/quote', apply, async (req,res) => {
+    const {code,category,bookingId,originalPrice,eligiblePrice,customerId,items,admissionTicket,discountCodes}=req.body;
+    try {
+        const context=req.promoContext;
+        let quote;
+        if (items || admissionTicket) {
+            if (!canUseAction(req.user,'payments.create')) return res.status(403).json({error:'Немає доступу до каси.'});
+            quote=await require('../services/payments/promotionQuote').preview(pool,{businessContext:context,code,customerId,items,admissionTicket,discountCodes});
+        } else {
+            quote=await promo.quoteBooking(pool,{code,customerId,category,bookingId,originalPrice,eligiblePrice,businessContext:context});
+        }
+        const {sourceName,applicable,ruleId,...publicQuote}=quote;
+        res.json(publicQuote);
+    } catch(err) { replyError(res,err); }
+});
 router.use(shapeLoyaltyRevenueResponse);
+
+router.get('/promos', requireLoyaltyRevenue, report, async (req,res) => {
+    try {
+        const args=[req.promoContext];
+        const settings=await pool.query('SELECT cap_percent FROM promotion_settings WHERE business_context=$1',args);
+        const history=await pool.query(`SELECT changed_at,actor,previous,current_value FROM promotion_history
+            WHERE business_context=$1 AND rule_id IS NULL ORDER BY id DESC LIMIT 20`,args);
+        res.json({today:promo.todayKyiv(),capPercent:settings.rows[0]?.cap_percent || 20,
+            canManage:canUseAction(req.user,'promos.manage'),history:history.rows});
+    } catch(err) { replyError(res,err); }
+});
+
+router.put('/promos/cap', requireLoyaltyRevenue, manage, async (req,res) => {
+    try {
+        const {capPercent}=req.body;
+        if (!Number.isInteger(capPercent) || capPercent<1 || capPercent>99) promo.fail('cap','Вкажіть межу від 1 до 99%.');
+        await pool.query(`INSERT INTO promotion_settings(business_context,cap_percent,changed_by) VALUES($1,$2,$3)
+          ON CONFLICT(business_context) DO UPDATE SET cap_percent=$2, changed_by=$3`,[req.promoContext,capPercent,actor(req)]);
+        res.json({capPercent});
+    } catch(err) { replyError(res,err); }
+});
+
+router.get('/promos/:id/report', requireLoyaltyRevenue, report, async (req,res) => {
+    try {
+        const args=[req.promoContext,req.params.id];
+        const {rows}=await pool.query(`WITH uses AS (
+           SELECT state,source_name,original_minor,discount_minor,returned_minor,expires_at FROM promotion_uses
+              WHERE business_context=$1 AND rule_id=$2
+           UNION ALL
+           SELECT 'paid','Невідомо',original_price::bigint*100,discount_amount::bigint*100,0,NULL
+             FROM discount_usage u JOIN discount_codes d ON d.id=u.discount_code_id
+             WHERE d.business_context=$1 AND d.id=$2
+         ) SELECT source_name, count(*) FILTER(WHERE state IN ('paid','refunded'))::int AS payments,
+           count(*) FILTER(WHERE state='cancelled' OR (state='reserved' AND expires_at<=clock_timestamp()))::int AS cancellations,
+           count(*) FILTER(WHERE state='reserved' AND (expires_at IS NULL OR expires_at>clock_timestamp()))::int AS holds,
+           COALESCE(sum(original_minor) FILTER(WHERE state IN ('paid','refunded')),0) AS gross,
+           COALESCE(sum(discount_minor) FILTER(WHERE state IN ('paid','refunded')),0) AS savings,
+           sum(returned_minor) AS refunds FROM uses GROUP BY source_name ORDER BY payments DESC`,args);
+        const history=await pool.query(`SELECT changed_at,actor,previous,current_value FROM promotion_history
+           WHERE business_context=$1 AND rule_id=$2 ORDER BY id DESC LIMIT 100`,args);
+        res.json({sources:rows,history:history.rows});
+    } catch(err) { replyError(res,err); }
+});
 
 // ─── LOYALTY TIERS ───────────────────────────────────────────────────────────
 
@@ -284,91 +401,45 @@ router.post('/recalculate', requireLoyaltyRevenue, async (req, res) => {
 // ─── DISCOUNT CODES ──────────────────────────────────────────────────────────
 
 // GET /api/loyalty/discounts — Get all discount codes with usage stats
-router.get('/discounts', async (req, res) => {
+router.get('/discounts', requireLoyaltyRevenue, report, scoped, async (req,res) => {
     try {
-        const result = await pool.query(
-            `SELECT d.*,
-                COALESCE(u.usage_count, 0)::int AS usage_count,
-                COALESCE(u.total_discount_given, 0)::numeric AS total_discount_given
-             FROM discount_codes d
-             LEFT JOIN (
-                SELECT discount_code_id,
-                       COUNT(*)::int AS usage_count,
-                       SUM(discount_amount) AS total_discount_given
-                FROM discount_usage
-                GROUP BY discount_code_id
-             ) u ON d.id = u.discount_code_id
-             ORDER BY d.created_at DESC`
-        );
+        const result=await pool.query(`SELECT d.*,COALESCE(public_code,d.code) AS code,
+              d.valid_from::text, d.valid_until::text,
+              COALESCE(old.n,0)+COALESCE(u.paid,0) AS usage_count, COALESCE(u.holds,0) AS holds,
+              COALESCE(old.savings,0)+COALESCE(u.savings,0)/100 AS total_discount_given
+            FROM discount_codes d
+            LEFT JOIN (SELECT discount_code_id,count(*)::int AS n,sum(discount_amount) AS savings FROM discount_usage GROUP BY discount_code_id) old ON old.discount_code_id=d.id
+            LEFT JOIN (SELECT rule_id,count(*) FILTER(WHERE state='paid')::int AS paid,
+                count(*) FILTER(WHERE state='reserved')::int AS holds,
+                sum(discount_minor) FILTER(WHERE state='paid') AS savings
+              FROM promotion_uses WHERE ${promo.activeUses} GROUP BY rule_id) u ON u.rule_id=d.id
+            WHERE d.business_context=$1 ORDER BY d.created_at DESC`,[req.promoContext]);
         res.json(result.rows);
-    } catch (err) {
-        log.error('Get discounts error', err);
-        res.status(500).json({ error: 'Internal server error' });
-    }
+    } catch(err) { replyError(res,err); }
 });
 
 // POST /api/loyalty/discounts — Create a new discount code
-router.post('/discounts', requireLoyaltyRevenue, async (req, res) => {
+router.post('/discounts', requireLoyaltyRevenue, manage, scoped, validateRule, async (req,res) => {
     try {
-        const { code, name, type, value, min_order, max_uses, valid_from, valid_until, category } = req.body;
-
-        if (!code || !name || !type || value === undefined) {
-            return res.status(400).json({ error: 'Поля code, name, type, value обов\'язкові' });
-        }
-
-        if (!['percent', 'fixed'].includes(type)) {
-            return res.status(400).json({ error: 'Тип знижки має бути percent або fixed' });
-        }
-
-        if (type === 'percent' && (value < 0 || value > 100)) {
-            return res.status(400).json({ error: 'Відсоток знижки має бути від 0 до 100' });
-        }
-
-        // Check code uniqueness
-        const existing = await pool.query(
-            'SELECT id FROM discount_codes WHERE UPPER(code) = UPPER($1)',
-            [code]
-        );
-        if (existing.rows.length > 0) {
-            return res.status(409).json({ error: 'Промокод з таким кодом вже існує' });
-        }
-
-        const result = await pool.query(
-            `INSERT INTO discount_codes (code, name, type, value, min_order, max_uses, valid_from, valid_until, category)
-             VALUES (UPPER($1), $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-            [code, name, type, value, min_order || 0, max_uses || null, valid_from || null, valid_until || null, category || null]
-        );
-
-        log.info(`Discount code created: ${code.toUpperCase()}`);
+        const { name,type,value,min_order,max_uses,valid_from,valid_until,category,per_customer }=req.body;
+        const result=await pool.query(`INSERT INTO discount_codes (code,name,type,value,min_order,max_uses,valid_from,valid_until,category,
+           per_customer,business_context,public_code,created_by,changed_by)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::text,$13::text) RETURNING *,public_code AS code`,
+           [req.storageCode,name.trim(),type,value,min_order || 0,max_uses,valid_from,valid_until,category,per_customer,req.promoContext,req.publicCode,actor(req)]);
         res.status(201).json(result.rows[0]);
-    } catch (err) {
-        log.error('Create discount error', err);
-        res.status(500).json({ error: 'Internal server error' });
-    }
+    } catch(err) { replyError(res,err); }
 });
 
 // PUT /api/loyalty/discounts/:id — Update a discount code
-router.put('/discounts/:id', requireLoyaltyRevenue, async (req, res) => {
+router.put('/discounts/:id', requireLoyaltyRevenue, manage, scoped, validateRule, async (req, res) => {
     try {
         const { id } = req.params;
         const { code, name, type, value, min_order, max_uses, valid_from, valid_until, category, is_active } = req.body;
 
-        const existing = await pool.query('SELECT id FROM discount_codes WHERE id = $1', [id]);
-        if (existing.rows.length === 0) {
-            return res.status(404).json({ error: 'Промокод не знайдено' });
-        }
-
-        if (type && !['percent', 'fixed'].includes(type)) {
-            return res.status(400).json({ error: 'Тип знижки має бути percent або fixed' });
-        }
-
-        if (type === 'percent' && value !== undefined && (value < 0 || value > 100)) {
-            return res.status(400).json({ error: 'Відсоток знижки має бути від 0 до 100' });
-        }
-
         const result = await pool.query(
             `UPDATE discount_codes SET
-                code = COALESCE(UPPER($1), code),
+                code = $1, public_code=$16, changed_by=$17,
+                per_customer=CASE WHEN $18::boolean THEN $19::int ELSE per_customer END,
                 name = COALESCE($2, name),
                 type = COALESCE($3, type),
                 value = COALESCE($4, value),
@@ -379,14 +450,14 @@ router.put('/discounts/:id', requireLoyaltyRevenue, async (req, res) => {
                 category = CASE WHEN $12::boolean THEN $13 ELSE category END,
                 is_active = COALESCE($14, is_active),
                 updated_at = NOW()
-             WHERE id = $15 RETURNING *`,
+             WHERE id = $15 AND business_context=$20 RETURNING *, public_code AS code`,
             [
-                code, name, type, value, min_order,
+                req.storageCode, name, type, value, min_order,
                 hasOwnBodyField(req, 'max_uses'), max_uses,
                 hasOwnBodyField(req, 'valid_from'), valid_from,
                 hasOwnBodyField(req, 'valid_until'), valid_until,
                 hasOwnBodyField(req, 'category'), category,
-                is_active, id
+                is_active, id, req.publicCode, actor(req), hasOwnBodyField(req,'per_customer'), req.body.per_customer, req.promoContext
             ]
         );
 
@@ -399,14 +470,14 @@ router.put('/discounts/:id', requireLoyaltyRevenue, async (req, res) => {
 });
 
 // DELETE /api/loyalty/discounts/:id — Soft delete (set is_active=false)
-router.delete('/discounts/:id', requireLoyaltyRevenue, requireLoyaltyDelete, async (req, res) => {
+router.delete('/discounts/:id', requireLoyaltyRevenue, requireLoyaltyDelete, manage, scoped, async (req, res) => {
     try {
         const { id } = req.params;
 
         const result = await pool.query(
-            `UPDATE discount_codes SET is_active = false, updated_at = NOW()
-             WHERE id = $1 RETURNING *`,
-            [id]
+            `UPDATE discount_codes SET is_active = false, changed_by=$3, updated_at = NOW()
+             WHERE id = $1 AND business_context=$2 RETURNING *`,
+            [id,req.promoContext,actor(req)]
         );
 
         if (result.rows.length === 0) {
@@ -422,101 +493,27 @@ router.delete('/discounts/:id', requireLoyaltyRevenue, requireLoyaltyDelete, asy
 });
 
 // POST /api/loyalty/discounts/validate — Validate a discount code for a booking
-router.post('/discounts/validate', requireRevenueForExplicitFields('price'), async (req, res) => {
+router.post('/discounts/validate', requireRevenueForExplicitFields('price'), apply, scoped, async (req,res) => {
     try {
-        const { code, price, category } = req.body;
-
-        if (!code || price === undefined) {
-            return res.status(400).json({ valid: false, message: 'Поля code та price обов\'язкові' });
-        }
-
-        // Find the discount code
-        const codeResult = await pool.query(
-            'SELECT * FROM discount_codes WHERE UPPER(code) = UPPER($1)',
-            [code]
-        );
-
-        if (codeResult.rows.length === 0) {
-            return res.json({ valid: false, discount_amount: 0, final_price: price, message: 'Промокод не знайдено' });
-        }
-
-        const discount = codeResult.rows[0];
-
-        // Check if active
-        if (!discount.is_active) {
-            return res.json({ valid: false, discount_amount: 0, final_price: price, message: 'Промокод неактивний' });
-        }
-
-        // Check valid_from
-        if (discount.valid_from && new Date() < new Date(discount.valid_from)) {
-            return res.json({ valid: false, discount_amount: 0, final_price: price, message: 'Промокод ще не діє' });
-        }
-
-        // Check valid_until (expired)
-        if (discount.valid_until && new Date() > new Date(discount.valid_until)) {
-            return res.json({ valid: false, discount_amount: 0, final_price: price, message: 'Термін дії промокоду закінчився' });
-        }
-
-        // Check usage limit
-        if (discount.max_uses) {
-            const usageResult = await pool.query(
-                'SELECT COUNT(*)::int AS count FROM discount_usage WHERE discount_code_id = $1',
-                [discount.id]
-            );
-            if (usageResult.rows[0].count >= discount.max_uses) {
-                return res.json({ valid: false, discount_amount: 0, final_price: price, message: 'Ліміт використань промокоду вичерпано' });
-            }
-        }
-
-        // Check min order
-        if (discount.min_order && price < discount.min_order) {
-            return res.json({
-                valid: false, discount_amount: 0, final_price: price,
-                message: `Мінімальна сума замовлення: ${discount.min_order} ₴`
-            });
-        }
-
-        // Check category match
-        if (discount.category && category && discount.category !== category) {
-            return res.json({
-                valid: false, discount_amount: 0, final_price: price,
-                message: `Промокод діє тільки для категорії: ${discount.category}`
-            });
-        }
-
-        // Calculate discount
-        let discount_amount = 0;
-        if (discount.type === 'percent') {
-            discount_amount = Math.round(price * discount.value / 100);
-        } else {
-            discount_amount = Math.min(discount.value, price);
-        }
-
-        const final_price = Math.max(0, price - discount_amount);
-
-        res.json({
-            valid: true,
-            discount_amount,
-            final_price,
-            message: `Знижка ${discount.type === 'percent' ? discount.value + '%' : discount.value + ' ₴'} застосована`
-        });
-    } catch (err) {
-        log.error('Validate discount error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        const {code,price,category,customerId}=req.body;
+        if (!code || price==null) return res.status(400).json({valid:false,message:'Вкажіть код і вартість.'});
+        const q=await promo.quoteBooking(pool,{code,category,customerId,originalPrice:price,businessContext:req.promoContext});
+        res.json({valid:true,discount_amount:q.discountAmount,final_price:q.finalPrice,message:q.reason});
+    } catch(err) {
+        if (err.code?.startsWith('promo_')) return res.json({valid:false,discount_amount:0,final_price:req.body.price,message:err.message});
+        replyError(res,err);
     }
 });
 
-// ─── DISCOUNT PROPOSALS ──────────────────────────────────────────────────────
-
 // GET /api/loyalty/proposals — Get all discount proposals with linked discount code info
-router.get('/proposals', async (req, res) => {
+router.get('/proposals', report, scoped, async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT dp.*, dc.code AS discount_code, dc.type AS discount_type,
+            `SELECT dp.*, COALESCE(dc.public_code,dc.code) AS discount_code, dc.type AS discount_type,
                     dc.value AS discount_value, dc.name AS discount_name
              FROM discount_proposals dp
-             LEFT JOIN discount_codes dc ON dp.discount_code_id = dc.id
-             ORDER BY dp.created_at DESC`
+             LEFT JOIN discount_codes dc ON dp.discount_code_id = dc.id AND dc.business_context=dp.business_context
+             WHERE dp.business_context=$1 ORDER BY dp.created_at DESC`,[req.promoContext]
         );
         res.json(result.rows);
     } catch (err) {
@@ -526,7 +523,7 @@ router.get('/proposals', async (req, res) => {
 });
 
 // POST /api/loyalty/proposals — Create a new proposal
-router.post('/proposals', requireRevenueForExplicitFields('discount_code_id'), async (req, res) => {
+router.post('/proposals', requireRevenueForExplicitFields('discount_code_id'), manage, scoped, validateProposal, async (req, res) => {
     try {
         const { title, description, discount_code_id, target_segment, start_date, end_date, banner_color } = req.body;
 
@@ -535,9 +532,9 @@ router.post('/proposals', requireRevenueForExplicitFields('discount_code_id'), a
         }
 
         const result = await pool.query(
-            `INSERT INTO discount_proposals (title, description, discount_code_id, target_segment, start_date, end_date, banner_color)
-             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-            [title, description || null, discount_code_id || null, target_segment || 'all', start_date || null, end_date || null, banner_color || '#10B981']
+            `INSERT INTO discount_proposals (title, description, discount_code_id, target_segment, start_date, end_date, banner_color,business_context)
+             VALUES ($1, $2, $3, $4, $5, $6, $7,$8) RETURNING *`,
+            [title, description || null, discount_code_id || null, target_segment || 'all', start_date || null, end_date || null, banner_color || '#10B981',req.promoContext]
         );
 
         log.info(`Proposal created: ${result.rows[0].id} — ${title}`);
@@ -549,12 +546,12 @@ router.post('/proposals', requireRevenueForExplicitFields('discount_code_id'), a
 });
 
 // PUT /api/loyalty/proposals/:id — Update a proposal
-router.put('/proposals/:id', requireRevenueForExplicitFields('discount_code_id'), async (req, res) => {
+router.put('/proposals/:id', requireRevenueForExplicitFields('discount_code_id'), manage, scoped, validateProposal, async (req, res) => {
     try {
         const { id } = req.params;
         const { title, description, discount_code_id, target_segment, start_date, end_date, is_active, banner_color } = req.body;
 
-        const existing = await pool.query('SELECT id FROM discount_proposals WHERE id = $1', [id]);
+        const existing = await pool.query('SELECT id FROM discount_proposals WHERE id = $1 AND business_context=$2', [id,req.promoContext]);
         if (existing.rows.length === 0) {
             return res.status(404).json({ error: 'Пропозицію не знайдено' });
         }
@@ -569,14 +566,14 @@ router.put('/proposals/:id', requireRevenueForExplicitFields('discount_code_id')
                 end_date = CASE WHEN $8::boolean THEN $9::date ELSE end_date END,
                 is_active = COALESCE($10, is_active),
                 banner_color = COALESCE($11, banner_color)
-             WHERE id = $12 RETURNING *`,
+             WHERE id = $12 AND business_context=$13 RETURNING *`,
             [
                 title, description,
                 hasOwnBodyField(req, 'discount_code_id'), discount_code_id,
                 target_segment,
                 hasOwnBodyField(req, 'start_date'), start_date,
                 hasOwnBodyField(req, 'end_date'), end_date,
-                is_active, banner_color, id
+                is_active, banner_color, id,req.promoContext
             ]
         );
 
@@ -589,13 +586,13 @@ router.put('/proposals/:id', requireRevenueForExplicitFields('discount_code_id')
 });
 
 // DELETE /api/loyalty/proposals/:id — Delete a proposal
-router.delete('/proposals/:id', async (req, res) => {
+router.delete('/proposals/:id', manage, scoped, async (req, res) => {
     try {
         const { id } = req.params;
 
         const result = await pool.query(
-            'DELETE FROM discount_proposals WHERE id = $1 RETURNING *',
-            [id]
+            'DELETE FROM discount_proposals WHERE id = $1 AND business_context=$2 RETURNING *',
+            [id,req.promoContext]
         );
 
         if (result.rows.length === 0) {

@@ -1482,6 +1482,15 @@ body.dark-mode .hr-org-detail {
 .hr-salary-event { padding: 8px 0; border-top: 1px solid rgba(148,163,184,.18); font-size: 13px; }
 .hr-salary-event small, .hr-salary-event .meta { color: var(--gray-500); font-weight: 700; }
 .hr-salary-secondary { background: var(--gray-100); color: var(--gray-800); }
+.hr-depremium summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.hr-depremium-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.hr-depremium-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--gray-200); }
+.hr-depremium-text { flex: 1 1 260px; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.hr-depremium-text small { color: var(--gray-600); }
+.hr-depremium-status { font-size: 13px; font-weight: 700; }
+.hr-depremium-row[data-status="pending_review"] .hr-depremium-status { color: var(--warning, #b45309); }
+.hr-depremium-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 600px) { .hr-depremium-text { flex-basis: 100%; } }
 .hr-salary-danger { background: #7F1D1D; color: #FEE2E2; }
 
 #tab-salary .hr-payroll-filters,

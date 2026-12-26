@@ -1618,7 +1618,7 @@ body.dark-mode .sidebar-nav .sbn-pop {
         --crm-page-top: 8px;
     }
 
-    html:not(.chat-app) body:not(.timeline-phone-layout):not(.staff-schedule-compact) .sidebar-nav ~ .header:not(:has(.assistant-rail-mounted)) {
+    html:not(.chat-app) body:not(.timeline-phone-layout):not(.chat-phone-layout):not(.staff-schedule-compact) .sidebar-nav ~ .header:not(:has(.assistant-rail-mounted)) {
         display: none;
     }
 

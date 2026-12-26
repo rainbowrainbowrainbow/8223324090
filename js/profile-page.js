@@ -5413,7 +5413,7 @@ async function submitCabinetLeadCollaboration(form) {
                 return;
             }
             workflow.request = {
-                title, date, deadline: `${date}T${time}:00`, ownerUserId,
+                title, date, deadline: window.ProfileMyDay.kyivDateTimeToIso(`${date}T${time}`), ownerUserId,
                 description: form.querySelector('#cabinetTaskDetails').value.trim(),
                 priority: readCabinetCreatePriority(),
                 businessContext: workflow.businessContext,

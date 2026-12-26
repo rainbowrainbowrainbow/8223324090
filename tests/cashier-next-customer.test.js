@@ -1387,6 +1387,27 @@ test('service-out list for a register that is not set up says so instead of a ge
     assert.equal(f.el('createServiceOutBtn').disabled, true);
 });
 
+test('service-out list that was never loaded does not claim there are no requests', async t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.window.canAccess = action => action === 'fiscal.service_out.request';
+    const list = () => f.el('serviceOutList').textContent;
+    const routes = f.page.state.routeOptions;
+
+    f.page.state.routeOptions = [{ id: 'other', configured: false }];
+    f.page.renderServiceOutPanel();
+    assert.equal(list(), 'Список з’явиться, коли касу буде налаштовано.');
+
+    f.page.state.routeOptions = routes;
+    f.page.renderServiceOutPanel();
+    assert.equal(list(), 'Список ще не завантажено. Натисніть «Оновити».');
+
+    f.window.fetch = async () => jsonResponse(200, { success: true, operations: [] });
+    const loading = f.page.loadServiceOutRequests({ silent: true });
+    assert.equal(list(), 'Завантажуємо службові видачі…');
+    await loading;
+    assert.equal(list(), 'Активних службових видач немає.');
+});
+
 test('an empty service-out list after a failure names the button that loads it again', async t => {
     const f = fixture(); t.after(() => f.dom.window.close());
     f.window.canAccess = action => action === 'fiscal.service_out.request';

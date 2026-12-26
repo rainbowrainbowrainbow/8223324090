@@ -385,6 +385,7 @@ app.use('/api/telegram', require('./routes/telegram'));
 app.use('/api/backup', require('./routes/backup'));
 app.use('/api/products', require('./routes/products'));
 app.use('/api/tasks', require('./routes/tasks'));
+app.use('/api/location-rounds', require('./routes/location-rounds'));
 app.use('/api/secret-santa', require('./routes/secret-santa'));
 mountParkProfileBoundaries(app);
 app.use('/api/my-day', require('./routes/my-day'));
@@ -642,6 +643,9 @@ app.get('/graduation', (req, res) => {
 // v42.0: Content Matrix
 app.get('/content', (req, res) => {
     res.sendFile(path.join(__dirname, 'content.html'));
+});
+app.get('/round', (req, res) => {
+    res.sendFile(path.join(__dirname, 'round.html'));
 });
 app.get('/checkin', (req, res) => {
     res.sendFile(path.join(__dirname, 'checkin.html'));

@@ -3337,7 +3337,7 @@ router.patch('/:id/inspection/:itemId', async (req, res) => {
         if (!businessScope) return;
         await withDependencyTransaction(async client => {
             const { item } = await lockChecklistItem(client, req.params.id, req.params.itemId, req.user, businessScope);
-            await saveChecklistResult(client, item, req.body?.status, req.body?.note);
+            await saveChecklistResult(client, item, req.body?.status, req.body?.note, { actorId: normalizeUserId(req.user) });
         });
         res.json({ success: true });
         _alertPush();
@@ -4097,7 +4097,9 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
             responseTask = task;
             await insertChecklistItems(query, task.id, checklistItems);
             if (inspectionItem) {
-                await saveChecklistResult(query, inspectionItem, 'issue', inspectionIssue.note, { addRepair: true });
+                await saveChecklistResult(query, inspectionItem, 'issue', inspectionIssue.note, {
+                    addRepair: true, actorId: normalizeUserId(req.user)
+                });
                 await attachChecklistRepair(query, inspectionItem.id, task.id, inspectionIssue.note);
                 observerNotification = await addRepairObservers(query, task, req.user, businessScope,
                     inspectionTask.control_meta?.inspectionPilot === true);

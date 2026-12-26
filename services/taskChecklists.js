@@ -83,14 +83,29 @@ async function lockChecklistItem(client, taskId, itemId, user, businessScope, { 
     return { task, item: result.rows[0] };
 }
 
-async function saveChecklistResult(client, item, status, note, { addRepair = false } = {}) {
+// A location round closes its items through its own API, which checks the QR code and the place first.
+// Here a round item may only get a repair, once it is closed or its place check by this person is recorded.
+function assertRoundItemWrite(row, { round, addRepair }) {
+    if (!row.round_item || round || (addRepair && row.round_open)) return;
+    throw checklistError('Цей пункт закривається в обході: онови сторінку й скористайся кнопками обходу.',
+        409, 'ROUND_ITEM_PROTECTED');
+}
+
+async function saveChecklistResult(client, item, status, note, {
+    addRepair = false, actorId = null, method = null, round = false
+} = {}) {
     if (!['pending', 'ok', 'issue', 'skipped'].includes(status)) {
         throw checklistError('Виберіть результат огляду.');
     }
     const text = checklistText(note, MAX_NOTE, status === 'skipped');
     const result = await client.query(
-        `SELECT EXISTS (SELECT 1 FROM task_checklist_repairs WHERE subtask_id = $1) AS linked`, [item.id]
+        `SELECT EXISTS (SELECT 1 FROM task_checklist_repairs WHERE subtask_id = $1) AS linked,
+                EXISTS (SELECT 1 FROM location_round_task_items WHERE subtask_id = $1) AS round_item,
+                (EXISTS (SELECT 1 FROM task_subtasks WHERE id = $1 AND is_done)
+                 OR EXISTS (SELECT 1 FROM location_round_scans WHERE subtask_id = $1 AND user_id = $2)) AS round_open`,
+        [item.id, actorId]
     );
+    assertRoundItemWrite(result.rows[0], { round, addRepair });
     if (result.rows[0].linked && status !== 'issue') {
         throw checklistError('За пунктом уже зафіксовано поломку.', 409, 'TASK_CHECKLIST_REPAIR_EXISTS');
     }
@@ -99,9 +114,14 @@ async function saveChecklistResult(client, item, status, note, { addRepair = fal
     }
     await client.query(
         `UPDATE task_subtasks SET inspection_status = $2, inspection_note = $3,
-             is_done = $2 <> 'pending', completed_at = CASE WHEN $2 = 'pending' THEN NULL ELSE NOW() END,
+             is_done = $2 <> 'pending',
+             completed_at = CASE $2 WHEN 'pending' THEN NULL WHEN 'issue' THEN COALESCE(completed_at, NOW()) ELSE NOW() END,
+             completed_by_user_id = CASE $2 WHEN 'pending' THEN NULL
+                 WHEN 'issue' THEN COALESCE(completed_by_user_id, $4) ELSE $4 END,
+             completion_method = CASE $2 WHEN 'pending' THEN NULL
+                 WHEN 'issue' THEN COALESCE(completion_method, $5) ELSE $5 END,
              updated_at = NOW() WHERE id = $1`,
-        [item.id, status, text || null]
+        [item.id, status, text || null, actorId, method]
     );
 }
 
@@ -121,7 +141,7 @@ async function linkExistingChecklistRepair(client, { task, item, repairId, note,
         || repair.visibility !== 'team' || repair.task_mode !== 'work') {
         throw checklistError('Виберіть відкриту робочу задачу з доступом для команди.');
     }
-    await saveChecklistResult(client, item, 'issue', note, { addRepair: true });
+    await saveChecklistResult(client, item, 'issue', note, { addRepair: true, actorId: normalizeUserId(user) });
     await attachChecklistRepair(client, item.id, repair.id, note);
     return addRepairObservers(client, repair, user, businessScope, task.control_meta?.inspectionPilot === true);
 }

@@ -6764,6 +6764,8 @@ async function _saveDragResult(state, timeDelta, lineChanged) {
             date: timelineDateKey(intent.mainBooking?.date || AppState.selectedDate)
         });
 
+        // Rendering can outlive this drag, so the toast must retain its own action.
+        const dragUndoEntry = AppState.undoStack.at(-1);
         invalidateTimelineBanquetPreviewFreshness({
             bookingIds: timelineBanquetPreviewMutationBookingIds(atomicResult, [
                 intent.mainBooking?.id,
@@ -6778,7 +6780,7 @@ async function _saveDragResult(state, timeDelta, lineChanged) {
             primaryLabel: (s.draggedBooking || s.booking)?.label || (s.draggedBooking || s.booking)?.programCode,
             time: { changed: intent.timeDelta !== 0, deltaMinutes: intent.timeDelta },
             lineChanges: intent.lineChanged ? [{ oldLineId: intent.startLineId, newLineId: intent.targetLineId }] : []
-        }, lineLabels);
+        }, lineLabels, dragUndoEntry);
 
         return true;
     } catch (error) {
@@ -6819,7 +6821,8 @@ function _rollbackDragVisuals(state) {
 }
 
 // --- Undo toast ---
-function _showDragUndoToast(changeSet, lineLabels = {}) {
+function _showDragUndoToast(changeSet, lineLabels = {}, entry) {
+    if (!entry || entry.action !== 'drag' || AppState.undoStack.at(-1) !== entry) return;
     // Remove existing toast
     const existingToast = document.querySelector('.drag-undo-toast');
     if (existingToast) existingToast.remove();
@@ -6840,7 +6843,7 @@ function _showDragUndoToast(changeSet, lineLabels = {}) {
 
     const undoBtn = toast.querySelector('button');
     undoBtn.addEventListener('click', () => {
-        handleUndo();
+        if (toast.isConnected && AppState.undoStack.at(-1) === entry) handleUndo();
         toast.remove();
     });
 
@@ -7510,6 +7513,7 @@ async function loadTimelineUndoBooking(item, actionLabel) {
         showNotification(`Не вдалося скасувати ${actionLabel}: бронювання не завантажились. Спробуйте ще раз.`, 'error');
         return null;
     }
+    if (AppState.undoStack.at(-1) !== item) return null;
     const booking = bookings.find(b => b.id === item.data.bookingId);
     if (!booking) {
         // Nothing left to undo here, so do not block the older actions in the stack.
@@ -7540,7 +7544,7 @@ handleUndo = async function() {
         try {
             const { bookingId } = lastItem.data;
             const loaded = await loadTimelineUndoBooking(lastItem, 'перетягування');
-            if (!loaded) return;
+            if (!loaded || AppState.undoStack.at(-1) !== lastItem) return;
             const { booking, bookings } = loaded;
             const payload = model?.buildDragUndoAtomicPayload
                 ? model.buildDragUndoAtomicPayload({
@@ -7563,7 +7567,9 @@ handleUndo = async function() {
                 }
                 return;
             }
-            AppState.undoStack.pop();
+            const index = AppState.undoStack.indexOf(lastItem);
+            if (index < 0) return;
+            AppState.undoStack.splice(index, 1);
             showNotification(`Перетягування скасовано${timelineUndoDateSuffix(lastItem)}`, 'warning');
             invalidateTimelineBanquetPreviewFreshness({
                 bookingIds: timelineBanquetPreviewMutationBookingIds(result, [
@@ -7585,7 +7591,7 @@ handleUndo = async function() {
         try {
             const { bookingId } = lastItem.data;
             const loaded = await loadTimelineUndoBooking(lastItem, 'зміну тривалості');
-            if (!loaded) return;
+            if (!loaded || AppState.undoStack.at(-1) !== lastItem) return;
             const { booking, bookings } = loaded;
             const payload = model?.buildResizeUndoAtomicPayload
                 ? model.buildResizeUndoAtomicPayload({
@@ -7608,7 +7614,9 @@ handleUndo = async function() {
                 }
                 return;
             }
-            AppState.undoStack.pop();
+            const index = AppState.undoStack.indexOf(lastItem);
+            if (index < 0) return;
+            AppState.undoStack.splice(index, 1);
             showNotification(`Зміну тривалості скасовано${timelineUndoDateSuffix(lastItem)}`, 'warning');
             invalidateTimelineBanquetPreviewFreshness({
                 bookingIds: timelineBanquetPreviewMutationBookingIds(result, [

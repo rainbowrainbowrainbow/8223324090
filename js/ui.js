@@ -3415,6 +3415,7 @@ function pushUndo(action, data) {
 function updateUndoRedoButtons() {
     const undoBtn = document.getElementById('undoBtn');
     const redoBtn = document.getElementById('redoBtn');
+    if (!AppState.undoStack.length) document.querySelector?.('.drag-undo-toast')?.remove();
     if (undoBtn) undoBtn.classList.toggle('hidden', AppState.undoStack.length === 0);
     if (redoBtn) redoBtn.classList.toggle('hidden', AppState.redoStack.length === 0);
 }
@@ -3444,6 +3445,8 @@ async function replayBookingHistory(redo) {
             const { bookingId, minutes, linked = [], date } = item.data;
             const day = date ? new Date(date + 'T00:00:00') : AppState.selectedDate;
             const bookings = await getBookingsForDate(day, { force: true });
+            // A successful group save replaces both stacks while this read is pending.
+            if ((redo ? AppState.redoStack : AppState.undoStack).at(-1) !== item) return;
             const booking = bookings.find(b => b.id === bookingId);
             const children = linked.map(id => bookings.find(b => b.id === id));
             if (!booking || children.some(row => !row)) {

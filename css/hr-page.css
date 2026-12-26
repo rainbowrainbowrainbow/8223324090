@@ -6030,6 +6030,10 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
 .hr-profession-workspace-panel { padding: 20px; }
 .hr-profession-workspace-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
 .hr-profession-workspace-panel label { display: grid; gap: 6px; color: var(--gray-600); font-size: 11px; font-weight: 800; }
+.hr-profession-break-limits { display: grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap: 14px; align-items: end; }
+.hr-profession-break-limits[hidden] { display: none; }
+#professionWorkspaceBreakHint { color: var(--gray-600); font-size: 12px; line-height: 1.4; }
+.hr-profession-workspace-panel input.hr-profession-break-limit { min-height: 44px; font-size: 16px; }
 .hr-profession-workspace-panel input,
 .hr-profession-workspace-panel select,
 .hr-profession-workspace-panel textarea {

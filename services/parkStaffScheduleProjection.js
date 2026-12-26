@@ -45,7 +45,7 @@ const ATTENDANCE_FIELDS = [
     'allocationOvertimeMinutes', 'allocation_overtime_minutes', 'unallocatedGapMinutes', 'unallocated_gap_minutes',
     'overtimeMinutes', 'allocationSource', 'allocation_source', 'breakPolicy', 'break_policy',
     'is_late', 'is_early_leave', 'has_overtime', 'plan_source', 'plan_warning',
-    'attendance_state', 'hidden_zero_breaks', 'cancel_arrival_blocked_reason', 'cancel_arrival_blocked_text'
+    'attendance_state', 'hidden_zero_breaks', 'break_warnings', 'cancel_arrival_blocked_reason', 'cancel_arrival_blocked_text'
 ];
 // Г13: profession shift templates the cell dialog offers; no personal data.
 const SHIFT_TEMPLATE_FIELDS = ['id', 'professionKey', 'name', 'start', 'end', 'weekdays', 'sortOrder', 'isActive', 'isDefault',

@@ -13,6 +13,8 @@ const { taskKpiCompletionJoinSql, taskKpiMissedDeadlineSql, taskKpiParticipantSq
 const { buildTaskVisibilityScope } = require('./taskPolicy');
 const { taskUrl } = require('../js/task-links');
 const { notArrivedDaysSql } = require('./hrAttendanceRuleSql');
+const { visibleBreakIntervals } = require('./hrAttendanceBreaks');
+const { recordBreakWarnings } = require('./hrBreakLimits');
 
 const kyivDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' });
 
@@ -46,6 +48,26 @@ async function loadEmployeeAttendance(db, staffId, { from, to }) {
         [staffId, from, to, DEFAULT_BUSINESS_CONTEXT]
     );
     return rows;
+}
+
+// The employee's own break history with the limit warnings the manager sees on «Сьогодні».
+async function loadEmployeeBreaks(db, staffId, { from, to }, now) {
+    const { rows } = await db.query(
+        `SELECT record_date::text AS date, break_intervals, break_rules, clock_out, auto_closed
+         FROM hr_time_records
+         WHERE staff_id = $1 AND record_date >= $2::date AND record_date < $3::date
+           AND business_context = $4 AND jsonb_typeof(break_intervals) = 'array'
+         ORDER BY record_date DESC`,
+        [staffId, from, to, DEFAULT_BUSINESS_CONTEXT]
+    );
+    return rows.map(row => {
+        const { intervals } = visibleBreakIntervals(row.break_intervals);
+        return {
+            date: row.date,
+            intervals: intervals.map(({ startedAt, endedAt }) => ({ startedAt, endedAt: endedAt || null })),
+            warnings: recordBreakWarnings(row, intervals, now)
+        };
+    }).filter(day => day.intervals.length);
 }
 
 function amount(value) {
@@ -363,7 +385,7 @@ async function loadEmployeeResults(db, employee, userId, scope, range, options =
     const [currentRange, previousRange] = employeeComparisonRanges(range, today);
     const viewer = options.viewer || { id: userId };
     const previousMonth = { from: range.previousFrom, to: range.from };
-    const [current, previous, dailyTasks, taskKpi, previousTaskKpi, substitutions] = await Promise.all([
+    const [current, previous, dailyTasks, taskKpi, previousTaskKpi, substitutions, breaks] = await Promise.all([
         loadResultPeriod(db, employee.id, userId, scope, currentRange),
         loadResultPeriod(db, employee.id, userId, scope, previousRange),
         loadDailyTaskResults(db, userId, scope, range, today),
@@ -389,13 +411,16 @@ async function loadEmployeeResults(db, employee, userId, scope, range, options =
                AND work_date >= $2::date AND work_date < $3::date
              ORDER BY work_date DESC, staff_substitutions.id DESC`,
             [employee.id, range.from, range.to, DEFAULT_BUSINESS_CONTEXT]
-        ) : null
+        ) : null,
+        scope.activeContext === DEFAULT_BUSINESS_CONTEXT
+            ? loadEmployeeBreaks(db, employee.id, range, options.now || new Date()) : null
     ]);
     current.tasks.completed = taskKpi.done;
     previous.tasks.completed = previousTaskKpi.done;
     return { state: 'ready', month: range.month, current, previous, dailyTasks, taskKpi,
         currentAssignments: employee.profession_assignments || [],
-        ...(substitutions ? { substitutions: substitutions.rows } : {}) };
+        ...(substitutions ? { substitutions: substitutions.rows } : {}),
+        ...(breaks ? { breaks } : {}) };
 }
 
 module.exports = { employeeMonthRange, loadEmployeeSalary, loadEmployeeResults, employeeComparisonRanges };

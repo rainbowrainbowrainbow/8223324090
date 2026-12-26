@@ -221,6 +221,8 @@ app.use('/uploads/sounds', (req, res, next) => {
     return res.status(404).json({ error: 'sound_upload_not_found' });
 });
 mountParkGamificationPageBoundary(app);
+// Before express.static, so the guest page always gets its own strict headers.
+require('./middleware/guestChatPage').mountGuestChatPage(app);
 app.use(require('./services/changelog-page').createChangelogRouter());
 // Old messages/bookmarks must reach My Day before static tasks.html is served.
 app.use(require('./middleware/taskLinkRedirect'));
@@ -441,6 +443,8 @@ app.use('/api/sound-settings', require('./routes/soundSettings'));
 app.use('/api/sound-library', require('./routes/sound-library'));
 app.use('/api/scripts', require('./routes/scripts'));
 app.use('/api/chat', require('./routes/chat'));
+app.use('/api/event-guest-chat', require('./routes/event-guest-chat'));
+app.use('/api/guest-chat', require('./routes/guest-chat'));
 app.use('/api/guardian', require('./routes/guardian'));
 app.use('/api/graduation', require('./routes/graduation'));
 app.use('/api/agents', require('./routes/agents'));

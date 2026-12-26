@@ -28,6 +28,7 @@ const STATIC_HTML_ROUTE_PATHS = new Set([
     '/',
     '/dashboard',
     '/invite',
+    '/guest-chat',
     '/maysternya-doli',
     '/tasks',
     '/programs',

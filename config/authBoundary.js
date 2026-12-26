@@ -8,6 +8,10 @@ const INTEGRATION_AUTH_CONTRACTS = Object.freeze({
             { file: 'services/telegramCrmNotifications.js', needles: ['identity.resolve(recipient.destination', 'canViewTask(actor, task)', 'AND lease_id=$2'] }],
         testFiles: ['tests/integration/telegram-crm-fullstack.integration.test.js'] },
     omniAttachmentGrant: { owner: 'omnichannel', authentication: 'expiring single-file random grant', guardFiles: [{ file: 'routes/omnichannel.js', needles: ["router.get('/media/:grant/:filename'", 'grantedFile(req.params.grant)'] }, { file: 'services/omni-attachments.js', needles: ['g.expires_at > NOW()', 'token_hash = $1'] }], testFiles: ['tests/omni-completion.test.js'] },
+    eventGuestChat: { owner: 'chat', authentication: 'single-use invitation, then an HttpOnly guest session cookie bound to one invitation and one event chat',
+        guardFiles: [{ file: 'routes/guest-chat.js', needles: ['router.use(requireGuestClient)', "router.use('/:inviteId', requireGuestSession)", "router.use('/:inviteId', requireConfirmedGuest)"] },
+            { file: 'services/eventGuestChat.js', needles: ['i.revoked_at IS NULL AND i.expires_at > NOW()', 'WHERE i.id = $1 AND i.session_hash = $2'] }],
+        testFiles: ['tests/event-guest-chat.test.js', 'tests/integration/event-guest-chat.integration.test.js'] },
     telegramWebhook: { owner: 'telegram', authentication: 'webhook secret header', guardFiles: [{ file: 'routes/telegram.js', needles: ["router.post('/webhook'", 'secretHeader !== WEBHOOK_SECRET'] }], testFiles: ['tests/auth-boundary.test.js', 'tests/route-smoke.test.js'] },
     omniWebhooks: { owner: 'omnichannel', authentication: 'provider secret or signature', guardFiles: [{ file: 'routes/omnichannel.js', needles: ['verifyViberSignature', 'verifyWebhookSecret', 'verifyMetaSignature', 'verifyWhatsAppSignature'] }], testFiles: ['tests/auth-boundary.test.js', 'tests/omni-provider-lifecycle.test.js'] },
     viberPersonalBridge: { owner: 'omnichannel', authentication: 'connector-scoped bearer token and exact bridge/account/business tuple', guardFiles: [{ file: 'routes/omnichannel.js', needles: ["router.post('/bridge/v1/heartbeat'", "router.post('/bridge/v1/events'", "router.post('/bridge/v1/commands/pull'", "router.post('/bridge/v1/commands/:commandId/result'"] }, { file: 'services/omni-viber-personal-bridge.js', needles: ['function authenticate(runtime, authorization, scope)', 'safeEqual(token, runtime.bridgeToken)', "throw new BridgeError('BRIDGE_SCOPE_MISMATCH'"] }], testFiles: ['tests/auth-boundary.test.js', 'tests/omni-viber-personal-bridge.test.js'] },
@@ -71,6 +75,11 @@ const PUBLIC_API_ROUTES = [
         owner: 'settings',
         reason: 'Public version endpoint used by clients and smoke checks.'
     },
+    { method: 'POST', path: '/guest-chat/join', owner: 'chat', integrationContract: 'eventGuestChat', reason: 'Exchanges a single-use event invitation for a guest session that still needs a manager confirmation; never creates a CRM session.' },
+    { method: 'GET', regex: /^\/guest-chat\/[1-9][0-9]{0,17}\/me$/, label: 'GET /guest-chat/:inviteId/me', examplePath: '/guest-chat/912/me', owner: 'chat', integrationContract: 'eventGuestChat', reason: 'Guest session status only.' },
+    { method: 'GET', regex: /^\/guest-chat\/[1-9][0-9]{0,17}\/messages$/, label: 'GET /guest-chat/:inviteId/messages', examplePath: '/guest-chat/912/messages', owner: 'chat', integrationContract: 'eventGuestChat', reason: 'Confirmed guest reads only the guest chat of the own event.' },
+    { method: 'POST', regex: /^\/guest-chat\/[1-9][0-9]{0,17}\/messages$/, label: 'POST /guest-chat/:inviteId/messages', examplePath: '/guest-chat/912/messages', owner: 'chat', integrationContract: 'eventGuestChat', reason: 'Confirmed guest writes only to the guest chat of the own event.' },
+    { method: 'GET', regex: /^\/guest-chat\/[1-9][0-9]{0,17}\/stream$/, label: 'GET /guest-chat/:inviteId/stream', examplePath: '/guest-chat/912/stream', owner: 'chat', integrationContract: 'eventGuestChat', reason: 'Live messages of the own guest chat; closed when access ends.' },
     {
         method: 'POST',
         path: '/telegram/webhook',

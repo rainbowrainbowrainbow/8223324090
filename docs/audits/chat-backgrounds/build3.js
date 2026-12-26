@@ -167,7 +167,7 @@ const V = [
 function rule(v, theme) {
     const t = v[theme];
     const pre = theme === 'dark' ? 'body.dark-mode ' : '';
-    const sel = `.chat-messages[data-wallpaper="${v.id}"]`;
+    const sel = `.chat-wallpaper[data-wallpaper="${v.id}"]`;
     const th = `.chat-wallpaper-swatch[data-wallpaper="${v.id}"]`;
     const img = `${doodleTile(v.icons, t.ink, t.op)}, ${mesh(t.base, ...t.g)}`;
     return `${pre}${sel},\n${pre}${th} {\n    background-color: ${t.base};\n    background-image: ${img};\n    background-size: 280px 280px, auto, auto, auto, auto;\n}\n` +
@@ -188,8 +188,8 @@ const cards = V.map((v) => `
   <h2><span class="num">${v.n}</span>${v.label}<span class="mood">· ${v.mood}</span></h2>
   <p class="note">${v.note}</p>
   <div class="panes">
-    <div class="pane" data-theme="light"><div class="tag">Світла</div><div class="chat-messages" data-wallpaper="${v.id}">${msgs}</div></div>
-    <div class="pane" data-theme="dark"><div class="tag">Темна</div><div class="chat-messages" data-wallpaper="${v.id}">${msgs}</div></div>
+    <div class="pane" data-theme="light"><div class="tag">Світла</div><div class="chat-messages chat-wallpaper" data-wallpaper="${v.id}">${msgs}</div></div>
+    <div class="pane" data-theme="dark"><div class="tag">Темна</div><div class="chat-messages chat-wallpaper" data-wallpaper="${v.id}">${msgs}</div></div>
   </div>
   <div class="pick"><button class="btn pickbtn" type="button">Обрати цей</button></div>
 </section>`).join('\n');

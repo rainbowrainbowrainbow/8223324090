@@ -36,7 +36,7 @@ function loadChat({ reducedMotion = false } = {}) {
         removeListener() {}
     });
     const context = dom.getInternalVMContext();
-    for (const file of ['js/ui.js', 'js/chat-media-search.js', 'js/chat-media-picker.js', 'js/chat-page.js']) {
+    for (const file of ['js/ui.js', 'js/chat-media-search.js', 'js/chat-media-picker.js', 'js/chat-ui-helpers.js', 'js/chat-page.js']) {
         vm.runInContext(read(file), context, { filename: file });
     }
     return { window, hooks: window.__chatRenderSafetyHooks, close: () => window.close() };

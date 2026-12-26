@@ -202,10 +202,36 @@ body:has(> .crm-connection-lost) > .offline-banner {
     display: none;
 }
 
-/* In the chat the bottom belongs to the message field. */
-body:has(.chat-input-area) > .crm-connection-lost {
-    top: var(--update-prompt-top, 124px);
-    bottom: auto;
+/* The chat fills the screen, so there the message is a line of its own under the header (js/ws.js). */
+.crm-connection-lost:has(+ .chat-layout) {
+    position: static;
+    width: auto;
+    max-width: none;
+    transform: none;
+}
+
+body .crm-connection-lost:has(+ .chat-layout) .crm-ui-state.crm-ui-state--error {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 2px 8px 2px 16px;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+@media (max-width: 400px) {
+    body .crm-connection-lost:has(+ .chat-layout) .crm-ui-state.crm-ui-state--error {
+        padding-left: 12px;
+        column-gap: 8px;
+    }
+
+    body .crm-connection-lost:has(+ .chat-layout) .crm-ui-state .empty-state-hint {
+        font-size: 12px;
+        line-height: 1.25;
+    }
+
+    body .crm-connection-lost:has(+ .chat-layout) .crm-ui-state .crm-ui-state-retry {
+        padding: 0 10px;
+    }
 }
 
 .crm-shell-skeleton {

@@ -11,6 +11,7 @@
         rule_saved: 'змінено правило', rule_created: 'додано чек-лист', rule_archived: 'прибрано чек-лист', people_saved: 'змінено людей',
         presence_saved: 'змінено перевірку місця', network_saved: 'запам’ятано мережу Wi-Fi', code_rotated: 'замінено QR-код',
         zone_saved: 'змінено зону', zone_archived: 'прибрано зону',
+        daily_report_saved: 'змінено щоденне зведення про ремонт', weekly_report_saved: 'змінено понеділковий звіт про ремонт',
         reminders_saved: 'змінено нагадування', round_explained: 'додано пояснення до обходу'
     };
     let state = null;
@@ -144,6 +145,37 @@
             <button type="submit" class="lr-primary">Зберегти</button></form>`);
     }
 
+    const clock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    const reports = {
+        daily: {
+            title: 'Щоденне зведення про ремонт', when: r => `через ${r.sendMinutes} хв після відкриття`,
+            about: 'Список відкритих ремонтів, спершу прострочені. Якщо відкритих ремонтів немає, зведення не надсилається. Якщо обхід ще не закрито, про це буде примітка.',
+            time: r => `<label>Через скільки хвилин після відкриття<input type="number" name="time" min="0" max="600" required value="${r.sendMinutes}"></label>`,
+            read: value => Number(value)
+        },
+        weekly: {
+            title: 'Понеділковий звіт про ремонт', when: r => `щопонеділка о ${clock(r.sendMinutes)}`,
+            about: 'Що полагодили за тиждень, що ще висить і скільки днів.',
+            time: r => `<label>О котрій у понеділок<input type="time" name="time" required value="${clock(r.sendMinutes)}"></label>`,
+            read: value => value.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
+        }
+    };
+    function reportRow(kind) {
+        const r = state.repairReports[kind];
+        const { title, when, about, time } = reports[kind];
+        const chosen = id => r.recipientIds.includes(id);
+        const people = [...state.people.options].sort((a, b) => chosen(b.id) - chosen(a.id));
+        return row(`report-${kind}`, title, r.enabled ? `${when(r)} · отримувачів: ${r.recipientIds.length}` : 'Вимкнено', `<form data-form="report" data-kind="${kind}">
+            <p>${about}</p>
+            <label class="lr-switch"><input type="checkbox" name="enabled" ${r.enabled ? 'checked' : ''}> Надсилати</label>
+            <div class="lr-fields">${time(r)}<label>Куди надсилати<select name="channelMode">${[['crm', 'CRM'], ['telegram', 'Telegram'], ['both', 'CRM і Telegram']]
+                .map(([id, name]) => option(id, name, id === r.channelMode)).join('')}</select></label></div>
+            <fieldset class="lr-pick"><legend>Отримувачі</legend>${people.map(person => `<label class="lr-switch"><input type="checkbox" name="recipient" value="${person.id}"
+                ${chosen(person.id) ? 'checked' : ''}> ${esc(person.name)}</label>`).join('')}</fieldset>
+            <p class="lr-hint">У кого Telegram не під’єднано, той отримає повідомлення в CRM. Якщо зберегти після часу надсилання, перше повідомлення прийде наступного разу.</p>
+            <button type="submit" class="lr-primary">Зберегти</button></form>`);
+    }
+
     function peopleRow() {
         const p = state.people;
         const fallback = p.fallbackName ? `Не вибрано (зараз ${p.fallbackName})` : 'Не вибрано';
@@ -161,7 +193,7 @@
                 ${rule.id ? '' : option('', rule.title, true)}</select></label>
                 <span class="lr-actions"><button type="button" data-journal>Журнал обходів</button><button type="button" data-new-rule>Додати чек-лист</button>
                 ${rule.id && state.rules.length > 1 ? '<button type="button" class="lr-danger" data-archive>Прибрати чек-лист</button>' : ''}</span></div>
-            ${whenRow()}${itemsRow()}${zonesRow()}${qrRow()}${presenceRow()}${peopleRow()}${remindersRow()}
+            ${whenRow()}${itemsRow()}${zonesRow()}${qrRow()}${presenceRow()}${peopleRow()}${remindersRow()}${reportRow('daily')}${reportRow('weekly')}
             ${row('history', 'Хто й коли змінював', state.history[0] ? `Останнє: ${stamp(state.history[0].at)}` : 'Змін ще не було',
                 `<ul>${state.history.map(item => `<li>${stamp(item.at)} · ${esc(item.by || 'CRM')} · ${esc(history[item.action] || item.action)}</li>`).join('')}</ul>`)}`;
     }
@@ -231,6 +263,11 @@
         if (form.dataset.form === 'people') {
             return void save('/settings/people', 'PUT', { reserveUserId: number('reserveUserId'), qrOwnerUserId: number('qrOwnerUserId'),
                 observerUserId: number('observerUserId') }, 'Збережено.');
+        }
+        if (form.dataset.form === 'report') {
+            const { kind } = form.dataset;
+            return void save(`/settings/repair-reports/${kind}`, 'PUT', { enabled: on('enabled'), channelMode: data.get('channelMode'),
+                sendMinutes: reports[kind].read(data.get('time')), recipientIds: data.getAll('recipient').map(Number) }, 'Збережено.');
         }
         if (form.dataset.form === 'reminders') {
             const names = ['seniorUserId', 'seniorAfterMinutes', 'directorUserId', 'directorAfterMinutes', 'copyUserId', 'chatChannelId'];

@@ -156,6 +156,7 @@ function loadScheduler() {
         canViewBooking: () => true
     });
     installMock('../services/taskTaxonomy', {
+        taskIsRepairSql: () => 'TRUE',
         createChecklistSubtasks: async (pool, taskId, key) => state.checklistSubtasks.push({ taskId, key })
     });
     installMock('../services/taskScheduling', {
@@ -277,6 +278,7 @@ describe('static-only scheduler job behavior coverage', () => {
         onQuery('expired round points', queryIncludes('UPDATE location_round_scans'), () => rows(), { once: false });
         onQuery('location round rules', queryIncludes('FROM location_round_rules'), () => rows(), { once: false });
         onQuery('location round reminders', queryIncludes('FROM location_round_tasks round'), () => rows(), { once: false });
+        onQuery('repair reports', queryIncludes('FROM repair_report_settings'), () => rows(), { once: false });
         const scheduler = loadScheduler();
 
         await scheduler.checkRecurringTasks({ now: state.kyivDate.getTime() });

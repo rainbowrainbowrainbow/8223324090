@@ -11,6 +11,7 @@ const {
 } = require('../services/taskBusinessScope');
 const { closeRoundItem, followRepair, roundView, scanLocation } = require('../services/locationRounds');
 const rules = require('../services/locationRoundRules');
+const { reportSettings, saveReport } = require('../services/repairReports');
 const { explainRound, roundJournal } = require('../services/locationRoundJournal');
 
 const log = createLogger('LocationRounds');
@@ -44,7 +45,9 @@ function handle(scopeFor, work) {
 }
 const read = work => handle(ensureTaskBusinessScope, work);
 const write = work => handle(ensureWritableTaskBusinessScope, work);
-const savedSettings = async context => ({ settings: await rules.settingsView(pool, context) });
+const savedSettings = async context => ({
+    settings: { ...await rules.settingsView(pool, context), repairReports: await reportSettings(pool, context.businessContext) }
+});
 
 router.post('/scan', scanLimiter, write((req, context) => scanLocation(pool, {
     ...context, code: req.body?.code, geo: req.body?.geo, acceptUnknown: req.body?.acceptUnknown === true
@@ -93,6 +96,10 @@ router.put('/settings/people', manage, write(async (req, context) => {
 }));
 router.put('/settings/reminders', manage, write(async (req, context) => {
     await rules.saveReminders(pool, { ...context, body: req.body });
+    return savedSettings(context);
+}));
+router.put('/settings/repair-reports/:kind', manage, write(async (req, context) => {
+    await saveReport(pool, { ...context, kind: req.params.kind, body: req.body });
     return savedSettings(context);
 }));
 router.post('/zones', manage, write(async (req, context) => {

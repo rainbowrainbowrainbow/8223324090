@@ -6,6 +6,7 @@ const { createTask } = require('./taskEngine');
 const { runLocationRoundReminders } = require('./locationRoundReminders');
 const { runLocationRounds } = require('./locationRounds');
 const { createParkScheduleDeadlineTasks } = require('./parkScheduleDeadlineTasks');
+const { runRepairReports } = require('./repairReports');
 const { buildMachineTaskControlMetaPatch } = require('./taskAutomationPolicy');
 const { DEFAULT_TASK_BUSINESS_CONTEXT } = require('./taskBusinessScope');
 
@@ -117,6 +118,7 @@ async function checkRecurringTasks({ db = pool, now = Date.now() } = {}) {
     });
     if (rounds) log.info('Location rounds created', { date, count: rounds });
     await runLocationRoundReminders(db, { now: new Date(now), log });
+    await runRepairReports(db, { now: new Date(now), log });
 }
 
 module.exports = { checkRecurringTasks };

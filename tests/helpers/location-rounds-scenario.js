@@ -9,6 +9,7 @@ const { loadZones, zoneAssignee, zoneResponsible } = require('../../services/wor
 const { runLocationRoundReminders } = require('../../services/locationRoundReminders');
 const { explainRound, roundJournal } = require('../../services/locationRoundJournal');
 const { companyDay, loadCompanyWorkingHours } = require('../../services/companyWorkingHours');
+const { reportSettings, runRepairReports, saveReport } = require('../../services/repairReports');
 const { runTaskKpiReminders } = require('../../services/taskKpiReminder');
 const { checkRecurringTasks } = require('../../services/recurringTaskWorker');
 
@@ -54,6 +55,75 @@ async function runLocationRoundScenario(pool) {
         [ruleId, date])).rows[0];
     const rejects = (promise, code) => assert.rejects(promise, error => error.code === code || assert.fail(`${error.code}: ${error.message}`));
 
+    // 9 March is a Monday and 10 March a Tuesday. Reports go to a fake inbox, never to real people.
+    const repairReportsScenario = async () => {
+        const [first, second] = [await person('report-a'), await person('report-b')];
+        const save = (kind, body) => saveReport(pool, { kind, body: { enabled: true, channelMode: 'crm', recipientIds: [first.id, second.id], ...body },
+            user: reserve, businessContext });
+        await pool.query('DELETE FROM repair_report_settings WHERE business_context = $1', [businessContext]);
+        const defaults = await reportSettings(pool, businessContext);
+        assert.deepEqual([defaults.daily.enabled, defaults.daily.sendMinutes, defaults.weekly.enabled, defaults.weekly.sendMinutes], [false, 30, false, 750]);
+        await rejects(save('daily', { sendMinutes: 30, recipientIds: [] }), 'TASK_CHECKLIST_INVALID');
+        await rejects(save('weekly', { sendMinutes: 1440 }), 'TASK_CHECKLIST_INVALID');
+        await rejects(save('daily', { sendMinutes: 30, recipientIds: [2147483647] }), 'TASK_CHECKLIST_INVALID');
+
+        const hours = await loadCompanyWorkingHours(pool);
+        const after = (date, minutes) => new Date(companyDay(hours, date).opensAt.getTime() + minutes * 60000);
+        const send = async (now, extra = {}) => {
+            const inbox = [];
+            await runRepairReports(pool, { now, deliverers: { crm: async message => { inbox.push(message); }, telegram: async () => assert.fail('telegram') }, ...extra });
+            return inbox;
+        };
+        assert.deepEqual(await send(after(day(9), 300)), [], 'both reports are off until enabled');
+        await save('daily', { sendMinutes: 30 });
+        await save('weekly', { sendMinutes: 750, channelMode: 'telegram' });
+
+        const mark = `Звітний ремонт ${suffix}`;
+        const repair = async (title, extra = {}) => (await pool.query(
+            `INSERT INTO tasks (title, category, task_type, status, business_context, owner_user_id, created_by, completed_at, deadline)
+             VALUES ($1, 'repair', 'human', $2, $3, $4, 'qa', $5, $6) RETURNING id`,
+            [title, extra.status || 'todo', businessContext, olia.id, extra.completedAt || null, extra.dueAt || null])).rows[0].id;
+        const utc = date => date.toISOString().slice(0, 19);
+        await repair(`${mark} відкритий`);
+        await repair(`${mark} прострочений`, { dueAt: '2020-01-01T09:00:00' });
+        await repair(`${mark} готовий`, { status: 'done', completedAt: utc(at(day(5), '12:00')) });
+        await repair(`${mark} давній`, { status: 'done', completedAt: utc(at(day(1), '12:00')) });
+
+        assert.deepEqual(await send(after(day(10), 29)), []);
+        const runs = await Promise.all([send(after(day(10), 30)), send(after(day(10), 30))]);
+        const daily = runs.flat();
+        assert.deepEqual(daily.map(message => message.userId).sort((a, b) => a - b), [first.id, second.id]);
+        assert.ok(daily[0].text.indexOf('Прострочені') < daily[0].text.indexOf('Ще не полагоджено'));
+        assert.match(daily[0].text, new RegExp(olia.name));
+        assert.deepEqual(await send(after(day(10), 90)), [], 'a restart repeats nothing');
+
+        const monday = await send(at(day(9), '12:30'));
+        const weekly = monday.filter(message => message.metadata.repairReport.kind === 'weekly');
+        assert.deepEqual(weekly.map(message => message.userId).sort((a, b) => a - b), [first.id, second.id]);
+        assert.match(weekly[0].text, new RegExp(`${mark} готовий`));
+        assert.doesNotMatch(weekly[0].text, new RegExp(`${mark} давній`));
+        assert.match(weekly[0].text, /Прострочені: \d+/);
+        assert.deepEqual(await send(at(day(9), '13:30')), []);
+
+        // Saved after today's time: the first report comes the next day.
+        await pool.query(`UPDATE repair_report_settings SET updated_at = $2 WHERE business_context = $1 AND kind = 'daily'`, [businessContext, after(day(12), 60)]);
+        assert.deepEqual(await send(after(day(12), 61)), []);
+        const failing = { log: { warn() {} }, deliverers: { crm: async () => { throw new Error('offline'); } } };
+        await send(after(day(13), 30), failing);
+        assert.deepEqual(await send(after(day(13), 40)), [], 'a failed report is not repeated');
+
+        // No open repairs, no daily message. The change stays inside a transaction.
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query(`UPDATE tasks SET status = 'archived' WHERE COALESCE(status, 'todo') NOT IN ('done', 'archived', 'cancelled')`);
+            assert.equal((await runRepairReports(client, { now: after(day(17), 45), deliverers: { crm: () => assert.fail('empty report') } })).empty, 2);
+        } finally {
+            await client.query('ROLLBACK');
+            client.release();
+        }
+    };
+
     const [ira, olia, reserve] = [await person('ira'), await person('olia'), await person('reserve')];
     const noAccount = await person('paper', { account: false });
     const before = (await pool.query('SELECT * FROM location_round_settings WHERE business_context = $1', [businessContext])).rows[0];
@@ -62,6 +132,8 @@ async function runLocationRoundScenario(pool) {
         `SELECT rule.enabled, count(item.id)::int AS items FROM location_round_rules rule
          JOIN location_round_items item ON item.rule_id = rule.id WHERE rule.title = 'Ранковий обхід' GROUP BY rule.id ORDER BY rule.id LIMIT 1`)).rows[0];
     assert.deepEqual(seeded, { enabled: false, items: 14 });
+
+    const reportsBefore = (await pool.query('SELECT * FROM repair_report_settings WHERE business_context = $1', [businessContext])).rows;
 
     // The start zones follow the owner's list, and a zone needs either people or a group.
     const start = await loadZones(pool, businessContext);
@@ -330,8 +402,16 @@ async function runLocationRoundScenario(pool) {
         assert.deepEqual(await remind(minutes(due, 60)), []);
         await explainRound(pool, { taskId: late.task_id, body: { explanation: 'Не було світла' }, user: director, businessContext });
         assert.equal((await journal(ira)).find(round => round.date === nightly).explanation, 'Не було світла');
+        await repairReportsScenario();
         assert.deepEqual(errors, []);
     } finally {
+        await pool.query('DELETE FROM repair_report_settings WHERE business_context = $1', [businessContext]);
+        for (const row of reportsBefore) {
+            await pool.query(
+                `INSERT INTO repair_report_settings (business_context, kind, enabled, send_minutes, recipient_user_ids, channel_mode, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                [row.business_context, row.kind, row.enabled, row.send_minutes, row.recipient_user_ids, row.channel_mode, row.updated_at]);
+        }
         await rules.archiveRule(pool, { ruleId, user: reserve, businessContext });
         for (const item of [tech, clean, nobody]) await rules.archiveZone(pool, { zoneId: item.id, user: reserve, businessContext });
         const { business_context: ignored, ...original } = before;

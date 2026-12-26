@@ -230,7 +230,8 @@ function loadScheduler() {
         getVisibleBookingScope: () => ({ sql: '', scopeSource: 'full-role' }),
         canViewBooking: () => true
     });
-    installMock('../services/taskTaxonomy', { createChecklistSubtasks: async () => {} });
+    installMock('../services/taskTaxonomy', {
+        taskIsRepairSql: () => 'TRUE', createChecklistSubtasks: async () => {} });
     installMock('../services/taskScheduling', { processMissedSlots: async () => ({ processedCount: 0 }) });
     installMock('../services/timelineBusinessScope', {
         DEFAULT_TIMELINE_CONTEXT: 'event_genix',

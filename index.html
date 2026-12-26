@@ -134,6 +134,109 @@
     // Dark mode flash prevention — runs synchronously before any content renders
     (function(){var s=localStorage.getItem('pzp_dark_mode');if(s!=='false'){document.body.classList.add('dark-mode')}})();
     </script>
+    <script id="startupRecovery">
+    // Startup recovery: the login screen and the CRM both start hidden, so a script that never
+    // arrives leaves an empty page. After 15 s restart once, then offer a button.
+    // Inline on purpose: it must run when external files fail. It never clears browser storage,
+    // so the session and unsaved drafts stay.
+    (function () {
+        var RESTART_AFTER_S = 15;
+        var REFRESH_LIMIT_S = 30;
+        var MARKER = 'eg_startup_restarted';
+        var seconds = 0;
+        var panel = null;
+
+        function started() {
+            var body = document.body;
+            if (body.classList.contains('auth-screen') || body.classList.contains('authenticated-shell')) return true;
+            if (document.querySelector('.auth-session-bootstrap-error')) return true;
+            return ['loginScreen', 'mainApp'].some(function (id) {
+                var screen = document.getElementById(id);
+                return Boolean(screen) && !screen.classList.contains('hidden');
+            });
+        }
+        // Reloading during a token refresh could lose the new token and sign the person out.
+        function refreshingSession() {
+            try { return typeof apiAuthRefreshOperation !== 'undefined' && Boolean(apiAuthRefreshOperation); }
+            catch (e) { return false; }
+        }
+        // True only when the marker is stored: without it the page could restart forever.
+        function claimRestart() {
+            try {
+                if (sessionStorage.getItem(MARKER)) return false;
+                sessionStorage.setItem(MARKER, '1');
+                return sessionStorage.getItem(MARKER) === '1';
+            } catch (e) { return false; }
+        }
+        // Drops only this site's downloaded page files; they are fetched again on reload.
+        function dropPageFiles() {
+            if (!window.caches || navigator.onLine === false) return Promise.resolve();
+            return caches.keys().then(function (names) {
+                return Promise.all(names.filter(function (name) {
+                    return name.indexOf('event-genix-v') === 0;
+                }).map(function (name) { return caches.delete(name); }));
+            });
+        }
+        function recover(button) {
+            button.disabled = true;
+            button.textContent = 'Відновлюємо…';
+            var reloaded = false;
+            function reload() {
+                if (reloaded) return;
+                reloaded = true;
+                window.location.reload();
+            }
+            setTimeout(reload, 3000);
+            dropPageFiles().then(reload, reload);
+        }
+        function showPanel() {
+            panel = document.createElement('div');
+            panel.id = 'startupRecoveryPanel';
+            panel.setAttribute('role', 'alert');
+            panel.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:#101828;color:#fff;font:16px/1.5 system-ui,sans-serif;text-align:center';
+            var box = document.createElement('div');
+            box.style.maxWidth = '360px';
+            var title = document.createElement('h1');
+            title.style.cssText = 'margin:0 0 8px;font-size:20px;color:#fff';
+            title.textContent = 'CRM не запустилася';
+            var text = document.createElement('p');
+            text.style.cssText = 'margin:0 0 20px;color:#d0d5dd';
+            text.textContent = 'Перевірте інтернет і натисніть кнопку. Вхід і незбережені чернетки залишаться.';
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.style.cssText = 'min-height:48px;padding:12px 24px;border:0;border-radius:12px;background:#ffc640;color:#101828;font:600 16px system-ui,sans-serif;cursor:pointer';
+            button.textContent = 'Відновити застосунок';
+            button.addEventListener('click', function () { recover(button); });
+            box.appendChild(title);
+            box.appendChild(text);
+            box.appendChild(button);
+            panel.appendChild(box);
+            document.body.appendChild(panel);
+            button.focus();
+        }
+        // Counts ticks, not clock time: a laptop that slept mid-load gets its full wait.
+        var timer = setInterval(function () {
+            if (started()) {
+                clearInterval(timer);
+                if (panel) panel.remove();
+                try { sessionStorage.removeItem(MARKER); } catch (e) { /* storage is blocked */ }
+                return;
+            }
+            seconds += 1;
+            if (panel || seconds < RESTART_AFTER_S) return;
+            if (refreshingSession()) {
+                if (seconds >= REFRESH_LIMIT_S) showPanel();
+                return;
+            }
+            if (navigator.onLine !== false && claimRestart()) {
+                clearInterval(timer);
+                window.location.reload();
+                return;
+            }
+            showPanel();
+        }, 1000);
+    })();
+    </script>
     <!-- Екран авторизації -->
     <div id="loginScreen" class="login-screen hidden">
         <div id="loginScene" class="login-scene" aria-hidden="true"></div>

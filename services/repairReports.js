@@ -72,9 +72,6 @@ function repairsUrl() {
     return URL.canParse(base) ? new URL('/tasks?category=repair', base).href : null;
 }
 
-// Telegram messages are sent as HTML.
-const escapeHtml = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
 function days(count) {
     if (count === 0) return 'сьогодні';
     const [tens, units] = [count % 100, count % 10];
@@ -181,7 +178,7 @@ async function runRepairReports(db, { now = new Date(), deliverers = {}, log = n
         for (const claim of claimed) {
             const { person, channel } = claim;
             try {
-                if (channel === 'telegram') await deliver.telegram({ chatId: person.telegram_chat_id, text: escapeHtml(text) });
+                if (channel === 'telegram') await deliver.telegram({ chatId: person.telegram_chat_id, text });
                 else await deliver.crm({ userId: person.id, text, metadata: { repairReport: { kind, date } } });
                 await finish(claim, 'sent');
                 stats.sent += 1;

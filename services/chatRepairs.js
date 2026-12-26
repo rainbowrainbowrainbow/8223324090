@@ -184,9 +184,11 @@ async function createMessageRepair(db, createTask, { message, user, body = {}, n
         const deadline = readDeadline(body.deadline, now);
         const zoneId = await parseRepairZone(client, body, { category: 'repair', businessContext: BUSINESS }) || null;
         const owner = await chooseOwner(client, { user, ownerUserId: positiveInt(body.ownerUserId), zoneId });
+        // Everyone in the team sees the task, so only the shared repair channel hands its text over; other chats may be private.
+        const quote = message.content && await isRepairChannel(client, message.channel_id);
         const task = await createTask({
             title,
-            description: message.content ? `Повідомлення з чату: ${message.content}`.slice(0, 2000) : 'Створено з повідомлення чату.',
+            description: quote ? `Повідомлення з чату: ${message.content}`.slice(0, 2000) : 'Створено з повідомлення чату.',
             date: deadline?.date || kyivNow(now).date,
             deadline: deadline?.at.toISOString() || null,
             assigned_to: owner?.username || null,

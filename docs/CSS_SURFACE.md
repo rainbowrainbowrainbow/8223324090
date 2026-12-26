@@ -45,6 +45,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/chat-media.css` | chat | `page-scoped` | active | Built-in sticker/GIF picker panel and catalog sticker/GIF message styles, linked directly by `chat.html`. |
 | `css/chat-notes.css` | chat | `page-scoped` | active | Channel notes tab and channel archive panel styles, linked directly by `chat.html`. |
 | `css/chat-polls.css` | chat | `page-scoped` | active | Poll cards in messages and the poll creation dialog, linked directly by `chat.html`. |
+| `css/chat-repairs.css` | chat | `page-scoped` | active | Repair card under a chat message and the «Створити ремонт» form, linked directly by `chat.html`. |
 | `css/chat-settings.css` | chat | `page-scoped` | active | Chat settings page (/chat-settings) styles, linked directly by `chat-settings.html`. |
 | `css/timeline-settings.css` | timeline | `page-scoped` | active | Standalone timeline settings center shell, block registry, preset, inspector, and responsive layout styles. |
 | `css/content.css` | content | `page-scoped` | active | Content matrix page styles. |

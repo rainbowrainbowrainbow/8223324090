@@ -117,8 +117,14 @@ async function checkRecurringTasks({ db = pool, now = Date.now() } = {}) {
         now: new Date(now), onError: (error, rule) => log.error('Location round failed', { ruleId: rule.id, code: error.code, message: error.message })
     });
     if (rounds) log.info('Location rounds created', { date, count: rounds });
-    await runLocationRoundReminders(db, { now: new Date(now), log });
-    await runRepairReports(db, { now: new Date(now), log });
+    // One failed step must not hold back the next one.
+    for (const [name, step] of [['Location round reminders', runLocationRoundReminders], ['Repair reports', runRepairReports]]) {
+        try {
+            await step(db, { now: new Date(now), log });
+        } catch (error) {
+            log.error(`${name} failed`, { code: error.code, message: error.message });
+        }
+    }
 }
 
 module.exports = { checkRecurringTasks };

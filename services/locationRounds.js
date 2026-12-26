@@ -480,7 +480,9 @@ async function closeRoundItem(db, createTask, { taskId, itemId, action, note, ge
     const afterCommit = [];
     const result = await inTransaction(db, async client => {
         // Lock first: adding a co-assignee only shares the task row, and two people upgrading that lock would deadlock.
-        await client.query('SELECT 1 FROM tasks WHERE id = $1 FOR UPDATE', [checklistId(taskId)]);
+        await client.query(
+            'SELECT 1 FROM tasks WHERE id = $1 AND EXISTS (SELECT 1 FROM location_round_tasks round WHERE round.task_id = tasks.id) FOR UPDATE',
+            [checklistId(taskId)]);
         const round = await loadRound(client, taskId);
         const shift = await listAdministratorsOnShift(client, round.business_context, round.round_date);
         assertParticipant(round, shift, userId, now);

@@ -101,6 +101,11 @@ async function runLocationRoundScenario(pool) {
         const message = await chatRepairs.readableMessage(pool, first, messageId);
         const create = (user, body) => chatRepairs.createMessageRepair(pool, createTask, { message, user, body });
         assert.equal((await cards(reader)).isRepairChannel, false);
+        // The whole team sees the task, so the text of an ordinary chat stays in that chat.
+        const aside = await chatRepairs.readableMessage(pool, first, await say('Приватні слова зі звичайного чату'));
+        const quiet = await chatRepairs.createMessageRepair(pool, createTask, { message: aside, user: first, body: { title: 'Лампа' } });
+        const descriptionOf = async id => (await pool.query('SELECT description FROM tasks WHERE id = $1', [id])).rows[0].description;
+        assert.doesNotMatch(await descriptionOf(quiet.repair.taskId), /Приватні слова/);
         await rules.saveRepairChannel(pool, { body: { channelId: channel.id }, user: first, businessContext });
         assert.deepEqual(await cards(reader), { isRepairChannel: true, canCreate: true, repairs: [] });
         // A person may be chosen freely only within the usual task rules; the zone adds its own people.
@@ -114,6 +119,7 @@ async function runLocationRoundScenario(pool) {
         assert.equal(made[0].repair.taskId, made[1].repair.taskId);
         const saved = (await pool.query("SELECT id, category, visibility FROM tasks WHERE source_type = 'chat_message' AND source_id::text = $1", [String(messageId)])).rows;
         assert.deepEqual(saved, [{ id: made[0].repair.taskId, category: 'repair', visibility: 'team' }]);
+        assert.match(await descriptionOf(saved[0].id), /Не працює кавомашина/);
         const [shared] = (await cards(reader)).repairs;
         assert.deepEqual([shared.state, shared.owner, shared.canOpen], ['new', master.name, false]);
         await pool.query("UPDATE tasks SET status = 'done' WHERE id = $1", [saved[0].id]);

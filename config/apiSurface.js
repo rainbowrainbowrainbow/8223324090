@@ -15,6 +15,13 @@ const GENERIC_API_ROUTE_MOUNTS = [
 
 const NESTED_API_ROUTE_MOUNTS = [
     {
+        mount: '/api/chat',
+        routeFile: 'routes/chat-repairs.js',
+        parentRouteFile: 'routes/chat.js',
+        owner: 'chat-repairs',
+        reason: 'The repair of a chat message inherits the authenticated chat access and checks channel membership and the task capability.'
+    },
+    {
         mount: '/api/afisha/announcements',
         routeFile: 'routes/afisha-announcements.js',
         parentRouteFile: 'routes/afisha.js',

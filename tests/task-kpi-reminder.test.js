@@ -11,6 +11,7 @@ const {
     buildGeneralChatText,
     reminderUrl,
     normalizeChannelMode,
+    defaultDeliverers,
     LEAD_MINUTES
 } = require('../services/taskKpiReminder');
 
@@ -292,4 +293,11 @@ test('general chat follows the CRM channel setting and a failure there does not 
     const stats = await runTaskKpiReminders(makeDb({ tasks, users }), { now: NOW, deliverers: failing.deliverers, generalChat: generalOn });
     assert.equal(stats.failed, 1);
     assert.equal(stats.sent, 2);
+});
+
+test('a title typed by a person reaches Telegram as plain text', async (t) => {
+    const telegram = require('../services/telegram');
+    const send = t.mock.method(telegram, 'sendTelegramMessage', async () => ({ ok: true }));
+    await defaultDeliverers().telegram({ chatId: 111, text: 'Лампа <a href="https://example.com">тут</a>' });
+    assert.deepEqual(send.mock.calls[0].arguments, [111, 'Лампа <a href="https://example.com">тут</a>', { plainText: true }]);
 });

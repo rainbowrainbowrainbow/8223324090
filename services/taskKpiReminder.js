@@ -176,7 +176,8 @@ function defaultDeliverers() {
         },
         async telegram({ chatId, text }) {
             const { sendTelegramMessage } = require('./telegram');
-            const result = await sendTelegramMessage(chatId, text);
+            // Titles are typed by people, so the text is never read as markup.
+            const result = await sendTelegramMessage(chatId, text, { plainText: true });
             if (result && result.ok === false) throw new Error(result.description || 'telegram send failed');
             return null;
         }

@@ -1131,7 +1131,11 @@ async function upsertProductPriceRule(client, product, username) {
         await client.query(
             `UPDATE price_rules
              SET name = $1,
-                 value = $2,
+                 -- A scheduled price waits for its date; the card changes only products.price until then.
+                 value = CASE
+                     WHEN effective_from > (NOW() AT TIME ZONE 'Europe/Kyiv')::date THEN value
+                     ELSE $2
+                 END,
                  unit = $3,
                  category = $4,
                  description = COALESCE(NULLIF(description, ''), $5),

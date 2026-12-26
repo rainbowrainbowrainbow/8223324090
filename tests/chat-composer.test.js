@@ -387,7 +387,7 @@ describe('Escape never erases typed text', () => {
 
 describe('mention list: Enter and Tab pick the person (audit 73)', () => {
     it('Enter with the @ list open selects instead of sending', () => {
-        assert.match(chatPage, /enterPopup\.classList\.contains\('visible'\)\) _selectMention\(\);\s*else _sendMessage\(\);/);
+        assert.match(chatPage, /enterPopup\.classList\.contains\('visible'\)\) _selectMention\(\);\s*else if \(_slashOpen\(\)\) _pickSlash\(\);\s*else _sendMessage\(\);/);
     });
 
     it('with nothing highlighted the first person is taken', () => {

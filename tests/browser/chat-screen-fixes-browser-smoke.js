@@ -1,0 +1,454 @@
+#!/usr/bin/env node
+'use strict';
+
+// Browser smoke for the chat screen: what a unit test cannot see (sizes, focus, scroll, the phone keyboard).
+// All API calls are answered from fixtures: nothing here talks to a real chat or a real person.
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const zlib = require('node:zlib');
+const path = require('node:path');
+const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+// CHAT_SCREEN_ENGINE=webkit repeats the checks in the engine of iPhones; CHAT_SCREEN_ONLY=name runs one check.
+const ENGINE = process.env.CHAT_SCREEN_ENGINE || 'chromium';
+const ONLY = process.env.CHAT_SCREEN_ONLY || '';
+const SHOT_DIR = process.env.CHAT_SCREEN_SHOT_DIR || '';
+const MIME = {
+    '.css': 'text/css; charset=utf-8',
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.png': 'image/png',
+    '.svg': 'image/svg+xml',
+    '.woff2': 'font/woff2'
+};
+
+const USER = {
+    id: 905,
+    username: 'chat.screen.qa',
+    name: 'Сергій Тестовий',
+    role: 'admin',
+    businessContexts: ['event_genix'],
+    business_contexts: ['event_genix'],
+    defaultBusinessContext: 'event_genix',
+    activeBusinessContext: 'event_genix',
+    default_business_context: 'event_genix',
+    pageAllowlist: ['/chat'],
+    page_allowlist: ['/chat']
+};
+const AUTH_PERMISSIONS = (() => {
+    const snapshot = buildCapabilitySnapshot(USER);
+    return {
+        role: USER.role,
+        roles: [USER.role],
+        pageAllowlist: ['/chat'],
+        actionAllowlist: [],
+        actionDenylist: [],
+        pages: snapshot.pages,
+        actions: snapshot.actions,
+        capabilities: snapshot.decisions,
+        capabilityCatalog: snapshot.catalog
+    };
+})();
+const BUSINESS_PROFILE = {
+    activeBusinessId: 'event_genix',
+    activeBusinessContext: 'event_genix',
+    scope: { mode: 'single', activeContext: 'event_genix', selectedContexts: ['event_genix'], readOnly: false },
+    businesses: [{ key: 'event_genix', id: 'event_genix', businessContext: 'event_genix', modules: { enabled: { chat: true } } }]
+};
+
+function requirePlaywright() {
+    try {
+        return require('playwright');
+    } catch (error) {
+        for (const entry of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+            const normalized = entry.replace(/[\\/]+$/, '');
+            if (!/node_modules[\\/]?\.bin$/i.test(normalized)) continue;
+            const packageDir = path.join(path.dirname(normalized), 'playwright');
+            if (fs.existsSync(packageDir)) return require(packageDir);
+        }
+        throw error;
+    }
+}
+
+function createStaticServer() {
+    const server = http.createServer((req, res) => {
+        const url = new URL(req.url || '/', 'http://fixture');
+        let relative = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html';
+        if (relative === 'chat') relative = 'chat.html';
+        const file = path.resolve(ROOT, relative);
+        if (!file.startsWith(`${ROOT}${path.sep}`) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+            res.writeHead(404);
+            res.end();
+            return;
+        }
+        res.writeHead(200, {
+            'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+            'cache-control': 'no-store'
+        });
+        fs.createReadStream(file).pipe(res);
+    });
+    return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => resolve({ server, baseUrl: `http://127.0.0.1:${server.address().port}` }));
+    });
+}
+
+function json(route, payload, status = 200) {
+    return route.fulfill({ status, contentType: 'application/json; charset=utf-8', body: JSON.stringify(payload) });
+}
+
+// Runs in the page. `__phone.show` does what a phone does: changes the visible area and fires the event.
+// The pan stays until the page scrolls the document, as in iOS Safari.
+function installPhone({ user, permissions, dark }) {
+    localStorage.setItem('pzp_token', 'chat-screen-fixture');
+    localStorage.setItem('pzp_access_token', 'chat-screen-fixture');
+    localStorage.setItem('pzp_current_user', JSON.stringify({ ...user, permissions }));
+    localStorage.setItem('pzp_crm_business_context', 'event_genix');
+    localStorage.setItem('pzp_dark_mode', String(Boolean(dark)));
+    localStorage.setItem('pzp_sidebar_collapsed', 'true');
+    const state = { covered: 0, pan: 0 };
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => window.innerHeight - state.covered });
+    Object.defineProperty(window.visualViewport, 'offsetTop', { configurable: true, get: () => state.pan });
+    const nativeScrollTo = window.scrollTo.bind(window);
+    window.scrollTo = (...args) => { state.pan = 0; nativeScrollTo(...args); };
+    window.__phone = {
+        show(covered, pan = state.pan) {
+            Object.assign(state, { covered, pan });
+            window.visualViewport.dispatchEvent(new Event('resize'));
+        },
+        visibleBottom: () => state.pan + window.innerHeight - state.covered
+    };
+}
+
+async function shot(page, name) {
+    if (!SHOT_DIR) return;
+    fs.mkdirSync(SHOT_DIR, { recursive: true });
+    await page.screenshot({ path: path.join(SHOT_DIR, `${name}.png`) });
+}
+
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+const DESKTOP = { viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false };
+const CHAT_USERS = [
+    { id: 905, username: 'chat.screen.qa', displayName: 'Сергій Тестовий' },
+    { id: 2, username: 'anna', displayName: 'Анна Тестова' },
+    { id: 3, username: 'andriy', displayName: 'Андрій Тестовий' }
+];
+
+function makeChannels() {
+    return [
+        { id: 1, name: '#Загальний', type: 'group', unreadCount: 0, isDm: false, canManage: true, lastMessageContent: 'Останнє', lastMessageAt: new Date().toISOString() },
+        { id: 2, name: '#Аніматори', type: 'group', unreadCount: 3, isDm: false, canManage: true, lastMessageContent: 'Привіт', lastMessageAt: new Date(Date.now() - 60000).toISOString() }
+    ];
+}
+
+function makeMessages(count, channelId = 1) {
+    return Array.from({ length: count }, (_, i) => ({
+        id: channelId * 1000 + i + 1,
+        seq: i + 1,
+        channelId,
+        userId: i % 2 ? 905 : 2,
+        username: i % 2 ? 'chat.screen.qa' : 'anna',
+        displayName: i % 2 ? 'Сергій Тестовий' : 'Анна Тестова',
+        content: `Повідомлення ${i + 1}`,
+        createdAt: new Date(Date.now() - (count - i) * 60000).toISOString()
+    }));
+}
+
+async function installRoutes(context, baseUrl, state) {
+    await context.route('**/*', async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.origin !== baseUrl) return route.abort('blockedbyclient');
+        for (const [pattern, handler] of state.routes) {
+            if (pattern.test(`${request.method()} ${url.pathname}`)) return handler(route, request, url, state);
+        }
+        if (!url.pathname.startsWith('/api/')) return route.continue();
+        if (request.method() !== 'GET') {
+            state.writes.push({ call: `${request.method()} ${url.pathname}`, body: request.postData() });
+            return json(route, { success: true });
+        }
+        if (url.pathname === '/api/auth/verify') return json(route, { user: USER });
+        if (url.pathname === '/api/auth/permissions') return json(route, AUTH_PERMISSIONS);
+        if (url.pathname === '/api/business/profile') return json(route, { businessProfile: BUSINESS_PROFILE });
+        if (url.pathname === '/api/business/live-counters') {
+            return json(route, { counters: { total: { alerts: { active: 0 }, leads: { hot: 0, new: 0 } }, byBusiness: {} } });
+        }
+        if (url.pathname === '/api/chat/channels') return json(route, state.channels);
+        if (url.pathname === '/api/chat/users') return json(route, CHAT_USERS);
+        const messages = url.pathname.match(/^\/api\/chat\/channels\/(\d+)\/messages$/);
+        if (messages) return json(route, state.messages[messages[1]] || []);
+        if (/^\/api\/chat\/channels\/\d+\/members$/.test(url.pathname)) return json(route, CHAT_USERS.slice(0, 2));
+        if (url.pathname.startsWith('/api/chat/') || url.pathname.startsWith('/api/guardian/')) return json(route, []);
+        return json(route, { success: true });
+    });
+}
+
+async function openChat(browser, baseUrl, device, options = {}) {
+    const state = {
+        writes: [], errors: [], routes: options.routes || [],
+        channels: options.channels || makeChannels(),
+        messages: options.messages || { 1: makeMessages(3), 2: makeMessages(2, 2) }
+    };
+    const context = await browser.newContext({
+        serviceWorkers: 'block', locale: 'uk-UA', reducedMotion: options.reducedMotion || 'no-preference', ...device
+    });
+    await context.addInitScript(installPhone, { user: USER, permissions: AUTH_PERMISSIONS, dark: options.dark });
+    await installRoutes(context, baseUrl, state);
+    const page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    page.on('pageerror', error => state.errors.push(error.message));
+    await page.goto(`${baseUrl}/chat${options.query || ''}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#chatInput:not([disabled])');
+    await page.waitForSelector(options.waitFor || '.chat-message');
+    return { page, state, close: () => context.close() };
+}
+
+// A plain grey PNG of the given size.
+function greyPng(width, height) {
+    const chunk = (type, data) => {
+        const body = Buffer.concat([Buffer.from(type), data]);
+        const size = Buffer.alloc(4);
+        size.writeUInt32BE(data.length);
+        const sum = Buffer.alloc(4);
+        sum.writeUInt32BE(zlib.crc32(body) >>> 0);
+        return Buffer.concat([size, body, sum]);
+    };
+    const head = Buffer.alloc(13);
+    head.writeUInt32BE(width, 0);
+    head.writeUInt32BE(height, 4);
+    head[8] = 8; // bits per pixel, greyscale
+    const rows = Buffer.alloc((width + 1) * height, 150);
+    for (let y = 0; y < height; y++) rows[y * (width + 1)] = 0; // no filter
+    return Buffer.concat([
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))
+    ]);
+}
+
+const CHECKS = {
+    // With one to three messages the phone keyboard must not hide them.
+    async keyboard(browser, baseUrl) {
+        for (const count of [1, 2, 3, 50]) {
+            const chat = await openChat(browser, baseUrl, PHONE, { messages: { 1: makeMessages(count) } });
+            const { page } = chat;
+            const look = () => page.evaluate(() => {
+                const rows = [...document.querySelectorAll('.chat-message')].map(el => el.getBoundingClientRect());
+                const input = document.querySelector('.chat-input-area').getBoundingClientRect();
+                const round = Math.round;
+                return {
+                    first: round(rows[0].top), last: round(rows[rows.length - 1].bottom), lastTop: round(rows[rows.length - 1].top),
+                    input: round(input.top), inputBottom: round(input.bottom),
+                    pan: window.visualViewport.offsetTop, bottom: window.__phone.visibleBottom()
+                };
+            });
+            const before = await look();
+            for (const pan of [0, 160, 336]) {
+                await page.evaluate(value => window.__phone.show(336, value), pan);
+                await page.waitForTimeout(900); // after the last settle pass
+                const open = await look();
+                await shot(page, `keyboard-${count}-pan${pan}`);
+                const label = `${count} messages, pan ${pan} ${JSON.stringify(open)}`;
+                assert.ok(open.inputBottom <= open.bottom + 1, `the input is above the keyboard: ${label}`);
+                assert.ok(open.last <= open.input + 1, `the last message is above the input: ${label}`);
+                assert.ok(open.lastTop >= open.pan, `the last message is on the visible part: ${label}`);
+                if (count <= 3) assert.ok(open.input - open.last < 40, `the messages sit next to the input: ${label}`);
+            }
+            await page.evaluate(() => window.__phone.show(0, 0));
+            await page.waitForTimeout(1000);
+            const after = await look();
+            assert.ok(Math.abs(after.first - before.first) < 2 && Math.abs(after.input - before.input) < 2, `${count}: everything is back`);
+            assert.deepEqual(chat.state.errors, []);
+            await chat.close();
+        }
+    },
+
+    // Archiving goes back to the list: nothing opens by itself, on a computer and on a phone.
+    async archive(browser, baseUrl) {
+        for (const [name, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+            const channels = makeChannels();
+            const routes = [[/^PATCH \/api\/chat\/channels\/1$/, (route, request, url, state) => {
+                state.channels = state.channels.filter(row => row.id !== 1);
+                return json(route, { success: true });
+            }]];
+            const chat = await openChat(browser, baseUrl, device, { channels, routes, query: '?channelId=1' });
+            const { page, state } = chat;
+            await page.click('#chatInfoBtn');
+            await page.click('.chat-info-danger button');
+            await page.click('.confirm-ok');
+            await page.waitForSelector('#chatDialogState:not(.hidden)', { state: 'attached' });
+            await page.waitForTimeout(700);
+            await shot(page, `archive-${name}`);
+            const row = page.locator('.chat-channel-item[data-channel-id="2"]');
+            const box = await row.boundingBox();
+            assert.ok(box && box.x >= 0, `${name}: the list is on the screen`);
+            assert.match(await row.innerText(), /3/, 'the unread count stays');
+            assert.equal(await page.locator('.chat-channel-item.active').count(), 0);
+            assert.notEqual(await page.evaluate(() => document.activeElement.id), 'chatInput');
+            assert.equal(new URL(page.url()).search, '');
+            assert.equal(state.writes.filter(write => /channels\/2\/read/.test(write.call)).length, 0);
+            assert.deepEqual(state.errors, []);
+            await chat.close();
+        }
+    },
+
+    async mention(browser, baseUrl) {
+        for (const [name, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+            const chat = await openChat(browser, baseUrl, { ...device }, { dark: name === 'phone' });
+            const { page } = chat;
+            await page.click('#chatInput');
+            await page.keyboard.type('@');
+            await page.waitForSelector('.chat-mention-item.outside');
+            await shot(page, `mention-${name}`);
+            const names = await page.locator('.chat-mention-popup-header').allInnerTexts();
+            assert.deepEqual(names.map(text => text.toLowerCase()), ['учасники', 'не в каналі']);
+            await page.click('.chat-mention-item.outside');
+            await page.waitForSelector('.confirm-cancel');
+            await shot(page, `mention-ask-${name}`);
+            await page.keyboard.press('Enter');
+            await page.waitForTimeout(200);
+            assert.equal(chat.state.writes.filter(write => /members/.test(write.call)).length, 0, 'Enter by accident adds nobody');
+            assert.deepEqual(chat.state.errors, []);
+            await chat.close();
+        }
+    },
+
+    // The chat opens at its end also when the last messages are slow photos; a reader above is not moved.
+    async photo(browser, baseUrl) {
+        let settled;
+        const photo = async (route, request, url) => {
+            await settled;
+            const [width, height] = url.pathname.match(/(\d+)x(\d+)/).slice(1);
+            return route.fulfill({
+                contentType: 'image/png', body: greyPng(Number(width), Number(height))
+            }).catch(() => {});
+        };
+        const gap = page => page.evaluate(() => {
+            const list = document.getElementById('chatMessages');
+            return list.scrollHeight - list.scrollTop - list.clientHeight;
+        });
+        // Where a line of the text stands on the screen.
+        const line = page => page.evaluate(() => document.querySelector('.chat-message[data-message-id="1027"]').getBoundingClientRect().top);
+        for (const [name, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+            for (const sizes of [['640x480'], ['600x1600'], ['640x480', '600x1600']]) {
+                for (const reading of [false, true]) {
+                    const list = makeMessages(30);
+                    sizes.forEach((size, i) => {
+                        const at = list.length - sizes.length + i;
+                        list[at] = { ...list[at], content: '', contentType: 'file', metadata: { file: { type: 'image', url: `/uploads/chat/${size}.png`, name: 'photo.png' } } };
+                    });
+                    // The photos wait until the page has settled: the notice about notifications also moves the list.
+                    let release;
+                    settled = new Promise(resolve => { release = resolve; });
+                    const chat = await openChat(browser, baseUrl, device, { messages: { 1: list }, routes: [[/^GET \/api\/chat\/uploads\//, photo]] });
+                    const { page } = chat;
+                    const label = `${name} ${sizes} reading=${reading}`;
+                    await page.waitForTimeout(1200);
+                    if (reading) await page.evaluate(() => { document.getElementById('chatMessages').scrollTop -= 90; });
+                    await page.waitForTimeout(100);
+                    const top = await line(page);
+                    release();
+                    await page.waitForFunction(() => [...document.querySelectorAll('.chat-attached-image')].every(img => img.naturalHeight));
+                    await page.waitForTimeout(250);
+                    const now = await line(page);
+                    if (reading) assert.ok(Math.abs(now - top) < 3, `${label}: the reader stays, ${top} -> ${now}, ${await gap(page)} px to the end`);
+                    else assert.ok(await gap(page) < 3, `${label}: ${await gap(page)} px short of the end`);
+                    if (!reading) await shot(page, `photo-${name}-${sizes.join('-')}`);
+                    assert.deepEqual(chat.state.errors, []);
+                    await chat.close();
+                }
+            }
+        }
+    },
+
+    // «Немає зв'язку» is a line under the header and covers nothing.
+    async offline(browser, baseUrl) {
+        for (const [width, height] of [[1280, 800], [500, 800], [390, 844], [320, 640]]) {
+            const chat = await openChat(browser, baseUrl, { ...(width < 768 ? PHONE : DESKTOP), viewport: { width, height } }, { dark: width === 390, query: '?channelId=1' });
+            const { page } = chat;
+            const parts = () => page.evaluate(() => Object.fromEntries(
+                ['.header', '.crm-connection-lost', '.chat-layout', '.chat-main', '.chat-input-area'].map(name => {
+                    const el = document.querySelector(name);
+                    const box = el && el.getBoundingClientRect();
+                    return [name, box && { top: Math.round(box.top), bottom: Math.round(box.bottom), width: Math.round(box.width) }];
+                })
+            ));
+            const before = await parts();
+            await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+            await page.waitForSelector('.crm-connection-lost');
+            await page.waitForTimeout(300);
+            const during = await parts();
+            await shot(page, `offline-${width}`);
+            const label = `${width}: ${JSON.stringify(during)}`;
+            const bar = during['.crm-connection-lost'];
+            assert.ok(bar.top >= during['.header'].bottom - 1, `under the header ${label}`);
+            assert.ok(during['.chat-layout'].top >= bar.bottom - 1, `above the chat ${label}`);
+            assert.ok(during['.chat-input-area'].bottom <= height + 1, `the input is on the screen ${label}`);
+            assert.ok(bar.bottom - bar.top <= 64, `a thin line ${label}`);
+            await page.evaluate(() => document.getElementById('crmConnectionLost').remove()); // what ParkWS does when it is back
+            await page.waitForTimeout(300);
+            const after = await parts();
+            assert.deepEqual(after['.chat-layout'], before['.chat-layout']);
+            assert.deepEqual(after['.chat-input-area'], before['.chat-input-area']);
+            await chat.close();
+        }
+    },
+
+    // «(ред.)» on every message of a group; short names; the caret in the thread field on a computer only.
+    async details(browser, baseUrl) {
+        for (const [name, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+            const list = makeMessages(4).map(row => ({
+                ...row, userId: 2, username: 'anna', displayName: 'Анна Тестова', editedAt: new Date().toISOString(), isEdited: true
+            }));
+            const chat = await openChat(browser, baseUrl, device, { messages: { 1: list } });
+            const { page } = chat;
+            await shot(page, `details-${name}`);
+            const marks = await page.locator('.chat-message .chat-bubble-edited').evaluateAll(els => els.map(el => el.getClientRects().length > 0));
+            assert.deepEqual(marks, [true, true, true, true]);
+            assert.equal(await page.locator('.chat-bubble-username').first().innerText(), 'Анна Т.');
+            if (name === 'phone') {
+                await page.locator('.chat-message').last().dispatchEvent('contextmenu');
+            } else {
+                await page.locator('.chat-message').last().click({ button: 'right' });
+            }
+            await page.getByText('Почати тред').first().click();
+            await page.waitForTimeout(700);
+            await shot(page, `thread-${name}`);
+            const focus = await page.evaluate(() => document.activeElement.id);
+            if (name === 'desktop') assert.equal(focus, 'chatThreadInput');
+            else assert.notEqual(focus, 'chatThreadInput');
+            assert.deepEqual(chat.state.errors, []);
+            await chat.close();
+        }
+    }
+};
+
+async function main() {
+    const engine = requirePlaywright()[ENGINE];
+    const browser = await engine.launch();
+    const fixture = await createStaticServer();
+    // Independent pages: four checks at a time.
+    const queue = Object.keys(CHECKS).filter(name => !ONLY || ONLY.split(',').includes(name));
+    const worker = async () => {
+        for (let name = queue.shift(); name; name = queue.shift()) {
+            try {
+                await CHECKS[name](browser, fixture.baseUrl);
+                console.log(`ok ${name} (${ENGINE})`);
+            } catch (error) {
+                process.exitCode = 1;
+                console.error(`not ok ${name} (${ENGINE})\n${error.stack}`);
+            }
+        }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    await browser.close();
+    fixture.server.close();
+}
+
+main().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

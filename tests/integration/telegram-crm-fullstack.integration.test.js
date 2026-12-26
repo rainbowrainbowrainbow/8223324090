@@ -579,6 +579,50 @@ check('co-assignees receive assignments and the author sees the person who compl
     })).data.status, 'sent');
 });
 
+check('an own-scope author gets one Telegram completion notice, but none for their own completion', async () => {
+    const author = voiceCreator;
+    const pendingEvents = async () => {
+        const events = [];
+        for (let attempt = 0; attempt < 10; attempt++) {
+            const reply = (await notifications('/claim', { leaseId: randomUUID(), completionEvents: true })).data;
+            if (reply.event) {
+                events.push(reply.event);
+                assert.equal((await notifications(`/${reply.event.id}/result`, {
+                    leaseId: reply.event.leaseId, status: 'sent', messageId: 500000 + nextUpdate++
+                })).data.status, 'sent');
+            } else if (!reply.processed) return events;
+        }
+        assert.fail('the delivery queue did not drain');
+    };
+    const delegate = async title => (await pool.query(`INSERT INTO tasks
+        (title, status, visibility, task_mode, owner_user_id, created_by_user_id, business_context)
+        VALUES ($1, 'todo', 'team', 'work', $2, $3, 'event_genix') RETURNING id`,
+    [title, peer.id, author.user.id])).rows[0].id;
+    const completions = async taskId => (await pool.query(`SELECT owner_user_id, status, reason
+        FROM telegram_crm_delivery_outbox WHERE task_id=$1 AND event_kind='completion'`, [taskId])).rows;
+
+    const delegated = await delegate('Disposable delegated completion');
+    await pool.query('INSERT INTO task_co_assignees(task_id,user_id) VALUES($1,$2)', [delegated, secondCo.user.id]);
+    await pendingEvents();
+    assert.equal((await request('POST', `/api/tasks/${delegated}/complete`,
+        { businessContext: 'event_genix' }, secondCo.token)).status, 200);
+    const reports = (await pendingEvents()).filter(event => event.kind === 'completion' && event.taskId === delegated);
+    assert.deepEqual(reports.map(event => event.telegramId), [author.telegram]);
+    assert.ok(!JSON.stringify(reports[0].task.coAssignees || []).includes(String(secondCo.user.id)),
+        'the author notice follows the read-only card and hides participants');
+    assert.deepEqual((await completions(delegated)).map(row => [row.owner_user_id, row.status]), [[author.user.id, 'sent']]);
+
+    const selfClosed = await delegate('Disposable author completion');
+    await pool.query('INSERT INTO task_co_assignees(task_id,user_id) VALUES($1,$2)', [selfClosed, author.user.id]);
+    await pendingEvents();
+    assert.equal((await request('POST', `/api/tasks/${selfClosed}/complete`,
+        { businessContext: 'event_genix' }, author.token)).status, 200);
+    assert.ok(!(await pendingEvents()).some(event => event.kind === 'completion' && event.taskId === selfClosed));
+    assert.deepEqual(await completions(selfClosed), [
+        { owner_user_id: author.user.id, status: 'cancelled', reason: 'completed_by_recipient' }
+    ]);
+});
+
 check('CRM task writes persist a distinct assignment on A to B to A, retry and cancel stale work', async () => {
     const payload = { title: 'Disposable CRM notification fixture', businessContext: 'event_genix' };
     const create = await request('POST', '/api/tasks', { ...payload, ownerUserId: peer.id }, jwt);
@@ -628,13 +672,13 @@ check('CRM task writes persist a distinct assignment on A to B to A, retry and c
         [another.data.task.id])).rows[0];
     assert.deepEqual(result, { status: 'cancelled', reason: 'assignment_inactive' });
 
-    // Finish this fixture's completion before starting the companion consumer's queue.
-    const report = (await notifications('/claim', { leaseId: randomUUID(), completionEvents: true })).data.event;
-    assert.equal(report.taskId, another.data.task.id);
-    assert.equal(report.kind, 'completion');
-    assert.equal((await notifications(`/${report.id}/result`, {
-        leaseId: report.leaseId, status: 'sent', messageId: 500000 + nextUpdate++
-    })).data.status, 'sent');
+    // The author completed this task, so its completion leaves the queue without a message.
+    const report = (await notifications('/claim', { leaseId: randomUUID(), completionEvents: true })).data;
+    assert.equal(report.processed, true);
+    assert.equal(report.event, null);
+    assert.deepEqual((await pool.query(`SELECT status, reason FROM telegram_crm_delivery_outbox
+        WHERE task_id=$1 AND event_kind='completion'`, [another.data.task.id])).rows,
+    [{ status: 'cancelled', reason: 'completed_by_recipient' }]);
 });
 
 test('newly confirmed recipient receives CRM and bot voice assignments without another inbound message', {

@@ -3,6 +3,8 @@
 const { failure, transaction } = require('./telegramCrmIdentity');
 const { defaultActorContext } = require('./telegramCrmTasks');
 const { canViewTask } = require('./taskPolicy');
+const { buildAuthoredTeamTaskMatch } = require('./taskPersonalScope');
+const { completionActorSql } = require('./taskControlCompletionInbox');
 const { buildParkScheduleSupervisorMatch } = require('./parkScheduleTaskControl');
 const { isActiveTaskForHermesOutbox } = require('./notificationOutbox');
 const { canonicalTaskDue } = require('./taskReschedule');
@@ -78,6 +80,8 @@ function createTelegramCrmNotifications({ pool, identity, actorContext = default
                    AND h.new_value_json->>'ownerUserId'=event.owner_user_id::text
                  ORDER BY h.id DESC LIMIT 1)) AS assigner_name,
                 (t.completed_at = event.completion_at) AS same_completion,
+                (event.event_kind = 'completion'
+                    AND ${completionActorSql('t.id', 'event.completion_at')} = event.owner_user_id) AS completed_by_recipient,
                 original.telegram_message_id AS edit_message_id
                 FROM tasks t
                 JOIN telegram_crm_delivery_outbox event ON event.id = $2
@@ -104,6 +108,7 @@ function createTelegramCrmNotifications({ pool, identity, actorContext = default
                 cancellation: task?.status !== 'cancelled' || !task.edit_message_id
             };
             if (inactive[event.event_kind] !== false) return finish('cancelled', `${event.event_kind}_inactive`);
+            if (task.completed_by_recipient) return finish('cancelled', 'completed_by_recipient');
             const { rows: [recipient] } = await client.query(`SELECT b.telegram_user_id::text AS destination
                 ${eligible} AND b.user_id=$1 AND b.version=$2`, [event.owner_user_id, event.binding_version]);
             if (!recipient) return finish('cancelled', 'binding_unavailable');
@@ -113,16 +118,18 @@ function createTelegramCrmNotifications({ pool, identity, actorContext = default
                     const { user } = await identity.resolve(recipient.destination, client, { expectedVersion: event.binding_version });
                     const { actor } = await actorContext(user, client, task.business_context);
                     if (!canViewTask(actor, task)) {
+                        if (event.event_kind !== 'completion') return finish('cancelled', 'task_access_revoked');
                         const params = [task.id];
-                        const supervisor = event.event_kind === 'completion'
-                            ? buildParkScheduleSupervisorMatch(actor, params)
-                            : 'FALSE';
-                        if (supervisor === 'FALSE') return finish('cancelled', 'task_access_revoked');
-                        const { rowCount } = await client.query(
-                            `SELECT 1 FROM tasks t WHERE t.id = $1 AND ${supervisor}`,
+                        const supervisor = buildParkScheduleSupervisorMatch(actor, params);
+                        const authored = buildAuthoredTeamTaskMatch(actor, params, 't');
+                        const { rows: [access] } = await client.query(
+                            `SELECT (${supervisor}) IS TRUE AS supervisor FROM tasks t
+                             WHERE t.id = $1 AND (${authored} OR ${supervisor})`,
                             params
                         );
-                        if (!rowCount) return finish('cancelled', 'task_access_revoked');
+                        if (!access) return finish('cancelled', 'task_access_revoked');
+                        // Same limits as the author's read-only task card.
+                        if (!access.supervisor) Object.assign(task, { co_assignees: [], observers: [] });
                     }
                 } catch (error) {
                     if (error.statusCode === 403 || error.code === 'TELEGRAM_CRM_DISABLED') {

@@ -6,7 +6,7 @@ const {
 } = require('../services/taskListFilters');
 const { buildTaskTeamControlProjection } = require('../services/taskTeamControlProjection');
 
-async function callRoute(routePath, query) {
+async function callRoute(routePath, query, role = 'creator') {
     const { pool } = require('../db');
     const router = require('../routes/tasks');
     const handler = router.stack.find(item => item.route?.path === routePath && item.route.methods.get).route.stack.at(-1).handle;
@@ -24,7 +24,7 @@ async function callRoute(routePath, query) {
     try {
         await handler({
             query, body: {}, headers: {},
-            user: { id: 7, userId: 7, username: 'qa-user', name: 'QA User', role: 'creator', business_contexts: ['event_genix'] }
+            user: { id: 7, userId: 7, username: 'qa-user', name: 'QA User', role, business_contexts: ['event_genix'] }
         }, response);
     } finally {
         pool.query = originalQuery;
@@ -80,6 +80,17 @@ test('date range of a page view uses the day shown on the card; other callers ke
     assert.match(list.sql, /<= \$\d+::date/);
     const legacy = await callRoute('/', range);
     assert.match(legacy.list.sql, /\bt\.date <= \$\d/);
+});
+
+test('only personal lists add team tasks the viewer created for somebody else', async () => {
+    for (const query of [{ mine: '1' }, { view: 'my' }]) {
+        const { list } = await callRoute('/', query, 'animator');
+        assert.match(list.sql, /AS task_standard_visibility/);
+    }
+    for (const query of [{}, { view: 'board', pagination: '1' }, { status: 'todo' }]) {
+        const { list } = await callRoute('/', query, 'animator');
+        assert.doesNotMatch(list.sql, /AS task_standard_visibility/);
+    }
 });
 
 test('every placeholder of a fully filtered list has its own value', async () => {

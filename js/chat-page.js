@@ -418,8 +418,8 @@
     var _isAdmin = false;
     var _oldestSeq = null;
     var _loadingMore = false;
-    var _typingUsers = {};
-    var _typingTimers = {};
+    // Who is typing where: channel id -> Map(username -> timer).
+    var _typing = new Map();
     var _currentUserId = null;
     var _currentUsername = null;
     // Reliable send (see RELIABLE SEND below and js/chat-outbox.js).
@@ -1288,7 +1288,10 @@
         var headerName = document.getElementById('chatHeaderName');
         var headerDesc = document.getElementById('chatHeaderDesc');
         if (headerName) headerName.textContent = title;
-        if (headerDesc) headerDesc.textContent = hint;
+        if (headerDesc) {
+            headerDesc.classList.remove('is-typing');
+            headerDesc.textContent = hint;
+        }
         _headerRequest++;
         var emptyHeader = document.querySelector('.chat-header');
         if (emptyHeader) emptyHeader.removeAttribute('data-chat-kind');
@@ -1783,14 +1786,7 @@
 
     function _setAssistantDialogThinking(channel, active) {
         if (!_isAssistantDialogChannel(channel)) return;
-        if (active) _typingUsers.openclaw = true;
-        else delete _typingUsers.openclaw;
-        _renderTyping();
-        var desc = document.getElementById('chatHeaderDesc');
-        if (!desc || !_currentChannel || Number(_currentChannel.id) !== Number(channel.id)) return;
-        desc.textContent = active
-            ? 'Помічник готує відповідь у цьому ж діалозі...'
-            : (channel.description || 'Особистий діалог з AI-провідником CRM');
+        _setTyping(channel.id, 'openclaw', active, true);
     }
 
     function _syncAssistantTranscriptStorageFromChat(channel, userText, assistantText, bridge) {
@@ -2026,7 +2022,7 @@
     if (_input) {
         _input.addEventListener('input', function () {
             _autoGrow(this);
-            if (_currentChannel && typeof ParkWS !== 'undefined') {
+            if (this.value.trim() && _currentChannel && typeof ParkWS !== 'undefined') {
                 ParkWS.sendChatTyping(_currentChannel.id);
             }
             _handleMentionInput(this);
@@ -3636,8 +3632,8 @@
     }
 
     function _applyWallpaper() {
-        var messages = document.getElementById('chatMessages');
-        if (messages) messages.setAttribute('data-wallpaper', _getWallpaper());
+        var layer = document.getElementById('chatWallpaper');
+        if (layer) layer.setAttribute('data-wallpaper', _getWallpaper());
     }
 
     // id 'auto' clears this chat's manual choice.
@@ -5854,6 +5850,7 @@
 
         if (old && old._ch === ch && old._html === html) {
             if (old.className !== className) old.className = className;
+            _paintRowTyping(old);
             return old;
         }
         var el = document.createElement('div');
@@ -5871,6 +5868,7 @@
             _rememberPendingDialogOpen(ch.id);
             _selectChannel(ch);
         });
+        _paintRowTyping(el);
         return el;
     }
 
@@ -5897,8 +5895,18 @@
         var desc = document.getElementById('chatHeaderDesc');
         if (!desc) return;
         desc.dataset.text = text || '';
-        desc.textContent = _withHeaderShift(text || '');
         if (title) desc.title = title; else desc.removeAttribute('title');
+        _paintHeaderDesc();
+    }
+
+    // «друкує» takes the place of the line under the name; the line comes back afterwards.
+    function _paintHeaderDesc() {
+        var desc = document.getElementById('chatHeaderDesc');
+        if (!desc) return;
+        var typing = _typingLabel(_currentChannel);
+        desc.classList.toggle('is-typing', Boolean(typing));
+        if (typing) desc.innerHTML = _typingHtml(typing);
+        else desc.textContent = _withHeaderShift(desc.dataset.text || '');
     }
 
     function _renderChatHeader(channel) {
@@ -8841,6 +8849,7 @@
         var msg = payload && payload.message;
         if (!msg) return;
 
+        _setTyping(msg.channelId, msg.username, false); // the message is here, the person stopped typing
         var isOwnMsg = String(msg.userId) === String(_currentUserId);
         if (_currentChannel && String(msg.channelId) === String(_currentChannel.id)) {
             _noteSeq(msg.seq);
@@ -8891,55 +8900,66 @@
         showNotification(text, 'info', { eventKey: key, durationMs: 3000 });
     }
 
+    // A typing client repeats the event every 3 seconds; silence longer than that means it stopped.
+    var TYPING_TTL_MS = 4500;
+
     function _onTyping(payload) {
-        if (!_currentChannel || payload.channelId !== _currentChannel.id) return;
-        if (String(payload.userId) === _currentUserId) return;
-
-        var username = payload.username;
-        _typingUsers[username] = true;
-        _renderTyping();
-
-        if (_typingTimers[username]) clearTimeout(_typingTimers[username]);
-        _typingTimers[username] = setTimeout(function () {
-            delete _typingUsers[username];
-            delete _typingTimers[username];
-            _renderTyping();
-        }, 4000);
+        if (!payload || !payload.username || String(payload.userId) === String(_currentUserId)) return;
+        _setTyping(payload.channelId, payload.username, true);
     }
 
-    function _renderTyping() {
-        var el = document.getElementById('chatTyping');
-        if (!el) return;
-        var names = Object.keys(_typingUsers);
-        if (names.length === 0) {
-            el.innerHTML = '';
+    // `lasting`: stays until it is switched off (the assistant prepares an answer).
+    function _setTyping(channelId, username, active, lasting) {
+        var key = String(channelId);
+        var people = _typing.get(key);
+        var was = Boolean(people && people.has(username));
+        if (was) clearTimeout(people.get(username));
+        if (active) {
+            if (!people) _typing.set(key, people = new Map());
+            people.set(username, lasting ? 0 : setTimeout(function () { _setTyping(channelId, username, false); }, TYPING_TTL_MS));
+        } else if (was) {
+            people.delete(username);
+            if (!people.size) _typing.delete(key);
+        }
+        if (was === Boolean(active)) return;
+        if (_currentChannel && String(_currentChannel.id) === key) _paintHeaderDesc();
+        document.querySelectorAll('.chat-channel-item').forEach(function (row) {
+            if (row._ch && String(row._ch.id) === key) _paintRowTyping(row);
+        });
+    }
+
+    // A direct chat has one other person, so only channels name who is typing.
+    function _typingLabel(channel) {
+        var people = channel && _typing.get(String(channel.id));
+        if (!people) return '';
+        if (channel.isDm) return 'друкує';
+        var names = Array.from(people.keys()).map(function (login) { return _person({ username: login }).name; });
+        if (names.length === 1) return names[0] + ' друкує';
+        if (names.length === 2) return names.join(' і ') + ' друкують';
+        return names.length + ' ' + _pluralize(names.length, 'людина друкує', 'людини друкують', 'людей друкують');
+    }
+
+    function _typingHtml(label) {
+        return '<span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>' + _esc(label);
+    }
+
+    // Changes the row in place: a redrawn row would lose a tap that has already begun.
+    function _paintRowTyping(row) {
+        var label = _typingLabel(row._ch);
+        var usual = row.querySelector('.chat-channel-preview:not(.is-typing)');
+        var line = row.querySelector('.chat-channel-preview.is-typing');
+        if (!usual) return;
+        usual.hidden = Boolean(label);
+        if (!label) {
+            if (line) line.remove();
             return;
         }
-        var hasGuardianTyping = names.includes('guardian');
-        var hasOpenclawTyping = names.includes('openclaw');
-
-        // Build avatar + name pairs
-        var avatarHtml = '';
-        var displayNames = names.map(function (n) {
-            if (n === 'guardian') return 'Модерація';
-            if (n === 'openclaw') return 'Помічник';
-            // Find user to get avatar
-            var user = _chatUsers.find(function (u) { return u.username === n; });
-            if (user) {
-                var colorClass = 'chat-avatar-color-' + _colorIdx(user.id || 0);
-                avatarHtml += '<span class="chat-typing-mini-avatar ' + colorClass + '">'
-                    + renderPersonAvatar(user.avatarUrl, user.displayName || user.username) + '</span>';
-            }
-            return _person({ username: n }).name;
-        });
-        var text = displayNames.length === 1
-            ? displayNames[0] + ' пише'
-            : displayNames.slice(0, 2).join(', ') + ' пишуть';
-        var extraClass = hasGuardianTyping ? ' guardian-typing' : hasOpenclawTyping ? ' bot-typing' : '';
-
-        // Wave animation instead of dots
-        var waveHtml = '<span class="chat-typing-wave"><span></span><span></span><span></span><span></span><span></span></span>';
-        el.innerHTML = '<span class="chat-typing-text' + extraClass + '"><span class="chat-typing-avatar">' + avatarHtml + '</span> ' + _esc(text) + ' ' + waveHtml + '</span>';
+        if (!line) {
+            line = document.createElement('div');
+            line.className = 'chat-channel-preview is-typing';
+            usual.before(line);
+        }
+        line.innerHTML = _typingHtml(label);
     }
 
     function _onReadReceipt(payload) {
@@ -10658,8 +10678,7 @@
             mark.hidden = !text;
             mark.classList.toggle('on-shift', _shiftByUser[mark.dataset.shiftUser] === true);
         });
-        var desc = document.getElementById('chatHeaderDesc');
-        if (desc && _currentChannel && _currentChannel.isDm) desc.textContent = _withHeaderShift(desc.dataset.text || '');
+        if (_currentChannel && _currentChannel.isDm) _paintHeaderDesc();
     }
 
     async function _refreshShifts() {

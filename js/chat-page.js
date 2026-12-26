@@ -1488,14 +1488,15 @@
         document.documentElement.style.setProperty('--chat-header-height', top + 'px');
     }
 
-    // The keyboard makes the message list shorter: whoever was reading the end keeps seeing the end.
+    // The keyboard or a notice makes the message list shorter: whoever was reading the end keeps seeing
+    // the end, whoever was a few lines above it keeps the same lines.
     function _keepLatestMessageInView() {
         var list = document.getElementById('chatMessages');
         if (!list || typeof ResizeObserver !== 'function') return;
         var height = list.clientHeight;
         new ResizeObserver(function () {
             var wasAtEnd = list.scrollHeight - list.scrollTop - height < NEAR_BOTTOM_PX;
-            if (list.clientHeight < height && wasAtEnd) list.scrollTop = list.scrollHeight;
+            if (list.clientHeight < height && wasAtEnd) list.scrollTop = _stayAtEnd ? list.scrollHeight : list.scrollTop + height - list.clientHeight;
             height = list.clientHeight;
         }).observe(list);
     }
@@ -1507,6 +1508,11 @@
         var header = document.querySelector('.header');
         if (header && typeof ResizeObserver === 'function') {
             new ResizeObserver(_syncChatViewportOffset).observe(header);
+        }
+        // The «no connection» line (js/ws.js) comes and goes above the chat and moves it down.
+        var layout = document.querySelector('.chat-layout');
+        if (layout && typeof MutationObserver === 'function') {
+            new MutationObserver(_syncChatViewportOffset).observe(layout.parentNode, { childList: true });
         }
     }
 
@@ -2034,6 +2040,7 @@
                 // With the @ list open, Enter picks the highlighted person, it does not send.
                 var enterPopup = document.getElementById('chatMentionPopup');
                 if (enterPopup && enterPopup.classList.contains('visible')) _selectMention();
+                else if (_slashOpen()) _pickSlash();
                 else _sendMessage();
             }
             if (e.key === 'Escape') {
@@ -2043,7 +2050,7 @@
                 var escPopup = document.getElementById('chatMentionPopup');
                 var escHandled = true;
                 if (escPopup && escPopup.classList.contains('visible')) _closeMentionPopup();
-                else if (_slashPopup && _slashPopup.style.display === 'block') _closeSlashPopup();
+                else if (_slashOpen()) _closeSlashPopup();
                 else if (_editingMsg) _cancelEdit();
                 else if (_replyTo) _cancelReply();
                 else escHandled = false;
@@ -2057,6 +2064,9 @@
                 if (popup && popup.classList.contains('visible')) {
                     e.preventDefault();
                     _navigateMention(e.key === 'ArrowDown' ? 1 : -1);
+                } else if (_slashOpen()) {
+                    e.preventDefault();
+                    _moveSlash(e.key === 'ArrowDown' ? 1 : -1);
                 }
             }
             if (e.key === 'Tab') {
@@ -2064,6 +2074,9 @@
                 if (popup2 && popup2.classList.contains('visible')) {
                     e.preventDefault();
                     _selectMention();
+                } else if (_slashOpen()) {
+                    e.preventDefault();
+                    _pickSlash();
                 }
             }
         });
@@ -3070,6 +3083,22 @@
         };
     }
 
+    // Two people can both be «Іра К.»: then the job title tells them apart.
+    function _namesakeHtml(person) {
+        var same = person.id != null && person.job && _chatUsers.some(function (u) {
+            return String(u.id) !== String(person.id) &&
+                (u.shortName || ChatUiHelpers.shortPersonName(u.displayName || u.username)) === person.name;
+        });
+        return same ? ' <small class="chat-name-job">' + _esc(person.job) + '</small>' : '';
+    }
+
+    // A direct chat is called by the short name of the person; the full name is in the hint and the profile.
+    function _channelNameHtml(ch) {
+        if (!ch.isDm || ch.dmOtherUserId == null) return _esc(ch.name || '');
+        var person = _person({ id: ch.dmOtherUserId, displayName: ch.name });
+        return _esc(person.name) + _namesakeHtml(person);
+    }
+
     // «@Сергій К.» for a login in a text; empty when nobody has such a login.
     function _mentionName(login) {
         var lower = String(login).toLowerCase();
@@ -4072,7 +4101,8 @@
         if (_threadMessages) _threadMessages.innerHTML = '';
         _threadPanel.style.display = 'flex';
         if (_threadLayout) _threadLayout.classList.add('chat-thread-open');
-        _threadPanel.focus({ preventScroll: true });
+        // On a phone a focused field would bring the keyboard up over the thread the person came to read.
+        (_threadInput && !_isTouchScreen() ? _threadInput : _threadPanel).focus({ preventScroll: true });
         return _loadThreadReplies(messageId);
     }
 
@@ -5736,7 +5766,8 @@
         }
         var own = ch.lastMessageUserId != null && String(ch.lastMessageUserId) === String(_currentUserId);
         // DMs name only our own side ("Ви: …"); channels name every author.
-        var author = own ? 'Ви' : (ch.isDm ? '' : (ch.lastMessageDisplayName || ch.lastMessageUsername || ''));
+        var author = own ? 'Ви' : (ch.isDm || !(ch.lastMessageDisplayName || ch.lastMessageUsername) ? '' :
+            _person({ id: ch.lastMessageUserId, username: ch.lastMessageUsername, displayName: ch.lastMessageDisplayName }).name);
         return (author ? author + ': ' : '') + text;
     }
 
@@ -5807,7 +5838,7 @@
             '<div class="' + iconClass + ' ' + colorClass + '">' + icon + dmOnlineDot + '</div>' +
             '<div class="chat-channel-info">' +
                 '<div class="chat-channel-name-row">' +
-                    '<div class="chat-channel-name">' + _esc(ch.name) + '</div>' +
+                    '<div class="chat-channel-name"' + (isDm ? ' title="' + _esc(ch.name) + '"' : '') + '>' + _channelNameHtml(ch) + '</div>' +
                     (isDm && ch.dmOtherUserId ? '<span class="chat-peer-status" data-user-id="' + _esc(String(ch.dmOtherUserId)) + '">' + _esc(_chatUserStatusLabel(ch.dmOtherUserId)) + '</span>' : '') +
                     (ch.muted ? '<span class="chat-channel-muted-icon" title="Сповіщення вимкнено" aria-label="Сповіщення вимкнено"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.9 17.9 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg></span>' : '') +
                     (timeStr ? '<span class="chat-channel-time">' + timeStr + '</span>' : '') +
@@ -5882,7 +5913,7 @@
         var isDm = Boolean(channel.isDm);
         if (header) header.setAttribute('data-chat-kind', isDm ? 'dm' : 'channel');
         if (nameEl) {
-            nameEl.textContent = channel.name || '';
+            nameEl.innerHTML = _channelNameHtml(channel);
             nameEl.title = channel.name || '';
         }
         _renderHeaderStatus(channel);
@@ -6141,7 +6172,27 @@
 
         // Scroll to bottom
         container.scrollTop = container.scrollHeight;
+        _feedTop = container.scrollTop;
+        _stayAtEnd = true;
     }
+
+    // A photo gets its height only once it has loaded. Whoever was at the end stays there; whoever
+    // scrolled up, even a little, is left alone.
+    var _stayAtEnd = true;
+    var _feedTop = 0;
+    function _keepEndWhileMediaLoads(list) {
+        list.addEventListener('scroll', function () {
+            if (list.scrollHeight - list.scrollTop - list.clientHeight < 8) _stayAtEnd = true;
+            else if (list.scrollTop < _feedTop - 1) _stayAtEnd = false;
+            _feedTop = list.scrollTop;
+        }, { passive: true });
+        ['load', 'loadedmetadata', 'error'].forEach(function (name) {
+            list.addEventListener(name, function () {
+                if (_stayAtEnd) list.scrollTop = list.scrollHeight;
+            }, true);
+        });
+    }
+    if (_messagesEl) _keepEndWhileMediaLoads(_messagesEl);
 
     // A message joins the previous bubble group only when the same person wrote
     // it within a few minutes; a longer pause starts a new group.
@@ -6302,11 +6353,15 @@
 
         el.className += importantClass;
 
+        var author = isBot || isGuardian ? null : _person({ id: msg.userId, username: msg.username, displayName: msg.displayName });
+        var authorName = author ? author.name : (msg.displayName || msg.username);
+
         el.innerHTML =
             '<div class="chat-avatar ' + avatarColorClass + '">' + messageAvatar + onlineDotHtml + '</div>' +
             '<div class="chat-bubble">' +
                 '<div class="chat-bubble-header">' +
-                    '<span class="chat-bubble-username ' + usernameColorClass + roleUsernameClass + '">' + _esc(msg.displayName || msg.username) + '</span>' +
+                    '<span class="chat-bubble-username ' + usernameColorClass + roleUsernameClass + '" title="' + _esc(msg.displayName || msg.username || '') + '">' + _esc(authorName) + '</span>' +
+                    (author ? _namesakeHtml(author) : '') +
                     (isGuardian ? '<span class="chat-bot-badge guardian-badge">модерація</span>' : (isBot ? '<span class="chat-bot-badge">помічник</span>' : roleBadgeHtml)) +
                     (oldAssistantSession ? '<span class="chat-old-session-badge">стара сесія</span>' : '') +
                     (msg.isImportant ? '<span class="chat-important-badge">Важливо</span>' : '') +
@@ -6823,6 +6878,7 @@
             try {
                 var updated = await _apiTimed('PUT', '/messages/' + editId, { content: content });
                 if (!updated) throw new Error('Немає відповіді від сервера');
+                _noteChannelEdit(editChannel.id, { id: editId, content: updated.content, createdAt: updated.createdAt });
                 _applyMessageEdit(editId, updated.content, updated.editedAt);
             } catch (err) {
                 console.error('[Chat] Edit error:', err);
@@ -7059,6 +7115,10 @@
         var opts = options || {};
         var emptyCard = container.querySelector('.chat-state-card');
         if (emptyCard && !container.querySelector('.chat-message')) emptyCard.remove();
+        var createdAt = opts.createdAt || new Date().toISOString();
+        // The first message of a day brings the day label. An old unsent one stays under the newer label.
+        var lastDay = _dividerAbove(container.lastElementChild);
+        if (!lastDay || lastDay.dataset.day < _chatDayKey(createdAt)) container.appendChild(_createDateDivider(createdAt));
         var lastMsg = container.lastElementChild && container.lastElementChild.classList.contains('chat-message') ? container.lastElementChild : null;
         var el = _createMessageEl({
             id: null,
@@ -7072,7 +7132,7 @@
             replyContent: opts.replyContent || '',
             replyUsername: opts.replyUsername || '',
             replyUserId: opts.replyUserId,
-            createdAt: opts.createdAt || new Date().toISOString()
+            createdAt: createdAt
         }, !!(lastMsg && String(lastMsg.dataset.userId) === String(_currentUserId)));
         el.classList.add('is-pending', 'is-outbox');
         if (clientMessageId) el.dataset.clientMessageId = clientMessageId;
@@ -7080,6 +7140,11 @@
         if (check) { check.textContent = '🕓'; check.title = 'Надсилаємо'; check.className = 'chat-read-check pending'; }
         container.appendChild(el);
         container.scrollTop = container.scrollHeight;
+        return el;
+    }
+
+    function _dividerAbove(el) {
+        while (el && !_isDateDivider(el)) el = el.previousElementSibling;
         return el;
     }
 
@@ -7110,8 +7175,7 @@
             place = above;
             above = above.previousElementSibling;
         }
-        var lastDivider = above;
-        while (lastDivider && !_isDateDivider(lastDivider)) lastDivider = lastDivider.previousElementSibling;
+        var lastDivider = _dividerAbove(above);
         if (!lastDivider || lastDivider.dataset.day !== dayKey) {
             above = container.insertBefore(_createDateDivider(msg.createdAt), place);
         }
@@ -8470,12 +8534,31 @@
             });
             _slashPopup.appendChild(item);
         });
+        _moveSlash(0);
         _keepPopupInView(_slashPopup, { shrink: true });
     }
 
     function _handleTemplatesLoaded(input) {
         if (_templatesState === 'failed') showNotification('Шаблони не завантажилися. Перевірте зв’язок і введіть «/» ще раз.', 'error');
         else _handleSlashCommand(input);
+    }
+
+    function _slashOpen() {
+        return Boolean(_slashPopup) && _slashPopup.style.display === 'block';
+    }
+
+    // The highlighted command is the one Enter and Tab take.
+    function _moveSlash(step) {
+        var items = Array.prototype.slice.call(_slashPopup.querySelectorAll('.chat-slash-item'));
+        var now = Math.max(0, items.findIndex(function (item) { return item.classList.contains('active'); }));
+        var next = (now + step + items.length) % items.length;
+        items.forEach(function (item, i) { item.classList.toggle('active', i === next); });
+        if (step && items[next].scrollIntoView) items[next].scrollIntoView({ block: 'nearest' });
+    }
+
+    function _pickSlash() {
+        var item = _slashPopup.querySelector('.chat-slash-item.active');
+        if (item) item.click();
     }
 
     function _closeSlashPopup() {
@@ -9016,9 +9099,25 @@
         if (!payload) return;
         var message = payload.message || null;
         var channelId = payload.channelId != null ? payload.channelId : (message && message.channelId);
+        var edited = message || { id: payload.messageId, content: payload.content };
+        _noteChannelEdit(channelId, edited);
         if (!_currentChannel || String(channelId) !== String(_currentChannel.id)) return;
-        if (message) _applyMessageEdit(message.id, message.content, message.editedAt);
-        else _applyMessageEdit(payload.messageId, payload.content, null);
+        _applyMessageEdit(edited.id, edited.content, edited.editedAt);
+    }
+
+    // The conversation list shows the last message, so only an edit of that one changes the list.
+    function _noteChannelEdit(channelId, message) {
+        var ch = _findChannel(channelId);
+        if (!ch || message.id == null || typeof message.content !== 'string') return;
+        var bubble = _bubbleById(message.id);
+        var createdAt = message.createdAt || (bubble && bubble.dataset.createdAt);
+        if (!createdAt) {
+            _scheduleChannelListRefresh();
+            return;
+        }
+        if (new Date(createdAt).getTime() !== new Date(ch.lastMessageAt).getTime()) return;
+        ch.lastMessageContent = message.content;
+        _scheduleChannelsRender();
     }
 
     function _applyMessageEdit(messageId, content, editedAt) {
@@ -9487,7 +9586,10 @@
             _applyMessageDeleted(row.id, row.deletedAt);
             return;
         }
-        if (row.editedAt && typeof row.content === 'string') _applyMessageEdit(row.id, row.content, row.editedAt);
+        if (row.editedAt && typeof row.content === 'string') {
+            if (_currentChannel) _noteChannelEdit(_currentChannel.id, row);
+            _applyMessageEdit(row.id, row.content, row.editedAt);
+        }
     }
 
     // ---- reading position: the "new messages" pill and the unread divider ----
@@ -10199,7 +10301,12 @@
         delete _outboxAfterSend[clientMessageId];
         _outboxStore().remove(clientMessageId);
         var el = _findOutboxEl(clientMessageId);
-        if (el) el.remove();
+        if (!el) return;
+        var above = el.previousElementSibling;
+        var below = el.nextElementSibling;
+        el.remove();
+        // A day label with nothing left under it goes too.
+        if (_isDateDivider(above) && (!below || _isDateDivider(below))) above.remove();
     }
 
     function _copyOutboxText(entry) {

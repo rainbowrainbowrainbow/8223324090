@@ -200,6 +200,119 @@ describe('without the live connection', () => {
     });
 });
 
+function key(chat, name) {
+    const event = new chat.window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
+    chat.input.dispatchEvent(event);
+}
+
+describe('editing a message', () => {
+    const preview = (chat, id) => chat.doc.querySelector('.chat-channel-item[data-channel-id="' + id + '"] .chat-channel-preview').textContent;
+    const edit = (chat, channelId, msg) => {
+        chat.receive.handleChatEvent({ eventType: 'chat:edit', payload: { channelId, message: { ...msg, editedAt: '2026-12-26T12:00:00.000Z' } } });
+        return chat.flush(20);
+    };
+
+    it('changes the list only when it is the last message, in any chat', async () => {
+        const chat = await setup();
+        const last = message(50, 9, { content: 'Старе', createdAt: '2026-12-26T10:00:00.000Z' });
+        const row = channel(1, { lastMessageContent: 'Старе', lastMessageAt: last.createdAt, lastMessageUserId: OTHER, lastMessageDisplayName: 'Олена Коваленко' });
+        chat.receive.setChannels([row, chat.receive.currentChannel()]);
+        await edit(chat, 1, { ...last, content: 'Нове' });
+        assert.equal(preview(chat, 1), 'Олена К.: Нове');
+        await edit(chat, 1, message(40, 4, { content: 'Давнє', createdAt: '2026-12-26T09:00:00.000Z' }));
+        assert.equal(preview(chat, 1), 'Олена К.: Нове');
+    });
+
+    it('keeps the mark visible in a grouped message', () => {
+        const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../css/chat.css'), 'utf8');
+        assert.match(css, /\.grouped \.chat-bubble-header > :not\(\.chat-bubble-time, \.chat-bubble-edited\)/);
+    });
+});
+
+describe('the list of commands after «/»', () => {
+    it('Enter takes the command and sends nothing; Escape closes; a slash inside a text is a text', async () => {
+        const templates = [{ id: 1, shortcut: 'шапка', content: 'Готовий текст' }, { id: 2, shortcut: 'шарф', content: 'Другий текст' }];
+        const chat = loadChat({ early: [{ method: 'GET', pattern: /\/templates$/, handler: () => jsonResponse(200, templates) }] });
+        await chat.ready;
+        await chat.open(channel(7), [message(100, 1)]);
+        await chat.flush(20);
+        chat.input = chat.doc.getElementById('chatInput');
+        const type = (text) => {
+            chat.input.value = text;
+            chat.input.setSelectionRange(text.length, text.length);
+            chat.input.dispatchEvent(new chat.window.Event('input', { bubbles: true }));
+        };
+        const popup = () => chat.doc.querySelector('.chat-slash-item')?.parentElement;
+        const sends = () => chat.sent('POST', /messages$/).length;
+
+        type('/ша');
+        await chat.flush();
+        assert.equal(popup().style.display, 'block');
+        key(chat, 'ArrowDown');
+        key(chat, 'Enter');
+        await chat.flush();
+        assert.equal(chat.input.value, 'Другий текст');
+        assert.equal(popup().style.display, 'none');
+        assert.equal(sends(), 0);
+
+        type('/ша');
+        key(chat, 'Escape');
+        assert.equal(popup().style.display, 'none');
+
+        type('10/20 дітей');
+        key(chat, 'Enter');
+        await chat.flush(20);
+        assert.equal(sends(), 1);
+    });
+});
+
+describe('the day label', () => {
+    it('stands once, above the first message of the day the person sends', async () => {
+        const chat = await setup();
+        chat.serve(chat.receive.currentChannel(), []);
+        chat.route('POST', /messages$/, (request) => jsonResponse(200, message(199 + chat.sent('POST', /messages$/).length, 2, {
+            content: request.body.content, userId: ME, clientMessageId: request.body.clientMessageId, createdAt: new Date().toISOString()
+        })));
+        for (const text of ['Перше', 'Друге']) {
+            chat.input.value = text;
+            await chat.send.sendMessage();
+            await chat.flush(20);
+        }
+        const rows = [...chat.doc.getElementById('chatMessages').children];
+        const today = rows.filter((el) => el.dataset.day).at(-1);
+        assert.equal(rows.filter((el) => el.dataset.day === today.dataset.day).length, 1);
+        assert.match(today.nextElementSibling.textContent, /Перше/);
+        assert.match(rows.at(-1).textContent, /Друге/);
+    });
+});
+
+describe('opening a thread', () => {
+    it('puts the caret in the answer field on a computer', async () => {
+        const chat = await setup();
+        const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../js/chat-page.js'), 'utf8');
+        assert.match(source, /\(_threadInput && !_isTouchScreen\(\) \? _threadInput : _threadPanel\)\.focus/);
+        assert.ok(chat.doc.getElementById('chatThreadInput'));
+    });
+});
+
+describe('two people with the same short name', () => {
+    it('get their job titles in the list and in the conversation', async () => {
+        const chat = await setup({ isDm: true });
+        chat.receive.setUsers([
+            { id: OTHER, username: 'ira1', displayName: 'Іра Коваленко', position: 'Аніматор' },
+            { id: 21, username: 'ira2', displayName: 'Кузьменко Іра', position: 'Касир' }
+        ]);
+        const dm = channel(7, { isDm: true, dmOtherUserId: OTHER, name: 'Іра Коваленко' });
+        chat.receive.setChannels([dm]);
+        await chat.open(dm, [message(100, 1, { userId: OTHER, displayName: 'Іра Коваленко' })]);
+        await chat.flush(20);
+        const name = chat.doc.querySelector('.chat-channel-item[data-channel-id="7"] .chat-channel-name');
+        assert.equal(name.textContent, 'Іра К. Аніматор');
+        assert.equal(name.title, 'Іра Коваленко');
+        assert.match(chat.bubble(100).querySelector('.chat-bubble-header').textContent, /^Іра К\. Аніматор/);
+    });
+});
+
 describe('a message that is also listed in a reminder or a pinned row', () => {
     it('gets the reaction itself', async () => {
         const chat = await setup();

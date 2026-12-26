@@ -7,6 +7,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
+const zlib = require('node:zlib');
 const path = require('node:path');
 const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
 
@@ -206,6 +207,28 @@ async function openChat(browser, baseUrl, device, options = {}) {
     return { page, state, close: () => context.close() };
 }
 
+// A plain grey PNG of the given size.
+function greyPng(width, height) {
+    const chunk = (type, data) => {
+        const body = Buffer.concat([Buffer.from(type), data]);
+        const size = Buffer.alloc(4);
+        size.writeUInt32BE(data.length);
+        const sum = Buffer.alloc(4);
+        sum.writeUInt32BE(zlib.crc32(body) >>> 0);
+        return Buffer.concat([size, body, sum]);
+    };
+    const head = Buffer.alloc(13);
+    head.writeUInt32BE(width, 0);
+    head.writeUInt32BE(height, 4);
+    head[8] = 8; // bits per pixel, greyscale
+    const rows = Buffer.alloc((width + 1) * height, 150);
+    for (let y = 0; y < height; y++) rows[y * (width + 1)] = 0; // no filter
+    return Buffer.concat([
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))
+    ]);
+}
+
 const CHECKS = {
     // With one to three messages the phone keyboard must not hide them.
     async keyboard(browser, baseUrl) {
@@ -288,6 +311,115 @@ const CHECKS = {
             await page.keyboard.press('Enter');
             await page.waitForTimeout(200);
             assert.equal(chat.state.writes.filter(write => /members/.test(write.call)).length, 0, 'Enter by accident adds nobody');
+            assert.deepEqual(chat.state.errors, []);
+            await chat.close();
+        }
+    },
+
+    // The chat opens at its end also when the last messages are slow photos; a reader above is not moved.
+    async photo(browser, baseUrl) {
+        let settled;
+        const photo = async (route, request, url) => {
+            await settled;
+            const [width, height] = url.pathname.match(/(\d+)x(\d+)/).slice(1);
+            return route.fulfill({
+                contentType: 'image/png', body: greyPng(Number(width), Number(height))
+            }).catch(() => {});
+        };
+        const gap = page => page.evaluate(() => {
+            const list = document.getElementById('chatMessages');
+            return list.scrollHeight - list.scrollTop - list.clientHeight;
+        });
+        // Where a line of the text stands on the screen.
+        const line = page => page.evaluate(() => document.querySelector('.chat-message[data-message-id="1027"]').getBoundingClientRect().top);
+        for (const [name, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+            for (const sizes of [['640x480'], ['600x1600'], ['640x480', '600x1600']]) {
+                for (const reading of [false, true]) {
+                    const list = makeMessages(30);
+                    sizes.forEach((size, i) => {
+                        const at = list.length - sizes.length + i;
+                        list[at] = { ...list[at], content: '', contentType: 'file', metadata: { file: { type: 'image', url: `/uploads/chat/${size}.png`, name: 'photo.png' } } };
+                    });
+                    // The photos wait until the page has settled: the notice about notifications also moves the list.
+                    let release;
+                    settled = new Promise(resolve => { release = resolve; });
+                    const chat = await openChat(browser, baseUrl, device, { messages: { 1: list }, routes: [[/^GET \/api\/chat\/uploads\//, photo]] });
+                    const { page } = chat;
+                    const label = `${name} ${sizes} reading=${reading}`;
+                    await page.waitForTimeout(1200);
+                    if (reading) await page.evaluate(() => { document.getElementById('chatMessages').scrollTop -= 90; });
+                    await page.waitForTimeout(100);
+                    const top = await line(page);
+                    release();
+                    await page.waitForFunction(() => [...document.querySelectorAll('.chat-attached-image')].every(img => img.naturalHeight));
+                    await page.waitForTimeout(250);
+                    const now = await line(page);
+                    if (reading) assert.ok(Math.abs(now - top) < 3, `${label}: the reader stays, ${top} -> ${now}, ${await gap(page)} px to the end`);
+                    else assert.ok(await gap(page) < 3, `${label}: ${await gap(page)} px short of the end`);
+                    if (!reading) await shot(page, `photo-${name}-${sizes.join('-')}`);
+                    assert.deepEqual(chat.state.errors, []);
+                    await chat.close();
+                }
+            }
+        }
+    },
+
+    // «Немає зв'язку» is a line under the header and covers nothing.
+    async offline(browser, baseUrl) {
+        for (const [width, height] of [[1280, 800], [500, 800], [390, 844], [320, 640]]) {
+            const chat = await openChat(browser, baseUrl, { ...(width < 768 ? PHONE : DESKTOP), viewport: { width, height } }, { dark: width === 390, query: '?channelId=1' });
+            const { page } = chat;
+            const parts = () => page.evaluate(() => Object.fromEntries(
+                ['.header', '.crm-connection-lost', '.chat-layout', '.chat-main', '.chat-input-area'].map(name => {
+                    const el = document.querySelector(name);
+                    const box = el && el.getBoundingClientRect();
+                    return [name, box && { top: Math.round(box.top), bottom: Math.round(box.bottom), width: Math.round(box.width) }];
+                })
+            ));
+            const before = await parts();
+            await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+            await page.waitForSelector('.crm-connection-lost');
+            await page.waitForTimeout(300);
+            const during = await parts();
+            await shot(page, `offline-${width}`);
+            const label = `${width}: ${JSON.stringify(during)}`;
+            const bar = during['.crm-connection-lost'];
+            assert.ok(bar.top >= during['.header'].bottom - 1, `under the header ${label}`);
+            assert.ok(during['.chat-layout'].top >= bar.bottom - 1, `above the chat ${label}`);
+            assert.ok(during['.chat-input-area'].bottom <= height + 1, `the input is on the screen ${label}`);
+            assert.ok(bar.bottom - bar.top <= 64, `a thin line ${label}`);
+            await page.evaluate(() => document.getElementById('crmConnectionLost').remove()); // what ParkWS does when it is back
+            await page.waitForTimeout(300);
+            const after = await parts();
+            assert.deepEqual(after['.chat-layout'], before['.chat-layout']);
+            assert.deepEqual(after['.chat-input-area'], before['.chat-input-area']);
+            await chat.close();
+        }
+    },
+
+    // «(ред.)» on every message of a group; short names; the caret in the thread field on a computer only.
+    async details(browser, baseUrl) {
+        for (const [name, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+            const list = makeMessages(4).map(row => ({
+                ...row, userId: 2, username: 'anna', displayName: 'Анна Тестова', editedAt: new Date().toISOString(), isEdited: true
+            }));
+            const chat = await openChat(browser, baseUrl, device, { messages: { 1: list } });
+            const { page } = chat;
+            await shot(page, `details-${name}`);
+            const marks = await page.locator('.chat-message .chat-bubble-edited').evaluateAll(els => els.map(el => el.getClientRects().length > 0));
+            assert.deepEqual(marks, [true, true, true, true]);
+            assert.equal(await page.locator('.chat-bubble-username').first().innerText(), 'Анна Т.');
+            if (name === 'phone') {
+                await page.locator('.chat-message').last().dispatchEvent('contextmenu');
+            } else {
+                await page.locator('.chat-message').last().click({ button: 'right' });
+            }
+            await page.getByText('Почати тред').first().click();
+            await page.waitForTimeout(700);
+            await shot(page, `thread-${name}`);
+            const focus = await page.evaluate(() => document.activeElement.id);
+            if (name === 'desktop') assert.equal(focus, 'chatThreadInput');
+            else assert.notEqual(focus, 'chatThreadInput');
             assert.deepEqual(chat.state.errors, []);
             await chat.close();
         }

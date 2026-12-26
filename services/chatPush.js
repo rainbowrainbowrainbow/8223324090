@@ -14,6 +14,7 @@
 const crypto = require('node:crypto');
 
 const { createLogger } = require('../utils/logger');
+const { shortPersonName } = require('../js/chat-ui-helpers');
 
 const log = createLogger('ChatPush');
 
@@ -353,18 +354,24 @@ function createChatPush(deps = {}) {
     }
 
     /** The sender's photo, or '' when there is none; a failed lookup only costs the photo. */
-    async function senderAvatarPath(pool, senderUserId) {
+    // The photo and the short name «Іра К.», the same as in the chat.
+    async function senderCard(pool, senderUserId, name) {
         try {
             const result = await pool.query(
-                `SELECT upe.avatar_url FROM users u
-                 JOIN user_profiles_ext upe ON upe.username = u.username
+                `SELECT upe.avatar_url, card.given_name, card.family_name FROM users u
+                 LEFT JOIN user_profiles_ext upe ON upe.username = u.username
+                 ${require('./chatService').staffCardJoin('u', 'card')}
                  WHERE u.id = $1`,
                 [senderUserId]
             );
-            return result.rows[0]?.avatar_url || '';
+            const row = result.rows[0] || {};
+            return {
+                senderAvatar: row.avatar_url || '',
+                senderName: shortPersonName(name, { givenName: row.given_name, familyName: row.family_name })
+            };
         } catch (err) {
             logger.warn('Could not read the sender photo for a push');
-            return '';
+            return { senderAvatar: '', senderName: shortPersonName(name) };
         }
     }
 
@@ -409,8 +416,7 @@ function createChatPush(deps = {}) {
             const about = {
                 channelId: id,
                 channel: channelResult.rows[0] || null,
-                senderName,
-                senderAvatar: await senderAvatarPath(pool, senderUserId)
+                ...await senderCard(pool, senderUserId, senderName)
             };
             const mentioned = new Set(mentionedUserIds.map(Number));
             const hiders = await loadTextHiders(pool, [...new Set(subs.rows.map((sub) => Number(sub.user_id)))]);
@@ -450,9 +456,9 @@ function createChatPush(deps = {}) {
             if (!subs.rows.length) return { sent: 0 };
             const hidden = (await loadTextHiders(pool, [recipientId])).has(recipientId);
             const payload = JSON.stringify(buildMentionPushPayload({
-                channelId, channel, senderName, repeat, urgent: true,
+                channelId, channel, repeat, urgent: true,
                 preview: hidden ? '' : messagePreview(message),
-                senderAvatar: await senderAvatarPath(pool, senderUserId)
+                ...await senderCard(pool, senderUserId, senderName)
             }));
             for (const sub of subs.rows) deliver(pool, webpush, sub, payload);
             return { sent: subs.rows.length };

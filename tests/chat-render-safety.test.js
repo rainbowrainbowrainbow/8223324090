@@ -241,7 +241,7 @@ describe('chat render safety helpers', () => {
             assert.equal(messageEl.querySelector('.chat-bubble-content img'), null);
             assert.equal(messageEl.querySelector('.chat-avatar img'), null);
             assert.equal(messageEl.querySelector('.chat-avatar .crm-person-avatar-initials')?.textContent, 'A<');
-            assert.equal(messageEl.querySelector('.chat-bubble-username')?.textContent, 'Attacker <svg onload=alert(1)>');
+            assert.equal(messageEl.querySelector('.chat-bubble-username')?.title, 'Attacker <svg onload=alert(1)>');
             assert.equal(messageEl.querySelector('a.chat-file-attachment')?.getAttribute('href'), '');
             assert.equal(messageEl.querySelector('.chat-file-name')?.textContent, 'payload <script>alert(4)</script>.pdf');
             assert.equal(messageEl.querySelector('.chat-link-preview-title')?.textContent, '<script>alert(5)</script>');

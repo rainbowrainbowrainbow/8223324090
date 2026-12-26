@@ -1621,6 +1621,7 @@ async function createBookingChannel(bookingId, bookingDate, memberIds) {
 }
 
 module.exports = {
+    staffCardJoin,
     getChannels,
     getChannelMessages,
     getChannelChanges,

@@ -938,7 +938,10 @@ var ParkWS = (function () {
                     button.textContent = 'Повторити';
                 }, 3000);
             });
-            document.body.appendChild(bar);
+            // The chat fills the whole screen: there the message is a line of its own under the header.
+            var chat = document.querySelector('.chat-layout');
+            if (chat) chat.parentNode.insertBefore(bar, chat);
+            else document.body.appendChild(bar);
         }
         bar.dataset.state = state;
         window.CrmUiState.apply(bar, window.CrmUiState.renderError(null, {

@@ -46,7 +46,7 @@ describe('conversation list preview', () => {
 describe('message times', () => {
     it('groups only within a few minutes and keeps the time on grouped messages', () => {
         assert.match(chatPage, /GROUP_WINDOW_MS = 5 \* 60 \* 1000/);
-        assert.match(chatCss, /\.chat-message\.grouped \.chat-bubble-header > :not\(\.chat-bubble-time\)/);
+        assert.match(chatCss, /\.chat-message\.grouped \.chat-bubble-header > :not\(\.chat-bubble-time, \.chat-bubble-edited\)/);
         assert.doesNotMatch(chatCss, /\.chat-message\.grouped \.chat-bubble-header \{\s*display: none;/);
         assert.match(chatPage, /<time class="chat-bubble-time" datetime=/);
     });

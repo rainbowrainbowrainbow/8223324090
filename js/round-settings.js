@@ -12,7 +12,7 @@
         presence_saved: 'змінено перевірку місця', network_saved: 'запам’ятано мережу Wi-Fi', code_rotated: 'замінено QR-код',
         zone_saved: 'змінено зону', zone_archived: 'прибрано зону',
         daily_report_saved: 'змінено щоденне зведення про ремонт', weekly_report_saved: 'змінено понеділковий звіт про ремонт',
-        reminders_saved: 'змінено нагадування', round_explained: 'додано пояснення до обходу'
+        reminders_saved: 'змінено нагадування', repair_channel_saved: 'змінено канал для поломок', repair_channel_created: 'створено канал для поломок', round_explained: 'додано пояснення до обходу'
     };
     let state = null;
     let rule = null;
@@ -145,6 +145,16 @@
             <button type="submit" class="lr-primary">Зберегти</button></form>`);
     }
 
+    function repairChannelRow() {
+        const channel = state.reminders.channels.find(item => item.id === state.repairChannelId);
+        return row('repairChannel', 'Канал для поломок', channel ? channel.name : 'Не вибрано', `<form data-form="repairChannel">
+            <p>У цьому каналі кожне повідомлення без задачі має помітну кнопку «Створити ремонт». На одне повідомлення припадає одна задача для всіх.</p>
+            ${select('channelId', 'Канал', state.repairChannelId, 'Не вибрано', state.reminders.channels)}
+            <button type="submit" class="lr-primary">Зберегти</button></form>
+            ${channel ? '' : `<p class="lr-hint">Або створи новий канал «Щось зламалося». До нього одразу додадуться всі працівники, які мають чат. Канал «#технічний» лишиться без змін.</p>
+            <button type="button" data-repair-channel>Створити канал «Щось зламалося»</button>`}`);
+    }
+
     const clock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
     const reports = {
         daily: {
@@ -193,7 +203,7 @@
                 ${rule.id ? '' : option('', rule.title, true)}</select></label>
                 <span class="lr-actions"><button type="button" data-journal>Журнал обходів</button><button type="button" data-new-rule>Додати чек-лист</button>
                 ${rule.id && state.rules.length > 1 ? '<button type="button" class="lr-danger" data-archive>Прибрати чек-лист</button>' : ''}</span></div>
-            ${whenRow()}${itemsRow()}${zonesRow()}${qrRow()}${presenceRow()}${peopleRow()}${remindersRow()}${reportRow('daily')}${reportRow('weekly')}
+            ${whenRow()}${itemsRow()}${zonesRow()}${qrRow()}${presenceRow()}${peopleRow()}${remindersRow()}${repairChannelRow()}${reportRow('daily')}${reportRow('weekly')}
             ${row('history', 'Хто й коли змінював', state.history[0] ? `Останнє: ${stamp(state.history[0].at)}` : 'Змін ще не було',
                 `<ul>${state.history.map(item => `<li>${stamp(item.at)} · ${esc(item.by || 'CRM')} · ${esc(history[item.action] || item.action)}</li>`).join('')}</ul>`)}`;
     }
@@ -273,6 +283,9 @@
             const names = ['seniorUserId', 'seniorAfterMinutes', 'directorUserId', 'directorAfterMinutes', 'copyUserId', 'chatChannelId'];
             return void save('/settings/reminders', 'PUT', Object.fromEntries(names.map(name => [name, number(name)])), 'Нагадування збережено.');
         }
+        if (form.dataset.form === 'repairChannel') {
+            return void save('/settings/repair-channel', 'PUT', { channelId: number('channelId') }, 'Канал збережено.');
+        }
         if (form.dataset.form === 'zone') {
             const id = form.dataset.zone;
             return void save(id ? `/zones/${id}` : '/zones', id ? 'PUT' : 'POST', {
@@ -309,6 +322,9 @@
         }
         if ('zoneRemove' in data && confirm(`Прибрати зону «${data.name}»?`)) {
             return void save(`/zones/${data.zoneRemove}`, 'DELETE', undefined, 'Зону прибрано.');
+        }
+        if ('repairChannel' in data && confirm('Створити канал «Щось зламалося» і додати до нього всіх працівників? Вони одразу побачать його в чаті.')) {
+            return void save('/settings/repair-channel', 'POST', {}, 'Канал створено.');
         }
         if ('network' in data) return void save('/settings/network', 'POST', {}, 'Мережу запам’ятано.');
         if ('here' in data) {

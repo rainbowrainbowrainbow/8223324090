@@ -19,8 +19,13 @@ const repairZoneSql = (alias = 't') => `COALESCE(${alias}.repair_zone_id, (
     SELECT item.zone_id FROM task_checklist_repairs link JOIN task_subtasks item ON item.id = link.subtask_id
     WHERE link.repair_task_id = ${alias}.id AND item.zone_id IS NOT NULL ORDER BY link.subtask_id LIMIT 1))`;
 
+// The chat message a task was made from, or NULL.
+const chatMessageIdSql = (alias = 't') =>
+    `CASE WHEN ${alias}.source_type = 'chat_message' AND ${alias}.source_id::text ~ '^[0-9]{1,15}$' THEN ${alias}.source_id::text::bigint END`;
+
 const REPAIR_COLUMNS = `${taskIsRepairSql('t')} AS is_repair,
     CASE WHEN ${taskIsRepairSql('t')} THEN (SELECT zone.name FROM work_zones zone WHERE zone.id = ${repairZoneSql('t')}) END AS repair_zone_name,
+    CASE WHEN ${taskIsRepairSql('t')} THEN (SELECT message.channel_id FROM chat_messages message WHERE message.id = ${chatMessageIdSql('t')}) END AS chat_channel_id,
     ${daysSince('t.created_at')} AS open_days`;
 
 function holdReason(value) {
@@ -100,5 +105,5 @@ async function parseRepairZone(db, body, { category, businessContext }) {
 }
 
 module.exports = {
-    HELD_DAYS, REPAIR_COLUMNS, holdReason, listRepairZones, listRepairs, parseRepairZone, repairZoneSql
+    HELD_DAYS, REPAIR_COLUMNS, chatMessageIdSql, holdReason, listRepairZones, listRepairs, parseRepairZone, repairZoneSql
 };

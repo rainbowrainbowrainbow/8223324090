@@ -4,6 +4,7 @@
 const router = require('express').Router();
 const crypto = require('crypto');
 const { isChatMessageSource, lockChatMessageTask } = require('../services/chatMessageTask');
+const { lockMessageRepair, readableMessage, refreshCardsAfterChange } = require('../services/chatRepairs');
 const { taskUrl } = require('../js/task-links');
 const { REPAIR_COLUMNS, holdReason, listRepairZones, listRepairs, parseRepairZone } = require('../services/repairs');
 const { TASK_MODES: VALID_TASK_MODES, DEFAULT_TASK_MODE, normalizeExplicitTaskMode, effectiveTaskMode } = require('../js/task-mode-policy');
@@ -45,6 +46,7 @@ router.use(async (req, res, next) => {
     }
     next();
 });
+router.use(refreshCardsAfterChange(pool));
 // access-fix:S4 AC-15: task mutations are gated by taskPolicy object checks; the
 // route only requires an active account with a registry role (no guests).
 function requireTaskMutationActor(req, res, next) {
@@ -3975,9 +3977,11 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
             }
 
             if (chatMessageOnce) {
-                const existingFromMessage = await lockChatMessageTask(client, {
-                    actorUserId, sourceId: source_id, businessContext
-                });
+                // A team repair is one per message for the whole chat, any other task is one per message and creator.
+                const sharedRepair = category === 'repair' && osFields.visibility === 'team' && businessContext === 'event_genix'
+                    && await readableMessage(client, req.user, source_id);
+                const existingFromMessage = (sharedRepair && await lockMessageRepair(client, sharedRepair.id))
+                    || await lockChatMessageTask(client, { actorUserId, sourceId: source_id, businessContext });
                 if (existingFromMessage) {
                     await client.query('COMMIT');
                     transactionCommitted = true;

@@ -126,6 +126,7 @@ function normalizeTaskPayload(row = {}, options = {}) {
             category: 'repair',
             repairZoneId: row.repair_zone_id || null,
             repairZoneName: row.repair_zone_name || null,
+            chatChannelId: row.chat_channel_id || null,
             holdReason: row.hold_reason || null
         }),
         subcategory: row.subcategory || null,

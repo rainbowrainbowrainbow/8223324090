@@ -5,6 +5,9 @@ const { randomBytes } = require('node:crypto');
 const { createTask } = require('../../services/taskEngine');
 const { closeRoundItem, followRepair, roundView, runLocationRounds, scanLocation } = require('../../services/locationRounds');
 const rules = require('../../services/locationRoundRules');
+const chatRepairs = require('../../services/chatRepairs');
+const { REPAIR_COLUMNS } = require('../../services/repairs');
+const { loadParkWorkParticipants } = require('../../services/parkWorkModuleAccess');
 const { loadZones, zoneAssignee, zoneResponsible } = require('../../services/workZones');
 const { runLocationRoundReminders } = require('../../services/locationRoundReminders');
 const { explainRound, roundJournal } = require('../../services/locationRoundJournal');
@@ -24,8 +27,9 @@ async function runLocationRoundScenario(pool) {
     const suffix = randomBytes(4).toString('hex');
     let year = 2100 + (randomBytes(1)[0] % 200);
     const day = number => `${year}-03-${String(number).padStart(2, '0')}`;
-    // Weekday and weekend deadlines differ, so 2 March is always a Monday.
-    while (new Date(day(2)).getUTCDay() !== 1) year++;
+    // Weekday and weekend deadlines differ, so 2 March is always a Monday. Shifts of an earlier run would pick another person.
+    const taken = async () => (await pool.query('SELECT 1 FROM staff_schedule WHERE date BETWEEN $1 AND $2 LIMIT 1', [day(1), day(31)])).rowCount > 0;
+    while (new Date(day(2)).getUTCDay() !== 1 || await taken()) year++;
     const at = (date, time) => new Date(`${date}T${time}:00+02:00`);
     const person = async (label, { account = true } = {}) => {
         const staff = (await pool.query(
@@ -37,13 +41,16 @@ async function runLocationRoundScenario(pool) {
              VALUES ($1, $2, 'unused-fixture', 'admin', ARRAY['event_genix']) RETURNING id, username, name, role`,
             [`round_${label}_${suffix}`, `${label} ${suffix}`])).rows[0];
         await pool.query('INSERT INTO employee_profiles (user_id, staff_id, full_name) VALUES ($1, $2, $3)', [user.id, staff.id, user.name]);
+        await join(user);
+        return { ...user, staffId: staff.id };
+    };
+    const join = async user => {
         await pool.query(
             `INSERT INTO organization_memberships (organization_id, user_id)
              SELECT organization_id, $1 FROM businesses WHERE context_key = 'event_genix' ON CONFLICT DO NOTHING`, [user.id]);
         await pool.query(
             `INSERT INTO business_memberships (business_id, organization_id, user_id, role)
              SELECT id, organization_id, $1, 'admin' FROM businesses WHERE context_key = 'event_genix' ON CONFLICT DO NOTHING`, [user.id]);
-        return { ...user, staffId: staff.id };
     };
     const shift = (who, date) => pool.query(
         `INSERT INTO staff_schedule (staff_id, date, shift_start, shift_end, status, profession_key)
@@ -54,6 +61,74 @@ async function runLocationRoundScenario(pool) {
         `SELECT task_id, fallback_user_id, fallback_reason FROM location_round_tasks WHERE rule_id = $1 AND round_date = $2`,
         [ruleId, date])).rows[0];
     const rejects = (promise, code) => assert.rejects(promise, error => error.code === code || assert.fail(`${error.code}: ${error.message}`));
+
+    // One message, two people at the same moment, one repair that the whole channel sees.
+    const chatRepairsScenario = async () => {
+        // The chat works only inside a business with memberships; an empty test database gets one for this part.
+        const { rows: [found] } = await pool.query('SELECT 1 FROM businesses WHERE context_key = $1', [businessContext]);
+        if (found) return oneRepairPerMessage();
+        const { rows: [organization] } = await pool.query("INSERT INTO organizations (slug, name) VALUES ($1, 'QA') RETURNING id", [`qa-${suffix}`]);
+        try {
+            await pool.query(
+                `INSERT INTO businesses (organization_id, context_key, label, short_label, access_mode, modules)
+                 VALUES ($1, $2, 'QA', 'QA', 'membership', '["dashboard","tasks","chat","settings"]'::jsonb)`, [organization.id, businessContext]);
+            await oneRepairPerMessage();
+        } finally {
+            for (const table of ['business_memberships', 'organization_memberships', 'businesses']) {
+                await pool.query(`DELETE FROM ${table} WHERE organization_id = $1`, [organization.id]);
+            }
+            await pool.query('DELETE FROM organizations WHERE id = $1', [organization.id]);
+        }
+    };
+    const oneRepairPerMessage = async () => {
+        await join(master);
+        // The chat needs the person as the request sees them, with their memberships.
+        const chatter = async label => {
+            const made = await person(label);
+            return { ...made, ...(await loadParkWorkParticipants(pool, 'chat', [made.id])).get(made.id) };
+        };
+        const [first, second, reader] = [await chatter('chat-a'), await chatter('chat-b'), await chatter('chat-c')];
+        const channel = (await pool.query(
+            "INSERT INTO chat_channels (slug, name, description, is_default, type) VALUES ($1, $1, '', false, 'general') RETURNING id", [`qa-repairs-${suffix}`])).rows[0];
+        for (const member of [first, second, reader]) {
+            await pool.query('INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2)', [channel.id, member.id]);
+        }
+        const say = async text => (await pool.query(
+            `INSERT INTO chat_messages (channel_id, user_id, content, seq)
+             VALUES ($1, $2, $3, (SELECT COALESCE(MAX(seq), 0) + 1 FROM chat_messages WHERE channel_id = $1)) RETURNING id`, [channel.id, first.id, text])).rows[0].id;
+        const messageId = await say('Не працює кавомашина');
+        const cards = user => chatRepairs.channelRepairs(pool, { channelId: channel.id, messageIds: String(messageId), user });
+        const message = await chatRepairs.readableMessage(pool, first, messageId);
+        const create = (user, body) => chatRepairs.createMessageRepair(pool, createTask, { message, user, body });
+        assert.equal((await cards(reader)).isRepairChannel, false);
+        await rules.saveRepairChannel(pool, { body: { channelId: channel.id }, user: first, businessContext });
+        assert.deepEqual(await cards(reader), { isRepairChannel: true, canCreate: true, repairs: [] });
+        // A person may be chosen freely only within the usual task rules; the zone adds its own people.
+        await rejects(create(first, { title: 'Кавомашина', ownerUserId: master.id }), 'REPAIR_OWNER_INVALID');
+        const made = await Promise.all([
+            create(first, { title: 'Кавомашина', ownerUserId: master.id, repairZoneId: tech.id, deadline: `${year}-03-02T15:00` }), create(second, { title: 'Кавомашина в барі', ownerUserId: master.id, repairZoneId: tech.id })]);
+        assert.deepEqual(made.map(result => result.created).sort(), [false, true]);
+        assert.equal(made[0].repair.taskId, made[1].repair.taskId);
+        const saved = (await pool.query("SELECT id, category, visibility FROM tasks WHERE source_type = 'chat_message' AND source_id::text = $1", [String(messageId)])).rows;
+        assert.deepEqual(saved, [{ id: made[0].repair.taskId, category: 'repair', visibility: 'team' }]);
+        const [shared] = (await cards(reader)).repairs;
+        assert.deepEqual([shared.state, shared.owner, shared.canOpen], ['new', master.name, false]);
+        await pool.query("UPDATE tasks SET status = 'done' WHERE id = $1", [saved[0].id]);
+        assert.equal((await cards(reader)).repairs[0].state, 'done');
+        const { rows: [linked] } = await pool.query(`SELECT ${REPAIR_COLUMNS} FROM tasks t WHERE t.id = $1`, [saved[0].id]);
+        assert.equal(linked.chat_channel_id, channel.id);
+        assert.equal((await create(reader, { title: 'Ще раз' })).created, false);
+        await pool.query("UPDATE tasks SET status = 'cancelled' WHERE id = $1", [saved[0].id]);
+        const again = await create(second, { title: 'Кавомашина знову', ownerUserId: second.id, deadline: `${year}-03-02T15:00` });
+        assert.equal(again.created, true);
+        assert.equal(new Date(again.repair.deadline).toISOString(), `${year}-03-02T13:00:00.000Z`);
+        // An outsider gets nothing, and a deleted message can no longer become a repair.
+        assert.equal(await chatRepairs.readableMessage(pool, await chatter('chat-d'), messageId), null);
+        await pool.query('UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1', [messageId]);
+        assert.equal(await chatRepairs.readableMessage(pool, first, messageId), null);
+        assert.deepEqual((await cards(reader)).repairs, []);
+        await rejects(rules.saveRepairChannel(pool, { body: { channelId: 2147483000 }, user: first, businessContext }), 'TASK_CHECKLIST_INVALID');
+    };
 
     // 9 March is a Monday and 10 March a Tuesday. Reports go to a fake inbox, never to real people.
     const repairReportsScenario = async () => {
@@ -403,6 +478,7 @@ async function runLocationRoundScenario(pool) {
         await explainRound(pool, { taskId: late.task_id, body: { explanation: 'Не було світла' }, user: director, businessContext });
         assert.equal((await journal(ira)).find(round => round.date === nightly).explanation, 'Не було світла');
         await repairReportsScenario();
+        await chatRepairsScenario();
         assert.deepEqual(errors, []);
     } finally {
         await pool.query('DELETE FROM repair_report_settings WHERE business_context = $1', [businessContext]);

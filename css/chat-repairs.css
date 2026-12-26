@@ -1,0 +1,143 @@
+/* Repair card under a chat message and the «Створити ремонт» form. */
+
+.chat-repair-slot {
+    display: grid;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.chat-repair-card {
+    display: grid;
+    gap: 2px;
+    padding: 10px 12px;
+    border: 1px solid var(--chat-border);
+    border-left: 4px solid var(--chat-accent);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.chat-repair-card[data-state="done"],
+.chat-repair-card[data-state="cancelled"] {
+    border-left-color: var(--chat-text-muted);
+}
+
+.chat-repair-card strong {
+    font-size: 14px;
+}
+
+.chat-repair-state {
+    color: var(--chat-text-muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.chat-repair-card a {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    min-height: 44px;
+    color: var(--chat-accent-strong);
+    font-weight: 700;
+}
+
+.chat-repair-missing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    padding: 6px 6px 6px 12px;
+    border: 1.5px dashed #d97706;
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.chat-repair-missing[data-quiet] {
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.chat-repair-missing button {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1.5px solid var(--chat-border);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.chat-repair-missing button:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+
+.chat-repair-slot a:focus-visible,
+.chat-repair-slot button:focus-visible,
+.chat-repair-dialog :is(button, select):focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: 2px;
+}
+
+.chat-repair-dialog {
+    max-height: calc(100dvh - 24px);
+    margin: auto;
+    border: 0;
+    overflow-y: auto;
+}
+
+.chat-repair-dialog::backdrop {
+    background: rgba(0, 0, 0, .45);
+}
+
+.chat-repair-dialog .chat-modal-title,
+.chat-repair-dialog .chat-modal-field :is(input, select) {
+    color: var(--chat-text);
+}
+
+.chat-repair-dialog .chat-modal-field {
+    margin-bottom: 12px;
+}
+
+.chat-repair-dialog .chat-modal-field :is(input, select) {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1.5px solid var(--chat-border);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    font: inherit;
+}
+
+.chat-repair-dialog .chat-modal-btn {
+    min-height: 44px;
+}
+
+.chat-repair-hint {
+    margin: 4px 0 0;
+    color: var(--chat-text-muted);
+    font-size: 13px;
+}
+
+.chat-repair-error {
+    min-height: 18px;
+    margin: 0;
+    color: #dc2626;
+    font-size: 13px;
+}
+
+@media (max-width: 768px) {
+    .chat-repair-dialog .chat-modal-field :is(input, select) {
+        font-size: 16px;
+    }
+}

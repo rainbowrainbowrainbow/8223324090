@@ -515,6 +515,6 @@ async function closeRoundItem(db, createTask, { taskId, itemId, action, note, ge
 }
 
 module.exports = {
-    CLOSED_STATUSES, QR_REPAIR_SOURCE, ROUND_SOURCE, activeUser, closeRoundItem, followRepair, inTransaction, kyivNow, loadRound, loadSettings, roundView,
+    CLOSED_STATUSES, QR_REPAIR_SOURCE, ROUND_SOURCE, activeUser, closeRoundItem, followRepair, inTransaction, kyivNow, loadRound, loadSettings, openableTasks, roundView,
     runLocationRounds, scanLocation
 };

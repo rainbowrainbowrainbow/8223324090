@@ -18,7 +18,7 @@ const CHAT_EVENTS = new Set([
     'chat:edit', 'chat:delete', 'chat:pin', 'chat:member-added', 'chat:task', 'chat:thread-reply',
     'chat:poll-update', 'chat:poll-closed', 'chat:important', 'chat:super-reaction',
     'chat:message-edited', 'chat:user-muted', 'chat:user-unmuted', 'chat:scheduled-changed',
-    'chat:note', 'chat:channel-archived', 'chat:channel-restored'
+    'chat:note', 'chat:repair', 'chat:channel-archived', 'chat:channel-restored'
 ]);
 const PRESENCE_EVENTS = new Set(['user:online', 'user:offline', 'user:status']);
 const ACCOUNT_TRANSCRIPT_EVENTS = new Set(['kleshnya:thinking', 'kleshnya:reply', 'kleshnya:media']);

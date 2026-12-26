@@ -884,7 +884,9 @@ test('park edition paginates all periods and disables legacy module writes', {
 
         const systemTask = await delegate('System task without an author', null);
         assert.equal((await request('POST', `/api/tasks/${systemTask}/complete`, {}, assignee.token)).status, 200);
-        assert.equal((await pool.query('SELECT 1 FROM task_control_completion_inbox WHERE task_id = $1', [systemTask])).rowCount, 0);
+        // The only recipient is the technical "system" account (migration 098), never a person.
+        assert.deepEqual((await pool.query(`SELECT u.username FROM task_control_completion_inbox i
+            JOIN users u ON u.id = i.recipient_id WHERE i.task_id = $1`, [systemTask])).rows, [{ username: 'system' }]);
 
         await pool.query(`INSERT INTO tasks (title, status, visibility, task_mode, owner_user_id,
             created_by_user_id, business_context, completed_at)

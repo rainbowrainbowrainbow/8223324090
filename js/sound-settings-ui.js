@@ -40,6 +40,8 @@
         { id: 'none', label: 'Без звуку' }
     ];
 
+    var PUSH_TEXT_HINT = 'Текст повідомлення й назва задачі на екрані телефона. Якщо вимкнути, видно лише, хто написав і де';
+
     function esc(value) {
         return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -92,6 +94,8 @@
             + '</div>'
             + '<div class="snd-block"><h4>Сповіщення на телефоні</h4>'
             + '<p class="snd-note">Коли CRM закрита, звук і вигляд сповіщення задає сам телефон, а не CRM. Гучність вище діє лише для відкритої CRM.</p>'
+            + '<label class="snd-switch"><input type="checkbox" data-push-text disabled><span class="snd-switch-track" aria-hidden="true"></span>'
+            + '<span class="snd-sound-text"><b>Показувати текст у сповіщеннях</b><small data-push-text-note role="status">' + PUSH_TEXT_HINT + '</small></span></label>'
             + '<div class="snd-actions">'
             + '<button type="button" class="snd-preview" data-snd-push-check>Перевірити сповіщення</button>'
             + (canOpenChatSettings() ? '<a class="snd-preview snd-link" href="/chat-settings">Налаштування чату</a>' : '')
@@ -208,6 +212,32 @@
             .catch(function () { host.textContent = 'Не вдалося завантажити список чатів. Спробуйте ще раз.'; });
     }
 
+    function pushTextRequest(method, body) {
+        var headers = Object.assign({}, authHeaders(), body ? { 'Content-Type': 'application/json' } : {});
+        return fetch('/api/chat/preferences', { method: method, headers: headers, credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined })
+            .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); });
+    }
+
+    // Unlike sounds, this choice lives on the server only: the server decides what a push says.
+    function bindPushText(root) {
+        var box = root.querySelector('[data-push-text]');
+        var note = root.querySelector('[data-push-text-note]');
+        pushTextRequest('GET').then(function (data) {
+            box.checked = !data.preferences.push_hide_text;
+            box.disabled = false;
+        }).catch(function () { note.textContent = 'Не вдалося завантажити це налаштування. Оновіть сторінку.'; });
+        box.addEventListener('change', function () {
+            box.disabled = true;
+            pushTextRequest('PATCH', { pushHideText: !box.checked })
+                .then(function () { note.textContent = PUSH_TEXT_HINT; })
+                .catch(function () {
+                    box.checked = !box.checked;
+                    note.textContent = 'Не вдалося зберегти. Спробуйте ще раз.';
+                })
+                .then(function () { box.disabled = false; });
+        });
+    }
+
     var anchorDone = false;
 
     function mount(section) {
@@ -221,6 +251,7 @@
         section.setAttribute('aria-labelledby', 'soundSettingsHeading');
         section.innerHTML = render(e.getPrefs());
         bind(section);
+        bindPushText(section);
         if (anchorDone || global.location.hash !== '#sound-settings') return;
         anchorDone = true;
         if (section.closest('details')) section.closest('details').open = true;

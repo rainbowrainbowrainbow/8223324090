@@ -755,6 +755,28 @@ describe('long chat messages', () => {
         assert.equal(chat.bubbles()[1].querySelector('.chat-long-toggle'), null);
     });
 
+    it('offers «Терміново» only to those who may use it, for a mention of a colleague, once per message', async () => {
+        const row = fs.readFileSync(path.join(ROOT, 'chat.html'), 'utf8').match(/<div class="chat-long-row" id="chatUrgentRow"[\s\S]*?<\/div>/)[0];
+        const chat = loadChat(COMPOSER + row);
+        await chat.hooks.setSession(5, CHANNEL);
+        let allowed = false;
+        chat.window.ChatUiHelpers = require('../js/chat-ui-helpers');
+        chat.window.canAccess = (key) => key === 'chat.mentions.urgent' && allowed;
+        chat.window.__chatRenderSafetyHooks.receive.setUsers([{ id: 8, username: 'olena.k' }]);
+        const shown = (text) => { typeOnly(chat, text); return !byId(chat, 'chatUrgentRow').hidden; };
+        assert.equal(shown('@olena.k глянь'), false, 'no right, no choice');
+        allowed = true;
+        assert.equal(shown('Привіт'), false);
+        assert.equal(shown('@nobody глянь'), false);
+        assert.equal(shown('@olena.k глянь'), true);
+        byId(chat, 'chatUrgentMention').checked = true;
+        chat.respond((request) => jsonResponse(201, Object.assign(serverMessage(request.body, 305), { metadata: request.body.metadata })));
+        await type(chat, '@olena.k глянь');
+        assert.deepEqual(chat.requests.find((request) => request.method === 'POST').body.metadata, { urgentMention: true });
+        assert.match(chat.bubbles()[0].textContent, /Терміново/);
+        assert.equal(byId(chat, 'chatUrgentMention').checked, false, 'the next message starts without it');
+    });
+
     it('lets the choice through on the server and answers in Ukrainian', () => {
         const { pickClientMetadata } = require('../services/chatMessageMetadata');
         assert.deepEqual(pickClientMetadata({ keepExpanded: true }), { keepExpanded: true });

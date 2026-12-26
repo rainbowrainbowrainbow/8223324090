@@ -7,18 +7,23 @@ const {
     createChatPush,
     buildChatPushPayload,
     buildTaskPushPayload,
+    messagePreview,
     CHAT_PUSH_BODY,
     TASK_PUSH_TITLE
 } = require('../services/chatPush');
 
 const SECRET_TEXT = 'Пароль від сейфу 4815 і адреса клієнта';
 
-function fakePool({ subs = [], channel = null, avatar = null } = {}) {
+function fakePool({ subs = [], channel = null, avatar = null, hiders = [] } = {}) {
     const queries = [];
     return {
         queries,
         async query(sql, params) {
             queries.push({ sql, params });
+            if (/push_hide_text/.test(sql)) {
+                if (hiders instanceof Error) throw hiders;
+                return { rows: hiders.filter((id) => params[0].includes(id)).map((id) => ({ user_id: id })) };
+            }
             if (/FROM push_subscriptions ps/.test(sql)) return { rows: subs };
             if (/avatar_url/.test(sql)) {
                 if (avatar instanceof Error) throw avatar;
@@ -48,7 +53,7 @@ function silentLog() {
 }
 
 describe('chat push payload privacy', () => {
-    it('never puts message content into a channel push', () => {
+    it('says only that there is a message when no preview is given', () => {
         const payload = buildChatPushPayload({
             channelId: 12,
             channel: { id: 12, name: 'Адміни', is_dm: false },
@@ -101,6 +106,19 @@ describe('chat push payload privacy', () => {
         assert.notEqual(a.tag, b.tag);
     });
 
+    it('previews text in one short line, names media and never quotes a vanishing message', () => {
+        assert.equal(messagePreview({ content: 'Привіт', contentType: 'text' }), 'Привіт');
+        assert.ok([...messagePreview({ content: 'я'.repeat(500) })].length <= 141);
+        assert.equal(messagePreview({ content: SECRET_TEXT, expiresAt: '2026-12-26T10:00:00Z' }), '');
+        assert.equal(messagePreview({ content: SECRET_TEXT, metadata: { ephemeral: true } }), '');
+        const voice = messagePreview({ content: '/uploads/chat/a.webm', contentType: 'voice' });
+        assert.ok(voice && !voice.includes('/uploads'));
+    });
+
+    it('names the task when the title may be shown', () => {
+        assert.equal(buildTaskPushPayload({ taskId: 55, taskTitle: 'Замовити торт', actorName: 'Марія' }).body, 'Замовити торт · від Марія');
+    });
+
     it('builds a task push without the task title', () => {
         const payload = buildTaskPushPayload({ taskId: 55, actorName: 'Марія', businessContext: 'park' });
         assert.equal(payload.title, TASK_PUSH_TITLE);
@@ -117,7 +135,7 @@ describe('chat push payload privacy', () => {
 });
 
 describe('task assignment push', () => {
-    it('asks chatPush for a task push to the new owner with id and actor only', () => {
+    it('asks chatPush for a task push to the new owner', () => {
         const chatPushPath = require.resolve('../services/chatPush');
         const websocketPath = require.resolve('../services/websocket');
         const notificationsPath = require.resolve('../services/taskNotifications');
@@ -136,7 +154,7 @@ describe('task assignment push', () => {
                 { id: 2, displayName: 'Марія' }
             );
             assert.equal(result.sent, true);
-            assert.deepEqual(pushes, [{ recipientUserId: 6, taskId: 41, actorName: 'Марія', businessContext: 'park' }]);
+            assert.deepEqual(pushes, [{ recipientUserId: 6, taskId: 41, taskTitle: 'Секретна задача', actorName: 'Марія', businessContext: 'park' }]);
         } finally {
             for (const [p, mod] of saved) {
                 if (mod) require.cache[p] = mod; else delete require.cache[p];
@@ -146,9 +164,9 @@ describe('task assignment push', () => {
 });
 
 describe('sendPushToChannel', () => {
-    function setup({ subs, channel, avatar, canRead = () => true } = {}) {
+    function setup({ subs, channel, avatar, hiders, canRead = () => true } = {}) {
         const webpush = fakeWebpush();
-        const pool = fakePool({ subs, channel, avatar });
+        const pool = fakePool({ subs, channel, avatar, hiders });
         const push = createChatPush({
             env: { VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv' },
             getWebpush: () => webpush,
@@ -161,19 +179,35 @@ describe('sendPushToChannel', () => {
         return { push, webpush, pool };
     }
 
-    it('sends no message text even when the call site passes it', async () => {
-        const { push, webpush } = setup({
-            subs: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/2', p256dh: 'k', auth: 'a', user_id: 2 }],
-            channel: { id: 5, name: 'Загальний', is_dm: false }
-        });
-        const result = await push.sendPushToChannel(5, 1, 'Олена', SECRET_TEXT);
-        assert.equal(result.sent, 1);
-        assert.equal(webpush.sent.length, 1);
-        const raw = JSON.stringify(webpush.sent[0].payload);
-        assert.ok(!raw.includes('сейфу'), 'payload must not contain message text');
-        assert.ok(!raw.includes('4815'));
-        assert.equal(webpush.sent[0].payload.title, 'Олена в Загальний');
-        assert.equal(webpush.sent[0].payload.tag, 'chat-5');
+    const twoPeople = {
+        subs: [2, 3].map((id) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${id}`, p256dh: 'k', auth: 'a', user_id: id })),
+        channel: { id: 5, name: 'Загальний', is_dm: false }
+    };
+
+    it('shows the message text, except to a person who switched it off', async () => {
+        const { push, webpush } = setup({ ...twoPeople, hiders: [3] });
+        assert.equal((await push.sendPushToChannel(5, 1, 'Олена', { content: SECRET_TEXT })).sent, 2);
+        const [shown, hidden] = webpush.sent.map((s) => s.payload);
+        assert.equal(shown.body, SECRET_TEXT);
+        assert.equal(shown.title, 'Олена в Загальний');
+        assert.equal(shown.tag, 'chat-5');
+        assert.equal(hidden.body, CHAT_PUSH_BODY);
+        assert.ok(!JSON.stringify(hidden).includes('4815'));
+    });
+
+    it('hides the text from everybody when the choices cannot be read, and in a vanishing message', async () => {
+        const broken = setup({ ...twoPeople, hiders: new Error('db') });
+        assert.equal((await broken.push.sendPushToChannel(5, 1, 'Олена', { content: SECRET_TEXT })).sent, 2);
+        const vanishing = setup(twoPeople);
+        await vanishing.push.sendPushToChannel(5, 1, 'Олена', { content: SECRET_TEXT, expiresAt: '2026-12-26T10:00:00Z' });
+        for (const { payload } of [...broken.webpush.sent, ...vanishing.webpush.sent]) assert.equal(payload.body, CHAT_PUSH_BODY);
+    });
+
+    it('marks an urgent mention in the title', async () => {
+        const { push, webpush } = setup(twoPeople);
+        await push.sendPushToChannel(5, 1, 'Олена', { content: 'Глянь' }, { mentionedUserIds: [2], urgent: true });
+        assert.deepEqual(webpush.sent.map((s) => [s.payload.title, s.payload.body]), [
+            ['Терміново: тебе згадали в Загальний', 'Олена: Глянь'], ['Олена в Загальний', 'Глянь']]);
     });
 
     it('carries the sender photo, and still goes out when the photo cannot be read', async () => {
@@ -182,12 +216,12 @@ describe('sendPushToChannel', () => {
             channel: { id: 5, name: 'Загальний', is_dm: false }
         };
         const withPhoto = setup({ ...base, avatar: '/uploads/profile-avatars/olena-1.jpg' });
-        await withPhoto.push.sendPushToChannel(5, 1, 'Олена', 'hi');
+        await withPhoto.push.sendPushToChannel(5, 1, 'Олена', { content: 'hi' });
         assert.equal(withPhoto.webpush.sent[0].payload.icon, '/uploads/profile-avatars/olena-1.jpg');
         assert.deepEqual(withPhoto.pool.queries.find((q) => /avatar_url/.test(q.sql)).params, [1]);
 
         const broken = setup({ ...base, avatar: new Error('db') });
-        assert.equal((await broken.push.sendPushToChannel(5, 1, 'Олена', 'hi')).sent, 1);
+        assert.equal((await broken.push.sendPushToChannel(5, 1, 'Олена', { content: 'hi' })).sent, 1);
         assert.equal(broken.webpush.sent[0].payload.icon, undefined);
     });
 
@@ -201,7 +235,7 @@ describe('sendPushToChannel', () => {
             channel: { id: 5, name: 'Загальний', is_dm: false },
             canRead: (recipient) => recipient.id === 2
         });
-        const result = await push.sendPushToChannel(5, 1, 'Олена', 'hi');
+        const result = await push.sendPushToChannel(5, 1, 'Олена', { content: 'hi' });
         assert.equal(result.sent, 1);
         assert.deepEqual(webpush.sent.map((s) => s.sub.endpoint), ['https://fcm.googleapis.com/fcm/send/2']);
     });
@@ -211,28 +245,30 @@ describe('sendPushToChannel', () => {
             subs: [2, 3].map((id) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${id}`, p256dh: 'k', auth: 'a', user_id: id })),
             channel: { id: 5, name: 'Кухня', is_dm: false, linked_entity_type: null }
         });
-        await push.sendPushToChannel(5, 1, 'Олена', 'Секрет', { mentionedUserIds: [2] });
+        await push.sendPushToChannel(5, 1, 'Олена', { content: 'Глянь' }, { mentionedUserIds: [2] });
         const titles = webpush.sent.map(({ payload }) => payload).map(({ title, body, tag }) => [title, body, tag]);
         assert.deepEqual(titles, [
-            ['Тебе згадали в Кухня', 'Олена', 'mention-5'],
-            ['Олена в Кухня', 'Нове повідомлення', 'chat-5']
+            ['Тебе згадали в Кухня', 'Олена: Глянь', 'mention-5'],
+            ['Олена в Кухня', 'Глянь', 'chat-5']
         ]);
         const { sql, params } = pool.queries.find((query) => /FROM push_subscriptions ps/.test(query.sql));
         assert.match(sql, /muted IS NOT TRUE OR ps\.user_id = ANY\(\$3/);
         assert.deepEqual(params, [5, 1, [2]]);
     });
 
-    it('repeats a mention to one person without the message text', async () => {
-        const { push, webpush } = setup({ subs: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/2', p256dh: 'k', auth: 'a', user_id: 2 }] });
+    it('repeats an urgent mention to one person', async () => {
+        for (const [hiders, body] of [[[], 'Ще не прочитано · Олена: Глянь'], [[2], 'Ще не прочитано · Олена']]) {
+        const { push, webpush } = setup({ hiders, subs: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/2', p256dh: 'k', auth: 'a', user_id: 2 }] });
         const result = await push.sendMentionPush({
             userId: 2, channelId: 5, channel: { id: 5, name: 'Свято Марії', linked_entity_type: 'booking' },
-            senderUserId: 1, senderName: 'Олена', repeat: true
+            senderUserId: 1, senderName: 'Олена', message: { content: 'Глянь' }, repeat: true
         });
         assert.deepEqual(result, { sent: 1 });
         const payload = webpush.sent[0].payload;
-        assert.equal(payload.title, 'Тебе згадали в робочому чаті');
-        assert.equal(payload.body, 'Олена · ще не прочитано');
+        assert.equal(payload.title, 'Терміново: тебе згадали в робочому чаті');
+        assert.equal(payload.body, body);
         assert.equal(payload.url, '/chat.html?channelId=5');
+        }
     });
 
     it('does nothing before init', async () => {
@@ -250,7 +286,7 @@ describe('sendPushToChannel', () => {
 
     it('sends a task push only to the assignee', async () => {
         const webpush = fakeWebpush();
-        const pool = fakePool({ subs: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/9', p256dh: 'k', auth: 'a', user_id: 9 }] });
+        const pool = fakePool({ hiders: [9], subs: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/9', p256dh: 'k', auth: 'a', user_id: 9 }] });
         const push = createChatPush({
             env: { VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv' },
             getWebpush: () => webpush,
@@ -258,9 +294,9 @@ describe('sendPushToChannel', () => {
             log: silentLog()
         });
         push.initChatPush();
-        const result = await push.sendTaskAssignedPush({ recipientUserId: 9, taskId: 77, actorName: 'Марія' });
+        const result = await push.sendTaskAssignedPush({ recipientUserId: 9, taskId: 77, taskTitle: 'Секретна задача', actorName: 'Марія' });
         assert.equal(result.sent, 1);
-        assert.deepEqual(pool.queries.at(-1).params, [9]);
+        assert.deepEqual(webpush.sent.map((s) => s.sub.endpoint), ['https://fcm.googleapis.com/fcm/send/9']);
         assert.equal(webpush.sent[0].payload.body, 'Нова задача від Марія');
         assert.equal(webpush.sent[0].payload.tag, 'task-77');
     });

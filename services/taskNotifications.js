@@ -62,7 +62,7 @@ function actorDisplayName(actor = {}) {
     return actor.displayName || actor.display_name || actor.name || actor.username || '';
 }
 
-// Web Push for phones that are not connected right now. No task title: lock screens are not private.
+// Web Push for phones that are not connected right now. chatPush drops the title for people who hide it.
 function sendTaskAssignedWebPush(task, actor, recipientUserId) {
     try {
         const chatPush = require('./chatPush');
@@ -70,6 +70,7 @@ function sendTaskAssignedWebPush(task, actor, recipientUserId) {
         chatPush.sendTaskAssignedPush({
             recipientUserId,
             taskId: task.id || task.task_id || task.taskId,
+            taskTitle: taskTitle(task),
             actorName: actorDisplayName(actor),
             businessContext: task.business_context || task.businessContext || null
         }).catch(() => {});
@@ -112,9 +113,10 @@ function emitTaskAssignedToOwner(task = {}, actor = {}, options = {}) {
     }
 }
 
-async function refreshTaskAuthorAlerts(task = {}) {
+async function refreshTaskAuthorAlerts(task = {}, actor = null) {
     const authorId = normalizeNotificationUserId(task.created_by_user_id);
     if (!authorId || authorId === taskOwnerUserId(task) || task.visibility !== 'team') return;
+    if (authorId === normalizeNotificationUserId(actor?.id)) return;
     try {
         const { sendToUser } = require('./websocket');
         // The client must read the notification through its own scoped API session.

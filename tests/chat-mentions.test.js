@@ -45,7 +45,10 @@ describe('chat mentions', () => {
         };
         const ids = await chatService.storeMentions(db, { messageId: 9, channelId: 1, userId: 5, content: '@test.manager, @author глянь.' });
         assert.deepEqual(ids, [4], 'not "test", and not the author');
-        assert.deepEqual(stored, [[9, 4]]);
+        assert.deepEqual(stored, [[9, 4, null]], 'an ordinary mention never enters the reminder ladder');
+        stored.length = 0;
+        await chatService.storeMentions(db, { messageId: 9, channelId: 1, userId: 5, content: '@test.manager глянь', urgent: true });
+        assert.deepEqual(stored, [[9, 4, 0]], 'an urgent one starts at step 0');
     });
 
     it('has no second parser on either side', () => {

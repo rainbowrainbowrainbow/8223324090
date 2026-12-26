@@ -2429,6 +2429,26 @@ function synchronizeSharedBusinessRoute() {
     window.history.replaceState(state, '', url);
 }
 
+let announcedSharedUser = null;
+
+// Browsers cache localStorage per process, so this tab can overwrite a user that a peer
+// has just published before it sees that change. The storage event still carries the
+// published user: put it back before deciding what happened to the shared session.
+function restoreAnnouncedSharedUser(generation) {
+    const announced = announcedSharedUser;
+    announcedSharedUser = null;
+    const runtimeUser = typeof AppState !== 'undefined' ? AppState.currentUser : null;
+    const stored = readAuthBootstrapStoredUser();
+    if (!announced || !runtimeUser || !stored) return;
+    // A later rotation means a newer writer owns the shared user; leave it alone.
+    if (localStorage.getItem(AUTH_SESSION_GENERATION_KEY) !== generation) return;
+    if (window.CrmBusinessContext?.isTabPinned?.(runtimeUser)) return;
+    if (stored.activeBusinessContext !== runtimeUser.activeBusinessContext) return;
+    if (!authBootstrapUsersShareIdentity(runtimeUser, stored)) return;
+    if (!hasNewerSharedBusinessContext(runtimeUser, announced)) return;
+    try { localStorage.setItem(CONFIG.STORAGE.CURRENT_USER, JSON.stringify(announced)); } catch {}
+}
+
 function handleCrossTabAuthStorageChange(event) {
     const authKeys = new Set([
         'pzp_token',
@@ -2447,6 +2467,7 @@ function handleCrossTabAuthStorageChange(event) {
         if (event.key === CONFIG.STORAGE.CURRENT_USER && event.oldValue !== event.newValue) {
             try {
                 const incomingUser = JSON.parse(event.newValue);
+                announcedSharedUser = incomingUser;
                 const runtimeUser = typeof AppState !== 'undefined' && AppState
                     ? AppState.currentUser
                     : null;
@@ -2458,6 +2479,7 @@ function handleCrossTabAuthStorageChange(event) {
             }
         }
         if (!generationChanged && !identityChanged) return;
+        if (generationChanged && typeof restoreAnnouncedSharedUser === 'function') restoreAnnouncedSharedUser(event.newValue);
         const incoming = readAuthBootstrapStoredUser();
         const runtimeUser = typeof AppState !== 'undefined' ? AppState.currentUser : null;
         const sameActor = authBootstrapUsersShareIdentity(runtimeUser, incoming);

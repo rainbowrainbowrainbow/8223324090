@@ -34,6 +34,7 @@ const { loadGameZoneAccess } = require('../services/gameZoneAccess');
 const { userBusinessModuleState } = require('../services/businessModuleRegistry');
 const { resolveCapability } = require('../services/accountAccessPolicy');
 const { canPostChatAnnouncements } = require('../services/chatAnnounceAccess');
+const { keepUrgentMention } = require('../services/chatUrgentMentionAccess');
 
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
@@ -45,6 +46,7 @@ const {
 } = require('../services/chatScheduledAccess');
 const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
+const eventChatChoice = require('../services/eventChatChoice');
 const { loadChatShiftStatus } = require('../services/chatShiftStatus');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
 const { listOpenChatReminders } = require('../services/chatReminders');
@@ -449,10 +451,12 @@ function readInsertedFlag(row) {
     return row?.inserted === true || row?.inserted === 't' || row?.inserted === 'true';
 }
 
-async function provisionBookingChatChannel({ pool, bookingId, userId, actor }) {
+async function provisionBookingChatChannel({ pool, bookingId, userId, actor, participantIds = [] }) {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+        // Two managers pressing the button at once must end up with one chat.
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [`booking_chat_members:${bookingId}`]);
         const existing = await client.query(`
             SELECT *
             FROM chat_channels
@@ -480,6 +484,10 @@ async function provisionBookingChatChannel({ pool, bookingId, userId, actor }) {
             await client.query('ROLLBACK');
             return { notFound: true };
         }
+        if (!eventChatChoice.canCreateEventChat(actor)) {
+            await client.query('ROLLBACK');
+            return { forbidden: true };
+        }
 
         const b = booking.rows[0];
         const slug = buildProvisioningSlug('bk', bookingId);
@@ -498,10 +506,17 @@ async function provisionBookingChatChannel({ pool, bookingId, userId, actor }) {
             RETURNING *, (xmax = 0) AS inserted
         `, [slug, name, description, bookingId, userId]);
         const channel = inserted.rows[0];
-        await client.query(
-            'INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2) ON CONFLICT (channel_id, user_id) DO NOTHING',
-            [channel.id, userId]
-        );
+        // The slug of an archived event chat is still taken; pressing the button must not reopen it.
+        if (channel.is_archived === true) {
+            await client.query('ROLLBACK');
+            return { archived: true };
+        }
+        for (const memberId of new Set([Number(userId), ...participantIds])) {
+            await client.query(
+                'INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2) ON CONFLICT (channel_id, user_id) DO NOTHING',
+                [channel.id, memberId]
+            );
+        }
 
         await client.query('COMMIT');
         return { channel, isNew: readInsertedFlag(channel), existingByLink: false };
@@ -621,7 +636,7 @@ router.post('/channels/:id/messages', async (req, res) => {
             return res.status(400).json({ error: 'Attachment and booking metadata are server-owned' });
         }
         const forwardedId = forwardedSourceId(metadata);
-        metadata = pickClientMetadata(metadata);
+        metadata = keepUrgentMention(req.user, pickClientMetadata(metadata));
         // Built-in sticker/GIF: the client names a catalog ID, the server decides the rest.
         const catalogMediaId = req.body.catalogMediaId;
         let catalogContentType = null;
@@ -2833,21 +2848,66 @@ router.get('/polls/:pollId/results', async (req, res) => {
 // v33.7.0: BOOKING-LINKED CHAT CHANNELS
 // ==========================================
 
-// POST /api/chat/booking-channel
+// POST /api/chat/booking-channel — open the event chat, or create it with the chosen participants
 router.post('/booking-channel', async (req, res) => {
     try {
         const pool = require('../db').pool;
         const { bookingId } = req.body;
         if (!bookingId || typeof bookingId !== 'string') return res.status(400).json({ error: 'bookingId required' });
 
+        const participantIds = eventChatChoice.parseParticipantIds(req.body.participantIds);
+        if (!participantIds) return res.status(400).json({ error: 'Invalid participantIds' });
+
         const userId = req.user.id || req.user.userId;
-        const result = await provisionBookingChatChannel({ pool, bookingId, userId, actor: req.user });
+        if (participantIds.length && eventChatChoice.canCreateEventChat(req.user)) {
+            if (!await canReadParkChatBooking(pool, req.user, bookingId)) return res.status(404).json({ error: 'Booking not found' });
+            const readers = await eventChatChoice.loadEventChatReaders(pool, bookingId, participantIds);
+            if (participantIds.some(id => !readers.has(id))) {
+                return res.status(403).json({ error: 'Хтось із вибраних людей не має доступу до цього свята', code: 'event_chat_participant_unavailable' });
+            }
+        }
+        const result = await provisionBookingChatChannel({ pool, bookingId, userId, actor: req.user, participantIds });
         if (result.notFound) return res.status(404).json({ error: 'Booking not found' });
+        if (result.forbidden) return res.status(403).json({ error: 'Чат свята створює менеджер', code: 'event_chat_create_required' });
+        if (result.archived) return res.status(409).json({ error: 'Чат цього свята в архіві', code: 'event_chat_archived' });
         if (result.existingByLink && !await requireChannelMemberOrRespond(result.channel.id, userId, res)) return;
+        if (!result.existingByLink) {
+            for (const id of participantIds) {
+                if (id !== Number(userId)) sendToUser(String(id), 'chat:channel-invite', { channelId: result.channel.id });
+            }
+        }
 
         res.json({ success: true, channel: result.channel, isNew: result.isNew });
     } catch (err) {
         log.error('[BookingChannel] Error', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/booking-channel/:bookingId/options — what the chat button of the event card should do
+router.get('/booking-channel/:bookingId/options', async (req, res) => {
+    try {
+        const pool = require('../db').pool;
+        const { bookingId } = req.params;
+        const userId = getCurrentUserId(req);
+        if (!await canReadParkChatBooking(pool, req.user, bookingId)) return res.status(404).json({ error: 'Booking not found' });
+        const existing = await pool.query(
+            `SELECT id FROM chat_channels
+              WHERE linked_booking_id = $1 AND COALESCE(is_archived, false) = false
+              ORDER BY id LIMIT 1`,
+            [bookingId]
+        );
+        if (existing.rows[0]) {
+            if (!await requireChannelMemberOrRespond(existing.rows[0].id, userId, res)) return;
+            return res.json({ success: true, channelId: existing.rows[0].id });
+        }
+        const canCreate = eventChatChoice.canCreateEventChat(req.user);
+        const people = canCreate
+            ? await eventChatChoice.listEventChatPeople(pool, { bookingId, callerId: userId, users: await chat.getChatUsers() })
+            : [];
+        res.json({ success: true, channelId: null, canCreate, people });
+    } catch (err) {
+        log.error('[BookingChannel] Options error', err);
         res.status(500).json({ success: false, error: 'Internal server error' });
     }
 });
@@ -3114,7 +3174,10 @@ router.patch('/preferences', async (req, res) => {
     try {
         const pool = require('../db').pool;
         const userId = req.user.id || req.user.userId;
-        const { accentColor, messageFont, chatSignature, moodEmoji, notificationSound, channelSounds, wallpaper } = req.body;
+        const { accentColor, messageFont, chatSignature, moodEmoji, notificationSound, channelSounds, wallpaper, pushHideText } = req.body;
+        if (pushHideText !== undefined && typeof pushHideText !== 'boolean') {
+            return res.status(400).json({ success: false, error: 'pushHideText must be true or false' });
+        }
         const sets = ['updated_at = NOW()'], vals = [];
         let idx = 1;
         if (accentColor !== undefined)       { sets.push(`accent_color = $${idx++}`); vals.push(accentColor); }
@@ -3124,6 +3187,7 @@ router.patch('/preferences', async (req, res) => {
         if (notificationSound !== undefined) { sets.push(`notification_sound = $${idx++}`); vals.push(notificationSound); }
         if (channelSounds !== undefined)     { sets.push(`channel_sounds = $${idx++}`); vals.push(JSON.stringify(channelSounds)); }
         if (wallpaper !== undefined)         { sets.push(`wallpaper = $${idx++}`); vals.push(wallpaper); }
+        if (pushHideText !== undefined)      { sets.push(`push_hide_text = $${idx++}`); vals.push(pushHideText); }
         vals.push(userId);
         await pool.query('INSERT INTO chat_user_preferences (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [userId]);
         await pool.query(`UPDATE chat_user_preferences SET ${sets.join(', ')} WHERE user_id = $${idx}`, vals);

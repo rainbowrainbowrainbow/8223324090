@@ -440,8 +440,11 @@ async function requireLiveReply(client, channelId, replyTo) {
     }
 }
 
-/** Saves the @mentions of active channel members other than the author; returns their ids. */
-async function storeMentions(db, { messageId, channelId, userId, content }) {
+/**
+ * Saves the @mentions of active channel members other than the author; returns their ids.
+ * Only an urgent mention enters the reminder ladder (chatMentionLadder): a NULL step never does.
+ */
+async function storeMentions(db, { messageId, channelId, userId, content, urgent = false }) {
     const logins = mentionedLogins(content);
     if (!logins.length) return [];
     const usersResult = await db.query(
@@ -453,8 +456,8 @@ async function storeMentions(db, { messageId, channelId, userId, content }) {
     for (const user of usersResult.rows) {
         if (user.id === userId) continue;
         await db.query(
-            'INSERT INTO chat_mentions (message_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-            [messageId, user.id]
+            'INSERT INTO chat_mentions (message_id, user_id, ladder_step) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+            [messageId, user.id, urgent ? 0 : null]
         );
         mentionedUserIds.push(user.id);
     }
@@ -499,7 +502,9 @@ async function sendMessage(channelId, userId, options) {
         `, [channelId, userId, seq, content, replyTo || null, clientMessageId, metadata ? JSON.stringify(metadata) : null, storedContentType]);
         const msg = msgResult.rows[0];
 
-        const mentionedUserIds = await storeMentions(client, { messageId: msg.id, channelId, userId, content });
+        const mentionedUserIds = await storeMentions(client, {
+            messageId: msg.id, channelId, userId, content, urgent: metadata?.urgentMention === true
+        });
 
         // Update sender's last_read_seq
         await client.query(

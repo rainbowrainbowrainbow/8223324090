@@ -445,11 +445,11 @@ test('registered profile KPI QA operator exercises both recipients and cleans on
         assert.equal((await request('GET', `/api/tasks/${transferred}?${contextQuery}`, undefined, primary.token)).status, 404);
         assert.equal((await request('GET', `/api/tasks/${shared}?${contextQuery}`, undefined, primary.token)).status, 200);
         const [ownAlert] = await inbox(primary);
-        const [primaryAlert] = await inbox(primary.peer);
         assert.equal(ownAlert.kpiCredit, 'self');
         assert.equal(ownAlert.read, true);
-        assert.equal(primaryAlert.kpiCredit, 'primary');
-        assert.equal(primaryAlert.message, 'Виконав(ла): Тестовий виконавець');
+        assert.equal(ownAlert.message, 'Виконав(ла): Тестовий виконавець');
+        // The peer authored and completed the transferred task (ACCESS-2026-12-26-task-author).
+        assert.deepEqual(await inbox(primary.peer), []);
 
         const unexpected = await db.query("INSERT INTO task_action_history (task_id, action_type) VALUES ($1,'unexpected') RETURNING id", [shared]);
         await assert.rejects(runOperator('finish'), /unregistered related records/);
@@ -798,6 +798,95 @@ test('park edition paginates all periods and disables legacy module writes', {
             assert.equal(roleAlerts.status, 200);
             assert.equal(roleAlerts.data.alerts.filter(alert => alert.type === 'control_completion').length, 1);
         }
+
+        // ACCESS-2026-12-26-task-author: the author follows a delegated task but gains no write rights.
+        const [author, outsider, assignee] = await Promise.all([
+            testActor('author', 'event_genix', 'animator'),
+            testActor('outsider', 'event_genix', 'animator'),
+            testActor('assignee', 'event_genix', 'animator')
+        ]);
+        const delegate = async (title, createdBy = author.id) => (await pool.query(`INSERT INTO tasks
+            (title, status, visibility, task_mode, owner_user_id, created_by_user_id, created_by, business_context)
+            VALUES ($1, 'todo', 'team', 'work', $2, $3, $4, 'event_genix') RETURNING id`,
+        [title, assignee.id, createdBy, createdBy ? null : 'system'])).rows[0].id;
+        const listed = async (query, actor) => {
+            const reply = await request('GET', `/api/tasks?${query}`, undefined, actor.token);
+            assert.equal(reply.status, 200, JSON.stringify(reply.data));
+            return reply.data;
+        };
+        const noticesFor = async (actor, taskId) => {
+            const reply = await request('GET', '/api/dashboard/alerts', undefined, actor.token);
+            assert.equal(reply.status, 200);
+            const inbox = await request('GET', allowedInbox, undefined, actor.token);
+            const inInbox = inbox.data.alerts.filter(alert => alert.eventKey.startsWith(`${taskId}:`)).length;
+            const inBell = reply.data.alerts.filter(alert => alert.type === 'control_completion'
+                && alert.eventKey.startsWith(`${taskId}:`)).length;
+            assert.equal(inBell, inInbox);
+            return inInbox;
+        };
+
+        const delegatedId = await delegate('Delegated list fixture');
+        await pool.query('INSERT INTO task_observers (task_id, user_id, access_level) VALUES ($1, $2, $3)',
+            [delegatedId, observer.id, 'watch']);
+        for (const query of ['mine=1', 'view=my']) {
+            const row = (await listed(query, author)).find(task => task.id === delegatedId);
+            assert.ok(row, `Author does not see the delegated task in ${query}`);
+            assert.equal(Number(row.observer_count), 0);
+            assert.ok(!(await listed(query, outsider)).some(task => task.id === delegatedId));
+        }
+        assert.ok(!(await listed('status=todo', author)).some(task => task.id === delegatedId),
+            'the general list keeps the role scope');
+        assert.equal((await request('GET', `/api/tasks/${delegatedId}`, undefined, author.token)).status, 200);
+        assert.equal((await request('GET', `/api/tasks/${delegatedId}`, undefined, outsider.token)).status, 404);
+
+        const snapshot = async () => (await pool.query(
+            'SELECT title, status, priority, owner_user_id, deadline, version FROM tasks WHERE id = $1', [delegatedId]
+        )).rows;
+        const untouched = await snapshot();
+        for (const [method, suffix, body] of [
+            ['PUT', '', { title: 'Forbidden author edit' }],
+            ['PATCH', '/status', { status: 'done' }],
+            ['PATCH', '/priority', { priority: 'high' }],
+            ['POST', '/complete', {}],
+            ['POST', '/reassign', { ownerUserId: author.id }],
+            ['POST', '/reschedule', { deadline: `${today}T18:00:00` }],
+            ['DELETE', '', undefined]
+        ]) {
+            const refused = await request(method, `/api/tasks/${delegatedId}${suffix}`, body, author.token);
+            assert.ok([403, 404].includes(refused.status), `${method} ${suffix}: ${refused.status}`);
+        }
+        const refusedBulk = await request('POST', '/api/tasks/bulk', { ids: [delegatedId], action: 'done' }, author.token);
+        assert.ok([403, 404].includes(refusedBulk.status), `bulk: ${refusedBulk.status}`);
+        assert.deepEqual(await snapshot(), untouched);
+
+        const finished = await Promise.all([1, 2].map(() =>
+            request('POST', `/api/tasks/${delegatedId}/complete`, {}, assignee.token)));
+        assert.deepEqual(finished.map(res => res.status).sort(), [200, 409]);
+        assert.ok((await listed('mine=1&status=done', author)).some(task => task.id === delegatedId));
+        assert.ok(!(await listed('mine=1&status=done', outsider)).some(task => task.id === delegatedId));
+        assert.equal((await request('GET', `/api/tasks/${delegatedId}`, undefined, author.token)).status, 200);
+        assert.equal(await noticesFor(author, delegatedId), 1);
+        assert.equal(await noticesFor(outsider, delegatedId), 0);
+
+        // The author closes the task themselves as an additional assignee: nothing to announce.
+        const selfClosed = await delegate('Delegated task closed by its author');
+        await pool.query('INSERT INTO task_co_assignees (task_id, user_id) VALUES ($1, $2)', [selfClosed, author.id]);
+        assert.equal((await request('POST', `/api/tasks/${selfClosed}/complete`, {}, author.token)).status, 200);
+        assert.equal(await noticesFor(author, selfClosed), 0);
+        // The full edit form records the same completion as a status change.
+        const editingAuthor = await testActor('editing_author');
+        const selfEdited = await delegate('Delegated task closed from the edit form', editingAuthor.id);
+        const edited = await request('PUT', `/api/tasks/${selfEdited}`, {
+            title: 'Delegated task closed from the edit form', status: 'done'
+        }, editingAuthor.token);
+        assert.equal(edited.status, 200, JSON.stringify(edited.data));
+        assert.equal(await noticesFor(editingAuthor, selfEdited), 0);
+
+        const systemTask = await delegate('System task without an author', null);
+        assert.equal((await request('POST', `/api/tasks/${systemTask}/complete`, {}, assignee.token)).status, 200);
+        // The only recipient is the technical "system" account (migration 098), never a person.
+        assert.deepEqual((await pool.query(`SELECT u.username FROM task_control_completion_inbox i
+            JOIN users u ON u.id = i.recipient_id WHERE i.task_id = $1`, [systemTask])).rows, [{ username: 'system' }]);
 
         await pool.query(`INSERT INTO tasks (title, status, visibility, task_mode, owner_user_id,
             created_by_user_id, business_context, completed_at)

@@ -6,9 +6,8 @@ const { MEMBER_MANAGED_BY } = require('../config/eventChat');
  * Event (booking) chat membership follows the staff on the event.
  *
  * `syncBookingChatMembers` takes the DESIRED set of staff user ids for one booking and, in one
- * transaction, creates the event channel when it does not exist yet, ends the membership of
- * people who are no longer on the event, adds the new ones and writes one system notice about
- * the change. A transaction-scoped advisory lock per booking serializes parallel changes, so a
+ * transaction, ends the membership of people who are no longer on the event, adds the new ones
+ * and writes one system notice about the change. It never creates a channel. A transaction-scoped advisory lock per booking serializes parallel changes, so a
  * replace-animator edit and a retry can never leave a half-changed member list. The function
  * does not read or change any booking field: callers compute the staff set from the canonical
  * booking modules (the protected booking contract stays untouched).
@@ -23,10 +22,6 @@ function uniquePositiveIds(values) {
     return [...seen].sort((a, b) => a - b);
 }
 
-function channelSlug(bookingDate, bookingId) {
-    return `event-${bookingDate}-${bookingId}`;
-}
-
 function buildNotice({ added, removed, names }) {
     const label = (ids) => ids.map((id) => names.get(id) || `#${id}`).join(', ');
     const parts = [];
@@ -35,11 +30,10 @@ function buildNotice({ added, removed, names }) {
     return `Склад події змінено — ${parts.join('; ')}`;
 }
 
-async function syncBookingChatMembers(pool, { bookingId, bookingDate, staffUserIds, actorUserId = null, broadcast = null, silent = false }) {
+async function syncBookingChatMembers(pool, { bookingId, staffUserIds, broadcast = null, silent = false }) {
     const id = String(bookingId || '').trim();
-    const date = String(bookingDate || '').trim();
-    if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-        throw Object.assign(new Error('bookingId and bookingDate (YYYY-MM-DD) are required'), { statusCode: 400 });
+    if (!id) {
+        throw Object.assign(new Error('bookingId is required'), { statusCode: 400 });
     }
     const desired = uniquePositiveIds(staffUserIds);
     const client = await pool.connect();
@@ -56,25 +50,13 @@ async function syncBookingChatMembers(pool, { bookingId, bookingDate, staffUserI
               ORDER BY id LIMIT 1`,
             [id]
         );
-        let created = false;
-        if (found.rows[0]) {
-            channelId = found.rows[0].id;
-        } else {
-            if (!desired.length) {
-                await client.query('COMMIT');
-                return { channelId: null, created: false, added: [], removed: [], unchanged: [] };
-            }
-            const insert = await client.query(
-                `INSERT INTO chat_channels (slug, name, description, is_default, type, linked_entity_type, linked_entity_key, created_by)
-                 VALUES ($1, $2, '', false, 'booking', 'booking', $3, $4)
-                 ON CONFLICT (slug) DO UPDATE SET updated_at = NOW(),
-                     linked_entity_key = COALESCE(chat_channels.linked_entity_key, EXCLUDED.linked_entity_key)
-                 RETURNING id`,
-                [channelSlug(date, id), `#event-${date}-${id}`, id, actorUserId || desired[0]]
-            );
-            channelId = insert.rows[0].id;
-            created = true;
+        // No active chat: the manager decides whether an event has one, so nothing is created here.
+        // This also covers a chat archived between the job's query and this transaction.
+        if (!found.rows[0]) {
+            await client.query('COMMIT');
+            return { channelId: null, added: [], removed: [], unchanged: [] };
         }
+        channelId = found.rows[0].id;
 
         const current = await client.query(
             'SELECT user_id, managed_by FROM chat_channel_members WHERE channel_id = $1',
@@ -101,9 +83,8 @@ async function syncBookingChatMembers(pool, { bookingId, bookingDate, staffUserI
             );
         }
 
-        // A brand-new channel needs no notice: everyone in it is "added" by definition.
         // silent (backfill) never writes a notice, so nobody is pinged by it.
-        if ((added.length || removed.length) && !created && !silent) {
+        if ((added.length || removed.length) && !silent) {
             const users = await client.query(
                 "SELECT id, COALESCE(NULLIF(name, ''), username) AS display_name FROM users WHERE id = ANY($1::int[])",
                 [[...added, ...removed]]
@@ -125,7 +106,6 @@ async function syncBookingChatMembers(pool, { bookingId, bookingDate, staffUserI
         await client.query('COMMIT');
         result = {
             channelId,
-            created,
             added,
             removed,
             unchanged: desired.filter((userId) => currentIds.includes(userId))
@@ -142,4 +122,4 @@ async function syncBookingChatMembers(pool, { bookingId, bookingDate, staffUserI
     return result;
 }
 
-module.exports = { syncBookingChatMembers, buildNotice, uniquePositiveIds, channelSlug };
+module.exports = { syncBookingChatMembers, buildNotice, uniquePositiveIds };

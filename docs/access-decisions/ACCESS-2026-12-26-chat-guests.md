@@ -17,8 +17,8 @@
 
 - Inviting, confirming, revoking and reading the guest chat need the existing `chat.channels.manage`
   **and** access to that event chat. No role or person gets a new right.
-- Having created the channel is not enough: event chats are created automatically on behalf of whichever
-  employee saved the booking.
+- Having created the channel is not enough: since ACCESS-2026-12-26-event-chat-choice anyone with `edit_booking`
+  can create an event chat, which is a wider group.
 - The owner did not name who gets the right. A separate «Може запрошувати гостей» capability would be a new
   decision.
 - A guest is not a CRM user. The credential is a random token in a cookie limited to `/api/guest-chat`;

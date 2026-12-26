@@ -4,7 +4,7 @@
  * Manager side of the event guest chat: links, confirmations and the conversation.
  *
  * Every route needs chat.channels.manage and access to that very event chat. Having created
- * the channel is not enough: event chats are created automatically on behalf of any employee.
+ * the channel is not enough: anyone with edit_booking can create an event chat.
  */
 
 const router = require('express').Router();

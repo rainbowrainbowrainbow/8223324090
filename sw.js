@@ -8,8 +8,8 @@
  * Registration is owned by the authenticated runtime in js/auth.js.
  */
 
-const CACHE_NAME = 'event-genix-v0.86.49';
-const API_CACHE_NAME = 'event-genix-api-v0.86.49';
+const CACHE_NAME = 'event-genix-v0.86.50';
+const API_CACHE_NAME = 'event-genix-api-v0.86.50';
 
 // Minimal offline shell. Large CRM modules and images use runtime cache only
 // after a client actually requests them.
@@ -801,7 +801,7 @@ async function clearPrivateCaches() {
 // ==========================================
 // PUSH NOTIFICATIONS (chat messages and task assignments)
 // ==========================================
-// Payloads carry routing ids and a who/where line only (services/chatPush.js).
+// Payloads carry routing ids and the lines this person allows on a lock screen (services/chatPush.js).
 // A tap never trusts a URL from the payload: the target is rebuilt from ids,
 // and the page re-checks access (chat list) or task state before showing it.
 

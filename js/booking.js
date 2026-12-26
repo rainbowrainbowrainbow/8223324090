@@ -9940,31 +9940,77 @@ async function validateCertificate() {
     }
 }
 
+async function requestBookingChat(url, options) {
+    const token = localStorage.getItem('pzp_token');
+    const response = await fetch(url, {
+        ...options,
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.success) return data;
+    const messages = {
+        403: 'Вас немає в чаті цього свята. Попросіть учасника чату додати вас',
+        404: 'Свято не знайдено або воно вам недоступне'
+    };
+    const known = ['event_chat_create_required', 'event_chat_archived', 'event_chat_participant_unavailable'].includes(data.code);
+    throw Object.assign(new Error('booking chat request failed'), {
+        userMessage: known ? data.error : messages[response.status]
+    });
+}
+
+// The manager decides whether the event gets a chat and who joins it. Returns user ids, or null.
+async function chooseBookingChatParticipants(people) {
+    const values = await formModal('Чат свята', [
+        {
+            key: 'create', type: 'checkboxGroup', label: 'Чи потрібен чат?', defaultValue: ['yes'],
+            options: [{ value: 'yes', label: 'Створити чат' }]
+        },
+        people.length ? {
+            key: 'participants', type: 'checkboxGroup', label: 'Хто буде в чаті',
+            hint: 'Ви теж будете в чаті. Працівники цього свята вже позначені.',
+            options: people.map(person => ({
+                value: person.id,
+                label: person.position ? person.name + ' · ' + person.position : person.name,
+                selected: person.suggested === true
+            }))
+        } : { key: 'participantsEmpty', type: 'note', text: 'Поки що нікого додати: це свято бачите лише ви. Чат буде тільки з вами.' }
+    ], { okText: 'Готово', icon: '💬', type: 'info' });
+    if (!values || !values.create.includes('yes')) return null;
+    return (values.participants || []).map(Number);
+}
+
 // v33.7.0: Open booking chat channel
 async function openBookingChat(bookingId) {
-    var token = localStorage.getItem('pzp_token');
-    var asyncWindow = typeof openAsyncNavigationWindow === 'function'
-        ? openAsyncNavigationWindow('Чат бронювання')
-        : null;
+    let asyncWindow = null;
     try {
-        var r = await fetch('/api/chat/booking-channel', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-            body: JSON.stringify({ bookingId: bookingId })
-        });
-        var data = await r.json();
-        if (data.success && data.channel) {
-            const chatUrl = '/chat.html?channelId=' + encodeURIComponent(data.channel.id);
-            if (typeof finishAsyncNavigationWindow === 'function') finishAsyncNavigationWindow(asyncWindow, chatUrl);
-            else if (asyncWindow && !asyncWindow.closed) asyncWindow.location.href = chatUrl;
-            else if (typeof openSafeNewTab === 'function') openSafeNewTab(chatUrl);
-            else window.open(chatUrl, '_blank', 'noopener,noreferrer');
-        } else {
-            if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(asyncWindow);
-            if (typeof showToast === 'function') showToast('Не вдалось відкрити чат', 'error');
+        const choice = await requestBookingChat('/api/chat/booking-channel/' + encodeURIComponent(bookingId) + '/options');
+        let channelId = choice.channelId;
+        if (!channelId) {
+            if (!choice.canCreate) {
+                showNotification('Чату цього свята ще немає. Його створює менеджер', 'info');
+                return;
+            }
+            const participantIds = await chooseBookingChatParticipants(choice.people);
+            if (!participantIds) return;
+            asyncWindow = typeof openAsyncNavigationWindow === 'function'
+                ? openAsyncNavigationWindow('Чат бронювання')
+                : null;
+            const created = await requestBookingChat('/api/chat/booking-channel', {
+                method: 'POST',
+                body: JSON.stringify({ bookingId, participantIds })
+            });
+            channelId = created.channel.id;
         }
+        const chatUrl = '/chat.html?channelId=' + encodeURIComponent(channelId);
+        // A phone blocks a new tab opened after a request, so an existing chat opens in this one.
+        if (choice.channelId && typeof isTouchDownloadDevice === 'function' && isTouchDownloadDevice()) window.location.assign(chatUrl);
+        else if (typeof finishAsyncNavigationWindow === 'function') finishAsyncNavigationWindow(asyncWindow, chatUrl);
+        else if (asyncWindow && !asyncWindow.closed) asyncWindow.location.href = chatUrl;
+        else if (typeof openSafeNewTab === 'function') openSafeNewTab(chatUrl);
+        else window.open(chatUrl, '_blank', 'noopener,noreferrer');
     } catch (e) {
         if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(asyncWindow);
+        showNotification(e.userMessage || 'Не вдалося відкрити чат. Перевірте звʼязок і спробуйте ще раз', 'error');
         console.error('openBookingChat:', e);
     }
 }

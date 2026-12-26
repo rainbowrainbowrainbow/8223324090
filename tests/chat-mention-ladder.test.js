@@ -10,7 +10,7 @@ const {
 
 const MENTION = {
     user_id: 2, channel_id: 5, sender_id: 1, sender_name: 'Олена', id: 5, name: 'Кухня', is_dm: false,
-    linked_entity_type: null, telegram_chat_id: '777'
+    linked_entity_type: null, telegram_chat_id: '777', content: 'Секретний текст', content_type: 'text', metadata: { urgentMention: true }, expires_at: null
 };
 
 // The SQL itself runs against PostgreSQL in tests/integration/chat-mention-ladder.integration.test.js.
@@ -49,7 +49,7 @@ describe('mention ladder', () => {
 
         const second = setup({ due: { 1: [{ id: 10, stale: false }] } });
         await second.run();
-        assert.deepEqual(second.told, ['telegram to 777: Тебе згадали в Кухня']);
+        assert.deepEqual(second.told, ['telegram to 777: Терміново: тебе згадали в Кухня']);
     });
 
     it('uses the intervals from the settings and passes a switched-off step silently', async () => {
@@ -91,11 +91,11 @@ describe('mention ladder', () => {
     it('writes who and where to Telegram, without a client name or message text', () => {
         const origin = 'https://example.test';
         assert.equal(buildMentionTelegramText({ channel: MENTION, senderName: 'Олена', origin }),
-            'Тебе згадали в Кухня\nОлена чекає: повідомлення ще не прочитано.\nhttps://example.test/chat.html?channelId=5');
+            'Терміново: тебе згадали в Кухня\nОлена чекає: повідомлення ще не прочитано.\nhttps://example.test/chat.html?channelId=5');
         const linked = buildMentionTelegramText({
             channel: { ...MENTION, name: 'Свято Марії', linked_entity_type: 'booking' }, senderName: 'Олена', origin: null
         });
-        assert.equal(linked, 'Тебе згадали в робочому чаті\nОлена чекає: повідомлення ще не прочитано.');
+        assert.equal(linked, 'Терміново: тебе згадали в робочому чаті\nОлена чекає: повідомлення ще не прочитано.');
     });
 });
 

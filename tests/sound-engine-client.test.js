@@ -220,6 +220,32 @@ test('the profile has separate chat and CRM switches: chat off leaves task sound
     p.window.close();
 });
 
+test('the text of notifications is switched on the server, and a failed save puts the switch back', async () => {
+    const p = mountPanel();
+    const calls = [];
+    let ok = true;
+    p.window.fetch = async (url, init = {}) => {
+        calls.push([url, init.method, init.body]);
+        return { ok, status: ok ? 200 : 500, json: async () => ({ success: true, preferences: { push_hide_text: true } }) };
+    };
+    const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+    delete p.panel.dataset.sndMounted;
+    p.window.SoundSettingsUI.mount(p.panel);
+    const box = p.panel.querySelector('[data-push-text]');
+    assert.equal(box.disabled, true, 'locked until the saved choice is known');
+    await settle();
+    assert.deepEqual([box.disabled, box.checked], [false, false]);
+    p.set('[data-push-text]', true);
+    await settle();
+    assert.deepEqual(calls.at(-1), ['/api/chat/preferences', 'PATCH', '{"pushHideText":false}']);
+    ok = false;
+    p.set('[data-push-text]', false);
+    await settle();
+    assert.equal(box.checked, true);
+    assert.match(p.panel.querySelector('[data-push-text-note]').textContent, /Не вдалося зберегти/);
+    p.window.close();
+});
+
 test('sounds off: volume, theme and preview are dimmed, locked and explained; on restores them', () => {
     const p = mountPanel();
     const controls = ['[data-snd-volume="master"]', '[data-snd-theme]', '.snd-actions [data-snd-preview]'];

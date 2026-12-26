@@ -3,10 +3,12 @@
 /**
  * services/chatPush.js — Web Push delivery for chat messages and task assignments.
  *
- * Privacy contract: a push payload never carries message text, file names,
- * voice/sticker previews or task titles. Lock screens are not private, so a
- * push only says who wrote and where; the app shows the content after the
- * user opens it and the server checks access again.
+ * What a lock screen may show (owner's decision, 2026-12-26): the first line of
+ * the message or the task title, unless the person turned it off in their
+ * profile (chat_user_preferences.push_hide_text). Then a push says only who and
+ * where. The choice is applied here, so hidden text never reaches the push
+ * service or the phone. Always hidden: the text of a self-deleting message and
+ * the name of a chat linked to a client record.
  */
 
 const crypto = require('node:crypto');
@@ -32,6 +34,8 @@ const TEST_PUSH_WINDOW_MAX = 5;
 const DEFAULT_VAPID_SUBJECT = 'mailto:admin@eventgenix.com';
 const MAX_NAME_LENGTH = 60;
 const MAX_CHANNEL_NAME_LENGTH = 40;
+const MAX_PREVIEW_LENGTH = 140;
+const PREVIEW_LABELS = Object.freeze({ gif: 'GIF', sticker: 'Стікер', audio: 'Голосове повідомлення', voice: 'Голосове повідомлення' });
 // The photo is named only by our own upload path: an outside address would tell its host who got a push.
 const AVATAR_PATH = /^\/uploads\/profile-avatars\/[\w-][\w.-]{0,200}$/;
 
@@ -43,7 +47,8 @@ function positiveInt(value) {
 function shortText(value, max) {
     const text = String(value ?? '').replace(/\s+/g, ' ').trim();
     if (!text) return '';
-    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+    // Never cut an emoji in half: its first unit alone is shown as a broken character.
+    return text.length > max ? `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : text;
 }
 
 function senderLabel(name) {
@@ -59,18 +64,24 @@ function placeLabel(channel) {
     return name ? ` в ${name}` : ' в робочому чаті';
 }
 
+/** One line of a chat message for a lock screen, or '' when there is nothing to show. */
+function messagePreview(message) {
+    if (!message || message.expiresAt || message.metadata?.ephemeral) return '';
+    return PREVIEW_LABELS[message.contentType] || shortText(message.content, MAX_PREVIEW_LENGTH);
+}
+
 /**
- * Builds the chat push payload from routing metadata only.
  * channel: { id, name, is_dm, linked_entity_type } — the row from chat_channels.
+ * preview: the line from messagePreview, or '' for a person who hides the text.
  */
-function buildChatPushPayload({ channelId, channel = null, senderName = '', senderAvatar = '' } = {}) {
+function buildChatPushPayload({ channelId, channel = null, senderName = '', senderAvatar = '', preview = '' } = {}) {
     const id = positiveInt(channelId ?? channel?.id);
     const isDm = Boolean(channel && (channel.is_dm || channel.isDm));
     return {
         v: 1,
         kind: 'chat',
         title: `${shortText(senderName, MAX_NAME_LENGTH) || 'Колега'}${placeLabel(channel)}`,
-        body: isDm ? DM_PUSH_BODY : CHAT_PUSH_BODY,
+        body: preview || (isDm ? DM_PUSH_BODY : CHAT_PUSH_BODY),
         ...(AVATAR_PATH.test(senderAvatar || '') ? { icon: senderAvatar } : {}),
         tag: id ? `chat-${id}` : 'chat',
         renotify: true,
@@ -80,25 +91,27 @@ function buildChatPushPayload({ channelId, channel = null, senderName = '', send
 }
 
 /** «Тебе згадали в Кухня»; in a direct message there is no place to name. */
-function mentionTitle(channel) {
-    return `Тебе згадали${placeLabel(channel)}`;
+function mentionTitle(channel, { urgent = false } = {}) {
+    return `${urgent ? 'Терміново: тебе' : 'Тебе'} згадали${placeLabel(channel)}`;
 }
 
 /** A mention has its own tag, so the next ordinary message in the chat does not replace it on the phone. */
-function buildMentionPushPayload({ repeat = false, ...message } = {}) {
+function buildMentionPushPayload({ repeat = false, urgent = false, ...message } = {}) {
     const payload = buildChatPushPayload(message);
     const sender = shortText(message.senderName, MAX_NAME_LENGTH) || 'Колега';
+    const line = message.preview ? `${sender}: ${message.preview}` : sender;
     return {
         ...payload,
         mention: true,
-        title: mentionTitle(message.channel),
-        body: repeat ? `${sender} · ще не прочитано` : sender,
+        title: mentionTitle(message.channel, { urgent }),
+        body: repeat ? `Ще не прочитано · ${line}` : line,
         tag: payload.channelId ? `mention-${payload.channelId}` : 'mention'
     };
 }
 
-function buildTaskPushPayload({ taskId, actorName = '', businessContext = null } = {}) {
+function buildTaskPushPayload({ taskId, taskTitle = '', actorName = '', businessContext = null } = {}) {
     const id = positiveInt(taskId);
+    const title = shortText(taskTitle, MAX_PREVIEW_LENGTH);
     const query = new URLSearchParams({ tab: 'myday' });
     if (id) query.set('pushTask', String(id));
     if (/^[a-z][a-z0-9_]{0,63}$/.test(businessContext || '')) query.set('businessContext', businessContext);
@@ -106,7 +119,7 @@ function buildTaskPushPayload({ taskId, actorName = '', businessContext = null }
         v: 1,
         kind: 'task',
         title: TASK_PUSH_TITLE,
-        body: `Нова задача від ${senderLabel(actorName)}`,
+        body: title ? `${title} · від ${senderLabel(actorName)}` : `Нова задача від ${senderLabel(actorName)}`,
         tag: id ? `task-${id}` : 'task',
         renotify: true,
         url: `/profile?${query}`,
@@ -355,12 +368,25 @@ function createChatPush(deps = {}) {
         }
     }
 
+    /** Which of these people hide the text on their phone. When the choice cannot be read, all of them do. */
+    async function loadTextHiders(pool, userIds) {
+        try {
+            const result = await pool.query(
+                'SELECT user_id FROM chat_user_preferences WHERE user_id = ANY($1::int[]) AND push_hide_text',
+                [userIds]
+            );
+            return new Set(result.rows.map((row) => Number(row.user_id)));
+        } catch (err) {
+            logger.warn('Could not read who hides push text: sending without it');
+            return new Set(userIds);
+        }
+    }
+
     /**
-     * Fire-and-forget push to channel members. The fourth argument is the
-     * message text from the legacy call site; it is accepted and dropped on purpose.
+     * Fire-and-forget push to channel members about a stored message (`content`, `contentType`, ...).
      * Mentioned members get the mention push instead of the ordinary one, also when they muted the chat.
      */
-    async function sendPushToChannel(channelId, senderUserId, senderName, _messageContent, { mentionedUserIds = [] } = {}) {
+    async function sendPushToChannel(channelId, senderUserId, senderName, message, { mentionedUserIds = [], urgent = false } = {}) {
         if (!state.ready) return { sent: 0, reason: 'not_ready' };
         try {
             const webpush = getWebpush();
@@ -386,15 +412,20 @@ function createChatPush(deps = {}) {
                 senderName,
                 senderAvatar: await senderAvatarPath(pool, senderUserId)
             };
-            const payload = JSON.stringify(buildChatPushPayload(about));
-            const mentionPayload = JSON.stringify(buildMentionPushPayload(about));
             const mentioned = new Set(mentionedUserIds.map(Number));
+            const hiders = await loadTextHiders(pool, [...new Set(subs.rows.map((sub) => Number(sub.user_id)))]);
+            const text = messagePreview(message);
+            const payloadFor = (userId) => {
+                const event = { ...about, preview: hiders.has(userId) ? '' : text };
+                return JSON.stringify(mentioned.has(userId)
+                    ? buildMentionPushPayload({ ...event, urgent }) : buildChatPushPayload(event));
+            };
 
             let sent = 0;
             for (const sub of subs.rows) {
                 const recipient = recipients.get(Number(sub.user_id));
                 if (!recipient || !await canReadChannel(pool, recipient, id)) continue;
-                deliver(pool, webpush, sub, mentioned.has(Number(sub.user_id)) ? mentionPayload : payload);
+                deliver(pool, webpush, sub, payloadFor(Number(sub.user_id)));
                 sent += 1;
             }
             return { sent };
@@ -404,8 +435,8 @@ function createChatPush(deps = {}) {
         }
     }
 
-    /** One more push about an unread mention. The caller has checked that the person may read the chat. */
-    async function sendMentionPush({ userId, channelId, channel, senderUserId, senderName, repeat = false } = {}) {
+    /** One more push about an unread urgent mention. The caller has checked that the person may read the chat. */
+    async function sendMentionPush({ userId, channelId, channel, senderUserId, senderName, message, repeat = false } = {}) {
         if (!state.ready) return { sent: 0, reason: 'not_ready' };
         const recipientId = positiveInt(userId);
         if (!recipientId || !positiveInt(channelId)) return { sent: 0, reason: 'bad_input' };
@@ -417,8 +448,10 @@ function createChatPush(deps = {}) {
                 [recipientId]
             );
             if (!subs.rows.length) return { sent: 0 };
+            const hidden = (await loadTextHiders(pool, [recipientId])).has(recipientId);
             const payload = JSON.stringify(buildMentionPushPayload({
-                channelId, channel, senderName, repeat,
+                channelId, channel, senderName, repeat, urgent: true,
+                preview: hidden ? '' : messagePreview(message),
                 senderAvatar: await senderAvatarPath(pool, senderUserId)
             }));
             for (const sub of subs.rows) deliver(pool, webpush, sub, payload);
@@ -429,7 +462,7 @@ function createChatPush(deps = {}) {
         }
     }
 
-    async function sendTaskAssignedPush({ recipientUserId, taskId, actorName, businessContext } = {}) {
+    async function sendTaskAssignedPush({ recipientUserId, taskId, taskTitle, actorName, businessContext } = {}) {
         if (!state.ready) return { sent: 0, reason: 'not_ready' };
         const userId = positiveInt(recipientUserId);
         if (!userId || !positiveInt(taskId)) return { sent: 0, reason: 'bad_input' };
@@ -441,7 +474,10 @@ function createChatPush(deps = {}) {
                 [userId]
             );
             if (!subs.rows.length) return { sent: 0 };
-            const payload = JSON.stringify(buildTaskPushPayload({ taskId, actorName, businessContext }));
+            const hidden = (await loadTextHiders(pool, [userId])).has(userId);
+            const payload = JSON.stringify(buildTaskPushPayload({
+                taskId, taskTitle: hidden ? '' : taskTitle, actorName, businessContext
+            }));
             for (const sub of subs.rows) deliver(pool, webpush, sub, payload);
             return { sent: subs.rows.length };
         } catch (err) {
@@ -472,6 +508,7 @@ module.exports = {
     isPushSubscription,
     buildChatPushPayload,
     buildMentionPushPayload,
+    messagePreview,
     mentionTitle,
     buildTaskPushPayload,
     buildTestPushPayload,

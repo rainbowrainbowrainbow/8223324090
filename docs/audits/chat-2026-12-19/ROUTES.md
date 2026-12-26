@@ -39,7 +39,8 @@ surface and work module, and game-zone scope. Responses go through `projectParkC
 | GET `/channels/:id/substitutions` | member | 403 |
 | GET `/channels/:id/read-receipts` | member; a moderator sees more | 403 |
 | POST `/dm` | target must be a chat participant | 403 |
-| POST `/booking-channel`, GET `/booking-channel/:bookingId` | visible booking, then member | 404 |
+| POST `/booking-channel`, GET `/booking-channel/:bookingId` | visible booking, then member; creating also needs `edit_booking` | 404 |
+| GET `/booking-channel/:bookingId/options` | visible booking, then member of an existing chat; people only with `edit_booking` | 404 |
 | POST `/room-channels/init` | `chat.channels.manage` and timeline access | 403 |
 | GET `/room-channels/:lineId/history` | member; bookings need the right to view details and contacts | 403 |
 

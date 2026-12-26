@@ -889,7 +889,10 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('js/timeline.js', "canAccess('edit_booking')", { enforces: true }),
             source('js/leads-page.js', "canAccess('edit_booking')", { enforces: true })
         ],
-        backendConsumers: [source('services/bookingVisibility.js', "canUseAction(user, 'edit_booking')", { enforces: true })],
+        backendConsumers: [
+            source('services/bookingVisibility.js', "canUseAction(user, 'edit_booking')", { enforces: true }),
+            source('services/eventChatChoice.js', "resolveCapability(user, 'edit_booking'", { enforces: true, notes: 'Creates the event chat of a visible booking.' })
+        ],
         apiConsumers: [
             api('routes/bookings.js', '/api/bookings edit endpoints', 'edit_booking'),
             api('routes/banquets.js', '/api/banquets booking endpoints', 'edit_booking')
@@ -1336,6 +1339,15 @@ const ACTION_PERMISSIONS = Object.freeze([
         backendConsumers: [source('services/chatAnnounceAccess.js', 'function canPostChatAnnouncements', { enforces: true })],
         apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages, /upload, /schedule, /ephemeral and /poll, POST /api/chat/messages/:id/forward and /thread in announce channels', null, 'Enforced by canPostChatAnnouncements, again when a scheduled message is delivered; holders of chat.messages.moderate may also post.')],
         notes: 'AC-20/AC-37. Replaces the senior_manager role literal; defaults keep who could post before (moderation holders plus senior_manager).'
+    }),
+    action({
+        key: 'chat.mentions.urgent', label: 'Термінові згадки в чаті', group: 'chat',
+        defaultRoles: ['creator', 'director', 'admin', 'senior_manager'], risk: 'high',
+        accessFixStream: 'S5',
+        backendConsumers: [source('services/chatUrgentMentionAccess.js', 'function keepUrgentMention', { enforces: true })],
+        frontendConsumers: [source('js/chat-page.js', "canAccess('chat.mentions.urgent')", { enforces: true })],
+        apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages', null, 'Enforced by keepUrgentMention: without the right the message is stored as an ordinary one.')],
+        notes: 'ACCESS-2026-12-26-urgent-mentions. An urgent mention repeats the push and then writes to Telegram; an ordinary one is a single push.'
     }),
     action({
         key: 'chat.summary.generate', label: 'Резюме чату', group: 'chat',

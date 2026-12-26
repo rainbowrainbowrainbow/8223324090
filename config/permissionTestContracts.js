@@ -252,7 +252,7 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         backendScenario: 'booking edit visibility/mutation routes',
         mutation: true,
         sensitive: true,
-        testFiles: ['tests/booking-visibility.test.js', 'tests/booking-status-actions.test.js']
+        testFiles: ['tests/booking-visibility.test.js', 'tests/booking-status-actions.test.js', 'tests/chat-channel-provisioning.test.js']
     }),
     'delete_booking': actionContract('delete_booking', {
         backendScenario: 'booking delete/cancel routes',
@@ -365,6 +365,7 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     'hr.schedule.supervise': actionContract('hr.schedule.supervise', { backendScenario: 'reserved registry key (role preset resolution only)', sensitive: true, testFiles: ['tests/access-fix-registry.test.js'], notes: 'Reserved for access-fix stream S4: role presets resolve, per-user grants are refused until the stream lands the server guard.' }),
     'chat.channels.manage': actionContract('chat.channels.manage', { backendScenario: 'POST /api/chat/channels, POST/DELETE /api/chat/channels/:id/members, PATCH/DELETE /api/chat/channels/:id, POST /api/chat/room-channels/init, /api/event-guest-chat/:channelId/*', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-channel-manage-authz.test.js', 'tests/event-guest-chat.test.js'] }),
     'chat.announcements.post': actionContract('chat.announcements.post', { backendScenario: 'POST /api/chat/channels/:id/messages in announce channels', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js'] }),
+    'chat.mentions.urgent': actionContract('chat.mentions.urgent', { backendScenario: 'POST /api/chat/channels/:id/messages with metadata.urgentMention', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-urgent-mention.test.js'] }),
     'chat.messages.moderate': actionContract('chat.messages.moderate', { backendScenario: "DELETE /api/chat/messages/:id (others' messages), PATCH /api/chat/messages/:id/important", sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-channel-manage-authz.test.js', 'tests/chat-touch-mute.test.js'] }),
     'chat.summary.generate': actionContract('chat.summary.generate', { backendScenario: 'POST /api/summary/channel/:id, POST /api/summary/all, GET /api/summary/history, GET /api/summary/usage', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-summary-access.test.js'] }),
     // access-fix:S6a

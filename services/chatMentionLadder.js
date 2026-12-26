@@ -1,8 +1,9 @@
 'use strict';
 
 /**
- * An unread @mention is told about again: the first push leaves with the message (chatPush), then
- * this job repeats the push, then it writes to Telegram. `chat_mentions.ladder_step` is how far a
+ * An unread urgent @mention is told about again: the first push leaves with the message (chatPush),
+ * then this job repeats the push, then it writes to Telegram. An ordinary mention has no
+ * `ladder_step` and gets the first push only (owner's decision, 2026-12-26). `chat_mentions.ladder_step` is how far a
  * mention has gone, so a restart or a second server instance never repeats a step: a step is claimed
  * in the database before anything is sent, and a send that fails is not tried again.
  */
@@ -34,6 +35,7 @@ const CLAIM_SQL = `
 
 const UNREAD_SQL = `
     SELECT mention.user_id, message.channel_id, message.user_id AS sender_id,
+           message.content, message.content_type, message.metadata, message.expires_at,
            COALESCE(NULLIF(sender.name, ''), sender.username) AS sender_name,
            channel.id, channel.name, channel.is_dm, channel.linked_entity_type,
            person.telegram_chat_id
@@ -82,11 +84,11 @@ async function saveMentionLadder(db, value) {
     return ladder;
 }
 
-/** Who and where only, the same as in a push: message text stays inside the CRM. */
+/** Who and where only: message text stays inside the CRM and the person's own push. */
 function buildMentionTelegramText({ channel, senderName, origin }) {
     const { mentionTitle } = require('./chatPush');
     const link = origin ? `\n${origin}/chat.html?channelId=${channel.id}` : '';
-    return `${mentionTitle(channel)}\n${senderName || 'Колега'} чекає: повідомлення ще не прочитано.${link}`;
+    return `${mentionTitle(channel, { urgent: true })}\n${senderName || 'Колега'} чекає: повідомлення ще не прочитано.${link}`;
 }
 
 function defaultTelegram(chatId, text) {
@@ -118,7 +120,8 @@ async function checkChatMentionLadder(deps = {}) {
             minutes: repeatMinutes,
             send: (row) => sendPush({
                 userId: row.user_id, channelId: row.channel_id, channel: row,
-                senderUserId: row.sender_id, senderName: row.sender_name, repeat: true
+                senderUserId: row.sender_id, senderName: row.sender_name, repeat: true,
+                message: { content: row.content, contentType: row.content_type, metadata: row.metadata, expiresAt: row.expires_at }
             })
         }
     ];

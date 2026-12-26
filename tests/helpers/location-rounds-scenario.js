@@ -5,6 +5,7 @@ const { randomBytes } = require('node:crypto');
 const { createTask } = require('../../services/taskEngine');
 const { closeRoundItem, roundView, runLocationRounds, scanLocation } = require('../../services/locationRounds');
 const rules = require('../../services/locationRoundRules');
+const { checkRecurringTasks } = require('../../services/recurringTaskWorker');
 
 const PARK = { lat: 10, lng: 20 };
 const HOME_IP = '203.0.113.7';
@@ -91,6 +92,9 @@ async function runLocationRoundScenario(pool) {
             `SELECT count(*)::int AS n FROM tasks WHERE source_module = 'location_rounds' AND source_id = $1`, [`${ruleId}:${day(2)}`])).rows[0].n, 1);
         const view = user => roundView(pool, { taskId: first.task_id, user, scope, now: at(day(2), '09:00') });
         assert.deepEqual((await view(ira)).items.map(item => item.section), ['manual', 'scan', 'scan', 'final']);
+
+        // The minute scheduler calls the round with its own clock value.
+        await checkRecurringTasks({ db: pool, now: at(day(2), '08:30').getTime() });
 
         // A schedule change adds the new person without removing anybody.
         await rejects(scanLocation(pool, { code: locations[0].code, user: olia, businessContext, now: at(day(2), '09:00') }), 'ROUND_NOT_ON_SHIFT');

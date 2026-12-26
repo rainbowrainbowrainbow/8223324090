@@ -112,7 +112,7 @@ async function checkRecurringTasks({ db = pool, now = Date.now() } = {}) {
     const scheduleTasks = await createParkScheduleDeadlineTasks(db, createTask, date);
     if (scheduleTasks) log.info('Park schedule tasks created', { date, count: scheduleTasks });
     const rounds = await runLocationRounds(db, createTask, {
-        now, onError: (error, rule) => log.error('Location round failed', { ruleId: rule.id, code: error.code, message: error.message })
+        now: new Date(now), onError: (error, rule) => log.error('Location round failed', { ruleId: rule.id, code: error.code, message: error.message })
     });
     if (rounds) log.info('Location rounds created', { date, count: rounds });
 }

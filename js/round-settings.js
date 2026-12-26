@@ -71,7 +71,7 @@
             <p class="lr-hint">Після заміни старий код одразу перестає діяти, тому новий треба надрукувати й повісити.</p>
             <button type="button" class="lr-primary" data-print="">Надрукувати всі</button>
             <ul class="lr-list">${places.map(item => `<li class="lr-line"><span><b>${esc(item.title)}</b>
-                ${item.codeRotatedAt ? `<small>Замінено ${stamp(item.codeRotatedAt)}</small>` : ''}</span>
+                ${item.codeRotatedAt ? `<small>Діє з ${stamp(item.codeRotatedAt)}</small>` : ''}</span>
                 <span class="lr-actions"><button type="button" data-print="${item.locationId}" aria-label="Друк: ${esc(item.title)}">Друк</button>
                 <button type="button" class="lr-danger" data-rotate="${item.locationId}" data-name="${esc(item.title)}">Замінити</button></span></li>`).join('')}</ul>`);
     }

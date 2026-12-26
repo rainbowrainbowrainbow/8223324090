@@ -182,7 +182,7 @@ test('shared Windows login works across CRM instances, single-use exchanges and 
                     '440_location_console_diagnostic_events.sql', '441_location_console_diagnostic_request.sql',
                     '442_location_console_audio_permissions.sql', '443_location_console_audio_permission_management.sql',
                     '444_location_console_diagnostic_music_reason.sql', '446_location_console_telegram_binding.sql',
-                    '447_location_console_telegram_status.sql']) {
+                    '447_location_console_telegram_status.sql', '450_location_console_application_faults.sql']) {
                     await pools[0].query(readFileSync(path.resolve(__dirname, '../db/migrations', migration), 'utf8'));
                 }
                 const primary = 'egaudio_' + randomBytes(32).toString('base64url');

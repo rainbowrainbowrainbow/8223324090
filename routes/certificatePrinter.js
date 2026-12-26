@@ -4,9 +4,12 @@ const express = require('express');
 const QRCode = require('qrcode');
 const { buildCertificateCheckUrl } = require('../services/certificates');
 const orders = require('../services/certificatePrintOrders');
+const stations = require('../services/certificatePrinterStations');
+const { createLocationConsoleDiagnosticIngest } = require('../services/locationConsoleDiagnostics');
 
 function createCertificatePrinterRouter(pool, env = process.env) {
     const router = express.Router({ caseSensitive: true, strict: true });
+    const ingestDiagnostics = createLocationConsoleDiagnosticIngest(pool);
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' });
     router.use((req, res, next) => {
         res.set('Cache-Control', 'no-store');
@@ -17,12 +20,14 @@ function createCertificatePrinterRouter(pool, env = process.env) {
         next();
     });
 
-    router.post('/:deviceId/claim', async (req, res, next) => {
+    router.post(['/:deviceId/claim', '/:deviceId/claims/:claimId'], async (req, res, next) => {
         const target = req.certificatePrinterTarget;
         if (req.params.deviceId !== target.deviceId) return res.sendStatus(404);
+        const claimId = req.params.claimId?.toLowerCase();
+        if (claimId !== undefined && !orders.UUID.test(claimId)) return res.sendStatus(400);
         let job;
         try {
-            job = await orders.claim(pool, target);
+            job = claimId === undefined ? await orders.claim(pool, target) : await orders.claimRecoverable(pool, target, claimId);
             if (!job) return res.json({ job: null });
             const date = today.format(new Date());
             // Existing orders may still contain one of the previous batch sizes.
@@ -41,9 +46,33 @@ function createCertificatePrinterRouter(pool, env = process.env) {
             })));
             return res.json({ job: { id: job.id, certificates } });
         } catch (error) {
-            if (job) await orders.finish(pool, target, job.id, 'failed').catch(() => {});
+            if (job && claimId === undefined) await orders.finish(pool, target, job.id, 'failed').catch(() => {});
             return next(error);
         }
+    });
+
+    router.post('/:deviceId/heartbeat', async (req, res, next) => {
+        const target = req.certificatePrinterTarget;
+        if (req.params.deviceId !== target.deviceId) return res.sendStatus(404);
+        const report = stations.normalizeHeartbeat(req.body);
+        if (!report) return res.status(400).json({ error: 'invalid_station_status' });
+        try {
+            await stations.recordHeartbeat(pool, target, report);
+            return res.sendStatus(204);
+        } catch (error) { return next(error); }
+    });
+
+    router.post('/:deviceId/diagnostics', express.json({ limit: '8kb' }), async (req, res, next) => {
+        const { deviceId, locationId } = req.certificatePrinterTarget;
+        if (req.params.deviceId !== deviceId) return res.sendStatus(404);
+        const { events } = req.body ?? {};
+        if (!Array.isArray(events) || events.some(event => event?.area !== 'Application' || event.faultSource !== 'PrinterWindow')) {
+            return res.status(400).json({ error: 'invalid_station_diagnostics' });
+        }
+        try {
+            const receipt = await ingestDiagnostics({ scopeId: locationId, deviceId }, req.body);
+            return receipt ? res.json(receipt) : res.status(400).json({ error: 'invalid_station_diagnostics' });
+        } catch (error) { return next(error); }
     });
 
     router.post('/:deviceId/:id/result', async (req, res, next) => {

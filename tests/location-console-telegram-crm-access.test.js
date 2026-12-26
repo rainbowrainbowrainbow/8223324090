@@ -349,8 +349,10 @@ test('the Telegram backup checks the verified CRM identity and current location 
         const reserve = 'parkrozvag-reserve';
         const chat = { id: -701003, type: 'supergroup' };
         const from = { id: 701001 };
+        const fixtureToken = '123456:fixture-only';
         const replies = [];
-        subtest.mock.method(require('../services/telegram'), 'telegramRequest', async (method, payload) => {
+        subtest.mock.method(require('../services/telegram'), 'telegramRequest', async (method, payload, options) => {
+            assert.equal(options.ownedToken, fixtureToken);
             if (method === 'getMe') return { ok: true, result: { username: 'MySuperReport_bot', is_bot: true } };
             assert(['sendMessage', 'answerCallbackQuery'].includes(method));
             replies.push(payload);
@@ -360,6 +362,8 @@ test('the Telegram backup checks the verified CRM identity and current location 
         const staging = express();
         const env = {
             NODE_ENV: 'production',
+            TELEGRAM_BOT_TOKEN: fixtureToken,
+            EVENT_GENIX_PARKROZVAG_OPERATOR_AUDIT: '1',
             EVENT_GENIX_PARKROZVAG_AUDIO_PILOT: JSON.stringify({
                 chatId: String(chat.id), senderId: String(from.id), operatorId: '42',
                 stateKey: Buffer.alloc(32, 1).toString('base64url'),
@@ -408,8 +412,12 @@ test('the Telegram backup checks the verified CRM identity and current location 
         await routing.acknowledgeAnnouncement(scope, reserve, { ...announcement, status: 'playing' });
         await routing.acknowledgeAnnouncement(scope, reserve, { ...announcement, status: 'played' });
         assert.equal(await click(play.callback_data), true);
-        assert.match(replies.at(-1).text, /відтворено повністю/);
-        assert.equal(await routing.claimAnnouncement(scope, reserve), null);
+        assert.match(replies.at(-1).text, /Команду прийнято/);
+        const repeated = await routing.claimAnnouncement(scope, reserve);
+        assert.notEqual(repeated.requestId, announcement.requestId);
+        assert.equal(repeated.targetId, reserve);
+        await routing.acknowledgeAnnouncement(scope, reserve, { ...repeated, status: 'playing' });
+        await routing.acknowledgeAnnouncement(scope, reserve, { ...repeated, status: 'played' });
 
         await handle({ message: { chat, from, text: '/pult' } });
         await click(replies.at(-1).reply_markup.inline_keyboard[0][0].callback_data);

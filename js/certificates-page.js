@@ -33,6 +33,8 @@
         printTimer: null,
         printOrderId: null,
         printRequest: null,
+        printHistoryRevision: 0,
+        reprintOrder: null,
         checkVersion: 0,
         checkCert: null,
         redeemSubmitting: false
@@ -412,8 +414,13 @@
             const feature = await certificatePrintRequest('');
             if (context !== getLegacyBusinessSurfaceContextKey('certificates')) return;
             option.classList.toggle('hidden', !feature.enabled || typeof crypto.randomUUID !== 'function');
+            $('certPrintHistory').classList.toggle('hidden', !feature.enabled);
+            if (feature.enabled) void refreshPrintHistory();
         } catch {
-            option.classList.add('hidden');
+            if (context === getLegacyBusinessSurfaceContextKey('certificates')) {
+                option.classList.add('hidden');
+                $('certPrintHistory').classList.add('hidden');
+            }
         }
     }
 
@@ -424,6 +431,104 @@
         failed: 'Етикетки не передано. Перевірте стан пульта й принтера. Сертифікати збережено.',
         unknown: 'Статус друку невідомий. Перевірте чергу Windows і відбиток перед повтором.'
     };
+
+    const PRINT_ORDER_LABELS = {
+        queued: 'У черзі', processing: 'Готується', submitted: 'Передано у Windows',
+        failed: 'Не передано', unknown: 'Потрібна перевірка'
+    };
+    const PRINT_STATION_LABELS = {
+        unseen: 'Ще не виходив на зв’язок', ready: 'Готовий', paused: 'Пауза', offline: 'Офлайн', blocked: 'Потребує уваги'
+    };
+    const PRINT_STATION_REASONS = {
+        PrinterNotSelected: 'Не вибрано принтер', PrinterQueueUnavailable: 'Черга Windows недоступна',
+        PrinterPaused: 'Принтер на паузі', PrinterPaperOut: 'Немає паперу', PrinterJam: 'Застряг папір',
+        PrinterDoorOpen: 'Відкрита кришка', PrinterError: 'Помилка принтера', PrinterOffline: 'Принтер офлайн',
+        PrinterWorkOffline: 'Черга в режимі офлайн', PrinterFormatUnsupported: 'Непідтримуваний формат етикетки',
+        Failed: 'Помилка друку'
+    };
+
+    async function refreshPrintHistory() {
+        const context = getLegacyBusinessSurfaceContextKey('certificates');
+        const revision = ++state.printHistoryRevision;
+        const current = () => state.mode === 'batch' && revision === state.printHistoryRevision &&
+            context === getLegacyBusinessSurfaceContextKey('certificates');
+        const status = $('certPrintHistoryStatus');
+        try {
+            const [{ items }, { station }] = await Promise.all([
+                certificatePrintRequest('/history'), certificatePrintRequest('/station')
+            ]);
+            if (!current()) return;
+            const label = PRINT_STATION_REASONS[station?.reason] || PRINT_STATION_LABELS[station?.state] || 'Недоступний';
+            const stationText = ['Принтер', label, station?.queueName].filter(Boolean).join(' · ');
+            if ($('certPrintStation').textContent !== stationText) $('certPrintStation').textContent = stationText;
+            if ($('certReprintDialog').open) return;
+            const list = $('certPrintOrders');
+            const focusedId = document.activeElement?.dataset.reprintOrder;
+            list.replaceChildren(...items.map(item => {
+                const row = document.createElement('li');
+                const text = document.createElement('span');
+                text.textContent = [
+                    item.eventName || 'Пакет сертифікатів', item.quantity ? `${item.quantity} шт.` : '',
+                    formatDateTime(item.createdAt), PRINT_ORDER_LABELS[item.status], item.reprintOf ? 'Повторний друк' : ''
+                ].filter(Boolean).join(' · ');
+                row.append(text);
+                if (item.canReprint) {
+                    const action = document.createElement('button');
+                    action.type = 'button';
+                    action.className = 'btn-page-secondary';
+                    action.textContent = 'Повторити друк';
+                    action.dataset.reprintOrder = item.id;
+                    action.addEventListener('click', () => void confirmReprint(item.id, action));
+                    row.append(action);
+                }
+                return row;
+            }));
+            if (focusedId) {
+                const successor = Array.from(list.querySelectorAll('[data-reprint-order]'))
+                    .find(button => button.dataset.reprintOrder === focusedId);
+                (successor || $('certPrintHistoryTitle')).focus({ preventScroll: true });
+            }
+            status.textContent = items.length ? '' : 'Замовлень на друк ще немає.';
+        } catch {
+            if (current()) status.textContent = 'Не вдалося оновити історію друку та стан принтера.';
+        }
+    }
+
+    async function confirmReprint(orderId, action) {
+        const dialog = $('certReprintDialog');
+        if (state.reprintOrder || dialog.open || !action.isConnected) return;
+        const context = getLegacyBusinessSurfaceContextKey('certificates');
+        const current = () => state.mode === 'batch' && context === getLegacyBusinessSurfaceContextKey('certificates');
+        if (typeof dialog.showModal !== 'function') {
+            $('certPrintHistoryStatus').textContent = 'Для підтвердження повторного друку оновіть браузер.';
+            return;
+        }
+        dialog.returnValue = '';
+        dialog.showModal();
+        await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+        if (dialog.returnValue !== 'confirm' || !current()) return;
+        state.reprintOrder = orderId;
+        action.setAttribute('aria-disabled', 'true');
+        const status = $('certPrintHistoryStatus');
+        status.textContent = 'Додаємо завдання в чергу…';
+        try {
+            const url = `${API_BASE}/certificates/batch-print/${encodeURIComponent(orderId)}/reprint`;
+            const response = await apiFetchWithAuthRetry(url, {
+                method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ confirmed: true })
+            });
+            const result = await response?.json();
+            if (!response?.ok) throw new Error(result?.error || 'Не вдалося повторити друк.');
+            if (current()) {
+                followBatchPrint(result, context);
+                await refreshPrintHistory();
+            }
+        } catch (error) {
+            if (current()) status.textContent = error.message || 'Не вдалося повторити друк.';
+        } finally {
+            state.reprintOrder = null;
+            action.removeAttribute('aria-disabled');
+        }
+    }
 
     function followBatchPrint(order, context) {
         const status = $('certBatchPrintStatus');
@@ -444,7 +549,7 @@
                         if (state.printOrderId === order.id) status.textContent = 'Не вдалося оновити стан друку. Сертифікати збережено.';
                     }
                 }, 3000);
-            }
+            } else if (state.mode === 'batch') void refreshPrintHistory();
         };
         update(order);
     }
@@ -723,6 +828,7 @@
             }
             renderBatchResult(result.certificates || []);
             followBatchPrint(result.printOrder, context);
+            if (result.printOrder) void refreshPrintHistory();
             if (data.printRequest) {
                 state.printRequest = null;
                 try { sessionStorage.removeItem('eventGenixCertificatePrintRequest'); } catch { /* already cleared in memory */ }
@@ -974,6 +1080,7 @@
         $('certificatePageForm')?.addEventListener('submit', handleSingleSubmit);
         $('certificateBatchPageForm')?.addEventListener('submit', handleBatchSubmit);
         $('certBatchCopyBtn')?.addEventListener('click', copyBatchCodes);
+        $('certPrintRefresh')?.addEventListener('click', () => void refreshPrintHistory());
         $('certificatePageDetailClose')?.addEventListener('click', closeDetail);
         $('certificatePageDetailModal')?.addEventListener('click', (event) => {
             if (event.target === $('certificatePageDetailModal')) closeDetail();

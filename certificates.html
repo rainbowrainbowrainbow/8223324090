@@ -238,6 +238,25 @@
                         <div id="certBatchCodes" class="cert-batch-codes"></div>
                         <button type="button" class="btn-page-secondary" id="certBatchCopyBtn">Копіювати всі коди</button>
                     </aside>
+                    <section id="certPrintHistory" class="cert-print-history hidden" aria-labelledby="certPrintHistoryTitle">
+                        <div class="cert-print-history-header">
+                            <h3 id="certPrintHistoryTitle" tabindex="-1">Історія друку</h3>
+                            <button type="button" class="btn-page-secondary" id="certPrintRefresh">Оновити стан</button>
+                        </div>
+                        <p id="certPrintStation" role="status" class="form-hint"></p>
+                        <ul id="certPrintOrders" class="cert-print-orders"></ul>
+                        <p id="certPrintHistoryStatus" role="status" class="form-hint"></p>
+                    </section>
+                    <dialog id="certReprintDialog" class="cert-reprint-dialog" aria-labelledby="certReprintTitle" aria-describedby="certReprintHint">
+                        <form method="dialog">
+                            <h3 id="certReprintTitle">Повторити друк?</h3>
+                            <p id="certReprintHint">Перевірте чергу Windows та етикетки. Буде надруковано ті самі QR-коди.</p>
+                            <div class="cert-form-actions">
+                                <button value="cancel" class="btn-page-secondary" autofocus>Скасувати</button>
+                                <button value="confirm" class="btn-page-primary">Підтвердити друк</button>
+                            </div>
+                        </form>
+                    </dialog>
                 </div>
             </section>
         </main>

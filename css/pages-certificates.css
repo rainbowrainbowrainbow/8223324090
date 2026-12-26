@@ -508,6 +508,46 @@ body.dark-mode .cert-check-result[data-cert-check-state="used"] .cert-page-badge
     cursor: pointer;
 }
 
+.cert-print-history { min-inline-size: 0; margin-block-start: 16px; }
+.cert-print-history.hidden { display: none; }
+.cert-print-history-header,
+.cert-print-orders li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+.cert-print-orders { list-style: none; padding: 0; }
+.cert-print-orders li { padding-block: 8px; overflow-wrap: anywhere; }
+.cert-print-history button { min-block-size: 44px; }
+
+.cert-reprint-dialog {
+    inline-size: min(28rem, calc(100% - 2rem));
+    max-block-size: calc(100% - 2rem);
+    box-sizing: border-box;
+    padding: 20px;
+    border: 1px solid currentColor;
+    border-radius: 12px;
+    background: Canvas;
+    color: CanvasText;
+    color-scheme: light;
+}
+body.dark-mode .cert-reprint-dialog { color-scheme: dark; }
+.cert-reprint-dialog:modal {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.cert-reprint-dialog::backdrop {
+    background: rgb(0 0 0 / 55%);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+.cert-reprint-dialog button { min-block-size: 44px; }
+
 #certBatchPrintQr {
     flex: 0 0 auto;
     width: 18px;

@@ -27,7 +27,10 @@ function readParkRozvagPilot(env) {
     return {
         origin: new URL(origin), chatId, senderId, operatorId, stateKey,
         login: { deviceId: primaryId, locationId, locationName: 'ParkRozvag', operatorIds: new Set([operatorId]) },
-        audio: JSON.stringify({ primaryId, reserveId, primaryTokenSha256, reserveTokenSha256 }),
+        audio: JSON.stringify({
+            primaryId, reserveId, primaryTokenSha256, reserveTokenSha256,
+            ...(env.EVENT_GENIX_PARKROZVAG_OPERATOR_AUDIT === '1' ? { operatorAuditEnabled: true } : {}),
+        }),
     };
 }
 

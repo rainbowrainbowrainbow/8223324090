@@ -35,6 +35,7 @@ const { BUSINESS_CERTIFICATE_FILTER, prepareTrustedQaCertificate, registerTruste
 const { createLogger } = require('../utils/logger');
 const QRCode = require('qrcode');
 const printOrders = require('../services/certificatePrintOrders');
+const printerStations = require('../services/certificatePrinterStations');
 
 const log = createLogger('Certificates');
 const BATCH_CERTIFICATE_TYPE_TEXT = ONE_TIME_TYPE_TEXT;
@@ -80,7 +81,7 @@ router.use(authenticateToken);
 router.use((req, res, next) => {
     const path = String(req.path || '/').toLowerCase().replace(/\/$/, '') || '/';
     const page = req.method === 'POST' && path === '/' ? '/certificates/new'
-        : ((req.method === 'POST' && path === '/batch') || /^\/batch-print(?:\/[^/]+)?$/.test(path)) ? '/certificates/batch'
+        : ((req.method === 'POST' && path === '/batch') || /^\/batch-print(?:\/[^/]+(?:\/reprint)?)?$/.test(path)) ? '/certificates/batch'
             : path.startsWith('/code/') || /^\/\d+\/redeem$/.test(path) ? '/certificates/check' : '/certificates';
     if (!resolveCapability(req.user, page, { type: 'page' }).allowed
         || (page === '/certificates' && !['GET', 'HEAD'].includes(req.method) && !canManageCertificateRegistry(req.user))) {
@@ -234,6 +235,47 @@ router.get('/validate/:code', async (req, res) => {
 // GET /api/certificates/:id — Single certificate
 router.get('/batch-print', requireRole(...CERTIFICATE_ISSUER_ROLES), (_req, res) => {
     res.set('Cache-Control', 'no-store').json({ enabled: Boolean(printOrders.getPrintTarget()) });
+});
+
+router.get('/batch-print/station', requireRole(...CERTIFICATE_ISSUER_ROLES), async (_req, res, next) => {
+    try {
+        const station = await printerStations.readStation(pool, printOrders.getPrintTarget());
+        return res.set('Cache-Control', 'no-store').json({ station });
+    } catch (error) { return next(error); }
+});
+
+router.get('/batch-print/history', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res, next) => {
+    try {
+        const items = await printOrders.listRecent(pool, req.user.id, printOrders.getPrintTarget());
+        return res.set('Cache-Control', 'no-store').json({ items });
+    } catch (error) { return next(error); }
+});
+
+router.post('/batch-print/:orderId/reprint', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (!printOrders.UUID.test(req.params.orderId)) return res.status(404).json({ error: 'Замовлення не знайдено' });
+    if (req.body?.confirmed !== true) return res.status(400).json({ error: 'Спочатку підтвердьте повторний друк' });
+    const target = printOrders.getPrintTarget();
+    if (!target) return res.status(409).json({ error: 'Windows-друк вимкнено' });
+
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const result = await printOrders.queueReprint(client, target, req.user.id, req.params.orderId);
+        if (result.error) {
+            await client.query('ROLLBACK');
+            if (result.error === 'not_found') return res.status(404).json({ error: 'Замовлення не знайдено' });
+            return res.status(409).json({ error: result.error === 'in_progress'
+                ? 'Попереднє замовлення ще виконується'
+                : 'Пакет містить використаний, прострочений або недоступний сертифікат' });
+        }
+        await client.query('COMMIT');
+        return res.status(result.created ? 201 : 200).json(result.order);
+    } catch (error) {
+        if (client) await client.query('ROLLBACK').catch(() => {});
+        return next(error);
+    } finally { client?.release(); }
 });
 
 router.get('/batch-print/:orderId', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res, next) => {

@@ -6,6 +6,7 @@ const { createLocationConsoleAudioRouting, createPgAudioRouteStore } = require('
 const { createLocationConsolePermissions } = require('./locationConsolePermissions');
 const { createLocationConsoleDiagnosticIngest, createLocationConsoleDiagnosticLookup } = require('./locationConsoleDiagnostics');
 const { createLocationConsoleTelegramBinding } = require('./locationConsoleTelegramBinding');
+const { createLocationConsoleOperatorAuditIngest } = require('./locationConsoleOperatorAudit');
 
 function createLocationConsoleStagingAudio(pool, login, config, { telegramWebhookChatId } = {}) {
     let parsed;
@@ -56,6 +57,8 @@ function createLocationConsoleStagingAudio(pool, login, config, { telegramWebhoo
         lookupDiagnostics: createLocationConsoleDiagnosticLookup(pool),
         devices: createLocationConsoleAudioDeviceRouter({
             routing, authenticateDevice, ingestDiagnostics: createLocationConsoleDiagnosticIngest(pool, { allowPrinterFaults: false }),
+            ingestOperatorAudit: parsed.operatorAuditEnabled === true
+                ? createLocationConsoleOperatorAuditIngest(pool, { operatorIds: login.operatorIds }) : undefined,
         }),
     };
 }

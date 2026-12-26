@@ -2,7 +2,7 @@
 
 const express = require('express');
 
-function createLocationConsoleAudioDeviceRouter({ routing, authenticateDevice, ingestDiagnostics }) {
+function createLocationConsoleAudioDeviceRouter({ routing, authenticateDevice, ingestDiagnostics, ingestOperatorAudit }) {
     if (typeof authenticateDevice !== 'function') throw new TypeError('Device authentication middleware is required.');
     const router = express.Router();
     router.use((_req, res, next) => {
@@ -61,6 +61,21 @@ function createLocationConsoleAudioDeviceRouter({ routing, authenticateDevice, i
                     return res.status(403).json({ code: 'AUDIO_DEVICE_REQUIRED' });
                 const result = await ingestDiagnostics({ scopeId, deviceId }, req.body);
                 if (!result) return res.status(400).json({ code: 'AUDIO_DIAGNOSTICS_INVALID' });
+                return res.json(result);
+            } catch (error) {
+                return next(error);
+            }
+        });
+    }
+    if (ingestOperatorAudit) {
+        router.post('/operator-audit', authenticateDevice, express.json({ limit: '24kb' }), async (req, res, next) => {
+            try {
+                const { scopeId, deviceId } = req.locationAudioDevice ?? {};
+                if (typeof scopeId !== 'string' || !scopeId || typeof deviceId !== 'string' || !deviceId)
+                    return res.status(403).json({ code: 'AUDIO_DEVICE_REQUIRED' });
+                const result = await ingestOperatorAudit({ scopeId, deviceId }, req.body);
+                if (!result) return res.status(400).json({ code: 'OPERATOR_AUDIT_INVALID' });
+                if (result.conflict) return res.status(409).json({ code: 'OPERATOR_AUDIT_ID_CONFLICT' });
                 return res.json(result);
             } catch (error) {
                 return next(error);

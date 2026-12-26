@@ -51,9 +51,11 @@ async function reserveOrder(client, target, operatorId, requestId, payload) {
     return { created: false, row: existing.rows[0] };
 }
 
-const REPRINTABLE_STATUSES = new Set(['submitted', 'failed', 'unknown']);
-const EFFECTIVE_STATUS = `CASE WHEN status = 'processing' AND claimed_at < now() - interval '5 minutes'
-    THEN 'unknown' ELSE status END AS status`;
+const REPRINTABLE_STATUSES = new Set(['submitted', 'failed', 'unknown', 'expired']);
+// Orders older than this are never handed to the printer; the operator must requeue them explicitly.
+const PRINTABLE_SINCE = "now() - interval '24 hours'";
+const EFFECTIVE_STATUS = `CASE WHEN status = 'processing' AND claimed_at < now() - interval '5 minutes' THEN 'unknown'
+    WHEN status = 'queued' AND created_at <= ${PRINTABLE_SINCE} THEN 'expired' ELSE status END AS status`;
 
 async function status(db, operatorId, id) {
     const { rows } = await db.query(
@@ -84,7 +86,7 @@ async function queueReprint(client, target, operatorId, orderId) {
          WHERE id = $1 AND operator_id = $2 AND location_id = $3 FOR UPDATE`, [orderId, operatorId, target.locationId]);
     if (!source) return { error: 'not_found' };
     const { rows: [existing] } = await client.query(
-        'SELECT id, location_id, status FROM certificate_print_orders WHERE reprint_of_id = $1', [source.id]);
+        `SELECT id, location_id, ${EFFECTIVE_STATUS} FROM certificate_print_orders WHERE reprint_of_id = $1`, [source.id]);
     if (existing) return { order: present(existing), created: false };
     if (!REPRINTABLE_STATUSES.has(source.status)) return { error: 'in_progress' };
 
@@ -112,7 +114,7 @@ async function claim(db, target) {
     const { rows } = await db.query(
         `WITH next_job AS (
             SELECT id FROM certificate_print_orders
-            WHERE status = 'queued' AND location_id = $1 AND device_id = $2
+            WHERE status = 'queued' AND location_id = $1 AND device_id = $2 AND created_at > ${PRINTABLE_SINCE}
             ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
          ), claimed AS (
             UPDATE certificate_print_orders j SET status = 'processing', claimed_at = now()
@@ -143,23 +145,23 @@ async function claimRecoverable(pool, target, claimId) {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [lock]);
         const scope = [target.locationId, target.deviceId, claimId];
         const existing = await client.query(
-            `SELECT id, status FROM certificate_print_orders
+            `SELECT id, status, created_at > ${PRINTABLE_SINCE} AS printable FROM certificate_print_orders
              WHERE location_id = $1 AND device_id = $2 AND claim_request_id = $3`, scope);
         let selected = existing.rows[0];
         if (!selected) {
             const result = await client.query(
                 `WITH next_job AS (
                     SELECT id FROM certificate_print_orders
-                    WHERE status = 'queued' AND location_id = $1 AND device_id = $2
+                    WHERE status = 'queued' AND location_id = $1 AND device_id = $2 AND created_at > ${PRINTABLE_SINCE}
                     ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
                  )
                  UPDATE certificate_print_orders job
                  SET status = 'processing', claimed_at = now(), claim_request_id = $3
-                 FROM next_job WHERE job.id = next_job.id RETURNING job.id, job.status`, scope);
+                 FROM next_job WHERE job.id = next_job.id RETURNING job.id, job.status, true AS printable`, scope);
             selected = result.rows[0];
         }
         let job = null;
-        if (selected?.status === 'processing') {
+        if (selected?.status === 'processing' && selected.printable) {
             const { rows } = await client.query(
                 `SELECT job.id, certificate.cert_code AS "certCode",
                         certificate.valid_until::text AS "validUntil", certificate.status

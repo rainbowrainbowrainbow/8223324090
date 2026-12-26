@@ -68,7 +68,9 @@ async function main() {
         dataUrl: await QRCode.toDataURL(`https://example.test/certificates/check?code=${encodeURIComponent(req.params.code)}`)
     }));
     app.get('/api/certificates', (_req, res) => res.json({ items: issued, total: issued.length }));
-    const printOrders = new Map();
+    const staleOrder = { id: randomUUID(), status: 'expired', eventName: 'Старий пакет',
+        createdAt: '2026-09-20T10:00:00Z', quantity: 4, canReprint: true };
+    const printOrders = new Map([[staleOrder.id, staleOrder]]);
     let reprintRequests = 0;
     app.get('/api/certificates/batch-print', (_req, res) => res.json({ enabled: true }));
     app.get('/api/certificates/batch-print/station', (_req, res) => res.json({
@@ -229,6 +231,8 @@ async function main() {
             await page.getByRole('status').filter({ hasText: 'Передано в чергу Windows' }).waitFor();
             await page.getByRole('status').filter({ hasText: 'Немає паперу' }).waitFor();
             await assertFits(page, '#certPrintHistory', 'print history');
+            const staleRow = page.locator('#certPrintOrders li').filter({ hasText: 'Застаріло, не надруковано' });
+            assert.equal(await staleRow.getByRole('button', { name: 'Повторити друк' }).count(), 1);
             if (viewport.width === 390) {
                 await page.screenshot({ path: path.join(OUTPUT, 'batch-windows-print-390.png') });
                 const action = page.getByRole('button', { name: 'Повторити друк' }).first();

@@ -632,6 +632,11 @@
           "after": false
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -1621,6 +1626,11 @@
           "after": false
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -2586,6 +2596,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -3559,6 +3574,11 @@
           "after": false
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -4524,6 +4544,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -5497,6 +5522,11 @@
           "after": false
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -6462,6 +6492,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -7446,6 +7481,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -8449,6 +8489,11 @@
           "after": false
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -9428,6 +9473,11 @@
           "after": false
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -10393,6 +10443,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -11386,6 +11441,11 @@
           "after": false
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -12356,6 +12416,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -13359,6 +13424,11 @@
           "after": false
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -14349,6 +14419,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -15362,6 +15437,11 @@
           "after": true
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -15740,6 +15820,11 @@
         },
         {
           "capability": "action:chat.announcements.post",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.mentions.urgent",
           "before": false,
           "after": true
         },
@@ -16472,6 +16557,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -17570,6 +17660,11 @@
           "after": false
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -18620,6 +18715,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -19689,6 +19789,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -20807,6 +20912,11 @@
           "after": false
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -21897,6 +22007,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -23070,6 +23185,11 @@
           "after": true
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": false
@@ -23418,6 +23538,11 @@
         },
         {
           "capability": "action:chat.announcements.post",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.mentions.urgent",
           "before": false,
           "after": true
         },
@@ -24245,6 +24370,11 @@
         },
         {
           "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.mentions.urgent",
           "before": false,
           "after": false
         },
@@ -25473,6 +25603,11 @@
           "after": true
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": true
@@ -25876,6 +26011,11 @@
         },
         {
           "capability": "action:chat.announcements.post",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.mentions.urgent",
           "before": false,
           "after": true
         },
@@ -26797,6 +26937,11 @@
           "after": true
         },
         {
+          "action": "chat.mentions.urgent",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "chat.summary.generate",
           "before": false,
           "after": true
@@ -27215,6 +27360,11 @@
         },
         {
           "capability": "action:chat.announcements.post",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.mentions.urgent",
           "before": false,
           "after": true
         },

@@ -97,6 +97,7 @@
     function _composerRefresh() {
         var input = document.getElementById('chatInput');
         if (!input) return;
+        _paintUrgentChoice(input.value);
         var length = input.value.trim().length;
         var tooLong = length > MESSAGE_TEXT_MAX;
         var long = _isLongMessageText(input.value.trim());
@@ -111,6 +112,23 @@
         var keepAllowed = long && !_pendingFile && !_editingMsg && !_selfDestructMode;
         document.getElementById('chatKeepExpandedLabel').hidden = !keepAllowed;
         if (!keepAllowed) document.getElementById('chatKeepExpanded').checked = false;
+    }
+
+    // «Терміново» is offered for a new text message that mentions a colleague, to those who may use it.
+    function _paintUrgentChoice(text) {
+        var row = document.getElementById('chatUrgentRow');
+        if (!row) return;
+        var logins = typeof ChatUiHelpers !== 'undefined' ? ChatUiHelpers.mentionedLogins(text) : [];
+        var allowed = logins.length > 0 && !_pendingFile && !_editingMsg && !_selfDestructMode
+            && typeof canAccess === 'function' && canAccess('chat.mentions.urgent') === true
+            && _chatUsers.some(function (u) { return logins.indexOf(u.username) !== -1; });
+        row.hidden = !allowed;
+        if (!allowed) document.getElementById('chatUrgentMention').checked = false;
+    }
+
+    function _composerUrgentMention() {
+        var box = document.getElementById('chatUrgentMention');
+        return !!(box && box.checked);
     }
 
     function _composerKeepExpanded() {
@@ -279,6 +297,8 @@
         _composerShowFile(state.file, state.missingFile);
         var keepExpanded = document.getElementById('chatKeepExpanded');
         if (keepExpanded) keepExpanded.checked = false; // the choice belongs to the text of the other chat
+        var urgentMention = document.getElementById('chatUrgentMention');
+        if (urgentMention) urgentMention.checked = false;
         _replyTo = null;
         _cancelReply();
         if (state.reply) _showReply(state.reply);
@@ -6189,6 +6209,7 @@
                     (isGuardian ? '<span class="chat-bot-badge guardian-badge">модерація</span>' : (isBot ? '<span class="chat-bot-badge">помічник</span>' : roleBadgeHtml)) +
                     (oldAssistantSession ? '<span class="chat-old-session-badge">стара сесія</span>' : '') +
                     (msg.isImportant ? '<span class="chat-important-badge">Важливо</span>' : '') +
+                    (msg.metadata && msg.metadata.urgentMention === true ? '<span class="chat-important-badge">Терміново</span>' : '') +
                     editedHtml +
                     '<time class="chat-bubble-time" datetime="' + _esc(msg.createdAt || '') + '" title="' + _esc(_fullMessageTime(msg.createdAt)) + '">' + time + readCheckHtml + '</time>' +
                 '</div>' +
@@ -6773,6 +6794,7 @@
         }
 
         if (_composerKeepExpanded()) msgData.metadata = Object.assign({}, msgData.metadata, { keepExpanded: true });
+        if (_composerUrgentMention()) msgData.metadata = Object.assign({}, msgData.metadata, { urgentMention: true });
 
         // Saved before the input is cleared: a reload, a crash or a failed request never loses the text.
         _sendInFlight = true;
@@ -7250,6 +7272,7 @@
             showNotification('Спочатку напишіть повідомлення', 'error');
             return;
         }
+        if (_composerUrgentMention()) showNotification('Позначка «Терміново» не діє для запланованих повідомлень: згадка буде звичайною', 'info');
         var channel = _currentChannel;
         var reply = _replyTo;
         var popup = document.createElement('div');

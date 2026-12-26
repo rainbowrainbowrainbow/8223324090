@@ -55,8 +55,8 @@ async function fanOutChatMessage({ via, channelId, message, senderId, actor, men
 
     const mentioned = path.storesMentions ? await storeMentions({ channelId, message, senderId }) : mentionedUserIds;
     if (path.push) {
-        require('./chatPush').sendPushToChannel(channelId, senderId, message.displayName || message.username, message.content,
-            { mentionedUserIds: mentioned });
+        require('./chatPush').sendPushToChannel(channelId, senderId, message.displayName || message.username, message,
+            { mentionedUserIds: mentioned, urgent: message.metadata?.urgentMention === true });
     }
     const { runChatMessageEffects, notifyMentioned } = require('./chatMessageEffects');
     if (path.followUp) runChatMessageEffects({ channelId, message, actor, mentionedUserIds: mentioned });

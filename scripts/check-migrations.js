@@ -38,7 +38,7 @@ const RESERVED_MIGRATIONS = new Map([
     [495, '495_certificate_print_claim_recovery.sql'],
     [496, '496_certificate_printer_station_status.sql'],
     [497, '497_certificate_print_reprint_attempts.sql'],
-    // claude/break-limits owns 499, claude/chat-guests 500, claude/chat-push-urgent 501; the event chat archive took 502.
+    // 500 stays reserved for claude/chat-guests while it is not in the release.
     [499, '499_profession_break_limits.sql'],
     [500, '500_event_guest_chat.sql'],
     [501, '501_chat_push_hide_text.sql']

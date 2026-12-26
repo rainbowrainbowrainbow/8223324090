@@ -27,6 +27,8 @@ function pickClientMetadata(raw) {
     }
     // «Не згортати»: the sender wants a long message shown in full.
     if (raw.keepExpanded === true) picked.keepExpanded = true;
+    // «Терміново»: the message route keeps it only for a person who may send an urgent mention.
+    if (raw.urgentMention === true) picked.urgentMention = true;
     return Object.keys(picked).length ? picked : null;
 }
 

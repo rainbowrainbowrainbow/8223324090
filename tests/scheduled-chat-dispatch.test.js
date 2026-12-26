@@ -181,7 +181,7 @@ describe('scheduled chat message dispatch atomic claim', () => {
         assert.equal(state.releases, 1);
         assert.match(state.claimQueries[0].text, /created_at = NOW\(\)/, 'the message carries the time it was really sent');
         assert.equal(state.broadcasts.length, 2);
-        assert.deepEqual(state.pushes.map(args => [args[0], args[1], args[3]]), [
+        assert.deepEqual(state.pushes.map(args => [args[0], args[1], args[3].content]), [
             [10, 7, 'first scheduled'],
             [10, 7, 'second scheduled']
         ], 'recipients get the same push as for a normal message');

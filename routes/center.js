@@ -650,7 +650,12 @@ router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, async (re
         }
 
         // v33.3: Fetch old price for history tracking
-        const oldPriceResult = await client.query('SELECT value, name FROM price_rules WHERE code = $1', [req.params.code]);
+        const oldPriceResult = await client.query(
+            `SELECT value, name, product_id,
+                    (effective_from IS NULL OR effective_from <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date) AS is_current
+               FROM price_rules WHERE code = $1 FOR UPDATE`,
+            [req.params.code]
+        );
         const oldPrice = oldPriceResult.rows[0] || null;
 
         // Update product_id if provided (one-time link)
@@ -709,6 +714,17 @@ router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, async (re
                 );
                 productSynced = syncResult.rowCount > 0;
             }
+        }
+
+        // A scheduled change replaces the rule value, so keep the price in force on the
+        // product until the new date. A rule that is still pending never took effect.
+        const isScheduled = Boolean(effectiveFrom) && new Date(effectiveFrom) > new Date();
+        if (isScheduled && oldPrice?.is_current && oldPrice.value !== null
+            && priceRule.product_id && oldPrice.product_id === priceRule.product_id) {
+            await client.query(
+                'UPDATE products SET price = $1, updated_by = $2 WHERE id = $3',
+                [oldPrice.value, req.user.username, priceRule.product_id]
+            );
         }
 
         await client.query('COMMIT');

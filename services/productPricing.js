@@ -48,16 +48,14 @@ function dateOnly(value) {
 }
 
 function buildProductPriceJoin(priceDatePlaceholder = null) {
-    const queryDate = priceDatePlaceholder ? `${priceDatePlaceholder}::date` : null;
-    const currentRuleWhere = queryDate
-        ? `pr.product_id = p.id
-           AND (pr.effective_from IS NULL OR pr.effective_from <= ${queryDate})`
-        : 'pr.product_id = p.id';
-    const currentRuleOrder = queryDate
-        ? 'pr.effective_from DESC NULLS LAST, pr.updated_at DESC NULLS LAST, pr.id DESC'
-        : 'pr.updated_at DESC NULLS LAST, pr.id DESC';
-    const nextRuleJoin = queryDate
-        ? `LEFT JOIN LATERAL (
+    // Without a date the price in force today is used, never a scheduled one.
+    const queryDate = priceDatePlaceholder
+        ? `${priceDatePlaceholder}::date`
+        : "(NOW() AT TIME ZONE 'Europe/Kyiv')::date";
+    const currentRuleWhere = `pr.product_id = p.id
+           AND (pr.effective_from IS NULL OR pr.effective_from <= ${queryDate})`;
+    const currentRuleOrder = 'pr.effective_from DESC NULLS LAST, pr.updated_at DESC NULLS LAST, pr.id DESC';
+    const nextRuleJoin = `LEFT JOIN LATERAL (
         SELECT code, name, value, unit, category, effective_from, updated_at, updated_by
         FROM price_rules pr
         WHERE pr.product_id = p.id
@@ -65,17 +63,11 @@ function buildProductPriceJoin(priceDatePlaceholder = null) {
           AND pr.effective_from > ${queryDate}
         ORDER BY pr.effective_from ASC, pr.updated_at DESC NULLS LAST, pr.id DESC
         LIMIT 1
-    ) next_pr ON true`
-        : `LEFT JOIN LATERAL (
-        SELECT code, name, value, unit, category, effective_from, updated_at, updated_by
-        FROM price_rules pr
-        WHERE false
-        LIMIT 1
     ) next_pr ON true`;
 
     return `
     SELECT p.*,
-           ${queryDate ? `${queryDate}` : 'NULL::date'} AS price_query_date,
+           ${priceDatePlaceholder ? queryDate : 'NULL::date'} AS price_query_date,
            pr.code AS price_rule_code,
            pr.name AS price_rule_name,
            pr.value AS price_rule_value,

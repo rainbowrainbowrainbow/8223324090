@@ -15,7 +15,7 @@
     function taskOutcomeBlock(task, actions, detailActions) {
         const button = (allowed, value, label) => allowed ? `<button type="submit" value="${value}">${label}</button>` : '';
         const excuse = task.excuseReason
-            ? `<p><strong>Причина</strong> · ${escape(task.excuseReason)}${task.excuseDecision === 'rejected' ? ' · не прийнято' : task.excuseDecision ? '' : ' · чекає рішення'}</p>` : '';
+            ? `<p><strong>Причина</strong> · ${global.escapeHtml(task.excuseReason)}${task.excuseDecision === 'rejected' ? ' · не прийнято' : task.excuseDecision ? '' : ' · чекає рішення'}</p>` : '';
         const form = (title, fieldLabel, buttons, open = false) => `<details class="park-task-outcome"${open ? ' open' : ''}><summary>${title}</summary>
                 <form data-task-outcome><label>${fieldLabel}<textarea name="reason" rows="2" maxlength="1000"></textarea></label>
                     <div class="park-task-dialog-buttons">${buttons}</div></form></details>`;

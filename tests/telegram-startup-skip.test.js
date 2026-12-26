@@ -246,6 +246,8 @@ async function runStartup({ flagValue, appUrl, omniMode = 'owner-false' } = {}) 
                 }, calls);
             case './services/taskKpiReminder':
                 return makeModule(moduleName, { checkTaskKpiReminders: async () => {} }, calls);
+            case './services/taskOverdueSignals':
+                return makeModule(moduleName, { checkTaskOverdueSignals: async () => {} }, calls);
             case './services/taskReminderSound':
                 return makeModule(moduleName, { checkTaskReminderSounds: async () => {} }, calls);
             case './services/eventChatSync':

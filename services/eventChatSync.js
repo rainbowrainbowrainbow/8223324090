@@ -3,19 +3,23 @@
 /**
  * Event chat sync (scheduler job `checkEventChats`).
  *
+ * The job never creates a chat: whether an event gets one is the manager's choice in the event
+ * card (services/eventChatChoice.js). It only keeps the staff list of chats linked through
+ * linked_entity_key, which were created automatically before that decision. Chats made by a
+ * manager carry linked_booking_id only, so the job never overrides the chosen participants.
+ *
  * Pass 1 looks at bookings that were created or edited in the last RECENT_CHANGE_MINUTES. Pass 2
  * (backfill, config.BACKFILL_ENABLED) walks the upcoming non-cancelled bookings inside
- * LOOKAHEAD_DAYS that still need a chat or a member change, with whatever MAX_PER_TICK budget
- * pass 1 left. The backfill is silent: it creates chats and adds members without any system
- * notice, message or push, so people are not pinged about events that were booked long ago. It
- * is idempotent through linked_entity_key (a booking whose chat already holds every staff member,
- * with no stale managed member, no longer matches the query; an archived chat is skipped and never
- * reopened). For each such event it works out the staff users from the booking lines (line_id /
- * second_animator mapped through employee_profiles.staff_id, the same mapping as
- * services/bookingVisibility.js) and, when the chat lacks one of them (members added by hand
- * count as present) or keeps a managed member who is no longer staff, calls
- * syncBookingChatMembers (one transaction per event). It never writes to bookings, so the
- * protected booking contract stays untouched. A repeat tick with no change does no writes.
+ * LOOKAHEAD_DAYS whose chat still needs a member change, with whatever MAX_PER_TICK budget
+ * pass 1 left. The backfill is silent: no system notice, message or push. It is idempotent (a
+ * booking whose chat already holds every staff member, with no stale managed member, no longer
+ * matches the query; an archived chat is skipped and never reopened). For each such event it works
+ * out the staff users from the booking lines (line_id / second_animator mapped through
+ * employee_profiles.staff_id, the same mapping as services/bookingVisibility.js) and, when the chat
+ * lacks one of them (members added by hand count as present) or keeps a managed member who is no
+ * longer staff, calls syncBookingChatMembers (one transaction per event). It never writes to
+ * bookings, so the protected booking contract stays untouched. A repeat tick with no change does
+ * no writes.
  */
 
 const config = require('../config/eventChat');
@@ -38,13 +42,13 @@ const backfillFailures = new Map();
  * What syncBookingChatMembers can really change (same rule as the SQL filter in
  * findBackfillEvents): add staff that are in none of the chat's members, or drop members it
  * manages that are no longer staff. Members added by hand (managed_by NULL) count as present
- * and are never removed. An archived chat is never touched (no chat to create or fill).
+ * and are never removed. An event without an active chat is never touched.
  */
 function eventNeedsSync(event) {
     const staff = uniquePositiveIds(event.staff_ids);
     const managed = uniquePositiveIds(event.managed_ids);
     const members = uniquePositiveIds(event.member_ids);
-    if (!event.has_channel && event.has_archived) return false;
+    if (!event.has_channel) return false;
     return staff.some((id) => !members.includes(id)) || managed.some((id) => !staff.includes(id));
 }
 
@@ -74,12 +78,6 @@ const STAFF_AND_CHANNEL_SQL = `
                 ), '{}') AS member_ids,
                 EXISTS (
                     SELECT 1 FROM chat_channels c
-                     WHERE COALESCE(c.is_archived, false) = true
-                       AND ((c.linked_entity_type = 'booking' AND c.linked_entity_key = r.id)
-                            OR c.slug = 'event-' || r.date || '-' || r.id)
-                ) AS has_archived,
-                EXISTS (
-                    SELECT 1 FROM chat_channels c
                      WHERE c.linked_entity_type = 'booking' AND c.linked_entity_key = r.id AND COALESCE(c.is_archived, false) = false
                 ) AS has_channel
            FROM roots r`;
@@ -98,7 +96,7 @@ async function findBackfillEvents(db, now, limit = config.MAX_PER_TICK * 3, excl
                 AND LOWER(COALESCE(NULLIF(BTRIM(b.status), ''), 'confirmed')) NOT IN ('cancelled', 'canceled', 'deleted')
          ), found AS (${STAFF_AND_CHANNEL_SQL})
          SELECT f.* FROM found f
-          WHERE (f.has_channel OR NOT f.has_archived)
+          WHERE f.has_channel
             AND f.id::text <> ALL($5::text[])
             AND (
                 EXISTS (SELECT 1 FROM unnest(f.staff_ids) s WHERE s <> ALL(f.member_ids))
@@ -127,9 +125,10 @@ async function findRecentEvents(db, now) {
                      WHERE (x.id = b.id OR x.linked_to = b.id)
                        AND GREATEST(COALESCE(x.updated_at, x.created_at), COALESCE(x.created_at, x.updated_at)) >= $5
                 )
-         )
-         ${STAFF_AND_CHANNEL_SQL}
-          ORDER BY r.date, r.id
+         ), found AS (${STAFF_AND_CHANNEL_SQL})
+         SELECT f.* FROM found f
+          WHERE f.has_channel
+          ORDER BY f.date, f.id
           LIMIT $4`,
         [from, to, config.MEMBER_MANAGED_BY, config.MAX_PER_TICK * 3, since]
     );
@@ -165,7 +164,6 @@ async function runEventChatSync(db, deps = {}) {
             try {
                 await sync({
                     bookingId: String(event.id),
-                    bookingDate: String(event.date),
                     staffUserIds: staff,
                     broadcast: silent ? null : (deps.broadcast || null),
                     silent

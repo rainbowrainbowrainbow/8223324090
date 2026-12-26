@@ -95,6 +95,10 @@ function resetState() {
         ]),
         channels: [],
         memberships: new Set(),
+        roles: new Map(),
+        chatUsers: [],
+        eventStaff: [],
+        invites: [],
         tx: [],
         queries: [],
         releases: 0
@@ -109,6 +113,24 @@ function createFakePool() {
     async function rootQuery(sql, params = []) {
         const text = normalizeSql(sql);
         state.queries.push({ text, params, root: true });
+        const membership = (userId) => ({ user_id: userId, username: `u${userId}`, platform_role: state.roles.get(userId),
+            staff_ids: [], organization_id: 1, business_id: 2, context_key: 'event_genix', business_status: 'active',
+            organization_status: 'active', access_mode: 'membership', role: state.roles.get(userId),
+            business_modules: ['chat', 'timeline', 'tasks', 'warehouse'], is_default: true });
+        if (/FROM organization_memberships om/.test(text) && state.roles.has(Number(params[0]))) {
+            return { rows: [membership(Number(params[0]))], rowCount: 1 };
+        }
+        if (/FROM users u JOIN business_memberships bm/.test(text)) {
+            const rows = [...state.roles.keys()].filter(id => params[1] === null || params[1].includes(id)).map(membership);
+            return { rows, rowCount: rows.length };
+        }
+        if (/SELECT DISTINCT ep\.user_id FROM bookings x/.test(text)) {
+            return { rows: state.eventStaff.map(user_id => ({ user_id })), rowCount: state.eventStaff.length };
+        }
+        if (/^SELECT id FROM chat_channels WHERE linked_booking_id = \$1/.test(text)) {
+            const rows = state.channels.filter(row => row.linked_booking_id === params[0] && row.is_archived !== true);
+            return { rows, rowCount: rows.length };
+        }
         const access = parkChatFixtureQuery(text, params, {
             isMember: (channelId, userId) => state.memberships.has(`${channelId}:${userId}`),
             channelById: id => state.channels.find(channel => channel.id === id),
@@ -152,6 +174,8 @@ function createFakePool() {
                     }
                     return { rows: [], rowCount: 0 };
                 }
+
+                if (/pg_advisory_xact_lock/.test(text)) return { rows: [], rowCount: 1 };
 
                 if (/FROM chat_channels WHERE linked_booking_id = \$1/i.test(text)) {
                     const channel = state.channels.find(row =>
@@ -243,6 +267,7 @@ function createFakePool() {
 function fakeChatService() {
     return {
         isMember: async (channelId, userId) => state.memberships.has(`${channelId}:${userId}`),
+        getChatUsers: async () => state.chatUsers,
         ensureDefaultMemberships: async () => {},
         updateActivityStats: async () => {}
     };
@@ -259,7 +284,7 @@ describe('booking and room chat channel provisioning', () => {
         installMock('../services/chatService', fakeChatService());
         installMock('../services/websocket', {
             broadcastToChannel: () => {},
-            sendToUser: () => {},
+            sendToUser: (...args) => state.invites.push(args),
             getOnlineUserIds: () => [],
             getLastSeen: () => null
         });
@@ -320,6 +345,74 @@ describe('booking and room chat channel provisioning', () => {
         assert.equal(state.channels[0].linked_booking_id, 'BK-1');
         assert.equal(state.channels[0].type, 'booking');
         assert.equal(state.memberships.has('222:1'), true);
+    });
+
+    function staffed() {
+        state.roles = new Map([[1, 'manager'], [2, 'manager'], [3, 'manager'], [4, 'animator']]);
+        state.chatUsers = [
+            { id: 1, displayName: 'Менеджер', position: null },
+            { id: 2, displayName: 'Богдан', position: 'Менеджер' },
+            { id: 3, displayName: 'Яна', position: 'Менеджер' },
+            { id: 9, displayName: 'Без доступу', position: null }
+        ];
+        state.eventStaff = [3];
+    }
+
+    it('offers the people who can read the event, its staff first and preselected, and creates nothing', async () => {
+        staffed();
+        const res = await request('GET', '/api/chat/booking-channel/BK-1/options', undefined, { role: 'manager' });
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        assert.deepEqual(res.data, { success: true, channelId: null, canCreate: true, people: [
+            { id: 3, name: 'Яна', position: 'Менеджер', suggested: true },
+            { id: 2, name: 'Богдан', position: 'Менеджер', suggested: false }
+        ] });
+        assert.equal(state.channels.length, 0);
+    });
+
+    it('creates the chat with the chosen people and invites them, not the caller', async () => {
+        staffed();
+        const res = await request('POST', '/api/chat/booking-channel', { bookingId: 'BK-1', participantIds: [3, '3', 1] }, { role: 'manager' });
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        const id = res.data.channel.id;
+        assert.deepEqual([...state.memberships].sort(), [`${id}:1`, `${id}:3`]);
+        assert.deepEqual(state.invites, [['3', 'chat:channel-invite', { channelId: id }]]);
+        const options = await request('GET', '/api/chat/booking-channel/BK-1/options', undefined, { role: 'manager' });
+        assert.equal(options.data.channelId, id);
+        const outsider = await request('GET', '/api/chat/booking-channel/BK-1/options', undefined, { role: 'manager', userId: 2 });
+        assert.equal(outsider.status, 403);
+    });
+
+    // docs/access-decisions/ACCESS-2026-12-26-event-chat-choice.md
+    it('does not let someone without edit_booking create the chat or list people', async () => {
+        staffed();
+        const options = await request('GET', '/api/chat/booking-channel/BK-1/options', undefined, { role: 'animator', userId: 4 });
+        assert.equal(options.status, 200, JSON.stringify(options.data));
+        assert.deepEqual(options.data, { success: true, channelId: null, canCreate: false, people: [] });
+        for (const participantIds of [undefined, [3]]) {
+            const res = await request('POST', '/api/chat/booking-channel', { bookingId: 'BK-1', participantIds }, { role: 'animator', userId: 4 });
+            assert.equal(res.status, 403);
+            assert.equal(res.data.code, 'event_chat_create_required');
+        }
+        assert.equal(state.channels.length, 0);
+    });
+
+    it('refuses bad or ineligible participants, a missing booking and an archived chat', async () => {
+        staffed();
+        const post = (body) => request('POST', '/api/chat/booking-channel', { bookingId: 'BK-1', ...body }, { role: 'manager' });
+        for (const participantIds of ['3', [0], ['x'], Array(201).fill(3)]) assert.equal((await post({ participantIds })).status, 400);
+        const ineligible = await post({ participantIds: [3, 9] });
+        assert.equal(ineligible.status, 403);
+        assert.equal(ineligible.data.code, 'event_chat_participant_unavailable');
+        assert.equal((await post({ bookingId: 'NOPE', participantIds: [3] })).status, 404);
+        assert.equal((await request('GET', '/api/chat/booking-channel/NOPE/options', undefined, { role: 'manager' })).status, 404);
+        assert.equal(state.channels.length, 0);
+
+        state.channels.push({ id: 333, slug: buildProvisioningSlug('bk', 'BK-1'), type: 'booking', linked_booking_id: 'BK-1', is_archived: true });
+        const archived = await post({ participantIds: [3] });
+        assert.equal(archived.status, 409);
+        assert.equal(archived.data.code, 'event_chat_archived');
+        assert.equal(state.tx.at(-1), 'ROLLBACK');
+        assert.equal(state.memberships.size, 0);
     });
 
     it('provisions room channels once and initializes creator membership', async () => {

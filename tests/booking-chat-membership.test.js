@@ -40,7 +40,6 @@ function makePool({ members = [], manual = [], hasChannel = true, failOn = null 
                     }
                     if (/pg_advisory_xact_lock/.test(sql)) { held.push(await acquire(params[0])); return { rows: [] }; }
                     if (/FROM chat_channels\s+WHERE linked_entity_type/.test(sql)) return { rows: state.channel ? [state.channel] : [] };
-                    if (/INSERT INTO chat_channels/.test(sql)) { state.channel = { id: 7 }; return { rows: [{ id: 7 }] }; }
                     if (/SELECT user_id, managed_by FROM chat_channel_members/.test(sql)) return { rows: [...state.members].map(([user_id, managed_by]) => ({ user_id, managed_by })) };
                     if (/DELETE FROM chat_channel_members/.test(sql)) {
                         if (failOn === 'delete') throw new Error('boom');
@@ -60,7 +59,7 @@ function makePool({ members = [], manual = [], hasChannel = true, failOn = null 
     };
 }
 
-const base = { bookingId: 'B1', bookingDate: '2026-12-20' };
+const base = { bookingId: 'B1' };
 
 test('replacing an animator ends the old membership, adds the new one and notifies once', async () => {
     const pool = makePool({ members: [1, 3] });
@@ -81,12 +80,14 @@ test('the same staff set again changes nothing and sends no notice', async () =>
     assert.equal(pool.state.messages.length, 0);
 });
 
-test('a missing channel is created with the staff, without a change notice', async () => {
+test('without an active chat nothing is created: the manager decides', async () => {
     const pool = makePool({ hasChannel: false });
     const result = await syncBookingChatMembers(pool, { ...base, staffUserIds: [1, 2] });
-    assert.equal(result.created, true);
-    assert.deepEqual([...pool.state.members.keys()].sort(), [1, 2]);
+    assert.deepEqual(result, { channelId: null, added: [], removed: [], unchanged: [] });
+    assert.equal(pool.state.channel, null);
+    assert.equal(pool.state.members.size, 0);
     assert.equal(pool.state.messages.length, 0);
+    assert.equal(pool.state.committed, 1);
 });
 
 test('no channel and no staff creates nothing', async () => {
@@ -117,8 +118,7 @@ test('a failure rolls the whole change back, including the notice', async () => 
 });
 
 test('invalid input is rejected and helpers behave', async () => {
-    await assert.rejects(() => syncBookingChatMembers(makePool(), { bookingId: '', bookingDate: '2026-12-20', staffUserIds: [1] }), /required/);
-    await assert.rejects(() => syncBookingChatMembers(makePool(), { bookingId: 'B1', bookingDate: '20.12.2026', staffUserIds: [1] }), /required/);
+    await assert.rejects(() => syncBookingChatMembers(makePool(), { bookingId: '', staffUserIds: [1] }), /required/);
     assert.deepEqual(uniquePositiveIds([3, '2', 2, 0, -1, 'x', null]), [2, 3]);
     assert.equal(buildNotice({ added: [1], removed: [], names: new Map([[1, 'Оля']]) }), 'Склад події змінено — додано: Оля');
 });

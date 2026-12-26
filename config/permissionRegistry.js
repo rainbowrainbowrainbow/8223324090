@@ -889,7 +889,10 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('js/timeline.js', "canAccess('edit_booking')", { enforces: true }),
             source('js/leads-page.js', "canAccess('edit_booking')", { enforces: true })
         ],
-        backendConsumers: [source('services/bookingVisibility.js', "canUseAction(user, 'edit_booking')", { enforces: true })],
+        backendConsumers: [
+            source('services/bookingVisibility.js', "canUseAction(user, 'edit_booking')", { enforces: true }),
+            source('services/eventChatChoice.js', "resolveCapability(user, 'edit_booking'", { enforces: true, notes: 'Creates the event chat of a visible booking.' })
+        ],
         apiConsumers: [
             api('routes/bookings.js', '/api/bookings edit endpoints', 'edit_booking'),
             api('routes/banquets.js', '/api/banquets booking endpoints', 'edit_booking')

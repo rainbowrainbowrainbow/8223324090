@@ -1,0 +1,68 @@
+/* Job instructions page (/job-instructions). */
+.job-instructions-page { max-width: 1100px; color: var(--gray-900); }
+.job-instructions-page h1 { margin: 6px 0 16px; font-size: 28px; line-height: 1.15; }
+.job-instructions-page h2 { margin: 0 0 10px; font-size: 22px; line-height: 1.2; }
+.job-instructions-page h3 { margin: 0 0 10px; font-size: 18px; }
+.job-instructions-page h4 { margin: 14px 0 6px; font-size: 15px; }
+.job-instructions-page p { max-width: 70ch; margin: 0 0 12px; line-height: 1.5; }
+.job-instructions-page a { color: var(--primary-700); }
+.ji-back { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+.ji-muted, .ji-people small { color: var(--gray-500); font-size: 14px; }
+.ji-tabs, .ji-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ji-tabs { margin-bottom: 16px; }
+.ji-tabs[hidden] { display: none; }
+.ji-stack { display: grid; gap: 16px; }
+.ji-card { min-width: 0; padding: 20px; border: 1px solid var(--gray-200); border-radius: 16px; background: var(--white); overflow-wrap: anywhere; }
+
+.ji-btn, .ji-tabs button {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px;
+    border: 1px solid var(--gray-300); border-radius: 12px; background: var(--white); color: var(--gray-900);
+    font: inherit; font-weight: 700; cursor: pointer;
+}
+.ji-btn.is-primary, .ji-tabs button[aria-pressed="true"] { border-color: var(--primary-700); background: var(--primary-700); color: #fff; }
+.ji-btn.is-wide { width: 100%; margin: 16px 0 8px; }
+.ji-btn:disabled { opacity: .5; cursor: default; }
+.job-instructions-page :is(a, button, summary, input, textarea):focus-visible, .ji-file:focus-within { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+.ji-tag { display: inline-block; padding: 2px 10px; border-radius: 8px; font-size: 14px; font-weight: 700; }
+.ji-tag.is-wait { background: #ffd84d; color: #2b2300; }
+.ji-tag.is-done, .ji-breaks, .ji-signed { background: #e3f4ec; color: #0b4a36; }
+.job-instructions-page :is(.ji-breaks, .ji-signed, .ji-note) { max-width: none; padding: 10px 14px; border-radius: 12px; }
+.ji-note { background: var(--gray-100); white-space: pre-line; }
+.job-instructions-page .ji-signed { margin-top: 16px; }
+
+.ji-section { border-top: 1px solid var(--gray-200); }
+.ji-section > summary { min-height: 44px; padding: 11px 0; font-weight: 600; cursor: pointer; }
+.ji-section .ji-section { margin-left: 12px; }
+.ji-text { max-width: 75ch; padding-bottom: 16px; line-height: 1.6; white-space: pre-line; }
+
+.ji-table { width: 100%; border-collapse: collapse; }
+.ji-table :is(th, td) { padding: 8px; border-top: 1px solid var(--gray-200); text-align: left; }
+.ji-table thead th { color: var(--gray-500); font-size: 14px; }
+.ji-table a { display: inline-flex; align-items: center; min-height: 36px; margin-right: 8px; }
+.ji-people { margin: 0; padding: 0; list-style: none; }
+.ji-people li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-top: 1px solid var(--gray-200); }
+.ji-people small { display: block; }
+
+.ji-form > label, .ji-form fieldset label { display: block; margin-bottom: 14px; font-weight: 600; }
+.ji-form :is(input:not([type="radio"], [type="file"]), textarea) {
+    display: block; width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--gray-300);
+    border-radius: 10px; background: var(--white); color: var(--gray-900); font: inherit; font-size: 16px; font-weight: 400; resize: vertical;
+}
+.ji-form fieldset { min-width: 0; margin: 0 0 16px; padding: 14px; border: 1px solid var(--gray-200); border-radius: 12px; }
+.ji-form .ji-radio { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; font-weight: 400; }
+.ji-form .ji-radio input { width: 20px; height: 20px; accent-color: var(--primary-700); }
+.ji-form > .ji-btn { margin-bottom: 16px; }
+.ji-file { position: relative; }
+.ji-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.ji-form-error { padding: 10px 14px; border: 1px solid var(--danger); border-radius: 12px; }
+
+html[data-theme="dark"] .job-instructions-page a { color: #6ee7b7; }
+html[data-theme="dark"] :is(.ji-tag.is-done, .ji-breaks, .ji-signed) { background: #17352a; color: #d7f5e7; }
+
+@media (max-width: 600px) {
+    .job-instructions-page { padding-inline: 12px; }
+    .ji-card { padding: 16px; }
+    .ji-table :is(th, td) { padding: 8px 5px; font-size: 14px; }
+    .ji-form > .ji-actions .ji-btn { flex: 1 1 100%; }
+}

@@ -54,6 +54,7 @@ const STATIC_HTML_ROUTE_PATHS = new Set([
     '/guardian-ops',
     '/status',
     '/training',
+    '/job-instructions',
     '/install'
 ]);
 

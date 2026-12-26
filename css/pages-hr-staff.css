@@ -4024,6 +4024,21 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     margin: 0;
 }
 
+/* A date appearing after the time is committed must not wrap the label and push the fields. */
+.sch-segment-grid .form-group > label:has([data-start-date], [data-end-date]) {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+.sch-segment-grid [data-start-date],
+.sch-segment-grid [data-end-date] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .sch-segment-work-mode-field,
 .sch-segment-note-field {
     grid-column: 1 / -1;

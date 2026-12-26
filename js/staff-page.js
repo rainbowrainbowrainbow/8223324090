@@ -8300,6 +8300,16 @@ function bindScheduleOverlapConversionControls(scope, summary) {
     });
 }
 
+function updateSchedulePlanSaveButton(scope, valid, updateVisibility = true) {
+    const saveButton = document.getElementById(schedulePlanScopeConfig(scope).saveButtonId);
+    if (!saveButton) return;
+    if (scope === 'schedule' && updateVisibility) syncScheduleSaveVisibility();
+    const pending = scope === 'schedule'
+        && Boolean(StaffState.editingCell?.mutationPending || StaffState.editingCell?.shiftPreferencesLoading);
+    const readOnly = scope === 'schedule' && !canManageStaffScheduleRecord();
+    saveButton.disabled = pending || readOnly || !valid;
+}
+
 function updateSchedulePlanSummary(scope, options) {
     if (scope === 'schedule' && StaffState.editingCell?.dayPay) updateScheduleDayPayPreviews();
     const config = schedulePlanScopeConfig(scope);
@@ -8398,14 +8408,7 @@ function updateSchedulePlanSummary(scope, options) {
         }
     }
     updateSchedulePaidRolePreviews(scope);
-    const saveButton = document.getElementById(config.saveButtonId);
-    if (saveButton) {
-        if (scope === 'schedule') syncScheduleSaveVisibility();
-        const pending = scope === 'schedule'
-            && Boolean(StaffState.editingCell?.mutationPending || StaffState.editingCell?.shiftPreferencesLoading);
-        const readOnly = scope === 'schedule' && !canManageStaffScheduleRecord();
-        saveButton.disabled = pending || readOnly || !validation.valid;
-    }
+    updateSchedulePlanSaveButton(scope, validation.valid);
     const validationMessageId = updateScheduleSaveValidation(scope, validation);
     applySchedulePlanOverlapState(scope, validation.overlapIndexes, validationMessageId);
     return validation;
@@ -8656,6 +8659,15 @@ function bindSchedulePlanEditor(scope) {
     editor.addEventListener('input', event => {
         if (event.target.matches('[data-day-pay-field]')) { if (event.target.dataset.dayPayField !== 'choice') changeScheduleDayPayField(event.target); return; }
         if (!event.target.matches('[data-segment-field]')) return;
+        if (event.target.hasAttribute('data-plan-time')) {
+            // A half-typed time ("01:0") must not re-render labels, dates and error rows: the form
+            // would jump under the finger. Only Save follows the text; a complete or cleared time
+            // runs the normal update below so previews and panels stay current.
+            if (event.target.value.trim() && !normalizeSchedulePlanTimeInput(event.target)) {
+                updateSchedulePlanSaveButton(scope, false, false);
+                return;
+            }
+        }
         updateSchedulePlanPrimaryOptions(scope);
         updateSchedulePlanSummary(scope);
     });

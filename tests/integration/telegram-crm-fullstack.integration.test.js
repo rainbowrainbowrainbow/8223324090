@@ -672,13 +672,13 @@ check('CRM task writes persist a distinct assignment on A to B to A, retry and c
         [another.data.task.id])).rows[0];
     assert.deepEqual(result, { status: 'cancelled', reason: 'assignment_inactive' });
 
-    // Finish this fixture's completion before starting the companion consumer's queue.
-    const report = (await notifications('/claim', { leaseId: randomUUID(), completionEvents: true })).data.event;
-    assert.equal(report.taskId, another.data.task.id);
-    assert.equal(report.kind, 'completion');
-    assert.equal((await notifications(`/${report.id}/result`, {
-        leaseId: report.leaseId, status: 'sent', messageId: 500000 + nextUpdate++
-    })).data.status, 'sent');
+    // The author completed this task, so its completion leaves the queue without a message.
+    const report = (await notifications('/claim', { leaseId: randomUUID(), completionEvents: true })).data;
+    assert.equal(report.processed, true);
+    assert.equal(report.event, null);
+    assert.deepEqual((await pool.query(`SELECT status, reason FROM telegram_crm_delivery_outbox
+        WHERE task_id=$1 AND event_kind='completion'`, [another.data.task.id])).rows,
+    [{ status: 'cancelled', reason: 'completed_by_recipient' }]);
 });
 
 test('newly confirmed recipient receives CRM and bot voice assignments without another inbound message', {

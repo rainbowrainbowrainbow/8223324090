@@ -373,12 +373,18 @@ test('booking rules create one task per occurrence, preserve manual ownership an
         assert.equal(response.status, 200);
         return (await response.json()).data.exceptions.filter(alert => alert.type === 'cleaning_sla');
     };
+    // The endpoint caches its answer for a minute, so reads after a change skip that cache.
+    const { buildExceptions } = require('../../services/dashboardSignals');
+    const freshCleaningAlerts = async () => {
+        const { exceptions } = await buildExceptions(creator, { activeContext: context, selectedContexts: [context] }, { cache: false });
+        return exceptions.filter(alert => alert.type === 'cleaning_sla');
+    };
     const cleaningBefore = await cleaningAlerts();
     assert.deepEqual(cleaningBefore.map(alert => alert.taskId), [cleaningId]);
     assert.match(cleaningBefore[0].link, new RegExp(`[?&]open=${cleaningId}(?:&|$)`));
     const cleaned = await completeTask(cleaningId, creator, { pool: db, businessContext: context });
     assert.equal(cleaned.task.status, 'done');
-    assert.deepEqual(await cleaningAlerts(), []);
+    assert.deepEqual(await freshCleaningAlerts(), []);
 
     const cleaningGroupIds = ['rule-cleaning-primary', 'rule-cleaning-kitchen', 'rule-cleaning-other-room'];
     await booking(cleaningGroupIds[0]);
@@ -414,13 +420,13 @@ test('booking rules create one task per occurrence, preserve manual ownership an
 
     await db.query(`INSERT INTO cleaning_tasks(booking_id, room, scheduled_at)
         VALUES ($1, 'Shared label', $2)`, [cleaningGroupIds[1], `${previousDay} 19:30:00`]);
-    assert.deepEqual(new Set((await cleaningAlerts()).map(alert => alert.taskId)), new Set([firstRoom.task.id, otherRoom.task.id]));
-    assert.equal((await cleaningAlerts()).length, 2);
+    assert.deepEqual(new Set((await freshCleaningAlerts()).map(alert => alert.taskId)), new Set([firstRoom.task.id, otherRoom.task.id]));
+    assert.equal((await freshCleaningAlerts()).length, 2);
     await db.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [cleaningGroupIds[0]]);
     assert.equal((await cleanRoom(cleaningGroupIds[1], '19:35')).task.id, firstRoom.task.id);
-    assert.equal((await cleaningAlerts()).filter(alert => alert.taskId === firstRoom.task.id).length, 1);
+    assert.equal((await freshCleaningAlerts()).filter(alert => alert.taskId === firstRoom.task.id).length, 1);
     await completeTask(firstRoom.task.id, creator, { pool: db, businessContext: context });
-    assert.deepEqual((await cleaningAlerts()).map(alert => alert.taskId), [otherRoom.task.id]);
+    assert.deepEqual((await freshCleaningAlerts()).map(alert => alert.taskId), [otherRoom.task.id]);
 
     const { checkCleaningTasks } = require('../../services/scheduler');
     await booking('rule-cleaning-scheduler-previous-day');

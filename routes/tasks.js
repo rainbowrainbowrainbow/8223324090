@@ -5,6 +5,7 @@ const router = require('express').Router();
 const crypto = require('crypto');
 const { isChatMessageSource, lockChatMessageTask } = require('../services/chatMessageTask');
 const { taskUrl } = require('../js/task-links');
+const { REPAIR_COLUMNS, holdReason, listRepairZones, listRepairs, parseRepairZone } = require('../services/repairs');
 const { TASK_MODES: VALID_TASK_MODES, DEFAULT_TASK_MODE, normalizeExplicitTaskMode, effectiveTaskMode } = require('../js/task-mode-policy');
 const { effectiveTaskModeSql, taskIsPersonalSql } = require('../services/taskModeSql');
 const { pool } = require('../db');
@@ -144,6 +145,8 @@ const {
     VALID_TASK_CATEGORIES,
     VALID_TASK_SUBCATEGORIES,
     ORDER_OPERATION_PRESETS,
+    isRepairTask,
+    pushTaskCategoryFilter,
     normalizeTaskCategory,
     normalizeTaskSubcategory,
     normalizePackStatus,
@@ -973,6 +976,7 @@ function directTaskCreateRequestHashPayload(fields = {}) {
         ...(fields.bookingOperation && { bookingOperation: fields.bookingOperation }),
         ...(fields.checklistItems?.length && { checklistItems: fields.checklistItems }),
         ...(fields.inspectionIssue && { inspectionIssue: fields.inspectionIssue }),
+        ...(fields.repairZoneId && { repairZoneId: Number(fields.repairZoneId) }),
         category: fields.category || 'admin',
         subcategory: fields.subcategory || null,
         checklistTemplateKey: fields.checklist_template_key || fields.checklistTemplateKey || null,
@@ -1486,8 +1490,8 @@ router.get('/', async (req, res) => {
         if (classFilter) conditions.push(classFilter === 'personal' ? taskIsPersonalSql() : `NOT ${taskIsPersonalSql()}`);
         addTaskScopeFilter(conditions, req.query.scope, 't');
         if (category && category !== 'personal' && VALID_CATEGORIES.includes(category)) {
-            conditions.push(`t.category = $${idx++}`);
-            params.push(category);
+            pushTaskCategoryFilter(conditions, params, category);
+            idx = params.length + 1;
         }
         if (subcategory && VALID_TASK_SUBCATEGORIES.includes(subcategory)) {
             if (category === 'orders' && subcategory === 'confectionery') {
@@ -1736,7 +1740,7 @@ router.get('/', async (req, res) => {
                     AND COALESCE(blocker.business_context, 'event_genix') = COALESCE(owner_task.business_context, 'event_genix')
                 GROUP BY d.task_id
              )
-             SELECT t.*, u.name AS owner_name, u.username AS owner_username,
+             SELECT t.*, u.name AS owner_name, u.username AS owner_username, ${REPAIR_COLUMNS},
                     ${taskAutomaticOriginSql('t')} AS is_automatic,
                     ${workloadDateSql}::text AS workload_date,
                     ${standardVisibilitySelect}
@@ -1856,6 +1860,22 @@ router.get('/overview', async (req, res) => {
         res.status(500).json({ success: false, error: 'Internal server error' });
     }
 });
+// GET /api/tasks/repairs: open repairs, held ones with the reason, and zones for the forms.
+router.get('/repairs', async (req, res) => {
+    try {
+        const businessScope = requireTaskReadScope(req, res);
+        if (!businessScope) return;
+        const repairs = await listRepairs(pool, params => {
+            const visibility = buildTaskVisibilityScope(req.user, params, 't');
+            return `${visibility} AND ${pushTaskBusinessScopeCondition(params, businessScope, 't')}`;
+        });
+        res.json({ success: true, ...repairs, zones: await listRepairZones(pool, activeTaskBusinessContext(businessScope)) });
+    } catch (err) {
+        log.error('Task repairs error', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+});
+
 // GET /api/tasks/team-control — task-scoped workload and planning projection.
 // HR schedule-derived capacity is included only for users who already hold
 // hr.schedule.view; task visibility and business scope always apply first.
@@ -1894,8 +1914,7 @@ router.get('/team-control', async (req, res) => {
         addTaskStatusFilter(conditions, params, statusFilter, 't');
         addTaskScopeFilter(conditions, req.query.scope, 't');
         if (category !== 'personal' && VALID_CATEGORIES.includes(category)) {
-            params.push(category);
-            conditions.push(`t.category = $${params.length}`);
+            pushTaskCategoryFilter(conditions, params, category);
         }
         const priorities = String(priority || '').split(',').map(value => value.trim()).filter(value => VALID_PRIORITIES.includes(value));
         if (priorities.length) {
@@ -1925,7 +1944,7 @@ router.get('/team-control', async (req, res) => {
         const departmentField = capacityAvailable ? ', owner_staff.department AS owner_department' : '';
         const where = `WHERE ${conditions.join(' AND ')}`;
         const result = await pool.query(
-            `SELECT t.*, u.name AS owner_name, u.username AS owner_username,
+            `SELECT t.*, u.name AS owner_name, u.username AS owner_username, ${REPAIR_COLUMNS},
                     (${taskWorkloadDateSql('t')})::text AS workload_date
                     ${departmentField},
                     COALESCE(dep.total, 0)::int AS dependency_count,
@@ -2807,7 +2826,7 @@ router.get('/:id', async (req, res) => {
         const viewerUserIdParam = params.length + 1;
         params.push(normalizeUserId(req.user) || 0);
         const result = await pool.query(
-            `SELECT t.*, u.name AS owner_name, u.username AS owner_username,
+            `SELECT t.*, u.name AS owner_name, u.username AS owner_username, ${REPAIR_COLUMNS},
                     (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS owner_avatar_url,
                     ${standardVisibility} AS task_standard_visibility,
                     ARRAY(SELECT ca.user_id FROM task_co_assignees ca WHERE ca.task_id = t.id) AS co_assignee_user_ids,
@@ -3404,6 +3423,7 @@ router.post('/:id/snooze', requireTaskMutationActor, async (req, res) => {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
         const task = await loadMutableTask(req.params.id, req.user, businessScope);
+        const reason = holdReason(req.body.reason);
         let until = normalizeOptionalDateTime(req.body.until || req.body.snoozed_until || req.body.snoozedUntil);
         if (!until) {
             const minutes = parseInt(req.body.minutes ?? req.body.snoozeMinutes ?? 0, 10);
@@ -3415,11 +3435,12 @@ router.post('/:id/snooze', requireTaskMutationActor, async (req, res) => {
              SET snoozed_until = $1,
                  next_notification_at = $1,
                  workflow_state = 'scheduled',
+                 hold_reason = $3,
                  updated_at = NOW(),
                  version = COALESCE(version, 1) + 1
              WHERE id = $2
              RETURNING *`,
-            [until, req.params.id]
+            [until, req.params.id, reason]
         );
         const updated = result.rows[0];
         let historyEvent = null;
@@ -3431,7 +3452,7 @@ router.post('/:id/snooze', requireTaskMutationActor, async (req, res) => {
                 sourceSurface: sourceSurface(req.body, 'task_page'),
                 oldValue: { snoozedUntil: task.snoozed_until || null, nextNotificationAt: task.next_notification_at || null },
                 newValue: { snoozedUntil: until, nextNotificationAt: until },
-                meta: { movement: 'snooze' }
+                meta: { movement: 'snooze', ...(reason && { reason }) }
             });
         } catch (historyErr) {
             log.warn(`Task snooze history skipped: ${historyErr.message}`);
@@ -3816,6 +3837,11 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         if (date && !isCalendarDateText(date)) return res.status(400).json(INVALID_TASK_DATE_RESPONSE);
 
         const srcType = inspectionIssue ? (inspectionIssue.cleaning ? 'checklist_cleaning' : 'checklist_repair') : source_type || 'manual';
+        if (isRepairTask({ category: opsFields.category, source_type: srcType })) {
+            opsFields.category = 'repair';
+            opsFields.subcategory = null;
+        }
+        const repairZoneId = await parseRepairZone(pool, b, { category: opsFields.category, businessContext });
         const activeUntil = validateTaskActiveUntil(date, b.activeUntil ?? b.active_until);
         if (activeUntil && (srcType !== 'manual' || task_type === 'bot' || shiftAssignment || deadline || hasSchedulePayload(b))) {
             return res.status(400).json({ code: 'INVALID_TASK_PERIOD', error: 'Період доступний для звичайних задач без окремого часу виконання.' });
@@ -4099,6 +4125,10 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                 pool: query,
                 afterCommit: transactionStarted ? afterCommit : undefined
             });
+            if (repairZoneId || inspectionItem?.zone_id) {
+                task.repair_zone_id = repairZoneId || inspectionItem.zone_id;
+                await query.query('UPDATE tasks SET repair_zone_id = $2 WHERE id = $1', [task.id, task.repair_zone_id]);
+            }
             responseTask = task;
             await insertChecklistItems(query, task.id, checklistItems);
             if (inspectionItem) {
@@ -4204,7 +4234,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         _alertPush();
     } catch (err) {
         if (err.code?.startsWith('TASK_CHECKLIST_')) return sendTaskActionError(res, err);
-        if (err.code === 'INVALID_TASK_PERIOD') return sendTaskActionError(res, err);
+        if (['INVALID_TASK_PERIOD', 'REPAIR_ZONE_INVALID'].includes(err.code)) return sendTaskActionError(res, err);
         if (err.code === 'TASK_CREATE_IDEMPOTENCY_CONFLICT') {
             return res.status(err.statusCode || 409).json({
                 success: false,
@@ -4374,6 +4404,13 @@ router.put('/:id', requireTaskMutationActor, async (req, res) => {
         values.push(opsFields.sla_minutes);
         setClauses.push(`escalate_after=$${paramIdx++}`);
         values.push(opsFields.escalate_after || null);
+        const repairZoneId = await parseRepairZone(query, b, {
+            category: taskCategory, businessContext: activeTaskBusinessContext(old.business_context)
+        });
+        if (repairZoneId !== undefined) {
+            setClauses.push(`repair_zone_id=$${paramIdx++}`);
+            values.push(repairZoneId);
+        }
         if (task_type && VALID_TASK_TYPES.includes(task_type)) {
             setClauses.push(`task_type=$${paramIdx++}`);
             values.push(task_type);
@@ -4605,7 +4642,7 @@ router.post('/:id/cancel', async (req, res) => {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
         const cancelled = await cancelTask(req.params.id, req.user, {
-            businessScope, sourceSurface: sourceSurface(req.body, 'task_page')
+            businessScope, sourceSurface: sourceSurface(req.body, 'task_page'), reason: holdReason(req.body?.reason)
         });
         if (!cancelled.unchanged) {
             try { _alertPush(); } catch (err) { log.warn(`Task cancellation broadcast skipped: ${err.message}`); }

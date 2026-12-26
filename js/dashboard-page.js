@@ -168,6 +168,7 @@ const DashboardPage = (() => {
         exceptions: 'dashboard.widget.exceptions',
         team_online: 'dashboard.widget.team_online',
         team_tasks: 'dashboard.widget.team_overview',
+        repairs_open: null,
         task_health: 'dashboard.widget.team_overview',
         account_stats: 'dashboard.widget.team_overview',
         staff_today: 'dashboard.widget.staff_today',
@@ -2503,7 +2504,7 @@ const DashboardPage = (() => {
         );
     }
 
-    const TASK_RELATED_WIDGET_TYPES = ['tasks', 'my_focus', 'team_tasks', 'nearest_event', 'quick_stats'];
+    const TASK_RELATED_WIDGET_TYPES = ['tasks', 'my_focus', 'team_tasks', 'repairs_open', 'nearest_event', 'quick_stats'];
     const ALERT_RELATED_WIDGET_TYPES = ['alerts', 'exceptions', 'event_risk_summary'];
 
     function refreshTaskRelatedWidgets() {

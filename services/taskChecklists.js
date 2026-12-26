@@ -143,6 +143,13 @@ async function linkExistingChecklistRepair(client, { task, item, repairId, note,
     }
     await saveChecklistResult(client, item, 'issue', note, { addRepair: true, actorId: normalizeUserId(user) });
     await attachChecklistRepair(client, item.id, repair.id, note);
+    // The linked task becomes a repair; its source and history stay as they were.
+    await client.query(
+        `UPDATE tasks SET category = 'repair', subcategory = NULL, repair_zone_id = COALESCE(repair_zone_id, $2),
+             updated_at = NOW(), version = COALESCE(version, 1) + 1
+         WHERE id = $1 AND (category IS DISTINCT FROM 'repair' OR (repair_zone_id IS NULL AND $2::int IS NOT NULL))`,
+        [repair.id, item.zone_id || null]
+    );
     return addRepairObservers(client, repair, user, businessScope, task.control_meta?.inspectionPilot === true);
 }
 

@@ -201,6 +201,7 @@
             source_module: draft.sourceModule || draft.source_module || options.sourceModule || 'tasks'
         };
 
+        if (category === 'repair' && draft.repairZoneId) data.repairZoneId = Number(draft.repairZoneId);
         if (draft.ownerUserId || draft.owner_user_id) data.ownerUserId = draft.ownerUserId || draft.owner_user_id;
         if (draft.coAssigneeUserIds?.length) data.coAssigneeUserIds = draft.coAssigneeUserIds;
         if (draft.sourceId || draft.source_id) data.source_id = draft.sourceId || draft.source_id;

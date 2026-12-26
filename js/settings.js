@@ -3369,7 +3369,7 @@ async function renderTasksList() {
     const statusIcons = { todo: '⬜', in_progress: '🔄', done: '✅' };
     const statusLabels = { todo: 'Зробити', in_progress: 'В роботі', done: 'Готово' };
     const priorityIcons = { high: '🔴', normal: '', low: '🔵' };
-    const categoryIcons = { admin: '🏢', event: '🎪', purchase: '🛒', trampoline: '🤸', personal: '👤', improvement: '💡' };
+    const categoryIcons = { admin: '🏢', event: '🎪', purchase: '🛒', trampoline: '🤸', personal: '👤', improvement: '💡', repair: '🔧' };
     const nextStatus = { todo: 'in_progress', in_progress: 'done', done: 'todo' };
 
     container.innerHTML = tasks.map(task => {

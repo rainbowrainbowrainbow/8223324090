@@ -76,6 +76,10 @@
         .cat-chip[data-cat="trampoline"] { color: #7B1FA2; }
         .cat-chip[data-cat="personal"] { color: #455A64; }
         .cat-chip[data-cat="improvement"] { color: #0891B2; }
+        .cat-chip[data-cat="repair"] { color: #B45309; }
+        .task-held-repairs ul { list-style: none; margin: 0; padding: 0; }
+        .task-held-repairs li { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--gray-200); }
+        .task-held-repairs li span { font-size: 14px; }
         .cat-chip[data-cat="all"] { color: var(--gray-700); }
 
         /* Kanban columns (desktop) */
@@ -206,6 +210,7 @@
         .task-card.cat-trampoline { border-left-color: #7B1FA2; }
         .task-card.cat-personal { border-left-color: #455A64; }
         .task-card.cat-improvement { border-left-color: #0891B2; }
+        .task-card.cat-repair { border-left-color: #B45309; }
         .task-card[data-priority] { border-left-color: var(--task-priority-color); }
         .task-card.status-done {
             opacity: 0.86;
@@ -1810,6 +1815,7 @@
                 <button type="button" class="cat-chip" data-cat="admin">Адмін</button>
                 <button type="button" class="cat-chip" data-cat="trampoline">Батути</button>
                 <button type="button" class="cat-chip" data-cat="improvement">Покращення</button>
+                <button type="button" class="cat-chip" data-cat="repair">Ремонт</button>
                 <button type="button" class="cat-chip" data-cat="checklist">Чек-листи</button>
             </div>
             <div class="subcat-filters hidden" id="subcatFilters"></div>
@@ -1874,6 +1880,7 @@
                         <option value="orders">Замовлення</option>
                         <option value="trampoline">Батути</option>
                         <option value="improvement">Покращення</option>
+                        <option value="repair">Ремонт</option>
                         <option value="checklist">Чек-листи</option>
                     </select>
                     <select id="tplSubcategory" class="hidden" aria-label="Підкатегорія"></select>

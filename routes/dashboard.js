@@ -11,6 +11,7 @@ const { canAccessDashboardWidget, accessibleDashboardWidgets } = require('../ser
 const { canReadStaffSchedule } = require('../services/parkStaffScheduleAccess');
 const { createLogger } = require('../utils/logger');
 const { getKyivDateStr } = require('../services/booking');
+const { listRepairs } = require('../services/repairs');
 const { buildTaskVisibilityScope, buildTaskCoAssigneeMatch, normalizeUserId, taskOwnerState, userNameTokens } = require('../services/taskPolicy');
 const { TASK_SUBSTITUTION_SELECT } = require('../services/taskSubstitutionReadModel');
 const { buildTaskOperationsSummary, deriveTaskIntelligence } = require('../services/taskIntelligence');
@@ -1312,6 +1313,13 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                 const tasks = taskWidgetPayload(result.rows).map(row => dashboardFocusTask(row, getKyivDateStr()));
                 // The list is capped at 15; the total lets the widget say how many more there are.
                 data = { tasks, total: stats.rows[0]?.total ?? tasks.length, stats: stats.rows[0], intelligence: buildTaskOperationsSummary(tasks) };
+                break;
+            }
+
+            case 'repairs_open': {
+                const { open, summary } = await listRepairs(pool, params =>
+                    `${buildTaskVisibilityScope(req.user, params, 't')} ${appendDashboardBusinessScope(params, businessScope, 't')}`);
+                data = { repairs: [...open].sort((a, b) => b.days - a.days || a.id - b.id).slice(0, 5), summary };
                 break;
             }
 

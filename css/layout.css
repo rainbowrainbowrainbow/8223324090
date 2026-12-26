@@ -4134,11 +4134,6 @@ body.dark-mode .admin-dropdown[data-menu-scope="timeline-actions"] .dropdown-ite
     from { opacity: 0; transform: perspective(800px) rotateY(-3deg) translateX(-10px); }
     to   { opacity: 1; transform: perspective(800px) rotateY(0) translateX(0); }
 }
-@keyframes ptBounceIn {
-    0%   { opacity: 0; transform: scale(0.95); }
-    60%  { opacity: 1; transform: scale(1.02); }
-    100% { opacity: 1; transform: scale(1); }
-}
 
 /* Exit keyframe — universal fade-slide-down */
 @keyframes ptFadeOut {
@@ -4171,10 +4166,10 @@ body.shell-ready[data-page-group="designer"] .page-container,
 body.shell-ready[data-page-group="designer"] .main-content {
     animation: ptFadeScale 0.4s var(--ease-out-expo) both;
 }
-/* Система: bounce */
+/* Система: fade scale. Never above 1: a page wider than the window shows a sideways scroll. */
 body.shell-ready[data-page-group="system"] .page-container,
 body.shell-ready[data-page-group="system"] .main-content {
-    animation: ptBounceIn 0.4s var(--ease-bounce) both;
+    animation: ptFadeScale 0.4s var(--ease-out-expo) both;
 }
 
 /* Exit state uses a neutral veil from the shared shell contract, not old-shell motion. */

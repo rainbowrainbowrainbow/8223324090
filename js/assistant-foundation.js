@@ -1083,8 +1083,9 @@
     }
 
     function assistantToday(offsetDays = 0) {
-        const date = new Date();
-        date.setDate(date.getDate() + offsetDays);
+        // The Kyiv calendar day: by UTC the day is still yesterday until 02:00 or 03:00.
+        const date = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date()));
+        date.setUTCDate(date.getUTCDate() + offsetDays);
         return date.toISOString().slice(0, 10);
     }
 

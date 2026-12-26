@@ -1383,7 +1383,19 @@ test('service-out list for a register that is not set up says so instead of a ge
     await f.page.loadServiceOutRequests({ silent: true });
 
     assert.equal(f.el('serviceOutNotice').textContent, 'Обрана каса ще не налаштована.');
+    assert.equal(f.el('serviceOutList').textContent, 'Список з’явиться, коли касу буде налаштовано.');
     assert.equal(f.el('createServiceOutBtn').disabled, true);
+});
+
+test('an empty service-out list after a failure names the button that loads it again', async t => {
+    const f = fixture(); t.after(() => f.dom.window.close());
+    f.window.canAccess = action => action === 'fiscal.service_out.request';
+    f.window.fetch = async () => jsonResponse(500, { success: false, error: 'internal_error' });
+
+    await f.page.loadServiceOutRequests({ silent: true });
+
+    assert.equal(f.el('serviceOutList').textContent, 'Службові видачі не показано через помилку. Натисніть «Оновити».');
+    assert.equal(f.el('refreshServiceOutBtn').textContent.trim(), 'Оновити');
 });
 
 test('Z report stays disabled during route and readiness loading even with stale close context', async t => {

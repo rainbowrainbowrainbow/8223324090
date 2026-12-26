@@ -5254,7 +5254,9 @@
             list.textContent = state.serviceOutCapabilityDenied
                 ? 'Службова видача недоступна для цього касира.'
                 : state.serviceOutLastError
-                ? 'Список тимчасово недоступний. Оновіть стан каси.'
+                ? ((state.serviceOutLastError.code || state.serviceOutLastError.message) === 'fiscal_route_mapping_missing'
+                    ? 'Список з’явиться, коли касу буде налаштовано.'
+                    : 'Службові видачі не показано через помилку. Натисніть «Оновити».')
                 : 'Активних службових видач немає.';
             return;
         }

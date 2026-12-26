@@ -271,6 +271,35 @@ test('a guest sees only the guest chat of the own event, and only while the acce
             await until(() => sweptLive.closed, 'the sweep', 15_000);
         });
 
+        await t.test('a chat created from the event card admits guests, its archive never does', async () => {
+            const bookingId = `BK-GUEST-card-${f.suffix}`;
+            await db.query(`INSERT INTO bookings (id, date, time, line_id, status, room, room_resource_id, notes, created_at, updated_at)
+                VALUES ($1, '2031-05-10', '12:00', 'guest-line', 'confirmed', 'SYNTHETIC_ROOM', 'guest-room', '', now(), now())`, [bookingId]);
+            const created = await api(root, 'POST', '/api/chat/booking-channel', { bookingId, participantIds: [] });
+            assert.equal(created.status, 200, JSON.stringify(created.data));
+            assert.equal(created.data.isNew, true);
+            const card = created.data.channel.id;
+            const { rows: [row] } = await db.query('SELECT linked_booking_id FROM chat_channels WHERE id = $1', [card]);
+            assert.equal(row.linked_booking_id, bookingId);
+
+            const guest = await join(card, 'Synthetic card');
+            assert.equal((await guestCall(guest, 'POST', guest.base + '/messages', { text: 'Hello' })).status, 201);
+            assert.equal((await guestCall(guest, 'GET', guest.base + '/messages')).status, 200);
+            const waiting = await join(card, 'Synthetic card waiting', { confirm: false });
+
+            assert.equal((await api(root, 'DELETE', `/api/chat/channels/${card}`)).status, 200);
+            await refusedEverywhere(guest, 'card chat archived');
+            // Neither a manager nor the guest can open an archived chat again.
+            for (const [tail, body] of [['/invites', { termDays: 1 }], [`/invites/${waiting.id}/confirm`, {}], ['/messages', { text: 'Rejected' }]]) {
+                const reply = await api(root, 'POST', manage(card, tail), body);
+                assert.ok([403, 404, 409].includes(reply.status), `${tail}: ${reply.status}`);
+            }
+            const again = await api(root, 'POST', '/api/chat/booking-channel', { bookingId, participantIds: [] });
+            assert.deepEqual([again.status, again.data.code], [409, 'event_chat_archived']);
+            await refusedEverywhere(guest, 'card chat still archived');
+            await refusedEverywhere(waiting, 'card chat archived, waiting');
+        });
+
         await t.test('the page is served alone, with a strict policy', async () => {
             for (const url of ['/guest-chat', '/guest-chat.html']) {
                 const page = await fetch(origin + url);

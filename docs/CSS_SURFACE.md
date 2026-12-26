@@ -122,6 +122,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/education-schedule.css` | timeline | `shell` | active | Education schedule entry, Today list, filters, and responsive/dark presentation in the shared timeline shell. |
 | `css/category-look.css` | timeline | `shell` | active | Shared colours and icon chip of a product category, by its chosen or default colour. |
 | `css/timeline-board.css` | timeline | `shell` | active | Desktop presentation of the park animator timeline: heading, toolbar, grid frame, event cards and legend. |
+| `css/roadmap.css` | login | `page-scoped` | active | Product roadmap overlay of the first page, loaded on demand. |
 | `css/timeline.css` | timeline | `shell` | active | Root booking timeline styles. |
 | `css/training.css` | training | `page-scoped` | active | Training workspace styles for materials, tests, progress, leaderboard, and onboarding. |
 | `landing/style.css` | landing | `landing-scoped-large` | active-large | Public landing site styles outside the authenticated CRM CSS directory. |

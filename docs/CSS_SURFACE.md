@@ -103,6 +103,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/pages-leads.css` | shared-ui | `shared` | active | Sales funnel kanban stage hint controls and tooltip styles imported by `pages.css`. |
 | `css/pages-profile.css` | shared-ui | `shared` | active | Profile avatar crop controls and compact soon-tab menu styles imported by `pages.css`. |
 | `css/profile-my-day.css` | shared-ui | `shared` | active | Park profile navigation, task cards and responsive disclosures. |
+| `css/location-round.css` | tasks | `shared` | active | Location round card, QR scan page and round settings. |
 | `css/telegram-crm-profile.css` | profile | `page-scoped` | active | Optional Telegram identity connection and first-login prompt. |
 | `css/profile-page.css` | profile | `page-scoped` | active | Profile page styles moved out of the inline profile.html block. |
 | `css/global-task-timer.css` | tasks-my-day-time | `feature-shared` | active | Authenticated global task timer widget styles lazy-loaded by `auth.js` and mounted in the shared shell/sidebar. |

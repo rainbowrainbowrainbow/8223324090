@@ -1006,6 +1006,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('js/chat-settings-page.js', "resolveCapability(user, 'manage_settings'", { enforces: true }),
             source('js/push-check.js', "resolveCapability(user, 'manage_settings'", { enforces: true }),
             source('js/center-page.js', "canAccess('manage_settings')", { enforces: true }),
+            source('js/location-round.js', "canAccess('manage_settings')"),
             source('js/demo-page.js', "canAccess('manage_settings')", { enforces: true }),
             source('js/graduation.js', "canUseGraduationCapability('manage_settings')", { enforces: true }),
             source('js/reports-page.js', "canAccess('manage_settings')", { enforces: true }),

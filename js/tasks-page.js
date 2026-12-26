@@ -1593,6 +1593,11 @@ function syncTaskSurfaceVisibility(view = currentView) {
             scheduleRuleButton.hidden = taskBusinessContext() !== 'event_genix' || scope.readOnly || scope.canWrite === false
                 || typeof window.canUseAction !== 'function' || !window.canUseAction('hr.schedule.supervise');
         }
+        const roundSettingsLink = document.getElementById('taskCenterRoundSettings');
+        if (roundSettingsLink) {
+            roundSettingsLink.hidden = taskBusinessContext() !== 'event_genix'
+                || typeof window.canUseAction !== 'function' || !window.canUseAction('manage_settings');
+        }
     }
     if (operationsSummary) operationsSummary.hidden = isTemplates || !supportsSubcategory(currentCategory);
     if (boardContent) boardContent.hidden = isTemplates;
@@ -2217,14 +2222,16 @@ function renderSubcategoryFilters() {
     renderTaskTaxonomyChips(host, items, 'subcat-chip', 'data-subcat', currentSubcategory);
 }
 
-// The schedule settings are rare, so on a phone the button waits under «Інструменти».
+// These settings are rare, so on a phone they wait under «Інструменти».
 function placeTaskScheduleRuleButton(phone) {
-    const button = document.getElementById('taskCenterScheduleRule');
+    const buttons = ['taskCenterRoundSettings', 'taskCenterScheduleRule'].map(id => document.getElementById(id));
     const tools = document.getElementById('taskCenterLegacyControls');
     const actions = document.querySelector('.task-center-create-actions');
-    if (!button || !tools || !actions) return;
-    if (phone) tools.prepend(button);
-    else actions.insertBefore(button, document.getElementById('taskCenterCreateLink'));
+    if (buttons.includes(null) || !tools || !actions) return;
+    for (const button of buttons) {
+        if (phone) tools.prepend(button);
+        else actions.insertBefore(button, document.getElementById('taskCenterCreateLink'));
+    }
 }
 
 function taskOverviewModeActive() {

@@ -647,6 +647,9 @@ app.get('/content', (req, res) => {
 app.get('/round', (req, res) => {
     res.sendFile(path.join(__dirname, 'round.html'));
 });
+app.get('/round-settings', (req, res) => {
+    res.sendFile(path.join(__dirname, 'round-settings.html'));
+});
 app.get('/checkin', (req, res) => {
     res.sendFile(path.join(__dirname, 'checkin.html'));
 });

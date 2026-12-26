@@ -1783,8 +1783,12 @@ const AUTH_SAFE_RETURN_ROUTE_MODULES = new Set([
     'kleshnya',
     'guardian-ops',
     'hermes-studio',
-    'status'
+    'status',
+    'round',
+    'round-settings'
 ]);
+// Not CRM pages with their own access key: every action there is checked by /api/location-rounds.
+const AUTH_RETURN_ROUTES_CHECKED_BY_API = new Set(['/round', '/round-settings']);
 const AUTH_SAFE_RETURN_STATIC_CHILDREN = new Map([
     ['certificates', new Set(['new', 'batch', 'check'])],
     ['embed', new Set(['designs', 'programs', 'graduation'])],
@@ -1911,7 +1915,7 @@ function consumeAuthReturnRoute(user = AppState.currentUser) {
                 ? getPermissionLifecycle()
                 : { status: 'ready' };
             if (lifecycle?.status !== 'ready') return '';
-            if (!canAccessPage(route.split('?')[0])) {
+            if (!AUTH_RETURN_ROUTES_CHECKED_BY_API.has(route) && !canAccessPage(route.split('?')[0])) {
                 clearIntent();
                 recordRedirectDiagnostic('auth-redirect', {
                     stage: 'post-login',

@@ -161,6 +161,12 @@
                 state.invites = data.invites;
                 if (state.listFailed) { state.listFailed = false; setStatus(''); }
                 paintList();
+                // A link that somebody has already used, or that was cancelled, must not be sent again.
+                if (state.linkId && !data.invites.some(function (item) { return item.id === state.linkId && item.state === 'unused'; })) {
+                    state.linkId = null;
+                    $('#chatGuestsLinkInput').value = '';
+                    $('[data-guests-link]').hidden = true;
+                }
                 if (watched && watched.id === id) paintBadge(data.invites);
             } catch (error) {
                 if (!channel || channel.id !== id || request !== state.listRequest) return;
@@ -265,6 +271,7 @@
                 var data = await deps.api('POST', url(channel.id, '/invites'), { termDays: termDays });
                 if (state !== current || !data) return;
                 $('#chatGuestsLinkInput').value = doc.defaultView.location.origin + '/guest-chat#k=' + data.token;
+                state.linkId = data.invite.id;
                 $('[data-guests-link]').hidden = false;
                 setStatus('Посилання створено.');
                 await loadList();

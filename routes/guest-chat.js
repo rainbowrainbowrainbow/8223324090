@@ -19,9 +19,10 @@ const COOKIE_PATH = '/api/guest-chat';
 const SEND_WINDOW_MS = 60_000;
 const SEND_MAX = 20;
 
-// Guests of one event often share the venue's Wi-Fi address.
-const joinLimiter = createWriteRateLimiter('guest-chat-join', { windowMs: 900_000, max: 60, methods: ['POST'] });
-const sendIpLimiter = createWriteRateLimiter('guest-chat-send', { windowMs: 60_000, max: 120, methods: ['POST'] });
+// Guests of one event often share the venue's Wi-Fi address, so the address limits are wide.
+// A token has 256 random bits: they stop floods, guessing is hopeless anyway.
+const joinLimiter = createWriteRateLimiter('guest-chat-join', { windowMs: 900_000, max: 300, methods: ['POST'] });
+const sendIpLimiter = createWriteRateLimiter('guest-chat-send', { windowMs: 60_000, max: 600, methods: ['POST'] });
 
 const sendCounts = new Map();
 function sendLimiter(req, res, next) {

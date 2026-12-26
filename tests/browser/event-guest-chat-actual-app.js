@@ -82,7 +82,10 @@ async function run() {
     await f.db.query(`INSERT INTO chat_messages (channel_id, user_id, seq, content, metadata)
         VALUES ($1, $2, next_chat_seq($1), 'Внутрішнє повідомлення команди', '{}'::jsonb)`, [channel.id, f.root.id]);
 
-    const browser = await requirePlaywright().chromium.launch({ headless: process.env.CHAT_GUESTS_HEADLESS !== 'false' });
+    const browser = await requirePlaywright().chromium.launch({
+        headless: process.env.CHAT_GUESTS_HEADLESS !== 'false',
+        executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined
+    });
     try {
         for (const [size, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
             const shot = (page, name) => page.screenshot({ path: path.join(OUTPUT, `${size}-${name}.png`) });

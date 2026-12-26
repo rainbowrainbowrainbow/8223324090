@@ -46,9 +46,10 @@ function close(connection, reason = null) {
         sweepTimer = null;
     }
     try { connection.res.end(); } catch { /* the socket is already gone */ }
-    // A client that stops reading must not keep an ended connection open.
-    const socket = connection.res.socket;
-    setTimeout(() => socket?.destroy?.(), 2000).unref?.();
+    // A client that stops reading must not keep an ended connection open. A finished response
+    // is left alone: its socket may already carry the next request.
+    const { res } = connection;
+    setTimeout(() => { if (!res.writableFinished) res.destroy?.(); }, 2000).unref?.();
 }
 
 function armExpiry(connection) {

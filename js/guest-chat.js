@@ -47,6 +47,7 @@
     function closed(title, text, retry) {
         stopLive();
         $('guestMessages').replaceChildren();
+        $('guestSub').textContent = '';
         seen.clear();
         lastId = 0;
         $('guestClosedTitle').textContent = title;
@@ -77,7 +78,8 @@
         var item = document.createElement('li');
         item.className = message.own ? 'is-own' : message.kind === 'staff' ? 'is-staff' : '';
         var meta = document.createElement('span');
-        meta.textContent = (message.own ? 'Ви' : message.name + (message.kind === 'staff' ? ' · команда свята' : '')) + ' · ' + time(message.at);
+        var role = message.own ? '' : message.kind === 'staff' ? ' · команда свята' : ' · гість';
+        meta.textContent = (message.own ? 'Ви' : message.name) + role + ' · ' + time(message.at);
         var text = document.createElement('p');
         text.textContent = message.text;
         item.append(meta, text);

@@ -24,7 +24,12 @@ function managerPage(t, { invites = [], allowed = true, answer = null } = {}) {
     const proto = window.HTMLDialogElement.prototype;
     proto.showModal = function () { this.open = true; };
     proto.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
+    const polls = [];
+    const realInterval = global.setInterval;
+    global.setInterval = fn => { polls.push(fn); return realInterval(() => {}, 1 << 30); };
+    t.after(() => { global.setInterval = realInterval; });
     const page = { window, invites, calls: [], $: selector => window.document.querySelector(selector) };
+    page.reload = async () => { polls.forEach(fn => fn()); await tick(); };
     global.canAccess = action => allowed && action === 'chat.channels.manage';
     page.ui = ChatGuests.create({
         document: window.document,
@@ -34,7 +39,10 @@ function managerPage(t, { invites = [], allowed = true, answer = null } = {}) {
             if (custom) return custom;
             if (method === 'GET' && url.endsWith('/invites')) return { terms: [1, 7, 30], invites: page.invites };
             if (method === 'GET') return { messages: [] };
-            if (url.endsWith('/invites')) return { invite: invite(99, 'unused'), token: 'T'.repeat(43) };
+            if (url.endsWith('/invites')) {
+                page.invites = [invite(99, 'unused')].concat(page.invites);
+                return { invite: page.invites[0], token: 'T'.repeat(43) };
+            }
             return {};
         }
     });
@@ -58,6 +66,9 @@ describe('guest credentials', () => {
     it('cleans names and messages', () => {
         assert.equal(guests.cleanName('  Олена   Т. '), 'Олена Т.');
         for (const bad of ['', 'x', ' ', 'x'.repeat(61), 5, null, {}]) assert.equal(guests.cleanName(bad), null);
+        // A guest cannot pass for staff, and cannot join under a blank-looking name.
+        assert.equal(guests.cleanName('Олена · команда свята'), 'Олена команда свята');
+        for (const blank of ['\u3164\u3164', '\u00AD\u00AD', '..', '\u{E0041}\u{E0042}']) assert.equal(guests.cleanName(blank), null);
         for (const bad of ['', '  ', 'x'.repeat(2001), 5, null, {}]) assert.equal(guests.cleanText(bad), null);
     });
 
@@ -128,6 +139,19 @@ describe('guest manager dialog', () => {
         page.ui.open(EVENT);
         assert.equal(page.$('#chatGuestsLinkInput').value, '');
         assert.equal(page.$('[data-guests-link]').hidden, true);
+    });
+
+    it('hides the link as soon as somebody has used it', async t => {
+        const page = managerPage(t);
+        page.ui.open(EVENT);
+        await tick();
+        page.$('[data-guests-new]').dispatchEvent(new page.window.Event('submit', { cancelable: true, bubbles: true }));
+        await tick();
+        assert.equal(page.$('[data-guests-link]').hidden, false);
+        page.invites = [invite(99, 'pending', 'Олена'), invite(98, 'pending', 'Ігор')];
+        await page.reload();
+        assert.equal(page.$('[data-guests-link]').hidden, true);
+        assert.equal(page.$('#chatGuestsLinkInput').value, '');
     });
 
     it('admits at once but asks before ending access', async t => {

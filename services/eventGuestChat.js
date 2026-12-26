@@ -35,13 +35,16 @@ function isToken(value) {
     return typeof value === 'string' && TOKEN_RE.test(value);
 }
 
-// Control, zero-width and text-direction characters could disguise a name or a message.
-const HIDDEN_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+// Control, invisible and text-direction characters could disguise a name or a message.
+// U+200D stays: it joins emoji.
+const HIDDEN_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u2028-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/gu;
+// The pages separate a name from its role with a dot, so a name must not contain one.
+const NAME_SEPARATORS = /[\u00B7\u2022\u2027\u2219\u22C5\u30FB]/g;
 
 function cleanName(value) {
     if (typeof value !== 'string') return null;
-    const name = value.replace(/[\r\n\t]+/g, ' ').replace(HIDDEN_CHARS, '').replace(/\s+/g, ' ').trim();
-    return name.length >= 2 && name.length <= MAX_NAME_LENGTH ? name : null;
+    const name = value.replace(/[\r\n\t]+/g, ' ').replace(HIDDEN_CHARS, '').replace(NAME_SEPARATORS, ' ').replace(/\s+/g, ' ').trim();
+    return /[\p{L}\p{N}]/u.test(name) && name.length >= 2 && name.length <= MAX_NAME_LENGTH ? name : null;
 }
 
 function cleanText(value) {
@@ -175,7 +178,7 @@ async function readMessages(db, channelId, { afterId = 0, since = null } = {}) {
 async function addStaffMessage(db, { channelId, userId, text }) {
     const { rows: [row] } = await db.query(
         `INSERT INTO event_guest_messages (channel_id, sender_user_id, sender_kind, sender_name, body)
-         SELECT c.id, u.id, 'staff', LEFT(COALESCE(NULLIF(u.name, ''), u.username), 120), $3
+         SELECT c.id, u.id, 'staff', LEFT(COALESCE(NULLIF(u.name, ''), 'Команда свята'), 120), $3
            FROM chat_channels c JOIN users u ON u.id = $2
           WHERE c.id = $1 AND COALESCE(c.is_archived, false) = false
          RETURNING *`, [channelId, userId, text]);

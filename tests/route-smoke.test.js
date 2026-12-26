@@ -1531,6 +1531,10 @@ function createFakePool() {
                     && (customer.business_context || 'event_genix') === params[1]);
                 return { rows: row ? [{ ...row }] : [], rowCount: row ? 1 : 0 };
             }
+            if (/FROM products p/i.test(text) && /WHERE p\.id = \$1/i.test(text)) {
+                const row = hrState.leadReferenceProducts.find(product => product.id === params[0] && product.business_context === params[2]);
+                return { rows: row ? [{ ...row }] : [], rowCount: row ? 1 : 0 };
+            }
             if (/^SELECT \* FROM products WHERE id = \$1 AND COALESCE\(business_context, 'event_genix'\) = \$2 FOR SHARE$/i.test(text)) {
                 const row = hrState.leadReferenceProducts.find(product => product.id === params[0] && product.business_context === params[1]);
                 return { rows: row ? [{ ...row }] : [], rowCount: row ? 1 : 0 };

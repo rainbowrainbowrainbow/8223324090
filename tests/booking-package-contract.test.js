@@ -4736,7 +4736,7 @@ test('booking workspace exposes adaptive event toggle, client, lead, kitchen, su
     assert.match(bookingJs, /formatBookingValidationList/);
     assert.match(bookingJs, /showBookingValidationErrors/);
     assert.match(bookingJs, /submitBtn\.disabled = false/);
-    assert.match(bookingJs, /submitBtn\.disabled = false;\s+submitBtn\.setAttribute\('aria-disabled', 'false'\)/, 'show issues stays actionable');
+    assert.match(bookingJs, /submitBtn\.setAttribute\('aria-disabled', String\(isEducationTimelineBookingMode\(\) && !validation\.canSubmit\)\)/, 'the park issues list stays actionable while incomplete lessons signal that saving is blocked');
     assert.match(bookingJs, /collectCreatedBookingRecords/);
     assert.match(bookingJs, /NO_EVENT_TIMELINE_DURATION/);
     assert.doesNotMatch(bookingJs, /function getBookingScenarioContentState/);

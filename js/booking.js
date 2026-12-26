@@ -6993,7 +6993,8 @@ function updateBookingSubmitState() {
     const preflightUnavailable = selectedActivityPreflightUnavailable();
     if (!isSaving) {
         submitBtn.disabled = false;
-        submitBtn.setAttribute('aria-disabled', 'false');
+        // Education exposes the lesson's save readiness. Park staff can always open the missing-fields list.
+        submitBtn.setAttribute('aria-disabled', String(isEducationTimelineBookingMode() && !validation.canSubmit));
         submitBtn.classList.toggle('btn-submit--needs-input', !validation.canSubmit);
         submitBtn.classList.toggle('btn-submit--preflight-warning', validation.canSubmit && preflightUnavailable);
         const nextText = validation.canSubmit

@@ -48,12 +48,10 @@
     }
 
     function open() {
-        const ready = loadRoadmap();
-        setTimeout(() => {
-            ready.then(() => {
-                if (!screenEl.classList.contains('hidden')) window.EventGenixRoadmapView.open();
-            }).catch(() => { /* Offline: the same three presses try again. */ });
-        }, OPEN_DELAY_MS);
+        const pause = new Promise(resolve => setTimeout(resolve, OPEN_DELAY_MS));
+        Promise.all([loadRoadmap(), pause]).then(() => {
+            if (!screenEl.classList.contains('hidden')) window.EventGenixRoadmapView.open();
+        }).catch(() => { /* Offline: the same three presses try again. */ });
     }
 
     screenEl.addEventListener('pointerup', event => {

@@ -25,6 +25,10 @@ const PACKAGE2_RESERVED_GAPS = new Set([473, 474, 475, 476, 477, 478, 482, 483, 
 const RESERVED_MIGRATIONS = new Map([
     // Branch with HR reminders hidden-until owns 503; location rounds took 504.
     [503, '503_hr_reminders_hidden_until.sql'],
+    // The depremium source owns 507, job instructions 508, task outcomes 509; location rounds continue with 510-512.
+    [507, '507_depremium_source.sql'],
+    [508, '508_job_instructions.sql'],
+    [509, '509_task_outcomes.sql'],
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
     [430, '430_task_cancellation_delivery.sql'],

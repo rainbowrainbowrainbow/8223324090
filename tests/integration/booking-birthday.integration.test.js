@@ -28,7 +28,7 @@ test('birthday reminders follow confirmed booking IDs, Kyiv time and cancellatio
             INSERT INTO announcements(created_by,announcement_type,status,title)
                 VALUES('booking_auto','birthday','scheduled','Legacy');
         `);
-        const migration = readFileSync(join(__dirname, '../../db/migrations/506_booking_birthday.sql'), 'utf8');
+        const migration = readFileSync(join(__dirname, '../../db/migrations/515_booking_birthday.sql'), 'utf8');
         await db.query(migration);
         await db.query(migration);
         const scheduled = async () => (await db.query(`

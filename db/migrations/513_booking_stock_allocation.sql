@@ -8,7 +8,7 @@
 -- with persisted snapshots must not issue materials a second time.
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS stock_allocation jsonb;
 
-CREATE OR REPLACE FUNCTION sync_booking_stock_v504() RETURNS trigger
+CREATE OR REPLACE FUNCTION sync_booking_stock_v513() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
     previous jsonb := '{}'::jsonb;
@@ -87,10 +87,10 @@ $$;
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'bookings'::regclass AND tgname = 'booking_stock_v504') THEN
-        CREATE TRIGGER booking_stock_v504
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'bookings'::regclass AND tgname = 'booking_stock_v513') THEN
+        CREATE TRIGGER booking_stock_v513
         BEFORE INSERT OR UPDATE OF status, program_id, linked_to, business_context ON bookings
-        FOR EACH ROW EXECUTE FUNCTION sync_booking_stock_v504();
+        FOR EACH ROW EXECUTE FUNCTION sync_booking_stock_v513();
     END IF;
 END;
 $$;

@@ -1,12 +1,12 @@
 -- MIGRATION_KIND: schema
 -- SAFETY: No backfill. Never infer a booking from a child's name or a timestamp.
--- ROLLBACK: Disable booking_birthday_v506 before restoring the previous application. Keep the association.
+-- ROLLBACK: Disable booking_birthday_v515 before restoring the previous application. Keep the association.
 ALTER TABLE announcements ADD COLUMN IF NOT EXISTS booking_id text;
 CREATE UNIQUE INDEX IF NOT EXISTS announcements_booking_birthday
     ON announcements(booking_id) WHERE booking_id IS NOT NULL AND announcement_type='birthday' AND created_by='booking_auto';
 
 -- The scheduler compares timestamp without time zone to an ISO UTC clock.
-CREATE OR REPLACE FUNCTION sync_booking_birthday_v506() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION sync_booking_birthday_v515() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     due_at timestamp;
     first_name text;
@@ -47,5 +47,5 @@ BEGIN
         IS DISTINCT FROM (excluded.title,excluded.text_content,excluded.scheduled_at,excluded.status);
     RETURN NULL;
 END $$;
-CREATE OR REPLACE TRIGGER booking_birthday_v506 AFTER INSERT OR UPDATE OF date,time,label,program_name,status,skip_notification OR DELETE ON bookings
-    FOR EACH ROW EXECUTE FUNCTION sync_booking_birthday_v506();
+CREATE OR REPLACE TRIGGER booking_birthday_v515 AFTER INSERT OR UPDATE OF date,time,label,program_name,status,skip_notification OR DELETE ON bookings
+    FOR EACH ROW EXECUTE FUNCTION sync_booking_birthday_v515();

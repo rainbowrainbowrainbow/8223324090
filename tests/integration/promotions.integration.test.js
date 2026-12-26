@@ -34,7 +34,7 @@ test('promotion hold, confirmation, expiry and refund settlement in PostgreSQL',
           CREATE TABLE sales_discount_rules(business_context TEXT,code TEXT,name TEXT,
               rate_bps INT,is_active BOOLEAN,eligibility_mode TEXT);
         `);
-        const sql=fs.readFileSync(path.join(__dirname,'../../db/migrations/505_promotion_rules.sql'),'utf8');
+        const sql=fs.readFileSync(path.join(__dirname,'../../db/migrations/514_promotion_rules.sql'),'utf8');
         await client.query(sql);
         await client.query(sql);
         const get=async query=>(await client.query(query)).rows[0];

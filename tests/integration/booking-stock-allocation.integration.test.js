@@ -35,7 +35,7 @@ test('booking stock movements use only actual allocations in the same transactio
             INSERT INTO product_stock_requirements VALUES ('A',1,5),('A',3,1),('A',4,1),('B',2,3);
             INSERT INTO bookings(id) VALUES ('legacy');
         `);
-        const sql = readFileSync(join(__dirname, '../../db/migrations/504_booking_stock_allocation.sql'), 'utf8');
+        const sql = readFileSync(join(__dirname, '../../db/migrations/513_booking_stock_allocation.sql'), 'utf8');
         await db.query(sql);
         const check = async (quantities, moves) => {
             const stocks = (await db.query('SELECT quantity FROM warehouse_stock ORDER BY id')).rows;

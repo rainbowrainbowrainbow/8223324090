@@ -23,6 +23,21 @@ const LEGACY_GAPS = new Set([55, 56, 57, 58, 59, 69, 70, 84, 85]);
 // allowed while those branches are not merged yet; a file with this number is fine too.
 const PACKAGE2_RESERVED_GAPS = new Set([473, 474, 475, 476, 477, 478, 482, 483, 485, 486]);
 const RESERVED_MIGRATIONS = new Map([
+    // Parallel work on location rounds, depremium source, job instructions and task outcomes.
+    // Check exact filenames even after the branches converge.
+    [504, '504_location_rounds.sql'],
+    [505, '505_work_zones.sql'],
+    [506, '506_repair_tasks.sql'],
+    [507, '507_depremium_source.sql'],
+    [508, '508_job_instructions.sql'],
+    [509, '509_task_outcomes.sql'],
+    [510, '510_location_round_reminders.sql'],
+    [511, '511_repair_reports.sql'],
+    [512, '512_repair_chat_channel.sql'],
+    [513, '513_booking_stock_allocation.sql'],
+    [514, '514_promotion_rules.sql'],
+    [515, '515_booking_birthday.sql'],
+    [516, '516_booking_chat_rules.sql'],
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
     [430, '430_task_cancellation_delivery.sql'],

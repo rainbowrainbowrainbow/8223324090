@@ -1298,7 +1298,7 @@ describe('staff schedule safety guards', () => {
         assert.match(staffPage, /key:\s*'wardrobe',\s*label:\s*'Гардероб'/);
         assert.match(staffPage, /value:\s*'reception',\s*label:\s*'Рецепція'/);
         assert.match(staffPage, /value:\s*'pizzaiolo',\s*label:\s*'Кухар піци'/);
-        assert.match(staffPage, /value:\s*'wardrobe',\s*label:\s*'Гардероб'/);
+        assert.match(staffPage, /value:\s*'wardrobe',\s*label:\s*'Гардеробник'/);
         assert.doesNotMatch(staffPage, /const SCHEDULE_DEPARTMENT_ORDER = \[[^\]]*'security'/);
         assert.doesNotMatch(staffPage, /(?:s|emp|staff)\.department === StaffState\.activeDept/);
     });

@@ -246,7 +246,7 @@ function profileRoleLabel(role) {
         head_chef: 'Кухар',
         art_director: 'Арт-директор'
     };
-    return labels[role] || role || 'Працівник';
+    return labels[role] || (typeof ROLE_NAMES !== 'undefined' && ROLE_NAMES[role]) || role || 'Працівник';
 }
 
 function profileExtraRoles(data = profileData) {
@@ -449,6 +449,15 @@ function profileSecondaryProfessionKeys() {
         ...normalizeProfileProfessionList(staff.secondary_professions || staff.secondaryProfessions),
         ...(staff.professionAssignments || []).map(item => item.key)
     ], [primary]);
+}
+
+// The position is the main profession; the old free text only fills in when there is none.
+function profilePositionLabel() {
+    const key = profilePrimaryProfessionKey();
+    // Same spelling as in HR and the schedule, whatever the catalog row says.
+    if (key === 'pizzaiolo') return profileRoleLabel(key);
+    if (key) return profileProfessionEntry(key).title;
+    return String(profileStaffProfile().position || '').trim();
 }
 
 function profileProfessionEntry(key, options = {}) {
@@ -1304,6 +1313,7 @@ function renderProfile() {
     const username = profileUsername(p);
     const accessRole = profileRole(p);
     const roleLabel = window.RoleShell?.getRoleLabel?.(accessRole) || profileRoleLabel(accessRole);
+    const positionLabel = profilePositionLabel();
     const workingRoleState = profileWorkingRoleState(p);
     const workingRoleLabel = workingRoleState.activeLabel || workingRoleState.workingLabel || roleLabel;
     const canSwitchRole = isOwnProfile && profileWorkingRoleOptions(workingRoleState).length > 1;
@@ -1327,7 +1337,8 @@ function renderProfile() {
                             </button>
                             ${renderProfileWorkingRoleControl(workingRoleState)}
                         </div>` : ''}
-                        <span class="profile-role-pill">Доступ: ${escapeHtml(roleLabel)}</span>
+                        ${positionLabel ? `<span class="profile-role-pill">${escapeHtml(positionLabel)}</span>` : ''}
+                        <span>Рівень доступу: ${escapeHtml(roleLabel)}</span>
                         ${username ? `<span>@${escapeHtml(username)}</span>` : ''}
                         ${isOwnProfile ? `<span class="${telegramConnected ? 'is-ok' : ''}">${telegramConnected ? 'Telegram-сповіщення підключено' : 'Telegram-сповіщення не підключено'}</span>` : ''}
                     </div>

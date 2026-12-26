@@ -267,12 +267,12 @@ const STAFF_ROLE_OPTIONS = [
     { value: 'pastry_chef', label: 'Шеф-кондитер' },
     { value: 'confectioner', label: 'Кондитер' },
     { value: 'pastry_assistant', label: 'Помічник кондитера' },
-    { value: 'dishwasher', label: 'Мийка' },
+    { value: 'dishwasher', label: 'Посудомийник' },
     { value: 'cleaner', label: 'Прибиральник' },
-    { value: 'wardrobe', label: 'Гардероб' },
+    { value: 'wardrobe', label: 'Гардеробник' },
     { value: 'security', label: 'Охорона' },
     { value: 'maintenance', label: 'Технічний директор' },
-    { value: 'it_specialist', label: 'IT / техпідтримка' }
+    { value: 'it_specialist', label: 'IT-спеціаліст' }
 ];
 
 function normalizeProfessionKey(value) {

@@ -97,6 +97,28 @@ describe('the quote of a reply', () => {
     });
 });
 
+describe('the colleague card', () => {
+    async function card(profile) {
+        const chat = await opened([]);
+        chat.route('GET', /\/users\/9\/profile/, { id: 9, username: 'sergey', displayName: 'Коваль Сергій', role: 'admin', joinedAt: '2026-01-01T00:00:00.000Z', ...profile });
+        await chat.all.showUserProfile(9);
+        return chat.doc.getElementById('chatInfoPanelBody');
+    }
+
+    it('shows the position and the department, not the access level', async () => {
+        const body = await card({ position: 'Рецепція', department: 'Кафе' });
+        assert.equal(body.querySelector('.chat-profile-role-badge').textContent, 'Рецепція');
+        assert.match(body.textContent, /Кафе/);
+        assert.doesNotMatch(body.textContent, /Адмін|admin/);
+    });
+
+    it('does not put the access level in place of a missing position', async () => {
+        const body = await card({ position: null, department: null });
+        assert.equal(body.querySelector('.chat-profile-role-badge').textContent, 'Користувач');
+        assert.doesNotMatch(body.textContent, /Адмін|admin/);
+    });
+});
+
 describe('logins elsewhere', () => {
     it('a mention shows the name, and the login stays in the text to edit or copy', async () => {
         const chat = await opened([message(12, 12, { userId: 5, username: 'me', content: 'Глянь, @sergey\nдякую' })]);

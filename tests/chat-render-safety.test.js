@@ -241,7 +241,7 @@ describe('chat render safety helpers', () => {
             assert.equal(messageEl.querySelector('.chat-bubble-content img'), null);
             assert.equal(messageEl.querySelector('.chat-avatar img'), null);
             assert.equal(messageEl.querySelector('.chat-avatar .crm-person-avatar-initials')?.textContent, 'A<');
-            assert.equal(messageEl.querySelector('.chat-bubble-username')?.textContent, 'Attacker <svg onload=alert(1)>');
+            assert.equal(messageEl.querySelector('.chat-bubble-username')?.title, 'Attacker <svg onload=alert(1)>');
             assert.equal(messageEl.querySelector('a.chat-file-attachment')?.getAttribute('href'), '');
             assert.equal(messageEl.querySelector('.chat-file-name')?.textContent, 'payload <script>alert(4)</script>.pdf');
             assert.equal(messageEl.querySelector('.chat-link-preview-title')?.textContent, '<script>alert(5)</script>');
@@ -296,10 +296,10 @@ describe('chat shows stored values as text', () => {
     it('in the typing line', () => {
         const { dom, hooks } = loadHooks();
         try {
-            dom.window.document.body.insertAdjacentHTML('beforeend', '<div id="chatTyping"></div>');
+            dom.window.document.body.insertAdjacentHTML('beforeend', '<div id="chatHeaderDesc"></div>');
             hooks.reliableSend.setSession(1, { id: 7, name: 'A', type: 'public' });
             hooks.receive.handleChatEvent({ eventType: 'chat:typing', payload: { channelId: 7, userId: 2, username: EVIL_NAME } });
-            const line = dom.window.document.getElementById('chatTyping');
+            const line = dom.window.document.getElementById('chatHeaderDesc');
             assertTextOnly(line);
             assert.ok(line.textContent.includes(EVIL_NAME));
         } finally {

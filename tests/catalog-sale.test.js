@@ -342,3 +342,10 @@ test('receipt outbox resolves credentials from the selected fiscal cashier bindi
     assert.match(worker, /fo\.cashier_credential_ref = fcb\.provider_cashier_login_ref/);
     assert.match(worker, /NULLIF\(BTRIM\(fcb\.provider_cashier_login_ref\), ''\) IS NOT NULL/);
 });
+
+test('cashier list and charge both read the price in force, never a scheduled value directly', () => {
+    const service = fs.readFileSync(path.join(__dirname, '..', 'services', 'payments', 'catalogSaleService.js'), 'utf8');
+    assert.match(service, /CASE WHEN pr\.effective_from > \(NOW\(\) AT TIME ZONE 'Europe\/Kyiv'\)::date\s+THEN p\.price ELSE pr\.value END/);
+    assert.equal(service.match(/\bpr\.value\b/g).length, 1);
+    assert.equal(service.match(/\$\{CURRENT_PRICE_SQL\}/g).length, 4);
+});

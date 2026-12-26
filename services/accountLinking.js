@@ -327,7 +327,7 @@ async function unlinkStaffAccount(client, {
          FROM employee_profiles ep
          LEFT JOIN users u ON u.id = ep.user_id
          WHERE ep.staff_id = $1
-         FOR UPDATE`,
+         FOR UPDATE OF ep`,
         [safeStaffId]
     );
 
@@ -376,7 +376,7 @@ async function unlinkUserFromStaffProfiles(client, {
          FROM employee_profiles ep
          LEFT JOIN staff s ON s.id = ep.staff_id
          WHERE ep.user_id = $1
-         FOR UPDATE`,
+         FOR UPDATE OF ep`,
         [safeUserId]
     );
     await client.query('UPDATE employee_profiles SET user_id = NULL WHERE user_id = $1', [safeUserId]);

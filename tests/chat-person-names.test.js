@@ -115,8 +115,7 @@ describe('logins elsewhere', () => {
         const chat = await opened([message(12, 12, { reactions: [{ emoji: '👍', userId: 9, username: 'sergey' }] })], ch);
         assert.equal(chat.bubble(12).querySelector('.chat-reaction-chip').title, 'Сергій К.');
         chat.receive.handleChatEvent({ eventType: 'chat:typing', payload: { channelId: 7, userId: 9, username: 'sergey' } });
-        assert.match(chat.doc.getElementById('chatTyping').textContent, /Сергій К\./);
-        assert.doesNotMatch(chat.doc.getElementById('chatTyping').textContent, /sergey/);
+        assert.equal(chat.doc.getElementById('chatHeaderDesc').textContent, 'Сергій К. друкує');
     });
 });
 

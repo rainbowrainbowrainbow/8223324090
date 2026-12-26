@@ -674,6 +674,23 @@ body.dark-mode {
     flex-direction: column;
     flex: 1;
     min-height: 0;
+    isolation: isolate; /* keeps the background layer (z-index -1) inside this area */
+}
+
+/* The chat background is a layer of its own behind the messages. Its size follows the window, not the
+   feed, so a growing input or an opened keyboard only covers a part of it and the picture never moves. */
+.chat-wallpaper-frame {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.chat-wallpaper {
+    height: 100vh;
+    height: 100lvh;
+    background-color: var(--chat-canvas);
 }
 
 .chat-messages {
@@ -686,7 +703,6 @@ body.dark-mode {
     overflow-x: hidden;
     overflow-y: auto;
     padding: var(--space-base) var(--space-lg);
-    background-color: var(--chat-canvas);
 }
 
 /* A phone may push the page up under the keyboard. A short chat then stays above the visible part,
@@ -1011,8 +1027,9 @@ body.dark-mode .chat-bubble-username.role-cashier {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    width: 40px;
-    height: 40px;
+    /* As tall as the microphone it replaces: the row must not change height with the first letter. */
+    width: 44px;
+    height: 44px;
     border: none;
     border-radius: 50%;
     background: var(--chat-accent);
@@ -3634,17 +3651,56 @@ body.dark-mode {
     color: var(--primary);
 }
 
-.chat-typing {
-    padding: 2px 16px 6px;
-    font-size: 12px;
-    color: var(--gray-400);
-    min-height: 20px;
-    flex-shrink: 0;
+/* «друкує»: under the name in the header and instead of the last message in the list. */
+.chat-header-desc.is-typing,
+.chat-channel-item .chat-channel-preview.is-typing {
+    color: #047857;
+    font-weight: 600;
 }
 
-.chat-typing:empty {
-    padding: 0;
-    min-height: 0;
+body.dark-mode .chat-header-desc.is-typing,
+body.dark-mode .chat-channel-item .chat-channel-preview.is-typing {
+    color: #34D399;
+}
+
+.chat-typing-dots {
+    display: inline-flex;
+    gap: 3px;
+    margin-right: 5px;
+    vertical-align: middle;
+}
+
+.chat-typing-dots i {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .chat-typing-dots i {
+        animation: chatTypingDot 1.2s ease-in-out infinite;
+    }
+
+    .chat-typing-dots i:nth-child(2) {
+        animation-delay: 0.2s;
+    }
+
+    .chat-typing-dots i:nth-child(3) {
+        animation-delay: 0.4s;
+    }
+}
+
+@keyframes chatTypingDot {
+    0%,
+    60%,
+    100% {
+        opacity: 0.3;
+    }
+
+    30% {
+        opacity: 1;
+    }
 }
 
 .chat-reply-preview {
@@ -4745,55 +4801,6 @@ body.dark-mode .guardian-system-msg .chat-system-text {
     line-height: 1.1;
 }
 
-.chat-typing-wave {
-    display: inline-flex;
-    align-items: flex-end;
-    gap: 2px;
-    vertical-align: middle;
-    margin-left: 6px;
-    height: 16px;
-}
-
-.chat-typing-wave span {
-    width: 3px;
-    border-radius: 2px;
-    background: var(--primary);
-    animation: typingWave 1.2s ease-in-out infinite;
-}
-
-.chat-typing-wave span:nth-child(1) {
-    height: 6px;
-    animation-delay: 0s;
-}
-
-.chat-typing-wave span:nth-child(2) {
-    height: 10px;
-    animation-delay: 0.1s;
-}
-
-.chat-typing-wave span:nth-child(3) {
-    height: 14px;
-    animation-delay: 0.2s;
-}
-
-.chat-typing-wave span:nth-child(4) {
-    height: 10px;
-    animation-delay: 0.3s;
-}
-
-.chat-typing-wave span:nth-child(5) {
-    height: 6px;
-    animation-delay: 0.4s;
-}
-
-.chat-typing-text.guardian-typing .chat-typing-wave span {
-    background: var(--chat-accent);
-}
-
-.chat-typing-text.bot-typing .chat-typing-wave span {
-    background: #10B981;
-}
-
 .chat-date-divider {
     text-align: center;
     padding: 3px 0;
@@ -4819,25 +4826,6 @@ body.dark-mode .guardian-system-msg .chat-system-text {
     color: var(--gray-500);
     box-shadow: 0 2px 8px rgba(0,0,0,0.06),0 0 0 0.5px rgba(0,0,0,0.04);
     transition: all 0.3s;
-}
-
-.chat-typing-avatar {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.chat-typing-mini-avatar {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 9px;
-    font-weight: 700;
-    color: white;
-    flex-shrink: 0;
 }
 
 .chat-message.swiping {
@@ -6133,19 +6121,6 @@ body.dark-mode .chat-link-preview {
 @keyframes muteAppealSpin {
     to {
         transform: rotate(360deg);
-    }
-}
-
-@keyframes typingWave {
-    0%,
-    100% {
-        height: 4px;
-        opacity: 0.3;
-    }
-
-    50% {
-        height: 16px;
-        opacity: 1;
     }
 }
 

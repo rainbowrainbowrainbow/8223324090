@@ -296,10 +296,10 @@ describe('chat shows stored values as text', () => {
     it('in the typing line', () => {
         const { dom, hooks } = loadHooks();
         try {
-            dom.window.document.body.insertAdjacentHTML('beforeend', '<div id="chatTyping"></div>');
+            dom.window.document.body.insertAdjacentHTML('beforeend', '<div id="chatHeaderDesc"></div>');
             hooks.reliableSend.setSession(1, { id: 7, name: 'A', type: 'public' });
             hooks.receive.handleChatEvent({ eventType: 'chat:typing', payload: { channelId: 7, userId: 2, username: EVIL_NAME } });
-            const line = dom.window.document.getElementById('chatTyping');
+            const line = dom.window.document.getElementById('chatHeaderDesc');
             assertTextOnly(line);
             assert.ok(line.textContent.includes(EVIL_NAME));
         } finally {

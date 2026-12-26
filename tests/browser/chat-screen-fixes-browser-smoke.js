@@ -230,6 +230,75 @@ function greyPng(width, height) {
 }
 
 const CHECKS = {
+    // Typing (mine or somebody else's) moves neither the messages nor the background; «друкує» stands in the header and the list.
+    async typing(browser, baseUrl) {
+        const zoomed = { ...DESKTOP, viewport: { width: 1024, height: 640 }, deviceScaleFactor: 1.25 };
+        const cases = [
+            ['desktop', DESKTOP, false], ['desktop-dark', DESKTOP, true], ['zoom125', zoomed, false],
+            ['phone', PHONE, false], ['phone-dark', PHONE, true], ['narrow', { ...PHONE, viewport: { width: 320, height: 640 } }, false]
+        ];
+        const check = async ([name, device, dark]) => {
+            const channels = makeChannels();
+            channels.push({ ...channels[1], id: 3, name: 'Анна Тестова', isDm: true, dmOtherUserId: 2, unreadCount: 0 });
+            const chat = await openChat(browser, baseUrl, device, { dark, channels, messages: { 1: makeMessages(40) } });
+            const { page } = chat;
+            const look = () => page.evaluate(() => {
+                const box = selector => {
+                    const r = document.querySelector(selector).getBoundingClientRect();
+                    return [r.top, r.height].map(value => Math.round(value * 10) / 10).join('/');
+                };
+                return {
+                    feed: box('#chatMessages'), last: box('#chatMessages .chat-message:last-of-type'), header: box('.chat-header'),
+                    input: box('.chat-input-area'), wallpaper: box('#chatWallpaper'),
+                    desc: document.getElementById('chatHeaderDesc').textContent
+                };
+            });
+            const say = (channelId, userId, username) => page.evaluate(payload => {
+                window.dispatchEvent(new CustomEvent('ws:chat', { detail: { eventType: 'chat:typing', payload } }));
+            }, { channelId, userId, username });
+            const still = (now, before, when) => {
+                for (const part of ['feed', 'last', 'header', 'input', 'wallpaper']) assert.equal(now[part], before[part], `${name}: ${part} ${when}`);
+            };
+            const input = page.locator('#chatInput');
+            await input.focus();
+            await page.waitForTimeout(500);
+            const before = await look();
+            for (const theme of ['party', 'calm', 'park']) {
+                await page.evaluate(id => document.getElementById('chatWallpaper').setAttribute('data-wallpaper', id), theme);
+                for (const letter of 'пʼятнадцять літ') {
+                    await page.keyboard.type(letter);
+                    still(await look(), before, `after a letter on ${theme}`);
+                }
+                await input.fill('');
+                still(await look(), before, 'after the text is erased');
+            }
+            await say(1, 2, 'anna');
+            await say(3, 2, 'anna');
+            const typing = await look();
+            assert.equal(typing.desc, 'Анна Т. друкує');
+            still(typing, before, 'while somebody types');
+            await shot(page, `typing-${name}`);
+            // Several lines: the feed gets shorter, the background keeps its place and size.
+            await input.fill('Один\nДва\nТри\nЧотири');
+            await page.waitForTimeout(150);
+            const tall = await look();
+            assert.notEqual(tall.input, before.input);
+            assert.equal(tall.wallpaper, before.wallpaper, `${name}: the background with a tall input`);
+            await page.waitForFunction(() => !/друку/.test(document.getElementById('chatHeaderDesc').textContent), null, { timeout: 5000 });
+            if (device.isMobile) {
+                await say(3, 2, 'anna');
+                await page.click('#chatToggleSidebar');
+                await page.waitForTimeout(400);
+                await shot(page, `typing-list-${name}`);
+            }
+            assert.deepEqual(chat.state.errors, []);
+            await chat.close();
+        };
+        // Independent pages: three at a time.
+        const worker = async () => { while (cases.length) await check(cases.shift()); };
+        await Promise.all([worker(), worker(), worker()]);
+    },
+
     // With one to three messages the phone keyboard must not hide them.
     async keyboard(browser, baseUrl) {
         for (const count of [1, 2, 3, 50]) {

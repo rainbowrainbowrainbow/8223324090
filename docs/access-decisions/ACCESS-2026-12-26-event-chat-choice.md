@@ -23,3 +23,9 @@
 Tests that expect `403` for a role the registry grants, allowlist entries in
 `docs/access-baseline/effective-allowlist.json` and registry `narrowedBy` notes cite this id.
 Change it only with a new owner decision (add a dated section below; never rewrite history).
+
+## Chats created automatically before this decision
+
+On 2026-12-26 the owner asked to delete or archive them so they do not clutter the system. Migration
+`502_archive_auto_event_chats.sql` archives them (reversible, nothing is deleted). Chats made by a
+manager from the event card are not touched.

@@ -9,6 +9,8 @@
 // cannot crowd out the per-tick cap or leak into the assertions.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Pool } = require('pg');
 const { assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
 const config = require('../../config/eventChat');
@@ -155,4 +157,33 @@ test('event chat sync and backfill on the migrated PostgreSQL schema', { skip: !
     }
     const total = await pool.query("SELECT count(*)::int AS n FROM chat_channels WHERE linked_entity_key LIKE 'egpg-%'");
     assert.equal(total.rows[0].n, 14, '12 old + y-old + y-recent, the job never adds a chat');
+
+    // Migration 502 archives only the chats the job used to create. It has no fixture filter, so it runs
+    // inside a rolled back transaction and other suites on this database keep their rows.
+    const archiveSql = fs.readFileSync(path.join(__dirname, '../../db/migrations/502_archive_auto_event_chats.sql'), 'utf8');
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await client.query(
+            `INSERT INTO chat_channels (slug, name, description, type, linked_booking_id)
+             VALUES ('event-2031-manual-egpg-y-old', 'EGPG manual', '', 'booking', 'egpg-y-old')`);
+        await client.query(
+            `INSERT INTO chat_channels (slug, name, description, type, linked_entity_type, linked_entity_key)
+             VALUES ('event-2031-other-egpg-other', 'EGPG other', '', 'general', 'egpg_other', 'egpg-other')`);
+        const before = await client.query("SELECT count(*)::int AS n FROM chat_messages WHERE channel_id IN (SELECT id FROM chat_channels WHERE linked_entity_key LIKE 'egpg-%')");
+        await client.query(archiveSql);
+        const state = await client.query(
+            `SELECT COALESCE(linked_booking_id::text, linked_entity_key) AS key, linked_booking_id IS NOT NULL AS manual, is_archived
+               FROM chat_channels WHERE linked_entity_key LIKE 'egpg-%' OR linked_booking_id::text LIKE 'egpg-%'`);
+        const active = state.rows.filter((row) => row.is_archived !== true).map((row) => [row.key, row.manual]).sort();
+        assert.deepEqual(active, [['egpg-other', false], ['egpg-y-old', true]], 'only the manager chat and the other chat stay active');
+        assert.equal(state.rows.length, 16, 'no chat is deleted');
+        const after = await client.query("SELECT count(*)::int AS n FROM chat_messages WHERE channel_id IN (SELECT id FROM chat_channels WHERE linked_entity_key LIKE 'egpg-%')");
+        assert.deepEqual(after.rows, before.rows, 'messages stay');
+        assert.deepEqual(ids(await findRecentEvents(client, NOW)), [], 'the job has nothing left to keep');
+        assert.equal((await client.query(archiveSql)).rowCount, 0, 'a second run changes nothing');
+    } finally {
+        await client.query('ROLLBACK');
+        client.release();
+    }
 });

@@ -892,7 +892,6 @@
                 ${bookingRule ? `<div><dt>${dayRule ? 'Створено автоматично' : 'Правило'}</dt><dd>${escape(bookingRule.ruleName)}</dd></div>` : ''}
                 <div class="park-task-fact-role"><dt>Моя роль</dt><dd>${escape(viewerLabel || 'Перегляд')}</dd></div>
                 ${global.TaskUiShared?.isRepairTask?.(task) ? `<div><dt>Ремонт</dt><dd>${escape(global.TaskUiShared.repairFacts(task))}</dd></div>
-                ${task.chatChannelId ? `<div><dt>Звідки</dt><dd><a href="/chat?channelId=${Number(task.chatChannelId)}">Повідомлення в чаті</a></dd></div>` : ''}
                 ${task.holdReason ? `<div><dt>Чому відкладено або скасовано</dt><dd>${escape(task.holdReason)}</dd></div>` : ''}` : ''}
                 ${task.scheduleSupervisors?.length ? `<div><dt>Контролюють</dt><dd>${escape(task.scheduleSupervisors.join(', '))}</dd></div>` : ''}
                 ${coAssigneeLabels.length ? `<div><dt>Співвиконавці</dt><dd>${escape(coAssigneeLabels.join(', '))}</dd></div>` : ''}

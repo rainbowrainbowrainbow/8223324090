@@ -1,5 +1,5 @@
 /**
- * Real PostgreSQL coverage for migration 503 and services/depremium.js.
+ * Real PostgreSQL coverage for migration 507 and services/depremium.js.
  * Run it only through: npm run test:integration:payroll-profiles:isolated
  */
 'use strict';

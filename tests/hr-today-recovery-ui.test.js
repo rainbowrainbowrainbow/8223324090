@@ -322,6 +322,7 @@ function kyivToday() {
 
 test('Today escapes a stored staff position instead of injecting it into the row markup', async () => {
     const hostile = structuredClone(rows);
+    hostile[0].role_type = null; // the old free text shows only when the card has no profession
     hostile[0].position = '<img src="x" onerror="window.__todayXss = 1">';
     hostile[0].staff_name = 'QA <b>Bold</b>';
     const { dom, win } = harness({ recovery: false, payload: { success: true, date: FIXTURE_DATE, data: hostile } });

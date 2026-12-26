@@ -398,6 +398,7 @@ async function checkColleague(browser, baseUrl, size, inApp) {
     await page.waitForFunction(() => /^на зміні( ·|$)/.test(document.getElementById('chatHeaderDesc').textContent), null, { polling: 50 });
     await openCard();
     assert.equal(await page.locator('.chat-profile-card .chat-shift-mark').innerText(), 'на зміні', label);
+    assert.equal(await page.locator('.chat-profile-card .chat-profile-role-badge').textContent(), COLLEAGUE.position, `${label}: the position, not the access level`);
     if (!inApp) {
         await assertCard(['Написати', 'Задачі', 'Профіль'], 'the CRM offers everything');
         const [opened] = await Promise.all([context.waitForEvent('page'), page.click('[data-profile-user]')]);

@@ -2962,18 +2962,27 @@ const ROLE_HIERARCHY = [
 const ROLE_LEVEL = {};
 ROLE_HIERARCHY.forEach((r, i) => ROLE_LEVEL[r] = i);
 
+// The one list of role and profession names on the client; pages must not keep their own.
 const ROLE_NAMES = {
-    creator: 'Творець', director: 'Директор', vice_director: 'Заст. директора',
+    creator: 'Творець', director: 'Директор', vice_director: 'Заступник директора',
     senior_manager: 'Старший менеджер', manager: 'Менеджер',
     accountant: 'Бухгалтер', art_director: 'Арт-директор', marketer: 'Маркетолог',
-    it_specialist: 'IT-спеціаліст', hr: 'HR',
+    it_specialist: 'IT-спеціаліст', hr: 'HR', hr_manager: 'HR',
     admin: 'Адміністратор',
     senior_instructor: 'Адміністратор ігрових зон', instructor: 'Інструктор батутів', trampoline_instructor: 'Інструктор батутів',
-    head_chef: 'Кухар', head_cook: 'Кухар', cook: 'Кухар', head_pastry: 'Шеф-кондитер', pastry_chef: 'Шеф-кондитер', confectioner: 'Кондитер',
-    animator: 'Аніматор', reception: 'Рецепція', barista: 'Бариста', bartender: 'Бариста', security: 'Охорона',
+    head_chef: 'Кухар', head_cook: 'Кухар', cook: 'Кухар', pizzaiolo: 'Кухар піци', head_pastry: 'Шеф-кондитер', pastry_chef: 'Шеф-кондитер', confectioner: 'Кондитер',
+    animator: 'Аніматор', host: 'Ведуча', reception: 'Рецепція', barista: 'Бариста', bartender: 'Бариста', security: 'Охорона',
     wardrobe: 'Гардеробник', cleaning: 'Прибиральник', cleaner: 'Прибиральник', maintenance: 'Технічний директор', technician: 'Технічний директор',
-    dishwasher: 'Посудомийник', waiter: 'Офіціант'
+    dishwasher: 'Посудомийник', waiter: 'Офіціант', intern: 'Стажер'
 };
+
+// The one list of department names for the keys stored on staff cards.
+const DEPARTMENT_NAMES = Object.freeze({
+    animators: 'Аніматори', trampoline: 'Батутисти', admin: 'Адміністрація',
+    cafe: 'Кафе', kitchen: 'Кухня', tech: 'Технічний відділ',
+    cleaning: 'Прибирання', security: 'Охорона', creative: 'Творчий відділ',
+    finance: 'Фінанси', marketing: 'Маркетинг', management: 'Керівництво'
+});
 
 // Permission role presets and aliases are hydrated from /api/auth/permissions.
 // The browser keeps no independent authorization matrix.

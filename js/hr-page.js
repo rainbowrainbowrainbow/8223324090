@@ -9,23 +9,8 @@
 // CONSTANTS
 // ==========================================
 
-const ROLE_LABELS = {
-    creator: 'Творець', director: 'Директор', vice_director: 'Зам. директора',
-    senior_manager: 'Старший менеджер', manager: 'Менеджер',
-    accountant: 'Бухгалтер', art_director: 'Арт-директор', marketer: 'Маркетолог',
-    it_specialist: 'IT-спеціаліст', hr: 'HR', hr_manager: 'HR',
-    admin: 'Адмін', security: 'Охорона',
-    senior_instructor: 'Адміністратор ігрових зон', instructor: 'Інструктор батутів',
-    trampoline_instructor: 'Інструктор батутів',
-    head_chef: 'Кухар', head_cook: 'Кухар', cook: 'Кухар',
-    head_pastry: 'Шеф-кондитер', pastry_chef: 'Шеф-кондитер', confectioner: 'Кондитер',
-    animator: 'Аніматор', host: 'Ведуча', technician: 'Технічний директор',
-    reception: 'Рецепція', barista: 'Бариста', bartender: 'Бариста',
-    waiter: 'Офіціант', wardrobe: 'Гардеробник',
-    cleaning: 'Прибиральник', cleaner: 'Прибиральник', maintenance: 'Технічний директор',
-    pizzaiolo: 'Кухар піци',
-    dishwasher: 'Посудомийник', intern: 'Стажер'
-};
+// Shared names from js/auth.js (hr.html loads it first); some unit tests run this file alone.
+const ROLE_LABELS = typeof ROLE_NAMES === 'undefined' ? {} : ROLE_NAMES;
 
 const STATUS_LABELS = {
     present: 'На роботі', late: 'Запізнився', absent: 'Відсутній',
@@ -142,16 +127,7 @@ const STAFF_OFFBOARDING_DOC_SOURCE_LABELS = {
     certification: 'Сертифікація'
 };
 
-const STAFF_DEPARTMENT_LABELS = {
-    animators: 'Аніматори',
-    trampoline: 'Батутисти',
-    admin: 'Адміністрація',
-    cafe: 'Кафе',
-    kitchen: 'Кухня',
-    tech: 'Технічний відділ',
-    cleaning: 'Прибирання',
-    security: 'Охорона'
-};
+const STAFF_DEPARTMENT_LABELS = typeof DEPARTMENT_NAMES === 'undefined' ? {} : DEPARTMENT_NAMES;
 
 const STAFF_DISPLAY_GROUP_LABELS = {
     animators: 'Аніматори',
@@ -2771,9 +2747,8 @@ function todayDefaultBoardTab(stats) {
 }
 
 function todayCardRoleText(item = {}) {
-    const roleLabel = ROLE_LABELS[item.role_type] || item.role_type || '';
-    const position = item.position && item.position !== roleLabel ? item.position : '';
-    return position || roleLabel || staffDisplayGroupLabel(staffDisplayGroupKeyForStaff(item)) || '';
+    const profession = item.role_type ? professionTitle(item.role_type) : '';
+    return profession || item.position || staffDisplayGroupLabel(staffDisplayGroupKeyForStaff(item)) || '';
 }
 
 function todayVisibleBreaks(record = {}) {

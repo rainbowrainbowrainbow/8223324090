@@ -2990,19 +2990,8 @@ function renderTaskOverview(container) {
     const more = meta.hasMore ? `<p class="task-overview-more">Показано ${Number(meta.returned || queue.length)} з ${Number(meta.exceptionTotal || queue.length)} задач. Звузьте контекст або відкрийте деталі потрібної задачі.</p>` : '';
     container.innerHTML = `<section class="task-overview" aria-live="polite"><header class="task-overview-header"><div><p class="task-overview-eyebrow">Операційний огляд</p><h2>Черга винятків</h2><p>Причина та рекомендована дія показані для кожної задачі. Перевірено ${Number(meta.activeTotal || 0)} активних задач, а не лише показані нижче.</p></div></header>${countHtml}<div class="task-overview-queue">${queueHtml}</div>${more}</section>`;
 }
-const TASK_TEAM_DEPARTMENT_LABELS = Object.freeze({
-    admin: 'Адміністрація',
-    animators: 'Аніматори',
-    trampoline: 'Батутисти',
-    cafe: 'Кафе',
-    kitchen: 'Кухня',
-    tech: 'Технічний відділ',
-    cleaning: 'Прибирання',
-    security: 'Охорона'
-});
-
 function taskTeamDepartmentLabel(value) {
-    return Object.hasOwn(TASK_TEAM_DEPARTMENT_LABELS, value) ? TASK_TEAM_DEPARTMENT_LABELS[value] : value;
+    return Object.hasOwn(DEPARTMENT_NAMES, value) ? DEPARTMENT_NAMES[value] : value;
 }
 
 function taskTeamControlMetric(label, value, tone = '') {

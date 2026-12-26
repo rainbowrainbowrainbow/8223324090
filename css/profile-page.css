@@ -389,6 +389,7 @@
     min-width: 0;
     flex: 1;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
 }
 
@@ -410,6 +411,7 @@
 
 .profile-identity-copy h1 {
     font-size: clamp(26px, 2vw, 34px);
+    overflow-wrap: anywhere;
     line-height: 1.12;
 }
 

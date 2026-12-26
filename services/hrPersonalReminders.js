@@ -2,8 +2,11 @@
 
 const { getKyivDateStr } = require('./booking');
 
+const HR_REMINDERS_HIDE_HOURS = 48;
+
 // Use the same projection in the personal cabinet and alert center. No task
 // records are created, so updates, returns and revocations apply on the next read.
+// An employee may hide the reminders for two days; both places stay quiet until then.
 async function listHrPersonalReminders(db, user, scope, today = getKyivDateStr()) {
     const userId = Number(user?.id);
     const contexts = scope?.selectedContexts?.length ? scope.selectedContexts : [scope?.activeContext];
@@ -47,6 +50,10 @@ async function listHrPersonalReminders(db, user, scope, today = getKyivDateStr()
                     WHEN due_date = $3::date THEN 'today' ELSE 'upcoming' END AS stage
         FROM deadlines
         WHERE business_context = ANY($2::text[])
+          AND NOT EXISTS (
+            SELECT 1 FROM task_user_preferences p
+            WHERE p.user_id = $1 AND p.hr_reminders_hidden_until > NOW()
+          )
         ORDER BY due_date, kind, id
         LIMIT 50`, [userId, contexts, today]);
     return result.rows.map(row => ({
@@ -64,4 +71,14 @@ async function listHrPersonalReminders(db, user, scope, today = getKyivDateStr()
     }));
 }
 
-module.exports = { listHrPersonalReminders };
+async function hideHrPersonalReminders(db, userId) {
+    const result = await db.query(`
+        INSERT INTO task_user_preferences (user_id, hr_reminders_hidden_until)
+        VALUES ($1, NOW() + make_interval(hours => $2))
+        ON CONFLICT (user_id) DO UPDATE
+            SET hr_reminders_hidden_until = EXCLUDED.hr_reminders_hidden_until, updated_at = NOW()
+        RETURNING hr_reminders_hidden_until AS hidden_until`, [userId, HR_REMINDERS_HIDE_HOURS]);
+    return result.rows[0].hidden_until;
+}
+
+module.exports = { listHrPersonalReminders, hideHrPersonalReminders };

@@ -2707,6 +2707,19 @@ router.post('/control-completions/read', async (req, res) => {
     }
 });
 
+// POST /api/tasks/hr-reminders/hide — hide the viewer's own HR reminders for two days
+router.post('/hr-reminders/hide', async (req, res) => {
+    try {
+        const userId = normalizeUserId(req.user);
+        if (!userId) return res.status(401).json({ error: 'Unauthenticated' });
+        const { hideHrPersonalReminders } = require('../services/hrPersonalReminders');
+        res.json({ success: true, hiddenUntil: await hideHrPersonalReminders(pool, userId) });
+    } catch (error) {
+        log.error('HR reminders hide error', error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
 router.get('/park-schedule/owners', requireTaskRouteCapability('create'), async (req, res) => {
     try {
         const scope = requireTaskWriteScope(req, res);

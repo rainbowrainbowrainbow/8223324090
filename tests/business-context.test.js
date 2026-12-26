@@ -208,6 +208,16 @@ test('global write guard blocks aggregate business scope mutations before routes
   });
   assert.equal(completionRead.next, true);
 
+  const reminderHide = await runBusinessScopeWriteGuard({
+    method: 'POST',
+    path: '/tasks/hr-reminders/hide',
+    user,
+    headers: { 'x-business-scope': BUSINESS_SCOPE_ALL },
+    query: {},
+    body: {}
+  });
+  assert.equal(reminderHide.next, true);
+
   const multiResult = await runBusinessScopeWriteGuard({
     method: 'PATCH',
     path: '/leads/42',

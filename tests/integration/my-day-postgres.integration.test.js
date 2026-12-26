@@ -557,6 +557,21 @@ describe('My Day disposable PostgreSQL backend contracts', { skip: !enabled }, (
             assert.deepEqual(bell, personal);
             assert.deepEqual(await read(other, cabinet, 'hrReminders'), []);
             assert.deepEqual(await read(other, alerts, 'alerts'), []);
+            const before = Date.now();
+            const hidden = await request('POST', '/api/tasks/hr-reminders/hide', {}, employee.token);
+            assert.equal(hidden.status, 200, JSON.stringify(hidden.data));
+            const hiddenHours = (Date.parse(hidden.data.hiddenUntil) - before) / 3600000;
+            assert.ok(Math.abs(hiddenHours - 48) < 0.1, `hidden for ${hiddenHours} hours`);
+            assert.deepEqual(await read(employee, cabinet, 'hrReminders'), []);
+            assert.deepEqual(await read(employee, alerts, 'alerts'), []);
+            const setHidden = interval => query(`UPDATE task_user_preferences
+                SET hr_reminders_hidden_until = NOW() + $2::interval WHERE user_id = $1`, [employee.id, interval]);
+            await setHidden('-1 minute');
+            assert.deepEqual(await read(employee, cabinet, 'hrReminders'), personal, 'returns after two days');
+            const again = await request('POST', '/api/tasks/hr-reminders/hide', {}, employee.token);
+            assert.ok(Date.parse(again.data.hiddenUntil) - before > 47 * 3600000, 'hiding again starts two new days');
+            assert.deepEqual(await read(employee, cabinet, 'hrReminders'), []);
+            await setHidden('-1 minute');
             await query("UPDATE staff_resource_assignments SET status = 'returned' WHERE id = $1", [assignment.id]);
             assert.deepEqual(await read(employee, cabinet, 'hrReminders'), []);
             assert.deepEqual(await read(employee, alerts, 'alerts'), []);

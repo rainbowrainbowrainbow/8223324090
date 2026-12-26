@@ -90,6 +90,18 @@ async function run() {
                 }
                 await page.screenshot({ path: path.join(output, `reminders-${width}-${dark ? 'dark' : 'light'}.png`) });
                 if (dark) {
+                    const hide = reminder.getByRole('button', { name: 'Сховати на 2 дні' });
+                    assert.ok((await hide.boundingBox()).height >= 44, 'the hide button is a full touch target');
+                    await hide.click();
+                    await reminder.waitFor({ state: 'detached', timeout: 15000 });
+                    await page.screenshot({ path: path.join(output, `hidden-${width}-dark.png`) });
+                    await page.reload({ waitUntil: 'commit', timeout: 60000 });
+                    await page.locator('#cabinetMyDaySegmentPanel').waitFor({ state: 'visible', timeout: 45000 });
+                    assert.equal(await page.locator('#hr-personal-reminders').count(), 0, 'stays hidden after a reload');
+                    await db.query(`UPDATE task_user_preferences SET hr_reminders_hidden_until = NOW() - interval '1 minute'
+                        WHERE user_id = $1`, [session.user.id]);
+                    await page.reload({ waitUntil: 'commit', timeout: 60000 });
+                    await reminder.waitFor({ state: 'visible', timeout: 45000 });
                     await db.query("UPDATE staff_resource_assignments SET status = 'returned' WHERE id = $1", [assignment.id]);
                     await page.reload({ waitUntil: 'commit', timeout: 60000 });
                     const cabinet = await api('/api/tasks/my-cabinet', { token: session.token });

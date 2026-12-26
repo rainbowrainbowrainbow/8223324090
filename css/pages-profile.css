@@ -2978,6 +2978,22 @@ html[data-theme="dark"] body .profile-page.profile-work-mode .my-day-composer-im
     overflow-wrap: anywhere;
 }
 
+#hr-personal-reminders time {
+    white-space: nowrap;
+}
+
+.hr-reminders-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.hr-reminders-header h2 {
+    margin: 0;
+}
+
 #hr-personal-reminders li + li {
     margin-block-start: 0.75rem;
 }

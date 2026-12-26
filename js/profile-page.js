@@ -5935,18 +5935,46 @@ async function loadProfileControlTasks(offset = 0) {
     }
 }
 
+// Covers answers that were already on their way when the employee hid the reminders.
+let hrRemindersHiddenUntil = 0;
+
+async function hideMyDayHrReminders(button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    const result = await apiPost('/tasks/hr-reminders/hide', {});
+    const hiddenUntil = Date.parse(result?.hiddenUntil);
+    if (!result?.success || !hiddenUntil) {
+        button.disabled = false;
+        showNotification(result?.error || 'Не вдалося сховати нагадування. Спробуйте ще раз.', 'error');
+        return;
+    }
+    hrRemindersHiddenUntil = hiddenUntil;
+    const container = document.querySelector('[data-park-my-day-reminders]');
+    if (container) {
+        const hadFocus = container.contains(document.activeElement);
+        container.innerHTML = renderMyDayHrReminders();
+        if (hadFocus) document.querySelector('[data-my-day-create-open]')?.focus({ preventScroll: true });
+    }
+    showNotification('Нагадування HR сховано на 2 дні', 'success');
+    if (typeof loadAlertBell === 'function') void loadAlertBell();
+}
+
 function renderMyDayHrReminders() {
     if (!isOwnProfile) return '';
+    if (Date.now() < hrRemindersHiddenUntil) return '';
     if (myCabinetData?.hrReminderScope !== cabinetHrReminderScope()) return '';
     const reminders = myCabinetData?.hrReminders;
     if (reminders === null) return '<p role="status">Не вдалося завантажити нагадування HR. Оновіть сторінку.</p>';
     if (!Array.isArray(reminders) || !reminders.length) return '';
     const stages = { overdue: 'Прострочено', today: 'Сьогодні', upcoming: 'Наближається строк' };
     return `<section id="hr-personal-reminders" class="profile-work-panel" aria-label="Нагадування HR">
-        <h2>Нагадування HR</h2>
+        <div class="hr-reminders-header">
+            <h2>Нагадування HR</h2>
+            <button type="button" data-hr-reminders-hide>Сховати на 2 дні</button>
+        </div>
         <ul>${reminders.map(item => `<li>
             <strong>${escapeHtml(item.title)}</strong> · ${escapeHtml(stages[item.stage] || '')}
-            <time datetime="${escapeHtml(item.dueDate)}">${escapeHtml(item.dueDate)}</time>
+            <time datetime="${escapeHtml(item.dueDate)}">${escapeHtml(String(item.dueDate).split('-').reverse().join('.'))}</time>
             <div>${escapeHtml(item.message)}</div>
         </li>`).join('')}</ul>
     </section>`;
@@ -7424,6 +7452,14 @@ function attachProfileListeners() {
         workAccessCheck.addEventListener('click', checkProfileWorkAccess);
     }
     bindProfileControlTabs();
+    const hrReminders = document.querySelector('[data-park-my-day-reminders]');
+    if (hrReminders && !hrReminders.dataset.bound) {
+        hrReminders.dataset.bound = 'true';
+        hrReminders.addEventListener('click', event => {
+            const button = event.target.closest('[data-hr-reminders-hide]');
+            if (button) void hideMyDayHrReminders(button);
+        });
+    }
     const soundSection = isOwnProfile ? document.querySelector('[data-sound-settings]') : null;
     if (soundSection) window.SoundSettingsUI?.mount(soundSection);
     const menuCounters = isOwnProfile ? document.querySelector('[data-menu-counters]') : null;

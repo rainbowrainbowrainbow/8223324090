@@ -427,6 +427,6 @@ test('shift time is short only when both ends are whole hours (Г12)', () => {
 
 test('typing a time keeps the form still and only follows Save (staff-time-fields)', () => {
     assert.match(page, /function updateSchedulePlanSaveButton\(scope, valid, updateVisibility = true\)/);
-    assert.match(page, /event\.target\.hasAttribute\('data-plan-time'\)\) \{[\s\S]{0,400}updateSchedulePlanSaveButton\(scope, valid, valid\);\s*return;/);
+    assert.match(page, /event\.target\.hasAttribute\('data-plan-time'\)\) \{[\s\S]{0,400}updateSchedulePlanSaveButton\(scope, false, false\);\s*return;/);
     assert.match(css, /label:has\(\[data-start-date\], \[data-end-date\]\)[\s\S]{0,120}white-space: nowrap/);
 });

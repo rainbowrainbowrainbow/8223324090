@@ -8660,11 +8660,13 @@ function bindSchedulePlanEditor(scope) {
         if (event.target.matches('[data-day-pay-field]')) { if (event.target.dataset.dayPayField !== 'choice') changeScheduleDayPayField(event.target); return; }
         if (!event.target.matches('[data-segment-field]')) return;
         if (event.target.hasAttribute('data-plan-time')) {
-            // Keep the form still while typing a time: labels, dates and error rows
-            // update on commit (change). Only Save follows the text, so one tap is enough.
-            const valid = Boolean(normalizeSchedulePlanTimeInput(event.target)) && validateSchedulePlan(scope).valid;
-            updateSchedulePlanSaveButton(scope, valid, valid);
-            return;
+            // A half-typed time ("01:0") must not re-render labels, dates and error rows: the form
+            // would jump under the finger. Only Save follows the text; a complete or cleared time
+            // runs the normal update below so previews and panels stay current.
+            if (event.target.value.trim() && !normalizeSchedulePlanTimeInput(event.target)) {
+                updateSchedulePlanSaveButton(scope, false, false);
+                return;
+            }
         }
         updateSchedulePlanPrimaryOptions(scope);
         updateSchedulePlanSummary(scope);

@@ -9,6 +9,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {
     buildManifest,
+    BOOKING_PROFILE_08655,
     TASK_KPI_CI_BASE,
     SCHEDULE_CI_RECOVERY,
     classifyMigration,
@@ -182,6 +183,84 @@ test('task KPI recovery requires the exact failed push and preserves protected s
     await assert.rejects(executeAction(execution, dryRuntime({
         async drift() { return { ...drift, taskKpi08421FailedCi: { ...failedRun, databaseId: 1 } }; }
     })), { code: 'PRODUCTION_BLOCK_CI_IDENTITY_INVALID' });
+});
+
+test('booking profile 0.86.55 accepts only the reviewed aggregates, Undo payload and SQL', async t => {
+    const reviewed = BOOKING_PROFILE_08655;
+    const options = { protectedWorkflow: 'booking-profile-08655', maxReleaseAttempts: 1 };
+    const migrations = Object.keys(reviewed.migrationHashes).map(file => ({
+        file, sql: fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
+    }));
+    const candidate = {
+        live: { commitSha: reviewed.baseSha, sourceBranch: 'codex/eventgenix-production',
+            version: '0.86.54', deploymentMetadata: { complete: true }, testMode: false },
+        remoteSha: reviewed.baseSha, releaseVersion: '0.86.55',
+        bookingProfileTree: reviewed.payloadTree, bookingProfileAuthBlob: reviewed.authBlob,
+        changedPaths: ['routes/auth.js', ...reviewed.controllerPaths, ...migrations.map(row => row.file)],
+        migrations
+    };
+    const value = manifest(options, candidate);
+    assert.deepEqual(value.migrationClassifications.map(m => m.kind), ['schema', 'schema', 'schema', 'seed']);
+    assert.deepEqual(value.allowedProtectedWorkflow.protectedChangedPaths, ['routes/auth.js']);
+    assert.equal(value.allowedQaScope.enabled, false);
+    assert.ok(releaseCommandPlan(value).some(line => line.includes('<exact-sha-runtime-artifact-run>')));
+    assert.throws(() => manifest({}, candidate), { code: 'PRODUCTION_BLOCK_RED_PATHS' });
+    for (const updates of [
+        { live: { ...candidate.live, version: '0.86.53' } },
+        { live: { ...candidate.live, testMode: true } },
+        { live: { ...candidate.live, commitSha: LIVE_SHA }, remoteSha: LIVE_SHA },
+        { remoteSha: HEAD_SHA }, { releaseVersion: '0.86.56' },
+        { bookingProfileTree: HEAD_SHA }, { bookingProfileAuthBlob: HEAD_SHA },
+        { changedPaths: [...candidate.changedPaths, 'middleware/auth.js'] },
+        { changedPaths: [...candidate.changedPaths, 'db/migrations/504_location_rounds.sql'] },
+        { migrations: migrations.slice(0, 3) },
+        ...migrations.map((_, index) => ({ migrations: migrations.map((row, i) =>
+            i === index ? { ...row, sql: row.sql + '\n-- changed' } : row) }))
+    ]) assert.throws(() => manifest(options, { ...candidate, ...updates }), /[Bb]ooking profile/);
+    assert.throws(() => manifest({ ...options, maxReleaseAttempts: 2 }, candidate), /[Bb]ooking profile/);
+    const tampered = structuredClone(value);
+    tampered.preparedRelease.authBlob = HEAD_SHA;
+    tampered.manifestHash = manifestHash(tampered);
+    assert.throws(() => validateManifest(tampered), /[Bb]ooking profile/);
+    const file = blockFile(t, value);
+    const snapshot = { ...await dryRuntime().drift(value), bookingProfileTree: reviewed.payloadTree,
+        bookingProfileAuthBlob: reviewed.authBlob };
+    const dry = changes => executeAction({ blockFile: file, confirmation: confirmationValue(value), dryRun: true },
+        dryRuntime({ async drift() { return { ...snapshot, ...changes }; } }));
+    await assert.doesNotReject(dry({}));
+    await assert.rejects(dry({ head: RELEASE_SHA }), { code: 'PRODUCTION_BLOCK_SHA_DRIFT' });
+    await assert.rejects(dry({ bookingProfileTree: RELEASE_SHA }), { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT' });
+    await assert.rejects(dry({ bookingProfileAuthBlob: RELEASE_SHA }), { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT' });
+    await assert.rejects(dry({ migrationHashes: {} }), { code: 'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT' });
+    await assert.rejects(dry({ changedPaths: [...snapshot.changedPaths, 'services/unreviewed.js'] }),
+        { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT' });
+    assert.equal(readBlockFile(file).runtimeState.releaseAttempts, 0);
+});
+
+test('a live release lock and a failed owner lookup both prevent takeover', t => {
+    const lock = require('../scripts/production-block-lock');
+    const owner = lock.lockIdentity();
+    const file = blockFile(t) + '.owner';
+    lock.takeLock(file, owner);
+    assert.throws(() => lock.checkOwner(file), { code: 'PRODUCTION_BLOCK_EXECUTION_IN_PROGRESS' });
+    assert.throws(() => lock.checkOwner(file, { processStart() { throw Error('access denied'); } }), /access denied/);
+    if (process.platform === 'win32') {
+        const legacy = owner.started.slice(0, -1) + '0';
+        assert.throws(() => lock.checkOwner(file, { processStart: () => legacy }),
+            { code: 'PRODUCTION_BLOCK_EXECUTION_IN_PROGRESS' });
+    }
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), owner);
+});
+
+test('exclusive evidence publication is idempotent but never overwrites an existing record', t => {
+    const evidence = require('../scripts/production-release-evidence');
+    const file = blockFile(t) + '.immutable';
+    assert.equal(evidence.recordOnce(file, { release: HEAD_SHA }), false);
+    const original = fs.readFileSync(file);
+    assert.equal(evidence.recordOnce(file, { release: HEAD_SHA }), true);
+    assert.throws(() => evidence.recordOnce(file, { release: RELEASE_SHA }),
+        { code: 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID' });
+    assert.deepEqual(fs.readFileSync(file), original);
 });
 
 test('profile KPI 0.84.32 binds its protected route and exact read-only release', async t => {

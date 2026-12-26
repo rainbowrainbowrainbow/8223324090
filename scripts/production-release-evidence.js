@@ -35,12 +35,39 @@ function readKeys(signing = false, env = process.env) {
     }
 }
 
+function publishExclusive(pending, file) {
+    try {
+        fs.linkSync(pending, file);
+    } catch (error) {
+        if (process.platform !== 'win32' || !['EPERM', 'ENOTSUP'].includes(error.code)) throw error;
+        // Same directory, fully flushed source. File.Move without overwrite
+        // preserves the create-once contract on Windows without hard links.
+        // The Windows PowerShell 5 runtime cannot move long evidence paths.
+        const shell = path.resolve(pending).length >= 260 ? 'pwsh.exe' : 'powershell.exe';
+        const result = require('node:child_process').spawnSync(shell, [
+            '-NoProfile', '-NonInteractive', '-Command', `
+                $ErrorActionPreference = 'Stop'
+                try { [IO.File]::Move($env:EG_RECORD_PENDING, $env:EG_RECORD_FINAL) }
+                catch {
+                    if ($_.Exception.GetBaseException() -is [IO.IOException] -and
+                        [IO.File]::Exists($env:EG_RECORD_FINAL)) { exit 17 }
+                    exit 1
+                }
+            `
+        ], { windowsHide: true, timeout: 20000, env: {
+            ...process.env, EG_RECORD_PENDING: path.resolve(pending), EG_RECORD_FINAL: path.resolve(file)
+        } });
+        if (result.status === 17) throw Object.assign(new Error('Evidence exists'), { code: 'EEXIST' });
+        if (result.error || result.status !== 0) throw error;
+    }
+}
+
 function recordOnce(file, evidence) {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     const pending = file + '.' + crypto.randomUUID() + '.tmp';
     try {
         fs.writeFileSync(pending, stableJson(evidence), { flag: 'wx', mode: 0o600, flush: true });
-        fs.linkSync(pending, file);
+        publishExclusive(pending, file);
         return false;
     } catch (error) {
         if (error.code !== 'EEXIST') throw error;

@@ -27,8 +27,18 @@ function hostIdentity() {
 
 function processStart(pid) {
     if (process.platform === 'win32') {
-        const result = powershell("$p = Get-CimInstance -ErrorAction Stop -ClassName Win32_Process -Filter 'ProcessId = "
-            + pid + "'; if ($null -eq $p) { 'absent' } else { $p.CreationDate.ToUniversalTime().Ticks }");
+        if (!Number.isSafeInteger(pid) || pid < 1 || pid > 2147483647) throw invalid('Invalid Windows process id');
+        // A CIM access error used to look like a missing process. Only a verified
+        // missing PID is safe for recovery. Access failures and exit races stop it.
+        const result = powershell(`
+            $ErrorActionPreference = 'Stop'
+            try { $p = [System.Diagnostics.Process]::GetProcessById(${pid}) }
+            catch {
+                if ($_.Exception.GetBaseException() -is [System.ArgumentException]) { 'absent'; exit 0 }
+                exit 1
+            }
+            try { $p.StartTime.ToUniversalTime().Ticks } finally { $p.Dispose() }
+        `);
         if (result === 'absent') return null;
         if (!/^\d{16,20}$/.test(result)) throw invalid('Cannot establish the Windows process start time');
         return result;
@@ -85,7 +95,12 @@ function checkOwner(file, dependencies = {}) {
         || !/^(?:\d{16,20}|[a-f0-9-]{36}:\d+)$/.test(owner.started)
         || !/^[a-f0-9-]{36}$/.test(owner.token)) throw invalid('Malformed or legacy lock requires manual reconciliation');
     if (owner.host !== (dependencies.hostIdentity || hostIdentity)()) throw invalid('Lock belongs to a different host');
-    if ((dependencies.processStart || processStart)(owner.pid) === owner.started) {
+    const current = (dependencies.processStart || processStart)(owner.pid);
+    // Existing Windows locks used CIM's microsecond precision. Do not treat
+    // truncation of the last 100 ns digit as proof of PID reuse.
+    if (current === owner.started || (process.platform === 'win32' && current
+        && /^\d{16,20}$/.test(current) && /^\d{16,20}$/.test(owner.started)
+        && BigInt(current) / 10n === BigInt(owner.started) / 10n)) {
         throw new ProductionBlockError('The original lock owner is still running', 'PRODUCTION_BLOCK_EXECUTION_IN_PROGRESS');
     }
     return bytes;

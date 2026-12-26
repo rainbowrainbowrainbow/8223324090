@@ -85,6 +85,7 @@ const PASSWORD_RULES_PATHS = Object.freeze([
 ]);
 
 const PROTECTED_WORKFLOWS = Object.freeze({
+    BOOKING_PROFILE_08655: 'booking-profile-08655',
     PASSWORD_RULES_RELEASE: 'password-rules-release',
     PASSWORD_RULES_CI_RECOVERY: 'password-rules-ci-recovery',
     FRONTLINE_PILOT_FIRST_RELEASE: frontline.WORKFLOW,
@@ -119,6 +120,28 @@ const PROTECTED_WORKFLOWS = Object.freeze({
     FREELANCE_SCHEDULE_CI_RECOVERY: 'freelance-schedule-ci-recovery-083118',
     FINANCE_MANUAL_QA: 'finance-manual-qa'
 });
+// One reviewed payload on 0.86.54. Its only protected diff adds linked_to
+// IS NULL to the two profile booking aggregates. No other auth blob is valid.
+const BOOKING_PROFILE_08655 = Object.freeze({
+    baseSha: 'e12c44d6a93625c2060270a67fd7769f528940bd',
+    candidate: '860cb19ed125cad225f02baf51c97f86b744583b',
+    payloadTree: 'bcf923382098ba87475270421c75a15d9c431baa',
+    authBlob: '880b1a4f94e0a109ae97c6841f0785bdb73e8f01',
+    controllerPaths: Object.freeze([
+        'scripts/production-block-controller.js',
+        'scripts/production-block-lock.js',
+        'scripts/production-block-policy.js',
+        'scripts/production-release-evidence.js',
+        'tests/production-block-controller.test.js'
+    ]),
+    migrationHashes: Object.freeze({
+        'db/migrations/513_booking_stock_allocation.sql': 'e7c961c38e2a34951b8d0ee459244e59b66d4ce7391c58ab9ba0fc6b4aa91b82',
+        'db/migrations/514_promotion_rules.sql': 'c0928af7c835b868aec951e43ee65bb5af9912a8b6914ee279e377c334e6b208',
+        'db/migrations/515_booking_birthday.sql': 'b36c13c948d334751b1731e8008e373885c8033123af1cd8c662d89979e37dba',
+        'db/migrations/516_booking_chat_rules.sql': 'e9a3c1a2fe4d62a6c322902679d03825969564294ca8450aecf7cb497b6e6bda'
+    })
+});
+
 const TASK_CENTER_CI_BASE = Object.freeze({
     baseSha: '5bb94702ae0a9085a9178cc18075978951e2d0c2',
     remoteSha: 'b25f79cbd318c7c81b9431852686e96e89ad2a2d',
@@ -1380,6 +1403,7 @@ function migrationSqlHash(sql) {
 }
 
 function isPreparedProtectedWorkflow(kind) {
+    if (kind === PROTECTED_WORKFLOWS.BOOKING_PROFILE_08655) return true;
     return [PROTECTED_WORKFLOWS.HR_PAYROLL, PROTECTED_WORKFLOWS.FINANCE_MANUAL_QA,
         PROTECTED_WORKFLOWS.PERFORMANCE_CI_RELEASE, PROTECTED_WORKFLOWS.STAFF_DELETION_CI,
         PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
@@ -1506,6 +1530,15 @@ function validateProtectedWorkflow(workflow, changedPaths = [], redPaths = []) {
     }
     fail(Object.values(PROTECTED_WORKFLOWS).includes(workflow),
         'Unsupported protected production workflow', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_INVALID');
+    if (workflow === PROTECTED_WORKFLOWS.BOOKING_PROFILE_08655) {
+        const reviewed = BOOKING_PROFILE_08655;
+        fail(stableJson(redPaths) === stableJson(['routes/auth.js'])
+            && reviewed.controllerPaths.every(file => changedPaths.includes(file))
+            && stableJson(normalizePathList(changedPaths.filter(file => file.startsWith('db/migrations/'))))
+                === stableJson(Object.keys(reviewed.migrationHashes)),
+        'Booking profile release differs from the reviewed paths', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        return { enabled: true, kind: workflow, protectedChangedPaths: ['routes/auth.js'] };
+    }
     if (workflow === PROTECTED_WORKFLOWS.KLESHNYA_TABLES_DROP) {
         fail(redPaths.length === 0
             && stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(KLESHNYA_TABLES_DROP.paths)),
@@ -1930,6 +1963,26 @@ function assertPasswordRulesFailedCi(run = {}) {
     'Password recovery requires the exact failed HR Team smoke check', 'PRODUCTION_BLOCK_CI_INCOMPLETE');
 }
 
+function assertBookingProfileScope(manifest) {
+    const reviewed = BOOKING_PROFILE_08655;
+    const release = manifest.preparedRelease;
+    const files = Object.keys(reviewed.migrationHashes);
+    fail(manifest.baseLiveSha === reviewed.baseSha && !manifest.baseGitSha
+        && release?.baseVersion === '0.86.54' && release.version === '0.86.55'
+        && release.sha === manifest.initialHeadSha && release.authBlob === reviewed.authBlob
+        && release.payloadTree === reviewed.payloadTree
+        && manifest.maxReleaseAttempts === 1 && manifest.allowedQaScope.enabled === false
+        && !manifest.retryFrom && !manifest.renewalFrom && !manifest.versionBump
+        && stableJson(manifest.allowedMigrationFiles) === stableJson(files)
+        && manifest.migrationClassifications.length === files.length
+        && manifest.migrationClassifications.every((item, i) =>
+            item.file === files[i] && item.sqlHash === reviewed.migrationHashes[item.file]
+            && item.kind === (item.number === 516 ? 'seed' : 'schema')
+            && item.red === false && item.destructive === false),
+    'Booking profile release requires the exact base, payload, auth, SQL, one attempt and read-only QA',
+    'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+}
+
 function buildManifest(facts, options = {}) {
     const now = options.now instanceof Date ? options.now : new Date(options.now || Date.now());
     const validityMinutes = Number(options.validityMinutes || 360);
@@ -1955,6 +2008,12 @@ function buildManifest(facts, options = {}) {
             to: parts[0] + '.' + (Number(parts[1]) + 1) + '.0' });
     }
     const maxReleaseAttempts = Number(options.maxReleaseAttempts || DEFAULT_MAX_ATTEMPTS);
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.BOOKING_PROFILE_08655) {
+        fail(facts.remoteSha === baseLiveSha && facts.live?.sourceBranch === TARGET.branch
+            && facts.live?.deploymentMetadata?.complete === true && facts.live.testMode === false,
+        'Booking profile release requires verified production identity', 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
+        migrations.forEach((item, index) => { item.sqlHash = migrationSqlHash(facts.migrations[index].sql); });
+    }
     if (protectedWorkflow.kind === frontline.WORKFLOW) {
         fail(baseLiveSha === frontline.APPROVED_BASE && facts.remoteSha === baseLiveSha
             && facts.live?.sourceBranch === TARGET.branch && facts.live?.deploymentMetadata?.complete === true
@@ -2187,6 +2246,8 @@ function buildManifest(facts, options = {}) {
         ...(isPreparedProtectedWorkflow(protectedWorkflow.kind) ? {
             preparedRelease: {
                 sha: head, version: facts.releaseVersion, baseVersion: facts.live.version,
+                ...(protectedWorkflow.kind === PROTECTED_WORKFLOWS.BOOKING_PROFILE_08655
+                    ? { payloadTree: facts.bookingProfileTree, authBlob: facts.bookingProfileAuthBlob } : {}),
                 ...(protectedWorkflow.kind === frontline.WORKFLOW ? {
                     sourceArchiveSha256: facts.frontlineSourceArchiveSha256, authBlob: facts.frontlineAuthBlob
                 } : {}),
@@ -2227,6 +2288,7 @@ function buildManifest(facts, options = {}) {
     fail(Number.isInteger(manifest.maxReleaseAttempts) && manifest.maxReleaseAttempts >= 1 && manifest.maxReleaseAttempts <= 3,
         'Release attempt budget must be 1-3', 'PRODUCTION_BLOCK_ATTEMPTS_INVALID');
     validateBaseGitSha(manifest);
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.BOOKING_PROFILE_08655) assertBookingProfileScope(manifest);
     manifest.manifestHash = manifestHash(manifest);
     return manifest;
 }
@@ -2267,6 +2329,7 @@ function validateManifest(manifest, options = {}) {
     }
     const changed = normalizePathList(manifest.changedPaths || []);
     const protectedWorkflow = manifest.allowedProtectedWorkflow || { enabled: false, kind: null, protectedChangedPaths: [] };
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.BOOKING_PROFILE_08655) assertBookingProfileScope(manifest);
     fail(qaScope.kind !== 'finance' || protectedWorkflow.kind === PROTECTED_WORKFLOWS.FINANCE_MANUAL_QA,
         'Finance QA scope requires the dedicated finance workflow', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     const validatedProtectedWorkflow = validateProtectedWorkflow(
@@ -2614,6 +2677,7 @@ function warningText(manifest) {
 }
 
 module.exports = {
+    BOOKING_PROFILE_08655,
     TASK_KPI_CI_BASE,
     SCHEDULE_CI_RECOVERY,
     MY_DAY_PROFILE_RELEASE,

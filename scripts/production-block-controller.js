@@ -23,6 +23,7 @@ const {
     PASSWORD_RULES_CI_RECOVERY,
     assertPasswordRulesFailedCi,
     PROTECTED_WORKFLOWS,
+    BOOKING_PROFILE_08655,
     STAFF_DELETION_CI_HASH,
     PERFORMANCE_CI_WORKFLOW_HASHES,
     PERFORMANCE_CI_FAILED_SHA,
@@ -690,10 +691,24 @@ function passwordRulesRecoveryFacts(head, liveBase) {
 }
 
 function usesStandardProtectedReleaseFlow(kind) {
+    if (kind === PROTECTED_WORKFLOWS.BOOKING_PROFILE_08655) return true;
     return [PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY, PROTECTED_WORKFLOWS.AUDIT_RED_2B, PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE, PROTECTED_WORKFLOWS.ACCESS_LEGACY_ROLES, PROTECTED_WORKFLOWS.KLESHNYA_TABLES_DROP, PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
         PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424, PROTECTED_WORKFLOWS.PAYROLL_425_426,
         PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE, frontline.WORKFLOW].includes(kind)
         || Boolean(freelanceScheduleReleaseFor(kind) || eventGenixRemediationFor(kind) || taskKpiReleaseFor(kind));
+}
+
+function bookingProfileFacts(head, workflow) {
+    if (workflow !== PROTECTED_WORKFLOWS.BOOKING_PROFILE_08655) return {};
+    const reviewed = BOOKING_PROFILE_08655;
+    const parent = git(['rev-parse', head + '^']);
+    const tree = git(['rev-parse', parent + '^{tree}']);
+    fail(git(['rev-list', '--parents', '-n', '1', head]) === head + ' ' + parent
+        && git(['rev-list', '--parents', '-n', '1', parent]) === parent + ' ' + reviewed.candidate
+        && tree === reviewed.payloadTree
+        && stableJson(changedPaths(parent, head, '--no-renames').sort()) === stableJson(reviewed.controllerPaths),
+    'Expected one reviewed Undo commit and one controller commit', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
+    return { bookingProfileTree: tree, bookingProfileAuthBlob: git(['rev-parse', head + ':routes/auth.js']) };
 }
 
 function taskKpiReleaseFacts(head, workflow) {
@@ -782,6 +797,7 @@ function defaultRuntime() {
                 ...(myDayProfile ? { myDayProfilePayloadSha: reviewedReleasePayloadSha(head, MY_DAY_PROFILE_RELEASE) } : {}),
                 ...taskCenterCiFacts(head, options.protectedWorkflow),
                 ...taskKpiReleaseFacts(head, options.protectedWorkflow),
+                ...bookingProfileFacts(head, options.protectedWorkflow),
                 ...frontlineReleaseFacts(head, options.protectedWorkflow),
                 ...eventGenixRemediationFacts(head, eventGenixRemediationFor(options.protectedWorkflow)),
                 ...freelanceScheduleFacts(head, freelanceScheduleReleaseFor(options.protectedWorkflow)),
@@ -819,6 +835,7 @@ function defaultRuntime() {
                     ? { myDayProfilePayloadSha: reviewedReleasePayloadSha(head, MY_DAY_PROFILE_RELEASE) } : {}),
                 ...taskCenterCiFacts(head, manifest.allowedProtectedWorkflow?.kind),
                 ...taskKpiReleaseFacts(head, manifest.allowedProtectedWorkflow?.kind),
+                ...bookingProfileFacts(head, manifest.allowedProtectedWorkflow?.kind),
                 ...frontlineReleaseFacts(head, manifest.allowedProtectedWorkflow?.kind),
                 ...eventGenixRemediationFacts(head, eventGenixRemediationFor(manifest.allowedProtectedWorkflow?.kind)),
                 ...freelanceScheduleFacts(head, freelanceScheduleReleaseFor(manifest.allowedProtectedWorkflow?.kind)),
@@ -1683,6 +1700,13 @@ async function assertExecuteDrift(manifest, runtime) {
         assertMyDayProfilePayload(drift.myDayProfilePayloadSha);
     }
     const taskKpiRelease = taskKpiReleaseFor(manifest.allowedProtectedWorkflow?.kind);
+    if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.BOOKING_PROFILE_08655) {
+        fail(drift.bookingProfileTree === BOOKING_PROFILE_08655.payloadTree
+            && drift.bookingProfileAuthBlob === BOOKING_PROFILE_08655.authBlob,
+        'Booking profile payload or protected route drifted', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
+        fail(stableJson(drift.migrationHashes) === stableJson(BOOKING_PROFILE_08655.migrationHashes),
+            'Booking profile SQL changed', 'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT');
+    }
     if (taskKpiRelease) {
         fail(drift.taskKpi08421PayloadSha === taskKpiRelease.payloadSha
             && (!taskKpiRelease.authBlob || drift.taskKpiProfileAuthBlob === taskKpiRelease.authBlob),

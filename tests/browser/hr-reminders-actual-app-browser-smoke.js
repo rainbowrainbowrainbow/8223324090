@@ -88,10 +88,11 @@ async function run() {
                     await page.screenshot({ path: path.join(output, `viewport-failure-${width}.png`) });
                     throw error;
                 }
+                const hide = reminder.getByRole('button', { name: 'Сховати на 2 дні' });
+                await hide.click({ trial: true }); // waits until the page entrance animation settles
                 await page.screenshot({ path: path.join(output, `reminders-${width}-${dark ? 'dark' : 'light'}.png`) });
                 if (dark) {
-                    const hide = reminder.getByRole('button', { name: 'Сховати на 2 дні' });
-                    assert.ok((await hide.boundingBox()).height >= 44, 'the hide button is a full touch target');
+                    assert.ok(await hide.evaluate(button => button.offsetHeight) >= 44, 'the hide button is a full touch target');
                     await hide.click();
                     await reminder.waitFor({ state: 'detached', timeout: 15000 });
                     await page.screenshot({ path: path.join(output, `hidden-${width}-dark.png`) });

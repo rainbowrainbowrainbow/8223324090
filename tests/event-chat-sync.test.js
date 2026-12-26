@@ -21,7 +21,7 @@ function makeDb(rows, backfillRows = []) {
 }
 
 const event = (over = {}) => {
-    const row = { id: 'B1', date: '2026-12-20', staff_ids: [1, 2], managed_ids: [1, 2], has_channel: true, has_archived: false, ...over };
+    const row = { id: 'B1', date: '2026-12-20', staff_ids: [1, 2], managed_ids: [1, 2], has_channel: true, ...over };
     return { member_ids: row.managed_ids, ...row };
 };
 
@@ -38,14 +38,14 @@ test('only events whose staff differ from the managed members are synced', async
     const db = makeDb([
         event({ id: 'same' }),
         event({ id: 'changed', staff_ids: [1, 3], managed_ids: [1, 2] }),
-        event({ id: 'new', staff_ids: [4], managed_ids: [], has_channel: false }),
+        event({ id: 'no-chat', staff_ids: [4], managed_ids: [], has_channel: false }),
         event({ id: 'no-staff-no-chat', staff_ids: [], managed_ids: [], has_channel: false }),
         event({ id: 'staff-left', staff_ids: [], managed_ids: [2], has_channel: true })
     ]);
     const stats = await runEventChatSync(db, { now: NOW, sync: async (args) => { synced.push(args); } });
-    assert.deepEqual(synced.map((s) => s.bookingId), ['changed', 'new', 'staff-left']);
-    assert.deepEqual(synced[1].staffUserIds, [4]);
-    assert.deepEqual(stats, { checked: 5, synced: 3, failed: 0, backfilled: 0 });
+    assert.deepEqual(synced.map((s) => s.bookingId), ['changed', 'staff-left'], 'an event without a chat never gets one here');
+    assert.deepEqual(synced[0].staffUserIds, [1, 3]);
+    assert.deepEqual(stats, { checked: 5, synced: 2, failed: 0, backfilled: 0 });
 });
 
 test('one failing event does not stop the others and is counted', async () => {
@@ -79,12 +79,13 @@ test('the query only looks at recent changes, never writes, and maps staff like 
     assert.equal(params[0], '2026-12-17');
     assert.equal(new Date(params[4]).toISOString(), new Date(NOW.getTime() - config.RECENT_CHANGE_MINUTES * 60000).toISOString());
     assert.equal(params[2], 'event_staff');
+    assert.match(sql, /WHERE f\.has_channel\b/);
     assert.equal(kyivDate(new Date('2026-12-17T23:30:00Z')), '2026-12-18');
 });
 
-test('backfill creates chats for upcoming bookings silently, within the shared per-tick budget', async () => {
+test('backfill corrects existing chats of upcoming bookings silently, within the shared per-tick budget', async () => {
     const synced = [];
-    const backfillRows = Array.from({ length: config.MAX_PER_TICK + 10 }, (_, i) => event({ id: `old${i}`, staff_ids: [5], managed_ids: [], has_channel: false }));
+    const backfillRows = Array.from({ length: config.MAX_PER_TICK + 10 }, (_, i) => event({ id: `old${i}`, staff_ids: [5], managed_ids: [] }));
     const db = makeDb([event({ id: 'recent', staff_ids: [3], managed_ids: [] })], backfillRows);
     const stats = await runEventChatSync(db, { now: NOW, broadcast: async () => {}, sync: async (args) => { synced.push(args); } });
     assert.equal(synced.length, 1 + config.BACKFILL_MAX_PER_TICK, 'one recent + backfill capped at BACKFILL_MAX_PER_TICK');
@@ -101,7 +102,7 @@ test('backfill creates chats for upcoming bookings silently, within the shared p
 
 test('backfill is skipped when the recent pass used the whole budget or the switch is off', async () => {
     const recent = Array.from({ length: config.MAX_PER_TICK }, (_, i) => event({ id: `r${i}`, staff_ids: [1], managed_ids: [] }));
-    const full = makeDb(recent, [event({ id: 'old', staff_ids: [2], managed_ids: [], has_channel: false })]);
+    const full = makeDb(recent, [event({ id: 'old', staff_ids: [2], managed_ids: [] })]);
     await runEventChatSync(full, { now: NOW, sync: async () => {} });
     assert.ok(!full.calls.some((c) => /event-chat-backfill/.test(c.sql)));
     const off = makeDb([], []);
@@ -112,7 +113,7 @@ test('backfill is skipped when the recent pass used the whole budget or the swit
 
 test('backfill rows already in sync are not synced again (idempotent)', async () => {
     const synced = [];
-    const db = makeDb([], [event({ id: 'done' }), event({ id: 'todo', staff_ids: [4], managed_ids: [], has_channel: false })]);
+    const db = makeDb([], [event({ id: 'done' }), event({ id: 'todo', staff_ids: [4], managed_ids: [] })]);
     await runEventChatSync(db, { now: NOW, sync: async (a) => { synced.push(a.bookingId); } });
     assert.deepEqual(synced, ['todo']);
 });
@@ -124,14 +125,16 @@ test('the backfill query is read-only, bounded, skips cancelled bookings and use
     assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE)\b/);
     assert.match(sql, /NOT IN \('cancelled', 'canceled', 'deleted'\)/);
     assert.match(sql, /b\.linked_to IS NULL/);
+    assert.match(sql, /WHERE f\.has_channel\b/);
     assert.match(sql, /linked_entity_type = 'booking' AND c\.linked_entity_key = r\.id/);
     assert.deepEqual(params, ['2026-12-17', kyivDate(new Date(NOW.getTime() + config.LOOKAHEAD_DAYS * 86400000)), 'event_staff', 7, []]);
 });
 
-test('silent membership sync creates the chat and adds members without a notice message', () => {
+test('silent membership sync writes no notice, and the job has no way to create a chat', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'services/bookingChatMembership.js'), 'utf8');
     assert.match(src, /silent = false/);
-    assert.match(src, /&& !created && !silent\)/);
+    assert.match(src, /&& !silent\)/);
+    assert.doesNotMatch(src, /INSERT INTO chat_channels\b/);
 });
 
 test('the sync never touches booking files and the migration is additive', () => {
@@ -143,23 +146,22 @@ test('the sync never touches booking files and the migration is additive', () =>
     assert.doesNotMatch(sql, /DROP TABLE|DELETE FROM|TRUNCATE/i);
 });
 
-test('hand-added staff and archived chats do not need a sync; real gaps do', () => {
+test('hand-added staff and events without a chat do not need a sync; real gaps do', () => {
     const { eventNeedsSync } = require('../services/eventChatSync');
     // staff member joined by hand (managed_by NULL): in member_ids but not managed_ids
     assert.equal(eventNeedsSync(event({ staff_ids: [5], managed_ids: [], member_ids: [5] })), false);
-    // archived chat only: never created or filled again
-    assert.equal(eventNeedsSync(event({ staff_ids: [5], managed_ids: [], member_ids: [], has_channel: false, has_archived: true })), false);
-    // staff missing from every member, ex-staff still managed, brand-new chat
+    // no active chat (none at all, or only an archived one): never created or filled
+    assert.equal(eventNeedsSync(event({ staff_ids: [5], managed_ids: [], member_ids: [], has_channel: false })), false);
+    // staff missing from every member, ex-staff still managed
     assert.equal(eventNeedsSync(event({ staff_ids: [5], managed_ids: [], member_ids: [9] })), true);
     assert.equal(eventNeedsSync(event({ staff_ids: [], managed_ids: [2], member_ids: [2] })), true);
-    assert.equal(eventNeedsSync(event({ staff_ids: [5], managed_ids: [], member_ids: [], has_channel: false })), true);
     // a hand-added ex-staff member is never removed
     assert.equal(eventNeedsSync(event({ staff_ids: [], managed_ids: [], member_ids: [2] })), false);
 });
 
 test('backfill: a booking whose sync fails is set aside and does not block later ones', async () => {
     const stuck = Array.from({ length: config.BACKFILL_MAX_PER_TICK + 2 }, (_, i) => event({ id: `stuck${i}`, staff_ids: [8], managed_ids: [], member_ids: [] }));
-    const later = event({ id: 'later', date: '2026-12-30', staff_ids: [9], managed_ids: [], member_ids: [], has_channel: false });
+    const later = event({ id: 'later', date: '2026-12-30', staff_ids: [9], managed_ids: [], member_ids: [] });
     const seen = [];
     const db = {
         async query(sql, params) {

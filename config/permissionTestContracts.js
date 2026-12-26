@@ -252,7 +252,7 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         backendScenario: 'booking edit visibility/mutation routes',
         mutation: true,
         sensitive: true,
-        testFiles: ['tests/booking-visibility.test.js', 'tests/booking-status-actions.test.js']
+        testFiles: ['tests/booking-visibility.test.js', 'tests/booking-status-actions.test.js', 'tests/chat-channel-provisioning.test.js']
     }),
     'delete_booking': actionContract('delete_booking', {
         backendScenario: 'booking delete/cancel routes',

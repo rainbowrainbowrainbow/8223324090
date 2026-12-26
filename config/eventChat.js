@@ -1,9 +1,10 @@
 'use strict';
 
 /**
- * Event (booking) chat: staff on an event get one chat that follows the staff list.
+ * Event (booking) chat. A manager decides in the event card whether an event has a chat; the sync
+ * job never creates one. It only keeps the staff list of chats that were created automatically before.
  * EVENT_CHAT_ENABLED is the quick rollback switch: set it to false and the sync job stops
- * creating channels and changing members (existing channels and messages stay as they are).
+ * changing members (existing channels and messages stay as they are).
  */
 module.exports = Object.freeze({
     EVENT_CHAT_ENABLED: true,
@@ -11,8 +12,8 @@ module.exports = Object.freeze({
     MEMBER_MANAGED_BY: 'event_staff',
     // A booking is looked at when it was created or edited within this window.
     RECENT_CHANGE_MINUTES: 20,
-    // Backfill: upcoming bookings that never changed recently also get their chat, silently (no
-    // message, no push), within LOOKAHEAD_DAYS and the MAX_PER_TICK budget. Set false to stop it.
+    // Backfill: existing chats of upcoming bookings that never changed recently also get their
+    // staff corrected, silently (no message, no push), within LOOKAHEAD_DAYS and the MAX_PER_TICK budget. Set false to stop it.
     BACKFILL_ENABLED: true,
     // The backfill alone syncs at most this many bookings per tick (also capped by MAX_PER_TICK),
     // so the first run after release spreads out over several minutes.

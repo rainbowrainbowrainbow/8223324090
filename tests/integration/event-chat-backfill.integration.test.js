@@ -9,6 +9,8 @@
 // cannot crowd out the per-tick cap or leak into the assertions.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Pool } = require('pg');
 const { assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
 const config = require('../../config/eventChat');
@@ -93,17 +95,25 @@ test('event chat sync and backfill on the migrated PostgreSQL schema', { skip: !
     const legacyStaff = await makeStaff();
     await addBooking('egpg-legacy', '2031-03-03', legacyStaff, OLD);
     const legacyChannel = await addChannel('egpg-legacy', '2031-03-03', { archived: true, key: null });
-    // Later old booking that really needs a chat (backfill), a freshly edited one (recent pass), a cancelled one.
+    // Bookings without any chat: an old one, a freshly edited one and a cancelled one. The manager decides,
+    // so the job must leave all three alone.
     const laterStaff = await makeStaff();
     await addBooking('egpg-z-later', '2031-03-06', laterStaff, OLD);
     const recentStaff = await makeStaff();
     await addBooking('egpg-z-recent', '2031-03-07', recentStaff, RECENT);
+    // Existing chats that lack a staff member: an old booking (backfill) and a freshly edited one (recent pass).
+    const chatOldStaff = await makeStaff();
+    await addBooking('egpg-y-old', '2031-03-04', chatOldStaff, OLD);
+    await addChannel('egpg-y-old', '2031-03-04', { archived: false });
+    const chatRecentStaff = await makeStaff();
+    await addBooking('egpg-y-recent', '2031-03-05', chatRecentStaff, RECENT);
+    await addChannel('egpg-y-recent', '2031-03-05', { archived: false });
     await addBooking('egpg-z-cancelled', '2031-03-08', await makeStaff(), OLD, 'cancelled');
 
-    // Pass 1 looks only at the recently edited booking; the backfill finds the two bookings that need a chat
-    // and skips hand-added staff, archived chats, the legacy archived slug and the cancelled booking.
-    assert.deepEqual(ids(await findRecentEvents(pool, NOW)), ['egpg-z-recent']);
-    assert.deepEqual(ids(await findBackfillEvents(pool, NOW)), ['egpg-z-later', 'egpg-z-recent']);
+    // Pass 1 looks only at the recently edited booking with a chat; the backfill finds both chats that lack
+    // staff and skips bookings without a chat, hand-added staff, archived chats and the cancelled booking.
+    assert.deepEqual(ids(await findRecentEvents(pool, NOW)), ['egpg-y-recent']);
+    assert.deepEqual(ids(await findBackfillEvents(pool, NOW)), ['egpg-y-old', 'egpg-y-recent']);
 
     const broadcasts = [];
     const stats = await runEventChatSync(pool, {
@@ -112,13 +122,15 @@ test('event chat sync and backfill on the migrated PostgreSQL schema', { skip: !
     assert.equal(stats.failed, 0);
     assert.ok(stats.synced >= 2);
 
-    for (const [id, staff] of [['egpg-z-later', laterStaff], ['egpg-z-recent', recentStaff]]) {
+    for (const [id, staff] of [['egpg-y-old', chatOldStaff], ['egpg-y-recent', chatRecentStaff]]) {
         const chat = await pool.query("SELECT id, is_archived FROM chat_channels WHERE linked_entity_key = $1", [id]);
-        assert.equal(chat.rows.length, 1, `${id} gets exactly one chat`);
+        assert.equal(chat.rows.length, 1, `${id} keeps its one chat`);
         assert.equal(chat.rows[0].is_archived, false);
         const members = await pool.query('SELECT user_id, managed_by FROM chat_channel_members WHERE channel_id = $1', [chat.rows[0].id]);
         assert.deepEqual(members.rows, [{ user_id: staff.userId, managed_by: config.MEMBER_MANAGED_BY }]);
     }
+    const chatless = await pool.query("SELECT count(*)::int AS n FROM chat_channels WHERE linked_entity_key LIKE 'egpg-z-%' OR slug LIKE 'event-2031-%egpg-z-%'");
+    assert.equal(chatless.rows[0].n, 0, 'a booking without a chat does not get one');
     const archived = await pool.query("SELECT count(*)::int AS n FROM chat_channels WHERE linked_entity_key LIKE 'egpg-a%' AND is_archived");
     assert.equal(archived.rows[0].n, 6, 'archived chats stay archived');
     const handAdded = await pool.query(
@@ -131,12 +143,12 @@ test('event chat sync and backfill on the migrated PostgreSQL schema', { skip: !
     const cancelled = await pool.query("SELECT count(*)::int AS n FROM chat_channels WHERE linked_entity_key = 'egpg-z-cancelled' OR slug LIKE '%egpg-z-cancelled'");
     assert.equal(cancelled.rows[0].n, 0, 'a cancelled booking gets no chat');
 
-    // Nobody is notified: no system notice in any fixture chat, no broadcast.
+    // Only the freshly edited booking tells its chat about the change; the backfill is silent.
     const notices = await pool.query(
-        `SELECT count(*)::int AS n FROM chat_messages m JOIN chat_channels c ON c.id = m.channel_id
+        `SELECT c.linked_entity_key AS key FROM chat_messages m JOIN chat_channels c ON c.id = m.channel_id
           WHERE c.linked_entity_key LIKE 'egpg-%' OR c.slug LIKE 'event-2031-%egpg-%'`);
-    assert.equal(notices.rows[0].n, 0);
-    assert.equal(broadcasts.length, 0);
+    assert.deepEqual(notices.rows, [{ key: 'egpg-y-recent' }]);
+    assert.equal(broadcasts.length, 1);
 
     // Following ticks: nothing in the fixture matches any more, so the backfill cannot loop.
     for (let tick = 0; tick < 2; tick += 1) {
@@ -144,5 +156,34 @@ test('event chat sync and backfill on the migrated PostgreSQL schema', { skip: !
         await runEventChatSync(pool, { now: NOW, enabled: true, failures: new Map() });
     }
     const total = await pool.query("SELECT count(*)::int AS n FROM chat_channels WHERE linked_entity_key LIKE 'egpg-%'");
-    assert.equal(total.rows[0].n, 14, '12 old + z-later + z-recent, no new chats on later ticks');
+    assert.equal(total.rows[0].n, 14, '12 old + y-old + y-recent, the job never adds a chat');
+
+    // Migration 502 archives only the chats the job used to create. It has no fixture filter, so it runs
+    // inside a rolled back transaction and other suites on this database keep their rows.
+    const archiveSql = fs.readFileSync(path.join(__dirname, '../../db/migrations/502_archive_auto_event_chats.sql'), 'utf8');
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await client.query(
+            `INSERT INTO chat_channels (slug, name, description, type, linked_booking_id)
+             VALUES ('event-2031-manual-egpg-y-old', 'EGPG manual', '', 'booking', 'egpg-y-old')`);
+        await client.query(
+            `INSERT INTO chat_channels (slug, name, description, type, linked_entity_type, linked_entity_key)
+             VALUES ('event-2031-other-egpg-other', 'EGPG other', '', 'general', 'egpg_other', 'egpg-other')`);
+        const before = await client.query("SELECT count(*)::int AS n FROM chat_messages WHERE channel_id IN (SELECT id FROM chat_channels WHERE linked_entity_key LIKE 'egpg-%')");
+        await client.query(archiveSql);
+        const state = await client.query(
+            `SELECT COALESCE(linked_booking_id::text, linked_entity_key) AS key, linked_booking_id IS NOT NULL AS manual, is_archived
+               FROM chat_channels WHERE linked_entity_key LIKE 'egpg-%' OR linked_booking_id::text LIKE 'egpg-%'`);
+        const active = state.rows.filter((row) => row.is_archived !== true).map((row) => [row.key, row.manual]).sort();
+        assert.deepEqual(active, [['egpg-other', false], ['egpg-y-old', true]], 'only the manager chat and the other chat stay active');
+        assert.equal(state.rows.length, 16, 'no chat is deleted');
+        const after = await client.query("SELECT count(*)::int AS n FROM chat_messages WHERE channel_id IN (SELECT id FROM chat_channels WHERE linked_entity_key LIKE 'egpg-%')");
+        assert.deepEqual(after.rows, before.rows, 'messages stay');
+        assert.deepEqual(ids(await findRecentEvents(client, NOW)), [], 'the job has nothing left to keep');
+        assert.equal((await client.query(archiveSql)).rowCount, 0, 'a second run changes nothing');
+    } finally {
+        await client.query('ROLLBACK');
+        client.release();
+    }
 });

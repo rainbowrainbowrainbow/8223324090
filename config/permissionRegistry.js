@@ -1331,6 +1331,15 @@ const ACTION_PERMISSIONS = Object.freeze([
         notes: 'AC-20/AC-37. Replaces the senior_manager role literal; defaults keep who could post before (moderation holders plus senior_manager).'
     }),
     action({
+        key: 'chat.mentions.urgent', label: 'Термінові згадки в чаті', group: 'chat',
+        defaultRoles: ['creator', 'director', 'admin', 'senior_manager'], risk: 'high',
+        accessFixStream: 'S5',
+        backendConsumers: [source('services/chatUrgentMentionAccess.js', 'function keepUrgentMention', { enforces: true })],
+        frontendConsumers: [source('js/chat-page.js', "canAccess('chat.mentions.urgent')", { enforces: true })],
+        apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages', null, 'Enforced by keepUrgentMention: without the right the message is stored as an ordinary one.')],
+        notes: 'ACCESS-2026-12-26-urgent-mentions. An urgent mention repeats the push and then writes to Telegram; an ordinary one is a single push.'
+    }),
+    action({
         key: 'chat.summary.generate', label: 'Резюме чату', group: 'chat',
         defaultRoles: ['creator', 'director'], risk: 'high',
         accessFixStream: 'S5',

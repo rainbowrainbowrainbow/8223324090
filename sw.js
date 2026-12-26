@@ -801,7 +801,7 @@ async function clearPrivateCaches() {
 // ==========================================
 // PUSH NOTIFICATIONS (chat messages and task assignments)
 // ==========================================
-// Payloads carry routing ids and a who/where line only (services/chatPush.js).
+// Payloads carry routing ids and the lines this person allows on a lock screen (services/chatPush.js).
 // A tap never trusts a URL from the payload: the target is rebuilt from ids,
 // and the page re-checks access (chat list) or task state before showing it.
 

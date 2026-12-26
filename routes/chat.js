@@ -34,6 +34,7 @@ const { loadGameZoneAccess } = require('../services/gameZoneAccess');
 const { userBusinessModuleState } = require('../services/businessModuleRegistry');
 const { resolveCapability } = require('../services/accountAccessPolicy');
 const { canPostChatAnnouncements } = require('../services/chatAnnounceAccess');
+const { keepUrgentMention } = require('../services/chatUrgentMentionAccess');
 
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
@@ -621,7 +622,7 @@ router.post('/channels/:id/messages', async (req, res) => {
             return res.status(400).json({ error: 'Attachment and booking metadata are server-owned' });
         }
         const forwardedId = forwardedSourceId(metadata);
-        metadata = pickClientMetadata(metadata);
+        metadata = keepUrgentMention(req.user, pickClientMetadata(metadata));
         // Built-in sticker/GIF: the client names a catalog ID, the server decides the rest.
         const catalogMediaId = req.body.catalogMediaId;
         let catalogContentType = null;
@@ -3114,7 +3115,10 @@ router.patch('/preferences', async (req, res) => {
     try {
         const pool = require('../db').pool;
         const userId = req.user.id || req.user.userId;
-        const { accentColor, messageFont, chatSignature, moodEmoji, notificationSound, channelSounds, wallpaper } = req.body;
+        const { accentColor, messageFont, chatSignature, moodEmoji, notificationSound, channelSounds, wallpaper, pushHideText } = req.body;
+        if (pushHideText !== undefined && typeof pushHideText !== 'boolean') {
+            return res.status(400).json({ success: false, error: 'pushHideText must be true or false' });
+        }
         const sets = ['updated_at = NOW()'], vals = [];
         let idx = 1;
         if (accentColor !== undefined)       { sets.push(`accent_color = $${idx++}`); vals.push(accentColor); }
@@ -3124,6 +3128,7 @@ router.patch('/preferences', async (req, res) => {
         if (notificationSound !== undefined) { sets.push(`notification_sound = $${idx++}`); vals.push(notificationSound); }
         if (channelSounds !== undefined)     { sets.push(`channel_sounds = $${idx++}`); vals.push(JSON.stringify(channelSounds)); }
         if (wallpaper !== undefined)         { sets.push(`wallpaper = $${idx++}`); vals.push(wallpaper); }
+        if (pushHideText !== undefined)      { sets.push(`push_hide_text = $${idx++}`); vals.push(pushHideText); }
         vals.push(userId);
         await pool.query('INSERT INTO chat_user_preferences (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [userId]);
         await pool.query(`UPDATE chat_user_preferences SET ${sets.join(', ')} WHERE user_id = $${idx}`, vals);

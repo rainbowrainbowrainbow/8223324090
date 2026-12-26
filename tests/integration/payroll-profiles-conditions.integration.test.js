@@ -176,6 +176,93 @@ describe('HR PAY dated conditions on disposable PostgreSQL', { skip: !enabled, c
         assert.equal(audits.at(-1).details.reason, 'Synthetic check of factual return');
     });
 
+    test('break limits follow the longer night profession, only warn and leave pay facts unchanged', async () => {
+        const workDate = '2198-10-24';
+        const catalog = (await authRequest('GET', '/api/hr/professions')).data.data;
+        const extra = catalog.find(item => item.key === extraProfession);
+        const saveLimits = async limits => {
+            const saved = await authRequest('PUT', `/api/hr/professions/${extra.id}`, { title: extra.title, department: extra.department, ...limits });
+            assert.equal(saved.status, 200, JSON.stringify(saved.data));
+            const { rows: [row] } = await db.query('SELECT break_max_count, break_max_total_minutes FROM hr_professions WHERE id = $1', [extra.id]);
+            return [row.break_max_count, row.break_max_total_minutes];
+        };
+        assert.deepEqual(await saveLimits({}), [null, null], 'nothing is seeded');
+        assert.equal((await authRequest('PUT', `/api/hr/professions/${extra.id}`, { title: extra.title, breakMaxCount: 0 })).status, 400);
+        assert.deepEqual(await saveLimits({ breakMaxCount: 1, breakMaxTotalMinutes: 20 }), [1, 20]);
+
+        const client = await db.connect();
+        try {
+            await client.query('BEGIN');
+            await saveHrShiftDayPlan(client, { staffId, shiftDate: workDate, performedBy: actor.username,
+                payload: { status: 'working', primaryProfessionKey: profession, segments: [
+                    { professionKey: profession, shiftStart: '22:00', shiftEnd: '01:00', startDayOffset: 0, endDayOffset: 1 },
+                    { professionKey: extraProfession, shiftStart: '01:00', shiftEnd: '06:00', startDayOffset: 1, endDayOffset: 1 }
+                ] } });
+            await client.query('COMMIT');
+        } finally {
+            await client.query('ROLLBACK').catch(() => {});
+            client.release();
+        }
+        const local = async (day, time) => (await db.query(
+            "SELECT ((($1::date + $2::integer) + $3::time) AT TIME ZONE 'Europe/Kyiv') AS timestamp", [workDate, day, time]
+        )).rows[0].timestamp;
+        // The endpoint uses the database clock, so the arrival is recorded as an hour ago on that planned day.
+        const { rows: [record] } = await db.query(`INSERT INTO hr_time_records (staff_id, record_date, clock_in, status, business_context)
+            VALUES ($1, $2::date, clock_timestamp() - INTERVAL '1 hour', 'present', 'event_genix')
+            RETURNING id, updated_at::text AS version`, [staffId, workDate]);
+        let version = record.version;
+        const act = async action => {
+            const result = await authRequest('PUT', `/api/hr/records/${record.id}/correct`, { record_version: version, break_action: action });
+            assert.equal(result.status, 200, JSON.stringify(result.data));
+            version = result.data.data.record_version;
+            return result.data.data;
+        };
+        assert.deepEqual((await act('start')).break_warnings, []);
+        assert.deepEqual(await saveLimits({ breakMaxCount: 5 }), [5, 20], 'an omitted limit is kept');
+        await act('finish');
+        // Breaks under a minute are hidden as accidental, so give the first one a real length.
+        version = (await db.query(`UPDATE hr_time_records SET break_intervals = jsonb_build_array(jsonb_build_object(
+                'startedAt', to_char((clock_timestamp() - INTERVAL '40 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                'endedAt', to_char((clock_timestamp() - INTERVAL '10 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
+            WHERE id = $1 RETURNING updated_at::text AS version`, [record.id])).rows[0].version;
+        const second = await act('start');
+        assert.equal(second.break_intervals.length, 2, 'the over-limit break has started');
+        assert.deepEqual(second.break_warnings, ['Перевищено ліміт перерв: 2 з 1 за зміну', 'Перевищено ліміт часу перерв: 30 хв з 20 хв']);
+        const ended = await act('finish');
+        assert.ok(ended.break_intervals[1].endedAt);
+        const { rows: [{ break_rules: rules }] } = await db.query('SELECT break_rules FROM hr_time_records WHERE id = $1', [record.id]);
+        assert.deepEqual(rules, { professionKey: extraProfession, maxCount: 1, maxTotalMinutes: 20 });
+
+        // The same departure is settled twice inside rolled back transactions: once with exceeded limits, once without rules.
+        const clockIn = await local(0, '22:00');
+        const now = await local(1, '06:00');
+        const settle = async breakRules => {
+            const tx = await db.connect();
+            try {
+                await tx.query('BEGIN');
+                await tx.query(`UPDATE hr_time_records SET clock_in = $2, break_rules = $3::jsonb, break_intervals = $4::jsonb WHERE id = $1`,
+                    [record.id, clockIn, breakRules && JSON.stringify(breakRules), JSON.stringify([
+                        { startedAt: (await local(0, '23:30')).toISOString(), endedAt: (await local(1, '00:15')).toISOString() },
+                        { startedAt: (await local(1, '03:00')).toISOString(), endedAt: (await local(1, '03:45')).toISOString() }])]);
+                await recordAttendanceClockOut(tx, { staffId, recordDate: workDate, now, clockIn, performedBy: actor.username, settlementMode: 'actual_time' });
+                const { rows: [row] } = await tx.query(`SELECT status, total_worked_minutes, late_minutes, early_leave_minutes, overtime_minutes,
+                    compensation_snapshot FROM hr_time_records WHERE id = $1`, [record.id]);
+                delete row.compensation_snapshot?.finalizedAt;
+                const metrics = (await require('../../services/payroll').loadPayrollAttendanceMetrics(
+                    { staffIds: [staffId], from: workDate, to: workDate }, tx)).get(staffId);
+                return { row, metrics: { ...metrics, payrollBlockingIssues: metrics.payrollBlockingIssues?.length } };
+            } finally {
+                await tx.query('ROLLBACK').catch(() => {});
+                tx.release();
+            }
+        };
+        const exceeded = await settle(rules);
+        assert.ok(exceeded.row.total_worked_minutes > 0);
+        assert.deepEqual(exceeded, await settle(null));
+
+        assert.deepEqual(await saveLimits({ breakMaxCount: null, breakMaxTotalMinutes: '' }), [null, null], 'limits can be cleared');
+    });
+
     test('manual confirmation distinguishes the repeated Kyiv hour instead of guessing', async () => {
         const { rows: [record] } = await db.query(`INSERT INTO hr_time_records
             (staff_id, record_date, clock_in, clock_out, status, business_context, break_intervals)

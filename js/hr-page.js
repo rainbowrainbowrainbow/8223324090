@@ -2863,6 +2863,7 @@ function todayCardFacts(item, state, ctx) {
     const planLine = [todayCardRoleText(item), planText, (state === 'left' || state === 'unclosed') && arrival ? `прихід ${arrival}` : '',
         !ctx.historical && item.is_reserve ? 'резерв · фріланс' : ''].filter(Boolean).join(' · ');
     if (record?.plan_warning?.message) notes.push(`⚠ ${record.plan_warning.message}`);
+    (record?.break_warnings || []).forEach(text => notes.push(`⚠ ${text}`));
     const breaks = todayVisibleBreaks(record);
     const completed = breaks.filter(interval => interval.endedAt);
     if (completed.length) notes.push(`Перерви: ${completed.map(formatTodayBreakInterval).join(', ')}`);
@@ -3656,7 +3657,10 @@ async function handleTodayBreak(staffId, action, form = null, showError = messag
             const row = document.querySelector(selectedRow);
             (row?.querySelector('[data-today-break]') || row)?.focus();
         }
-        showNotification(action === 'start' ? 'Перерву почато' : 'Завершення перерви збережено', 'success');
+        const saved = action === 'start' ? 'Перерву почато' : 'Завершення перерви збережено';
+        const warnings = result.data.break_warnings || [];
+        if (warnings.length) showNotification(`${saved}. ${warnings.join('. ')}`, 'warning');
+        else showNotification(saved, 'success');
         return true;
     } catch (error) {
         console.warn('HR break request failed', error);
@@ -4060,7 +4064,8 @@ async function deleteCorrectionBreak(staffId, interval, button) {
         todayRequestSeq++;
         todayData = { ...todayData, data: todayData.data.map(item => Number(item.staff_id) === Number(staffId)
             ? { ...item, record: { ...item.record, record_version: result.data.record_version,
-                break_intervals: result.data.visible_break_intervals || result.data.break_intervals } } : item) };
+                break_intervals: result.data.visible_break_intervals || result.data.break_intervals,
+                break_warnings: result.data.break_warnings || [] } } : item) };
         renderCorrectionBreaks(staffId);
         renderToday(todayData);
         showTodayActionToast(`Перерву ${formatTodayBreakInterval(interval)} прибрано`);
@@ -5850,6 +5855,11 @@ function renderProfessionWorkspace() {
     document.getElementById('professionWorkspaceStructureNode').innerHTML = professionWorkspaceStructureOptions(nodeId);
     document.getElementById('professionWorkspaceColor').value = /^#[0-9a-f]{6}$/i.test(profession.color || '') ? profession.color : '#10b981';
     document.getElementById('professionWorkspaceSortOrder').value = profession.sortOrder ?? profession.sort_order ?? 100;
+    // The reduced view does not receive the limits, so an empty field there would read as «без обмеження».
+    const breakLimits = document.getElementById('professionWorkspaceBreakLimits');
+    if (breakLimits) breakLimits.hidden = data.access?.partial === true;
+    document.getElementById('professionWorkspaceBreakMaxCount').value = profession.breakMaxCount ?? profession.break_max_count ?? '';
+    document.getElementById('professionWorkspaceBreakMaxMinutes').value = profession.breakMaxTotalMinutes ?? profession.break_max_total_minutes ?? '';
     document.getElementById('professionWorkspaceActive').value = active ? 'true' : 'false';
     const payConditions = document.getElementById('professionWorkspacePayConditions');
     if (payConditions) {
@@ -6023,8 +6033,18 @@ async function saveProfessionWorkspace(options = {}) {
         structureNodeId: document.getElementById('professionWorkspaceStructureNode')?.value || null,
         color: document.getElementById('professionWorkspaceColor')?.value || null,
         sortOrder: parseInt(document.getElementById('professionWorkspaceSortOrder')?.value, 10) || 100,
+        breakMaxCount: document.getElementById('professionWorkspaceBreakMaxCount')?.value || null,
+        breakMaxTotalMinutes: document.getElementById('professionWorkspaceBreakMaxMinutes')?.value || null,
         isActive: options.isActive ?? document.getElementById('professionWorkspaceActive')?.value !== 'false'
     };
+    // A number field reports text it cannot read as an empty value, which would silently clear the limit.
+    const invalidLimit = [...document.querySelectorAll('.hr-profession-break-limit')].find(input => !input.checkValidity());
+    if (invalidLimit) {
+        setProfessionWorkspaceBanner(`Ліміт перерв: вкажіть ціле число від 1 до ${invalidLimit.max} або залиште поле порожнім.`, 'error');
+        setProfessionWorkspaceTab('main');
+        invalidLimit.focus();
+        return false;
+    }
     if (!String(body.key || '').trim() || !String(body.title || '').trim()) {
         setProfessionWorkspaceBanner('Заповніть назву та код професії.', 'error');
         return false;

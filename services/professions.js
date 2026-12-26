@@ -222,6 +222,10 @@ function normalizeProfessionCatalogRow(row = {}) {
         structure_node_id: row.structure_node_id || row.structureNodeId || null,
         structureNodeId: row.structure_node_id || row.structureNodeId || null,
         color: row.color || null,
+        break_max_count: row.break_max_count ?? row.breakMaxCount ?? null,
+        breakMaxCount: row.break_max_count ?? row.breakMaxCount ?? null,
+        break_max_total_minutes: row.break_max_total_minutes ?? row.breakMaxTotalMinutes ?? null,
+        breakMaxTotalMinutes: row.break_max_total_minutes ?? row.breakMaxTotalMinutes ?? null,
         sort_order: Number(row.sort_order ?? row.sortOrder ?? 100),
         sortOrder: Number(row.sort_order ?? row.sortOrder ?? 100),
         is_active: row.is_active !== false,
@@ -697,7 +701,8 @@ async function loadProfessionWorkspaceCatalog(db, options = {}) {
     const [professionResult, peopleResult, preferenceResult, progressResult, checklistItemResult, trainingResult, structureResult] = await Promise.all([
         db.query(
             `SELECT id, key, title, department, short_info, responsibilities, checklist,
-                    color, structure_node_id, sort_order, is_active, created_at, updated_at
+                    color, structure_node_id, sort_order, is_active, break_max_count, break_max_total_minutes,
+                    created_at, updated_at
              FROM hr_professions
              ORDER BY is_active DESC, sort_order ASC, title ASC`
         ),

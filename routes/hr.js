@@ -103,6 +103,7 @@ const {
     cancelArrivalBlockedReason,
     CANCEL_ARRIVAL_BLOCKED_TEXT
 } = require('../services/hrAttendanceBreaks');
+const { normalizeBreakLimitInput, recordBreakWarnings } = require('../services/hrBreakLimits');
 const { classifyAttendance: classifyHrAttendance, describeRule: describeHrAttendanceRule, kyivNow: hrKyivNow } = require('../js/hr-attendance-rule');
 const { loadUnclosedShifts, normalizeUnclosedDays, DEFAULT_UNCLOSED_DAYS } = require('../services/hrAttendanceUnclosed');
 const { notArrivedDaysSql } = require('../services/hrAttendanceRuleSql');
@@ -3616,9 +3617,11 @@ router.post('/professions', requireHrManage, async (req, res) => {
                 error: `Професія "${payload.key}" прихована як дубль. Використайте актуальну професію замість цього key.`
             });
         }
+        const breakLimits = normalizeBreakLimitInput(req.body);
+        if (breakLimits.error) return res.status(400).json({ success: false, error: breakLimits.error });
         const result = await pool.query(
-            `INSERT INTO hr_professions (key, title, department, short_info, responsibilities, checklist, color, structure_node_id, sort_order, is_active)
-             VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9, $10)
+            `INSERT INTO hr_professions (key, title, department, short_info, responsibilities, checklist, color, structure_node_id, sort_order, is_active, break_max_count, break_max_total_minutes)
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9, $10, $11, $12)
              RETURNING *`,
             [
                 payload.key,
@@ -3630,7 +3633,9 @@ router.post('/professions', requireHrManage, async (req, res) => {
                 payload.color,
                 payload.structureNodeId,
                 payload.sortOrder,
-                payload.isActive
+                payload.isActive,
+                breakLimits.limits.break_max_count,
+                breakLimits.limits.break_max_total_minutes
             ]
         );
         await auditLog('profession_create', null, req.user?.username, { key: payload.key }, req.ip);
@@ -3659,6 +3664,8 @@ router.put('/professions/:id', requireHrManage, async (req, res) => {
                 error: 'Key професії не можна змінювати після створення. Змініть назву або створіть нову професію.'
             });
         }
+        const breakLimits = normalizeBreakLimitInput(req.body, current.rows[0]);
+        if (breakLimits.error) return res.status(400).json({ success: false, error: breakLimits.error });
         const result = await pool.query(
             `UPDATE hr_professions SET
                 title = $1,
@@ -3669,8 +3676,10 @@ router.put('/professions/:id', requireHrManage, async (req, res) => {
                 structure_node_id = $6,
                 sort_order = $7,
                 is_active = $8,
+                break_max_count = $9,
+                break_max_total_minutes = $10,
                 updated_at = NOW()
-             WHERE id = $9
+             WHERE id = $11
              RETURNING *`,
             [
                 payload.title,
@@ -3681,6 +3690,8 @@ router.put('/professions/:id', requireHrManage, async (req, res) => {
                 payload.structureNodeId,
                 payload.sortOrder,
                 payload.isActive,
+                breakLimits.limits.break_max_count,
+                breakLimits.limits.break_max_total_minutes,
                 req.params.id
             ]
         );
@@ -6786,7 +6797,10 @@ router.get('/today', async (req, res) => {
                         && (record.business_context ?? 'event_genix') === context
                         && canWriteScheduleTargets(departureScope, [s.id]),
                     ...((record.business_context ?? 'event_genix') === context
-                        ? { break_intervals: breaks.intervals, hidden_zero_breaks: breaks.hidden } : {}),
+                        ? {
+                            break_intervals: breaks.intervals, hidden_zero_breaks: breaks.hidden,
+                            break_warnings: recordBreakWarnings(record, breaks.intervals)
+                        } : {}),
                     clock_in: record.clock_in,
                     clock_out: record.clock_out,
                     planned_start: record.planned_start,
@@ -7765,7 +7779,11 @@ router.put('/records/:id/correct', requireHrManage, async (req, res) => {
             await client.query('COMMIT');
             const breaks = visibleBreakIntervals(data?.break_intervals || []);
             return res.json({ success: true, data: data
-                ? { ...data, visible_break_intervals: breaks.intervals, hidden_zero_breaks: breaks.hidden } : data });
+                ? {
+                    id: data.id, break_intervals: data.break_intervals, record_version: data.record_version,
+                    visible_break_intervals: breaks.intervals, hidden_zero_breaks: breaks.hidden,
+                    break_warnings: recordBreakWarnings(data, breaks.intervals)
+                } : data });
         }
 
         const rec = await client.query(

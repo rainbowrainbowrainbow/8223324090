@@ -1,4 +1,4 @@
-@import url("./sidebar-column.css?v=0.86.48");
+@import url("./sidebar-column.css?v=0.86.49");
 
 /* The same navigation stays in the page on desktop and acts as a sheet on phones. */
 .sidebar-mobile-close:not([hidden]) {

@@ -109,14 +109,18 @@ async function recordAttendanceBreak(db, { recordId, staffId, recordDate, busine
     const removed = action === 'delete'
         ? (record.break_intervals || []).find(interval => !intervals.includes(interval)) || null : null;
     const recalculated = await recalculateClosedFreelanceBreak(db, record, intervals, staffId, recordDate);
+    const { resolveStoredBreakRules } = require('./hrBreakLimits');
+    const breakRules = await resolveStoredBreakRules(db, { record, action, staffId, recordDate });
     const { rows: [updated] } = await db.query(
         `UPDATE hr_time_records SET break_intervals = $2::jsonb,
              total_worked_minutes = COALESCE($3::integer, total_worked_minutes),
              compensation_snapshot = COALESCE($4::jsonb, compensation_snapshot),
+             break_rules = $5::jsonb,
              updated_at = clock_timestamp()
-         WHERE id = $1 RETURNING id, break_intervals, updated_at::text AS record_version`,
+         WHERE id = $1 RETURNING id, break_intervals, break_rules, clock_out, auto_closed, updated_at::text AS record_version`,
         [recordId, JSON.stringify(intervals), recalculated?.minutes ?? null,
-            recalculated?.snapshot ? JSON.stringify(recalculated.snapshot) : null]
+            recalculated?.snapshot ? JSON.stringify(recalculated.snapshot) : null,
+            breakRules ? JSON.stringify(breakRules) : null]
     );
     await db.query(
         `INSERT INTO hr_audit_log (action, staff_id, performed_by, details, ip_address)

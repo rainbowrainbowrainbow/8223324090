@@ -154,3 +154,47 @@ test('Park workflow writes enforce profile revision, inventory scope and account
         }, db, { realServices: ['hrStaffResources', 'staffLifecycle'] });
     } finally { await db.end(); }
 });
+
+test('unlinking an account works from both the staff side and the user side', async () => {
+    assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
+    const target = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL);
+    assert.equal(target.isLocal, true);
+    const { unlinkStaffAccount, unlinkUserFromStaffProfiles } = require('../../services/accountLinking');
+    const db = new Pool({ connectionString: target.url.toString() });
+    const client = await db.connect();
+    try {
+        await client.query('BEGIN');
+        const { rows: [user] } = await client.query(
+            "INSERT INTO users (username, password_hash, name, role) VALUES ('synthetic_unlink', 'x', 'Synthetic unlink', 'user') RETURNING id, role"
+        );
+        const { rows: [staff] } = await client.query(
+            "INSERT INTO staff (name, department, position) VALUES ('Synthetic unlink', 'admin', 'QA') RETURNING id"
+        );
+        const { rows: [profile] } = await client.query(
+            "INSERT INTO employee_profiles (staff_id, user_id, full_name) VALUES ($1, $2, 'Synthetic unlink') RETURNING id", [staff.id, user.id]
+        );
+        const linkedUser = async () => (await client.query('SELECT user_id FROM employee_profiles WHERE id = $1', [profile.id])).rows[0].user_id;
+        const events = async () => (await client.query(
+            "SELECT count(*)::int AS count FROM account_security_events WHERE event_type = 'account_staff_unlinked' AND target_user_id = $1", [user.id]
+        )).rows[0].count;
+
+        const byStaff = await unlinkStaffAccount(client, { staffId: staff.id });
+        assert.equal(byStaff.user.id, user.id);
+        assert.equal(await linkedUser(), null);
+        assert.equal(await events(), 1);
+
+        await client.query('UPDATE employee_profiles SET user_id = $1 WHERE id = $2', [user.id, profile.id]);
+        await unlinkUserFromStaffProfiles(client, { userId: user.id });
+        assert.equal(await linkedUser(), null);
+        assert.equal(await events(), 2);
+
+        // A profile without an account is the case an outer join must keep.
+        const empty = await unlinkStaffAccount(client, { staffId: staff.id });
+        assert.equal(empty.user, null);
+        assert.equal((await client.query('SELECT role FROM users WHERE id = $1', [user.id])).rows[0].role, user.role);
+    } finally {
+        await client.query('ROLLBACK').catch(() => {});
+        client.release();
+        await db.end();
+    }
+});

@@ -280,6 +280,37 @@ async function qrSheets(db, { businessContext, origin, locationId = null }) {
     })));
 }
 
+async function listChatChannels(db) {
+    const { rows } = await db.query(
+        `SELECT id, name FROM chat_channels WHERE type = 'general' AND is_archived IS NOT TRUE ORDER BY name, id`);
+    return rows;
+}
+
+async function saveReminders(db, { body = {}, user, businessContext }) {
+    const read = await personReader(db, businessContext);
+    const senior = read(body.seniorUserId ?? null);
+    const director = read(body.directorUserId ?? null);
+    const copy = read(body.copyUserId ?? null);
+    const seniorMinutes = Math.round(readNumber(body.seniorAfterMinutes, 5, 240, 'Перша сходинка, хвилин'));
+    const directorMinutes = Math.round(readNumber(body.directorAfterMinutes, 5, 240, 'Друга сходинка, хвилин'));
+    if (directorMinutes <= seniorMinutes) throw checklistError('Друга сходинка має бути пізніше за першу.');
+    const channelId = body.chatChannelId == null ? null : checklistId(body.chatChannelId);
+    if (channelId && !(await listChatChannels(db)).some(channel => channel.id === channelId)) {
+        throw checklistError('Вибери чат зі списку.');
+    }
+    await inTransaction(db, async client => {
+        await client.query(
+            `UPDATE location_round_settings SET senior_user_id = $2, senior_after_minutes = $3, director_user_id = $4,
+                    director_after_minutes = $5, copy_user_id = $6, chat_channel_id = $7, updated_by_user_id = $8, updated_at = NOW()
+             WHERE business_context = $1`,
+            [businessContext, senior, seniorMinutes, director, directorMinutes, copy, channelId, normalizeUserId(user)]);
+        await audit(client, businessContext, user, 'reminders_saved', {
+            seniorUserId: senior, seniorAfterMinutes: seniorMinutes, directorUserId: director, directorAfterMinutes: directorMinutes,
+            copyUserId: copy, chatChannelId: channelId
+        });
+    });
+}
+
 async function settingsView(db, { businessContext, ip }) {
     const settings = await loadSettings(db, businessContext);
     const rules = (await db.query(
@@ -327,6 +358,11 @@ async function settingsView(db, { businessContext, ip }) {
             currentNetwork: isPublicNetwork(current) ? current : null,
             currentIsSaved: Boolean(current) && current === settings.wifi_network
         },
+        reminders: {
+            seniorUserId: settings.senior_user_id, seniorAfterMinutes: settings.senior_after_minutes,
+            directorUserId: settings.director_user_id, directorAfterMinutes: settings.director_after_minutes,
+            copyUserId: settings.copy_user_id, chatChannelId: settings.chat_channel_id, channels: await listChatChannels(db)
+        },
         history: history.map(row => ({
             action: row.action, details: row.details, at: row.created_at,
             by: row.user_id ? taskPersonLabel({ id: row.user_id, name: row.name, username: row.username }) : null
@@ -360,5 +396,6 @@ async function roundMarks(db, { taskId, user, scope }) {
 }
 
 module.exports = {
-    archiveRule, archiveZone, normalizeRule, qrSheets, rememberNetwork, rotateCode, roundMarks, savePeople, savePresence, saveRule, saveZone, settingsView
+    archiveRule, archiveZone, audit, normalizeRule, qrSheets, rememberNetwork, rotateCode, roundMarks, savePeople, savePresence,
+    saveReminders, saveRule, saveZone, settingsView
 };

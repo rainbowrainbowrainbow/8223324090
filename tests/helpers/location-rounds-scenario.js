@@ -6,6 +6,10 @@ const { createTask } = require('../../services/taskEngine');
 const { closeRoundItem, followRepair, roundView, runLocationRounds, scanLocation } = require('../../services/locationRounds');
 const rules = require('../../services/locationRoundRules');
 const { loadZones, zoneAssignee, zoneResponsible } = require('../../services/workZones');
+const { runLocationRoundReminders } = require('../../services/locationRoundReminders');
+const { explainRound, roundJournal } = require('../../services/locationRoundJournal');
+const { companyDay, loadCompanyWorkingHours } = require('../../services/companyWorkingHours');
+const { runTaskKpiReminders } = require('../../services/taskKpiReminder');
 const { checkRecurringTasks } = require('../../services/recurringTaskWorker');
 
 const PARK = { lat: 10, lng: 20 };
@@ -17,8 +21,10 @@ const scope = { businessContext, activeContext: businessContext, requestedContex
 // Real-PostgreSQL behaviour of the daily round. Every record it needs is its own, dated 2099.
 async function runLocationRoundScenario(pool) {
     const suffix = randomBytes(4).toString('hex');
-    const year = 2100 + (randomBytes(1)[0] % 200);
+    let year = 2100 + (randomBytes(1)[0] % 200);
     const day = number => `${year}-03-${String(number).padStart(2, '0')}`;
+    // Weekday and weekend deadlines differ, so 2 March is always a Monday.
+    while (new Date(day(2)).getUTCDay() !== 1) year++;
     const at = (date, time) => new Date(`${date}T${time}:00+02:00`);
     const person = async (label, { account = true } = {}) => {
         const staff = (await pool.query(
@@ -240,6 +246,90 @@ async function runLocationRoundScenario(pool) {
         // After the deadline no late round appears.
         await tick(day(5), '12:30');
         assert.equal(await roundOf(ruleId, day(5)), undefined);
+
+        // Reminders: an hour before to everybody on shift, then steps after the opening, each only once.
+        const [senior, director, watcher] = [await person('senior'), await person('director'), await person('watcher')];
+        const steps = { seniorUserId: senior.id, seniorAfterMinutes: 15, directorUserId: director.id, directorAfterMinutes: 30, copyUserId: watcher.id };
+        await assert.rejects(rules.saveReminders(pool, { body: { ...steps, directorAfterMinutes: 15 }, user: reserve, businessContext }),
+            error => error.statusCode === 400);
+        await assert.rejects(rules.saveReminders(pool, { body: { ...steps, chatChannelId: 2147483647 }, user: reserve, businessContext }),
+            error => error.statusCode === 400);
+        await rules.saveReminders(pool, { body: steps, user: reserve, businessContext });
+        const channel = (await pool.query(
+            `INSERT INTO chat_channels (slug, name, type) VALUES ($1, $2, 'general') RETURNING id, slug`, [`qa-${suffix}`, `QA ${suffix}`])).rows[0];
+        await setting({ chat_channel_id: channel.id });
+
+        const nightly = day(10);
+        await shift(ira, nightly);
+        await shift(olia, nightly);
+        await tick(nightly, '08:00');
+        const late = await roundOf(ruleId, nightly);
+        const board = await roundView(pool, { taskId: late.task_id, user: ira, scope, now: at(nightly, '09:00') });
+        const minutes = (date, count) => new Date(date.getTime() + count * 60000);
+        const hours = companyDay(await loadCompanyWorkingHours(pool), nightly);
+        const start = new Date(Math.max(hours.opensAt, board.deadline));
+        let inbox = [];
+        const deliverers = {
+            crm: async message => { inbox.push(message); return 1; },
+            general: async message => { inbox.push({ ...message, userId: message.slug }); return 1; }
+        };
+        const remind = async now => {
+            inbox = [];
+            await runLocationRoundReminders(pool, { now, deliverers, channelMode: 'crm' });
+            return inbox.map(message => message.userId).sort();
+        };
+        const ids = (...people) => people.map(one => one.id ?? one).sort();
+        await pool.query('UPDATE tasks SET created_at = $2 WHERE id = $1', [late.task_id, minutes(board.deadline, -240)]);
+        await runTaskKpiReminders(pool, { now: minutes(board.deadline, -30), deliverers, channelMode: 'crm' });
+        assert.deepEqual(inbox.filter(message => message.metadata.taskReminder.taskId === late.task_id).map(message => message.userId).sort(),
+            ids(ira, olia, watcher));
+
+        const fault = (await pool.query(
+            `INSERT INTO tasks (title, status, owner_user_id, source_type, business_context, visibility, task_mode, date)
+             VALUES ($1, 'todo', $2, 'checklist_repair', $3, 'team', 'work', $4) RETURNING id`,
+            [`Сміття · QA ${suffix}`, cleaner.id, businessContext, nightly])).rows[0];
+        await pool.query('INSERT INTO task_checklist_repairs (subtask_id, repair_task_id) VALUES ($1, $2)', [board.items[0].id, fault.id]);
+        const zoneState = async now => (await roundView(pool, { taskId: late.task_id, user: ira, scope, now })).items[0].repairs[0].notReady;
+        assert.deepEqual([await zoneState(minutes(hours.opensAt, -1)), await zoneState(hours.opensAt)], [false, true]);
+        assert.deepEqual(await remind(minutes(new Date(Math.min(hours.opensAt, board.deadline)), -1)), []);
+
+        // The late round goes to the shift and the department chat; its open task goes only to the executor and the copy.
+        const atStart = await remind(minutes(start, 1));
+        assert.deepEqual(atStart, [ira.id, olia.id, watcher.id, channel.slug, cleaner.id, watcher.id].sort());
+        assert.match(inbox.find(message => message.userId === channel.slug).metadata.taskReminder.url, /^\/profile\?/);
+        assert.deepEqual(await remind(minutes(start, 2)), []);
+        assert.deepEqual(await remind(minutes(start, 15)), ids(ira, olia, senior, watcher));
+        const parallel = await Promise.all([1, 2].map(() => runLocationRoundReminders(pool,
+            { now: minutes(start, 30), deliverers, channelMode: 'crm' })));
+        assert.equal(parallel[0].sent + parallel[1].sent, 4);
+
+        // Same-day replacement: the miss stays with the people who really worked, and the shift list is frozen after midnight.
+        await pool.query('DELETE FROM staff_schedule WHERE staff_id = $1 AND date = $2', [olia.staffId, nightly]);
+        await tick(nightly, '18:00');
+        await shift(olia, day(11));
+        await tick(day(11), '08:00');
+        const journal = async (user, canSeeAll = false) => (await roundJournal(pool,
+            { user, businessContext, canSeeAll, now: at(day(11), '12:00') })).rounds.filter(round => round.title === form.title);
+        const missed = (await journal(ira)).find(round => round.date === nightly);
+        assert.deepEqual([missed.outcome, missed.people.map(one => one.id)], ['missed', [ira.id]]);
+        assert.equal((await journal(olia)).some(round => round.date === nightly), false);
+        assert.equal('fast' in missed, false);
+
+        // A finished round stops the reminders; its result depends on the time of the last item.
+        const current = await roundOf(ruleId, day(11));
+        const finish = async time => {
+            await pool.query(
+                `UPDATE task_subtasks SET inspection_status = 'ok', is_done = true, completion_method = 'manual', completed_by_user_id = $2,
+                        completed_at = $3 WHERE task_id = $1`, [current.task_id, olia.id, time.toISOString().slice(0, 19)]);
+            return (await journal(director, true)).find(round => round.date === day(11));
+        };
+        const due = (await roundView(pool, { taskId: current.task_id, user: olia, scope, now: at(day(11), '09:00') })).deadline;
+        assert.equal((await finish(minutes(due, 5))).outcome, 'late');
+        const good = await finish(minutes(due, -5));
+        assert.deepEqual([good.outcome, good.closed, good.scanned, good.people[0].items], ['on_time', good.total, 0, good.total]);
+        assert.deepEqual(await remind(minutes(due, 60)), []);
+        await explainRound(pool, { taskId: late.task_id, body: { explanation: 'Не було світла' }, user: director, businessContext });
+        assert.equal((await journal(ira)).find(round => round.date === nightly).explanation, 'Не було світла');
         assert.deepEqual(errors, []);
     } finally {
         await rules.archiveRule(pool, { ruleId, user: reserve, businessContext });

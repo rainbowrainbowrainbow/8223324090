@@ -3,6 +3,7 @@
 const { checklistError, checklistId, checklistText, insertChecklistItems, loadChecklistTask, lockChecklistItem, saveChecklistResult } = require('./taskChecklists');
 const { evaluatePresence } = require('./locationRoundPresence');
 const { listAdministratorsOnShift } = require('./locationRoundShift');
+const { companyDay, loadCompanyWorkingHours } = require('./companyWorkingHours');
 const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
 const { defaultDeliverers } = require('./taskKpiReminder');
 const { buildAuthoredTeamTaskMatch } = require('./taskPersonalScope');
@@ -63,6 +64,14 @@ function fallbackReason(shift, usesReserve) {
 }
 
 // New people on the shift join the open round; nobody is removed, so closed items keep their author.
+// Kept up to date all day: a person replaced in the schedule must not carry a missed round.
+async function recordShift(db, rule, date, shift) {
+    await db.query(
+        `UPDATE location_round_tasks SET shift_user_ids = $3, shift_without_account = $4
+         WHERE rule_id = $1 AND round_date = $2 AND (shift_user_ids, shift_without_account) IS DISTINCT FROM ($3::int[], $4::text[])`,
+        [rule.id, date, shift.users.map(person => person.id).sort((a, b) => a - b), shift.withoutAccount]);
+}
+
 async function addShiftToRound(client, taskId, users) {
     if (!users.length) return;
     await client.query(
@@ -171,6 +180,7 @@ async function runLocationRounds(db, createTask, { now = new Date(), onError = (
             const shift = await listAdministratorsOnShift(db, rule.business_context, clock.date);
             if (rule.task_id) await addShiftToRound(db, rule.task_id, shift.users);
             else if (await createRound(db, createTask, rule, clock, shift)) created++;
+            await recordShift(db, rule, clock.date, shift);
         } catch (error) {
             onError(error, rule);
         }
@@ -256,7 +266,7 @@ const REPAIR_SQL = `SELECT link.subtask_id, link.checked_at, link.reminded_at, r
 const canRemind = (repair, now) => !CLOSED_STATUSES.includes(repair.status) && Boolean(repair.owner_user_id)
     && (!repair.reminded_at || now - new Date(repair.reminded_at) >= REMIND_PAUSE_MS);
 
-function repairView(repair, { userId, participant, canOpen, now }) {
+function repairView(repair, { userId, participant, canOpen, now, opensAt }) {
     return {
         id: repair.id,
         title: repair.title,
@@ -267,6 +277,7 @@ function repairView(repair, { userId, participant, canOpen, now }) {
         date: repair.date,
         deadline: repair.deadline,
         remindedAt: repair.reminded_at,
+        notReady: !CLOSED_STATUSES.includes(repair.status) && now >= opensAt,
         checkedAt: repair.checked_at,
         checkedBy: repair.checked_at ? taskPersonLabel({ name: repair.checker_name, username: repair.checker_username }) : null,
         canOpen,
@@ -346,6 +357,7 @@ async function roundView(db, { taskId, user, scope, now = new Date() }) {
         people.set(closedBy.id, person);
     }
     const isToday = round.round_date === kyivNow(now).date;
+    const { opensAt } = companyDay(await loadCompanyWorkingHours(db), round.round_date);
     return {
         taskId: task.id,
         title: round.title,
@@ -362,7 +374,7 @@ async function roundView(db, { taskId, user, scope, now = new Date() }) {
         items: items.map(item => ({
             ...item,
             repairs: repairs.filter(repair => repair.subtask_id === item.id)
-                .map(repair => repairView(repair, { userId: normalizeUserId(user), participant, canOpen: openable.has(repair.id), now }))
+                .map(repair => repairView(repair, { userId: normalizeUserId(user), participant, canOpen: openable.has(repair.id), now, opensAt }))
         }))
     };
 }
@@ -503,6 +515,6 @@ async function closeRoundItem(db, createTask, { taskId, itemId, action, note, ge
 }
 
 module.exports = {
-    QR_REPAIR_SOURCE, ROUND_SOURCE, activeUser, closeRoundItem, followRepair, inTransaction, kyivNow, loadRound, loadSettings, roundView,
+    CLOSED_STATUSES, QR_REPAIR_SOURCE, ROUND_SOURCE, activeUser, closeRoundItem, followRepair, inTransaction, kyivNow, loadRound, loadSettings, roundView,
     runLocationRounds, scanLocation
 };

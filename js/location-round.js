@@ -112,6 +112,7 @@
         const day = due && new Date(due).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', timeZone: 'Europe/Kyiv' });
         return `<li data-round-repair="${Number(repair.id)}" tabindex="-1"><b>${repairName(repair)}</b>
             <span>${esc([repair.owner || 'без виконавця', repairStates[repair.status] || 'у роботі', day && `до ${day}`].filter(Boolean).join(' · '))}</span>
+            ${repair.notReady ? '<strong class="lr-late">Зона не готова: парк уже відкрито</strong>' : ''}
             ${repair.checkedAt ? `<span>Перевірено: ${esc([repair.checkedBy, time(repair.checkedAt)].filter(Boolean).join(', '))}</span>` : ''}
             ${repair.remindedAt && !DONE.includes(repair.status) ? `<span>Нагадано о ${esc(time(repair.remindedAt))}</span>` : ''}
             ${repair.canRemind ? '<div class="lr-actions"><button type="button" data-round-follow="remind">Нагадати</button></div>' : ''}
@@ -163,6 +164,7 @@
                 ${view.fallbackReason ? `<p class="lr-note">Чому обхід у тебе: ${esc(view.fallbackReason)}</p>` : ''}
                 ${view.canClose && view.needsLocation ? `<p class="lr-hint">${placeWarning}</p>` : ''}
                 ${view.canClose || DONE.includes(view.status) ? '' : '<p class="lr-note">Закривати пункти може лише адміністратор, який сьогодні на зміні.</p>'}
+                <div class="lr-actions"><button type="button" data-round-journal>Журнал обходів</button></div>
             </header>
             ${Object.entries(sections).map(([section, title]) => {
                 const items = view.items.filter(item => item.section === section);
@@ -183,6 +185,65 @@
     }
 
     const isRound = task => task?.source_module === SOURCE || task?.sourceModule === SOURCE;
+
+    const outcomes = {
+        on_time: ['Вчасно', 'green'], late: ['Із запізненням', 'yellow'], missed: ['Пропущено', 'red'], overdue: ['Ще триває, термін минув', 'red'],
+        open: ['Ще триває', ''], cancelled: ['Скасовано', ''], removed: ['Задачу видалено', '']
+    };
+
+    function journalMarkup(round, canExplain) {
+        const [label, mark] = outcomes[round.outcome];
+        const day = new Date(`${round.date}T12:00:00Z`).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', weekday: 'short', timeZone: 'UTC' });
+        const facts = [round.startedAt && `розпочато о ${time(round.startedAt)}`, round.finishedAt && `закрито о ${time(round.finishedAt)}`,
+            round.deadline && `термін ${time(round.deadline)}`].filter(Boolean).join(', ');
+        return `<li data-mark="${mark}" data-round-date="${esc(round.date)}"><b>${esc(day)} · ${label}</b><span>${esc(round.title)}</span>
+            <span>${esc(facts)}</span>
+            <span>Закрито ${round.closed} з ${round.total} · за QR ${round.scanned}, без скану ${round.withoutScan}</span>
+            ${round.people.map(person => `<span>${esc(person.name)}: локацій ${person.places}, усіх пунктів ${person.items}${person.onShift ? '' : ' (не на зміні)'}</span>`).join('')}
+            ${round.withoutAccount.length ? `<span>На зміні без акаунта CRM: ${esc(round.withoutAccount.join(', '))}</span>` : ''}
+            ${round.fast?.length ? `<span>Підозріло швидко: ${esc(round.fast.join(', '))}</span>` : ''}
+            ${round.explanation ? `<span>Пояснення: ${esc(round.explanation)}${round.explainedBy ? ` (${esc(round.explainedBy)})` : ''}</span>` : ''}
+            ${canExplain && round.taskId ? `<details><summary>${round.explanation ? 'Змінити пояснення' : 'Додати пояснення'}</summary>
+                <form data-explain="${Number(round.taskId)}"><label>Пояснення<input name="explanation" maxlength="500" placeholder="Наприклад: не було світла" value="${esc(round.explanation || '')}"></label>
+                <button type="submit" class="lr-primary">Зберегти</button></form></details>` : ''}</li>`;
+    }
+
+    async function openJournal() {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'location-round lr-journal';
+        dialog.setAttribute('aria-labelledby', 'roundJournalTitle');
+        dialog.innerHTML = `<div class="lr-line"><h3 id="roundJournalTitle">Журнал обходів</h3><button type="button" data-close>Закрити</button></div>
+            <p class="lr-hint">Лише факти. На розрахунок зарплати журнал не впливає.</p>
+            <p role="status" class="lr-feedback">Завантаження…</p><ul class="lr-marks"></ul>`;
+        const status = dialog.querySelector('[role="status"]');
+        const draw = journal => {
+            dialog.querySelector('ul').innerHTML = journal.rounds.map(round => journalMarkup(round, journal.canExplain)).join('');
+            status.textContent = journal.rounds.length ? '' : `За останні ${journal.days} днів обходів немає.`;
+        };
+        const load = async (work, done = '') => {
+            try {
+                draw(await work());
+                if (done) status.textContent = done;
+                status.dataset.tone = '';
+            } catch (error) {
+                status.textContent = error.message;
+                status.dataset.tone = 'bad';
+            }
+        };
+        dialog.addEventListener('click', event => { if (event.target.closest('[data-close]')) dialog.close(); });
+        dialog.addEventListener('close', () => dialog.remove());
+        dialog.addEventListener('submit', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            const form = event.target;
+            form.querySelector('button').disabled = true;
+            load(() => call(`/journal/${form.dataset.explain}/explanation`, { method: 'PUT', body: { explanation: form.elements.explanation.value } }),
+                'Пояснення збережено.').finally(() => { form.querySelector('button').disabled = false; });
+        });
+        document.body.append(dialog);
+        dialog.showModal();
+        await load(() => call('/journal'));
+    }
 
     function render() {
         return '<section class="location-round" data-inspection-root aria-label="Обхід"><p role="status">Завантажуємо обхід…</p></section>';
@@ -271,6 +332,7 @@
             }
         }, { signal });
         root.addEventListener('click', event => {
+            if (event.target.closest('[data-round-journal]')) return void openJournal();
             const follow = event.target.closest('[data-round-follow]');
             if (follow) {
                 const repair = Number(follow.closest('[data-round-repair]').dataset.roundRepair);
@@ -318,5 +380,5 @@
         }, POLL_MS);
     }
 
-    global.LocationRound = Object.freeze({ bind, call, closedLine, esc, findPlace, isRound, labels, placeWarning, render, taskHref, time, withPlace });
+    global.LocationRound = Object.freeze({ bind, call, closedLine, esc, findPlace, isRound, labels, openJournal, placeWarning, render, taskHref, time, withPlace });
 }(window));

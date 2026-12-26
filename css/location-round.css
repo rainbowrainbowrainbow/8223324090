@@ -92,6 +92,11 @@
 .lr-marks li[data-mark="green"] { border-color: #10b981; }
 .lr-marks li[data-mark="yellow"] { border-color: #f59e0b; }
 .lr-marks li[data-mark="red"] { border-color: #ef4444; }
+.lr-late { color: var(--lr-bad); }
+.lr-journal { background: var(--lr-card); border: 1px solid var(--lr-line); border-radius: 16px; box-sizing: border-box; color: var(--lr-ink); inline-size: min(100% - 20px, 640px); max-block-size: 90dvh; overflow: auto; padding: 16px; }
+.lr-journal::backdrop { background: rgb(0 0 0 / 50%); }
+.lr-journal .lr-line { align-items: center; }
+.lr-journal details form { display: grid; gap: 10px; padding-block: 8px; }
 .location-round-page { background: #f3f4f6; font-family: Nunito, system-ui, sans-serif; line-height: 1.45; margin: 0; }
 [data-theme="dark"] .location-round-page { background: #12181a; }
 .location-round-page main { box-sizing: border-box; margin: 0 auto; max-inline-size: 820px; padding: 20px 14px 40px; }

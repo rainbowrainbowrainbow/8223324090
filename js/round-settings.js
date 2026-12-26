@@ -2,7 +2,7 @@
 (function () {
     'use strict';
 
-    const { call, esc, findPlace, placeWarning } = window.LocationRound;
+    const { call, esc, findPlace, openJournal, placeWarning } = window.LocationRound;
     const root = document.getElementById('roundSettings');
     const sheetsRoot = document.getElementById('roundSheets');
     const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
@@ -10,7 +10,8 @@
     const history = {
         rule_saved: 'змінено правило', rule_created: 'додано чек-лист', rule_archived: 'прибрано чек-лист', people_saved: 'змінено людей',
         presence_saved: 'змінено перевірку місця', network_saved: 'запам’ятано мережу Wi-Fi', code_rotated: 'замінено QR-код',
-        zone_saved: 'змінено зону', zone_archived: 'прибрано зону'
+        zone_saved: 'змінено зону', zone_archived: 'прибрано зону',
+        reminders_saved: 'змінено нагадування', round_explained: 'додано пояснення до обходу'
     };
     let state = null;
     let rule = null;
@@ -125,10 +126,26 @@
             ${state.zones.map(zoneForm).join('')}${zoneForm({ name: '', groupKeys: [] })}`);
     }
 
+    const select = (name, label, selected, empty, options = state.people.options) => `<label>${label}<select name="${name}">${option('', empty, !selected)}
+        ${options.map(item => option(item.id, item.name, item.id === selected)).join('')}</select></label>`;
+
+    function remindersRow() {
+        const r = state.reminders;
+        const minutes = (name, label, value) => `<label>${label}<input type="number" name="${name}" min="5" max="240" required value="${value}"></label>`;
+        const steps = [[r.seniorUserId, r.seniorAfterMinutes], [r.directorUserId, r.directorAfterMinutes]]
+            .filter(([id]) => id).map(([id, after]) => `${personName(id) || 'вибрана людина'} через ${after} хв`);
+        return row('reminders', 'Нагадування', `За годину й після терміну — усім на зміні${steps.length ? ` · ${steps.join(' · ')}` : ' · ⚠ старших не вибрано'}`, `<form data-form="reminders">
+            <p>Якщо парк уже відкрито, а обхід не закрито, нагадування отримують усі адміністратори на зміні й людина зі сходинки. Після закриття обходу нагадування припиняються.</p>
+            <div class="lr-fields">${select('seniorUserId', 'Перша сходинка', r.seniorUserId, 'Нікому')}${minutes('seniorAfterMinutes', 'Через скільки хвилин після відкриття', r.seniorAfterMinutes)}</div>
+            <div class="lr-fields">${select('directorUserId', 'Друга сходинка', r.directorUserId, 'Нікому')}${minutes('directorAfterMinutes', 'Через скільки хвилин після відкриття', r.directorAfterMinutes)}</div>
+            ${select('copyUserId', 'Кому надсилати копію всіх нагадувань', r.copyUserId, 'Нікому')}
+            ${select('chatChannelId', 'Чат відділу для картки про незакритий обхід', r.chatChannelId, 'Не надсилати', r.channels)}
+            <p class="lr-hint">Куди надходять особисті нагадування (CRM чи Telegram), вибирають у загальних налаштуваннях CRM, у пункті про нагадування за годину.</p>
+            <button type="submit" class="lr-primary">Зберегти</button></form>`);
+    }
+
     function peopleRow() {
         const p = state.people;
-        const select = (name, label, selected, empty) => `<label>${label}<select name="${name}">${option('', empty, !selected)}
-            ${p.options.map(person => option(person.id, person.name, person.id === selected)).join('')}</select></label>`;
         const fallback = p.fallbackName ? `Не вибрано (зараз ${p.fallbackName})` : 'Не вибрано';
         return row('people', 'Кому йде обхід', `Адміністраторам на зміні · резерв: ${personName(p.reserveUserId) || 'не вибрано'}`, `<form data-form="people">
             <p>Обхід отримують усі адміністратори, які сьогодні в графіку. Резервна людина отримує його, коли на зміні нікого немає або ні в кого немає акаунта CRM.</p>
@@ -142,9 +159,9 @@
         root.innerHTML = `<p role="status" class="lr-feedback" data-tone="${tone}">${esc(message)}</p>
             <div class="lr-line"><label>Чек-лист<select data-rule>${state.rules.map(item => option(item.id, item.title, item.id === rule.id)).join('')}
                 ${rule.id ? '' : option('', rule.title, true)}</select></label>
-                <span class="lr-actions"><button type="button" data-new-rule>Додати чек-лист</button>
+                <span class="lr-actions"><button type="button" data-journal>Журнал обходів</button><button type="button" data-new-rule>Додати чек-лист</button>
                 ${rule.id && state.rules.length > 1 ? '<button type="button" class="lr-danger" data-archive>Прибрати чек-лист</button>' : ''}</span></div>
-            ${whenRow()}${itemsRow()}${zonesRow()}${qrRow()}${presenceRow()}${peopleRow()}
+            ${whenRow()}${itemsRow()}${zonesRow()}${qrRow()}${presenceRow()}${peopleRow()}${remindersRow()}
             ${row('history', 'Хто й коли змінював', state.history[0] ? `Останнє: ${stamp(state.history[0].at)}` : 'Змін ще не було',
                 `<ul>${state.history.map(item => `<li>${stamp(item.at)} · ${esc(item.by || 'CRM')} · ${esc(history[item.action] || item.action)}</li>`).join('')}</ul>`)}`;
     }
@@ -215,6 +232,10 @@
             return void save('/settings/people', 'PUT', { reserveUserId: number('reserveUserId'), qrOwnerUserId: number('qrOwnerUserId'),
                 observerUserId: number('observerUserId') }, 'Збережено.');
         }
+        if (form.dataset.form === 'reminders') {
+            const names = ['seniorUserId', 'seniorAfterMinutes', 'directorUserId', 'directorAfterMinutes', 'copyUserId', 'chatChannelId'];
+            return void save('/settings/reminders', 'PUT', Object.fromEntries(names.map(name => [name, number(name)])), 'Нагадування збережено.');
+        }
         if (form.dataset.form === 'zone') {
             const id = form.dataset.zone;
             return void save(id ? `/zones/${id}` : '/zones', id ? 'PUT' : 'POST', {
@@ -231,6 +252,7 @@
         const button = event.target.closest('button');
         if (!button) return;
         const data = button.dataset;
+        if ('journal' in data) return void openJournal();
         if ('newRule' in data) { rule = blankRule(); open = new Set(['when', 'items']); return draw(); }
         if ('archive' in data && confirm(`Прибрати чек-лист «${rule.title}»? Старі обходи залишаться.`)) {
             return void save(`/rules/${rule.id}`, 'DELETE', undefined, 'Чек-лист прибрано.');

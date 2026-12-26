@@ -276,6 +276,7 @@ describe('static-only scheduler job behavior coverage', () => {
         // Location rounds share the tick; no rule is due here.
         onQuery('expired round points', queryIncludes('UPDATE location_round_scans'), () => rows(), { once: false });
         onQuery('location round rules', queryIncludes('FROM location_round_rules'), () => rows(), { once: false });
+        onQuery('location round reminders', queryIncludes('FROM location_round_tasks round'), () => rows(), { once: false });
         const scheduler = loadScheduler();
 
         await scheduler.checkRecurringTasks({ now: state.kyivDate.getTime() });

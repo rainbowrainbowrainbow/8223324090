@@ -2,7 +2,7 @@
 
 const router = require('express').Router();
 const { pool } = require('../db');
-const { authenticateToken, requireAction } = require('../middleware/auth');
+const { authenticateToken, canUseAction, requireAction } = require('../middleware/auth');
 const { createWriteRateLimiter } = require('../middleware/rateLimit');
 const { createLogger } = require('../utils/logger');
 const { createTask } = require('../services/taskEngine');
@@ -11,6 +11,7 @@ const {
 } = require('../services/taskBusinessScope');
 const { closeRoundItem, followRepair, roundView, scanLocation } = require('../services/locationRounds');
 const rules = require('../services/locationRoundRules');
+const { explainRound, roundJournal } = require('../services/locationRoundJournal');
 
 const log = createLogger('LocationRounds');
 // Everyone in the park shares one address, so the budget covers a whole shift and still stops code guessing.
@@ -49,6 +50,10 @@ router.post('/scan', scanLimiter, write((req, context) => scanLocation(pool, {
     ...context, code: req.body?.code, geo: req.body?.geo, acceptUnknown: req.body?.acceptUnknown === true
 })));
 
+// People see the rounds of their own shifts; whoever runs the settings sees all of them.
+const journal = (req, context) => roundJournal(pool, { ...context, canSeeAll: canUseAction(req.user, 'manage_settings') });
+router.get('/journal', read(journal));
+
 router.get('/tasks/:taskId', read(async (req, context) => ({
     round: await roundView(pool, { ...context, taskId: req.params.taskId })
 })));
@@ -86,6 +91,10 @@ router.put('/settings/people', manage, write(async (req, context) => {
     await rules.savePeople(pool, { ...context, body: req.body });
     return savedSettings(context);
 }));
+router.put('/settings/reminders', manage, write(async (req, context) => {
+    await rules.saveReminders(pool, { ...context, body: req.body });
+    return savedSettings(context);
+}));
 router.post('/zones', manage, write(async (req, context) => {
     await rules.saveZone(pool, { ...context, body: req.body });
     return savedSettings(context);
@@ -114,6 +123,10 @@ router.get('/qr', manage, read(async (req, context) => ({
 router.post('/locations/:locationId/rotate', manage, write(async (req, context) => {
     await rules.rotateCode(pool, { ...context, locationId: req.params.locationId });
     return savedSettings(context);
+}));
+router.put('/journal/:taskId/explanation', manage, write(async (req, context) => {
+    await explainRound(pool, { ...context, taskId: req.params.taskId, body: req.body });
+    return journal(req, context);
 }));
 
 module.exports = router;

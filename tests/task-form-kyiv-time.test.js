@@ -62,7 +62,7 @@ function assistantDraft(now, text) {
     }
     const source = read('assistant-foundation.js');
     const context = vm.createContext({ Date: FixedDate, Intl, text });
-    vm.runInContext(['assistantToday', 'parseTaskDeadline'].map(name => pick(source, name, '    ')).join('\n'), context);
+    vm.runInContext(['kyivDay', 'assistantToday', 'parseTaskDeadline'].map(name => pick(source, name, '    ')).join('\n'), context);
     return vm.runInContext('parseTaskDeadline(text)', context);
 }
 
@@ -71,4 +71,34 @@ test('the assistant counts today and tomorrow from the Kyiv day, also just after
     assert.equal(assistantDraft('2026-12-25T22:30:00Z', 'подзвонити сьогодні').date, '2026-12-26');
     assert.equal(assistantDraft('2026-12-25T22:30:00Z', 'подзвонити завтра').date, '2026-12-27');
     assert.equal(assistantDraft('2027-03-27T22:30:00Z', 'подзвонити завтра').date, '2027-03-29');
+});
+
+function nearDeadlineCount(now, deadlines) {
+    class FixedDate extends Date {
+        constructor(...args) { super(...(args.length ? args : [now])); }
+    }
+    const source = read('assistant-foundation.js');
+    const names = ['kyivDay', 'assistantToday', 'taskDateOnly', 'isActiveTask', 'isMissingTaskOwner', 'taskSignals'];
+    const context = vm.createContext({
+        Date: FixedDate, Intl,
+        numberValue: (value, fallback = 0) => Number(value) || fallback,
+        toList: list => list,
+        getTaskPageSnapshot: () => null,
+        getSnapshotData: (page, key) => (key === 'taskCabinet'
+            ? { stats: {}, all: [] }
+            : deadlines.map(deadline => ({ status: 'todo', ownerUserId: 1, deadline })))
+    });
+    vm.runInContext(names.map(name => pick(source, name, '    ')).join('\n'), context);
+    const signal = vm.runInContext('taskSignals()', context).find(item => item.signalId === 'tasks.near_deadline');
+    return signal ? signal.value : 0;
+}
+
+test('the assistant summary counts near deadlines by the Kyiv day, also just after midnight', () => {
+    const day = '2026-12-25T10:00:00Z';
+    const night = '2026-12-25T22:30:00Z'; // 00:30 on 26 December in Kyiv
+    assert.equal(nearDeadlineCount(day, ['2026-12-25T16:00:00.000Z', '2026-12-27T16:00:00.000Z', '2026-12-28T16:00:00.000Z']), 2);
+    assert.equal(nearDeadlineCount(night, ['2026-12-25T16:00:00.000Z']), 0, 'yesterday is not near');
+    assert.equal(nearDeadlineCount(night, ['2026-12-28T16:00:00.000Z']), 1, 'the day after tomorrow is near');
+    assert.equal(nearDeadlineCount(night, ['2026-12-25T22:45:00.000Z']), 1, '00:45 today in Kyiv is near');
+    assert.equal(nearDeadlineCount(night, ['2026-12-26', '2026-12-26T00:00:00']), 2, 'a plain date keeps its day');
 });

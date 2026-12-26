@@ -193,6 +193,16 @@ const {
     formatVacancyForPlatform
 } = require('../services/hrVacancyPlatformFormatter');
 const {
+    createDepremium,
+    decideDepremium,
+    listApproverCandidates,
+    listDepremiums,
+    loadDepremiumSettings,
+    notifyDepremium,
+    saveDepremiumSettings,
+    voidDepremium
+} = require('../services/depremium');
+const {
     acquirePayrollPeriodMutationLock,
     assertPayrollPeriodOpen,
     closePayrollPeriod,
@@ -2666,6 +2676,51 @@ function nullablePayrollAmount(...values) {
 
 function payrollActor(user = {}) {
     return user.username || user.name || user.email || 'crm';
+}
+
+function sendDepremiumError(res, err, label) {
+    if (err.statusCode && err.statusCode < 500) {
+        return res.status(err.statusCode).json({
+            success: false,
+            code: payrollLockCode(err),
+            error: err.message,
+            period_lock: err.payrollLock || null
+        });
+    }
+    log.error(label, err);
+    return res.status(500).json({
+        success: false,
+        error: err.code === 'DEPREMIUM_SETTINGS_UNREADABLE' ? err.message : 'Помилка сервера'
+    });
+}
+
+// One transaction per depremium step; messages go out only after it is committed.
+async function handleDepremium(req, res, { kind, run }) {
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const actor = { id: req.user?.id, username: payrollActor(req.user), role: req.user?.role };
+        const result = await run(client, { actor, businessContext: hrBusinessContextFromRequest(req) });
+        if (!result.duplicate) {
+            await auditLog(`depremium_${kind}`, result.record.staff_id, actor.username, {
+                id: result.record.id,
+                amount: result.record.amount,
+                source: result.record.deduction_source || 'salary',
+                reason: result.record.void_reason || result.record.reason
+            }, req.ip, client);
+        }
+        await client.query('COMMIT');
+        if (!result.duplicate) {
+            setImmediate(() => notifyDepremium(pool, { ...result, kind, sendTelegramMessage, log }));
+        }
+        return res.json({ success: true, data: result.record, needsReview: result.record.status === 'pending_review' });
+    } catch (err) {
+        if (client) await client.query('ROLLBACK').catch(() => {});
+        return sendDepremiumError(res, err, `depremium ${kind} error`);
+    } finally {
+        if (client) client.release();
+    }
 }
 
 function parsePayrollSnapshot(value) {
@@ -9127,6 +9182,12 @@ router.post('/salary/adjustment', requirePayrollAccrual, async (req, res) => {
             });
         }
         const adjustmentType = normalizePayrollAdjustmentType(rawType);
+        if (adjustmentType === 'penalty' || (adjustmentType === 'deduction' && template_id)) {
+            return await handleDepremium(req, res, {
+                kind: 'pending',
+                run: (client, context) => createDepremium(client, { ...context, input: req.body, type: adjustmentType })
+            });
+        }
         if (!staff_id || !month || !adjustmentType || amount === undefined) {
             return res.status(400).json({ success: false, error: 'Обовʘ?язкові: staff_id, month, type, amount' });
         }
@@ -9211,44 +9272,10 @@ router.post('/salary/adjustment', requirePayrollAccrual, async (req, res) => {
         }
         await assertPayrollPeriodOpen(payrollMonth);
 
-        let finalReason = reason;
+        const finalReason = reason;
         if (adjustmentType === 'kpi_bonus' && !String(finalReason || '').trim()) {
             return res.status(400).json({ success: false, error: 'Для KPI-бонусу обовʼязково вкажіть причину' });
         }
-        let ruleCode = null, disciplineCategory = null, severity = null;
-        let repeatIndex = 0, decisionMode = 'custom', needsReview = false;
-        let tplId = adjustmentType === 'zrs' || adjustmentType === 'kpi_bonus' ? null : template_id || null;
-
-        // Template-based depremium flow
-        if ((adjustmentType === 'penalty' || adjustmentType === 'deduction') && tplId) {
-            const tplRes = await pool.query('SELECT * FROM depremium_templates WHERE id = $1 AND active = true', [tplId]);
-            if (!tplRes.rows.length) return res.status(400).json({ success: false, error: 'Шаблон не знайдено' });
-            const tpl = tplRes.rows[0];
-
-            finalReason = tpl.official_reason;
-            ruleCode = tpl.code;
-            disciplineCategory = tpl.discipline_category;
-            severity = tpl.severity;
-            decisionMode = 'template';
-            needsReview = !!tpl.requires_manual_review;
-
-            if (!amount && tpl.amount) finalAmount = Number(tpl.amount);
-            if (!tpl.can_be_edited && amount && Number(amount) !== Number(tpl.amount || 0)) {
-                return res.status(400).json({ success: false, error: 'Суму критичного порушення не можна змінювати' });
-            }
-
-            // Repeat detection
-            const repeatRes = await pool.query(
-                `SELECT COUNT(*)::int AS c FROM salary_adjustments
-                 WHERE staff_id = $1 AND type IN ('penalty','deduction')
-                 AND (template_id = $2 OR rule_code = $3 OR discipline_category = $4)`,
-                [targetStaffId, tpl.id, tpl.code, tpl.discipline_category]
-            );
-            repeatIndex = (repeatRes.rows[0]?.c || 0) + 1;
-            if (tpl.is_repeat_offense || repeatIndex > 1 || severity === 'critical') needsReview = true;
-        }
-
-        const status = needsReview ? 'pending_review' : 'applied';
         const immediateApprovalBy = adjustmentType === 'kpi_bonus' ? req.user?.username : null;
         const result = await pool.query(
             `INSERT INTO salary_adjustments (staff_id, month, type, amount, reason, created_by,
@@ -9257,7 +9284,7 @@ router.post('/salary/adjustment', requirePayrollAccrual, async (req, res) => {
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::text,
                 CASE WHEN $17::text IS NULL THEN NULL ELSE NOW() END) RETURNING *`,
             [targetStaffId, payrollMonth, adjustmentType, finalAmount, finalReason, req.user?.username,
-             tplId, ruleCode, disciplineCategory, severity, repeatIndex, decisionMode, status,
+             null, null, null, null, 0, 'custom', 'applied',
              violation_date || null, evidence_note || null, evidence_url || null, immediateApprovalBy]
         );
         const adj = result.rows[0];
@@ -9266,13 +9293,10 @@ router.post('/salary/adjustment', requirePayrollAccrual, async (req, res) => {
         await pool.query(
             `INSERT INTO discipline_actions_log (adjustment_id, staff_id, action_type, actor_username, actor_role, template_id, payload)
              VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-            [adj.id, targetStaffId, 'create', req.user?.username, req.user?.role, tplId,
+            [adj.id, targetStaffId, 'create', req.user?.username, req.user?.role, null,
              JSON.stringify({
                  amount: finalAmount,
                  reason: finalReason,
-                 severity,
-                 repeatIndex,
-                 needsReview,
                  type: adjustmentType,
                  finalOnly: adjustmentType === 'kpi_bonus',
                  ruleVersion: adjustmentType === 'kpi_bonus' ? 'manual_kpi_bonus_v1' : null,
@@ -9280,27 +9304,22 @@ router.post('/salary/adjustment', requirePayrollAccrual, async (req, res) => {
              })]
         ).catch(e => log.warn('Discipline log failed:', e.message));
 
-        await auditLog('salary_adjustment', targetStaffId, req.user?.username, { type: adjustmentType, amount: finalAmount, reason: finalReason, template_id: tplId }, req.ip);
+        await auditLog('salary_adjustment', targetStaffId, req.user?.username, { type: adjustmentType, amount: finalAmount, reason: finalReason }, req.ip);
 
-        // Dry notification to staff (fire-and-forget, no word "С€С‚СЂР°С„")
-        if ((adjustmentType === 'penalty' || adjustmentType === 'deduction') && status === 'applied') {
+        // Notification to staff (fire-and-forget)
+        if (adjustmentType === 'deduction') {
             setImmediate(async () => {
                 try {
                     const staffRow = await pool.query('SELECT telegram_id FROM staff WHERE id = $1', [staff_id]);
                     const tgId = staffRow.rows[0]?.telegram_id;
                     if (tgId) {
-                        const msg = [
-                            `📋 Депреміювання${finalAmount ? ` -${Number(finalAmount).toFixed(0)}₴` : ''}`,
-                            `Причина: ${finalReason}`,
-                            repeatIndex > 1 ? `Повторність: ${repeatIndex}-й зафіксований випадок` : null
-                        ].filter(Boolean).join('\n');
-                        await sendTelegramMessage(tgId, msg);
+                        await sendTelegramMessage(tgId, `📋 Утримання -${finalAmount.toFixed(0)}₴\nПричина: ${finalReason}`);
                     }
-                } catch (e) { log.warn('Depremium TG notify failed:', e.message); }
+                } catch (e) { log.warn('Deduction TG notify failed:', e.message); }
             });
         }
 
-        res.json({ success: true, data: adj, needsReview });
+        res.json({ success: true, data: adj, needsReview: false });
     } catch (err) {
         log.error('POST /hr/salary/adjustment error', err);
         if (err.statusCode) {
@@ -10670,8 +10689,11 @@ router.get('/depremium-templates/:templateId/staff-history/:staffId', async (req
         const result = await pool.query(
             `SELECT sa.id, sa.created_at, sa.amount, sa.reason, sa.status, sa.rule_code, sa.repeat_index
              FROM salary_adjustments sa
+             JOIN depremium_templates dt ON dt.id = sa.template_id
+             JOIN depremium_templates chosen ON chosen.id = $2
              WHERE sa.staff_id = $1 AND sa.type IN ('penalty','deduction')
-             AND (sa.template_id = $2 OR sa.template_id IN (SELECT id FROM depremium_templates WHERE repeat_of_template_id = $2))
+             AND COALESCE(sa.status, 'applied') = 'applied'
+             AND COALESCE(chosen.repeat_of_template_id, chosen.id) IN (dt.id, dt.repeat_of_template_id)
              ORDER BY sa.created_at DESC LIMIT 20`,
             [staffId, templateId]
         );
@@ -10689,19 +10711,19 @@ router.get('/depremium-summary', requireAction('hr.discipline.view'), async (req
         if (!month) return res.status(400).json({ success: false, error: 'month обовʼязковий (YYYY-MM)' });
         const topReasons = await pool.query(
             `SELECT COALESCE(rule_code,'CUSTOM') AS rule_code, COUNT(*)::int AS count, SUM(COALESCE(amount,0))::int AS total
-             FROM salary_adjustments WHERE type IN ('penalty','deduction') AND month = $1
+             FROM salary_adjustments WHERE type IN ('penalty','deduction') AND month = $1 AND COALESCE(status, 'applied') = 'applied'
              GROUP BY COALESCE(rule_code,'CUSTOM') ORDER BY count DESC LIMIT 10`, [month]);
         const repeatStaff = await pool.query(
             `SELECT sa.staff_id, s.name AS staff_name, COUNT(*)::int AS cnt
              FROM salary_adjustments sa JOIN staff s ON s.id = sa.staff_id
-             WHERE sa.type IN ('penalty','deduction') AND sa.month = $1
+             WHERE sa.type IN ('penalty','deduction') AND sa.month = $1 AND COALESCE(sa.status, 'applied') = 'applied'
              GROUP BY sa.staff_id, s.name HAVING COUNT(*) > 1 ORDER BY cnt DESC LIMIT 10`, [month]);
         const criticalCount = await pool.query(
             `SELECT COUNT(*)::int AS c FROM salary_adjustments
-             WHERE type IN ('penalty','deduction') AND month = $1 AND severity = 'critical'`, [month]);
+             WHERE type IN ('penalty','deduction') AND month = $1 AND COALESCE(status, 'applied') = 'applied' AND severity = 'critical'`, [month]);
         const totalCount = await pool.query(
             `SELECT COUNT(*)::int AS c, SUM(COALESCE(amount,0))::int AS total
-             FROM salary_adjustments WHERE type IN ('penalty','deduction') AND month = $1`, [month]);
+             FROM salary_adjustments WHERE type IN ('penalty','deduction') AND month = $1 AND COALESCE(status, 'applied') = 'applied'`, [month]);
         res.json({
             success: true,
             data: {
@@ -10719,44 +10741,67 @@ router.get('/depremium-summary', requireAction('hr.discipline.view'), async (req
 });
 
 // PUT /api/hr/salary/adjustment/:id/approve — approve pending review
-router.put('/salary/adjustment/:id/approve', requireAction('payroll.adjustments.approve'), async (req, res) => {
+router.put('/salary/adjustment/:id/approve', requireAction('payroll.adjustments.approve'), (req, res) => handleDepremium(req, res, {
+    kind: 'approved',
+    run: (client, context) => decideDepremium(client, { ...context, id: req.params.id, decision: 'approve' })
+}));
+
+// PUT /api/hr/salary/adjustment/:id/reject — reject pending review
+router.put('/salary/adjustment/:id/reject', requireAction('payroll.adjustments.approve'), (req, res) => handleDepremium(req, res, {
+    kind: 'rejected',
+    run: (client, context) => decideDepremium(client, { ...context, id: req.params.id, decision: 'reject', reason: req.body?.reason })
+}));
+
+// PUT /api/hr/salary/depremium/:id/void — cancel an applied depremium, the record stays in history
+router.put('/salary/depremium/:id/void', requireAction('payroll.adjustments.approve'), (req, res) => handleDepremium(req, res, {
+    kind: 'voided',
+    run: (client, context) => voidDepremium(client, { ...context, id: req.params.id, reason: req.body?.reason })
+}));
+
+// GET /api/hr/salary/depremium?month=&status=&staff_id= — records waiting for a decision come first
+router.get('/salary/depremium', requirePayrollView, async (req, res) => {
     try {
-        const result = await pool.query(
-            `UPDATE salary_adjustments SET status = 'applied', approved_by = $1, approved_at = NOW()
-             WHERE id = $2 AND status = 'pending_review' RETURNING *`,
-            [req.user?.username, req.params.id]
-        );
-        if (!result.rows.length) return res.status(400).json({ success: false, error: 'Не знайдено або вже затверджено' });
-        await pool.query(
-            `INSERT INTO discipline_actions_log (adjustment_id, staff_id, action_type, actor_username, actor_role, template_id, payload)
-             VALUES ($1,$2,'approve',$3,$4,$5,'{}')`,
-            [result.rows[0].id, result.rows[0].staff_id, req.user?.username, req.user?.role, result.rows[0].template_id]
-        ).catch(e => log.warn('Discipline approve log failed:', e.message));
-        res.json({ success: true, data: result.rows[0] });
+        const status = ['pending_review', 'applied', 'rejected', 'voided'].includes(req.query.status) ? req.query.status : null;
+        const month = req.query.month ? requirePayrollMonth(req.query.month) : null;
+        if (req.query.month && !month) return res.status(400).json({ success: false, error: 'month required (YYYY-MM)' });
+        const data = await listDepremiums(pool, { month, status, staffId: parsePositiveSafeInteger(req.query.staff_id) });
+        res.json({ success: true, data, canDecide: canUseAction(req.user, 'payroll.adjustments.approve') });
     } catch (err) {
-        log.error('PUT /salary/adjustment/:id/approve error', err);
+        log.error('GET /salary/depremium error', err);
         res.status(500).json({ success: false, error: 'Помилка сервера' });
     }
 });
 
-// PUT /api/hr/salary/adjustment/:id/reject — reject pending review
-router.put('/salary/adjustment/:id/reject', requireAction('payroll.adjustments.approve'), async (req, res) => {
+router.get('/salary/depremium-settings', requirePayrollView, async (req, res) => {
     try {
-        const result = await pool.query(
-            `UPDATE salary_adjustments SET status = 'rejected', approved_by = $1, approved_at = NOW()
-             WHERE id = $2 AND status = 'pending_review' RETURNING *`,
-            [req.user?.username, req.params.id]
-        );
-        if (!result.rows.length) return res.status(400).json({ success: false, error: 'Не знайдено або вже оброблено' });
-        await pool.query(
-            `INSERT INTO discipline_actions_log (adjustment_id, staff_id, action_type, actor_username, actor_role, template_id, payload)
-             VALUES ($1,$2,'reject',$3,$4,$5,$6)`,
-            [result.rows[0].id, result.rows[0].staff_id, req.user?.username, req.user?.role, result.rows[0].template_id, JSON.stringify({ reason: req.body.reason || '' })]
-        ).catch(e => log.warn('Discipline reject log failed:', e.message));
-        res.json({ success: true, data: result.rows[0] });
+        const [settings, people] = await Promise.all([
+            loadDepremiumSettings(pool, hrBusinessContextFromRequest(req)),
+            listApproverCandidates(pool)
+        ]);
+        res.json({ success: true, data: { ...settings, people } });
     } catch (err) {
-        log.error('PUT /salary/adjustment/:id/reject error', err);
-        res.status(500).json({ success: false, error: 'Помилка сервера' });
+        sendDepremiumError(res, err, 'GET /salary/depremium-settings error');
+    }
+});
+
+router.put('/salary/depremium-settings', requirePayrollRules, async (req, res) => {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const settings = await saveDepremiumSettings(client, {
+            businessContext: hrBusinessContextFromRequest(req),
+            input: req.body || {}
+        });
+        await auditLog('depremium_settings', null, payrollActor(req.user), {
+            ...settings, templateSources: req.body?.templateSources || {}
+        }, req.ip, client);
+        await client.query('COMMIT');
+        res.json({ success: true, data: settings });
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        sendDepremiumError(res, err, 'PUT /salary/depremium-settings error');
+    } finally {
+        client.release();
     }
 });
 

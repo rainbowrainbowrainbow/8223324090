@@ -96,16 +96,21 @@ function normalizeLines(input) {
     });
 }
 
+// A scheduled change overwrites price_rules.value at once, so until effective_from
+// (a Kyiv calendar date) the price in force is products.price, as for bookings.
+const CURRENT_PRICE_SQL = `(CASE WHEN pr.effective_from > (NOW() AT TIME ZONE 'Europe/Kyiv')::date
+                      THEN p.price ELSE pr.value END)`;
+
 async function loadCatalog(client, businessContext, lines) {
     const codes = [...new Set(lines.map(line => line.itemCode))];
     const result = await client.query(
         `SELECT p.id, p.name, p.category, p.serving_unit, p.sale_config, pr.id AS price_rule_id,
-                pr.code AS price_rule_code, pr.value AS price_uah
+                pr.code AS price_rule_code, ${CURRENT_PRICE_SQL} AS price_uah
            FROM products p
            JOIN price_rules pr ON pr.product_id = p.id
           WHERE p.business_context = $1 AND p.id = ANY($2::text[])
             AND p.is_active = TRUE AND COALESCE(p.availability_status, 'active') = 'active'
-            AND pr.value > 0
+            AND ${CURRENT_PRICE_SQL} > 0
           FOR SHARE OF p, pr`,
         [businessContext, codes]
     );
@@ -160,10 +165,10 @@ async function listCatalogItems({ dbPool = pool, businessContext, routeOptionId,
         const mapping = route.mapping;
         await authorizer(client, { user, action: 'payments.view', crmProfileKey: route.businessContext });
         const result = await client.query(
-            `SELECT p.id AS item_code,p.name,p.category,p.serving_unit AS unit,MIN(pr.value) AS price_uah,p.sale_config
+            `SELECT p.id AS item_code,p.name,p.category,p.serving_unit AS unit,MIN(${CURRENT_PRICE_SQL}) AS price_uah,p.sale_config
                FROM products p JOIN price_rules pr ON pr.product_id=p.id
               WHERE p.business_context=$1 AND p.is_active=TRUE
-                AND COALESCE(p.availability_status,'active')='active' AND pr.value>0
+                AND COALESCE(p.availability_status,'active')='active' AND ${CURRENT_PRICE_SQL}>0
               GROUP BY p.id,p.name,p.category,p.serving_unit,p.sale_config
              HAVING COUNT(*)=1
               ORDER BY p.category,p.name,p.id`,

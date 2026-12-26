@@ -94,7 +94,7 @@
 .lr-marks li[data-mark="yellow"] { border-color: #f59e0b; }
 .lr-marks li[data-mark="red"] { border-color: #ef4444; }
 .lr-late { color: var(--lr-bad); }
-.lr-journal { background: var(--lr-card); border: 1px solid var(--lr-line); border-radius: 16px; box-sizing: border-box; color: var(--lr-ink); inline-size: min(100% - 20px, 640px); max-block-size: 90dvh; overflow: auto; padding: 16px; }
+.lr-journal { background: var(--lr-card); border: 1px solid var(--lr-line); border-radius: 16px; box-sizing: border-box; color: var(--lr-ink); margin: auto; inline-size: min(100% - 20px, 640px); max-block-size: 90dvh; overflow: auto; padding: 16px; }
 .lr-journal::backdrop { background: rgb(0 0 0 / 50%); }
 .lr-journal .lr-line { align-items: center; }
 .lr-journal summary { grid-template-columns: minmax(0, 1fr); padding-inline: 0; text-decoration: underline; }

@@ -15527,6 +15527,12 @@ async function handleBookingSubmit(e) {
                         ? { updatedAt: saved.updatedAt || null, updatedAtVersion: saved.updatedAtVersion || null }
                         : undefined
                 });
+            } else if (editPath.kind === 'banquet_booking_set') {
+                // A single-row replay cannot restore a group. Never replay an
+                // unrelated earlier change as if it were the banquet update.
+                AppState.undoStack = [];
+                AppState.redoStack = [];
+                updateUndoRedoButtons();
             }
 
             restoreTimelineDateAfterBookingSave(selectedDateBeforeSave || booking.date);

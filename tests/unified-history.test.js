@@ -76,6 +76,26 @@ function harness() {
 const conflict = { status: 409, conflict: true, conflictBookingId: 'busy', error: 'Зайнято' };
 const ok = { success: true };
 
+test('a saved banquet edit prevents undo and redo of unrelated older changes', async () => {
+    const { env, app, requests, reads } = harness();
+    const hidden = {};
+    env.document.getElementById = id => ({
+        classList: { toggle: (name, value) => { if (name === 'hidden') hidden[id] = value; } }
+    });
+    env.rememberEdit({ id: 'A' }, { id: 'A' }, { booking: { updatedAtVersion: 2 } });
+    app.redoStack.push({ action: 'create', data: [{ id: 'C' }] });
+    assert.equal(app.undoStack.length, 1);
+    env.rememberEdit({ id: 'B' }, { id: 'B' }, { success: true }, { kind: 'banquet_booking_set' });
+    assert.deepEqual(hidden, { undoBtn: true, redoBtn: true });
+    assert.equal(app.undoStack.length + app.redoStack.length, 0);
+    await env.handleUndo();
+    await env.handleRedo();
+    assert.equal(requests.length + reads.length, 0);
+    env.rememberEdit({ id: 'D' }, { id: 'D' }, { booking: { updatedAtVersion: 3 } });
+    assert.equal(app.undoStack.length, 1);
+    assert.equal(hidden.undoBtn, false);
+});
+
 test('TL-RARE-01: one click in flight, 409 keeps shift for retry, undo and redo retain linked offsets on the original day', async () => {
     const { env, app, rows, requests, replies, reads, revealed, errors } = harness();
     replies.push(conflict, ok);

@@ -699,5 +699,7 @@ module.exports = {
     resolveDeadline,
     rescheduleTask: canonicalRescheduleTask,
     updateTaskStatus,
-    reviewBookingTaskOutcome
+    reviewBookingTaskOutcome,
+    normalizeTaskRow,
+    withTaskExecutionTransaction
 };

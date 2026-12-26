@@ -938,6 +938,13 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     border: 1px solid var(--gray-300, currentColor); border-radius: .55rem;
     color: var(--gray-900); background: var(--white); cursor: pointer;
 }
+.park-task-outcome { margin-block: .75rem; }
+.park-task-outcome > summary { min-block-size: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; }
+.park-task-outcome label { display: grid; gap: .35rem; margin-block-end: .6rem; }
+.park-task-outcome textarea {
+    inline-size: 100%; box-sizing: border-box; padding: .5rem .65rem; font: inherit; font-size: 1rem;
+    border: 1px solid var(--gray-300); border-radius: .55rem; color: var(--gray-900); background: var(--white);
+}
 .park-task-dialog-guard { min-block-size: 1.5em; margin-block: .5rem; }
 .park-task-dialog-content [hidden] { display: none; }
 .park-task-dialog-description { margin: 0 0 1.15rem; color: var(--gray-600); white-space: pre-wrap; }

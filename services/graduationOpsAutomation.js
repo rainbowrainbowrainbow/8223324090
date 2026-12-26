@@ -539,7 +539,8 @@ async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
                  task_type = 'human',
                  updated_at = NOW(),
                  archived_at = NULL,
-                 archive_reason = NULL
+                 archive_reason = NULL,
+                 outcome = NULL, excuse_requested_at = NULL, excuse_decision = NULL, excuse_decided_at = NULL
              WHERE id = $24
              RETURNING *`,
             [...params, businessContext, existing.id]

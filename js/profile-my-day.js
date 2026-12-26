@@ -9,6 +9,24 @@
     const bookingDeadlineFormat = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Kyiv' });
     const dialogDayFormat = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', timeZone: 'UTC' });
     const bookingOutcomes = { completed_in_fact: 'Виконано фактично', missed: 'Пропущено', cancelled: 'Скасовано' };
+    const taskOutcomes = { missed: 'Не виконано', excused: 'Причину прийнято, на показники не впливає', created_by_mistake: 'Створено помилково' };
+
+    // «Не виконано», «Є причина» and the decision about it. The server decides which buttons exist.
+    function taskOutcomeBlock(task, actions, detailActions) {
+        const button = (allowed, value, label) => allowed ? `<button type="submit" value="${value}">${label}</button>` : '';
+        const excuse = task.excuseReason
+            ? `<p><strong>Причина</strong> · ${escape(task.excuseReason)}${task.excuseDecision === 'rejected' ? ' · не прийнято' : task.excuseDecision ? '' : ' · чекає рішення'}</p>` : '';
+        const form = (title, fieldLabel, buttons, open = false) => `<details class="park-task-outcome"${open ? ' open' : ''}><summary>${title}</summary>
+                <form data-task-outcome><label>${fieldLabel}<textarea name="reason" rows="2" maxlength="1000"></textarea></label>
+                    <div class="park-task-dialog-buttons">${buttons}</div></form></details>`;
+        const decide = actions.decideExcuse && detailActions?.decideExcuse
+            ? form('Рішення щодо причини', 'Коментар (необов’язково)', button(true, 'excused', 'Прийняти причину')
+                + button(true, 'created_by_mistake', 'Створено помилково') + button(true, 'rejected', 'Не приймати'), true) : '';
+        const own = !decide && detailActions?.taskOutcome ? button(actions.requestExcuse, 'request', 'Є причина')
+            + button(actions.markMissed, 'missed', 'Не виконано')
+            + button(actions.markMistake, 'mistake', 'Створено помилково') : '';
+        return `${taskOutcomes[task.outcome] ? `<p><strong>Підсумок</strong> · ${taskOutcomes[task.outcome]}</p>` : ''}${excuse}${decide}${own ? form('Не вдалося виконати?', 'Що сталося', own) : ''}`;
+    }
 
     function taskRole(task) {
         if (!Array.isArray(task.viewerRoles)) return 'executor';
@@ -902,6 +920,7 @@
                 <label>Результат після події <select name="outcome" required><option value="">Оберіть результат</option>${Object.entries(bookingOutcomes).map(([value, label]) => `<option value="${value}"${bookingRule?.review?.outcome === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
                 <button type="submit">Зберегти результат</button>
             </form>` : ''}
+            ${taskOutcomeBlock(task, actions, detailActions)}
             ${unlockRequestId ? `<p data-schedule-unlock-period>Відкрити дні ${escape(unlockMeta.dateFrom === unlockMeta.dateTo ? unlockMeta.dateFrom : `${unlockMeta.dateFrom} – ${unlockMeta.dateTo}`)} для ${escape(unlockMeta.requesterName || 'співробітника')} на 24 години.</p>${unlockActions}` : ''}
             ${substitution?.id && substitutionState ? `<p data-task-substitution>Підміна №${escape(substitution.id)} · ${substitutionState}</p>` : ''}
             ${expectedResult ? `<p><strong>Очікуваний результат</strong> · ${escape(expectedResult)}</p>` : ''}
@@ -1041,6 +1060,33 @@
                 if (isDirty()) { preventLoss({ preventDefault() {} }); return; }
                 const outcome = event.currentTarget.elements.outcome.value;
                 submitOperation('detail', () => detailActions.bookingOutcome(outcome));
+            });
+            content.querySelector('[data-task-outcome]')?.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (isDirty()) { preventLoss({ preventDefault() {} }); return; }
+                const field = event.currentTarget.elements.reason;
+                const reason = field.value.trim();
+                const action = event.submitter?.value;
+                if (action === 'request' && !reason) {
+                    field.setCustomValidity('Опишіть причину');
+                    field.reportValidity();
+                    field.addEventListener('input', () => field.setCustomValidity(''), { once: true });
+                    return;
+                }
+                if (action === 'request') { submitOperation('detail', () => detailActions.requestExcuse(reason)); return; }
+                if (['excused', 'rejected'].includes(action)) { submitOperation('detail', () => detailActions.decideExcuse(action, reason)); return; }
+                const missed = action === 'missed';
+                if (!missed && !['mistake', 'created_by_mistake'].includes(action)) return;
+                const confirmed = await global.confirmModal?.(missed
+                    ? 'Закрити задачу як «Не виконано»? У показниках вона лишиться простроченою.'
+                    : 'Закрити задачу як створену помилково? На показники вона не вплине.', {
+                    type: 'warning', okText: 'Закрити задачу', cancelText: 'Залишити задачу',
+                    initialFocus: '.confirm-cancel', container: dialog
+                });
+                if (!confirmed || !dialog.open) return;
+                submitOperation('detail', () => action === 'created_by_mistake'
+                    ? detailActions.decideExcuse(action, reason)
+                    : detailActions.taskOutcome(missed ? 'missed' : 'created_by_mistake', reason));
             });
             content.querySelector('[data-dialog-cancel-task]')?.addEventListener('click', async () => {
                 if (isDirty()) { preventLoss({ preventDefault() {} }); return; }

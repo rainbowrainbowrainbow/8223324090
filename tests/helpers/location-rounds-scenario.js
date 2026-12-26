@@ -1,0 +1,174 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { randomBytes } = require('node:crypto');
+const { createTask } = require('../../services/taskEngine');
+const { closeRoundItem, roundView, runLocationRounds, scanLocation } = require('../../services/locationRounds');
+const rules = require('../../services/locationRoundRules');
+
+const PARK = { lat: 10, lng: 20 };
+const HOME_IP = '203.0.113.7';
+const OTHER_IP = '198.51.100.9';
+const businessContext = 'event_genix';
+const scope = { businessContext, activeContext: businessContext, requestedContext: businessContext };
+
+// Real-PostgreSQL behaviour of the daily round. Every record it needs is its own, dated 2099.
+async function runLocationRoundScenario(pool) {
+    const suffix = randomBytes(4).toString('hex');
+    const year = 2100 + (randomBytes(1)[0] % 200);
+    const day = number => `${year}-03-${String(number).padStart(2, '0')}`;
+    const at = (date, time) => new Date(`${date}T${time}:00+02:00`);
+    const person = async (label, { account = true } = {}) => {
+        const staff = (await pool.query(
+            `INSERT INTO staff (name, department, role_type, position) VALUES ($1, 'qa-rounds', 'admin', 'QA') RETURNING id`,
+            [`${label} ${suffix}`])).rows[0];
+        if (!account) return { staffId: staff.id, name: `${label} ${suffix}` };
+        const user = (await pool.query(
+            `INSERT INTO users (username, name, password_hash, role, business_contexts)
+             VALUES ($1, $2, 'unused-fixture', 'admin', ARRAY['event_genix']) RETURNING id, username, name, role`,
+            [`round_${label}_${suffix}`, `${label} ${suffix}`])).rows[0];
+        await pool.query('INSERT INTO employee_profiles (user_id, staff_id, full_name) VALUES ($1, $2, $3)', [user.id, staff.id, user.name]);
+        await pool.query(
+            `INSERT INTO organization_memberships (organization_id, user_id)
+             SELECT organization_id, $1 FROM businesses WHERE context_key = 'event_genix' ON CONFLICT DO NOTHING`, [user.id]);
+        await pool.query(
+            `INSERT INTO business_memberships (business_id, organization_id, user_id, role)
+             SELECT id, organization_id, $1, 'admin' FROM businesses WHERE context_key = 'event_genix' ON CONFLICT DO NOTHING`, [user.id]);
+        return { ...user, staffId: staff.id };
+    };
+    const shift = (who, date) => pool.query(
+        `INSERT INTO staff_schedule (staff_id, date, shift_start, shift_end, status, profession_key)
+         VALUES ($1, $2, '09:00', '21:00', 'working', 'admin')`, [who.staffId, date]);
+    const errors = [];
+    const tick = (date, time) => runLocationRounds(pool, createTask, { now: at(date, time), onError: error => errors.push(error) });
+    const roundOf = async (ruleId, date) => (await pool.query(
+        `SELECT task_id, fallback_user_id, fallback_reason FROM location_round_tasks WHERE rule_id = $1 AND round_date = $2`,
+        [ruleId, date])).rows[0];
+    const rejects = (promise, code) => assert.rejects(promise, error => error.code === code || assert.fail(`${error.code}: ${error.message}`));
+
+    const [ira, olia, reserve] = [await person('ira'), await person('olia'), await person('reserve')];
+    const noAccount = await person('paper', { account: false });
+    const before = (await pool.query('SELECT * FROM location_round_settings WHERE business_context = $1', [businessContext])).rows[0];
+    assert.ok(before, 'migration seeds the settings row');
+    const seeded = (await pool.query(
+        `SELECT rule.enabled, count(item.id)::int AS items FROM location_round_rules rule
+         JOIN location_round_items item ON item.rule_id = rule.id WHERE rule.title = 'Ранковий обхід' GROUP BY rule.id ORDER BY rule.id LIMIT 1`)).rows[0];
+    assert.deepEqual(seeded, { enabled: false, items: 14 });
+
+    const form = {
+        title: `QA обхід ${suffix}`, enabled: true, weekdays: [1, 2, 3, 4, 5, 6, 7],
+        createTime: '08:00', weekdayDeadline: '12:00', weekendDeadline: '10:00',
+        items: [
+            { section: 'manual', title: 'Каси', checks: ['Відкрито'] },
+            { section: 'scan', title: `Гардероб ${suffix}`, checks: ['Чистота'] },
+            { section: 'scan', title: `Кафе ${suffix}`, checks: ['Столи'] },
+            { section: 'final', title: 'Підсумок', checks: [] }
+        ]
+    };
+    const ruleId = await rules.saveRule(pool, { body: form, user: reserve, businessContext });
+    const locations = (await pool.query(
+        `SELECT location.id, location.code, location.name FROM location_round_items item
+         JOIN location_round_locations location ON location.id = item.location_id WHERE item.rule_id = $1 ORDER BY item.sort_order`, [ruleId])).rows;
+    assert.equal(locations.length, 2);
+    assert.notEqual(locations[0].code, locations[1].code);
+    const setting = values => pool.query(
+        `UPDATE location_round_settings SET ${Object.keys(values).map((key, index) => `${key} = $${index + 2}`).join(', ')}
+         WHERE business_context = $1`, [businessContext, ...Object.values(values)]);
+
+    try {
+        await setting({ reserve_user_id: reserve.id, qr_owner_user_id: reserve.id, geo_enabled: false, wifi_enabled: false });
+
+        // One task per day, even when two workers tick together; nothing before the creation time.
+        await shift(ira, day(2));
+        assert.equal(await tick(day(2), '07:59'), 0);
+        await Promise.all([tick(day(2), '08:00'), tick(day(2), '08:00')]);
+        assert.deepEqual(errors, []);
+        const first = await roundOf(ruleId, day(2));
+        const task = (await pool.query('SELECT * FROM tasks WHERE id = $1', [first.task_id])).rows[0];
+        assert.equal(task.owner_user_id, ira.id);
+        assert.equal(first.fallback_user_id, null);
+        assert.equal((await pool.query(
+            `SELECT count(*)::int AS n FROM tasks WHERE source_module = 'location_rounds' AND source_id = $1`, [`${ruleId}:${day(2)}`])).rows[0].n, 1);
+        const view = user => roundView(pool, { taskId: first.task_id, user, scope, now: at(day(2), '09:00') });
+        assert.deepEqual((await view(ira)).items.map(item => item.section), ['manual', 'scan', 'scan', 'final']);
+
+        // A schedule change adds the new person without removing anybody.
+        await rejects(scanLocation(pool, { code: locations[0].code, user: olia, businessContext, now: at(day(2), '09:00') }), 'ROUND_NOT_ON_SHIFT');
+        await shift(olia, day(2));
+        await tick(day(2), '09:01');
+        assert.deepEqual((await view(olia)).people.map(item => item.onShift), [true, true]);
+
+        // Two people scan the same code at once: one closes, the other sees who did it.
+        const scan = (user, code, extra = {}) => scanLocation(pool, { code, user, businessContext, now: at(day(2), '09:05'), ip: OTHER_IP, ...extra });
+        const both = await Promise.all([scan(ira, locations[0].code), scan(olia, locations[0].code)]);
+        assert.deepEqual(both.map(result => result.repeat).sort(), [false, true]);
+        assert.deepEqual(both[0].items[0].closedBy, both[1].items[0].closedBy);
+        await rejects(scan(ira, 'f'.repeat(64)), 'ROUND_CODE_UNKNOWN');
+        await rejects(scan(ira, "' OR 1=1"), 'ROUND_CODE_UNKNOWN');
+
+        const items = (await view(ira)).items;
+        const close = (user, item, action, extra = {}) => closeRoundItem(pool, createTask, {
+            taskId: first.task_id, itemId: item.id, action, user, scope, ip: OTHER_IP, now: at(day(2), '09:10'), ...extra });
+        const manual = await Promise.all([close(ira, items[0], 'ok'), close(olia, items[0], 'ok')]);
+        assert.deepEqual(manual.map(result => result.already).sort(), [false, true]);
+        await rejects(close(ira, items[2], 'ok'), 'ROUND_SCAN_REQUIRED');
+        await assert.rejects(close(ira, items[2], 'qr_damaged'), error => error.statusCode === 400);
+        await rejects(close(reserve, items[3], 'ok'), 'ROUND_NOT_ON_SHIFT');
+        await rejects(close(ira, items[3], 'ok', { now: at(day(3), '09:10') }), 'ROUND_NOT_TODAY');
+
+        // The place check: refused, then outside the park. The admin answer never carries the mark.
+        await setting({ geo_enabled: true, wifi_enabled: true, ...PARK, radius_m: 150, wifi_network: HOME_IP });
+        await rejects(scan(ira, locations[1].code, { geo: { status: 'denied' } }), 'ROUND_GEO_DENIED');
+        const away = await scan(ira, locations[1].code, { geo: { status: 'ok', lat: 10.05, lng: 20, accuracy: 15 } });
+        assert.equal(away.repeat, false);
+        assert.doesNotMatch(JSON.stringify([away, await view(ira)]), /"mark"|"red"|поза парком|"point"/);
+        const marks = async () => (await rules.roundMarks(pool, { taskId: first.task_id, user: { ...ira, role: 'creator' }, scope })).scans.at(-1);
+        assert.equal((await marks()).mark, 'red');
+        assert.match((await marks()).reason, /поза парком/i);
+        assert.equal((await marks()).point.lat, 10.05);
+        await pool.query(`UPDATE location_round_scans SET created_at = NOW() - interval '8 days' WHERE task_id = $1`, [first.task_id]);
+        await runLocationRounds(pool, createTask, { now: new Date(), onError: error => errors.push(error) });
+        assert.equal((await marks()).point, null);
+        assert.equal((await marks()).mark, 'red');
+        await setting({ geo_enabled: false, wifi_enabled: false });
+
+        // Editing the rule changes tomorrow's round, never the one that is already open.
+        const saved = (await rules.settingsView(pool, { businessContext, ip: HOME_IP })).rules.find(rule => rule.id === ruleId);
+        assert.ok(saved, 'the rule is listed in the settings');
+        await rules.saveRule(pool, { ruleId, user: reserve, businessContext,
+            body: { ...form, items: form.items.slice(0, 3).map((item, index) => ({ ...item, locationId: locations[index - 1]?.id })) } });
+        assert.equal((await view(ira)).items.length, 4);
+
+        // Nobody with an account on shift: the reserve person gets it and sees why. A damaged code makes one repair task.
+        await shift(noAccount, day(3));
+        await tick(day(3), '08:30');
+        const second = await roundOf(ruleId, day(3));
+        assert.equal(second.fallback_user_id, reserve.id);
+        assert.ok(second.fallback_reason.includes(noAccount.name));
+        const next = await roundView(pool, { taskId: second.task_id, user: reserve, scope, now: at(day(3), '09:00') });
+        assert.equal(next.items.length, 3);
+        const damaged = (item, taskId, date) => closeRoundItem(pool, createTask, {
+            taskId, itemId: item.id, action: 'qr_damaged', note: 'Наліпка подерта', user: reserve, scope, now: at(date, '09:00') });
+        const one = await damaged(next.items[1], second.task_id, day(3));
+        assert.equal(one.item.method, 'qr_damaged');
+        await tick(day(4), '08:30');
+        const third = await roundOf(ruleId, day(4));
+        assert.match(third.fallback_reason, /немає адміністраторів/);
+        const thirdItems = (await roundView(pool, { taskId: third.task_id, user: reserve, scope, now: at(day(4), '09:00') })).items;
+        assert.equal((await damaged(thirdItems[1], third.task_id, day(4))).qrTaskId, one.qrTaskId);
+
+        // A replaced code stops at once.
+        await rules.rotateCode(pool, { locationId: locations[0].id, user: reserve, businessContext });
+        await rejects(scan(ira, locations[0].code), 'ROUND_CODE_UNKNOWN');
+        // After the deadline no late round appears.
+        await tick(day(5), '12:30');
+        assert.equal(await roundOf(ruleId, day(5)), undefined);
+        assert.deepEqual(errors, []);
+    } finally {
+        await rules.archiveRule(pool, { ruleId, user: reserve, businessContext });
+        const { business_context: ignored, ...original } = before;
+        await setting(original);
+    }
+}
+
+module.exports = { runLocationRoundScenario };

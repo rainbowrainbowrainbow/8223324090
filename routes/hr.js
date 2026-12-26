@@ -188,6 +188,7 @@ const {
     syncLinkedStaffAccountDeactivation
 } = require('../services/staffLifecycle');
 const { lockOrganizationOwnership } = require('../services/organizationOwnership');
+const { sendTelegramMessage } = require('../services/telegram');
 const {
     listVacancyPlatformTemplates,
     formatVacancyForPlatform

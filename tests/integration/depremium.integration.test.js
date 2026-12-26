@@ -156,10 +156,10 @@ describe('depremium path on PostgreSQL', { skip: !enabled, concurrency: 1 }, () 
     });
 
     test('a repeat counts the base violation inside the chosen window only', async () => {
-        const first = await create({ template_id: base.id, amount: base.amount ?? 100 });
+        const first = await create({ template_id: base.id, amount: Number(base.amount) || 100 });
         assert.equal(first.record.repeat_index, 1);
         await decide(first.record.id, actors.approver);
-        const input = { template_id: repeat.id, amount: repeat.amount ?? 100, violation_date: '2025-03-31' };
+        const input = { template_id: repeat.id, amount: Number(repeat.amount) || 100, violation_date: '2025-03-31' };
         const inside = await create(input);
         assert.equal(inside.record.repeat_index, 2);
 

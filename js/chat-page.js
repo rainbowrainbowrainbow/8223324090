@@ -118,10 +118,10 @@
     function _paintUrgentChoice(text) {
         var row = document.getElementById('chatUrgentRow');
         if (!row) return;
-        var logins = (text.match(/@[\w\u0400-\u04FF.-]+/g) || []).map(function (m) { return m.slice(1).toLowerCase(); });
+        var logins = typeof ChatUiHelpers !== 'undefined' ? ChatUiHelpers.mentionedLogins(text) : [];
         var allowed = logins.length > 0 && !_pendingFile && !_editingMsg && !_selfDestructMode
             && typeof canAccess === 'function' && canAccess('chat.mentions.urgent') === true
-            && _chatUsers.some(function (u) { return logins.indexOf(String(u.username).toLowerCase()) !== -1; });
+            && _chatUsers.some(function (u) { return logins.indexOf(u.username) !== -1; });
         row.hidden = !allowed;
         if (!allowed) document.getElementById('chatUrgentMention').checked = false;
     }
@@ -7272,6 +7272,7 @@
             showNotification('Спочатку напишіть повідомлення', 'error');
             return;
         }
+        if (_composerUrgentMention()) showNotification('Позначка «Терміново» не діє для запланованих повідомлень: згадка буде звичайною', 'info');
         var channel = _currentChannel;
         var reply = _replyTo;
         var popup = document.createElement('div');

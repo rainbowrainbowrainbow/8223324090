@@ -35,14 +35,17 @@ test('an unread mention climbs the ladder once, also with two server instances',
     const unread = await makeUser('Unread');
     const reader = await makeUser('Reader');
     const left = await makeUser('Left');
+    const ordinary = await makeUser('Ordinary');
     const { rows: [channel] } = await pool.query(
         'INSERT INTO chat_channels (slug, name) VALUES ($1, $2) RETURNING id', [`ladder-${suffix}`, 'Ladder fixture']);
     channelId = channel.id;
     const { rows: [message] } = await pool.query(
         `INSERT INTO chat_messages (channel_id, user_id, seq, content) VALUES ($1, $2, 7, 'fixture') RETURNING id`, [channelId, sender]);
     await pool.query(`INSERT INTO chat_channel_members (channel_id, user_id, last_read_seq, muted)
-        VALUES ($1, $2, 7, false), ($1, $3, 0, true), ($1, $4, 7, false)`, [channelId, sender, unread, reader]);
+        VALUES ($1, $2, 7, false), ($1, $3, 0, true), ($1, $4, 7, false), ($1, $5, 0, false)`, [channelId, sender, unread, reader, ordinary]);
     await pool.query('INSERT INTO chat_mentions (message_id, user_id) SELECT $1::int, UNNEST($2::int[])', [message.id, [unread, reader, left]]);
+    // An ordinary mention, as chatService.storeMentions writes it: a NULL step is never due.
+    await pool.query('INSERT INTO chat_mentions (message_id, user_id, ladder_step) VALUES ($1, $2, NULL)', [message.id, ordinary]);
 
     const told = [];
     const tick = () => checkChatMentionLadder({
@@ -69,6 +72,6 @@ test('an unread mention climbs the ladder once, also with two server instances',
     await pass(600);
     assert.deepEqual(await twoInstances(), [], 'the ladder ends after Telegram');
 
-    await pool.query('UPDATE chat_mentions SET ladder_step = 0, ladder_at = NOW() - INTERVAL \'2 days\' WHERE message_id = $1', [message.id]);
+    await pool.query('UPDATE chat_mentions SET ladder_step = 0, ladder_at = NOW() - INTERVAL \'2 days\' WHERE message_id = $1 AND user_id <> $2', [message.id, ordinary]);
     assert.deepEqual(await twoInstances(), [], 'a step found a day late is closed silently');
 });

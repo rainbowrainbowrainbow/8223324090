@@ -1771,6 +1771,7 @@ function renderProfileWorkBase() {
             <h2 id="workBaseProfessionsTitle">Робоча база</h2>
             <p>Професію ще не призначено. Чек-листи й матеріали з’являться після призначення.</p>
             ${admissions}
+            <p><a class="profile-inline-switch" href="/job-instructions">Мої посадові інструкції</a></p>
         </section>
     </div>`;
     }
@@ -1780,6 +1781,11 @@ function renderProfileWorkBase() {
             ${professions.length > 1 ? `<div class="profile-work-base-roster" role="group" aria-label="Перемикач професій">${professions.join('')}</div>`
                 : professions.length ? `<div class="profile-work-base-roster">${professions[0]}</div>` : '<p>Професії ще не призначено.</p>'}
             ${admissions}
+        </section>
+        <section class="profile-work-panel" aria-labelledby="workBaseInstructionsTitle">
+            <h2 id="workBaseInstructionsTitle">Посадові інструкції</h2>
+            <p>Обов’язки, правила й норма перерв для ваших посад. Там само можна позначити «Ознайомлений».</p>
+            <a class="profile-inline-switch" href="/job-instructions">Відкрити мої інструкції</a>
         </section>
         <section id="work-base-checklists" class="profile-work-panel" tabindex="-1" aria-labelledby="workBaseChecklistsTitle">
             <h2 id="workBaseChecklistsTitle">Чек-листи професій</h2>

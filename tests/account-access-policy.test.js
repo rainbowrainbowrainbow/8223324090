@@ -169,7 +169,7 @@ test('capability snapshot preserves compatibility maps and structured decisions'
         action_denylist: ['export_data']
     });
 
-    assert.equal(Object.keys(snapshot.pages).length, 44);
+    assert.equal(Object.keys(snapshot.pages).length, 45);
     assert.equal(snapshot.pages['/kitchen-queue'], true);
     assert.equal(snapshot.pages['/copilot'], undefined);
     const streamActionKeys = new Set(require('../config/permissionRegistry').ACTION_PERMISSIONS
@@ -231,7 +231,7 @@ test('strict account writes reject deprecated actions and non-configurable page 
         );
     }
 
-    for (const key of ['/dashboard', '/profile', '/game', '/quiz', '/room', '/shop']) {
+    for (const key of ['/dashboard', '/profile', '/job-instructions', '/game', '/quiz', '/room', '/shop']) {
         assert.throws(
             () => normalizeCapabilityList([key], 'page', {
                 strict: true,

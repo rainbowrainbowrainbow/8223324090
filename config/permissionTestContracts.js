@@ -97,6 +97,7 @@ const PAGE_PERMISSION_TEST_CONTRACTS = Object.freeze({
     '/reports': pageContract('/reports'),
     '/game': pageContract('/game', { configurable: false, notes: 'Personal/gamification surface, governed by session rules.' }),
     '/profile': pageContract('/profile', { configurable: false, notes: 'Self-service profile, governed by session ownership.' }),
+    '/job-instructions': pageContract('/job-instructions', { configurable: false, notes: 'Own job instructions, governed by the linked staff card.' }),
     '/quiz': pageContract('/quiz', { configurable: false, notes: 'Personal/gamification surface, governed by session rules.' }),
     '/room': pageContract('/room', { configurable: false, notes: 'Personal/gamification surface, governed by session rules.' }),
     '/shop': pageContract('/shop', { configurable: false, notes: 'Personal/gamification surface, governed by session rules.' })

@@ -125,6 +125,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/category-look.css` | timeline | `shell` | active | Shared colours and icon chip of a product category, by its chosen or default colour. |
 | `css/timeline-board.css` | timeline | `shell` | active | Desktop presentation of the park animator timeline: heading, toolbar, grid frame, event cards and legend. |
 | `css/timeline.css` | timeline | `shell` | active | Root booking timeline styles. |
+| `css/job-instructions.css` | job-instructions | `page-scoped` | active | Job instructions page styles. |
 | `css/training.css` | training | `page-scoped` | active | Training workspace styles for materials, tests, progress, leaderboard, and onboarding. |
 | `landing/style.css` | landing | `landing-scoped-large` | active-large | Public landing site styles outside the authenticated CRM CSS directory. |
 

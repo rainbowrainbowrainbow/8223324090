@@ -117,8 +117,7 @@ function loadTab(hub, id, url, user = JSON.parse(hub.store.get(USER_KEY))) {
         'let announcedSharedUser = null;',
         ...['readAuthBootstrapStoredUser', 'authBootstrapUsersShareIdentity', 'hasNewerSharedBusinessContext',
             'syncWorkingRoleToCurrentUser', 'synchronizeSharedBusinessRoute',
-            'restoreAnnouncedSharedUser', 'handleCrossTabAuthStorageChange']
-            .filter(name => AUTH_CODE.includes(`function ${name}(`)).map(authFunction)
+            'restoreAnnouncedSharedUser', 'handleCrossTabAuthStorageChange'].map(authFunction)
     ].join('\n'), context, { filename: 'js/auth.js' });
     const tab = { context, calls, location };
     hub.tabs.set(id, tab);

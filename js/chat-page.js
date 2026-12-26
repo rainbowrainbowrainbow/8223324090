@@ -450,6 +450,9 @@
     var _catchUpRunning = null;
     var _catchUpAgain = false;
     var _lastCatchUpAt = 0;
+    var OFFLINE_GRACE_MS = 5000; // a short break is only a reconnect
+    var OFFLINE_POLL_MS = 12000;
+    var _pollTimer = null;
     var _joinedChannelIds = new Map();
     var _channelListRefresh = null;
     var _channelListRefreshTimer = 0;
@@ -1969,6 +1972,7 @@
 
         // Connect WebSocket
         if (typeof ParkWS !== 'undefined') ParkWS.connect();
+        _pollUntilLive();
         _chatBootStep('ws:start');
 
         // Load channels and messages
@@ -5301,10 +5305,11 @@
     // Reconnect: send the outbox, then catch up on everything missed meanwhile.
     window.addEventListener('wsStatusChange', function (e) {
         if (e.detail && e.detail.connected) {
+            _stopPolling();
             _drainOutbox();
             _syncChannelSubscriptions();
             _catchUp();
-        }
+        } else _pollUntilLive();
     });
     window.addEventListener('online', function () { _catchUp(); });
     // Back in the window: what arrived meanwhile is read now. A touch covers phones that skip the focus event.
@@ -7239,7 +7244,7 @@
 
     async function _toggleReaction(messageId, emoji) {
         try {
-            var msgEl = document.querySelector('[data-message-id="' + messageId + '"]');
+            var msgEl = _bubbleById(messageId);
             var existingChip = msgEl && Array.from(msgEl.querySelectorAll('.chat-reaction-chip.own')).some(function (chip) {
                 return chip.dataset.emoji === emoji;
             });
@@ -7267,7 +7272,7 @@
     var _selfDestructMode = null; // null or minutes
 
     function _startCountdownBadge(msgId, minutes) {
-        var msgEl = document.querySelector('[data-message-id="' + msgId + '"]');
+        var msgEl = _bubbleById(msgId);
         if (!msgEl) return;
         msgEl.classList.add('ephemeral-message');
 
@@ -8723,12 +8728,12 @@
                 break;
             }
             case 'chat:important': {
-                var impEl = document.querySelector('[data-message-id="' + payload.messageId + '"]');
+                var impEl = _bubbleById(payload.messageId);
                 if (impEl) impEl.classList.toggle('important', payload.important);
                 break;
             }
             case 'chat:booking-preview': {
-                var bpEl = document.querySelector('[data-message-id="' + payload.messageId + '"]');
+                var bpEl = _bubbleById(payload.messageId);
                 if (bpEl && !bpEl.querySelector('.chat-booking-preview') && payload.bookingPreview) {
                     var bubble = bpEl.querySelector('.chat-bubble-content');
                     if (bubble) {
@@ -8899,7 +8904,7 @@
 
     function _onLinkPreview(payload) {
         if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
-        var msgEl = document.querySelector('[data-message-id="' + payload.messageId + '"]');
+        var msgEl = _bubbleById(payload.messageId);
         if (!msgEl) return;
         var contentEl = msgEl.querySelector('.chat-bubble-content');
         if (!contentEl) return;
@@ -8981,7 +8986,7 @@
 
     function _onReaction(payload) {
         if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
-        var msgEl = document.querySelector('[data-message-id="' + payload.messageId + '"]');
+        var msgEl = _bubbleById(payload.messageId);
         if (!msgEl) return;
 
         var existingReactions = msgEl.querySelector('.chat-reactions');
@@ -9400,6 +9405,27 @@
             } while (_catchUpAgain);
         })().then(function () { _catchUpRunning = null; });
         return _catchUpRunning;
+    }
+
+    // Without the live connection messages still arrive: ask the server until it is back.
+    // Every failed reconnect reports "offline" again, so a running wait is left alone.
+    function _pollUntilLive() {
+        if (_pollTimer) return;
+        var wait = function (ms) {
+            var timer = _pollTimer = setTimeout(function () {
+                if (_pollTimer !== timer) return;
+                if (typeof ParkWS !== 'undefined' && ParkWS.isConnected()) { _stopPolling(); return; }
+                wait(OFFLINE_POLL_MS);
+                // A hidden tab catches up when it is shown again.
+                if (document.visibilityState === 'visible') _catchUp();
+            }, ms);
+        };
+        wait(OFFLINE_GRACE_MS);
+    }
+
+    function _stopPolling() {
+        clearTimeout(_pollTimer);
+        _pollTimer = null;
     }
 
     async function _catchUpOnce(withList) {

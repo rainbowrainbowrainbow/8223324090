@@ -156,3 +156,65 @@ describe('removing a person from the channel', () => {
         assert.equal(chat.sent('DELETE', /\/channels\/7\/members\/9$/).length, 1);
     });
 });
+
+describe('without the live connection', () => {
+    it('asks for new messages until the connection is back, only while the tab is visible', async () => {
+        const chat = await setup();
+        let live = false;
+        chat.window.ParkWS.isConnected = () => live;
+        const status = (connected) => chat.window.dispatchEvent(new chat.window.CustomEvent('wsStatusChange', { detail: { connected } }));
+        const tick = async () => { const timer = chat.timers.pop(); timer.fn(); await chat.flush(20); return timer.ms; };
+        const asked = () => chat.sent('GET', /\/channels\/7\/changes/).length;
+        const missed = [message(101, 2), message(102, 3), message(103, 4)];
+        chat.route('GET', /\/channels\/7\/changes\?/, () => jsonResponse(200, { messages: missed, changed: [], cursor: 'x', hasMore: false }));
+        chat.timers.length = 0;
+        chat.requests.length = 0;
+
+        status(false);
+        status(false); // every failed reconnect reports it again
+        assert.deepEqual(chat.timers.map((timer) => timer.ms), [5000]);
+        await tick();
+        assert.equal(asked(), 1);
+        await tick();
+        assert.equal(asked(), 2);
+        const shown = [...chat.doc.querySelectorAll('#chatMessages .chat-message')].map((el) => Number(el.dataset.messageId));
+        assert.deepEqual(shown, [100, 101, 102, 103], 'once each and in order');
+
+        Object.defineProperty(chat.doc, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        assert.ok(await tick() <= 15000);
+        assert.equal(asked(), 2, 'a hidden tab asks nothing');
+        Object.defineProperty(chat.doc, 'visibilityState', { configurable: true, get: () => 'visible' });
+
+        live = true;
+        const late = chat.timers.at(-1);
+        status(true);
+        await chat.flush(20);
+        assert.equal(asked(), 3, 'one catch-up on reconnect');
+        const waiting = chat.timers.length;
+        late.fn();
+        await chat.flush();
+        assert.equal(asked(), 3);
+        assert.equal(chat.timers.length, waiting, 'the polling is over');
+    });
+});
+
+describe('a message that is also listed in a reminder or a pinned row', () => {
+    it('gets the reaction itself', async () => {
+        const chat = await setup();
+        const row = chat.doc.createElement('div');
+        row.dataset.messageId = '100';
+        chat.doc.body.prepend(row);
+        chat.receive.handleChatEvent({
+            eventType: 'chat:reaction',
+            payload: { channelId: 7, messageId: 100, reactions: [{ emoji: '👍', count: 1, users: [{ userId: OTHER }] }] }
+        });
+        await chat.flush();
+        assert.equal(row.innerHTML, '');
+        assert.match(chat.bubble(100).querySelector('.chat-reactions').textContent, /👍/);
+    });
+
+    it('is never looked up by its id alone', () => {
+        const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../js/chat-page.js'), 'utf8');
+        assert.doesNotMatch(source, /querySelector\('\[data-message-id/);
+    });
+});

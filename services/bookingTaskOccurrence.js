@@ -159,7 +159,7 @@ async function createBookingActionOnce(pool, { operation, businessContext, booki
             if (open.length > 1 || unresolved.length) result = { disposition: 'review' };
             else if (open.length || final) result = { disposition: 'existing', task: open[0] || final };
             else {
-                const payload = typeof fields === 'function' ? fields(booking) : fields;
+                const payload = typeof fields === 'function' ? await fields(booking, client) : fields;
                 const task = await createTask({
                     ...payload, businessContext, source_type: 'booking', source_id: booking.id,
                     control_meta: { ...payload.control_meta, bookingAction: bookingActionIdentity(operation, booking) }

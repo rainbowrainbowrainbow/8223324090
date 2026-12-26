@@ -3,6 +3,7 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { businessRecipientSql } = require('./businessUserAccess');
 const { createLogger } = require('../utils/logger');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
+const { pickShiftTaskOwner, shiftOwnerFields, workdayMoments } = require('./shiftTaskOwner');
 
 const log = createLogger('GraduationOpsAutomation');
 
@@ -455,6 +456,16 @@ async function upsertAutomationState(query, quoteId, key, patch = {}) {
     return result.rows[0];
 }
 
+/** When nobody is named: keep the person the task already has, otherwise the manager or admin on shift. */
+async function fallbackTaskOwner(query, existing, businessContext) {
+    if (existing?.owner_user_id) return existing;
+    const now = Date.now();
+    const { owner } = await pickShiftTaskOwner(query, {
+        businessContext, professions: ['manager', 'admin'], at: workdayMoments(null, now), now
+    });
+    return owner ? shiftOwnerFields(owner) : existing;
+}
+
 async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
     const businessContext = graduationAutomationBusinessContext(data.businessContext || data.business_context);
     const existing = await findAutomationTask(query, sourceType, quoteId, businessContext);
@@ -466,8 +477,10 @@ async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
         bookingId: data.bookingId || null,
         lifecycle: data.lifecycle || 'active'
     };
-    const assignedTo = data.assignedTo || data.owner?.name || data.owner?.username || null;
-    const ownerUserId = data.ownerUserId || data.owner?.id || null;
+    const named = data.assignedTo || data.ownerUserId || data.owner?.id;
+    const fallback = named ? null : await fallbackTaskOwner(query, existing, businessContext);
+    const assignedTo = data.assignedTo || data.owner?.name || data.owner?.username || fallback?.assigned_to || null;
+    const ownerUserId = data.ownerUserId || data.owner?.id || fallback?.owner_user_id || null;
     const params = [
         data.title,
         data.description || null,
@@ -1041,6 +1054,7 @@ async function dispatchDuePrintReminders(options = {}) {
 }
 
 module.exports = {
+    resolveFirstUserByRoles,
     AUTOMATION_CAPSULE,
     AUTOMATION_PRINT,
     AUTOMATION_ROSTER,

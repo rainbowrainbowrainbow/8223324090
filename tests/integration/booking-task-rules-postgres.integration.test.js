@@ -352,8 +352,12 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.equal((await db.query('SELECT status FROM tasks WHERE id = $1', [repeatSizes.task.id])).rows[0].status, 'done');
     assert.equal((await db.query('SELECT status FROM tasks WHERE id = $1', [tshirtOrder.id])).rows[0].status, 'todo');
 
+    // The alert covers bookings of yesterday and today, so the fixtures use yesterday in Kyiv.
+    const { getKyivDateStr } = require('../../services/booking');
+    const previousDay = new Date(Date.parse(`${getKyivDateStr()}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const { bookingInstant } = require('../../services/bookingTaskRuleDecision');
     await booking('rule-cleaning');
-    await db.query("UPDATE bookings SET date = '2020-01-01' WHERE id = 'rule-cleaning'");
+    await db.query("UPDATE bookings SET date = $1 WHERE id = 'rule-cleaning'", [previousDay]);
     const { ensureBookingCleaningTask } = require('../../services/bookingCleaningTask');
     const cleaning = await Promise.all(['Черга', 'Планувальник'].map(source => ensureBookingCleaningTask(db, {
         bookingId: 'rule-cleaning', businessContext: context, fields: { title: `Прибирання: ${source}` }
@@ -363,7 +367,7 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.equal(cleaning[0].task.sla_minutes, 15);
     const cleaningId = cleaning[0].task.id;
     await db.query(`INSERT INTO cleaning_tasks(booking_id, room, scheduled_at)
-        VALUES ('rule-cleaning', 'rule-cleaning', '2020-01-01 18:00:00')`);
+        VALUES ('rule-cleaning', 'rule-cleaning', $1)`, [`${previousDay} 18:00:00`]);
     const cleaningAlerts = async () => {
         const response = await fetch(base + '/api/dashboard/widgets/exceptions?businessContext=event_genix', { headers: { authorization } });
         assert.equal(response.status, 200);
@@ -381,20 +385,20 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     await booking(cleaningGroupIds[1], { time: '18:30' });
     await booking(cleaningGroupIds[2]);
     await db.query(`
-        UPDATE bookings SET date = '2020-01-01', room = 'Shared label',
+        UPDATE bookings SET date = $3, room = 'Shared label',
             room_resource_id = CASE WHEN id = $2 THEN 'other-cleaning-room' ELSE 'shared-cleaning-room' END
-        WHERE id = ANY($1::text[])`, [cleaningGroupIds, cleaningGroupIds[2]]);
+        WHERE id = ANY($1::text[])`, [cleaningGroupIds, cleaningGroupIds[2], previousDay]);
     await db.query(`
         WITH group_fixture AS (
             INSERT INTO banquet_groups(id,business_context,primary_booking_id,date,guest_arrival_time,room,room_resource_id)
-            VALUES ('rule-cleaning-group',$1,$2,'2020-01-01','17:00','Shared label','shared-cleaning-room') RETURNING id
+            VALUES ('rule-cleaning-group',$1,$2,$5,'17:00','Shared label','shared-cleaning-room') RETURNING id
         )
         INSERT INTO banquet_group_bookings(group_id,business_context,booking_id,role)
         SELECT group_fixture.id,$1,m.booking_id,m.role FROM group_fixture
         CROSS JOIN (VALUES ($2::text,'primary'),($3::text,'kitchen'),($4::text,'activity')) m(booking_id,role)`,
-    [context, ...cleaningGroupIds]);
+    [context, ...cleaningGroupIds, previousDay]);
     const cleanRoom = (bookingId, time) => ensureBookingCleaningTask(db, {
-        bookingId, businessContext: context, now: Date.parse(`2020-01-01T${time}:00+02:00`),
+        bookingId, businessContext: context, now: bookingInstant(previousDay, time),
         fields: { title: 'Прибирання: Shared label' }
     }, createTask);
     assert.equal((await cleanRoom(cleaningGroupIds[0], '18:05')).task, undefined);
@@ -406,10 +410,10 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.notEqual(firstRoom.task.id, otherRoom.task.id);
     const sharedRoomDeadline = await db.query("SELECT deadline AT TIME ZONE 'UTC' AS deadline FROM tasks WHERE id = $1",
         [firstRoom.task.id]);
-    assert.equal(sharedRoomDeadline.rows[0].deadline.toISOString(), '2020-01-01T17:45:00.000Z');
+    assert.equal(sharedRoomDeadline.rows[0].deadline.getTime(), bookingInstant(previousDay, '19:45'));
 
     await db.query(`INSERT INTO cleaning_tasks(booking_id, room, scheduled_at)
-        VALUES ($1, 'Shared label', '2020-01-01 19:30:00')`, [cleaningGroupIds[1]]);
+        VALUES ($1, 'Shared label', $2)`, [cleaningGroupIds[1], `${previousDay} 19:30:00`]);
     assert.deepEqual(new Set((await cleaningAlerts()).map(alert => alert.taskId)), new Set([firstRoom.task.id, otherRoom.task.id]));
     assert.equal((await cleaningAlerts()).length, 2);
     await db.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [cleaningGroupIds[0]]);
@@ -419,8 +423,6 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.deepEqual((await cleaningAlerts()).map(alert => alert.taskId), [otherRoom.task.id]);
 
     const { checkCleaningTasks } = require('../../services/scheduler');
-    const { getKyivDateStr } = require('../../services/booking');
-    const previousDay = new Date(Date.parse(`${getKyivDateStr()}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
     await booking('rule-cleaning-scheduler-previous-day');
     await db.query("UPDATE bookings SET date = $1 WHERE id = 'rule-cleaning-scheduler-previous-day'", [previousDay]);
     await checkCleaningTasks();

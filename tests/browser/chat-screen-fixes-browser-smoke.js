@@ -222,6 +222,42 @@ function greyPng(width, height) {
 }
 
 const CHECKS = {
+    // A reaction or a longer edit makes the last message taller: it stays whole for whoever reads the end.
+    async grow(browser, baseUrl) {
+        for (const [name, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+            const chat = await openChat(browser, baseUrl, device, { messages: { 1: makeMessages(40) } });
+            const { page } = chat;
+            const send = (eventType, payload) => page.evaluate(detail => {
+                window.dispatchEvent(new CustomEvent('ws:chat', { detail }));
+            }, { eventType, payload });
+            const look = () => page.evaluate(() => {
+                const list = document.getElementById('chatMessages');
+                return { top: Math.round(list.scrollTop), below: Math.round(list.scrollHeight - list.scrollTop - list.clientHeight) };
+            });
+            const last = await page.locator('#chatMessages .chat-message').last().getAttribute('data-message-id');
+            const react = emoji => send('chat:reaction', { channelId: 1, messageId: Number(last), reactions: [{ emoji, count: 1, users: ['anna'] }] });
+            const rewrite = content => send('chat:edit', { channelId: 1, messageId: Number(last), content });
+            await page.waitForTimeout(400);
+            assert.ok((await look()).below < 2, `${name}: opened at the end`);
+            await react('👍');
+            await page.locator('#chatMessages .chat-reaction-chip').waitFor();
+            await page.waitForTimeout(200);
+            await shot(page, `grow-${name}`);
+            assert.ok((await look()).below < 2, `${name}: the reaction is whole`);
+            await rewrite('Перший рядок\nДругий\nТретій\nЧетвертий');
+            await page.waitForTimeout(200);
+            assert.ok((await look()).below < 2, `${name}: the edited text is whole`);
+            // Whoever scrolled up a little is left alone.
+            await page.evaluate(() => { document.getElementById('chatMessages').scrollTop -= 60; });
+            await page.waitForTimeout(200);
+            const above = await look();
+            await rewrite('Перший рядок\nДругий\nТретій\nЧетвертий\nПʼятий');
+            await page.waitForTimeout(200);
+            assert.equal((await look()).top, above.top, `${name}: reading above the end does not jump`);
+            assert.deepEqual(chat.state.errors, []);
+            await chat.close();
+        }
+    },
     // Typing (mine or somebody else's) moves neither the messages nor the background; «друкує» stands in the header and the list.
     async typing(browser, baseUrl) {
         const zoomed = { ...DESKTOP, viewport: { width: 1024, height: 640 }, deviceScaleFactor: 1.25 };
@@ -484,6 +520,186 @@ const CHECKS = {
             assert.deepEqual(chat.state.errors, []);
             await chat.close();
         }
+    },
+
+    // «/» opens the templates: arrows move, Enter takes the highlighted one and sends nothing, Escape closes.
+    async slash(browser, baseUrl) {
+        const templates = ['адреса', 'аванс', 'акція'].map((shortcut, i) => ({ id: i + 1, shortcut, content: `Текст ${shortcut}` }));
+        const chat = await openChat(browser, baseUrl, DESKTOP, { routes: [[/GET \/api\/chat\/templates$/, route => json(route, templates)]] });
+        const { page } = chat;
+        const active = () => page.locator('.chat-slash-item.active .chat-slash-cmd').innerText();
+        const input = page.locator('#chatInput');
+        await input.focus();
+        await page.keyboard.type('/а');
+        await page.waitForSelector('.chat-slash-popup');
+        assert.equal(await active(), '/адреса');
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await active(), '/аванс');
+        await shot(page, 'slash');
+        await page.keyboard.press('ArrowUp');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await active(), '/акція');
+        await page.keyboard.press('Enter');
+        assert.equal(await input.inputValue(), 'Текст акція');
+        assert.equal(await page.locator('.chat-slash-popup').isVisible(), false);
+        await input.fill('');
+        await page.keyboard.type('/ав');
+        await page.keyboard.press('Tab');
+        assert.equal(await input.inputValue(), 'Текст аванс');
+        await input.fill('');
+        await page.keyboard.type('/');
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('.chat-slash-popup').isVisible(), false);
+        assert.equal(await input.inputValue(), '/');
+        assert.deepEqual(chat.state.writes.filter(write => /messages$/.test(write.call)), [], 'nothing was sent');
+        assert.deepEqual(chat.state.errors, []);
+        await chat.close();
+    },
+
+    // A template is deleted after a question, by its button or by Delete; the built-in line has no button.
+    async template(browser, baseUrl) {
+        for (const viewport of [DESKTOP, PHONE]) {
+            const templates = ['адреса', 'аванс', 'акція'].map((shortcut, i) => ({ id: i + 1, shortcut, content: `Дуже довгий текст шаблону ${shortcut} для перевірки рядка` }));
+            let refuse = false;
+            const deleted = [];
+            const chat = await openChat(browser, baseUrl, viewport, { routes: [
+                [/GET \/api\/chat\/templates$/, route => json(route, templates)],
+                [/DELETE \/api\/chat\/templates\/\d+$/, route => {
+                    if (refuse) return json(route, { error: 'x' }, 500);
+                    deleted.push(Number(route.request().url().split('/').pop()));
+                    return json(route, { success: true });
+                }]
+            ] });
+            const { page } = chat;
+            const names = () => page.locator('.chat-slash-cmd').allInnerTexts();
+            const input = page.locator('#chatInput');
+            await input.focus();
+            await page.keyboard.type('/');
+            await page.waitForSelector('.chat-slash-popup');
+            assert.equal(await page.locator('.chat-slash-delete').count(), 3);
+            assert.equal(await page.locator('.chat-slash-item', { hasText: '/шаблон' }).locator('.chat-slash-delete').count(), 0);
+            const box = await page.locator('.chat-slash-delete').first().boundingBox();
+            assert.ok(box.width >= 44 && box.height >= 44 && box.x + box.width <= viewport.viewport.width, JSON.stringify(box));
+            await shot(page, `template-${viewport === PHONE ? 'phone' : 'desktop'}`);
+
+            // «Скасувати» leaves everything as it was.
+            await page.locator('.chat-slash-delete').nth(1).click();
+            await page.getByRole('button', { name: 'Скасувати' }).click();
+            await page.waitForSelector('.chat-slash-popup', { state: 'visible' });
+            assert.deepEqual(deleted, []);
+            assert.equal(await input.inputValue(), '/');
+
+            await page.locator('.chat-slash-delete').nth(1).click();
+            await page.locator('.confirm-overlay').getByRole('button', { name: 'Видалити' }).click();
+            await page.waitForFunction(() => document.querySelectorAll('.chat-slash-delete').length === 2);
+            assert.deepEqual(deleted, [2]);
+            assert.deepEqual(await names(), ['/адреса', '/акція', '/шаблон']);
+
+            await page.keyboard.press('Delete');
+            await page.locator('.confirm-overlay').getByRole('button', { name: 'Видалити' }).click();
+            await page.waitForFunction(() => document.querySelectorAll('.chat-slash-delete').length === 1);
+            assert.deepEqual(deleted, [2, 1]);
+            assert.deepEqual(chat.state.errors, []);
+
+            // A refusal keeps the template.
+            refuse = true;
+            await page.locator('.chat-slash-delete').first().click();
+            await page.locator('.confirm-overlay').getByRole('button', { name: 'Видалити' }).click();
+            await page.getByText('Шаблон не видалено').first().waitFor();
+            assert.deepEqual(await names(), ['/акція', '/шаблон']);
+            assert.equal(await input.inputValue(), '/');
+            await chat.close();
+        }
+    },
+
+    // The first own message of the day gets «Сьогодні» above it, the second one does not.
+    async today(browser, baseUrl) {
+        const old = makeMessages(3).map(row => ({ ...row, createdAt: new Date(Date.now() - 86400000).toISOString() }));
+        let id = 1100;
+        const send = (route, request) => {
+            id += 1;
+            const body = JSON.parse(request.postData());
+            return json(route, { ...old[1], ...body, id, seq: id - 1090, createdAt: new Date().toISOString() }, 201);
+        };
+        const chat = await openChat(browser, baseUrl, PHONE, { messages: { 1: old }, routes: [[/POST .*\/channels\/1\/messages$/, send]] });
+        const { page } = chat;
+        const days = () => page.locator('.chat-date-divider').allInnerTexts();
+        assert.deepEqual((await days()).map(text => text.toLowerCase()), ['вчора']);
+        for (const text of ['Доброго ранку', 'І ще одне']) {
+            await page.fill('#chatInput', text);
+            await page.click('#chatSendBtn');
+            await page.locator('.chat-message', { hasText: text }).waitFor();
+            await page.waitForTimeout(700);
+            assert.deepEqual((await days()).map(day => day.toLowerCase()), ['вчора', 'сьогодні']);
+        }
+        const above = await page.locator('.chat-message', { hasText: 'Доброго ранку' })
+            .evaluate(el => (el.previousElementSibling || el.parentElement.previousElementSibling).className);
+        assert.match(above, /chat-date-divider/);
+        await shot(page, 'today');
+        assert.deepEqual(chat.state.errors, []);
+        await chat.close();
+    },
+
+    // Two people with one short name differ by their job; the others stay without it.
+    async namesakes(browser, baseUrl) {
+        const people = [
+            { ...CHAT_USERS[0], position: 'Керівник' },
+            { id: 2, username: 'ira.one', displayName: 'Іра Коваль', position: 'Аніматор' },
+            { id: 3, username: 'ira.two', displayName: 'Іра Кравець', position: 'Адміністратор' },
+            { id: 4, username: 'andriy', displayName: 'Андрій Тестовий', position: 'Кухар' }
+        ];
+        const list = makeMessages(3).map((row, i) => ({
+            ...row, userId: people[i + 1].id, username: people[i + 1].username, displayName: people[i + 1].displayName
+        }));
+        for (const [name, device] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+            const chat = await openChat(browser, baseUrl, device, {
+                messages: { 1: list }, routes: [[/GET \/api\/chat\/users$/, route => json(route, people)]]
+            });
+            const { page } = chat;
+            await page.waitForTimeout(500);
+            const names = await page.locator('.chat-bubble-username').evaluateAll(els => els.map(el => {
+                const job = el.parentElement.querySelector('.chat-name-job');
+                return el.textContent + (job && job.getClientRects().length ? ` ${job.textContent}` : '');
+            }));
+            await shot(page, `namesakes-${name}`);
+            assert.deepEqual(names.map(text => text.replace(/\s+/g, ' ').trim()), ['Іра К. Аніматор', 'Іра К. Адміністратор', 'Андрій Т.']);
+            assert.deepEqual(chat.state.errors, []);
+            await chat.close();
+        }
+    },
+
+    // Turning the phone, with and without the keyboard, keeps the input and the last message on the screen.
+    async rotate(browser, baseUrl) {
+        const chat = await openChat(browser, baseUrl, PHONE, { messages: { 1: makeMessages(40) } });
+        const { page } = chat;
+        const check = async (label) => {
+            await page.waitForTimeout(500);
+            const now = await page.evaluate(() => {
+                const bottom = selector => Math.round(document.querySelector(selector).getBoundingClientRect().bottom);
+                return {
+                    input: bottom('.chat-input-area'), feed: bottom('#chatMessages'), last: bottom('#chatMessages .chat-message:last-of-type'),
+                    visible: Math.round(window.__phone.visibleBottom()), wide: document.documentElement.scrollWidth - window.innerWidth
+                };
+            });
+            await shot(page, `rotate-${label}`);
+            const text = `${label} ${JSON.stringify(now)}`;
+            assert.ok(now.input <= now.visible + 1, `the input is visible: ${text}`);
+            assert.ok(now.last <= now.feed + 1, `the last message is visible: ${text}`);
+            assert.ok(now.wide <= 0, `no sideways scroll: ${text}`);
+        };
+        await check('portrait');
+        await page.setViewportSize({ width: 844, height: 390 });
+        await check('landscape');
+        await page.locator('#chatInput').focus();
+        await page.evaluate(() => window.__phone.show(200));
+        await check('landscape-keyboard');
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.evaluate(() => window.__phone.show(330));
+        await check('portrait-keyboard');
+        await page.evaluate(() => { document.activeElement.blur(); window.__phone.show(0, 0); });
+        await check('portrait-again');
+        assert.deepEqual(chat.state.errors, []);
+        await chat.close();
     }
 };
 

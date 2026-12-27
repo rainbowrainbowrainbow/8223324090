@@ -152,7 +152,8 @@ async function loadEmployeeSalary(db, staffId, range, { now = new Date() } = {})
         loadEmployeeAttendance(db, staffId, range),
         db.query(`SELECT COALESCE(violation_date::text, created_at::date::text) AS date,
                          violation_date::text AS "violationDate", type, amount, reason,
-                         COALESCE(status, 'applied') AS status, rule_code AS "ruleCode"
+                         COALESCE(status, 'applied') AS status, rule_code AS "ruleCode",
+                         deduction_source AS "deductionSource"
                   FROM salary_adjustments WHERE staff_id = $1 AND month = $2
                   ORDER BY COALESCE(violation_date, created_at::date), id`, [staffId, range.month])
     ]);
@@ -208,8 +209,8 @@ async function loadEmployeeSalary(db, staffId, range, { now = new Date() } = {})
         balance: amount(totals?.outstandingAmount),
         legacyAccounted: settlement?.legacy?.legacyAccounted === true,
         detail,
-        adjustments: adjustmentResult.rows.map(({ date, type, amount: value, reason, status }) =>
-            ({ date, type, amount: amount(value), reason, status })),
+        adjustments: adjustmentResult.rows.map(({ date, type, amount: value, reason, status, deductionSource }) =>
+            ({ date, type, amount: amount(value), reason, status, ...(deductionSource ? { deductionSource } : {}) })),
         late,
         installments: (settlement?.installments || []).map(item => ({
             kind: item.kind,

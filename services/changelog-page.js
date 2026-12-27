@@ -2,6 +2,8 @@
 
 const express = require('express');
 const { version: runtimeVersion } = require('../package.json');
+const { getReleaseMetadata } = require('./release');
+const archivedReleases = require('./changelog-releases.json');
 const fs = require('node:fs');
 const path = require('node:path');
 const { REPOSITORY, VERSION, publishedEntry, escapeHtml, notesBody, renderEntry } = require('./release-changelog');
@@ -62,12 +64,31 @@ async function fetchPublishedEntries(fetchImpl) {
     }
 }
 
-function createCatalog({ fetchImpl = fetch, now = Date.now, readFile = fs.readFileSync } = {}) {
+// Preserve the verified production history across cold starts and GitHub outages.
+// The in-flight release only becomes visible on a verified production deployment.
+function bundledEntries(live) {
+    const entries = new Map(archivedReleases.map(entry => [entry.version, entry]));
+    if (live.version === '0.86.56' && live.releaseLabel === 'Актуальний журнал змін'
+        && live.deploymentMetadata?.complete && live.sourceBranch === 'codex/eventgenix-production'
+        && !live.testMode && /^[a-f0-9]{40}$/.test(live.commitSha)) {
+        entries.set(live.version, {
+            version: live.version, sha: live.commitSha, year: '2026', label: live.releaseLabel,
+            notes: [{
+                title: 'Що нового',
+                text: 'На екрані входу й у повному архіві знову видно пропущені випуски. Зміни в бронюваннях, промокодах і звітах зібрані у випуску 0.86.55.'
+            }]
+        });
+    }
+    return entries;
+}
+
+function createCatalog({ fetchImpl = fetch, now = Date.now, readFile = fs.readFileSync, live = getReleaseMetadata() } = {}) {
+    const bundled = bundledEntries(live);
     const fastRefreshUntil = now() + 2 * 60 * 1000;
     let legacy;
     let legacyMarkdown;
     let legacyYears;
-    let published = [];
+    let published = [...bundled.values()].sort(compareVersion);
     let nextRefresh = 0;
     let pending;
 
@@ -75,8 +96,13 @@ function createCatalog({ fetchImpl = fetch, now = Date.now, readFile = fs.readFi
         if (!legacy) legacy = parseLegacyArchive(readFile(path.join(__dirname, '../changelog-history.fragment'), 'utf8'));
         if (!pending && now() >= nextRefresh) {
             pending = fetchPublishedEntries(fetchImpl).then(entries => {
-                published = entries;
-                const currentListed = entries.some(entry => entry.version === runtimeVersion)
+                const merged = new Map(bundled);
+                for (const entry of entries) {
+                    const known = bundled.get(entry.version);
+                    if (!known || known.sha === entry.sha) merged.set(entry.version, entry);
+                }
+                published = [...merged.values()].sort(compareVersion);
+                const currentListed = published.some(entry => entry.version === runtimeVersion)
                     || legacy.some(entry => entry.version === runtimeVersion);
                 nextRefresh = now() + (!currentListed && now() < fastRefreshUntil ? 15000 : CACHE_TTL);
             }).catch(() => {
@@ -85,7 +111,8 @@ function createCatalog({ fetchImpl = fetch, now = Date.now, readFile = fs.readFi
                 pending = undefined;
             });
         }
-        await pending;
+        // A complete local copy can serve the first request while GitHub refreshes.
+        if (!bundled.has(live.version)) await pending;
         return { legacy, published };
     }
 

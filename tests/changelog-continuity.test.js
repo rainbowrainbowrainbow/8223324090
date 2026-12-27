@@ -85,7 +85,41 @@ test('a provider outage keeps the last known catalog and a cold outage keeps the
     time += 300001;
     assert.match((await catalog()).html, /v0\.90\.1/);
     const cold = createCatalog({ fetchImpl });
-    assert.match((await cold()).html, /v0\.83\.84/);
+    assert.match((await cold()).html, /v0\.86\.55 — Бронювання, промокоди та звіти/);
+    assert.match((await cold({ version: '0.83.84' })).html, /v0\.83\.84/);
+});
+
+test('cold production login, archive, year and Markdown include the shipped notes without waiting for GitHub', async () => {
+    const running = { ...live, version: '0.86.56', releaseLabel: 'Актуальний журнал змін', testMode: false };
+    const catalog = createCatalog({ live: running, fetchImpl: () => new Promise(() => {}) });
+    const page = await catalog();
+    assert.match(page.html, /^<section[^>]*><h4>v0\.86\.56 — Актуальний журнал змін/);
+    assert.match(page.html, /v0\.86\.55 — Бронювання, промокоди та звіти.*Ctrl\+Z.*Завдаток за банкет.*v0\.86\.54/s);
+    assert.equal((page.html.match(/<h4>/g) || []).length, 10);
+    assert.equal((await catalog({ archive: true, year: '2026' })).html, page.html);
+    assert.match(await catalog({ format: 'markdown' }), /## v0\.86\.56[\s\S]*## v0\.86\.55/);
+    assert.match((await catalog({ after: '0.83.88' })).html, /^<section[^>]*><h4>v0\.83\.87/);
+    assert.match((await catalog({ version: '0.86.55' })).html, /Попередній резерв кімнати/);
+    const snapshot = require('../services/changelog-releases.json');
+    assert.equal(new Set(snapshot.map(item => item.version)).size, snapshot.length);
+    assert.equal(snapshot.find(item => item.version === '0.86.55').sha, '6b835ca5d961c78fb6c543349b7d4dd37bd92257');
+    assert.ok(snapshot.length >= 256);
+    for (const item of snapshot) {
+        assert.match(item.sha, /^[a-f0-9]{40}$/);
+        assert.ok(item.label && item.notes.every(note => note.title && note.text));
+    }
+});
+
+test('a conflicting GitHub commit cannot replace a bundled version or duplicate it', async () => {
+    const stored = require('../services/changelog-releases.json').find(item => item.version === '0.86.55');
+    const wrong = { ...entry, version: stored.version };
+    const other = { ...release, tag_name: TAG_PREFIX + wrong.version, body: releaseBody(wrong) };
+    const catalog = createCatalog({ live: {}, fetchImpl: async () => Response.json([other, release]) });
+    const page = await catalog();
+    assert.match(page.html, /v0\.90\.1/);
+    assert.equal((page.html.match(/<h4>v0\.86\.55/g) || []).length, 1);
+    assert.match(page.html, /v0\.86\.55 — Бронювання/);
+    assert.equal(await catalog({ version: '0.86.56' }), null);
 });
 
 test('publication checks live identity, creates one receipt and refuses a conflicting tag', async () => {

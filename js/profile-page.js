@@ -127,6 +127,7 @@ const CABINET_TASK_CATEGORIES = [
     ['trampoline', 'Батути'],
     ['personal', 'Особисті'],
     ['improvement', 'Покращення'],
+    ['repair', 'Ремонт'],
     ['checklist', 'Чек-лісти']
 ];
 
@@ -3723,7 +3724,7 @@ const cabinetAssignmentPickers = new WeakMap();
 const cabinetComposerDraftKeys = new WeakMap();
 const cabinetComposerDraftFields = [
     'cabinetTaskMode', 'cabinetTaskTitle', 'cabinetTaskDetails', 'cabinetTaskDate', 'cabinetDueMode', 'cabinetTaskActiveUntil',
-    'cabinetTaskCategory', 'cabinetTaskKind', 'cabinetTaskTime', 'cabinetTaskPriority',
+    'cabinetTaskCategory', 'cabinetTaskRepairZone', 'cabinetTaskKind', 'cabinetTaskTime', 'cabinetTaskPriority',
     'cabinetTaskAllowReschedule'
 ];
 
@@ -5587,6 +5588,10 @@ function renderCabinetTaskComposer(options = {}) {
                         <span>Категорія</span>
                         <select id="cabinetTaskCategory">${categories}</select>
                     </label>
+                    <label for="cabinetTaskRepairZone" data-repair-zone hidden>
+                        <span>Зона ремонту</span>
+                        <select id="cabinetTaskRepairZone" disabled><option value="">Не вказано</option></select>
+                    </label>
                     <label for="cabinetTaskKind">
                         <span>Сценарій</span>
                         <select id="cabinetTaskKind">
@@ -6219,6 +6224,7 @@ function myDayTaskDetailActions(taskId) {
             if (!result?.cancelled) await mutate(result, 'Відповідального змінено');
         },
         categories: CABINET_TASK_CATEGORIES,
+        loadRepairZones: () => apiGetScopedJson('/tasks/repairs'),
         findPeople(query, after, signal) {
             const params = new URLSearchParams({ q: query });
             if (after) params.set('after', after);
@@ -6300,9 +6306,9 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
                 task_kind: 'action',
                 ownerUserId: Number(fields.owner),
                 date: cabinetDateKeyOffset(0),
-                category: 'admin',
+                category: 'repair',
                 source_module: 'task_checklist_repair',
-                inspectionIssue: { taskId, itemId, note: fields.note, stepsTaken: fields.stepsTaken, nextSteps: fields.nextSteps }
+                inspectionIssue: { taskId, itemId, kind: fields.kind, note: fields.note, stepsTaken: fields.stepsTaken, nextSteps: fields.nextSteps }
             }, { idempotencyKey })
         },
         load: signal => apiGetScopedJson(`/tasks/${taskId}`, { signal, cache: 'no-store' }),
@@ -6311,8 +6317,8 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
         draftScope: { actor: AppState.currentUser?.id, business: AppState.currentUser?.activeBusinessContext },
         save: (task, patch, operationId) => submitMyDayTaskAction(task, 'editor', patch, operationId),
         complete: (task, operationId) => submitMyDayTaskAction(task, 'complete', {}, operationId),
-        cancel: async () => {
-            const result = await apiPost(`/tasks/${taskId}/cancel`, { sourceSurface: 'profile_my_cabinet' });
+        cancel: async reason => {
+            const result = await apiPost(`/tasks/${taskId}/cancel`, { sourceSurface: 'profile_my_cabinet', ...(reason && { reason }) });
             if (!result?.success) throw Object.assign(new Error(result?.error || 'Не вдалося скасувати задачу.'), {
                 outcomeUnknown: !result || Number(result.status) >= 500
             });
@@ -6989,8 +6995,11 @@ async function snoozeCabinetTask(taskId, minutes) {
     const id = normalizeCabinetTaskId(taskId);
     if (!id) throw new Error('Invalid task id');
     const delay = Math.max(5, parseInt(minutes, 10) || 60);
+    const reason = await window.TaskUiShared.askRepairHoldReason(findCabinetTask(id), 'Чому відкладаєте цей ремонт?');
+    if (reason === null) return;
     const result = await apiPost(`/tasks/${id}/snooze`, {
         minutes: delay,
+        ...(reason && { reason }),
         sourceSurface: 'profile_my_cabinet'
     });
     if (!result?.success) throw new Error(result?.error || 'Task snooze failed');
@@ -7172,6 +7181,7 @@ async function createCabinetTask(event) {
         dueMode: composer?.querySelector?.('#cabinetDueMode')?.value,
         ...(assignmentState?.shiftAssignment ? { shiftAssignment: assignmentState.shiftAssignment } : {}),
         category: document.getElementById('cabinetTaskCategory')?.value || cabinetCreateDefaultsForSegment(myTasksSegment).category,
+        repairZoneId: document.getElementById('cabinetTaskRepairZone')?.value || '',
         priority: readCabinetCreatePriority(),
         taskType: 'human',
         mode: selectedMode,
@@ -7617,6 +7627,11 @@ function attachProfileListeners() {
     if (composer && !composer.dataset.periodBound) {
         composer.dataset.periodBound = 'true';
         composer.querySelector('#cabinetDueMode')?.addEventListener('change', () => syncCabinetTaskPeriod(composer));
+        const category = composer.querySelector('#cabinetTaskCategory');
+        const zone = composer.querySelector('#cabinetTaskRepairZone');
+        if (category && zone) {
+            window.TaskUiShared.bindRepairZoneField({ category, zone, loadZones: () => apiGetScopedJson('/tasks/repairs') });
+        }
         composer.querySelector('#cabinetTaskDate')?.addEventListener('input', () => syncCabinetTaskPeriod(composer));
     }
     syncCabinetTaskPeriod(composer);

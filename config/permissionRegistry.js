@@ -1018,6 +1018,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('js/chat-settings-page.js', "resolveCapability(user, 'manage_settings'", { enforces: true }),
             source('js/push-check.js', "resolveCapability(user, 'manage_settings'", { enforces: true }),
             source('js/center-page.js', "canAccess('manage_settings')", { enforces: true }),
+            source('js/location-round.js', "canAccess('manage_settings')"),
             source('js/demo-page.js', "canAccess('manage_settings')", { enforces: true }),
             source('js/graduation.js', "canUseGraduationCapability('manage_settings')", { enforces: true }),
             source('js/reports-page.js', "canAccess('manage_settings')", { enforces: true }),
@@ -1034,9 +1035,11 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('routes/settings.js', "requireSettingsManagement = requireAction('manage_settings')", { enforces: true }),
             source('routes/catalogs.js', "requireAction('manage_settings')", { enforces: true }),
             source('routes/omnichannel.js', "manageLeadAssistantSettings = requireAction('manage_settings')", { enforces: true }),
-            source('routes/products.js', "requireAction('manage_settings')", { enforces: true })
+            source('routes/products.js', "requireAction('manage_settings')", { enforces: true }),
+            source('routes/location-rounds.js', "requireAction('manage_settings')", { enforces: true })
         ],
         apiConsumers: [
+            api('routes/location-rounds.js', '/api/location-rounds rules, QR codes, presence settings and round marks', 'manage_settings'),
             api('routes/backup.js', '/api/backup recovery metadata and restore', 'manage_settings'),
             api('routes/chat.js', '/api/chat/push/status delivery state and device counts', 'manage_settings'),
             api('routes/center.js', '/api/center settings-backed prices and goals', 'manage_settings'),

@@ -28,6 +28,7 @@ const DASHBOARD_WIDGET_CAPABILITIES = Object.freeze({
     exceptions: 'dashboard.widget.exceptions',
     team_online: 'dashboard.widget.team_online',
     team_tasks: 'dashboard.widget.team_overview',
+    repairs_open: null,
     task_health: 'dashboard.widget.team_overview',
     account_stats: 'dashboard.widget.team_overview',
     staff_today: 'dashboard.widget.staff_today',

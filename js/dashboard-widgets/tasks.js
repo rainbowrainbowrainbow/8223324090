@@ -132,7 +132,7 @@ ${focusButton}
                         class="focus-task-action-btn secondary"
                         data-dashboard-task-action="snooze"
                         data-dashboard-task-id="${id}"
-                        onclick="${actions}.snoozeDashboardTask(${id}, this, event)"
+                        ${task.category === 'repair' ? 'data-repair="true" ' : ''}onclick="${actions}.snoozeDashboardTask(${id}, this, event)"
                         onpointerdown="event.stopPropagation()"
                         onmousedown="event.stopPropagation()"
                         ${pending ? 'disabled aria-busy="true"' : ''}>
@@ -238,6 +238,32 @@ ${focusButton}
             + ui.footer({ moreCount: Math.max(0, total - rows.length), href: '/tasks', label: 'Всі задачі →' });
     }
 
+    function renderRepairs(container, data) {
+        const summary = data.summary || {};
+        const open = Number(summary.open || 0);
+        const overdue = Number(summary.overdue || 0);
+        const held = Number(summary.held || 0);
+        const listHref = '/tasks?mode=team&queue=team&category=repair';
+        const rows = (Array.isArray(data.repairs) ? data.repairs : []).map(t => ui.row({
+            href: taskUrl(t),
+            icon: t.overdue ? 'alert' : 'task',
+            tone: t.overdue ? 'danger' : '',
+            titleHtml: `<span class="dw-row__title">${escapeHtml(String(t.title || 'Ремонт без назви').slice(0, 80))}</span>`,
+            metaHtml: `<span class="dw-row__meta"><span>${escapeHtml(`${t.zone || 'Зону не вказано'} · ${t.days ? `відкрита ${Number(t.days)} дн.` : 'відкрита сьогодні'}`)}</span><span>${icon('user', { size: 12 })}</span><span>${escapeHtml(t.owner || 'нікому не призначено')}</span></span>`
+        }));
+        container.innerHTML = `<div class="dw-stats">
+                ${ui.stat({ value: open, label: 'Відкриті' })}
+                ${ui.stat({ value: overdue, label: 'Прострочено', tone: overdue > 0 ? 'danger' : '' })}
+                ${ui.stat({ value: open ? Number(summary.oldestDays || 0) : '—', label: 'Найстаріший, днів' })}
+            </div>`
+            + (rows.length ? `<div class="dw-group">${ui.list(rows, { label: 'Найдавніші відкриті ремонти' })}</div>` : ui.empty('Відкритих ремонтів немає.'))
+            + ui.footer({
+                moreCount: Math.max(0, open - rows.length), href: listHref,
+                label: held ? `Всі ремонти, відкладених і скасованих: ${held} →` : 'Всі ремонти →'
+            });
+    }
+
+    DW.registry.register('repairs_open', renderRepairs, { family: 'tasks', title: 'Відкриті ремонти' });
     DW.registry.register('tasks', renderTasks, { family: 'tasks', title: 'Мої задачі' });
     DW.registry.register('my_focus', renderMyFocus, { family: 'tasks', title: 'Мої задачі' });
     DW.registry.register('team_tasks', renderTeamTasks, { family: 'tasks', title: 'Задачі команди' });

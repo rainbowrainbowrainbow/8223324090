@@ -75,7 +75,7 @@ async function lockChecklistItem(client, taskId, itemId, user, businessScope, { 
         throw checklistError('Чек-лист завершено.', 409, 'TASK_CHECKLIST_CLOSED');
     }
     const result = await client.query(
-        `SELECT id, title, inspection_status FROM task_subtasks
+        `SELECT id, title, inspection_status, zone_id FROM task_subtasks
          WHERE task_id = $1 AND id = $2 AND inspection_status IS NOT NULL`,
         [task.id, checklistId(itemId)]
     );
@@ -83,14 +83,29 @@ async function lockChecklistItem(client, taskId, itemId, user, businessScope, { 
     return { task, item: result.rows[0] };
 }
 
-async function saveChecklistResult(client, item, status, note, { addRepair = false } = {}) {
+// A location round closes its items through its own API, which checks the QR code and the place first.
+// Here a round item may only get a repair, once it is closed or its place check by this person is recorded.
+function assertRoundItemWrite(row, { round, addRepair }) {
+    if (!row.round_item || round || (addRepair && row.round_open)) return;
+    throw checklistError('Цей пункт закривається в обході: онови сторінку й скористайся кнопками обходу.',
+        409, 'ROUND_ITEM_PROTECTED');
+}
+
+async function saveChecklistResult(client, item, status, note, {
+    addRepair = false, actorId = null, method = null, round = false
+} = {}) {
     if (!['pending', 'ok', 'issue', 'skipped'].includes(status)) {
         throw checklistError('Виберіть результат огляду.');
     }
     const text = checklistText(note, MAX_NOTE, status === 'skipped');
     const result = await client.query(
-        `SELECT EXISTS (SELECT 1 FROM task_checklist_repairs WHERE subtask_id = $1) AS linked`, [item.id]
+        `SELECT EXISTS (SELECT 1 FROM task_checklist_repairs WHERE subtask_id = $1) AS linked,
+                EXISTS (SELECT 1 FROM location_round_task_items WHERE subtask_id = $1) AS round_item,
+                (EXISTS (SELECT 1 FROM task_subtasks WHERE id = $1 AND is_done)
+                 OR EXISTS (SELECT 1 FROM location_round_scans WHERE subtask_id = $1 AND user_id = $2)) AS round_open`,
+        [item.id, actorId]
     );
+    assertRoundItemWrite(result.rows[0], { round, addRepair });
     if (result.rows[0].linked && status !== 'issue') {
         throw checklistError('За пунктом уже зафіксовано поломку.', 409, 'TASK_CHECKLIST_REPAIR_EXISTS');
     }
@@ -99,9 +114,14 @@ async function saveChecklistResult(client, item, status, note, { addRepair = fal
     }
     await client.query(
         `UPDATE task_subtasks SET inspection_status = $2, inspection_note = $3,
-             is_done = $2 <> 'pending', completed_at = CASE WHEN $2 = 'pending' THEN NULL ELSE NOW() END,
+             is_done = $2 <> 'pending',
+             completed_at = CASE $2 WHEN 'pending' THEN NULL WHEN 'issue' THEN COALESCE(completed_at, NOW()) ELSE NOW() END,
+             completed_by_user_id = CASE $2 WHEN 'pending' THEN NULL
+                 WHEN 'issue' THEN COALESCE(completed_by_user_id, $4) ELSE $4 END,
+             completion_method = CASE $2 WHEN 'pending' THEN NULL
+                 WHEN 'issue' THEN COALESCE(completion_method, $5) ELSE $5 END,
              updated_at = NOW() WHERE id = $1`,
-        [item.id, status, text || null]
+        [item.id, status, text || null, actorId, method]
     );
 }
 
@@ -121,8 +141,15 @@ async function linkExistingChecklistRepair(client, { task, item, repairId, note,
         || repair.visibility !== 'team' || repair.task_mode !== 'work') {
         throw checklistError('Виберіть відкриту робочу задачу з доступом для команди.');
     }
-    await saveChecklistResult(client, item, 'issue', note, { addRepair: true });
+    await saveChecklistResult(client, item, 'issue', note, { addRepair: true, actorId: normalizeUserId(user) });
     await attachChecklistRepair(client, item.id, repair.id, note);
+    // The linked task becomes a repair; its source and history stay as they were.
+    await client.query(
+        `UPDATE tasks SET category = 'repair', subcategory = NULL, repair_zone_id = COALESCE(repair_zone_id, $2),
+             updated_at = NOW(), version = COALESCE(version, 1) + 1
+         WHERE id = $1 AND (category IS DISTINCT FROM 'repair' OR (repair_zone_id IS NULL AND $2::int IS NOT NULL))`,
+        [repair.id, item.zone_id || null]
+    );
     return addRepairObservers(client, repair, user, businessScope, task.control_meta?.inspectionPilot === true);
 }
 
@@ -149,25 +176,26 @@ async function parkRepairOwner(client, actor, businessScope) {
 
 async function addRepairObservers(client, repair, actor, businessScope, pilot) {
     if (activeTaskBusinessContext(businessScope) !== 'event_genix') return null;
-    // Only the named operations recipients in the active business are eligible.
     const params = [];
     const access = businessUserAccessSql(actor, params, 'u', businessScope);
     const { rows } = await client.query(
-        `SELECT u.id, u.name, ${access.roleSql} AS role
+        `SELECT u.id, u.name, ${access.roleSql} AS role, settings.observer_user_id IS NOT NULL AS is_observer
          FROM users u
+         LEFT JOIN location_round_settings settings
+             ON settings.business_context = 'event_genix' AND settings.observer_user_id = u.id
          WHERE u.is_active IS DISTINCT FROM FALSE
-           AND ${access.roleSql} IN ('director', 'creator')
+           AND (settings.observer_user_id IS NOT NULL OR ${access.roleSql} = 'creator')
            ${access.condition}`,
         params
     );
 
-    const directors = rows.filter(row => row.role === 'director'
-        && ['наталія', 'наталія федорова', 'федорова наталія'].includes(profileName(row.name)));
     const testers = rows.filter(row => row.role === 'creator'
         && ['сергій', 'сергій арт', 'арт сергій'].includes(profileName(row.name)));
-    const director = directors.length === 1 ? directors[0] : null;
+    // The observer is chosen in the round settings.
+    const observer = rows.find(row => row.is_observer) || null;
+    const name = observer?.name;
     const tester = pilot && testers.length === 1 ? testers[0] : null;
-    const observerIds = [director?.id, tester?.id].filter(id => id && id !== Number(repair.owner_user_id));
+    const observerIds = [observer?.id, tester?.id].filter(id => id && id !== Number(repair.owner_user_id));
     for (const id of observerIds) {
         await client.query(
             `INSERT INTO task_observers (task_id, user_id, access_level, added_by)
@@ -175,9 +203,9 @@ async function addRepairObservers(client, repair, actor, businessScope, pilot) {
             [repair.id, id, normalizeUserId(actor)]
         );
     }
-    if (!director) return { message: 'У CRM не знайдено однозначний профіль Наталії. Перевірте спостерігачів.' };
-    if (director.id === Number(repair.owner_user_id)) {
-        return { message: 'Наталія є виконавицею. Для неї діє звичайне сповіщення про призначення.' };
+    if (!observer) return { message: 'Спостерігача за поломками не вибрано або його профіль вимкнено. Перевірте налаштування обходу.' };
+    if (observer.id === Number(repair.owner_user_id)) {
+        return { message: `${name}: призначено виконавцем, тому діє звичайне сповіщення про призначення.` };
     }
     const { rows: [delivery] } = await client.query(
         `INSERT INTO telegram_crm_delivery_outbox
@@ -188,14 +216,14 @@ async function addRepairObservers(client, repair, actor, businessScope, pilot) {
          WHERE b.user_id = $2 AND b.pilot_enabled AND b.verified_at IS NOT NULL
          ON CONFLICT (task_id, owner_user_id) WHERE event_kind = 'assignment' AND assignment_role = 'observer'
          DO NOTHING RETURNING status`,
-        [repair.id, director.id, normalizeUserId(actor)]
+        [repair.id, observer.id, normalizeUserId(actor)]
     );
     const existing = delivery || (await client.query(
         `SELECT status FROM telegram_crm_delivery_outbox
          WHERE task_id = $1 AND owner_user_id = $2 AND event_kind = 'assignment' AND assignment_role = 'observer'`,
-        [repair.id, director.id]
+        [repair.id, observer.id]
     )).rows[0];
-    return existing ? { status: existing.status } : { status: 'unavailable', message: 'Telegram Наталії недоступний. Наталія додана в CRM як спостерігачка.' };
+    return existing ? { status: existing.status } : { status: 'unavailable', message: `${name}: Telegram недоступний, спостереження додано в CRM.` };
 }
 
 module.exports = {

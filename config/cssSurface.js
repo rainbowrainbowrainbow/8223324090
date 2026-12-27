@@ -200,6 +200,13 @@ const CSS_SURFACE = [
         reason: 'Poll card and new-poll window styles, linked directly by chat.html.'
     },
     {
+        file: 'css/chat-repairs.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Repair card under a chat message and its form, linked directly by chat.html.'
+    },
+    {
         file: 'css/chat-settings.css',
         owner: 'chat',
         category: 'page-scoped',
@@ -544,6 +551,13 @@ const CSS_SURFACE = [
         category: 'shared',
         status: 'active',
         reason: 'Park profile navigation, task cards and responsive disclosures.'
+    },
+    {
+        file: 'css/location-round.css',
+        owner: 'tasks',
+        category: 'shared',
+        status: 'active',
+        reason: 'Location round card, QR scan page and round settings.'
     },
     {
         file: 'css/global-task-timer.css',

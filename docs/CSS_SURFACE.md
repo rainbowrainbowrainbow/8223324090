@@ -45,6 +45,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/chat-media.css` | chat | `page-scoped` | active | Built-in sticker/GIF picker panel and catalog sticker/GIF message styles, linked directly by `chat.html`. |
 | `css/chat-notes.css` | chat | `page-scoped` | active | Channel notes tab and channel archive panel styles, linked directly by `chat.html`. |
 | `css/chat-polls.css` | chat | `page-scoped` | active | Poll cards in messages and the poll creation dialog, linked directly by `chat.html`. |
+| `css/chat-repairs.css` | chat | `page-scoped` | active | Repair card under a chat message and the «Створити ремонт» form, linked directly by `chat.html`. |
 | `css/chat-settings.css` | chat | `page-scoped` | active | Chat settings page (/chat-settings) styles, linked directly by `chat-settings.html`. |
 | `css/timeline-settings.css` | timeline | `page-scoped` | active | Standalone timeline settings center shell, block registry, preset, inspector, and responsive layout styles. |
 | `css/content.css` | content | `page-scoped` | active | Content matrix page styles. |
@@ -103,6 +104,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/pages-leads.css` | shared-ui | `shared` | active | Sales funnel kanban stage hint controls and tooltip styles imported by `pages.css`. |
 | `css/pages-profile.css` | shared-ui | `shared` | active | Profile avatar crop controls and compact soon-tab menu styles imported by `pages.css`. |
 | `css/profile-my-day.css` | shared-ui | `shared` | active | Park profile navigation, task cards and responsive disclosures. |
+| `css/location-round.css` | tasks | `shared` | active | Location round card, QR scan page and round settings. |
 | `css/telegram-crm-profile.css` | profile | `page-scoped` | active | Optional Telegram identity connection and first-login prompt. |
 | `css/profile-page.css` | profile | `page-scoped` | active | Profile page styles moved out of the inline profile.html block. |
 | `css/global-task-timer.css` | tasks-my-day-time | `feature-shared` | active | Authenticated global task timer widget styles lazy-loaded by `auth.js` and mounted in the shared shell/sidebar. |

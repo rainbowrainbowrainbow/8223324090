@@ -88,14 +88,20 @@ const OPEN_SQL = "COALESCE(t.status, 'todo') NOT IN ('done','archived','cancelle
 async function findDueTasks(db, now) {
     const result = await db.query(
         `SELECT t.id, t.title, t.deadline, t.category, t.subcategory, t.business_context,
-                t.owner_user_id, t.created_by_user_id,
+                t.owner_user_id, mu.id AS manager_user_id,
                 ou.username AS owner_username, COALESCE(NULLIF(ou.name, ''), ou.username) AS owner_name,
                 ou.telegram_chat_id AS owner_telegram_chat_id,
                 mu.username AS manager_username, COALESCE(NULLIF(mu.name, ''), mu.username) AS manager_name,
-                mu.telegram_chat_id AS manager_telegram_chat_id
+                mu.telegram_chat_id AS manager_telegram_chat_id,
+                ARRAY(SELECT json_build_object('id', cu.id, 'telegramChatId', cu.telegram_chat_id)
+                        FROM task_co_assignees ca JOIN users cu ON cu.id = ca.user_id
+                       WHERE ca.task_id = t.id AND cu.id <> t.owner_user_id AND cu.is_active IS DISTINCT FROM FALSE
+                       ORDER BY cu.id) AS co_assignees
            FROM tasks t
            JOIN users ou ON ou.id = t.owner_user_id
-           LEFT JOIN users mu ON mu.id = t.created_by_user_id AND mu.id <> t.owner_user_id
+           -- A round has no author, so its copy goes to the person chosen in the round settings.
+           LEFT JOIN location_round_settings rs ON rs.business_context = t.business_context AND t.source_module = 'location_rounds'
+           LEFT JOIN users mu ON mu.id = COALESCE(t.created_by_user_id, rs.copy_user_id) AND mu.id <> t.owner_user_id
           WHERE ${OPEN_SQL}
             AND t.deadline IS NOT NULL
             AND (t.task_kind = 'checklist' OR t.checklist_template_key IS NOT NULL
@@ -170,7 +176,8 @@ function defaultDeliverers() {
         },
         async telegram({ chatId, text }) {
             const { sendTelegramMessage } = require('./telegram');
-            const result = await sendTelegramMessage(chatId, text);
+            // Titles are typed by people, so the text is never read as markup.
+            const result = await sendTelegramMessage(chatId, text, { plainText: true });
             if (result && result.ok === false) throw new Error(result.description || 'telegram send failed');
             return null;
         }
@@ -182,14 +189,42 @@ function recipientsFor(task) {
         kind: 'owner', userId: task.owner_user_id, username: task.owner_username,
         telegramChatId: task.owner_telegram_chat_id, text: buildReminderText(task)
     }];
-    // Manager copy: the person who set the task, never the owner twice.
-    if (task.manager_username && task.created_by_user_id && task.created_by_user_id !== task.owner_user_id) {
+    for (const person of task.co_assignees || []) {
+        list.push({ kind: 'owner', userId: person.id, telegramChatId: person.telegramChatId, text: buildReminderText(task) });
+    }
+    // Manager copy: the person who set the task, never someone who already gets the reminder.
+    const managerId = task.manager_user_id;
+    if (task.manager_username && managerId && !list.some(person => person.userId === managerId)) {
         list.push({
-            kind: 'manager', userId: task.created_by_user_id, username: task.manager_username,
+            kind: 'manager', userId: managerId, username: task.manager_username,
             telegramChatId: task.manager_telegram_chat_id, text: buildReminderText(task, { ownerName: task.owner_name })
         });
     }
     return list;
+}
+
+/** One message to one person by one channel: claim, check that it is still needed, send, record. */
+async function sendReminder(db, { task, recipient, channel, metadata, stillDue, deliverers, stats, log }) {
+    if (channel === 'telegram' && !recipient.telegramChatId) return;
+    if (!(await claimReminder(db, task, recipient.userId, recipient.kind, channel))) return;
+    try {
+        if (!(await stillDue())) {
+            await finishClaim(db, task, recipient.userId, recipient.kind, channel, 'skipped');
+            stats.skipped += 1;
+            return;
+        }
+        let messageId;
+        if (channel === 'telegram') messageId = await deliverers.telegram({ chatId: recipient.telegramChatId, text: recipient.text });
+        else if (recipient.slug) messageId = await deliverers.general({ slug: recipient.slug, text: recipient.text, metadata });
+        else messageId = await deliverers.crm({ userId: recipient.userId, text: recipient.text, metadata });
+        await finishClaim(db, task, recipient.userId, recipient.kind, channel, 'sent', messageId);
+        stats.sent += 1;
+    } catch (err) {
+        // The claim stays: a failed reminder is not retried, so nobody gets it twice.
+        stats.failed += 1;
+        if (log) log.warn('KPI reminder delivery failed', { taskId: task.id, channel, error: err.message });
+        try { await finishClaim(db, task, recipient.userId, recipient.kind, channel, 'failed'); } catch (_) { /* ignore */ }
+    }
 }
 
 /**
@@ -213,36 +248,20 @@ async function runTaskKpiReminders(db, deps = {}) {
     for (const task of tasks) {
         stats.checked += 1;
         for (const recipient of recipientsFor(task)) {
-            for (const channel of channels) {
-                if (channel === 'telegram' && !recipient.telegramChatId) continue;
-                if (!(await claimReminder(db, task, recipient.userId, recipient.kind, channel))) continue;
-                try {
-                    if (!(await taskStillDue(db, task))) {
-                        await finishClaim(db, task, recipient.userId, recipient.kind, channel, 'skipped');
-                        stats.skipped += 1;
-                        continue;
-                    }
-                    const metadata = {
-                        taskReminder: {
-                            taskId: task.id,
-                            department: departmentLabel(task) || null,
-                            title: task.title,
-                            dueAt: new Date(task.deadline).toISOString(),
-                            kind: recipient.kind,
-                            url: reminderUrl(task.id, task.business_context)
-                        }
-                    };
-                    const messageId = channel === 'crm'
-                        ? await deliverers.crm({ userId: recipient.userId, text: recipient.text, metadata })
-                        : await deliverers.telegram({ chatId: recipient.telegramChatId, text: recipient.text });
-                    await finishClaim(db, task, recipient.userId, recipient.kind, channel, 'sent', messageId);
-                    stats.sent += 1;
-                } catch (err) {
-                    // The claim stays: a failed reminder is not retried, so nobody gets it twice.
-                    stats.failed += 1;
-                    if (log) log.warn('KPI reminder delivery failed', { taskId: task.id, channel, error: err.message });
-                    try { await finishClaim(db, task, recipient.userId, recipient.kind, channel, 'failed'); } catch (_) { /* ignore */ }
+            const metadata = {
+                taskReminder: {
+                    taskId: task.id,
+                    department: departmentLabel(task) || null,
+                    title: task.title,
+                    dueAt: new Date(task.deadline).toISOString(),
+                    kind: recipient.kind,
+                    url: reminderUrl(task.id, task.business_context)
                 }
+            };
+            for (const channel of channels) {
+                await sendReminder(db, {
+                    task, recipient, channel, metadata, stillDue: () => taskStillDue(db, task), deliverers, stats, log
+                });
             }
         }
         if (postGeneral) await sendGeneralChatReminder(db, task, generalChat.slug, deliverers, stats, log);
@@ -283,12 +302,16 @@ async function checkTaskKpiReminders() {
 
 module.exports = {
     checkTaskKpiReminders,
+    CHANNEL_MODES,
     CHANNEL_SETTING_KEY,
     defaultDeliverers,
     LEAD_MINUTES,
     normalizeChannelMode,
     buildReminderText,
     buildGeneralChatText,
+    defaultDeliverers,
+    readChannelMode,
     reminderUrl,
+    sendReminder,
     runTaskKpiReminders
 };

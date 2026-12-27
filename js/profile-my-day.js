@@ -196,6 +196,7 @@
         if (kind === 'advanced') {
             const value = {
                 category: task.category || 'admin', subcategory: task.subcategory || '',
+                repairZoneId: task.repairZoneId ?? '',
                 task_mode: shared.taskMode(task), task_kind: shared.taskKind(task), visibility: shared.taskVisibility(task),
                 activeUntil: shared.taskActiveUntil(task),
                 workflow_state: shared.taskWorkflow(task), deadline: datetime(task.deadline, PARK_TIME_ZONE), remind_at: datetime(task.remindAt ?? task.remind_at, PARK_TIME_ZONE),
@@ -215,6 +216,8 @@
             root.innerHTML = `<form>${heading}
                 ${termsInEditor ? '<p class="park-dialog-hint">Назва, пріоритет і терміни змінюються в «Редагувати».</p>' : ''}
                 ${select('category', 'Категорія', api.categories.filter(([key]) => key !== 'personal' || value.category === key), 'personal')}
+                <div data-repair-zone hidden>${select('repairZoneId', 'Зона ремонту', [['', 'Не вказано'],
+                    ...(value.repairZoneId ? [[value.repairZoneId, task.repairZoneName || 'Поточна зона']] : [])])}</div>
                 ${select('subcategory', 'Підкатегорія', subcategories(value.category))}
                 ${select('task_mode', 'Режим', Object.entries({ work: 'Робоча', personal: 'Особиста', private: 'Приватна', system: 'Системна' }))}
                 ${select('task_kind', 'Тип задачі', Object.entries(shared.TASK_KIND_LABELS))}
@@ -240,6 +243,7 @@
             form.elements.visibility.setAttribute('aria-describedby', summary.id);
             form.elements.visibility.addEventListener('change', syncVisibility);
             syncVisibility();
+            shared.bindRepairZoneField({ category: form.elements.category, zone: form.elements.repairZoneId, loadZones: api.loadRepairZones });
             form.elements.category.addEventListener('change', () => {
                 form.elements.subcategory.innerHTML = options(subcategories(form.elements.category.value), '');
             });
@@ -905,6 +909,8 @@
                 ${!periodLabel && Number.isFinite(deadline) ? `<div><dt>${bookingRule && !dayRule ? 'Готовність до' : 'Дедлайн'}</dt><dd><time datetime="${new Date(deadline).toISOString()}">${escape(bookingDeadlineFormat.format(deadline))}</time></dd></div>` : ''}
                 ${bookingRule ? `<div><dt>${dayRule ? 'Створено автоматично' : 'Правило'}</dt><dd>${escape(bookingRule.ruleName)}</dd></div>` : ''}
                 <div class="park-task-fact-role"><dt>Моя роль</dt><dd>${escape(viewerLabel || 'Перегляд')}</dd></div>
+                ${global.TaskUiShared?.isRepairTask?.(task) ? `<div><dt>Ремонт</dt><dd>${escape(global.TaskUiShared.repairFacts(task))}</dd></div>
+                ${task.holdReason ? `<div><dt>Чому відкладено або скасовано</dt><dd>${escape(task.holdReason)}</dd></div>` : ''}` : ''}
                 ${task.scheduleSupervisors?.length ? `<div><dt>Контролюють</dt><dd>${escape(task.scheduleSupervisors.join(', '))}</dd></div>` : ''}
                 ${coAssigneeLabels.length ? `<div><dt>Співвиконавці</dt><dd>${escape(coAssigneeLabels.join(', '))}</dd></div>` : ''}
                 ${task.review_score != null ? `<div><dt>Оцінка</dt><dd>${escape(task.review_score)} / 10</dd></div>` : ''}
@@ -1094,7 +1100,9 @@
                     type: 'warning', okText: 'Скасувати задачу', cancelText: 'Залишити задачу',
                     initialFocus: '.confirm-cancel', container: dialog
                 });
-                if (confirmed && dialog.open) submitOperation('cancel', cancel);
+                if (!confirmed || !dialog.open) return;
+                const reason = await global.TaskUiShared.askRepairHoldReason(task, 'Чому скасовуєте цей ремонт?', dialog);
+                if (reason !== null && dialog.open) submitOperation('cancel', () => cancel(reason));
             });
             schedule?.addEventListener('input', () => {
                 scheduleDraft = schedule.elements.date.value === (due || '') ? null : schedule.elements.date.value;

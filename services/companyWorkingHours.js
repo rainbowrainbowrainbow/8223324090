@@ -47,15 +47,23 @@ async function saveCompanyWorkingHours(db, value) {
     return hours;
 }
 
+/** When the company opens and closes on a date. */
+function companyDay(hours, date) {
+    const day = bookingDateIsWeekend(date) ? hours.weekend : hours.weekday;
+    return {
+        opensAt: kyivWallTimeToUtc(date, timeToMinutes(day.start)),
+        closesAt: kyivWallTimeToUtc(date, timeToMinutes(day.end))
+    };
+}
+
 /** The same day next week, when the company opens. */
 function weekReminderAt(hours, now = new Date()) {
-    const date = addDays(todayKyivDate(now), 7);
-    const day = bookingDateIsWeekend(date) ? hours.weekend : hours.weekday;
-    return kyivWallTimeToUtc(date, timeToMinutes(day.start));
+    return companyDay(hours, addDays(todayKyivDate(now), 7)).opensAt;
 }
 
 module.exports = {
     COMPANY_WORKING_HOURS_KEY,
+    companyDay,
     loadCompanyWorkingHours,
     normalizeCompanyWorkingHours,
     saveCompanyWorkingHours,

@@ -1978,6 +1978,10 @@ body.dark-mode .task-card.cat-personal,
 html[data-theme="dark"] .task-card.cat-personal { border-left-color: #94A3B8; }
 body.dark-mode .task-card.cat-improvement,
 html[data-theme="dark"] .task-card.cat-improvement { border-left-color: #22D3EE; }
+body.dark-mode .task-card.cat-repair,
+html[data-theme="dark"] .task-card.cat-repair { border-left-color: #F59E0B; }
+body.dark-mode .cat-chip[data-cat="repair"],
+html[data-theme="dark"] .cat-chip[data-cat="repair"] { color: #F59E0B; }
 body.dark-mode .task-card-title,
 html[data-theme="dark"] .task-card-title { color: #E2E8F0; }
 body.dark-mode .task-card-meta,

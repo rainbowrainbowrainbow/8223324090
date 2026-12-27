@@ -57,9 +57,14 @@ document in the same pack.
 | Path | Owner | Reason |
 | --- | --- | --- |
 | `/invite` | invite | Invite/onboarding entrypoint must be reachable before a signed-in CRM session. |
+| `/round` | tasks | Static shell without data: every read and action is checked by /api/location-rounds. |
+| `/round-settings` | tasks | Static shell without data: every read and change needs manage_settings in /api/location-rounds. |
 
 `/invite` is intentionally not part of `PAGE_ACCESS`. Do not add it to the
 authenticated page matrix unless the invite flow itself is redesigned.
+
+`/round` is opened by scanning a printed QR code, so a signed-out person must reach the
+login step without losing the code. The two round pages hold no business data in HTML.
 
 ## Embedded Static Page Exceptions
 

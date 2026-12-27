@@ -83,11 +83,11 @@ test('canonical task selection and full list queries preserve terminal rows, sco
                 scheduled_start_at timestamptz,snoozed_until timestamptz,remind_at timestamptz,priority text,category text,subcategory text,
                 checklist_template_key text,template_id integer,pack_id integer,source_entity_type text,source_entity_id text,
                 afisha_id integer,source_type text,source_id text,source_module text,related_entity_type text,task_mode text,
-                related_entity_id text,type text,workflow_state text,control_meta jsonb);
+                related_entity_id text,type text,workflow_state text,control_meta jsonb,repair_zone_id integer);
             CREATE TABLE staff_substitutions(id bigint PRIMARY KEY,business_context text,work_date date,
                 source_type text,source_id text,state text);
             CREATE TABLE task_subtasks(id integer PRIMARY KEY,task_id integer,title text,is_done boolean,sort_order integer,
-                source_type text,created_at timestamp,completed_at timestamp,updated_at timestamp);
+                source_type text,created_at timestamp,completed_at timestamp,updated_at timestamp,zone_id integer);
             CREATE TABLE task_dependencies(task_id integer,depends_on_task_id integer,PRIMARY KEY(task_id,depends_on_task_id));
             CREATE TABLE task_observers(task_id integer,user_id integer,access_level text,PRIMARY KEY(task_id,user_id));
             CREATE TABLE task_co_assignees(task_id integer,user_id integer,PRIMARY KEY(task_id,user_id));

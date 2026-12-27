@@ -168,6 +168,7 @@ const DashboardPage = (() => {
         exceptions: 'dashboard.widget.exceptions',
         team_online: 'dashboard.widget.team_online',
         team_tasks: 'dashboard.widget.team_overview',
+        repairs_open: null,
         task_health: 'dashboard.widget.team_overview',
         account_stats: 'dashboard.widget.team_overview',
         staff_today: 'dashboard.widget.staff_today',
@@ -2441,6 +2442,10 @@ const DashboardPage = (() => {
         event?.stopPropagation?.();
         const id = Number(taskId || 0);
         if (!id) return;
+        const reason = button?.dataset?.repair
+            ? await window.TaskUiShared.askRepairHoldReason({ category: 'repair' }, 'Чому відкладаєте цей ремонт?')
+            : '';
+        if (reason === null) return;
         return runDashboardTaskAction(id, 'snooze', async currentTaskId => {
             const resp = await fetch(dashboardScopedApiUrl(`/api/tasks/${encodeURIComponent(currentTaskId)}/snooze`), {
                 method: 'POST',
@@ -2450,7 +2455,8 @@ const DashboardPage = (() => {
                 },
                 body: JSON.stringify({
                     hours: 24,
-                    sourceSurface: 'dashboard_my_focus'
+                    sourceSurface: 'dashboard_my_focus',
+                    ...(reason && { reason })
                 })
             });
             return dashboardMutationJson(resp, 'Не вдалося відкласти задачу');
@@ -2502,7 +2508,7 @@ const DashboardPage = (() => {
         );
     }
 
-    const TASK_RELATED_WIDGET_TYPES = ['tasks', 'my_focus', 'team_tasks', 'nearest_event', 'quick_stats'];
+    const TASK_RELATED_WIDGET_TYPES = ['tasks', 'my_focus', 'team_tasks', 'repairs_open', 'nearest_event', 'quick_stats'];
     const ALERT_RELATED_WIDGET_TYPES = ['alerts', 'exceptions', 'event_risk_summary'];
 
     function refreshTaskRelatedWidgets() {

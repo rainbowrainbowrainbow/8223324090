@@ -24,6 +24,7 @@ const TASK_CATEGORY_TREE = {
     trampoline: { icon: '', label: 'Батути', color: '#7B1FA2' },
     personal: { icon: '', label: 'Особисті', color: '#455A64' },
     improvement: { icon: '', label: 'Покращення', color: '#0891B2' },
+    repair: { icon: '', label: 'Ремонт', color: '#B45309' },
     checklist: {
         icon: '', label: 'Чек-листи', color: '#C026D3',
         children: {
@@ -38,7 +39,7 @@ const TASK_CATEGORY_TREE = {
     maintenance: { icon: '', label: 'Технічні', color: '#64748B' }
 };
 const CAT_LABELS = TASK_CATEGORY_TREE;
-const TOP_LEVEL_ORDER = ['event', 'purchase', 'orders', 'admin', 'trampoline', 'improvement', 'checklist'];
+const TOP_LEVEL_ORDER = ['event', 'purchase', 'orders', 'admin', 'trampoline', 'improvement', 'repair', 'checklist'];
 const SUBCATEGORY_RAILS = window.TaskUiShared.SUBCATEGORY_RAILS;
 const CHECKLIST_TEMPLATE_BY_SUBCATEGORY = {
     hall_prep: 'hall_prep_base',
@@ -160,7 +161,7 @@ const TASK_SOUND_THEME_OPTIONS = [
 const PATTERN_LABELS = { daily: 'Щоденно', weekdays: 'Будні', weekly: 'Щотижня (пн)', custom: 'Обрані дні' };
 const TASK_SCHEDULE_SLOTS = window.TaskUiShared.TASK_SCHEDULE_SLOTS;
 const MAYSTERNYA_TASK_BUSINESS_CONTEXT = 'maysternya_doli';
-const MAYSTERNYA_TASK_CATEGORY_ORDER = ['operational', 'admin', 'improvement', 'maintenance'];
+const MAYSTERNYA_TASK_CATEGORY_ORDER = ['operational', 'admin', 'improvement', 'repair', 'maintenance'];
 const MAYSTERNYA_TASK_PRESETS = Object.freeze({
     callback: {
         label: 'Передзвонити',
@@ -714,6 +715,7 @@ function getCategoryConfig(category) {
         admin: 'Адмін',
         personal: 'Особисті',
         improvement: 'Покращення',
+        repair: 'Ремонт',
         maintenance: 'Технічні'
     };
     return maysternyaLabels[category] ? { ...config, label: maysternyaLabels[category] } : config;
@@ -1601,6 +1603,11 @@ function syncTaskSurfaceVisibility(view = currentView) {
             scheduleRuleButton.hidden = taskBusinessContext() !== 'event_genix' || scope.readOnly || scope.canWrite === false
                 || typeof window.canUseAction !== 'function' || !window.canUseAction('hr.schedule.supervise');
         }
+        const roundSettingsLink = document.getElementById('taskCenterRoundSettings');
+        if (roundSettingsLink) {
+            roundSettingsLink.hidden = taskBusinessContext() !== 'event_genix'
+                || typeof window.canUseAction !== 'function' || !window.canUseAction('manage_settings');
+        }
     }
     if (operationsSummary) operationsSummary.hidden = isTemplates || !supportsSubcategory(currentCategory);
     if (boardContent) boardContent.hidden = isTemplates;
@@ -2052,10 +2059,10 @@ async function apiCleanupTaskDuplicates(dryRun = false) {
     }
 }
 
-async function apiSnoozeTask(id, minutes = 60) {
+async function apiSnoozeTask(id, minutes = 60, reason = '') {
     try {
         const response = await taskApiFetch(`${API_BASE}/tasks/${id}/snooze`, {
-            method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ minutes })
+            method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ minutes, ...(reason && { reason }) })
         });
         return await readTaskMutation(response, 'Не вдалося відкласти задачу');
     } catch (err) {
@@ -2229,14 +2236,16 @@ function renderSubcategoryFilters() {
     renderTaskTaxonomyChips(host, items, 'subcat-chip', 'data-subcat', currentSubcategory);
 }
 
-// The schedule settings are rare, so on a phone the button waits under «Інструменти».
+// These settings are rare, so on a phone they wait under «Інструменти».
 function placeTaskScheduleRuleButton(phone) {
-    const button = document.getElementById('taskCenterScheduleRule');
+    const buttons = ['taskCenterRoundSettings', 'taskCenterScheduleRule'].map(id => document.getElementById(id));
     const tools = document.getElementById('taskCenterLegacyControls');
     const actions = document.querySelector('.task-center-create-actions');
-    if (!button || !tools || !actions) return;
-    if (phone) tools.prepend(button);
-    else actions.insertBefore(button, document.getElementById('taskCenterCreateLink'));
+    if (buttons.includes(null) || !tools || !actions) return;
+    for (const button of buttons) {
+        if (phone) tools.prepend(button);
+        else actions.insertBefore(button, document.getElementById('taskCenterCreateLink'));
+    }
 }
 
 function taskOverviewModeActive() {
@@ -2915,6 +2924,35 @@ function renderBoard() {
         default: renderSimpleTaskView(container, 'inbox', t => isInboxTask(t), 'Інбокс чистий.');
     }
     renderTaskPagination(container);
+    if (currentCategory === 'repair') renderHeldRepairs(container);
+}
+
+let heldRepairsRequest = 0;
+
+// Cancelled and postponed repairs leave the main list, so they are shown under it with the reason.
+async function renderHeldRepairs(container) {
+    const request = ++heldRepairsRequest;
+    const section = document.createElement('section');
+    section.className = 'task-held-repairs';
+    container.append(section);
+    let held;
+    try {
+        const response = await taskApiFetch(`${API_BASE}/tasks/repairs`, { headers: getAuthHeaders(false) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        held = (await response.json()).held || [];
+    } catch (err) {
+        console.error('Held repairs error:', err);
+        if (request === heldRepairsRequest) section.innerHTML = '<p role="status">Не вдалося завантажити відкладені й скасовані ремонти.</p>';
+        return;
+    }
+    if (request !== heldRepairsRequest || !section.isConnected || !held.length) return;
+    section.innerHTML = `<h2 class="task-team-heading">Відкладені й скасовані ремонти · ${held.length}</h2>
+        <ul>${held.map(item => `<li>
+            <button type="button" class="task-team-title" data-task-action="open-detail" data-task-id="${Number(item.id)}">${escapeHtml(item.title)}</button>
+            <span>${item.state === 'cancelled' ? 'Скасовано' : `Відкладено до ${escapeHtml(new Date(item.until).toLocaleString('uk-UA', {
+                timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}`} · ${escapeHtml(item.zone || 'Зону не вказано')} · ${escapeHtml(item.owner || 'Без відповідального')}</span>
+            <span>Причина: ${escapeHtml(item.reason || 'не вказана')}</span>
+        </li>`).join('')}</ul>`;
 }
 
 function renderCompactTeamList(container) {
@@ -2938,7 +2976,7 @@ function renderCompactTeamRow(task) {
     const status = WORKFLOW_LABELS[taskWorkflow(task)] || STATUS_LABELS[task.status] || 'До виконання';
     const ai = window.TaskUiShared?.isAiTask?.(task);
     const context = { booking: 'Бронювання', recurring: 'Рутина', lead: 'Лід', order: 'Замовлення',
-        customer: 'Клієнт', operation_pack: 'Операційний пакет', chat: 'Чат', attendance: 'Табель' }[task.source_type];
+        customer: 'Клієнт', operation_pack: 'Операційний пакет', chat: 'Чат', attendance: 'Табель', checklist_repair: 'Чек-лист' }[task.source_type];
     const source = ai ? 'AI-чернетка' : task.is_automatic
         ? ['Автоматична', context].filter(Boolean).join(' · ') : context || 'Вручну';
     const blocked = task.isBlocked || Number(task.open_dependency_count) > 0;
@@ -2955,7 +2993,7 @@ function renderCompactTeamRow(task) {
         <span class="task-team-due">${due ? `<time datetime="${due}">${escapeHtml(formatDateShort(due))}${time ? ` · ${escapeHtml(time)}` : ''}</time>` : 'Без дати'}
             ${overdue ? `<small>Прострочено: ${days} дн.</small>` : ''}</span>
         <span class="task-team-status">${escapeHtml(status)}${completedLabel ? ` <small>${escapeHtml(completedLabel)}</small>` : ''}</span>
-        <span class="task-team-source">${escapeHtml(source)}</span>
+        <span class="task-team-source">${escapeHtml(window.TaskUiShared.repairFacts(task) || source)}</span>
         <div class="task-team-actions">
             ${active && permission.canChangeStatus && !blocked ? `<button type="button" class="btn-secondary" data-task-action="status" data-next-status="done" data-task-id="${id}">Виконати</button>` : ''}
             ${permission.canMutate || permission.canReschedule ? renderTaskRowMoreAction(id) : ''}
@@ -3584,7 +3622,7 @@ function renderTaskCard(task) {
             ${ownerRoleBadge}
             ${controlBadge}
             ${renderTaskSubstitution(t)}
-            <span>${catInfo.icon} ${escapeHtml(taxoLabel)}</span>
+            <span>${catInfo.icon} ${escapeHtml([taxoLabel, window.TaskUiShared.repairFacts(t)].filter(Boolean).join(' · '))}</span>
             ${t.date ? `<span>${formatDateShort(t.date)}</span>` : ''}
             ${renderScheduleBadge(t)}
             ${deadlineHtml}
@@ -4188,7 +4226,10 @@ async function snoozeTaskQuick(event, taskId, minutes) {
         minutes = taskId;
         taskId = event;
     }
-    const result = await apiSnoozeTask(taskId, minutes);
+    const task = allTasks.find(item => Number(item.id) === Number(taskId));
+    const reason = await window.TaskUiShared.askRepairHoldReason(task, 'Чому відкладаєте цей ремонт?');
+    if (reason === null) return;
+    const result = await apiSnoozeTask(taskId, minutes, reason);
     if (result?.success) {
         await loadAllTasks();
         if (typeof showNotification === 'function') showNotification('Задачу відкладено', 'success');

@@ -3062,7 +3062,7 @@ const sidebarLinkedPages = htmlFiles
 const sidebarLinkedPagesWithoutShell = sidebarLinkedPages.filter(page => (
     !page.doc.getElementById('sidebarNav') || !page.doc.getElementById('sidebarLinks')
 ));
-const sharedHeaderContractExceptions = new Set(['analytics.html', 'booking-summary.html', 'checkin.html', 'invite.html']);
+const sharedHeaderContractExceptions = new Set(['analytics.html', 'booking-summary.html', 'checkin.html', 'invite.html', 'round.html', 'round-settings.html']);
 const STANDARD_AUTH_SHELL_PAGES = [
     'accounting-deposits.html', 'afisha.html', 'art-director.html', 'center.html', 'certificates.html',
     'chat.html', 'chat-settings.html', 'content.html', 'customers.html',

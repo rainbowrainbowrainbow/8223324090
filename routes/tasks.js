@@ -87,6 +87,7 @@ const {
     resolveDeadline,
     rescheduleTask
 } = require('../services/taskExecution');
+const { setTaskOutcome, requestTaskExcuse, decideTaskExcuse } = require('../services/taskOutcome');
 const { undoQuickTodayReschedule } = require('../services/taskReschedule');
 const { parseMyDayTaskOperation, isMyDayTaskOperationApplied, assertMyDayTaskOperationVersion } = require('../services/myDayTaskOperation');
 const { listTaskActionHistory, logBulkTaskActionEvents, logTaskActionEvent, TASK_ACTION_TYPES } = require('../services/taskActionHistory');
@@ -3491,6 +3492,24 @@ router.post('/:id/booking-outcome', async (req, res) => {
         sendTaskActionError(res, err);
     }
 });
+
+// «Не виконано» / «Створено помилково», «Є причина» and its decision (services/taskOutcome.js).
+for (const [path, action] of [
+    ['outcome', setTaskOutcome], ['excuse', requestTaskExcuse], ['excuse-decision', decideTaskExcuse]
+]) {
+    router.post(`/:id/${path}`, async (req, res) => {
+        try {
+            const businessScope = requireTaskWriteScope(req, res);
+            if (!businessScope) return;
+            const result = await action(req.params.id, req.body || {}, req.user, {
+                businessScope, sourceSurface: sourceSurface(req.body)
+            });
+            res.json({ success: true, task: normalizeTaskPayload(result.task), historyEvent: result.historyEvent });
+        } catch (err) {
+            sendTaskActionError(res, err);
+        }
+    });
+}
 
 router.post('/:id/pinata-ordered', async (req, res) => {
     try {

@@ -13,6 +13,7 @@ const {
     taskParkScheduleDeadlineSql,
     taskProtectedKpiSignalSql,
     taskTerminalExclusionSql,
+    taskKpiStatusSql,
     taskWorkloadDateSql
 } = require('./taskAutomationPolicy');
 
@@ -85,6 +86,7 @@ module.exports = {
     TASK_PERFORMANCE_POLICY_VERSION,
     OWNER_ACCEPTANCE_ACTIONS,
     taskKpiEligibleSql,
+    taskKpiStatusSql,
     taskKpiCompletionJoinSql,
     taskKpiPrimaryOwnerSql,
     taskKpiDaySql,

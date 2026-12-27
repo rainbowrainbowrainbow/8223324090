@@ -24,6 +24,9 @@ const TASK_ACTION_TYPES = Object.freeze({
     CONTENT_UPDATED: 'task_content_updated',
     AI_DRAFT_COMMITTED: 'task_ai_draft_committed',
     AI_DRAFT_BUNDLE_COMMITTED: 'task_ai_draft_bundle_committed',
+    OUTCOME_SET: 'task_outcome_set',
+    EXCUSE_REQUESTED: 'task_excuse_requested',
+    EXCUSE_DECIDED: 'task_excuse_decided',
     COMMENTED: 'task_commented'
 });
 

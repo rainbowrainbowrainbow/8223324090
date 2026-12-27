@@ -972,6 +972,9 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkLeadBookingStageSync', checkLeadBookingStageSync, { dedup: 'hourly' }), 60000));
         const { checkTaskKpiReminders } = require('./services/taskKpiReminder');
         schedulerIntervals.push(setInterval(guardScheduler('checkTaskKpiReminders', checkTaskKpiReminders, { dedup: null }), 60000));
+        // Overdue signals: mode off | log | send in config/taskOverdueSignals.js, journal only for now.
+        const { checkTaskOverdueSignals } = require('./services/taskOverdueSignals');
+        schedulerIntervals.push(setInterval(guardScheduler('checkTaskOverdueSignals', checkTaskOverdueSignals, { dedup: null }), 60000));
         const { checkTaskReminderSounds } = require('./services/taskReminderSound');
         schedulerIntervals.push(setInterval(guardScheduler('checkTaskReminderSounds', checkTaskReminderSounds, { dedup: null }), 60000));
         const { checkEventChats } = require('./services/eventChatSync');

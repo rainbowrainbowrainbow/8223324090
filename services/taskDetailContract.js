@@ -14,6 +14,11 @@ const BOOKING_OUTCOME_REVIEW_REASONS = Object.freeze([
     'booking_rule_expired', 'booking_rule_missed', 'booking_rule_confirmation_unknown', 'booking_rule_late_confirmation'
 ]);
 
+// Loaded on use: taskOutcome reads tasks through taskExecution, which needs this file.
+function taskOutcome() {
+    return require('./taskOutcome');
+}
+
 const SOURCE_LABELS = Object.freeze({
     booking: 'Бронювання',
     lead: 'Лід',
@@ -95,6 +100,10 @@ function taskDrawerActionContract(task = {}, user = {}) {
         manageSubtasks: canEdit,
         review: review.allowed && String(task.status || '').trim() === 'done',
         reviewBookingOutcome: review.allowed && canEdit && isBookingTaskOutcomeReviewable(task),
+        markMissed: taskOutcome().canMarkMissed(user, task),
+        requestExcuse: taskOutcome().canRequestExcuse(user, task),
+        decideExcuse: taskOutcome().canDecideExcuse(user, task),
+        markMistake: taskOutcome().canMarkMistake(user, task),
         delete: remove.allowed,
         readHistory: true,
         openSource: Boolean(taskSourceSummary(task)?.href)

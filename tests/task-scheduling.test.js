@@ -372,6 +372,24 @@ test('canonical mutation increments once per idempotency key and records manual/
     assert.equal(botQuery.updateCalls, 1);
 });
 
+test('a person moving a task later keeps the first promised date, a system move does not', async () => {
+    const initial = {
+        id: 42, status: 'todo', workflow_state: 'todo', deadline: '2026-07-30T10:00:00.000Z', date: '2026-07-30',
+        postponement_count: 0, priority: 'normal', version: 1, business_context: 'event_genix'
+    };
+    const move = async (deadline, options) => {
+        const query = postponementQuery(initial);
+        await applyCanonicalRescheduleMutation(query, initial, { deadline, date: deadline.slice(0, 10) },
+            { id: 7, name: 'Owner' }, { now: new Date('2026-07-29T12:00:00.000Z'), sourceSurface: 'profile_my_cabinet', ...options });
+        return query.task;
+    };
+    const later = await move('2026-08-02T10:00:00.000Z', { actorType: 'manual' });
+    assert.equal(new Date(later.original_due_at).toISOString(), initial.deadline);
+    assert.equal(later.postponement_count, 0, 'moving before the deadline is still not a postponement');
+    assert.equal((await move('2026-07-30T08:00:00.000Z', { actorType: 'manual' })).original_due_at, null);
+    assert.equal((await move('2026-08-02T10:00:00.000Z', { actorType: 'system', idempotencyKey: 'system:42' })).original_due_at, null);
+});
+
 test('rescheduling writes UTC for legacy wall time and explicit offset deadlines', async () => {
     const actor = { id: 7, name: 'Owner', role: 'director' };
     for (const deadline of ['2026-11-22T18:00:00', '2026-11-22T20:00:00+02:00']) {

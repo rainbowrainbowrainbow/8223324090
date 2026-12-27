@@ -3,6 +3,9 @@
  */
 const path = require('path');
 const multer = require('multer');
+const { createHash } = require('node:crypto');
+const { validRaster, validDocumentContainer } = require('../services/fileUploadValidation');
+const { claimHermesIdempotencyKey, storeHermesIdempotencyResponse } = require('../services/hermesIdempotency');
 const router = require('express').Router();
 const { pool } = require('../db');
 const { validateDate, validateTime, timeToMinutes, minutesToTime, getKyivDateStr, getKyivDate } = require('../services/booking');
@@ -14,7 +17,7 @@ const { createLogger } = require('../utils/logger');
 const { authenticateToken } = require('../middleware/auth');
 const { pushDefaultTimelineBusinessContext } = require('../services/timelineBusinessScope');
 const { insertHistory } = require('../services/historyLog');
-const { moveAfishaSchedule } = require('../services/afishaSchedule');
+const { normalizeAfishaEvent, validateAfishaDuration, moveAfishaSchedule } = require('../services/afishaSchedule');
 const { parseAfishaImport, importAfishaEvents } = require('../services/afishaImport');
 const { listAfishaMonthCleanup, clearAfishaMonth } = require('../services/afishaMonthCleanup');
 const { createTimelineAfisha, updateTimelineAfisha } = require('../services/afishaTimeline');
@@ -149,7 +152,12 @@ function validateMaterialUpload(file) {
     }
 }
 
+const MATERIAL_IMAGE_TYPES = {
+    '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif'
+};
+
 const materialUpload = multer({
+    defParamCharset: 'utf8',
     storage: multer.memoryStorage(),
     limits: {
         fileSize: AFISHA_MATERIAL_UPLOAD_LIMIT_BYTES,
@@ -649,17 +657,54 @@ router.post('/:id/materials', async (req, res) => {
 });
 
 router.post('/:id/materials/upload', handleMaterialUpload, async (req, res) => {
+    let client;
     try {
         const event = await loadAfishaEvent(req.params.id);
         if (!event) return res.status(404).json({ error: 'Event not found' });
         if (!req.file) return res.status(400).json({ error: 'Додайте файл матеріалу' });
         if (!req.file.buffer?.length) return res.status(400).json({ error: 'Файл матеріалу порожній' });
 
+        const ext = materialFileExt(req.file);
+        const type = MATERIAL_IMAGE_TYPES[ext];
+        if ((type && !await validRaster(req.file.buffer, type)) || !validDocumentContainer(ext, req.file.buffer)) {
+            return res.status(422).json({ error: 'Файл пошкоджений або не відповідає формату' });
+        }
+        const mime = type || (ext === '.pdf' ? 'application/pdf' : req.file.mimetype || 'application/octet-stream');
         const title = String(req.body.title || req.file.originalname || '').trim();
         const description = String(req.body.description || '').trim();
         if (!title) return res.status(400).json({ error: 'Назва матеріалу обовʼязкова' });
 
-        const inserted = await pool.query(
+        const key = req.get('Idempotency-Key');
+        let receipt;
+        if (key) {
+            if (!/^[\w.-]{1,128}$/.test(key)) return res.status(400).json({ error: 'Некоректний ключ завантаження' });
+            client = await pool.connect();
+            await client.query('BEGIN');
+            const actor = req.user.id ?? req.user.username;
+            receipt = {
+                pool: client,
+                integrationId: 'afisha-file:' + createHash('sha256')
+                    .update(JSON.stringify([timelineContextFromRequest(req), actor])).digest('hex'),
+                idempotencyKey: key,
+                requestHash: createHash('sha256')
+                    .update(JSON.stringify([event.id, title, description, req.file.originalname, mime]))
+                    .update(req.file.buffer).digest('hex')
+            };
+            const claim = await claimHermesIdempotencyKey(receipt);
+            if (claim.state === 'replay') {
+                const { rows } = await client.query(
+                    `SELECT id, event_id, kind, title, description, url, original_name, mime_type,
+                            file_size, uploaded_by, created_at, updated_at
+                     FROM afisha_event_materials WHERE event_id = $1 AND id = $2 AND kind = 'file'`,
+                    [event.id, claim.record.response_body.id]
+                );
+                await client.query('COMMIT');
+                if (!rows.length) return res.status(409).json({ error: 'Матеріал уже видалено. Оновіть папку.' });
+                return res.json({ success: true, material: materialMeta(rows[0]), replayed: true });
+            }
+        }
+
+        const inserted = await (client || pool).query(
             `INSERT INTO afisha_event_materials
                 (event_id, kind, title, description, original_name, mime_type, file_size, file_data, uploaded_by)
              VALUES ($1, 'file', $2, $3, $4, $5, $6, $7, $8)
@@ -670,12 +715,22 @@ router.post('/:id/materials/upload', handleMaterialUpload, async (req, res) => {
                 title,
                 description || null,
                 req.file.originalname || title,
-                req.file.mimetype || 'application/octet-stream',
+                mime,
                 req.file.size || req.file.buffer.length,
                 req.file.buffer,
                 req.user?.username || null
             ]
         );
+
+        if (receipt) {
+            const stored = await storeHermesIdempotencyResponse({
+                ...receipt, responseStatus: 200, responseBody: { id: inserted.rows[0].id }
+            });
+            if (!stored) throw new Error('Afisha material receipt missing');
+            await client.query('COMMIT');
+            client.release();
+            client = null;
+        }
 
         await insertHistory(pool, {
             action: 'afisha_material_upload',
@@ -685,8 +740,12 @@ router.post('/:id/materials/upload', handleMaterialUpload, async (req, res) => {
 
         res.json({ success: true, material: materialMeta(inserted.rows[0]) });
     } catch (err) {
+        if (client) await client.query('ROLLBACK').catch(error => log.error('Material rollback error', error));
+        if (err.statusCode === 409) return res.status(409).json({ error: 'Ключ уже використано для іншого матеріалу' });
         log.error('Upload material error', err);
         res.status(500).json({ error: 'Internal server error' });
+    } finally {
+        if (client) client.release();
     }
 });
 
@@ -787,17 +846,11 @@ router.post('/timeline/import', businessScopeWriteGuard, (req, res) => {
 
 router.post('/', async (req, res) => {
     try {
-        const { date, time, title, duration, type, description } = req.body;
-        if (!date || !time || !title) return res.status(400).json({ error: 'date, time, title required' });
-        if (!validateDate(date) || !validateTime(time)) return res.status(400).json({ error: 'Invalid date or time' });
-        if (!validateDate(date)) return res.status(400).json({ error: 'Invalid date' });
-        if (!validateTime(time)) return res.status(400).json({ error: 'Invalid time' });
-        const validTypes = ['event', 'birthday', 'greeting', 'regular'];
-        const eventType = validTypes.includes(type) ? type : 'event';
-        const eventDuration = eventType === 'birthday' || eventType === 'greeting' ? 15 : (duration || 60);
+        const { date, time, title, duration, type = 'event', description } =
+            normalizeAfishaEvent(req.body || {}, { legacyCreate: true });
         const result = await pool.query(
             'INSERT INTO afisha (date, time, title, duration, type, description, original_time) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *',
-            [date, time, title, eventDuration, eventType, description || null, time]
+            [date, time, title, duration, type, description || null, time]
         );
         const item = result.rows[0];
         // v8.1: Log to history
@@ -805,11 +858,12 @@ router.post('/', async (req, res) => {
         await insertHistory(pool, {
             action: 'afisha_create',
             username,
-            data: { id: item.id, title, date, time, type: eventType, duration: eventDuration }
+            data: { id: item.id, title, date, time, type, duration }
         }).catch(err => log.error('History log error', err));
         res.json({ success: true, item });
     } catch (err) {
         if (isAfishaSubstitutionConflict(err)) return res.status(409).json({ code:'AFISHA_SUBSTITUTION_CONFLICT',error:err.message });
+        if (err.statusCode === 400) return res.status(400).json({ error: err.message });
         log.error('Create error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
@@ -819,9 +873,7 @@ router.put('/:id', async (req, res) => {
     let client;
     try {
         const { id } = req.params;
-        const { date, time, title, duration, type, description } = req.body;
-        if (!date || !time || !title) return res.status(400).json({ error: 'date, time, title required' });
-        if (!validateDate(date) || !validateTime(time)) return res.status(400).json({ error: 'Invalid date or time' });
+        const { date, time, title, duration, type, description } = normalizeAfishaEvent(req.body || {});
         client = await pool.connect();
         await client.query('BEGIN');
         const existing = await client.query('SELECT promotion_id, date, time, duration, type, line_id, second_line_id, description FROM afisha WHERE id = $1 FOR UPDATE', [id]);
@@ -845,25 +897,23 @@ router.put('/:id', async (req, res) => {
         if ((current.type === 'greeting' || type === 'greeting') && (date !== current.date || time !== current.time)) {
             throw Object.assign(new Error('Час вітання змінюється окремо на таймлайні'), { statusCode: 400 });
         }
-        if ((current.type === 'greeting' || type === 'greeting') && Number(duration) !== 15) {
+        if ((current.type === 'greeting' || isGreetingEvent({ type: type ?? current.type })) && duration !== 15) {
             throw Object.assign(new Error('Вітання триває 15 хвилин'), { statusCode: 400 });
         }
-        if (date === current.date && (time !== current.time || Number(duration || 60) !== Number(current.duration || 60))) {
-            await assertAfishaLinesFree(client, { date, time, duration: Number(duration || 60),
+        if (date === current.date && (time !== current.time || duration !== Number(current.duration || 60))) {
+            await assertAfishaLinesFree(client, { date, time, duration,
                 lineIds: [current.line_id, current.second_line_id].filter(Boolean), excludeId: Number(id) });
         }
-        const validTypes = ['event', 'birthday', 'greeting', 'regular'];
-        const eventType = validTypes.includes(type) ? type : undefined;
         // A request without a description keeps the stored one.
         const nextDescription = description !== undefined ? description : current.description;
-        if (eventType) {
+        if (type !== undefined) {
             await client.query(
                 `UPDATE afisha SET date=$1::text, time=$2::varchar, title=$3, duration=$4, type=$5::varchar, description=$6,
                     original_time=CASE WHEN time IS DISTINCT FROM $2::varchar AND template_id IS NULL AND type IN ('event', 'regular')
                         AND $5::varchar IN ('event', 'regular') THEN $2::varchar ELSE original_time END,
                     line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE line_id END,
                     second_line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE second_line_id END WHERE id=$7`,
-                [date, time, title, duration || 60, eventType, nextDescription, id]
+                [date, time, title, duration, type, nextDescription, id]
             );
         } else {
             await client.query(
@@ -872,7 +922,7 @@ router.put('/:id', async (req, res) => {
                         THEN $2::varchar ELSE original_time END,
                     line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE line_id END,
                     second_line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE second_line_id END WHERE id=$6`,
-                [date, time, title, duration || 60, nextDescription, id]
+                [date, time, title, duration, nextDescription, id]
             );
         }
         // v8.1: Log to history
@@ -880,7 +930,7 @@ router.put('/:id', async (req, res) => {
         await insertHistory(client, {
             action: 'afisha_edit',
             username,
-            data: { id, title, date, time, type: eventType, duration: duration || 60 }
+            data: { id, title, date, time, type, duration }
         });
         await client.query('COMMIT');
         res.json({ success: true });
@@ -960,6 +1010,7 @@ router.patch('/:id/time', async (req, res) => {
                 return res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Internal server error' });
             }
         }
+        validateAfishaDuration(time, 15);
         const maxDelta = ev.template_id ? 90 : 120;
 
         const newMin = timeToMinutes(time);
@@ -979,6 +1030,7 @@ router.patch('/:id/time', async (req, res) => {
 
         res.json({ success: true, time, originalTime });
     } catch (err) {
+        if (err.statusCode === 400) return res.status(400).json({ error: err.message });
         log.error('Move error', err);
         res.status(500).json({ error: 'Internal server error' });
     }

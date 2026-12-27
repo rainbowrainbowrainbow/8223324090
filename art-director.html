@@ -410,7 +410,15 @@
                 <!-- Tab: Pipeline (Kanban) -->
                 <div class="artdir-tab-content" id="tab-pipeline" role="tabpanel" aria-labelledby="art-tab-pipeline" tabindex="0">
                     <div class="pipeline-toolbar" id="pipelineToolbar">
-                        <select id="pipelineCategoryFilter">
+                        <select id="pipelineStatusFilter" aria-label="Статус у конвеєрі">
+                            <option value="">Всі статуси без архіву</option>
+                            <option value="draft">Чернетки</option>
+                            <option value="in_review">На перевірці</option>
+                            <option value="rejected">На доопрацювання</option>
+                            <option value="approved">Затверджено</option>
+                            <option value="published">Опубліковано</option>
+                        </select>
+                        <select id="pipelineCategoryFilter" aria-label="Категорія">
                             <option value="">Всі категорії</option>
                             <option value="poster">Макети афіш</option>
                             <option value="social">Соцмережі</option>
@@ -418,7 +426,7 @@
                             <option value="banner">Банери</option>
                             <option value="print">Друк</option>
                         </select>
-                        <select id="pipelinePriorityFilter">
+                        <select id="pipelinePriorityFilter" aria-label="Пріоритет">
                             <option value="">Всі пріоритети</option>
                             <option value="urgent">Терміново</option>
                             <option value="high">Високий</option>
@@ -429,6 +437,11 @@
                         <button type="button" class="btn-create" id="btnOpenAfishaPage">Афіша подій</button>
                         <button type="button" class="btn-create" id="btnCreateContent">+ Створити</button>
                     </div>
+                    <nav class="pipeline-pages" aria-label="Сторінки конвеєра">
+                        <button type="button" id="pipelinePrev" disabled>Назад</button>
+                        <span id="pipelineRange" role="status"></span>
+                        <button type="button" id="pipelineNext" disabled>Далі</button>
+                    </nav>
                     <div class="pipeline-kanban" id="pipelineKanban">
                         <div class="artdir-loading">Завантаження...</div>
                     </div>
@@ -472,11 +485,11 @@
         <div class="modal-content modal-medium" role="dialog" aria-modal="true">
             <span class="modal-close" id="contentModalClose">&times;</span>
             <h3 id="contentModalTitle">Новий контент</h3>
-            <form id="contentForm" autocomplete="off">
+            <form id="contentForm" novalidate autocomplete="off">
                 <div style="display:flex; flex-direction:column; gap:12px;">
                     <div>
                         <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Назва *</label>
-                        <input type="text" id="contentTitle" aria-label="Назва контенту" required style="width:100%; padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:10px; font-family:inherit; font-size:14px; box-sizing:border-box;">
+                        <input type="text" id="contentTitle" maxlength="200" aria-label="Назва контенту" required style="width:100%; padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:10px; font-family:inherit; font-size:14px; box-sizing:border-box;">
                     </div>
                     <div style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px;">
                         <div>
@@ -491,7 +504,7 @@
                         </div>
                         <div>
                             <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Пріоритет</label>
-                            <select id="contentPriority" style="width:100%; min-width:0; max-width:100%; padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:10px; font-family:inherit; font-size:16px;">
+                            <select id="contentPriority" required style="width:100%; min-width:0; max-width:100%; padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:10px; font-family:inherit; font-size:16px;">
                                 <option value="normal">Звичайний</option>
                                 <option value="high">Високий</option>
                                 <option value="urgent">Терміново</option>
@@ -516,7 +529,7 @@
                         </div>
                         <div>
                             <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Відповідальний</label>
-                            <input type="text" id="contentAssignee" aria-label="Ім'я" placeholder="Ім'я" style="width:100%; min-width:0; max-width:100%; padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:10px; font-family:inherit; font-size:16px; box-sizing:border-box;">
+                            <input type="text" id="contentAssignee" maxlength="50" aria-label="Ім'я" placeholder="Ім'я" style="width:100%; min-width:0; max-width:100%; padding:8px 12px; border:1.5px solid var(--gray-200); border-radius:10px; font-family:inherit; font-size:16px; box-sizing:border-box;">
                         </div>
                     </div>
                     <div>
@@ -532,7 +545,7 @@
     <!-- Modal: Content Detail / Approval -->
     <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Деталі контенту">
         <div class="modal-content modal-medium" role="dialog" aria-modal="true">
-            <span class="modal-close" id="detailModalClose">&times;</span>
+            <button type="button" class="modal-close" id="detailModalClose" aria-label="Закрити деталі">&times;</button>
             <h3 id="detailModalTitle">Деталі</h3>
             <div id="detailContent"></div>
         </div>

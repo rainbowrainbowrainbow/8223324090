@@ -4041,10 +4041,24 @@ async function apiCreateProductMenuExternalDraft(id, payload = {}) {
         if (!guardCrmBusinessWrite('зберегти ручний draft фото меню')) {
             return { success: false, error: crmBusinessReadOnlyMessage(getCrmBusinessScope(), 'зберегти ручний draft фото меню') };
         }
-        const response = await apiNetworkFetch(`${API_BASE}/products/${encodeURIComponent(id)}/menu-image/external-draft`, {
-            method: 'POST',
-            headers: getAuthHeaders(),
-            body: JSON.stringify(payload || {})
+        const fileUpload = payload?.model === 'browser-file-upload' && payload.file;
+        const headers = getAuthHeaders(!fileUpload);
+        const params = new URLSearchParams();
+        let requestBody;
+        if (fileUpload) {
+            addProductBusinessContextParam(params, getProductBusinessContextValue(payload));
+            headers['Idempotency-Key'] = payload.uploadKey;
+            requestBody = new FormData();
+            for (const field of ['provider', 'model', 'source', 'prompt', 'size', 'style']) {
+                if (payload[field] != null) requestBody.append(field, payload[field]);
+            }
+            requestBody.append('file', payload.file);
+        } else {
+            requestBody = JSON.stringify(payload || {});
+        }
+        const suffix = params.toString() ? `?${params}` : '';
+        const response = await apiNetworkFetch(`${API_BASE}/products/${encodeURIComponent(id)}/menu-image/external-draft${suffix}`, {
+            method: 'POST', headers, body: requestBody
         });
         if (handleAuthError(response)) return { success: false };
         const body = await response.json().catch(() => ({}));
@@ -4053,6 +4067,9 @@ async function apiCreateProductMenuExternalDraft(id, payload = {}) {
         }
         return body;
     } catch (err) {
+        if (payload?.model === 'browser-file-upload' && payload.file) {
+            return { success: false, error: 'Не вдалося підтвердити збереження фото. Перевірте з’єднання та повторіть спробу.' };
+        }
         console.error('API createProductMenuExternalDraft error:', err);
         return { success: false, error: err.message };
     }

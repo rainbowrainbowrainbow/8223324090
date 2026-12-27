@@ -4271,7 +4271,7 @@ async function openPromoDirectory(root) {
         <div class="pc-grid"><div class="pc-grid">
         ${field('name','Назва','text','required maxlength="200"')}${field('code','Код','text','required maxlength="40" autocomplete="off"')}
         <label>Тип знижки<select name="type"><option value="percent">Відсоток</option><option value="fixed" ${item.type==='fixed'?'selected':''}>Сума у ₴</option></select></label>
-        ${field('value','Розмір','number','min="1" required')}
+        ${field('value','Розмір (ціле число)','text','inputmode="numeric" pattern="[0-9]+" required')}
         <label>Послуги<select name="category">${Object.entries(categories).map(([k,v])=>`<option value="${k}" ${k===item.category?'selected':''}>${v}</option>`).join('')}</select></label>
         ${field('min_order','Мінімальна сума, ₴','number','min="0" placeholder="0"')}
         ${field('valid_from','Початок за Києвом','date')}${field('valid_until','До кінця дня','date')}
@@ -4283,9 +4283,23 @@ async function openPromoDirectory(root) {
         focus();
     }
     function preview() {
-        const data=new FormData(root.querySelector('#pcEditor'));
+        const editor = root.querySelector('#pcEditor');
+        const field = editor.elements.namedItem('value');
+        const percent = editor.elements.namedItem('type').value === 'percent';
+        // A number input can silently turn a typed decimal comma into a different integer.
+        const amount = Number(field.value);
+        const max = percent ? 100 : 10000000;
+        const error = percent
+            ? 'Введіть цілий відсоток від 1 до 100.'
+            : 'Введіть цілу суму від 1 до 10 000 000 ₴.';
+        const invalid = field.validity.patternMismatch || amount < 1 || amount > max;
+        field.setCustomValidity(invalid && field.value ? error : '');
+        if (invalid) {
+            root.querySelector('#pcExample').textContent = field.value ? error : 'Вкажіть розмір знижки.';
+            return;
+        }
+        const data = new FormData(editor);
         const gross=Number(data.get('sample') || 0);
-        const amount=Number(data.get('value') || 0);
         const requested=data.get('type')==='fixed'?amount:Math.round(amount*gross/100);
         const saving=Math.min(requested,Math.floor(gross*settings.capPercent/100));
         root.querySelector('#pcExample').innerHTML=gross<Number(data.get('min_order') || 0)?'<p>Менше мінімальної суми.</p>':

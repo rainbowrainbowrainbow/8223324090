@@ -2632,7 +2632,7 @@
                     <input data-catalog-quantity type="number" inputmode="decimal" value="1">
                     <button type="button" data-catalog-step="1" title="Збільшити кількість" aria-label="Збільшити кількість">+</button>
                 </div>
-                <span class="cashier-catalog-price" data-catalog-price aria-label="Ціна за одиницю"><small>Ціна</small><strong data-catalog-unit-price>—</strong></span>
+                <span class="cashier-catalog-price" data-catalog-price aria-label="Базова ціна за одиницю"><small>Базова ціна</small><strong data-catalog-unit-price>—</strong></span>
                 <span class="cashier-catalog-line-money"><small>Сума</small><strong data-catalog-line-total aria-label="Сума позиції зі знижкою"></strong><small data-catalog-line-discount hidden></small></span>
                 <button type="button" class="btn-page-secondary cashier-catalog-remove" data-catalog-remove title="Видалити позицію" aria-label="Видалити позицію">×</button>
             </div>`;

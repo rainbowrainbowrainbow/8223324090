@@ -5017,13 +5017,13 @@ async function initPage() {
     });
 
     // Add customer
-    document.getElementById('addCustomerBtn')?.addEventListener('click', () => {
+    document.getElementById('addCustomerBtn')?.addEventListener('click', event => {
         if (!canCreateCustomer()) {
             showNotification('Немає прав створювати клієнтів.', 'error');
             return;
         }
         if (!guardCustomerWrite('створювати клієнтів')) return;
-        openEditModal(null);
+        openEditModal(null, { trigger: event.currentTarget });
     });
 
     // Export

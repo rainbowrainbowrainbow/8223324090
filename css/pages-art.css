@@ -135,6 +135,76 @@
     border-radius: 10px;
 }
 
+.art-shell .recent-item {
+    width: 100%;
+    text-align: left;
+    color: inherit;
+    font-family: inherit;
+    cursor: pointer;
+    flex-wrap: wrap;
+}
+
+.art-shell .recent-item-title,
+.art-shell .kanban-card,
+#detailContent {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.art-shell .kanban-card-title {
+    display: block;
+    text-align: left;
+    width: 100%;
+    color: inherit;
+    font-family: inherit;
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+}
+
+.art-shell .kanban-header-rejected {
+    background: #ffebee;
+    color: #b71c1c;
+}
+
+.art-shell .pipeline-pages {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 10px 0;
+    font-size: 14px;
+}
+
+.art-shell .pipeline-pages button {
+    min-height: 40px;
+    padding: 6px 12px;
+    border: 1px solid var(--gray-300);
+    border-radius: 10px;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+}
+
+.art-shell .pipeline-pages button:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+#contentForm .art-field-error {
+    color: #b71c1c;
+    font-size: 13px;
+    margin-top: 4px;
+}
+
+body.dark-mode #contentForm .art-field-error {
+    color: #ffb4ab;
+}
+
 .art-shell .pipeline-kanban {
     gap: 14px;
 }

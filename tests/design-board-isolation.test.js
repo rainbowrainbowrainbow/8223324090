@@ -287,8 +287,8 @@ class FakeDesignDb {
             row.title = params[0] || row.title;
             row.description = params[1] || row.description;
             row.is_pinned = params[2] ?? row.is_pinned;
-            row.collection_id = params[3];
-            row.publish_date = params[4];
+            if (params[7]) row.collection_id = params[3];
+            if (params[8]) row.publish_date = params[4];
             return { rows: [], rowCount: 1 };
         }
         if (/FROM designs d/i.test(text) && /WHERE d\.id = \$1\s+AND d\.business_context = \$2/i.test(text)) {
@@ -409,6 +409,29 @@ test('Design Board download, update, delete, and Telegram reject cross-business 
     });
 });
 
+test('Design pins and partial edits preserve omitted metadata, explicit null clears only its field', async () => {
+    const db = new FakeDesignDb();
+    const row = db.designs.get(1);
+    Object.assign(row, { publish_date: '2099-04-15', description: 'QA notes' });
+    const initial = { ...row };
+    await withDesignApp(db, async baseUrl => {
+        const update = body => request(baseUrl, 'PUT', '/api/designs/1', body, userHeaders());
+        for (const is_pinned of [true, false, false]) {
+            const result = await update({ is_pinned });
+            assert.equal(result.status, 200);
+            assert.deepEqual(row, { ...initial, is_pinned });
+        }
+        assert.equal((await update({ title: 'QA renamed' })).status, 200);
+        assert.deepEqual(row, { ...initial, title: 'QA renamed' });
+        assert.equal((await update({ collection_id: null })).status, 200);
+        assert.equal(row.collection_id, null);
+        assert.equal(row.publish_date, initial.publish_date);
+        assert.equal((await update({ collection_id: 10, publish_date: null })).status, 200);
+        assert.equal(row.collection_id, 10);
+        assert.equal(row.publish_date, null);
+    });
+});
+
 test('Design Board mutations reject collections from another business and stamp uploads with server scope', async () => {
     const db = new FakeDesignDb();
     await withDesignApp(db, async baseUrl => {
@@ -418,7 +441,7 @@ test('Design Board mutations reject collections from another business and stamp 
 
         const form = new FormData();
         form.set('collection_id', '20');
-        form.append('files', new Blob([Buffer.from('design bytes')], { type: 'image/jpeg' }), 'fixture.jpg');
+        form.append('files', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')], { type: 'image/png' }), 'fixture.png');
         const upload = await fetch(`${baseUrl}/api/designs/upload`, {
             method: 'POST',
             headers: userHeaders(['event_genix', 'dar']),
@@ -429,7 +452,7 @@ test('Design Board mutations reject collections from another business and stamp 
 
         const goodForm = new FormData();
         goodForm.set('collection_id', '10');
-        goodForm.append('files', new Blob([Buffer.from('design bytes')], { type: 'image/jpeg' }), 'fixture.jpg');
+        goodForm.append('files', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')], { type: 'image/png' }), 'fixture.png');
         const goodUpload = await fetch(`${baseUrl}/api/designs/upload`, {
             method: 'POST',
             headers: userHeaders(['event_genix', 'dar']),
@@ -440,5 +463,59 @@ test('Design Board mutations reject collections from another business and stamp 
         assert.equal(data.count, 1);
         assert.equal(data.items[0].businessContext, 'event_genix');
         assert.equal([...db.designs.values()].filter(row => row.id >= 100)[0].business_context, 'event_genix');
+    });
+});
+
+test('Design uploads reject invalid batches before creating any rows', async () => {
+    const db = new FakeDesignDb();
+    await withDesignApp(db, async baseUrl => {
+        const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+        const cases = [
+            ['test.exe', png, 415, /PNG/],
+            ['test.jpg', Buffer.from('\xff\xd8\xff\xda invalid JPEG \xff\xd9', 'latin1'), 422, /пошкоджений/],
+            ['test.gif', Buffer.from('GIF89a, not an actual image;'), 422, /пошкоджений/],
+            ['test.pdf', Buffer.from('%PDF-invalid%%EOF'), 422, /пошкоджений/],
+            ['test.svg', Buffer.from('<svg><a/></oops></svg>'), 422, /пошкоджений/],
+            ['test.png', Buffer.alloc(0), 422, /порожній/],
+            ['test.png', png.subarray(0, 50), 422, /пошкоджений/],
+            ['test.png', Buffer.alloc(20 * 1024 * 1024 + 1), 413, /20 МБ/],
+            ['test.png', png, 400, /20 файлів/, 20]
+        ];
+        for (const [name, bytes, status, reason, count = 1] of cases) {
+            const form = new FormData();
+            for (let i = 0; i < count; i++) form.append('files', new Blob([png]), 'Тест файл.png');
+            form.append('files', new Blob([bytes]), name);
+            const response = await fetch(`${baseUrl}/api/designs/upload`, {
+                method: 'POST', headers: userHeaders(['event_genix']), body: form
+            });
+            const result = await response.json();
+            assert.equal(response.status, status, JSON.stringify(result));
+            assert.match(result.error, reason);
+            assert.equal([...db.designs.values()].some(row => row.id >= 100), false);
+        }
+    });
+});
+
+test('Design uploads accept a complete PDF at exactly 20 MiB', async () => {
+    const doc = new (require('pdfkit'))();
+    const chunks = [];
+    doc.on('data', chunk => chunks.push(chunk));
+    const finished = require('node:events').once(doc, 'end');
+    doc.text('Synthetic boundary fixture');
+    doc.end();
+    await finished;
+    const bytes = Buffer.concat(chunks);
+    const offset = bytes.lastIndexOf('startxref');
+    assert.ok(offset > 0);
+    const padding = Buffer.alloc(20 * 1024 * 1024 - bytes.length, 32);
+    await withDesignApp(new FakeDesignDb(), async baseUrl => {
+        const form = new FormData();
+        form.append('files', new Blob([bytes.subarray(0, offset), padding, bytes.subarray(offset)]), 'limit.pdf');
+        const response = await fetch(`${baseUrl}/api/designs/upload`, {
+            method: 'POST', headers: userHeaders(['event_genix']), body: form
+        });
+        const result = await response.json();
+        assert.equal(response.status, 200, JSON.stringify(result));
+        assert.equal(result.count, 1);
     });
 });

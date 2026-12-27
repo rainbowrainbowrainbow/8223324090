@@ -2298,6 +2298,7 @@
 
     function _uploadErrorMessage(err) {
         var status = err && err.status;
+        if (status === 409 && err.code === 'chat_upload_conflict') return err.message;
         var uploadMsg = err && (UPLOAD_ERROR_TEXTS[err.message] || err.message);
         return status === 413 || status === 400 || status === 415 ? uploadMsg : 'Файл не завантажено. Перевірте зʼєднання і спробуйте ще раз.';
     }

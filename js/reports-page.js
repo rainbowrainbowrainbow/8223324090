@@ -1220,12 +1220,19 @@ const ReportsPage = (() => {
         }
     }
 
-    function saveCustomReportTemplates() {
+    function saveCustomReportTemplates(localId, synced = false) {
         try {
-            const custom = _reportTemplates.filter(t => t.source === 'uploaded');
-            localStorage.setItem(CUSTOM_TEMPLATE_STORAGE_KEY, JSON.stringify(custom));
+            const cached = JSON.parse(localStorage.getItem(CUSTOM_TEMPLATE_STORAGE_KEY) || '[]');
+            if (synced && !cached.some(t => t.id === localId)) return true;
+            const custom = new Map(cached.filter(t => t.id !== localId).map(t => [t.id, t]));
+            for (const item of _reportTemplates) {
+                if (item.source === 'uploaded') custom.set(item.id, item);
+            }
+            localStorage.setItem(CUSTOM_TEMPLATE_STORAGE_KEY, JSON.stringify([...custom.values()]));
+            return true;
         } catch (err) {
             console.warn('Failed to save custom report templates', err);
+            return false;
         }
     }
 
@@ -2496,11 +2503,16 @@ const ReportsPage = (() => {
         try {
             const text = await file.text();
             const parsed = JSON.parse(text);
-            const template = normalizeTemplate({
-                ...parsed,
-                id: parsed.id || `uploaded-${Date.now()}`
-            }, 'uploaded');
+            // A retry of the same file must replace its pending browser copy.
+            let localId = parsed.id;
+            if (!localId && window.crypto?.subtle) {
+                const bytes = new TextEncoder().encode(text);
+                const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+                localId = 'uploaded-' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+            }
+            const template = normalizeTemplate({ ...parsed, id: localId }, 'uploaded');
 
+            let normalized;
             try {
                 const saved = await apiRequest('POST', '/api/reports/templates', {
                     title: template.title,
@@ -2515,7 +2527,7 @@ const ReportsPage = (() => {
                     defaultReport: template.defaultReport
                 });
                 const backendTemplate = saved.template;
-                const normalized = normalizeTemplate({
+                normalized = normalizeTemplate({
                     id: String(backendTemplate.code || backendTemplate.id),
                     backendId: backendTemplate.id,
                     code: backendTemplate.code,
@@ -2530,17 +2542,28 @@ const ReportsPage = (() => {
                     source: backendTemplate.source || 'uploaded',
                     scope: backendTemplate.scope
                 }, backendTemplate.source || 'uploaded');
-                _reportTemplates = _reportTemplates.filter(t => t.id !== normalized.id);
-                _reportTemplates.push(normalized);
-                renderReportTemplateCards();
-                loadReportTemplate(normalized.id);
-            } catch (apiErr) {
+            } catch {
                 _reportTemplates = _reportTemplates.filter(t => t.id !== template.id);
                 _reportTemplates.push(template);
-                saveCustomReportTemplates();
+                const stored = saveCustomReportTemplates(template.id);
                 renderReportTemplateCards();
-                loadReportTemplate(template.id);
-                console.warn('Template saved locally because backend save failed', apiErr);
+                loadReportTemplate(template.id, { silent: true });
+                const message = stored
+                    ? 'Збереження на сервері не підтверджено. Локальну копію збережено в цьому браузері.'
+                    : 'Збереження на сервері не підтверджено. Локальну копію не збережено. Залиште сторінку відкритою.';
+                setTemplateStatus(message);
+                showNotification(message, stored ? 'warning' : 'error');
+                return;
+            }
+            _reportTemplates = _reportTemplates.filter(t => t.id !== normalized.id &&
+                !(t.source === 'uploaded' && t.id === template.id));
+            _reportTemplates.push(normalized);
+            const synced = saveCustomReportTemplates(template.id, true);
+            renderReportTemplateCards();
+            loadReportTemplate(normalized.id);
+            if (!synced) {
+                showNotification('Шаблон збережено на сервері. Не вдалося оновити локальну копію.', 'warning');
+                return;
             }
             showNotification('Шаблон таблиці завантажено');
         } catch (err) {
@@ -2550,26 +2573,48 @@ const ReportsPage = (() => {
         }
     }
 
-    function parseCsvLine(line) {
-        const result = [];
-        let current = '';
+    function parseReportCsv(text) {
+        const rows = [];
+        let row = [];
+        let value = '';
         let quoted = false;
-        for (let i = 0; i < line.length; i++) {
-            const ch = line[i];
-            if (ch === '"' && line[i + 1] === '"') {
-                current += '"';
-                i++;
-            } else if (ch === '"') {
-                quoted = !quoted;
-            } else if ((ch === ';' || ch === ',') && !quoted) {
-                result.push(current);
-                current = '';
-            } else {
-                current += ch;
+        let closed = false;
+        let delimiter = '';
+        const input = text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
+        for (let i = 0; i <= input.length; i++) {
+            const ch = input[i] ?? '\n';
+            if (quoted) {
+                if (ch !== '"') value += ch;
+                else if (input[i + 1] === '"') {
+                    value += '"';
+                    i++;
+                } else {
+                    quoted = false;
+                    closed = true;
+                }
+                continue;
+            }
+            if (!delimiter && (ch === ',' || ch === ';')) delimiter = ch;
+            if (ch === '\n' || ch === delimiter) {
+                if (ch !== '\n' || row.length || closed || value.trim()) {
+                    row.push(value);
+                    if (ch === '\n') {
+                        rows.push(row);
+                        row = [];
+                    }
+                }
+                value = '';
+                closed = false;
+            } else if (ch === '"' && !value && !closed) {
+                quoted = true;
+            } else if (ch === '"' || (closed && ch.trim())) {
+                throw new Error(`Некоректні лапки у записі ${rows.length + 1}`);
+            } else if (!closed) {
+                value += ch;
             }
         }
-        result.push(current);
-        return result;
+        if (quoted) throw new Error(`Незакриті лапки у записі ${rows.length + 1}`);
+        return rows;
     }
 
     async function importReportTableCsv(event) {
@@ -2581,17 +2626,27 @@ const ReportsPage = (() => {
         }
         try {
             const text = await file.text();
-            const lines = text.replace(/^\ufeff/, '').split(/\r?\n/).filter(line => line.trim());
+            const lines = parseReportCsv(text);
             if (lines.length < 2) throw new Error('CSV має містити заголовок і хоча б один рядок');
-            const headers = parseCsvLine(lines[0]).map(h => h.trim());
+            const headers = lines[0].map(h => h.trim());
             const columns = headers.map((label, index) => ({
                 key: slugifyKey(label || `Колонка ${index + 1}`, `csv-${index + 1}`),
                 label: label || `Колонка ${index + 1}`,
                 type: 'text',
                 placeholder: ''
             }));
-            const rows = lines.slice(1).map(line => {
-                const cells = parseCsvLine(line);
+            // Equal or normalized labels still represent separate cells.
+            const seen = new Set();
+            for (const column of columns) {
+                const base = column.key;
+                let suffix = 2;
+                while (seen.has(column.key)) column.key = `${base}-${suffix++}`;
+                seen.add(column.key);
+            }
+            const rows = lines.slice(1).map((cells, index) => {
+                if (cells.length !== columns.length) {
+                    throw new Error(`Кількість полів у записі ${index + 2} — ${cells.length}, очікується ${columns.length}`);
+                }
                 return Object.fromEntries(columns.map((col, index) => [col.key, cells[index] || '']));
             });
             _reportTableState.columns = columns;

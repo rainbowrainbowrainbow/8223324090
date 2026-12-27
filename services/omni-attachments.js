@@ -47,7 +47,57 @@ function metadata(row) { return { id: row.id, filename: row.filename, mime: row.
 async function storeFile(conversationId, businessContext, file, messageId = null, sourceIndex = 0) {
   const conv = await conversation(conversationId, businessContext);
   const validated = validateFile(file, conv.channel, !!messageId);
-  const result = await pool.query(`INSERT INTO omni_attachments
+  return insertAttachment(pool, conversationId, businessContext, file, validated, messageId, sourceIndex);
+}
+
+// Draft uploads are local. Incoming provider messages retain their own (message, index) key.
+async function storeDraft(conversationId, businessContext, file, actor, key) {
+  const conv = await conversation(conversationId, businessContext);
+  const validated = validateFile(file, conv.channel);
+  const { validPdf, validRaster } = require('./fileUploadValidation');
+  const valid = validated.mime === 'application/pdf'
+    ? validPdf(file.buffer) : await validRaster(file.buffer, validated.mime);
+  if (!valid) throw fail('Файл пошкоджений або не відповідає формату.', 422);
+  if (!key) return insertAttachment(pool, conversationId, businessContext, file, validated);
+  if (!/^[\w.-]{1,128}$/.test(key)) throw fail('Некоректний ключ завантаження.');
+  const { claimHermesIdempotencyKey, storeHermesIdempotencyResponse } = require('./hermesIdempotency');
+  const digest = data => crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const receipt = {
+      pool: client,
+      integrationId: 'omni-draft:' + digest([actor, businessContext, conversationId]),
+      idempotencyKey: key,
+      requestHash: digest(validated)
+    };
+    const claim = await claimHermesIdempotencyKey(receipt);
+    let result;
+    if (claim.state === 'replay') {
+      const existing = await client.query(
+        `SELECT id, filename, mime_type, size_bytes, checksum FROM omni_attachments
+         WHERE id=$1 AND conversation_id=$2 AND business_context=$3 AND message_id IS NULL`,
+        [claim.record.response_body.id, conversationId, businessContext]);
+      if (!existing.rows.length) throw fail('Чернетка вже недоступна.', 409);
+      result = metadata(existing.rows[0]);
+    } else {
+      result = await insertAttachment(client, conversationId, businessContext, file, validated);
+      const saved = await storeHermesIdempotencyResponse({ ...receipt, responseStatus: 200, responseBody: { id: result.id } });
+      if (!saved) throw new Error('Missing attachment receipt');
+    }
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.statusCode === 409) throw fail('Стан вкладення змінився. Оновіть розмову.', 409);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function insertAttachment(db, conversationId, businessContext, file, validated, messageId = null, sourceIndex = 0) {
+  const result = await db.query(`INSERT INTO omni_attachments
     (id, business_context, conversation_id, message_id, filename, mime_type, size_bytes, checksum, content, source_index)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
     ON CONFLICT (message_id, source_index) WHERE message_id IS NOT NULL DO UPDATE SET message_id = EXCLUDED.message_id RETURNING *`,
@@ -172,5 +222,5 @@ async function preserveInbound(message, normalized, businessContext) {
   return { ...message, ...require('./omni-hub').mapMessageRow(result.rows[0]) };
 }
 
-module.exports = { capabilities, validateFile, conversation, metadata, storeFile, getFile,
+module.exports = { capabilities, validateFile, conversation, metadata, storeFile, storeDraft, getFile,
   fileForMessage, grantedFile, sendAttachment, publicAddress, downloadRemote, preserveInbound };

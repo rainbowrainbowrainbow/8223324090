@@ -13,6 +13,14 @@ let canAccessArtWorkspace = false;
 let activeTab = 'overview';
 let templateCategoryFilter = '';
 let editingContentId = null;
+let editingSnapshot = null;
+let editingFields = {};
+let templateRequest = 0;
+let pipelineRequest = 0;
+let pipelineOffset = 0;
+let detailRequest = 0;
+let detailItem = null;
+const PIPELINE_PAGE_SIZE = 50;
 
 const STATUS_LABELS = {
     draft: 'Чернетка',
@@ -81,6 +89,11 @@ function syncArtBusinessAvailability() {
     });
     if (!availability.available) {
         overviewData = null;
+        pipelineRequest++;
+        detailRequest++;
+        detailItem = null;
+        const detail = document.getElementById('detailModal');
+        if (detail && !detail.classList.contains('hidden')) closeModal(detail);
         contentItems = []; templates = []; brandGuidelines = []; costumes = [];
         ['contentModal', 'detailModal', 'brandModal'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
     }
@@ -102,7 +115,8 @@ async function artApiRequest(path, method = 'GET', body) {
         if (context !== getLegacyBusinessSurfaceContextKey('art')) return { success: false, error: 'Бізнес змінено. Оновіть сторінку.' };
         return data;
     } catch (err) {
-        const failure = { success: false, error: err.message, code: err.code || err.payload?.code || null, status: err.status || null };
+        const failure = { success: false, error: err.message, code: err.code || err.payload?.code || null, status: err.status || null,
+            errors: err.payload?.errors, currentStatus: err.payload?.currentStatus };
         noteLegacyBusinessSurfaceUnavailable('art', failure, context);
         syncArtBusinessAvailability();
         return failure;
@@ -154,6 +168,7 @@ function activateArtTab(tabName, options = {}) {
         c.classList.toggle('active', c === panel);
     });
 
+    detailRequest++;
     activeTab = tabName;
 
     if (options.updateUrl !== false) {
@@ -251,12 +266,12 @@ function renderRecentItems(items) {
     }
 
     container.innerHTML = items.map(item => `
-        <div class="recent-item" onclick="openContentDetail(${item.id})">
+        <button type="button" class="recent-item" onclick="openContentDetail(${item.id}, this)">
             <span>${CATEGORY_ICONS[item.category] || '📄'}</span>
             <span class="recent-item-title">${escapeHtml(item.title)}</span>
             <span class="recent-item-status status-badge status-${item.status}">${STATUS_LABELS[item.status] || item.status}</span>
             <span style="font-size:11px;color:var(--gray-400)">${timeAgo(item.updated_at)}</span>
-        </div>
+        </button>
     `).join('');
 }
 
@@ -264,22 +279,37 @@ function renderRecentItems(items) {
 // PIPELINE TAB (Kanban)
 // ==========================================
 
-async function loadPipeline() {
-    const category = document.getElementById('pipelineCategoryFilter')?.value || '';
-    const priority = document.getElementById('pipelinePriorityFilter')?.value || '';
-    const search = document.getElementById('pipelineSearch')?.value || '';
+async function loadPipeline(offset = 0) {
+    const request = ++pipelineRequest;
+    const query = new URLSearchParams({ pipeline: 'true', limit: PIPELINE_PAGE_SIZE, offset });
+    for (const [key, id] of Object.entries({
+        category: 'pipelineCategoryFilter', priority: 'pipelinePriorityFilter',
+        status: 'pipelineStatusFilter', search: 'pipelineSearch'
+    })) {
+        const value = document.getElementById(id).value.trim();
+        if (value) query.set(key, value);
+    }
 
-    let query = '?limit=200';
-    if (category) query += `&category=${category}`;
-    if (priority) query += `&priority=${priority}`;
-    if (search) query += `&search=${encodeURIComponent(search)}`;
-
-    const data = await apiGet(`/content${query}`);
-    if (!data || !data.success) {
-        document.getElementById('pipelineKanban').innerHTML = `<div class="artdir-empty" role="alert">${escapeHtml(data?.error || 'Помилка завантаження')}</div>`;
+    const prev = document.getElementById('pipelinePrev');
+    const next = document.getElementById('pipelineNext');
+    const range = document.getElementById('pipelineRange');
+    const container = document.getElementById('pipelineKanban');
+    prev.disabled = next.disabled = true;
+    range.textContent = 'Завантаження…';
+    container.replaceChildren();
+    const data = await apiGet(`/content?${query}`);
+    if (request !== pipelineRequest) return;
+    if (!data?.success) {
+        range.textContent = '';
+        container.innerHTML = `<div class="artdir-empty" role="alert">${escapeHtml(data?.error || 'Помилка завантаження')}</div>`;
         return;
     }
-    contentItems = data.items || [];
+    if (offset && offset >= data.total) return loadPipeline(Math.max(0, offset - PIPELINE_PAGE_SIZE));
+    pipelineOffset = offset;
+    contentItems = data.items;
+    range.textContent = data.total ? `${offset + 1}–${offset + contentItems.length} з ${data.total}` : 'Немає матеріалів';
+    prev.disabled = !offset;
+    next.disabled = offset + contentItems.length >= data.total;
     renderKanban(contentItems);
 }
 
@@ -287,10 +317,12 @@ function renderKanban(items) {
     const container = document.getElementById('pipelineKanban');
     if (!container) return;
 
-    const columns = ['draft', 'in_review', 'approved', 'published'];
+    const status = document.getElementById('pipelineStatusFilter').value;
+    const columns = status ? [status] : ['draft', 'in_review', 'rejected', 'approved', 'published'];
     const columnLabels = {
         draft: '📝 Чернетки',
         in_review: '👀 На перевірці',
+        rejected: 'На доопрацювання',
         approved: '✅ Затверджено',
         published: '🚀 Опубліковано'
     };
@@ -324,22 +356,23 @@ function renderKanbanCard(item, col) {
                       nextStatus === 'published' ? '→ Опублікувати' : '';
 
     return `
-    <div class="kanban-card${priorityClass}" onclick="openContentDetail(${item.id})">
-        <div class="kanban-card-title">${CATEGORY_ICONS[item.category] || ''} ${escapeHtml(item.title)}</div>
+    <div class="kanban-card${priorityClass}" onclick="openContentDetail(${item.id}, this.querySelector('.kanban-card-title'))">
+        <button type="button" class="kanban-card-title">${CATEGORY_ICONS[item.category] || ''} ${escapeHtml(item.title)}</button>
+        ${col === 'rejected' && item.review_comment ? `<div>Причина: ${escapeHtml(item.review_comment)}</div>` : ''}
         <div class="kanban-card-meta">
             ${item.template_name ? `<span class="kanban-card-badge">${escapeHtml(item.template_name)}</span>` : ''}
             ${item.assigned_to ? `<span class="kanban-card-badge">👤 ${escapeHtml(item.assigned_to)}</span>` : ''}
             ${item.due_date ? `<span class="kanban-card-badge">📅 ${item.due_date}</span>` : ''}
         </div>
         <div class="kanban-card-actions" onclick="event.stopPropagation()">
-            ${nextStatus ? `<button class="btn-advance" onclick="changeStatus(${item.id}, '${nextStatus}')">${nextLabel}</button>` : ''}
-            ${col === 'in_review' ? `<button class="btn-reject" onclick="changeStatus(${item.id}, 'rejected')">✕ Відхилити</button>` : ''}
+            ${nextStatus ? `<button class="btn-advance" onclick="changeStatus(${item.id}, '${nextStatus}', '${col}')">${nextLabel}</button>` : ''}
+            ${col === 'in_review' ? `<button class="btn-reject" onclick="changeStatus(${item.id}, 'rejected', 'in_review')">✕ Відхилити</button>` : ''}
             <button class="btn-edit" onclick="openEditContent(${item.id})">✎</button>
         </div>
     </div>`;
 }
 
-async function changeStatus(id, newStatus) {
+async function changeStatus(id, newStatus, expectedStatus) {
     let comment = null;
     if (newStatus === 'rejected') {
         comment = await promptModal('Причина відхилення:', { placeholder: 'Вкажіть причину...' });
@@ -347,14 +380,18 @@ async function changeStatus(id, newStatus) {
     }
 
     const result = await apiPost(`/content/${id}/status`, {
-        status: newStatus,
+        status: newStatus, expected_status: expectedStatus,
         comment: comment || undefined
     });
 
     if (result.success) {
         showNotification(`Статус змінено → ${STATUS_LABELS[newStatus]}`, 'success');
-        loadPipeline();
-        if (activeTab === 'overview') loadOverview();
+        if (activeTab === 'pipeline') loadPipeline(pipelineOffset);
+        loadOverview();
+    } else if (result.code === 'content_status_conflict') {
+        showNotification(`Статус уже змінено. Зараз — ${STATUS_LABELS[result.currentStatus] || 'оновлено'}. Перевірте матеріал.`, 'error');
+        if (activeTab === 'pipeline') loadPipeline(pipelineOffset);
+        loadOverview();
     } else {
         showNotification(result.error || 'Помилка зміни статусу', 'error');
     }
@@ -364,19 +401,19 @@ async function changeStatus(id, newStatus) {
 // CONTENT DETAIL MODAL
 // ==========================================
 
-async function openContentDetail(id) {
-    const item = contentItems.find(i => i.id === id);
-    if (!item) {
-        // Fetch from API
-        const data = await apiGet(`/content?limit=1&search=${id}`);
-        if (!data?.items?.[0]) return;
+async function openContentDetail(id, trigger) {
+    const request = ++detailRequest;
+    const [data, historyData] = await Promise.all([
+        apiGet(`/content/${id}`), apiGet(`/content/${id}/history`)
+    ]);
+    if (request !== detailRequest || !trigger?.isConnected) return;
+    if (!data?.success || data.item?.id !== id) {
+        showNotification(data?.error || 'Матеріал не знайдено', 'error');
+        return;
     }
-
-    const detail = item || contentItems.find(i => i.id === id);
-    if (!detail) return;
-
-    // Load history
-    const historyData = await apiGet(`/content/${id}/history`);
+    const detail = data.item;
+    detailItem = detail;
+    if (!historyData?.success) showNotification(historyData?.error || 'Історія недоступна', 'error');
     const history = historyData?.history || [];
 
     const modal = document.getElementById('detailModal');
@@ -409,7 +446,7 @@ async function openContentDetail(id) {
                 ${history.map(h => `
                     <div style="font-size:12px; display:flex; gap:8px; align-items:center">
                         <span class="status-badge status-${h.to_status}">${STATUS_LABELS[h.to_status]}</span>
-                        <span style="color:var(--gray-500)">${h.user_name}</span>
+                        <span style="color:var(--gray-500)">${escapeHtml(h.user_name)}</span>
                         ${h.comment ? `<span style="color:var(--gray-400)">— ${escapeHtml(h.comment)}</span>` : ''}
                         <span style="color:var(--gray-400); margin-left:auto; font-size:11px">${timeAgo(h.created_at)}</span>
                     </div>
@@ -441,26 +478,26 @@ async function openContentDetail(id) {
             ${historyHtml}
 
             <div style="display:flex; gap:6px; margin-top:12px; flex-wrap:wrap">
-                ${NEXT_STATUS[detail.status] ? `<button onclick="changeStatus(${detail.id}, '${NEXT_STATUS[detail.status]}'); document.getElementById('detailModal')?.classList.add('hidden')" style="padding:8px 16px; border:none; border-radius:8px; background:var(--primary); color:#fff; font-weight:700; font-family:inherit; cursor:pointer;">
+                ${NEXT_STATUS[detail.status] ? `<button onclick="changeStatus(${detail.id}, '${NEXT_STATUS[detail.status]}', '${detail.status}'); closeModal(document.getElementById('detailModal'))" style="padding:8px 16px; border:none; border-radius:8px; background:var(--primary); color:#fff; font-weight:700; font-family:inherit; cursor:pointer;">
                     → ${STATUS_LABELS[NEXT_STATUS[detail.status]]}
                 </button>` : ''}
-                ${detail.status === 'in_review' ? `<button onclick="changeStatus(${detail.id}, 'rejected'); document.getElementById('detailModal')?.classList.add('hidden')" style="padding:8px 16px; border:none; border-radius:8px; background:#FFEBEE; color:#C62828; font-weight:700; font-family:inherit; cursor:pointer;">
+                ${detail.status === 'in_review' ? `<button onclick="changeStatus(${detail.id}, 'rejected', 'in_review'); closeModal(document.getElementById('detailModal'))" style="padding:8px 16px; border:none; border-radius:8px; background:#FFEBEE; color:#C62828; font-weight:700; font-family:inherit; cursor:pointer;">
                     ✕ Відхилити
                 </button>` : ''}
-                ${detail.status === 'rejected' ? `<button onclick="changeStatus(${detail.id}, 'draft'); document.getElementById('detailModal')?.classList.add('hidden')" style="padding:8px 16px; border:none; border-radius:8px; background:var(--gray-100); color:var(--gray-600); font-weight:700; font-family:inherit; cursor:pointer;">
+                ${detail.status === 'rejected' ? `<button onclick="changeStatus(${detail.id}, 'draft', 'rejected'); closeModal(document.getElementById('detailModal'))" style="padding:8px 16px; border:none; border-radius:8px; background:var(--gray-100); color:var(--gray-600); font-weight:700; font-family:inherit; cursor:pointer;">
                     ↩ Повернути в чернетки
                 </button>` : ''}
-                <button onclick="openEditContent(${detail.id}); document.getElementById('detailModal')?.classList.add('hidden')" style="padding:8px 16px; border:none; border-radius:8px; background:var(--gray-100); color:var(--gray-600); font-weight:700; font-family:inherit; cursor:pointer;">
+                <button onclick="closeModal(document.getElementById('detailModal')); openEditContent(${detail.id}, detailItem)" style="padding:8px 16px; border:none; border-radius:8px; background:var(--gray-100); color:var(--gray-600); font-weight:700; font-family:inherit; cursor:pointer;">
                     ✎ Редагувати
                 </button>
-                ${isAdminUser ? `<button onclick="deleteContent(${detail.id}); document.getElementById('detailModal')?.classList.add('hidden')" style="padding:8px 16px; border:none; border-radius:8px; background:#FFEBEE; color:#C62828; font-weight:700; font-family:inherit; cursor:pointer;">
+                ${isAdminUser ? `<button onclick="deleteContent(${detail.id}); closeModal(document.getElementById('detailModal'))" style="padding:8px 16px; border:none; border-radius:8px; background:#FFEBEE; color:#C62828; font-weight:700; font-family:inherit; cursor:pointer;">
                     🗑 Видалити
                 </button>` : ''}
             </div>
         </div>
     `;
 
-    modal.classList.remove('hidden');
+    openModal(modal, trigger, { initialFocus: '#detailModalClose' });
 }
 
 async function deleteContent(id) {
@@ -481,6 +518,8 @@ async function deleteContent(id) {
 
 function openContentModal() {
     const modal = document.getElementById('contentModal');
+    renderContentErrors({});
+    editingSnapshot = readContentFields();
     modal?.classList.remove('hidden');
     if (window.UnsafeDismissGuard && modal) window.UnsafeDismissGuard.remember(modal);
 }
@@ -557,13 +596,12 @@ function openCreateContent() {
     editingContentId = null;
     document.getElementById('contentModalTitle').textContent = 'Новий контент';
     document.getElementById('contentForm').reset();
-    document.getElementById('templateFieldsContainer').style.display = 'none';
+    showTemplateFields(null);
     populateTemplateSelect();
     openContentModal();
 }
 
-function openEditContent(id) {
-    const item = contentItems.find(i => i.id === id);
+function openEditContent(id, item = contentItems.find(i => i.id === id)) {
     if (!item) return;
 
     editingContentId = id;
@@ -575,23 +613,25 @@ function openEditContent(id) {
     document.getElementById('contentAssignee').value = item.assigned_to || '';
     document.getElementById('contentNotes').value = item.notes || '';
 
-    populateTemplateSelect();
-    if (item.template_id) {
-        document.getElementById('contentTemplate').value = item.template_id;
-        showTemplateFields(item.template_id, item.field_values);
-    }
+    populateTemplateSelect(item);
+    editingFields = typeof item.field_values === 'string' ? JSON.parse(item.field_values) : (item.field_values || {});
+    showTemplateFields(item.template_id, editingFields);
 
     openContentModal();
 }
 
-function populateTemplateSelect() {
+function populateTemplateSelect(item) {
     const select = document.getElementById('contentTemplate');
-    const currentVal = select.value;
     select.innerHTML = '<option value="">— Без шаблону —</option>';
     for (const tpl of templates) {
         select.innerHTML += `<option value="${tpl.id}">${CATEGORY_ICONS[tpl.category] || ''} ${escapeHtml(tpl.name)}</option>`;
     }
-    if (currentVal) select.value = currentVal;
+    if (item?.template_id) {
+        if (!templates.some(t => t.id === item.template_id)) {
+            select.add(new Option(item.template_name || 'Попередній шаблон', item.template_id));
+        }
+        select.value = item.template_id;
+    }
 }
 
 function showTemplateFields(templateId, existingValues) {
@@ -599,6 +639,7 @@ function showTemplateFields(templateId, existingValues) {
     const container = document.getElementById('templateFieldsContainer');
     const fieldsDiv = document.getElementById('templateFields');
 
+    fieldsDiv.replaceChildren();
     if (!tpl || !tpl.fields || !tpl.fields.length) {
         container.style.display = 'none';
         return;
@@ -608,24 +649,23 @@ function showTemplateFields(templateId, existingValues) {
     const values = typeof existingValues === 'string' ? JSON.parse(existingValues || '{}') : (existingValues || {});
 
     fieldsDiv.innerHTML = fields.map(f => {
-        const val = values[f.name] || f.default || '';
+        const val = String(values[f.name] ?? f.default ?? '');
         if (f.type === 'textarea') {
             return `<div>
                 <label style="font-size:11px; font-weight:600; color:var(--gray-500)">${escapeHtml(f.label)}${f.required ? ' *' : ''}</label>
-                <textarea data-field="${f.name}" rows="2" style="width:100%; padding:6px 10px; border:1.5px solid var(--gray-200); border-radius:8px; font-family:inherit; font-size:13px; resize:vertical; box-sizing:border-box;">${escapeHtml(val)}</textarea>
+                <textarea data-field="${escapeHtml(f.name)}" rows="2" style="width:100%; padding:6px 10px; border:1.5px solid var(--gray-200); border-radius:8px; font-family:inherit; font-size:13px; resize:vertical; box-sizing:border-box;">${escapeHtml(val)}</textarea>
             </div>`;
         }
         return `<div>
             <label style="font-size:11px; font-weight:600; color:var(--gray-500)">${escapeHtml(f.label)}${f.required ? ' *' : ''}</label>
-            <input type="${f.type === 'date' ? 'date' : 'text'}" data-field="${f.name}" value="${escapeHtml(val)}" style="width:100%; padding:6px 10px; border:1.5px solid var(--gray-200); border-radius:8px; font-family:inherit; font-size:13px; box-sizing:border-box;">
+            <input type="${f.type === 'date' ? 'date' : 'text'}" data-field="${escapeHtml(f.name)}" value="${escapeHtml(val)}" style="width:100%; padding:6px 10px; border:1.5px solid var(--gray-200); border-radius:8px; font-family:inherit; font-size:13px; box-sizing:border-box;">
         </div>`;
     }).join('');
 
     container.style.display = 'block';
 }
 
-async function handleContentSubmit(e) {
-    e.preventDefault();
+function readContentFields() {
 
     const title = document.getElementById('contentTitle').value.trim();
     const category = document.getElementById('contentCategory').value;
@@ -641,28 +681,84 @@ async function handleContentSubmit(e) {
         fieldValues[el.dataset.field] = el.value;
     });
 
-    const body = {
+    return {
         title, category, priority,
         template_id: template_id ? parseInt(template_id) : null,
         field_values: fieldValues,
         due_date, assigned_to, notes
     };
+}
 
-    let result;
-    if (editingContentId) {
-        result = await apiPut(`/content/${editingContentId}`, body);
-    } else {
-        result = await apiPost('/content', body);
+function renderContentErrors(errors) {
+    const form = document.getElementById('contentForm');
+    form.querySelectorAll('.art-field-error').forEach(el => el.remove());
+    let first;
+    for (const [key, id] of Object.entries({
+        title: 'contentTitle', category: 'contentCategory', priority: 'contentPriority',
+        template_id: 'contentTemplate', assigned_to: 'contentAssignee'
+    })) {
+        const field = document.getElementById(id);
+        field.removeAttribute('aria-invalid');
+        field.removeAttribute('aria-describedby');
+        if (!errors[key]) continue;
+        const notice = document.createElement('div');
+        notice.id = `${id}Error`;
+        notice.className = 'art-field-error';
+        notice.setAttribute('role', 'alert');
+        notice.textContent = errors[key];
+        field.after(notice);
+        field.setAttribute('aria-invalid', 'true');
+        field.setAttribute('aria-describedby', notice.id);
+        first ||= field;
     }
+    // On short viewports WebKit can scroll the field under the sticky header.
+    first?.focus({ preventScroll: true });
+    first?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+}
+
+async function handleContentSubmit(e) {
+    e.preventDefault();
+    const body = readContentFields();
+    const errors = {};
+    if (!body.title) errors.title = 'Введіть назву матеріалу';
+    if (!Object.hasOwn(CATEGORY_LABELS, body.category)) errors.category = 'Виберіть категорію зі списку';
+    if (!Object.hasOwn(PRIORITY_LABELS, body.priority)) errors.priority = 'Виберіть пріоритет зі списку';
+    renderContentErrors(errors);
+    if (Object.keys(errors).length) return;
+
+    if (editingContentId) {
+        // Compare normalized form values, so a title edit cannot clear other
+        // controls, including inactive templates and their non-rendered fields.
+        const changedTemplate = body.template_id !== editingSnapshot.template_id;
+        for (const key of Object.keys(body)) {
+            if (key === 'field_values' && changedTemplate) continue;
+            if (JSON.stringify(body[key]) === JSON.stringify(editingSnapshot[key])) delete body[key];
+        }
+        if (!changedTemplate && body.field_values) {
+            body.field_values = { ...editingFields, ...body.field_values };
+        }
+        if (!Object.keys(body).length) return closeContentModal(true);
+    }
+
+    const submit = e.currentTarget.querySelector('[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    const snapshot = editingSnapshot;
+    const result = editingContentId
+        ? await apiPut(`/content/${editingContentId}`, body)
+        : await apiPost('/content', body);
+    submit.disabled = false;
+    if (snapshot !== editingSnapshot) return;
 
     if (result.success) {
         showNotification(editingContentId ? 'Контент оновлено' : 'Контент створено', 'success');
         const modal = document.getElementById('contentModal');
         if (window.UnsafeDismissGuard && modal) window.UnsafeDismissGuard.markClean(modal);
         await closeContentModal(true);
-        loadPipeline();
-        if (activeTab === 'overview') loadOverview();
+        if (activeTab === 'pipeline') loadPipeline();
+        loadOverview();
     } else {
+        if (result.errors) renderContentErrors(result.errors);
         showNotification(result.error || 'Помилка збереження', 'error');
     }
 }
@@ -672,14 +768,15 @@ async function handleContentSubmit(e) {
 // ==========================================
 
 async function loadTemplates() {
-    const query = templateCategoryFilter ? `?category=${templateCategoryFilter}` : '';
-    const data = await apiGet(`/templates${query}`);
+    const request = ++templateRequest;
+    const data = await apiGet('/templates');
+    if (request !== templateRequest) return;
     if (!data || !data.success) {
         document.getElementById('templatesGrid').innerHTML = `<div class="artdir-empty" role="alert">${escapeHtml(data?.error || 'Помилка завантаження шаблонів')}</div>`;
         return;
     }
     templates = data.templates || [];
-    renderTemplates(templates);
+    renderTemplates(templates.filter(t => !templateCategoryFilter || t.category === templateCategoryFilter));
 }
 
 function renderTemplates(tpls) {
@@ -958,12 +1055,13 @@ function setupModals() {
     });
     document.getElementById('contentForm')?.addEventListener('submit', handleContentSubmit);
     document.getElementById('contentTemplate')?.addEventListener('change', (e) => {
-        showTemplateFields(e.target.value, {});
+        const original = editingContentId && Number(e.target.value) === editingSnapshot.template_id;
+        showTemplateFields(e.target.value, original ? editingFields : {});
     });
 
     // Detail modal
     document.getElementById('detailModalClose')?.addEventListener('click', () => {
-        document.getElementById('detailModal')?.classList.add('hidden');
+        closeModal(document.getElementById('detailModal'));
     });
 
     // Brand modal
@@ -982,6 +1080,9 @@ function setupModals() {
     });
 
     // Pipeline filters
+    document.getElementById('pipelinePrev')?.addEventListener('click', () => loadPipeline(pipelineOffset - PIPELINE_PAGE_SIZE));
+    document.getElementById('pipelineNext')?.addEventListener('click', () => loadPipeline(pipelineOffset + PIPELINE_PAGE_SIZE));
+    document.getElementById('pipelineStatusFilter')?.addEventListener('change', () => loadPipeline());
     document.getElementById('pipelineCategoryFilter')?.addEventListener('change', () => {
         if (activeTab === 'pipeline') loadPipeline();
     });
@@ -990,6 +1091,7 @@ function setupModals() {
     });
     let searchTimeout;
     document.getElementById('pipelineSearch')?.addEventListener('input', () => {
+        pipelineRequest++;
         clearTimeout(searchTimeout);
         searchTimeout = setTimeout(() => {
             if (activeTab === 'pipeline') loadPipeline();
@@ -1012,7 +1114,7 @@ function setupModals() {
             if (e.target.id !== id) return;
             if (id === 'contentModal') closeContentModal(false);
             else if (id === 'brandModal') closeBrandModal(false);
-            else e.target.classList.add('hidden');
+            else closeModal(e.target);
         });
     });
     document.addEventListener('keydown', (e) => {
@@ -1028,7 +1130,7 @@ function setupModals() {
             closeBrandModal(false);
         } else if (detailModal && !detailModal.classList.contains('hidden')) {
             e.preventDefault();
-            detailModal.classList.add('hidden');
+            closeModal(detailModal);
         }
     });
 }
@@ -1089,7 +1191,7 @@ async function initArtDirectorPage() {
     ]);
 
     // Store templates for use in content form
-    if (templatesData?.success) {
+    if (templatesData?.success && !templateRequest) {
         templates = templatesData.templates || [];
     }
 }

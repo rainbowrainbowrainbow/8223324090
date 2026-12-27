@@ -47,21 +47,29 @@ const storage = multer.diskStorage({
     }
 });
 
-const fileFilter = (req, file, cb) => {
-    const allowed = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.pdf'];
-    const ext = path.extname(file.originalname).toLowerCase();
-    if (allowed.includes(ext)) {
-        cb(null, true);
-    } else {
-        cb(new Error('Непідтримуваний формат файлу'), false);
-    }
-};
-
+const { designMime, matchesDesignFormat } = require('../services/designUploadFormat');
+const { claimHermesIdempotencyKey, storeHermesIdempotencyResponse } = require('../services/hermesIdempotency');
 const upload = multer({
     storage,
-    fileFilter,
-    limits: { fileSize: 20 * 1024 * 1024 } // 20MB per file
-});
+    defParamCharset: 'utf8',
+    fileFilter(req, file, cb) {
+        if (!designMime(file.originalname)) return cb(new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'format'));
+        cb(null, true);
+    },
+    // Busboy emits "limit" at equality. Accept exactly 20 MiB.
+    limits: { fileSize: 20 * 1024 * 1024 + 1, files: 20 }
+}).array('files', 20);
+
+function receiveDesigns(req, res, next) {
+    upload(req, res, err => {
+        if (!err) return next();
+        if (!(err instanceof multer.MulterError)) return next(err);
+        if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Максимальний розмір одного файлу — 20 МБ.' });
+        if (err.code === 'LIMIT_FILE_COUNT') return res.status(400).json({ error: 'Оберіть до 20 файлів за раз.' });
+        if (err.field === 'format') return res.status(415).json({ error: 'Підтримуються JPG, PNG, GIF, WEBP, SVG і PDF.' });
+        return res.status(400).json({ error: 'Перевірте дані форми й оберіть до 20 файлів.' });
+    });
+}
 
 // --- Helpers ---
 async function removeTempUpload(file) {
@@ -378,12 +386,11 @@ router.delete('/collections/:id', async (req, res) => {
 });
 
 // --- POST /api/designs/upload — Upload single or batch ---
-router.post('/upload', upload.array('files', 20), async (req, res) => {
+router.post('/upload', receiveDesigns, async (req, res) => {
     let client;
     try {
         const businessContext = requireDesignBusinessContext(req, res, { write: true });
         if (!businessContext) {
-            await Promise.all((req.files || []).map(removeTempUpload));
             return;
         }
         if (!req.files || req.files.length === 0) {
@@ -394,6 +401,21 @@ router.post('/upload', upload.array('files', 20), async (req, res) => {
         const parsedTags = tags ? JSON.parse(tags) : [];
         const colId = collection_id ? parseInt(collection_id) : null;
 
+        const key = req.get('Idempotency-Key');
+        if (key && !/^[\w.-]{1,128}$/.test(key)) {
+            return res.status(400).json({ error: 'Некоректний ключ завантаження.' });
+        }
+        const fingerprints = [];
+        for (const [index, file] of req.files.entries()) {
+            if (file.size > 20 * 1024 * 1024) return res.status(413).json({ error: 'Максимальний розмір одного файлу — 20 МБ.' });
+            const bytes = await fs.promises.readFile(file.path);
+            file.mimetype = designMime(file.originalname);
+            if (!bytes.length || !await matchesDesignFormat(file.mimetype, bytes)) {
+                const reason = bytes.length ? 'пошкоджений або не відповідає формату' : 'порожній';
+                return res.status(422).json({ error: `Файл №${index + 1} ${reason}. Пакет не завантажено.` });
+            }
+            if (key) fingerprints.push([file.originalname, crypto.createHash('sha256').update(bytes).digest('hex')]);
+        }
         const created = [];
 
         client = await pool.connect();
@@ -406,8 +428,34 @@ router.post('/upload', upload.array('files', 20), async (req, res) => {
             );
             if (collection.rows.length === 0) {
                 await client.query('ROLLBACK');
-                await Promise.all(req.files.map(removeTempUpload));
                 return res.status(400).json({ error: 'Колекція недоступна для поточного бізнес-контексту' });
+            }
+        }
+
+        // Share the existing transactional key store, isolated by actor and business.
+        // Keep only row IDs so expired receipts never retain filenames or file data.
+        let receipt;
+        if (key) {
+            const actor = req.user.id ?? req.user.username;
+            receipt = {
+                pool: client,
+                integrationId: 'design-upload:' + crypto.createHash('sha256').update(JSON.stringify([businessContext, actor])).digest('hex'),
+                idempotencyKey: key,
+                requestHash: crypto.createHash('sha256').update(JSON.stringify([fingerprints, parsedTags, colId, title_prefix])).digest('hex')
+            };
+            const claim = await claimHermesIdempotencyKey(receipt);
+            if (claim.state === 'replay') {
+                const { ids } = claim.record.response_body;
+                const rows = await client.query(
+                    `SELECT d.*, dc.name AS collection_name, dc.color AS collection_color,
+                            (SELECT string_agg(tag, ',') FROM design_tags WHERE design_id = d.id) AS tags
+                     FROM designs d LEFT JOIN design_collections dc ON dc.id = d.collection_id AND dc.business_context = d.business_context
+                     WHERE d.id = ANY($1::int[]) AND d.business_context = $2 ORDER BY array_position($1::int[], d.id)`,
+                    [ids, businessContext]
+                );
+                await client.query('COMMIT');
+                if (rows.rows.length !== ids.length) return res.status(409).json({ error: 'Склад пакета змінився. Оновіть галерею.' });
+                return res.json({ items: rows.rows.map(mapDesignRow), count: ids.length, replayed: true });
             }
         }
 
@@ -451,8 +499,13 @@ router.post('/upload', upload.array('files', 20), async (req, res) => {
             created.push(mapDesignRow(full.rows[0]));
         }
 
+        if (receipt) {
+            const saved = await storeHermesIdempotencyResponse({
+                ...receipt, responseStatus: 200, responseBody: { ids: created.map(item => item.id) }
+            });
+            if (!saved) throw new Error('Upload receipt missing');
+        }
         await client.query('COMMIT');
-        await Promise.all(req.files.map(removeTempUpload));
         res.json({ items: created, count: created.length });
     } catch (err) {
         if (client) {
@@ -460,11 +513,12 @@ router.post('/upload', upload.array('files', 20), async (req, res) => {
                 log.error('Design upload rollback failed', rollbackErr);
             });
         }
-        await Promise.all((req.files || []).map(removeTempUpload));
+        if (err.statusCode === 409) return res.status(409).json({ error: 'Ключ уже використано для іншого пакета.' });
         log.error('Error uploading designs', err);
         res.status(500).json({ error: 'Internal server error' });
     } finally {
         if (client) client.release();
+        await Promise.all((req.files || []).map(removeTempUpload));
     }
 });
 
@@ -561,11 +615,12 @@ router.put('/:id', async (req, res) => {
                 title = COALESCE($1, title),
                 description = COALESCE($2, description),
                 is_pinned = COALESCE($3, is_pinned),
-                collection_id = $4,
-                publish_date = $5
+                collection_id = CASE WHEN $8 THEN $4 ELSE collection_id END,
+                publish_date = CASE WHEN $9 THEN $5 ELSE publish_date END
              WHERE id = $6
                AND business_context = $7`,
-            [title, description, is_pinned, nextCollectionId, publish_date || null, id, businessContext]
+            [title, description, is_pinned, nextCollectionId, publish_date || null, id, businessContext,
+                collection_id !== undefined, publish_date !== undefined]
         );
 
         // Update tags if provided

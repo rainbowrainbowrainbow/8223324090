@@ -76,6 +76,52 @@ describe('Art Director', () => {
         assert.ok(res.data.stats);
     });
 
+    it('GET exact ID and PUT partial updates preserve omitted fields and clear explicit nulls', async () => {
+        const path = `/api/art-director/content/${contentId}`;
+        const original = await authRequest('GET', path);
+        assert.equal(original.status, 200);
+        assert.equal(original.data.item.id, contentId);
+        const values = { category: 'print', assigned_to: 'QA', notes: 'QA notes', due_date: '2099-04-15' };
+        assert.equal((await authRequest('PUT', path, values)).status, 200);
+        const edited = await authRequest('PUT', path, { title: '  Updated  ' });
+        assert.equal(edited.status, 200);
+        assert.equal(edited.data.item.title, 'Updated');
+        for (const [key, value] of Object.entries(values)) assert.equal(edited.data.item[key], value);
+        const cleared = await authRequest('PUT', path, { assigned_to: null, notes: null, due_date: null });
+        assert.equal(cleared.status, 200);
+        for (const key of ['assigned_to', 'notes', 'due_date']) assert.equal(cleared.data.item[key], null);
+        assert.equal(cleared.data.item.category, 'print');
+    });
+
+    it('rejects invalid create and edit values with field errors', async () => {
+        for (const method of ['POST', 'PUT']) {
+            const path = '/api/art-director/content' + (method === 'PUT' ? `/${contentId}` : '');
+            const res = await authRequest(method, path, {
+                title: '  ', category: 'invalid', priority: 'invalid', status: 'invalid'
+            });
+            assert.equal(res.status, 400);
+            for (const key of ['title', 'category', 'priority', 'status']) assert.ok(res.data.errors[key]);
+        }
+    });
+
+    it('serializes two decisions, reports the winner and logs only the actual transition', async () => {
+        const path = `/api/art-director/content/${contentId}`;
+        const change = (status) => authRequest('POST', `${path}/status`, { status });
+        assert.equal((await change('published')).status, 400);
+        assert.equal((await change('in_review')).status, 200);
+        const results = await Promise.all([change('approved'), change('rejected')]);
+        assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+        const status = results.find(r => r.status === 200).data.item.status;
+        const conflict = results.find(r => r.status === 409).data;
+        assert.equal(conflict.code, 'content_status_conflict');
+        assert.equal(conflict.currentStatus, status);
+        assert.equal((await change(status)).status, 409);
+        const history = await authRequest('GET', `${path}/history`);
+        const decisions = history.data.history.filter(entry => entry.from_status === 'in_review');
+        assert.deepEqual(decisions.map(entry => entry.to_status), [status]);
+        assert.equal((await change('draft')).status, 200);
+    });
+
     it('DELETE /api/art-director/content/:id — delete content', async () => {
         assert.ok(contentId, 'Need content id');
         const res = await authRequest('DELETE', `/api/art-director/content/${contentId}`);

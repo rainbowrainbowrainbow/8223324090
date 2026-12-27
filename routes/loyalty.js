@@ -55,6 +55,7 @@ async function validateRule(req,res,next) {
         const {rowCount}=await pool.query(`SELECT 1 FROM promotion_rules WHERE business_context=$1 AND upper(code)=$2
             AND (rule_id IS NULL OR rule_id<>COALESCE($3::bigint,-1))`,[context,code,id || null]);
         if (rowCount) promo.fail('duplicate','Промокод з таким кодом вже існує.',409);
+        if (id) req.validatedDiscount = { type: old.type, value: old.value };
         req.publicCode=code;
         // Keep the historical globally unique storage column; the customer sees public_code.
         req.storageCode=context==='event_genix'?code:'@'+require('node:crypto').createHash('sha256').update(context+':'+code).digest('hex').slice(0,45);
@@ -119,6 +120,21 @@ function shapeLoyaltyRevenueResponse(req, res, next) {
     return next();
 }
 
+// Only accept decimal amounts on the public preview routes. Number() alone also
+// accepts arrays, booleans and hexadecimal strings as prices.
+function validateQuoteAmount(value) {
+    const decimal = typeof value === 'string' && /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim());
+    if ((!decimal && typeof value !== 'number') || !Number.isFinite(Number(value)) || Number(value) < 0) {
+        promo.fail('amount', 'Перевірте вартість послуг.');
+    }
+}
+
+function validTierDiscount(value) {
+    if (value === undefined) return true;
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) value = Number(value);
+    return Number.isInteger(value) && value >= 0 && value <= 100;
+}
+
 // All loyalty routes require authentication
 router.use(authenticateToken);
 router.use('/promos', scoped);
@@ -131,6 +147,8 @@ router.post('/promos/quote', apply, async (req,res) => {
             if (!canUseAction(req.user,'payments.create')) return res.status(403).json({error:'Немає доступу до каси.'});
             quote=await require('../services/payments/promotionQuote').preview(pool,{businessContext:context,code,customerId,items,admissionTicket,discountCodes});
         } else {
+            validateQuoteAmount(originalPrice);
+            if (eligiblePrice != null) validateQuoteAmount(eligiblePrice);
             quote=await promo.quoteBooking(pool,{code,customerId,category,bookingId,originalPrice,eligiblePrice,businessContext:context});
         }
         const {sourceName,applicable,ruleId,...publicQuote}=quote;
@@ -208,6 +226,10 @@ router.put('/tiers/:id', requireRevenueForExplicitFields('min_spent', 'discount_
             return res.status(404).json({ error: 'Рівень лояльності не знайдено' });
         }
 
+        if (!validTierDiscount(discount_percent)) {
+            return res.status(400).json({ error: 'Знижка рівня має бути цілим числом від 0 до 100%.' });
+        }
+
         const result = await pool.query(
             `UPDATE loyalty_tiers SET
                 name = COALESCE($1, name),
@@ -234,6 +256,10 @@ router.post('/tiers', requireRevenueForExplicitFields('min_spent', 'discount_per
 
         if (!name) {
             return res.status(400).json({ error: 'Назва рівня обов\'язкова' });
+        }
+
+        if (!validTierDiscount(discount_percent)) {
+            return res.status(400).json({ error: 'Знижка рівня має бути цілим числом від 0 до 100%.' });
         }
 
         const result = await pool.query(
@@ -450,17 +476,24 @@ router.put('/discounts/:id', requireLoyaltyRevenue, manage, scoped, validateRule
                 category = CASE WHEN $12::boolean THEN $13 ELSE category END,
                 is_active = COALESCE($14, is_active),
                 updated_at = NOW()
-             WHERE id = $15 AND business_context=$20 RETURNING *, public_code AS code`,
+             WHERE id = $15 AND business_context=$20
+               AND type = $21 AND value = $22
+             RETURNING *, public_code AS code`,
             [
                 req.storageCode, name, type, value, min_order,
                 hasOwnBodyField(req, 'max_uses'), max_uses,
                 hasOwnBodyField(req, 'valid_from'), valid_from,
                 hasOwnBodyField(req, 'valid_until'), valid_until,
                 hasOwnBodyField(req, 'category'), category,
-                is_active, id, req.publicCode, actor(req), hasOwnBodyField(req,'per_customer'), req.body.per_customer, req.promoContext
+                is_active, id, req.publicCode, actor(req), hasOwnBodyField(req,'per_customer'), req.body.per_customer, req.promoContext,
+                req.validatedDiscount.type, req.validatedDiscount.value
             ]
         );
 
+        // A concurrent partial edit may have changed the type/value pair validated above.
+        if (!result.rowCount) {
+            return res.status(409).json({ error: 'Знижку вже змінено. Оновіть дані й повторіть спробу.' });
+        }
         log.info(`Discount code updated: ${id}`);
         res.json(result.rows[0]);
     } catch (err) {
@@ -497,9 +530,11 @@ router.post('/discounts/validate', requireRevenueForExplicitFields('price'), app
     try {
         const {code,price,category,customerId}=req.body;
         if (!code || price==null) return res.status(400).json({valid:false,message:'Вкажіть код і вартість.'});
+        validateQuoteAmount(price);
         const q=await promo.quoteBooking(pool,{code,category,customerId,originalPrice:price,businessContext:req.promoContext});
         res.json({valid:true,discount_amount:q.discountAmount,final_price:q.finalPrice,message:q.reason});
     } catch(err) {
+        if (err.code === 'promo_amount') return res.status(400).json({ valid: false, message: err.message });
         if (err.code?.startsWith('promo_')) return res.json({valid:false,discount_amount:0,final_price:req.body.price,message:err.message});
         replyError(res,err);
     }

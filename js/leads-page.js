@@ -2422,6 +2422,19 @@ function openBoardReminder(trigger) {
             for (const control of form.elements) control.disabled = false;
         }
     };
+    dialog.onkeydown = event => {
+        if (event.key !== 'Tab' || event.defaultPrevented) return;
+        const controls = Array.from(form.querySelectorAll('input:enabled, button:enabled'))
+            .filter(el => el.tabIndex >= 0 && el.getClientRects().length);
+        const first = controls[0];
+        const last = controls.at(-1);
+        if (first && document.activeElement === (event.shiftKey ? first : last)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
+        }
+    };
+    // WebKit pointer activation may leave the previous control focused.
+    trigger.focus({ preventScroll: true });
     dialog.showModal();
 }
 
@@ -2524,6 +2537,7 @@ function openLeadMoveMenu(trigger) {
 async function moveLeadToStageFromMenu(leadId, stage) {
     const updatedAt = leadUpdatedAtForStageMove(leadId);
     if (stage === 'lost') {
+        document.querySelector(`[data-lead-move="${leadId}"]`)?.focus({ preventScroll: true });
         showLostReasonModal(leadId, stage, { updated_at: updatedAt });
         return;
     }
@@ -2616,7 +2630,7 @@ function setupLeadBoardControls() {
         if (open) {
             event.preventDefault();
             const id = leadStageMoveId(open.dataset.leadOpen);
-            if (id) openLeadWorkspace(id, { tab: 'overview' });
+            if (id) openLeadWorkspace(id, { tab: 'overview', trigger: open });
             return;
         }
         const take = event.target.closest?.('[data-lead-take]');
@@ -2890,7 +2904,7 @@ async function openLeadWorkspace(leadId, options = {}) {
     bindWorkspaceEvents();
     const wasOpen = !!workspaceLeadId;
     const sameLead = workspaceLeadId === id;
-    if (!wasOpen) workspaceReturnFocus = document.activeElement;
+    if (!wasOpen) workspaceReturnFocus = options.trigger || document.activeElement;
     currentWorkspaceTab = normalizeWorkspaceTab(options.tab ?? (sameLead ? currentWorkspaceTab : 'overview'));
     workspaceLeadId = id;
     if (!preserveEditor) currentWorkspaceData = null;
@@ -5895,7 +5909,7 @@ function closeQualityCategoryModal() {
 function openLeadWorkflowInfoModal() {
     const overlay = document.getElementById('leadWorkflowInfoModal');
     if (!overlay) return;
-    showLeadDialog(overlay, { onRequestClose: () => closeLeadWorkflowInfoModal() });
+    showLeadDialog(overlay, { trigger: document.getElementById('leadWorkflowInfoBtn'), onRequestClose: () => closeLeadWorkflowInfoModal() });
 }
 
 function closeLeadWorkflowInfoModal() {
@@ -6301,7 +6315,7 @@ function setupEvents() {
 
     // Add lead button
     const addBtn = document.getElementById('addLeadBtn');
-    if (addBtn) addBtn.addEventListener('click', openAddModal);
+    if (addBtn) addBtn.addEventListener('click', () => openAddModal({ trigger: addBtn }));
     bindLeadWorkflowInfoButton();
     bindLeadModalButton('leadModalCancel', closeLeadModal);
     bindLeadModalButton('leadModalSave', saveLead);
@@ -6525,7 +6539,7 @@ async function openAddModal(options = {}) {
     modalInitialState = getModalState();
     leadEditorSession = { leadId: null, businessContext: leadBusinessContext(), initialValues: getLeadEditorValues(), lead: null };
     syncLeadReadOnlyUi();
-    showLeadDialog(modal, { initialFocus: '#leadName', onRequestClose: () => closeLeadModal(false) });
+    showLeadDialog(modal, { trigger: options.trigger, initialFocus: '#leadName', onRequestClose: () => closeLeadModal(false) });
     rememberLeadEditor();
     document.getElementById('leadName')?.focus();
     resetLeadContactMatches();

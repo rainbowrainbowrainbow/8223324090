@@ -1,6 +1,7 @@
 'use strict';
 
-const { validateDate, validateTime, lockBookingConflictResources } = require('./booking');
+const { lockBookingConflictResources } = require('./booking');
+const { normalizeAfishaEvent } = require('./afishaSchedule');
 const { insertHistory } = require('./historyLog');
 const { assertAfishaLinesFree } = require('./afishaConflicts');
 const { isGreetingEvent, birthdaySlotsForEvents } = require('./afishaBirthdaySlots');
@@ -63,12 +64,10 @@ async function greetingPlacement(client, event) {
 }
 
 async function createTimelineAfisha(pool, input, actor) {
-    const { date, time, title, description = '', type = 'event', duration = 60 } = input;
-    if (!validateDate(date) || !validateTime(time)) throw fail(400, 'Некоректна дата або час');
-    if (typeof title !== 'string' || !title.trim() || title.trim().length > 180) throw fail(400, 'Назва має містити від 1 до 180 символів');
+    const { date, time, title, description = '', type = 'event', duration } = normalizeAfishaEvent(input);
     if (typeof description !== 'string' || description.length > 4000) throw fail(400, 'Опис: максимум 4000 символів');
     if (!['event', 'regular', 'greeting'].includes(type)) throw fail(400, 'Некоректний тип заходу');
-    if (!Number.isInteger(duration) || duration < 15 || duration > 480 || duration % 15 !== 0) {
+    if (duration < 15 || duration > 480 || duration % 15 !== 0) {
         throw fail(400, 'Тривалість має бути від 15 до 480 хвилин із кроком 15 хвилин');
     }
     if (type === 'greeting' && duration !== 15) throw fail(400, 'Вітання триває 15 хвилин');
@@ -85,7 +84,7 @@ async function createTimelineAfisha(pool, input, actor) {
             `INSERT INTO afisha (date, time, title, duration, type, description, original_time,
                 line_id, second_line_id, promotion_id)
              VALUES ($1,$2,$3,$4,$5,$6,$2,$7,$8,$9) RETURNING *`,
-            [date, time, title.trim(), duration, type, description, lineIds[0] || null, lineIds[1] || null, promotionId]
+            [date, time, title, duration, type, description, lineIds[0] || null, lineIds[1] || null, promotionId]
         );
         const item = result.rows[0];
         if (isGreetingEvent(item) && lineIds.length) {

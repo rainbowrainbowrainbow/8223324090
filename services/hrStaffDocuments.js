@@ -1,4 +1,5 @@
 const path = require('path');
+const { validRaster, validDocumentContainer } = require('./fileUploadValidation');
 const crypto = require('crypto');
 const multer = require('multer');
 const { pool } = require('../db');
@@ -61,6 +62,7 @@ function validateStaffDocumentUploadFile(file) {
 }
 
 const staffDocumentUpload = multer({
+    defParamCharset: 'utf8',
     storage: multer.memoryStorage(),
     limits: {
         fileSize: STAFF_DOCUMENT_UPLOAD_LIMIT_BYTES,
@@ -79,6 +81,7 @@ const staffDocumentUpload = multer({
 function handleStaffDocumentUpload(req, res, next) {
     staffDocumentUpload.single('document')(req, res, (err) => {
         if (!err) return next();
+        if (err.code === 'LIMIT_FILE_COUNT') return res.status(400).json({ success: false, error: 'Оберіть один документ.' });
         const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : (err.statusCode || 400);
         const error = err.code === 'LIMIT_FILE_SIZE'
             ? 'HR-документ завеликий. Максимум 10 МБ'
@@ -156,6 +159,12 @@ async function createStaffDocument(staffId, file, body = {}, uploadedBy = null, 
         throw err;
     }
 
+    const extension = staffDocumentFileExt(file);
+    const expected = STAFF_DOCUMENT_PREVIEW_MIME_BY_EXTENSION.get(extension);
+    const valid = expected?.startsWith('image/')
+        ? await validRaster(file.buffer, expected)
+        : validDocumentContainer(extension, file.buffer);
+    if (!valid) throw Object.assign(new Error('Файл пошкоджений або не відповідає формату документа.'), { statusCode: 422 });
     const documentType = normalizeStaffDocumentType(body.document_type || body.documentType);
     const originalName = cleanStaffDocumentText(file.originalname, 255) || 'document';
     const title = cleanStaffDocumentText(body.title, 160) || path.basename(originalName, staffDocumentFileExt(file)) || 'HR-документ';

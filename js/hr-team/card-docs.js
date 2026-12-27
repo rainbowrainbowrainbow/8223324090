@@ -670,6 +670,8 @@ function syncStaffDocumentFileStatus() {
     status.textContent = file ? 'Файл обрано, але ще не завантажено. Натисніть «Додати скан».' : '';
 }
 
+const pendingStaffDocuments = new WeakMap();
+
 async function uploadStaffDocument(button = null) {
     const staffId = activeEditStaffId();
     const isCurrent = staffProfileSaveIsCurrent(staffId);
@@ -696,13 +698,23 @@ async function uploadStaffDocument(button = null) {
         body.append('document_type', type);
         body.append('title', title || file.name);
         body.append('notes', notes);
-        const data = await hrFetch(`/staff/${staffId}/documents`, { method: 'POST', body });
+        // WebKit may return a different File wrapper on retry. Keep the key on the input.
+        const fields = JSON.stringify([staffId, title, notes, type, file.name, file.size, file.lastModified]);
+        let pending = pendingStaffDocuments.get(fileInput);
+        if (pending?.fields !== fields) {
+            pending = { fields, key: crypto.randomUUID() };
+            pendingStaffDocuments.set(fileInput, pending);
+        }
+        const data = await hrFetch(`/staff/${staffId}/documents`, {
+            method: 'POST', body, headers: { 'Idempotency-Key': pending.key }
+        });
         if (!isCurrent()) return { success: false, stale: true };
         if (!data?.success) {
             setStaffWorkspaceFeedback('documents', 'error', data?.error || 'Не вдалося завантажити документ.');
             showNotification(data?.error || 'Не вдалося завантажити документ', 'error');
-            return data || { success: false };
+            return { success: false };
         }
+        pendingStaffDocuments.delete(fileInput);
         if (fileInput.files?.[0] === file) {
             fileInput.value = '';
             for (const [id, previous] of [['editDocumentTitle', title], ['editDocumentNotes', notes]]) {

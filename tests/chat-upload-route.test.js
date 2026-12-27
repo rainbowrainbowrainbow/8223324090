@@ -58,7 +58,9 @@ function tokenFor(userId = 1, role = 'creator') {
     );
 }
 
-async function upload(pathname, filename, mimeType, content = 'file-bytes', fields = {}) {
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+async function upload(pathname, filename, mimeType, content = mimeType === 'image/png' ? png : 'file-bytes', fields = {}) {
     const body = new FormData();
     for (const [name, value] of Object.entries(fields)) body.append(name, value);
     body.append('file', new Blob([Buffer.from(content)], { type: mimeType }), filename);
@@ -186,6 +188,10 @@ describe('chat upload route storage and safety', () => {
 
         const pool = {
             query: async (sql, params = []) => {
+                if (String(sql).includes('SELECT checksum_sha256 FROM chat_upload_blobs')) {
+                    assert.deepEqual(params, [1, 77, 'channels/1/photo.png']);
+                    return { rows: [{ checksum_sha256: require('node:crypto').createHash('sha256').update(png).digest('hex') }] };
+                }
                 const access = parkChatFixtureQuery(String(sql).replace(/\s+/g, ' ').trim(), params, {
                     isMember: (channelId, userId) => state.memberships.has(`${channelId}:${userId}`)
                 });
@@ -277,17 +283,17 @@ describe('chat upload route storage and safety', () => {
     });
 
     it('passes the quoted message on, and sends without a quote when the field is empty', async () => {
-        const quoted = await upload('/api/chat/channels/1/upload', 'photo.png', 'image/png', 'x', { replyTo: '41' });
+        const quoted = await upload('/api/chat/channels/1/upload', 'photo.png', 'image/png', png, { replyTo: '41' });
         assert.equal(quoted.status, 201);
         assert.equal(state.sentFiles[0].upload.replyTo, 41);
-        const plain = await upload('/api/chat/channels/1/upload', 'photo.png', 'image/png', 'x', { replyTo: '' });
+        const plain = await upload('/api/chat/channels/1/upload', 'photo.png', 'image/png', png, { replyTo: '' });
         assert.equal(plain.status, 201);
         assert.equal(state.sentFiles[1].upload.replyTo, null);
     });
 
     it('refuses a deleted, foreign, unknown or malformed quote before storing the file', async () => {
         for (const replyTo of ['42', '43', '999', 'abc']) {
-            const res = await upload('/api/chat/channels/1/upload', 'photo.png', 'image/png', 'x', { replyTo });
+            const res = await upload('/api/chat/channels/1/upload', 'photo.png', 'image/png', png, { replyTo });
             assert.equal(res.status, 400, replyTo);
             assert.equal(res.data.code, 'reply_unavailable');
         }
@@ -341,6 +347,29 @@ describe('chat upload route storage and safety', () => {
         assert.equal(res.status, 200);
         assert.equal(res.data.id, 77);
         assert.deepEqual(state.sentFiles, []);
+    });
+
+    it('rejects broken image bytes before sending a message', async () => {
+        const res = await upload('/api/chat/channels/1/upload', 'photo.png', 'image/png', png.subarray(0, 14));
+        assert.equal(res.status, 400);
+        assert.match(res.data.error, /пошкоджене/);
+        assert.deepEqual(state.sentFiles, []);
+        assert.deepEqual(state.broadcasts, []);
+    });
+
+    it('checks stored bytes and display name for a replay with a linked blob', async () => {
+        const fields = { clientMessageId: 'photo-key' };
+        state.stored.set('1:1:photo-key', {
+            id: 77, channelId: 1, metadata: { file: { name: 'photo.png', storageKey: 'channels/1/photo.png' } }
+        });
+        const send = (name, bytes) => upload('/api/chat/channels/1/upload', name, 'image/png', bytes, fields);
+        assert.equal((await send('photo.png', png)).status, 200);
+        assert.equal((await send('other.png', png)).status, 409);
+        const changed = await send('photo.png', 'different bytes');
+        assert.equal(changed.status, 409);
+        assert.equal(changed.data.code, 'chat_upload_conflict');
+        assert.deepEqual(state.sentFiles, []);
+        assert.deepEqual(state.broadcasts, []);
     });
 
     it('denies unauthenticated upload before storage is attempted', async () => {

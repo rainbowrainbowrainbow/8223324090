@@ -15110,7 +15110,8 @@ function addCandidatePrompt(vacancyId) {
                 </div>
             </div>
             <div class="candidate-intake-actions">
-                <span id="candidateIntakeStatus"></span>
+                <span id="candidateIntakeStatus" role="status"></span>
+                <button type="button" id="candidateIntakeNew" class="btn-secondary" hidden>Нова заявка</button>
                 <button type="button" class="btn-secondary" onclick="closeCandidateIntakeModal()">Скасувати</button>
                 <button type="submit" class="btn-add">Зберегти кандидата</button>
             </div>
@@ -15122,7 +15123,116 @@ function addCandidatePrompt(vacancyId) {
     document.body.appendChild(overlay);
     const fileInput = document.getElementById('candidateResumeFiles');
     fileInput?.addEventListener('change', () => renderCandidateIntakeFiles(fileInput));
-    document.getElementById('candidateIntakeForm')?.addEventListener('submit', event => handleCandidateIntakeSubmit(event, vacancyId));
+    const form = overlay.querySelector('form');
+    form.intakeContext = teamAccessContext();
+    form.intakeVacancyId = vacancyId;
+    const submit = form.querySelector('[type="submit"]');
+    submit.disabled = true;
+    form.addEventListener('submit', event => handleCandidateIntakeSubmit(event, vacancyId));
+    form.querySelector('#candidateIntakeNew').addEventListener('click', () => {
+        if (form.saving || !currentCandidateIntake(form)) return;
+        clearCandidateIntake(form);
+        addCandidatePrompt(vacancyId);
+    });
+    restoreCandidateIntake(form, vacancyId);
+}
+
+function currentCandidateIntake(form) {
+    return form.isConnected && form.intakeVacancyId === currentVacancyId && form.intakeContext === teamAccessContext();
+}
+
+async function candidateIntakeDigest(text) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Save only a random operation key and an expiry. No candidate fields or file data.
+const pendingCandidateIntakes = new Map();
+
+function readCandidateIntake(slot) {
+    let entry = pendingCandidateIntakes.get(slot);
+    try { entry ||= JSON.parse(localStorage.getItem(slot)); } catch {}
+    if (!entry || !/^[a-f0-9-]{36}$/i.test(entry.key) || !(entry.until > Date.now())) return null;
+    return entry;
+}
+
+function clearCandidateIntake(form) {
+    const slot = form.intakeSlot;
+    if (!slot || readCandidateIntake(slot)?.key !== form.intake?.key) return;
+    pendingCandidateIntakes.delete(slot);
+    try { localStorage.removeItem(slot); } catch {}
+}
+
+async function restoreCandidateIntake(form, vacancyId) {
+    const submit = form.querySelector('[type="submit"]');
+    const status = form.querySelector('#candidateIntakeStatus');
+    try {
+        form.intakeSlot = 'hr-intake:' + await candidateIntakeDigest(JSON.stringify([form.intakeContext, vacancyId]));
+        if (!currentCandidateIntake(form)) return;
+        form.intake = readCandidateIntake(form.intakeSlot);
+        if (form.intake) {
+            form.querySelector('#candidateIntakeNew').hidden = false;
+            form.querySelector('.candidate-intake-grid').hidden = true;
+            status.textContent = 'Перевіряю незавершену заявку…';
+            const result = await hrFetch(`/vacancies/${vacancyId}/applications`, {
+                method: 'POST', headers: { 'Idempotency-Key': form.intake.key }, body: { recoverPending: true }
+            });
+            if (!currentCandidateIntake(form)) return;
+            if (!result?.success) throw new Error('Recovery unavailable');
+            const saved = result.application;
+            if (saved) {
+                form.dataset.applicationId = saved.id;
+                form.reconcileFiles = true;
+                form.elements.namedItem('name').value = saved.name;
+                form.querySelectorAll('input:not([type="file"]), textarea').forEach(field => { field.readOnly = true; });
+                form.querySelector('#candidateIntakeTitle').textContent = 'Продовжити заявку';
+                status.textContent = `Кандидата вже створено. Збережено файлів: ${saved.file_count}. Виберіть резюме повторно для перевірки або додайте інші.`;
+                submit.textContent = 'Завершити без нових файлів';
+                form.querySelector('#candidateResumeFiles').addEventListener('change', event => {
+                    submit.textContent = event.target.files.length ? 'Перевірити та зберегти' : 'Завершити без нових файлів';
+                });
+            } else {
+                status.textContent = 'Заявку ще не підтверджено. Повторіть дані й виберіть файли.';
+            }
+            form.querySelector('.candidate-intake-grid').hidden = false;
+        }
+        submit.disabled = false;
+    } catch {
+        status.textContent = 'Не вдалося перевірити заявку. Відкрийте форму повторно після відновлення з’єднання.';
+    }
+}
+
+async function submitCandidateResumes(form, applicationId, files) {
+    if (files.length > 3) throw new Error('Оберіть до 3 файлів резюме.');
+    if (files.some(file => file.size > 5 * 1024 * 1024)) throw new Error('Максимальний розмір одного файлу резюме — 5 МБ.');
+    const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).join('.');
+    const hashes = await Promise.all(files.map(async file => digest(await file.arrayBuffer())));
+    const selection = JSON.stringify(files.map((file, i) => [file.name, file.type, hashes[i]]));
+    const path = `/applications/${applicationId}/resume-files`;
+    const indexes = files.map((_, i) => i);
+    if (form.reconcileFiles) {
+        // Recheck committed rows after a lost receipt, even when returning to an earlier selection.
+        const saved = await hrFetch(path, { cache: 'no-store' });
+        const error = 'Не вдалося перевірити збережені вкладення.';
+        if (!saved?.success) throw new Error(error);
+        const request = typeof apiFetchWithAuthRetry === 'function' ? apiFetchWithAuthRetry : fetch;
+        for (const row of saved.files) {
+            const matches = indexes.filter(i => files[i].name === row.original_name && files[i].size === row.file_size);
+            if (!matches.length) continue;
+            const response = await request(`/api/hr${path}/${row.id}/download`, { cache: 'no-store' });
+            if (!response?.ok) throw new Error(error);
+            const bytes = await digest(await response.arrayBuffer());
+            const match = matches.find(i => hashes[i] === bytes);
+            if (match !== undefined) indexes.splice(indexes.indexOf(match), 1);
+        }
+    }
+    if (!indexes.length) return { success: true, alreadySaved: true };
+    const key = await candidateIntakeDigest(JSON.stringify([form.intake.key, selection, indexes]));
+    if (!currentCandidateIntake(form)) throw new Error('Форму змінено. Відкрийте заявку повторно.');
+    form.reconcileFiles = true;
+    const body = new FormData();
+    indexes.forEach(i => body.append('files', files[i]));
+    return hrFetch(path, { method: 'POST', headers: { 'Idempotency-Key': key }, body });
 }
 
 async function handleCandidateIntakeSubmit(event, vacancyId) {
@@ -15130,6 +15240,12 @@ async function handleCandidateIntakeSubmit(event, vacancyId) {
     const form = event.currentTarget;
     const status = document.getElementById('candidateIntakeStatus');
     const submit = form.querySelector('button[type="submit"]');
+    if (!currentCandidateIntake(form) || submit.disabled || form.saving) return;
+    const pending = readCandidateIntake(form.intakeSlot);
+    if (pending?.key !== form.intake?.key) {
+        status.textContent = 'Стан заявки змінився. Закрийте й відкрийте форму повторно.';
+        return;
+    }
     const files = Array.from(document.getElementById('candidateResumeFiles')?.files || []);
     const formData = new FormData(form);
     let name = String(formData.get('name') || '').trim();
@@ -15138,11 +15254,24 @@ async function handleCandidateIntakeSubmit(event, vacancyId) {
         if (status) status.textContent = 'Вкажіть імʼя або додайте файл резюме.';
         return;
     }
-    if (submit) submit.disabled = true;
-    if (status) status.textContent = 'Створюю кандидата...';
+    form.saving = true;
+    submit.disabled = true;
+    form.querySelector('#candidateResumeFiles').disabled = true;
+    if (!form.intake) {
+        form.intake = { key: crypto.randomUUID(), until: Date.now() + 24 * 3600 * 1000 };
+        try {
+            localStorage.setItem(form.intakeSlot, JSON.stringify(form.intake));
+        } catch {
+            pendingCandidateIntakes.set(form.intakeSlot, form.intake);
+        }
+    }
+    if (status) status.textContent = form.dataset.applicationId ? 'Повторно завантажую резюме...' : 'Створюю кандидата...';
     try {
-        const created = await hrFetch(`/vacancies/${vacancyId}/applications`, {
+        const created = form.dataset.applicationId
+            ? { success: true, application: { id: form.dataset.applicationId } }
+            : await hrFetch(`/vacancies/${vacancyId}/applications`, {
             method: 'POST',
+            headers: { 'Idempotency-Key': form.intake.key },
             body: {
                 name,
                 phone: String(formData.get('phone') || '').trim() || null,
@@ -15158,24 +15287,41 @@ async function handleCandidateIntakeSubmit(event, vacancyId) {
         if (!created?.success || !created.application?.id) {
             throw new Error(created?.error || 'Не вдалося створити кандидата');
         }
+        if (!currentCandidateIntake(form)) return;
         if (files.length) {
+            // Retry only the attachment step after the server has created the candidate.
+            form.dataset.applicationId = created.application.id;
+            form.querySelectorAll('input:not([type="file"]), textarea').forEach(field => { field.readOnly = true; });
             if (status) status.textContent = 'Завантажую резюме...';
-            const uploadBody = new FormData();
-            files.forEach(file => uploadBody.append('files', file));
-            const uploaded = await hrFetch(`/applications/${created.application.id}/resume-files`, {
-                method: 'POST',
-                body: uploadBody
-            });
+            const uploaded = await submitCandidateResumes(form, created.application.id, files);
+            if (!currentCandidateIntake(form)) return;
             if (!uploaded?.success) {
-                showNotification(uploaded?.error || 'Кандидата створено, але файл резюме не завантажився', 'error');
-            } else if (!uploaded.extracted_text_appended) {
+                throw new Error(uploaded?.error || 'Немає підтвердження завантаження.');
+            } else if (!uploaded.alreadySaved && !uploaded.extracted_text_appended) {
                 showNotification('Файл резюме збережено. Для PDF/DOC/DOCX текст можна додати вручну у картці кандидата.', 'info');
             }
         }
+        if (!currentCandidateIntake(form)) return;
+        clearCandidateIntake(form);
         closeCandidateIntakeModal();
         await refreshCandidates();
     } catch (err) {
-        if (status) status.textContent = err.message || 'Помилка збереження кандидата';
+        if (!currentCandidateIntake(form)) return;
+        form.querySelector('#candidateIntakeNew').hidden = false;
+        if (form.dataset.applicationId) {
+            const reason = err instanceof TypeError ? 'Перевірте з’єднання.' : err.message;
+            if (status) status.textContent = 'Кандидата створено. ' + (reason || 'Завантаження не підтверджено.') + ' Повторіть завантаження.';
+            if (submit) submit.textContent = 'Повторити завантаження';
+        } else if (status) {
+            status.textContent = err instanceof TypeError
+                ? 'Збереження не підтверджено. Повторіть спробу або відкрийте форму знову для перевірки.'
+                : err.message || 'Помилка збереження кандидата';
+        }
+        if (status && pendingCandidateIntakes.has(form.intakeSlot)) {
+            status.textContent += ' Локальне сховище недоступне. Повторіть спробу до перезавантаження сторінки.';
+        }
+        form.querySelector('#candidateResumeFiles').disabled = false;
+        form.saving = false;
         if (submit) submit.disabled = false;
     }
 }

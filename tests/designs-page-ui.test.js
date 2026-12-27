@@ -140,6 +140,74 @@ function createHarness(fetchImpl = async () => new Response(JSON.stringify({ ite
     return { dom, context, calls };
 }
 
+test('Design calendar discards late responses and clears details on month changes', async () => {
+    const requests = [];
+    const { dom, context } = createHarness(() => new Promise(resolve => requests.push(resolve)));
+    const doc = dom.window.document;
+    doc.body.insertAdjacentHTML('beforeend', `
+        <button id="calPrev"></button><button id="calNext"></button><button id="calToday"></button>
+        <div id="calTitle"></div><div id="calendarGrid"></div><div id="calDetail">previous</div>`);
+    vm.runInContext(`
+        let calendarDate = new Date(2099, 0, 31);
+        let calendarData = {};
+        let calendarLoadSequence = 0;
+        ${['setupCalendarNav', 'renderCalendar', 'showCalendarDetail'].map(extractFunction).join('\n')}
+        setupCalendarNav();
+    `, context);
+
+    const old = context.renderCalendar();
+    const detail = doc.getElementById('calDetail');
+    assert.equal(detail.style.display, 'none');
+    assert.equal(detail.textContent, '');
+    doc.getElementById('calNext').click();
+    assert.equal(doc.getElementById('calTitle').textContent, 'Лютий 2099');
+    const grid = doc.getElementById('calendarGrid');
+    requests[1](Response.json({ '2099-02-15': [{ id: 1, title: 'February', mimeType: 'application/pdf' }] }));
+    await new Promise(resolve => setImmediate(resolve));
+    context.showCalendarDetail('2099-02-15');
+    assert.match(detail.textContent, /February/);
+    requests[0](Response.json({}));
+    await old;
+    assert.match(detail.textContent, /February/);
+    assert.ok(grid.querySelector('[onclick*="2099-02-15"]'));
+    assert.equal(grid.querySelector('[onclick*="2099-01-15"]'), null);
+    const failed = context.renderCalendar();
+    requests[2](new Response('', { status: 503 }));
+    await failed;
+    assert.ok(grid.querySelector('[role="alert"] button'));
+    assert.equal(detail.textContent, '');
+    assert.equal(grid.querySelector('.calendar-day'), null);
+});
+
+test('Price summary and source badges count exactly the same active catalog cards', async () => {
+    let products;
+    const { context, dom } = createHarness(async () => Response.json(products));
+    const content = dom.window.document.createElement('div');
+    content.id = 'priceContent';
+    dom.window.document.body.append(content);
+    context.formatPrice = String;
+    vm.runInContext(`
+        const PRODUCTS_API = '/api/products';
+        ${SOURCE.slice(SOURCE.indexOf('const PRICE_CATEGORY_ORDER'), SOURCE.indexOf('function setupCalendarNav'))}
+    `, context);
+    const linked = { priceSource: 'price_rules', priceCode: 'QA', category: 'menu', price: 0 };
+    for (const [rows, count, expected] of [
+        [[], 0, 0],
+        [[linked], 1, 1],
+        [[linked, { ...linked, isActive: false }, { ...linked, category: 'other', priceSource: 'booked' }], 2, 1],
+        [[{ ...linked, priceCode: null }, { ...linked, isActive: false }], 1, 0]
+    ]) {
+        products = rows;
+        await context.loadPriceList();
+        assert.equal(content.querySelectorAll('.price-item-card').length, count);
+        assert.equal(content.querySelectorAll('.is-linked').length, expected);
+        assert.equal(content.querySelectorAll('.is-legacy').length, count - expected);
+        assert.ok(content.querySelector('.price-sheet-summary em').textContent.startsWith(`${expected}/${count} `));
+        assert.deepEqual([...content.querySelectorAll('.price-source-metrics b')].map(el => Number(el.textContent)),
+            [expected, count - expected]);
+    }
+});
+
 test('Design Board list shows a recoverable error instead of throwing on failed payloads', async () => {
     const { dom, context } = createHarness(async () => new Response(JSON.stringify({ error: 'boom' }), { status: 500 }));
     await context.loadDesigns();
@@ -291,4 +359,56 @@ test('catalog icons and numbers from the database are shown as text', () => {
     assert.equal(icon({ name: 'a', price: 1, icon: bad }), bad);
     assert.equal(icon({ name: 'a', price: 1, icon: '🎈' }), '🎈');
     assert.equal(icon({ name: 'a', price: 1 }), '•');
+});
+
+test('A lost upload response keeps one key through reload, then permits another copy', async () => {
+    const keys = [];
+    const session = new Map();
+    const file = new File(['bytes'], 'Тест файл.png');
+    async function attempt() {
+        const { context } = createHarness(async (url, options) => {
+            keys.push(options.headers['Idempotency-Key']);
+            if (keys.length === 1) throw new TypeError('Network error');
+            return Response.json({ count: 1, items: [{ id: 1 }] });
+        });
+        Object.assign(context, {
+            crypto: require('node:crypto').webcrypto, TextEncoder, FormData,
+            sessionStorage: {
+                getItem: key => session.get(key),
+                setItem: (key, value) => session.set(key, value),
+                removeItem: key => session.delete(key)
+            }
+        });
+        vm.runInContext(`
+            const pendingDesignUploads = new Map();
+            let designUploading = false;
+            ${extractFunction('designUploadReceipt')}
+            ${extractFunction('uploadFiles')}
+            loadDesigns = async () => {};
+            function loadTags() {}
+        `, context);
+        await context.uploadFiles([file]);
+    }
+    await attempt();
+    await attempt();
+    await attempt();
+    assert.equal(keys.length, 3);
+    assert.ok(keys[0]);
+    assert.equal(keys[0], keys[1]);
+    assert.notEqual(keys[1], keys[2]);
+});
+
+test('Design deletion requires a confirmed response', async () => {
+    for (const status of [403, 404, 409, 503, 200, 0]) {
+        const { context } = createHarness(async () => {
+            if (!status) throw new TypeError('Network error');
+            return Response.json({ success: false }, { status });
+        });
+        const notices = [];
+        context.showNotification = (text, type) => notices.push(type);
+        context.confirmModal = async () => true;
+        vm.runInContext(extractFunction('deleteDesign'), context);
+        await context.deleteDesign(1);
+        assert.deepEqual(notices, ['error']);
+    }
 });

@@ -3,6 +3,9 @@
  */
 const router = require('express').Router();
 const crypto = require('crypto');
+const multer = require('multer');
+const { validRaster } = require('../services/fileUploadValidation');
+const { claimHermesIdempotencyKey, storeHermesIdempotencyResponse } = require('../services/hermesIdempotency');
 const { pool } = require('../db');
 const { authenticateToken } = require('../middleware/auth');
 const { requireAction } = require('../middleware/auth');
@@ -1738,6 +1741,97 @@ async function persistKieMenuImageResultIfCurrent(productId, businessContext, us
     return result.rowCount > 0;
 }
 
+const manualMenuFileLimit = 12 * 1024 * 1024;
+const manualMenuUpload = multer({
+    storage: multer.memoryStorage(),
+    // Busboy emits LIMIT_FILE_SIZE at equality. Accept the advertised 12 MiB.
+    limits: { fileSize: manualMenuFileLimit + 1, files: 1, fields: 6, fieldSize: 32768 }
+}).single('file');
+
+async function handleManualMenuFile(req, res, product, businessContext) {
+    const id = req.params.id;
+    const key = req.get('Idempotency-Key') || '';
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)) {
+        return res.status(400).json({ success: false, error: 'Оновіть сторінку й оберіть файл повторно.' });
+    }
+    const error = await new Promise(resolve => manualMenuUpload(req, res, resolve));
+    if (error?.code === 'LIMIT_FILE_SIZE' || req.file?.size > manualMenuFileLimit) {
+        return res.status(413).json({ success: false, error: 'Файл завеликий. Максимум 12 МіБ.' });
+    }
+    const fields = req.body || {};
+    if (error || fields.model !== 'browser-file-upload' || fields.provider !== 'manual' || fields.source !== 'manual'
+        || Object.entries(fields).some(([name, value]) =>
+            !['model', 'provider', 'source', 'size', 'style', 'prompt'].includes(name) || typeof value !== 'string')) {
+        return res.status(400).json({ success: false, error: 'Оберіть один файл PNG, JPG або WebP до 12 МіБ.' });
+    }
+    if (!req.file?.size) return res.status(400).json({ success: false, error: 'Файл порожній. Оберіть інше фото.' });
+    const { buffer, mimetype } = req.file;
+    const mime = mimetype === 'image/jpg' ? 'image/jpeg' : mimetype;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime) || !await validRaster(buffer, mime)) {
+        return res.status(422).json({ success: false, error: 'Файл пошкоджений або має інший формат. Оберіть PNG, JPG або WebP до 12 МіБ.' });
+    }
+
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const receipt = {
+            pool: client,
+            integrationId: 'menu-file:' + crypto.createHash('sha256')
+                .update(JSON.stringify([businessContext, req.user.id ?? req.user.username, id])).digest('hex'),
+            idempotencyKey: key,
+            requestHash: crypto.createHash('sha256')
+                .update(JSON.stringify([mime, fields.size, fields.style, fields.prompt])).update(buffer).digest('hex')
+        };
+        const claim = await claimHermesIdempotencyKey(receipt);
+        const replayed = claim.state === 'replay';
+        let fresh;
+        if (replayed) {
+            fresh = await getProductWithPriceRule(client, id, businessContext);
+            const studio = fresh?.ai_card_draft?.imageStudio;
+            const saved = claim.record.response_body;
+            if (studio?.status !== 'ready' || studio.imageUrl !== saved.imageUrl || studio.generatedAt !== saved.generatedAt) {
+                throw Object.assign(new Error('Draft changed'), { code: 'MENU_IMAGE_DRAFT_CHANGED' });
+            }
+        } else {
+            const result = await createExternalMenuImageDraft({
+                product, currentDraft: currentMenuAiDraftForProduct(product),
+                actor: { username: req.user.username, source: 'manual' },
+                payload: { ...fields, imageBase64: `data:${mime};base64,${buffer.toString('base64')}` },
+                uploadOptions: { query: client }
+            });
+            const persisted = await persistMenuImageDraft(client, {
+                productId: id, businessContext, username: req.user.username,
+                draft: result.draft, expectedDraft: product.ai_card_draft ?? null
+            });
+            if (!persisted) throw Object.assign(new Error('Draft changed'), { code: 'MENU_IMAGE_DRAFT_CHANGED' });
+            const { imageUrl, generatedAt } = result.imageStudio;
+            const saved = await storeHermesIdempotencyResponse({
+                ...receipt, responseStatus: 200, responseBody: { imageUrl, generatedAt }
+            });
+            if (!saved) throw new Error('Missing menu image upload receipt');
+            fresh = await getProductWithPriceRule(client, id, businessContext);
+        }
+        const draft = fresh.ai_card_draft;
+        const { provider, model, imageUrl, prompt } = draft.imageStudio;
+        const body = { success: true, status: 'ready', provider, model, imageUrl, prompt, draft, product: mapProductRow(fresh), replayed };
+        await client.query('COMMIT');
+        return res.json(body);
+    } catch (err) {
+        await client.query('ROLLBACK');
+        if (err.code === 'MENU_IMAGE_DRAFT_CHANGED' || err.statusCode === 409) {
+            const fresh = await getProductWithPriceRule(client, id, businessContext);
+            return res.status(409).json({
+                success: false, code: 'MENU_IMAGE_DRAFT_CHANGED',
+                error: 'Чернетка або файл змінилися. Перевірте актуальне фото й оберіть файл повторно.',
+                ...(fresh ? { product: mapProductRow(fresh) } : {})
+            });
+        }
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
 async function handleExternalMenuImageDraftRequest(req, res) {
     const { id } = req.params;
     if (!id || id.length > 80) return res.status(400).json({ success: false, error: 'Invalid product ID' });
@@ -1751,6 +1845,19 @@ async function handleExternalMenuImageDraftRequest(req, res) {
         if (!check.ok) return res.status(check.status).json({ success: false, error: check.error });
         if (product.is_active === false || product.availability_status === 'hidden') {
             return res.status(404).json({ success: false, error: 'Product not found' });
+        }
+
+        if (req.is?.('multipart/form-data')) {
+            return await handleManualMenuFile(req, res, product, businessContext);
+        }
+        // Previous clients sent a data URL without a retry key. Keep that contract.
+        if (req.body?.model === 'browser-file-upload' && typeof req.body.imageBase64 === 'string'
+            && req.body.imageBase64.startsWith('data:image/')) {
+            const match = /^data:(image\/(?:png|jpe?g|webp));base64,([a-z0-9+/=]*)$/i.exec(req.body.imageBase64);
+            const mime = match?.[1].toLowerCase().replace('image/jpg', 'image/jpeg');
+            if (!match || !await validRaster(Buffer.from(match[2], 'base64'), mime)) {
+                return res.status(422).json({ success: false, error: 'Файл пошкоджений або порожній. Оберіть PNG, JPG або WebP.' });
+            }
         }
 
         const currentDraft = currentMenuAiDraftForProduct(product);

@@ -3,10 +3,34 @@
 const { validateDate, validateTime, timeToMinutes } = require('./booking');
 const { insertHistory } = require('./historyLog');
 const { assertAfishaLinesFree } = require('./afishaConflicts');
-const { isGreetingEvent } = require('./afishaBirthdaySlots');
+const { isGreetingEvent, DURATION: GREETING_DURATION } = require('./afishaBirthdaySlots');
 
 function scheduleError(statusCode, message) {
     return Object.assign(new Error(message), { statusCode });
+}
+
+function validateAfishaDuration(time, duration, fixedGreeting = false) {
+    if (!Number.isInteger(duration) || duration <= 0) {
+        throw scheduleError(400, 'Тривалість має бути додатним цілим числом хвилин');
+    }
+    const minutes = fixedGreeting ? GREETING_DURATION : duration;
+    if (timeToMinutes(time) + minutes > 24 * 60) {
+        throw scheduleError(400, 'Подія має завершитися до кінця доби');
+    }
+    return minutes;
+}
+
+function normalizeAfishaEvent(input, { legacyCreate = false } = {}) {
+    const { date, time, type, description, duration = 60 } = input;
+    if (!validateDate(date) || !validateTime(time)) throw scheduleError(400, 'Некоректна дата або час');
+    const title = typeof input.title === 'string' ? input.title.trim() : '';
+    if (!title || title.length > 180) throw scheduleError(400, 'Назва має містити від 1 до 180 символів');
+    if (type !== undefined && !['event', 'regular', 'birthday', 'greeting'].includes(type)) {
+        throw scheduleError(400, 'Некоректний тип заходу');
+    }
+    // Legacy create accepts a longer preset for birthday slots but always stores 15 minutes.
+    const minutes = validateAfishaDuration(time, duration, legacyCreate && isGreetingEvent(input));
+    return { date, time, title, type, description, duration: minutes };
 }
 
 function validateSchedule(event, input) {
@@ -20,6 +44,7 @@ function validateSchedule(event, input) {
     if (event.type === 'birthday') throw scheduleError(400, 'Вітання іменинників не можна переносити');
     if (isGreetingEvent(event)) throw scheduleError(400, 'Змініть час вітання через його картку на таймлайні');
     if (!['event', 'regular'].includes(event.type)) throw scheduleError(400, 'Непідтримуваний тип події');
+    validateAfishaDuration(input.time, event.duration ?? 60);
     if (input.date !== input.expectedDate && (event.template_id || event.type === 'regular')) {
         throw scheduleError(400, 'Регулярну подію можна рухати лише в межах дня');
     }
@@ -78,4 +103,4 @@ async function moveAfishaSchedule(pool, id, input, actor, businessContext) {
     }
 }
 
-module.exports = { validateSchedule, moveAfishaSchedule };
+module.exports = { normalizeAfishaEvent, validateAfishaDuration, validateSchedule, moveAfishaSchedule };

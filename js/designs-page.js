@@ -18,6 +18,7 @@ let activeTagFilter = null;
 let activePinFilter = false;
 let calendarDate = new Date();
 let calendarData = {};
+let calendarLoadSequence = 0;
 let editingDesignId = null;
 let editTags = [];
 let designLoadSequence = 0;
@@ -480,7 +481,7 @@ function setupDesignGridActions() {
         else if (target.dataset.designDownload) downloadDesign(id);
         else if (target.dataset.designCopy) copyDesign(id);
         else if (target.dataset.designPin) togglePin(id);
-        else if (target.dataset.designEdit) openEditModal(id);
+        else if (target.dataset.designEdit) openEditModal(id, target);
         else if (target.dataset.designTelegram) sendToTelegram(id);
         else if (target.dataset.designDelete) deleteDesign(id);
     });
@@ -515,30 +516,84 @@ function setupDropZone() {
     document.getElementById('loadMoreBtn').addEventListener('click', () => loadDesigns(true));
 }
 
-async function uploadFiles(files) {
-    const formData = new FormData();
-    for (const f of files) {
-        formData.append('files', f);
+const pendingDesignUploads = new Map();
+let designUploading = false;
+
+async function designUploadReceipt(files, url) {
+    // Keep only a digest and a random key across reloads, never filenames or bytes.
+    const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+    const parts = [url, window.AppState?.currentUser?.id];
+    for (const file of files) parts.push([file.name, await digest(await file.arrayBuffer())]);
+    const slot = 'design-upload:' + await digest(new TextEncoder().encode(JSON.stringify(parts)));
+    let prior = pendingDesignUploads.get(slot);
+    try { prior ||= JSON.parse(sessionStorage.getItem(slot)); } catch (_) {}
+    const entry = prior?.until > Date.now() ? prior : { key: crypto.randomUUID(), until: Date.now() + 86400000 };
+    pendingDesignUploads.set(slot, entry);
+    try { sessionStorage.setItem(slot, JSON.stringify(entry)); } catch (_) {}
+    return {
+        key: entry.key,
+        clear() {
+            pendingDesignUploads.delete(slot);
+            try { sessionStorage.removeItem(slot); } catch (_) {}
+        }
+    };
+}
+
+async function uploadFiles(files, picker = null) {
+    if (designUploading) return showNotification('Зачекайте, поки завершиться завантаження.', 'error');
+    const batch = Array.from(files);
+    if (batch.length > 20) return showNotification('Оберіть до 20 файлів за раз.', 'error');
+    if (batch.some(file => file.size > 20 * 1024 * 1024)) {
+        return showNotification('Максимальний розмір одного файлу — 20 МБ.', 'error');
     }
-    // Collect current tags/collection if any
-    formData.append('tags', JSON.stringify([]));
-
-    const res = await fetch(designApiUrl(`${API}/upload`), {
-        method: 'POST',
-        headers: designApiHeaders(false),
-        body: formData
-    });
-
-    if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        showNotification(err.error || 'Помилка завантаження', 'error');
+    const target = () => JSON.stringify([picker, window._imgPickerCatalogId, window._imgPickerPageNumber, window._imgPickerField]);
+    const destination = picker ? target() : 'gallery';
+    const pickerGeneration = window._imgPickerGeneration;
+    const url = designApiUrl(`${API}/upload`);
+    const headers = designApiHeaders(false);
+    designUploading = true;
+    try {
+        const receipt = await designUploadReceipt(batch, JSON.stringify([url, destination]));
+        if (url !== designApiUrl(`${API}/upload`)) return;
+        const formData = new FormData();
+        for (const file of batch) formData.append('files', file);
+        formData.append('tags', JSON.stringify([]));
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { ...headers, 'Idempotency-Key': receipt.key },
+            body: formData
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            if ([400, 409, 413, 415, 422].includes(res.status)) receipt.clear();
+            showNotification(data.error || `Завантаження не підтверджено (${res.status}).`, 'error');
+            return;
+        }
+        if (data.count !== batch.length || data.items?.length !== batch.length) throw new Error('Incomplete receipt');
+        if (url !== designApiUrl(`${API}/upload`)) return;
+        if (picker) {
+            const stillOpen = () => target() === destination && window._imgPickerGeneration === pickerGeneration
+                && !document.getElementById('imagePickerOverlay')?.classList.contains('hidden');
+            if (!stillOpen()) {
+                showNotification('Файл збережено в галереї. Сторінку змінено, зображення не прив’язано.', 'error');
+                return;
+            }
+            // Keep a page upload pending until its separate catalog write is confirmed.
+            if (picker === 'imgUploadInput') {
+                return { ...data.items[0], replayed: data.replayed, complete: receipt.clear, stillOpen };
+            }
+            receipt.clear();
+            return data.items[0];
+        }
+        receipt.clear();
+        showNotification(`${data.replayed ? 'Уже завантажено' : 'Завантажено'} ${data.count} файл(ів)`);
+    } catch {
+        showNotification('Результат невідомий. Повторно виберіть ті самі файли в тому ж порядку.', 'error');
         return;
+    } finally {
+        designUploading = false;
     }
-
-    const data = await res.json();
-    showNotification(`Завантажено ${data.count} файл(ів)`);
-
-    // Reload everything
     await Promise.all([loadDesigns(), loadTags()]);
     renderTagChips();
 }
@@ -650,16 +705,41 @@ async function copyDesign(id) {
 async function togglePin(id) {
     const d = designs.find(x => x.id === id);
     if (!d) return;
-    await apiFetch(`${API}/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ is_pinned: !d.isPinned })
-    });
-    await loadDesigns();
+    try {
+        const res = await apiFetch(`${API}/${id}`, {
+            method: 'PUT',
+            body: JSON.stringify({ is_pinned: !d.isPinned })
+        });
+        if (!res) return;
+        if (!res.ok) throw new Error('pin_update_failed');
+        await loadDesigns();
+    } catch {
+        showNotification('Не вдалося підтвердити закріплення. Оновіть список і спробуйте знову.', 'error');
+    }
 }
 
 async function deleteDesign(id) {
+    const context = activeDesignBusinessContext();
     if (!await confirmModal('Видалити цей дизайн?', { type: 'danger', okText: 'Видалити' })) return;
-    await apiFetch(`${API}/${id}`, { method: 'DELETE' });
+    if (context !== activeDesignBusinessContext()) return;
+    try {
+        const response = await apiFetch(`${API}/${id}`, { method: 'DELETE' });
+        if (context !== activeDesignBusinessContext()) return;
+        const data = await response?.json().catch(() => null);
+        if (!response?.ok || data?.success !== true) {
+            const errors = {
+                403: 'Немає доступу до видалення.',
+                404: 'Дизайн не знайдено. Оновіть галерею.',
+                409: 'Конфлікт змін. Оновіть галерею.',
+                503: 'Сервіс тимчасово недоступний.'
+            };
+            showNotification(errors[response?.status] || 'Видалення не підтверджено. Оновіть галерею.', 'error');
+            return;
+        }
+    } catch {
+        showNotification('Видалення не підтверджено. Перевірте з’єднання й оновіть галерею.', 'error');
+        return;
+    }
     showNotification('Дизайн видалено');
     await Promise.all([loadDesigns(), loadTags()]);
     renderTagChips();
@@ -860,7 +940,7 @@ window.openLightbox = openLightbox;
 let _designEditInitialState = '';
 
 function getDesignEditState() {
-    const ids = ['editTitle', 'editDescription', 'editCollection', 'editPublishDate'];
+    const ids = ['editTitle', 'editDescription', 'editCollection', 'editPublishDate', 'editTagInput'];
     return ids.map(id => {
         const el = document.getElementById(id);
         return el ? String(el.value || '') : '';
@@ -881,6 +961,13 @@ function setupEditModal() {
     // Tag input
     const tagInput = document.getElementById('editTagInput');
     tagInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && document.getElementById('tagAutocomplete').classList.contains('visible')) {
+            e.preventDefault();
+            e.stopPropagation();
+            hideTagAutocomplete();
+            return;
+        }
+        if (e.key === 'Tab') hideTagAutocomplete();
         if (e.key === 'Enter' || e.key === ',') {
             e.preventDefault();
             addEditTag(tagInput.value);
@@ -951,7 +1038,7 @@ function hideTagAutocomplete() {
 window.hideTagAutocomplete = hideTagAutocomplete;
 window.addEditTag = addEditTag;
 
-function openEditModal(id) {
+function openEditModal(id, trigger = document.activeElement) {
     const d = designs.find(x => x.id === id);
     if (!d) return;
     editingDesignId = id;
@@ -959,11 +1046,19 @@ function openEditModal(id) {
     document.getElementById('editDescription').value = d.description || '';
     document.getElementById('editCollection').value = d.collectionId || '';
     document.getElementById('editPublishDate').value = d.publishDate || '';
+    document.getElementById('editTagInput').value = '';
+    hideTagAutocomplete();
     editTags = [...(d.tags || [])];
     renderEditTags();
     const overlay = document.getElementById('editOverlay');
     _designEditInitialState = getDesignEditState();
-    overlay.classList.add('visible');
+    openModal(overlay, trigger, {
+        initialFocus: '#editTitle',
+        show: el => el.classList.add('visible'),
+        hide: el => el.classList.remove('visible'),
+        restoreFocus: () => document.querySelector(`[data-design-edit="${id}"]`) || trigger,
+        onRequestClose: () => closeEditModal(false)
+    });
     if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.remember(overlay);
 }
 window.openEditModal = openEditModal;
@@ -971,7 +1066,9 @@ window.openEditModal = openEditModal;
 async function closeEditModal(force = false) {
     const overlay = document.getElementById('editOverlay');
     const closeNow = () => {
-        overlay?.classList.remove('visible');
+        hideTagAutocomplete();
+        // The local guard has already confirmed discard or completed a save.
+        closeModal(overlay, { force: true });
         editingDesignId = null;
         _designEditInitialState = getDesignEditState();
     };
@@ -1005,9 +1102,14 @@ async function saveEdit() {
 
     if (res && res.ok) {
         showNotification('Збережено');
+        const savedId = editingDesignId;
         await closeEditModal(true);
+        const restoreGridFocus = document.activeElement?.dataset.designEdit === String(savedId);
         await Promise.all([loadDesigns(), loadTags()]);
         renderTagChips();
+        if (restoreGridFocus && document.activeElement === document.body) {
+            document.querySelector(`[data-design-edit="${savedId}"]`)?.focus();
+        }
     } else {
         showNotification('Помилка збереження', 'error');
     }
@@ -1368,11 +1470,13 @@ async function loadPriceList() {
         if (!res) return;
         const products = await res.json();
         const groups = buildPriceGroups(products);
-        const totalItems = Object.values(groups).reduce((sum, group) => sum + Number(group.count || 0), 0);
-        const linkedItems = (Array.isArray(products) ? products : []).filter(isCenterPrice).length;
-        const unlinkedItems = Math.max(totalItems - linkedItems, 0);
-        const updated = new Date().toLocaleDateString('uk-UA', { day: '2-digit', month: 'long', year: 'numeric' });
         const orderedKeys = [...PRICE_CATEGORY_ORDER, ...(groups.other.count ? ['other'] : [])];
+        // Count only the catalog cards rendered below, using the same rule as their badges.
+        const cards = orderedKeys.flatMap(key => Object.values(groups[key].subcategories).flatMap(sub => sub.items));
+        const totalItems = cards.length;
+        const linkedItems = cards.filter(isCenterPrice).length;
+        const unlinkedItems = totalItems - linkedItems;
+        const updated = new Date().toLocaleDateString('uk-UA', { day: '2-digit', month: 'long', year: 'numeric' });
 
         content.dataset.view = content.dataset.view || 'presentation';
         content.innerHTML = `<section class="price-sheet">
@@ -1384,7 +1488,7 @@ async function loadPriceList() {
                 </div>
                 <div class="price-sheet-summary" aria-label="Коротка статистика прайсу">
                     <strong>${totalItems}</strong>
-                    <span>активних позицій</span>
+                    <span>активних позицій каталогу</span>
                     <em>${linkedItems}/${totalItems || 0} з Центру ціни</em>
                     <small>Оновлено: ${updated}</small>
                 </div>
@@ -1397,7 +1501,7 @@ async function loadPriceList() {
                 </div>
                 <div class="price-source-metrics" aria-label="Стан привʼязки прайсу">
                     <span><b>${linkedItems}</b> привʼязані</span>
-                    <span><b>${unlinkedItems}</b> резервні</span>
+                    <span><b>${unlinkedItems}</b> без прив’язки</span>
                 </div>
             </div>
             <div class="price-sheet-note">
@@ -1421,11 +1525,11 @@ async function loadPriceList() {
 // ==========================================
 function setupCalendarNav() {
     document.getElementById('calPrev').addEventListener('click', () => {
-        calendarDate.setMonth(calendarDate.getMonth() - 1);
+        calendarDate.setMonth(calendarDate.getMonth() - 1, 1);
         renderCalendar();
     });
     document.getElementById('calNext').addEventListener('click', () => {
-        calendarDate.setMonth(calendarDate.getMonth() + 1);
+        calendarDate.setMonth(calendarDate.getMonth() + 1, 1);
         renderCalendar();
     });
     document.getElementById('calToday').addEventListener('click', () => {
@@ -1443,13 +1547,27 @@ async function renderCalendar() {
                         'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
     document.getElementById('calTitle').textContent = `${monthNames[month]} ${year}`;
 
-    // Load calendar data
-    const res = await apiFetch(`${API}/calendar?month=${monthStr}`);
-    if (res) {
-        calendarData = await res.json();
+    const requestId = ++calendarLoadSequence;
+    const grid = document.getElementById('calendarGrid');
+    const detail = document.getElementById('calDetail');
+    detail.style.display = 'none';
+    detail.replaceChildren();
+    calendarData = {};
+    grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1" role="status">Завантаження календаря…</div>';
+    try {
+        const res = await apiFetch(`${API}/calendar?month=${monthStr}`);
+        if (requestId !== calendarLoadSequence || !res) return;
+        if (!res.ok) throw new Error('calendar_request_failed');
+        const data = await res.json();
+        if (requestId !== calendarLoadSequence) return;
+        calendarData = data;
+    } catch {
+        if (requestId !== calendarLoadSequence) return;
+        grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1" role="alert">Не вдалося завантажити календар. <button type="button">Повторити</button></div>';
+        grid.querySelector('button').addEventListener('click', renderCalendar);
+        return;
     }
 
-    const grid = document.getElementById('calendarGrid');
     const dayNames = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
     let html = dayNames.map(d => `<div class="calendar-header">${d}</div>`).join('');
 
@@ -2017,7 +2135,7 @@ function buildAutoPageHtml(page) {
     const imageUrl = page.image_url || '';
     const title = page.title || '';
     const subtitle = page.subtitle || '';
-    const priceLabel = page.price_label || (page.price ? `${Number(page.price).toLocaleString('uk-UA')} ₴` : '');
+    const priceLabel = page.price_label || (page.price != null ? `${Number(page.price).toLocaleString('uk-UA')} ₴` : '');
 
     // Items grid (same .csvc-card as graduation services)
     let itemsHtml = '';

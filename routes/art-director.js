@@ -204,6 +204,7 @@ router.get('/content', async (req, res) => {
         const params = [];
         let idx = 1;
 
+        if (req.query.pipeline === 'true') conditions.push("c.status <> 'archived'");
         if (status) {
             conditions.push(`c.status = $${idx++}`);
             params.push(status);
@@ -227,8 +228,8 @@ router.get('/content', async (req, res) => {
         }
 
         const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-        const lim = Math.min(parseInt(limit) || 50, 200);
-        const off = parseInt(offset) || 0;
+        const lim = Math.max(1, Math.min(parseInt(limit) || 50, 200));
+        const off = Math.max(0, parseInt(offset) || 0);
 
         const countResult = await pool.query(`SELECT COUNT(*) FROM content_items c ${where}`, params);
         const total = parseInt(countResult.rows[0].count);
@@ -240,7 +241,7 @@ router.get('/content', async (req, res) => {
              ${where}
              ORDER BY
                 CASE c.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'normal' THEN 3 ELSE 4 END,
-                c.updated_at DESC
+                c.updated_at DESC, c.id DESC
              LIMIT $${idx++} OFFSET $${idx++}`,
             [...params, lim, off]
         );
@@ -270,22 +271,73 @@ router.get('/content/stats', async (req, res) => {
     }
 });
 
+// Keep /content/stats ahead of this parameterized route.
+router.get('/content/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!/^[1-9]\d*$/.test(id) || Number(id) > 2147483647) {
+            return res.status(400).json({ success: false, error: 'Некоректний номер матеріалу' });
+        }
+        const result = await pool.query(
+            `SELECT c.*, ct.name AS template_name, ct.format AS template_format
+             FROM content_items c LEFT JOIN content_templates ct ON c.template_id = ct.id
+             WHERE c.id = $1`, [id]
+        );
+        if (!result.rows.length) return res.status(404).json({ success: false, error: 'Матеріал не знайдено' });
+        res.json({ success: true, item: result.rows[0] });
+    } catch (err) {
+        log.error('GET /content/:id error', err);
+        res.status(500).json({ success: false, error: 'Помилка завантаження матеріалу' });
+    }
+});
+
+async function validateContent(body, creating) {
+    const errors = {};
+    if (creating || Object.hasOwn(body, 'title')) {
+        if (typeof body.title !== 'string' || !body.title.trim()) errors.title = 'Введіть назву матеріалу';
+        else if (Array.from(body.title.trim()).length > 200) errors.title = 'Назва може містити до 200 символів';
+    }
+    if ((creating || Object.hasOwn(body, 'category')) &&
+        !['poster', 'social', 'certificate', 'banner', 'print'].includes(body.category)) {
+        errors.category = 'Виберіть категорію зі списку';
+    }
+    if (Object.hasOwn(body, 'priority') && !['low', 'normal', 'high', 'urgent'].includes(body.priority)) {
+        errors.priority = 'Виберіть пріоритет зі списку';
+    }
+    if (Object.hasOwn(body, 'status') && !(creating && body.status === 'draft')) {
+        errors.status = 'Змінюйте статус окремою дією у конвеєрі';
+    }
+    if (Object.hasOwn(body, 'field_values') &&
+        (!body.field_values || typeof body.field_values !== 'object' || Array.isArray(body.field_values))) {
+        errors.field_values = 'Перевірте поля шаблону';
+    }
+    if (body.assigned_to != null && (typeof body.assigned_to !== 'string' || Array.from(body.assigned_to).length > 50)) {
+        errors.assigned_to = 'Вкажіть відповідального до 50 символів';
+    }
+    let templateCode = null;
+    if (body.template_id != null) {
+        const id = body.template_id;
+        if (['number', 'string'].includes(typeof id) && /^[1-9]\d*$/.test(id) && Number(id) <= 2147483647) {
+            const tpl = await pool.query('SELECT code FROM content_templates WHERE id = $1 AND is_active = true', [id]);
+            templateCode = tpl.rows[0]?.code;
+        }
+        if (!templateCode) errors.template_id = 'Виберіть доступний шаблон';
+    }
+    return { errors, templateCode };
+}
+
+function invalidContent(res, errors) {
+    return res.status(400).json({ success: false, error: Object.values(errors)[0], errors });
+}
+
 // POST /api/art-director/content — Create content item
 router.post('/content', async (req, res) => {
     try {
         const { title, template_id, category, priority, field_values, notes, due_date, assigned_to } = req.body;
-        if (!title || !category) {
-            return res.status(400).json({ success: false, error: 'title та category обовʼязкові' });
-        }
-
-        // Get template code if template_id provided
-        let templateCode = null;
+        const { errors, templateCode } = await validateContent(req.body, true);
+        if (Object.keys(errors).length) return invalidContent(res, errors);
         if (template_id) {
-            const tpl = await pool.query('SELECT code FROM content_templates WHERE id = $1', [template_id]);
-            if (tpl.rows.length > 0) {
-                templateCode = tpl.rows[0].code;
-                await pool.query('UPDATE content_templates SET use_count = use_count + 1 WHERE id = $1', [template_id]);
-            }
+            await pool.query('UPDATE content_templates SET use_count = use_count + 1 WHERE id = $1', [template_id]);
         }
 
         const result = await pool.query(
@@ -314,21 +366,37 @@ router.post('/content', async (req, res) => {
 router.put('/content/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const { title, priority, field_values, notes, due_date, assigned_to, design_id } = req.body;
+        const body = req.body;
+        const { errors, templateCode } = await validateContent(body, false);
+        if (Object.keys(errors).length) return invalidContent(res, errors);
 
+        // Only these fixed column names enter SQL. Omission preserves the old value,
+        // while explicit null clears optional fields, including the template link.
+        const params = [id];
+        const updates = [];
+        for (const key of ['title', 'category', 'priority', 'notes', 'due_date', 'assigned_to', 'design_id']) {
+            if (!Object.hasOwn(body, key)) continue;
+            params.push(key === 'title' ? body.title.trim() : body[key]);
+            updates.push(`${key} = $${params.length}`);
+        }
+        if (Object.hasOwn(body, 'template_id')) {
+            params.push(body.template_id, templateCode);
+            const ref = `$${params.length - 1}`;
+            updates.push(`template_id = ${ref}, template_code = $${params.length}`);
+            if (!Object.hasOwn(body, 'field_values')) {
+                updates.push(`field_values = CASE WHEN template_id IS DISTINCT FROM ${ref}::int
+                    THEN '{}'::jsonb ELSE field_values END`);
+            }
+        }
+        if (Object.hasOwn(body, 'field_values')) {
+            const cleared = body.template_id === null;
+            params.push(JSON.stringify(cleared ? {} : body.field_values));
+            updates.push(`field_values = $${params.length}`);
+        }
+        if (!updates.length) return res.status(400).json({ success: false, error: 'Немає змін для збереження' });
         const result = await pool.query(
-            `UPDATE content_items SET
-                title = COALESCE($1, title),
-                priority = COALESCE($2, priority),
-                field_values = COALESCE($3, field_values),
-                notes = COALESCE($4, notes),
-                due_date = COALESCE($5, due_date),
-                assigned_to = COALESCE($6, assigned_to),
-                design_id = COALESCE($7, design_id),
-                updated_at = NOW()
-             WHERE id = $8 RETURNING *`,
-            [title, priority, field_values ? JSON.stringify(field_values) : null,
-             notes, due_date, assigned_to, design_id, id]
+            `UPDATE content_items SET ${updates.join(', ')}, updated_at = NOW() WHERE id = $1 RETURNING *`,
+            params
         );
 
         if (result.rows.length === 0) {
@@ -346,7 +414,7 @@ router.post('/content/:id/status', async (req, res) => {
     const client = await pool.connect();
     try {
         const { id } = req.params;
-        const { status, comment } = req.body;
+        const { status, comment, expected_status } = req.body;
 
         const validStatuses = ['draft', 'in_review', 'approved', 'rejected', 'published', 'archived'];
         if (!validStatuses.includes(status)) {
@@ -355,7 +423,7 @@ router.post('/content/:id/status', async (req, res) => {
 
         await client.query('BEGIN');
 
-        const existing = await client.query('SELECT * FROM content_items WHERE id = $1', [id]);
+        const existing = await client.query('SELECT status FROM content_items WHERE id = $1 FOR UPDATE', [id]);
         if (existing.rows.length === 0) {
             await client.query('ROLLBACK');
             return res.status(404).json({ success: false, error: 'Контент не знайдено' });
@@ -374,6 +442,16 @@ router.post('/content/:id/status', async (req, res) => {
             archived: ['draft']
         };
 
+        const decided = ['approved', 'rejected'];
+        if ((expected_status !== undefined && expected_status !== fromStatus) ||
+            (decided.includes(status) && decided.includes(fromStatus))) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                success: false, code: 'content_status_conflict', currentStatus: fromStatus,
+                error: 'Статус матеріалу вже змінився. Перевірте поточний стан.'
+            });
+        }
+
         if (!validTransitions[fromStatus]?.includes(status)) {
             await client.query('ROLLBACK');
             return res.status(400).json({
@@ -390,10 +468,8 @@ router.post('/content/:id/status', async (req, res) => {
             updateFields.push(`reviewed_by = $${paramIdx++}`);
             updateParams.push(username);
             updateFields.push(`reviewed_at = NOW()`);
-            if (comment) {
-                updateFields.push(`review_comment = $${paramIdx++}`);
-                updateParams.push(comment);
-            }
+            updateFields.push(`review_comment = $${paramIdx++}`);
+            updateParams.push(comment || null);
         }
         if (status === 'published') {
             updateFields.push(`publish_date = $${paramIdx++}`);
@@ -428,7 +504,7 @@ router.post('/content/:id/status', async (req, res) => {
 router.get('/content/:id/history', async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT * FROM content_approvals WHERE content_id = $1 ORDER BY created_at DESC`,
+            `SELECT * FROM content_approvals WHERE content_id = $1 ORDER BY created_at DESC, id DESC`,
             [req.params.id]
         );
         res.json({ success: true, history: result.rows });
@@ -499,7 +575,7 @@ router.get('/overview', async (req, res) => {
             SELECT c.*, ct.name AS template_name
             FROM content_items c
             LEFT JOIN content_templates ct ON c.template_id = ct.id
-            ORDER BY c.updated_at DESC LIMIT 5
+            ORDER BY c.updated_at DESC, c.id DESC LIMIT 5
         `);
 
         // Urgent/overdue

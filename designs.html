@@ -577,7 +577,10 @@
             .tag-chips, .price-actions, .lightbox, .design-edit-overlay,
             .user-panel, .notification, .skip-link, .page-login-overlay,
             .sidebar-nav, .sidebar-overlay,
-            #tabGallery, #tabCollections, #tabCalendar, #tabCatalogs { display: none !important; }
+            #tabGallery, #tabCollections, #tabCalendar,
+            body:not(.printing-catalog) #tabCatalogs,
+            body.printing-catalog #tabPrice { display: none !important; }
+            body.printing-catalog #tabCatalogs { display: block !important; }
             @page { size: A4 portrait; margin: 14mm 12mm; }
             * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
             html, body { background: #fff !important; color: #111827 !important; }
@@ -1087,6 +1090,33 @@
             border-radius: 16px; overflow: hidden;
             transition: border-color 0.2s;
         }
+        .cat-page-card[draggable] { flex-direction: column; gap: 0; overflow-wrap: anywhere; }
+        .cat-page-card[draggable] > div:first-child { flex-wrap: wrap; }
+        .cat-page-card .theme-dot, #_feThemePicker .theme-dot { min-height: 20px; }
+        .catalog-conflict {
+            padding: 10px; margin: 8px 0; border: 1px solid #d97706; border-radius: 8px;
+            background: #38270e; color: #fef3c7; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;
+        }
+        html[data-theme="light"] .catalog-conflict { background: #fffbeb; color: #713f12; }
+        html[data-theme="light"] .img-picker-modal:has([data-page-save]) .img-picker-header h3,
+        html[data-theme="light"] .img-picker-modal [data-page-save] + button {
+            color: #1a1a2e !important;
+        }
+        .catalog-conflict .catalog-card-btn {
+            background: transparent; color: inherit; border: 1px solid currentColor;
+            margin-top: 8px; padding: 8px; white-space: normal;
+        }
+        html[data-theme="light"] .cat-page-card [data-field="price_label"],
+        html[data-theme="light"] #catalogViewer:not([data-catalog-viewer-type="graduation"]) .cat-price-val {
+            color: #047857 !important;
+        }
+        .cat-page-card [data-move-to] { flex: none; width: 40px; min-height: 38px; }
+        #_feItems input, #_feThemePicker { min-width: 0; }
+        #_feThemePicker { flex-wrap: wrap; }
+        @media (max-width: 640px) {
+            .cat-page-content { flex-direction: column; }
+            .cat-page-content > div:first-child { width: 100% !important; min-height: 90px !important; }
+        }
         .cat-page-card:hover { border-color: rgba(255,255,255,0.15); }
         .cat-page-image {
             width: 240px; min-height: 200px; flex-shrink: 0;
@@ -1390,7 +1420,7 @@
     </div>
 
     <!-- Edit modal -->
-    <div class="design-edit-overlay" id="editOverlay">
+    <div class="design-edit-overlay" id="editOverlay" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
         <div class="design-edit-modal">
             <h3 id="editModalTitle">Редагувати дизайн</h3>
             <div class="form-field">
@@ -1549,7 +1579,11 @@
             <textarea id="pageDescription" class="img-picker-input" rows="3" placeholder="Детальний опис..." style="resize:vertical"></textarea>
           </div>
           <div class="form-group">
-            <label class="img-picker-label">Ціна</label>
+            <label for="pagePrice" class="img-picker-label">Ціна, грн</label>
+            <input type="number" min="0" step="1" max="2147483647" id="pagePrice" class="img-picker-input" placeholder="Не вказано">
+          </div>
+          <div class="form-group">
+            <label for="pagePriceLabel" class="img-picker-label">Текст замість ціни (необов’язково)</label>
             <input type="text" id="pagePriceLabel" class="img-picker-input" placeholder="від 700 ₴" autocomplete="off">
           </div>
           <div class="form-group">
@@ -1915,8 +1949,8 @@
         if (pages.length === 0) {
             html += '<div style="text-align:center;padding:60px;color:var(--gray-400);font-size:15px">Немає сторінок. Натисніть «+ Сторінка» щоб додати.</div>';
         } else {
-            pages.forEach(function(p) {
-                html += renderPageEditorCard(p, catalogId);
+            pages.forEach(function(p, index) {
+                html += renderPageEditorCard(p, catalogId, index);
             });
         }
         viewEl.innerHTML = html;
@@ -1926,11 +1960,29 @@
         attachDragDrop(viewEl, catalogId);
     }
 
+    async function swapCatalogPages(catalogId, from, to) {
+        if (catalogId !== _pagesCatalogId || from === to) return;
+        try {
+            var order = _pagesData.map(function(p) { return p.id; });
+            var r = await apiFetch('/api/catalogs/' + encodeURIComponent(catalogId) + '/reorder', {
+                method: 'POST', body: JSON.stringify({ from, to, order }), headers: { 'Content-Type': 'application/json' }
+            });
+            if (r?.ok) showNotification('Порядок змінено');
+            else showNotification(r?.status === 409 ? 'Порядок змінився. Перевірте позиції.' : 'Не вдалося змінити порядок.', 'error');
+            if (_pagesCatalogId === catalogId) await openCatalogPages(catalogId);
+        } catch (err) { showNotification('Не вдалося змінити порядок.', 'error'); }
+    }
+
     // Drag-n-drop page reorder
     function attachDragDrop(container, catalogId) {
         var cards = container.querySelectorAll('.cat-page-card[draggable]');
         var draggedEl = null;
         cards.forEach(function(card) {
+            card.querySelectorAll('[data-move-to]').forEach(function(button) {
+                button.addEventListener('click', function() {
+                    swapCatalogPages(catalogId, Number(card.dataset.pageNumber), Number(button.dataset.moveTo));
+                });
+            });
             card.addEventListener('dragstart', function(e) {
                 draggedEl = card;
                 card.style.opacity = '0.4';
@@ -1958,38 +2010,21 @@
                 if (!draggedEl || card === draggedEl) return;
                 var from = parseInt(draggedEl.dataset.pageNumber);
                 var to = parseInt(card.dataset.pageNumber);
-                try {
-                    var r = await apiFetch('/api/catalogs/' + catalogId + '/reorder', { method: 'POST', body: JSON.stringify({ from: from, to: to }), headers: { 'Content-Type': 'application/json' } });
-                    if (r && r.ok) { showNotification('Порядок змінено'); openCatalogPages(catalogId); }
-                    else { showNotification('Помилка reorder', 'error'); }
-                } catch(err) { showNotification('Помилка', 'error'); }
+                await swapCatalogPages(catalogId, from, to);
             });
         });
-        // Touch fallback
-        var touchDragged = null, touchStartY = 0;
+        // Drag only by the page label on touch screens so the rest of the
+        // card scrolls normally. Listeners live as long as their card.
         cards.forEach(function(card) {
-            card.addEventListener('touchstart', function(e) {
-                if (e.touches.length !== 1) return;
-                touchDragged = card;
-                touchStartY = e.touches[0].clientY;
-                setTimeout(function() { if (touchDragged === card) card.style.opacity = '0.4'; }, 300);
-            }, { passive: true });
-        });
-        container.addEventListener('touchmove', function(e) { if (touchDragged) e.preventDefault(); }, { passive: false });
-        container.addEventListener('touchend', async function(e) {
-            if (!touchDragged) return;
-            touchDragged.style.opacity = '1';
-            var touch = e.changedTouches[0];
-            var dropTarget = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.cat-page-card[draggable]');
-            if (dropTarget && dropTarget !== touchDragged) {
-                var from = parseInt(touchDragged.dataset.pageNumber);
-                var to = parseInt(dropTarget.dataset.pageNumber);
-                try {
-                    var r = await apiFetch('/api/catalogs/' + catalogId + '/reorder', { method: 'POST', body: JSON.stringify({ from: from, to: to }), headers: { 'Content-Type': 'application/json' } });
-                    if (r && r.ok) { showNotification('Порядок змінено'); openCatalogPages(catalogId); }
-                } catch(err) {}
-            }
-            touchDragged = null;
+            var handle = card.querySelector('[data-page-handle]');
+            handle.addEventListener('touchmove', function(e) { e.preventDefault(); }, { passive: false });
+            handle.addEventListener('touchend', function(e) {
+                var touch = e.changedTouches[0];
+                var target = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('.cat-page-card[draggable]');
+                if (target && target !== card) {
+                    swapCatalogPages(catalogId, Number(card.dataset.pageNumber), Number(target.dataset.pageNumber));
+                }
+            });
         });
     }
 
@@ -2016,7 +2051,7 @@
     }
     window.printCatalogFromEditor = printCatalogFromEditor;
 
-    function renderPageEditorCard(p, catalogId) {
+    function renderPageEditorCard(p, catalogId, index) {
         var imgHtml = p.image_url
             ? '<img loading="lazy" src="' + p.image_url + '" style="width:100%;height:100%;object-fit:cover" onerror="this.style.display=\'none\'">'
             : '<div style="color:var(--gray-300);font-size:13px;text-align:center">Натисніть «Фото»<br>щоб додати</div>';
@@ -2029,7 +2064,7 @@
 
         var html = '<div class="cat-page-card" data-page-number="' + p.page_number + '" draggable="true" style="border-left:4px solid ' + themeColor + ';cursor:grab">';
         html += '<div style="padding:10px 16px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--gray-100,rgba(0,0,0,0.06));background:var(--gray-50,#fafafa)">' +
-            '<span style="font-size:12px;font-weight:800;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.5px">' + pageLabel + '</span>' +
+            '<span data-page-handle style="font-size:12px;font-weight:800;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.5px">' + pageLabel + '</span>' +
             '<span style="font-size:11px;color:var(--gray-400)">' + (p.theme || 'gold') + '</span>' +
             '<div style="margin-left:auto;display:flex;gap:4px">' +
             Object.entries(themeColors).map(function(e) {
@@ -2037,16 +2072,16 @@
             }).join('') +
             '</div></div>';
 
-        html += '<div style="display:flex;gap:0">';
+        html += '<div class="cat-page-content" style="display:flex;gap:0">';
         // Image
         html += '<div style="width:220px;min-height:180px;background:var(--gray-50,#f8f8f8);display:flex;align-items:center;justify-content:center;position:relative;flex-shrink:0;cursor:pointer" onclick="insertPageImage(\'' + catalogId + '\',' + p.page_number + ')">' + imgHtml +
             '<div style="position:absolute;bottom:8px;right:8px;padding:4px 10px;border-radius:6px;border:none;background:rgba(0,0,0,0.6);color:#fff;font-size:11px;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)">🖼 Фото</div></div>';
         // Content
-        html += '<div style="flex:1;padding:16px;display:flex;flex-direction:column;gap:6px">';
+        html += '<div style="flex:1;min-width:0;padding:16px;display:flex;flex-direction:column;gap:6px">';
         html += '<h3 data-inline-edit data-field="title" data-catalog="' + catalogId + '" data-page="' + p.page_number + '" style="margin:0;font-size:17px;font-weight:800;cursor:text;border-bottom:1px dashed transparent;transition:border-color .2s" title="Клік для редагування">' + (p.title || 'Без назви') + '</h3>';
         html += '<div data-inline-edit data-field="subtitle" data-catalog="' + catalogId + '" data-page="' + p.page_number + '" style="color:var(--gray-500);font-size:13px;cursor:text;min-height:18px;border-bottom:1px dashed transparent" title="Клік для редагування">' + (p.subtitle || '') + '</div>';
         html += '<div data-inline-edit data-field="description" data-catalog="' + catalogId + '" data-page="' + p.page_number + '" style="color:var(--gray-600);font-size:13px;line-height:1.5;cursor:text;min-height:20px;border-bottom:1px dashed transparent" title="Клік для редагування">' + (p.description || '') + '</div>';
-        html += '<div data-inline-edit data-field="price_label" data-catalog="' + catalogId + '" data-page="' + p.page_number + '" style="color:#10B981;font-size:18px;font-weight:900;cursor:text;min-height:22px;border-bottom:1px dashed transparent" title="Клік для редагування">' + (p.price_label || '') + '</div>';
+        html += '<div data-inline-edit data-field="price_label" data-catalog="' + catalogId + '" data-page="' + p.page_number + '" style="color:#10B981;font-size:18px;font-weight:900;cursor:text;min-height:22px;border-bottom:1px dashed transparent" title="Клік для редагування">' + esc(p.price_label || (p.price != null ? p.price.toLocaleString('uk-UA') + ' ₴' : '')) + '</div>';
         // Details
         var detParts = [det.duration, det.kids, det.age].filter(Boolean);
         if (detParts.length) html += '<div style="color:var(--gray-400);font-size:12px">' + detParts.join(' · ') + '</div>';
@@ -2062,9 +2097,80 @@
         html += '<div style="margin-top:auto;display:flex;gap:6px;padding-top:8px;flex-wrap:wrap">';
         html += '<button onclick="openFullEditModal(\'' + catalogId + '\',' + p.page_number + ')" class="catalog-card-btn" style="flex:none;width:auto;min-height:36px;font-size:12px;padding:6px 12px">✏️ Повне редагування</button>';
         html += '<button onclick="duplicateCatalogPage(\'' + catalogId + '\',' + p.page_number + ')" class="catalog-card-btn" style="flex:none;width:auto;min-height:36px;font-size:12px;padding:6px 12px">📋 Дублювати</button>';
+        if (index > 0) html += '<button type="button" class="catalog-card-btn" data-move-to="' + _pagesData[index - 1].page_number + '" aria-label="Перемістити вгору">↑</button>';
+        if (index + 1 < _pagesData.length) html += '<button type="button" class="catalog-card-btn" data-move-to="' + _pagesData[index + 1].page_number + '" aria-label="Перемістити вниз">↓</button>';
         html += '<button onclick="deleteCatalogPage(\'' + catalogId + '\',' + p.page_number + ')" class="catalog-card-btn" style="flex:none;width:auto;min-height:36px;font-size:12px;padding:6px 12px;color:var(--gray-400)">🗑</button>';
         html += '</div></div></div></div>';
         return html;
+    }
+
+    function pageSnapshot(pageNumber) {
+        var page = _pagesData.find(function(p) { return p.page_number === pageNumber; });
+        return page && { ...page };
+    }
+
+    // A conflict never retries automatically. Keep the inputs and let the user
+    // inspect the server copy before explicitly choosing a new base revision.
+    function showPageConflict(host, base) {
+        host.querySelector('.catalog-conflict')?.remove();
+        var panel = document.createElement('div');
+        panel.className = 'catalog-conflict';
+        panel.setAttribute('role', 'alert');
+        panel.textContent = 'Сторінку вже змінено. Ваша чернетка залишилась у формі. ';
+        var read = document.createElement('button');
+        read.type = 'button';
+        read.className = 'catalog-card-btn';
+        read.textContent = 'Перечитати сторінку';
+        panel.appendChild(read);
+        host.appendChild(panel);
+        panel.scrollIntoView({ block: 'nearest' });
+        read.onclick = async function() {
+            read.disabled = true;
+            try {
+                var r = await apiFetch('/api/catalogs/' + encodeURIComponent(base.catalog_id) + '/pages');
+                if (!r?.ok) throw new Error();
+                var fresh = (await r.json()).pages.find(function(p) { return p.id === base.id; });
+                if (!panel.isConnected || _pagesCatalogId !== base.catalog_id) return;
+                if (!fresh) { read.textContent = 'Сторінку видалено'; return; }
+                var summary = document.createElement('div');
+                summary.style.whiteSpace = 'pre-wrap';
+                summary.textContent = ['Версія ' + fresh.version + ' · Сторінка ' + fresh.page_number,
+                    fresh.title, fresh.subtitle, fresh.description, fresh.price == null ? 'Ціну не вказано' : fresh.price + ' ₴',
+                    fresh.price_label, fresh.theme, Object.values(fresh.details || {}).join(' · '),
+                    (fresh.items || []).map(function(item) { return [item.icon, item.name, item.detail].join(' '); }).join(', ')
+                ].filter(Boolean).join('\n');
+                var use = document.createElement('button');
+                use.type = 'button';
+                use.className = 'catalog-card-btn';
+                use.textContent = 'Взяти версію ' + fresh.version + ' за основу';
+                use.onclick = function() {
+                    Object.assign(base, fresh);
+                    panel.textContent = 'Перевірте чернетку. Під час збереження тільки змінені поля замінять дані версії ' + fresh.version + '.';
+                };
+                panel.replaceChildren(summary, use);
+                panel.scrollIntoView({ block: 'center' });
+            } catch (err) { read.disabled = false; showNotification('Не вдалося перечитати сторінку.', 'error'); }
+        };
+    }
+
+    async function saveCatalogEdit(base, changes, host) {
+        if (!base || base.catalog_id !== _pagesCatalogId) return null;
+        try {
+            var r = await apiFetch('/api/catalogs/' + encodeURIComponent(base.catalog_id) + '/pages/' + base.page_number, {
+                method: 'PUT', body: JSON.stringify({ ...changes, pageId: base.id, version: base.version ?? 1 }),
+                headers: { 'Content-Type': 'application/json' }
+            });
+            if (!r?.ok) {
+                if (r?.status === 409 && host) showPageConflict(host, base);
+                else showNotification(r?.status === 409 ? 'Сторінку вже змінено. Перечитайте каталог.' : 'Не вдалося зберегти сторінку.', 'error');
+                return null;
+            }
+            var saved = (await r.json()).page;
+            if (_pagesCatalogId !== base.catalog_id) return null;
+            var index = _pagesData.findIndex(function(p) { return p.id === saved.id; });
+            if (index >= 0) _pagesData[index] = saved;
+            return saved;
+        } catch (err) { showNotification('Помилка мережі. Перевірте збереження.', 'error'); return null; }
     }
 
     // Inline edit — click on field → input → blur = save
@@ -2079,7 +2185,9 @@
             var field = el.dataset.field;
             var catalogId = el.dataset.catalog;
             var pageNum = parseInt(el.dataset.page);
-            var currentVal = el.textContent.trim();
+            var base = pageSnapshot(pageNum);
+            var display = el.textContent;
+            var currentVal = (base[field] || '').trim();
             var isTextarea = field === 'description';
             var input = document.createElement(isTextarea ? 'textarea' : 'input');
             input.value = currentVal;
@@ -2089,47 +2197,52 @@
             el.appendChild(input);
             input.focus();
             input.select();
-            var save = async function() {
-                var newVal = input.value.trim();
+            var saving = false;
+            function cancel() {
+                if (saving) return;
                 el._editing = false;
+                el.textContent = display;
                 el.style.borderBottomColor = 'transparent';
-                if (newVal !== currentVal && newVal !== '') {
-                    input.disabled = true;
-                    input.style.borderColor = '#fbbf24';
-                    try {
-                        var body = {}; body[field] = newVal;
-                        var r = await apiFetch('/api/catalogs/' + catalogId + '/pages/' + pageNum, { method: 'PUT', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
-                        if (r && r.ok) {
-                            el.textContent = newVal;
-                            showNotification('Збережено');
-                            // Update local data
-                            var pg = _pagesData.find(function(x) { return x.page_number === pageNum; });
-                            if (pg) pg[field] = newVal;
-                        } else { el.textContent = currentVal; showNotification('Помилка збереження', 'error'); }
-                    } catch(err) { el.textContent = currentVal; showNotification('Помилка мережі', 'error'); }
-                } else {
-                    el.textContent = currentVal || '';
+            }
+            async function save() {
+                if (saving || !el._editing) return;
+                var value = input.value.trim();
+                if (value === currentVal || (!value && field === 'title')) return cancel();
+                saving = true;
+                input.readOnly = true;
+                var saved = await saveCatalogEdit(base, { [field]: value }, el);
+                saving = false;
+                input.readOnly = false;
+                if (saved) {
+                    el._editing = false;
+                    el.textContent = value || (field === 'price_label' && saved.price != null ? saved.price.toLocaleString('uk-UA') + ' ₴' : '');
+                    showNotification('Збережено');
+                    if (saved.page_number !== pageNum || el.dataset.conflict) await openCatalogPages(catalogId);
+                } else if (!el.querySelector('.catalog-retry')) {
+                    var retry = document.createElement('button');
+                    retry.type = 'button';
+                    retry.className = 'catalog-card-btn catalog-retry';
+                    retry.textContent = 'Зберегти';
+                    retry.onclick = save;
+                    el.appendChild(retry);
+                    el.dataset.conflict = 'true';
                 }
-            };
-            input.addEventListener('blur', save);
+            }
+            input.addEventListener('blur', save, { once: true });
             input.addEventListener('keydown', function(ev) {
-                if (ev.key === 'Enter' && !isTextarea) save();
-                if (ev.key === 'Escape') { el._editing = false; el.textContent = currentVal; el.style.borderBottomColor = 'transparent'; }
+                if (ev.key === 'Enter' && !isTextarea) { ev.preventDefault(); save(); }
+                if (ev.key === 'Escape') cancel();
             });
         });
     }
 
     // Theme change
     async function changePageTheme(catalogId, pageNumber, theme) {
-        try {
-            var r = await apiFetch('/api/catalogs/' + catalogId + '/pages/' + pageNumber, { method: 'PUT', body: JSON.stringify({ theme: theme }), headers: { 'Content-Type': 'application/json' } });
-            if (r && r.ok) {
-                var pg = _pagesData.find(function(x) { return x.page_number === pageNumber; });
-                if (pg) pg.theme = theme;
-                renderCatalogPagesEditor();
-                showNotification('Тему змінено');
-            }
-        } catch(err) { showNotification('Помилка', 'error'); }
+        var saved = await saveCatalogEdit(pageSnapshot(pageNumber), { theme });
+        if (saved) {
+            renderCatalogPagesEditor();
+            showNotification('Тему змінено');
+        } else if (_pagesCatalogId === catalogId) await openCatalogPages(catalogId);
     }
     window.changePageTheme = changePageTheme;
 
@@ -2194,7 +2307,8 @@
             '<div style="margin-bottom:12px"><label style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:4px">Назва *</label><input id="_feTitle" value="' + (page.title || '').replace(/"/g, '&quot;') + '" style="width:100%;padding:10px;border:1px solid var(--gray-200);border-radius:8px;font-size:14px;box-sizing:border-box;font-family:inherit"></div>' +
             '<div style="margin-bottom:12px"><label style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:4px">Підзаголовок</label><input id="_feSubtitle" value="' + (page.subtitle || '').replace(/"/g, '&quot;') + '" style="width:100%;padding:10px;border:1px solid var(--gray-200);border-radius:8px;font-size:14px;box-sizing:border-box;font-family:inherit"></div>' +
             '<div style="margin-bottom:12px"><label style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:4px">Опис</label><textarea id="_feDesc" rows="3" style="width:100%;padding:10px;border:1px solid var(--gray-200);border-radius:8px;font-size:14px;box-sizing:border-box;font-family:inherit;resize:vertical">' + (page.description || '') + '</textarea></div>' +
-            '<div style="margin-bottom:12px"><label style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:4px">Ціна (текст)</label><input id="_fePrice" value="' + (page.price_label || '').replace(/"/g, '&quot;') + '" placeholder="від 1 000 ₴" style="width:100%;padding:10px;border:1px solid var(--gray-200);border-radius:8px;font-size:14px;box-sizing:border-box;font-family:inherit"></div>' +
+            '<div style="margin-bottom:12px"><label style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:4px">Ціна, грн</label><input aria-label="Ціна, грн" id="_feAmount" type="number" min="0" max="2147483647" step="1" class="img-picker-input" placeholder="Не вказано" value="' + (page.price ?? '') + '"></div>' +
+            '<div style="margin-bottom:12px"><label for="_fePrice" class="img-picker-label">Текст замість ціни (необов’язково)</label><input id="_fePrice" value="' + (page.price_label || '').replace(/"/g, '&quot;') + '" placeholder="від 1 000 ₴" style="width:100%;padding:10px;border:1px solid var(--gray-200);border-radius:8px;font-size:14px;box-sizing:border-box;font-family:inherit"></div>' +
             '<div style="display:flex;gap:8px;margin-bottom:12px">' +
             '<div style="flex:1"><label style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:4px">Тривалість</label><input id="_feDuration" value="' + (det.duration || '') + '" placeholder="15 хв" style="width:100%;padding:10px;border:1px solid var(--gray-200);border-radius:8px;font-size:14px;box-sizing:border-box;font-family:inherit"></div>' +
             '<div style="flex:1"><label style="font-size:11px;font-weight:700;color:var(--gray-500);text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:4px">Кількість</label><input id="_feKids" value="' + (det.kids || '') + '" placeholder="до 15" style="width:100%;padding:10px;border:1px solid var(--gray-200);border-radius:8px;font-size:14px;box-sizing:border-box;font-family:inherit"></div>' +
@@ -2210,9 +2324,12 @@
             }).join('') + '</div>' +
             '<button type="button" data-fe-add-item style="padding:6px 12px;border:1px dashed var(--gray-200);border-radius:6px;background:none;cursor:pointer;font-size:12px;font-family:inherit;color:var(--gray-500);width:100%">+ Додати елемент</button></div>' +
             // Save/Cancel
-            '<div style="display:flex;gap:8px;margin-top:16px"><button type="button" onclick="_saveFullEdit(\'' + catalogId + '\',' + pageNumber + ')" style="flex:1;padding:12px;border:none;border-radius:10px;background:linear-gradient(135deg,#C9A84C,#D4AF37);color:#0D0D0D;font-weight:800;cursor:pointer;font-family:inherit;font-size:14px">💾 Зберегти</button><button type="button" onclick="this.closest(\'.img-picker-overlay\').remove()" style="flex:1;padding:12px;border:1px solid var(--gray-200);border-radius:10px;background:none;cursor:pointer;font-family:inherit;font-size:14px">Скасувати</button></div>' +
+            '<div data-page-feedback></div>' +
+            '<div style="display:flex;gap:8px;margin-top:16px"><button type="button" data-page-save onclick="_saveFullEdit(\'' + catalogId + '\',' + pageNumber + ')" style="flex:1;padding:12px;border:none;border-radius:10px;background:linear-gradient(135deg,#C9A84C,#D4AF37);color:#0D0D0D;font-weight:800;cursor:pointer;font-family:inherit;font-size:14px">💾 Зберегти</button><button type="button" onclick="this.closest(\'.img-picker-overlay\').remove()" style="flex:1;padding:12px;border:1px solid var(--gray-200);border-radius:10px;background:none;cursor:pointer;font-family:inherit;font-size:14px">Скасувати</button></div>' +
             '</div></div>';
         document.body.appendChild(modal);
+        modal._pageBase = pageSnapshot(pageNumber);
+        modal._initialValues = fullEditValues();
         rememberEditableOverlay(modal);
         function closeFullEditModal(force) {
             if (force) { modal.remove(); return true; }
@@ -2244,7 +2361,7 @@
     }
     window.openFullEditModal = openFullEditModal;
 
-    async function _saveFullEdit(catalogId, pageNumber) {
+    function fullEditValues() {
         var activeTheme = document.querySelector('#_feThemePicker .theme-dot.active');
         var theme = activeTheme ? activeTheme.dataset.theme : 'gold';
         // Collect items
@@ -2254,8 +2371,9 @@
             var icon = row.querySelector('[data-item-icon]'); var name = row.querySelector('[data-item-name]'); var detail = row.querySelector('[data-item-detail]');
             if (name && name.value.trim()) items.push({ icon: icon ? icon.value.trim() : '🎯', name: name.value.trim(), detail: detail ? detail.value.trim() : '' });
         });
-        var body = {
+        return {
             title: document.getElementById('_feTitle').value.trim(),
+            price: document.getElementById('_feAmount').value === '' ? null : document.getElementById('_feAmount').valueAsNumber,
             subtitle: document.getElementById('_feSubtitle').value.trim(),
             description: document.getElementById('_feDesc').value.trim(),
             price_label: document.getElementById('_fePrice').value.trim(),
@@ -2263,15 +2381,38 @@
             items: items,
             theme: theme
         };
-        try {
-            var r = await apiFetch('/api/catalogs/' + catalogId + '/pages/' + pageNumber, { method: 'PUT', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
-            if (r && r.ok) {
-                var savedOverlay = document.querySelector('.img-picker-overlay:last-child');
-                if (savedOverlay) { if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.markClean(savedOverlay); savedOverlay.remove(); }
-                showNotification('Сторінку збережено');
-                openCatalogPages(catalogId);
-            } else { showNotification('Помилка збереження', 'error'); }
-        } catch(err) { showNotification('Помилка: ' + err.message, 'error'); }
+    }
+
+    async function _saveFullEdit(catalogId) {
+        var amount = document.getElementById('_feAmount');
+        if (!amount.reportValidity()) return;
+        var modal = amount.closest('.img-picker-overlay');
+        var button = modal.querySelector('[data-page-save]');
+        if (button.disabled || catalogId !== modal._pageBase.catalog_id) return;
+        var body = fullEditValues();
+        var initial = modal._initialValues;
+        // Preserve untouched fields when the user chooses to rebase the draft.
+        Object.keys(body).forEach(function(key) {
+            if (JSON.stringify(body[key]) === JSON.stringify(initial[key])) delete body[key];
+        });
+        if (body.details) {
+            var details = modal._pageBase.details;
+            var merged = details && typeof details === 'object' ? { ...details } : {};
+            Object.keys(body.details).forEach(function(key) {
+                if (body.details[key] !== initial.details[key]) merged[key] = body.details[key];
+            });
+            body.details = merged;
+        }
+        button.disabled = true;
+        var changed = Object.keys(body).length > 0;
+        if (changed && !await saveCatalogEdit(modal._pageBase, body, modal.querySelector('[data-page-feedback]'))) {
+            button.disabled = false;
+            return;
+        }
+        if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.markClean(modal);
+        modal.remove();
+        if (changed) showNotification('Сторінку збережено');
+        await openCatalogPages(catalogId);
     }
     window._saveFullEdit = _saveFullEdit;
 
@@ -2346,8 +2487,11 @@
     function insertPageImage(catalogId, pageNumber) {
         var overlay = document.getElementById('imagePickerOverlay');
         if (!overlay) return;
+        window._imgPickerGeneration = (window._imgPickerGeneration || 0) + 1;
         window._imgPickerCatalogId = catalogId;
         window._imgPickerPageNumber = pageNumber;
+        overlay._pageBase = pageSnapshot(pageNumber);
+        overlay.querySelector('.catalog-conflict')?.remove();
         window._imgPickerField = 'image';
         document.getElementById('imagePickerTitle').textContent = '🖼 Зображення · Сторінка ' + pageNumber;
         // Auto-prompt from page data
@@ -2408,12 +2552,10 @@
     function designMaterialApiUrl(id) { return '/api/designs/' + encodeURIComponent(id) + '/download'; }
     document.getElementById('refUploadInput')?.addEventListener('change', async function(e) {
         var file = e.target.files[0]; if (!file) return;
-        var fd = new FormData(); fd.append('files', file);
         try {
-            var r = await fetch('/api/designs/upload', { method: 'POST', headers: { 'Authorization': 'Bearer ' + localStorage.getItem('pzp_token') }, body: fd });
-            var d = await r.json();
-            if (d.items && d.items[0]) {
-                var url = designMaterialApiUrl(d.items[0].id);
+            var uploaded = await uploadFiles([file], e.target.id);
+            if (uploaded) {
+                var url = designMaterialApiUrl(uploaded.id);
                 window._refImageUrl = url;
                 document.getElementById('refPreview').src = url;
                 document.getElementById('refPreview').style.display = 'block';
@@ -2637,32 +2779,65 @@
     function uploadPageImage() { document.getElementById('imgUploadInput').click(); }
     document.getElementById('imgUploadInput')?.addEventListener('change', async function(e) {
         var file = e.target.files[0]; if (!file) return;
-        var fd = new FormData(); fd.append('files', file);
         try {
-            var r = await fetch('/api/designs/upload', { method: 'POST', headers: { 'Authorization': 'Bearer ' + localStorage.getItem('pzp_token') }, body: fd });
-            var d = await r.json();
-            if (d.items && d.items[0]) savePageImg(designMaterialApiUrl(d.items[0].id));
+            var uploaded = await uploadFiles([file], e.target.id);
+            if (uploaded) await savePageImg(designMaterialApiUrl(uploaded.id), uploaded);
         } catch (err) { showNotification('Помилка: ' + err.message, 'error'); }
         e.target.value = '';
     });
     function useUrlImage() { var u = document.getElementById('imgUrlInput').value.trim(); if (u) savePageImg(u); }
-    async function savePageImg(url) {
-        var body = window._imgPickerField === 'background' ? { background_url: url } : { image_url: url };
+    async function savePageImg(url, upload) {
+        const field = window._imgPickerField === 'background' ? 'background_url' : 'image_url';
+        const catalog = window._imgPickerCatalogId;
+        const overlay = document.getElementById('imagePickerOverlay');
+        const base = overlay?._pageBase;
+        if (!base || base.catalog_id !== catalog || (upload && !upload.stillOpen())) return;
+        const path = '/api/catalogs/' + catalog + '/pages';
         try {
-            await apiFetch('/api/catalogs/' + window._imgPickerCatalogId + '/pages/' + window._imgPickerPageNumber, { method: 'PUT', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
-            closeImagePicker(true); showNotification('Зображення збережено');
+            let confirmed = false;
+            if (upload?.replayed) {
+                // The previous binding may have committed even though its response was lost.
+                const check = await apiFetch(path, { cache: 'no-store' });
+                if (!check?.ok) throw new Error('Catalog unavailable');
+                const current = (await check.json()).pages?.find(item => item.id === base.id);
+                if (!current || !upload.stillOpen()) throw new Error('Page changed');
+                confirmed = current[field] === url;
+            }
+            if (!confirmed) {
+                const saved = await saveCatalogEdit(base, { [field]: url }, overlay.querySelector('.img-picker-modal'));
+                if (!saved) return;
+                if (saved.id !== base.id || saved[field] !== url) throw new Error('Catalog save not confirmed');
+            }
+            upload?.complete();
+            if (overlay._pageBase !== base || (upload && !upload.stillOpen())) return;
+            closeImagePicker(true);
+            showNotification('Зображення збережено');
             if (_pagesCatalogId) openCatalogPages(_pagesCatalogId);
-        } catch (err) { showNotification('Помилка', 'error'); }
+        } catch {
+            if (upload && !upload.stillOpen()) return;
+            showNotification(upload
+                ? 'Файл у галереї. Прив’язку до сторінки не підтверджено. Повторно виберіть той самий файл.'
+                : 'Збереження зображення не підтверджено.', 'error');
+        }
     }
 
     function submitPageForm() {
         var title = document.getElementById('pageTitle')?.value?.trim();
         if (!title) { document.getElementById('pageTitle')?.focus(); return; }
         var body = { title: title, subtitle: document.getElementById('pageSubtitle')?.value?.trim() || null, description: document.getElementById('pageDescription')?.value?.trim() || null, price_label: document.getElementById('pagePriceLabel')?.value?.trim() || null };
+        var amount = document.getElementById('pagePrice');
+        if (!amount.reportValidity()) return;
+        body.price = amount.value === '' ? null : amount.valueAsNumber;
         var det = document.getElementById('pageDetail')?.value?.trim();
         if (det) body.details = JSON.stringify({ info: det });
         apiFetch('/api/catalogs/' + _pagesCatalogId + '/pages', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })
-            .then(function(r) { if (r) { closePageForm(true); showNotification('Сторінку додано'); openCatalogPages(_pagesCatalogId); } });
+            .then(function(r) {
+                if (!r?.ok) { showNotification('Не вдалося додати сторінку.', 'error'); return; }
+                closePageForm(true);
+                amount.value = '';
+                showNotification('Сторінку додано');
+                openCatalogPages(_pagesCatalogId);
+            }).catch(function() { showNotification('Не вдалося додати сторінку.', 'error'); });
     }
     function fillPageFromProduct(val) {
         if (!val || typeof PROGRAMS === 'undefined') return;
@@ -2671,7 +2846,7 @@
         var ti = document.getElementById('pageTitle'); if (ti) ti.value = p.name;
         var si = document.getElementById('pageSubtitle'); if (si) si.value = (p.icon || '') + ' ' + (p.label || '');
         var di = document.getElementById('pageDescription'); if (di) di.value = p.description || '';
-        var pi = document.getElementById('pagePriceLabel'); if (pi) pi.value = p.price ? 'від ' + p.price.toLocaleString('uk-UA') + ' ₴' : '';
+        var pi = document.getElementById('pagePriceLabel'); if (pi) pi.value = p.price != null ? 'від ' + p.price.toLocaleString('uk-UA') + ' ₴' : '';
     }
 
     // ═══ Bulk image generation ═══
@@ -2679,6 +2854,7 @@
         if (!await confirmModal('Згенерувати AI-фото для всіх сторінок без зображень?', { type: 'warning', okText: 'Згенерувати' })) return;
         showNotification('Запускаємо генерацію...');
         try {
+            var pageBases = _pagesData.map(function(page) { return { ...page }; });
             var r = await apiFetch('/api/catalogs/' + catalogId + '/bulk-generate-images', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
             if (!r || !r.ok) { showNotification('Помилка', 'error'); return; }
             var data = await r.json();
@@ -2696,8 +2872,9 @@
                         if ((pd.done || pd.status === 'completed') && (pd.imageUrl || pd.url)) {
                             clearInterval(poll);
                             var imgUrl = pd.imageUrl || pd.url;
-                            await apiFetch('/api/catalogs/' + catalogId + '/pages/' + t.pageNumber, { method: 'PUT', body: JSON.stringify({ image_url: imgUrl }), headers: { 'Content-Type': 'application/json' } });
+                            var base = pageBases.find(function(p) { return p.page_number === t.pageNumber; });
                             completed++;
+                            if (!await saveCatalogEdit(base, { image_url: imgUrl })) return;
                             showNotification('Фото готово: ' + t.title + ' (' + completed + '/' + data.started + ')');
                             if (completed === data.started) openCatalogPages(catalogId);
                         } else if (pd.state === 'failed' || pd.status === 'failed') { clearInterval(poll); completed++; }

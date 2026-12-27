@@ -16,7 +16,9 @@
         filterType: 'public',
         selectedId: null,
         materialsByEvent: {},
-        loadingMaterialsId: null
+        materialLoads: new Map(),
+        materialDrafts: new Map(),
+        materialSaves: new Set()
     };
 
     const TYPE_META = {
@@ -152,10 +154,10 @@
         return parseApiResponse(await apiFetchWithAuthRetry(`/api${path}`, options));
     }
 
-    async function apiForm(method, path, formData) {
+    async function apiForm(method, path, formData, key) {
         return parseApiResponse(await apiFetchWithAuthRetry(`/api${path}`, {
             method,
-            headers: getHeaders(false),
+            headers: { ...getHeaders(false), 'Idempotency-Key': key },
             body: formData
         }));
     }
@@ -205,16 +207,17 @@
         return item.type === state.filterType;
     }
 
+    function isVisible(item) {
+        return (!state.filterDate || item.date === state.filterDate) && matchesTypeFilter(item);
+    }
+
     function visibleItems() {
-        return state.items.filter(item => {
-            if (state.filterDate && item.date !== state.filterDate) return false;
-            return matchesTypeFilter(item);
-        }).sort((a, b) => `${a.date} ${a.birthdaySlots[0]?.time || a.time}`
+        return state.items.filter(isVisible).sort((a, b) => `${a.date} ${a.birthdaySlots[0]?.time || a.time}`
             .localeCompare(`${b.date} ${b.birthdaySlots[0]?.time || b.time}`));
     }
 
     function selectedItem() {
-        return state.items.find(item => String(item.id) === String(state.selectedId)) || null;
+        return state.items.find(item => String(item.id) === String(state.selectedId) && isVisible(item)) || null;
     }
 
     function selectedMaterials() {
@@ -226,7 +229,7 @@
         const visible = visibleItems();
         if (visible.some(item => String(item.id) === String(state.selectedId))) return false;
         const previous = state.selectedId;
-        state.selectedId = visible[0]?.id || state.items[0]?.id || null;
+        state.selectedId = visible[0]?.id ?? null;
         return String(previous || '') !== String(state.selectedId || '');
     }
 
@@ -464,7 +467,7 @@
                     <h2>${esc(item.title)}</h2>
                     ${item.description ? `<p>${esc(item.description)}</p>` : '<p>Опис для команди ще не додано.</p>'}
                     <div class="afisha-event-facts">
-                        <span>Папка матеріалів: ${String(state.loadingMaterialsId || '') === String(item.id) ? 'оновлюється' : materials.length}</span>
+                        <span>Папка матеріалів: ${state.materialLoads.has(String(item.id)) ? 'оновлюється' : materials.length}</span>
                         <span>${renderAnimatorSummary(item, 'Аніматорів не призначено')}</span>
                         ${renderAfishaSubstitutions(item)}
                         ${item.promotionId ? `<span>${item.promotionActive === false ? 'Архівована акція' : 'Акція'}: ${esc(item.promotionTitle || `#${item.promotionId}`)}</span>` : ''}
@@ -487,6 +490,36 @@
         $('afishaUndistributeBtn')?.addEventListener('click', () => distribute(true));
     }
 
+    // Drafts stay in this tab. Keep the original file input so a selection survives switching events.
+    function rememberMaterialDraft() {
+        const id = $('afishaMaterialForm').dataset.eventId;
+        if (!id) return;
+        const draft = {
+            kind: $('afishaMaterialKind').value,
+            name: $('afishaMaterialName').value,
+            description: $('afishaMaterialDescription').value,
+            url: $('afishaMaterialUrl').value,
+            fileInput: $('afishaMaterialFile')
+        };
+        state.materialDrafts.set(id, draft);
+        return draft;
+    }
+
+    function bindMaterialDraft(form, id) {
+        if (form.dataset.eventId === id) return;
+        const draft = state.materialDrafts.get(id);
+        const file = $('afishaMaterialFile');
+        const nextFile = draft?.fileInput || file.cloneNode(false);
+        if (!draft) nextFile.value = '';
+        file.replaceWith(nextFile);
+        form.dataset.eventId = id;
+        $('afishaMaterialKind').value = draft?.kind || 'note';
+        $('afishaMaterialName').value = draft?.name || '';
+        $('afishaMaterialDescription').value = draft?.description || '';
+        $('afishaMaterialUrl').value = draft?.url || '';
+        syncMaterialMode();
+    }
+
     function renderMaterials() {
         const title = $('afishaMaterialTitle');
         const list = $('afishaMaterialList');
@@ -495,11 +528,12 @@
         if (!list || !form) return;
 
         const item = selectedItem();
-        const disabled = !item;
-        form.querySelectorAll('input, select, textarea, button').forEach(control => {
-            control.disabled = disabled;
-        });
-        if (reload) reload.disabled = disabled;
+        const id = item ? String(item.id) : '';
+        bindMaterialDraft(form, id);
+        for (const control of form.elements) {
+            control.disabled = !item || (control.type === 'submit' && state.materialSaves.has(id));
+        }
+        if (reload) reload.disabled = !item;
 
         if (!item) {
             if (title) title.textContent = 'Матеріали';
@@ -508,7 +542,7 @@
         }
 
         if (title) title.textContent = `Матеріали: ${item.title}`;
-        if (String(state.loadingMaterialsId || '') === String(item.id)) {
+        if (state.materialLoads.has(String(item.id))) {
             list.innerHTML = '<div class="empty-state compact">Оновлюємо папку матеріалів...</div>';
             return;
         }
@@ -550,25 +584,31 @@
 
     async function loadMaterials(eventId) {
         if (!eventId) return;
-        state.loadingMaterialsId = eventId;
+        const id = String(eventId);
+        const request = Symbol();
+        state.materialLoads.set(id, request);
         renderStats();
         renderMaterials();
         try {
             const result = await api('GET', `/afisha/${encodeURIComponent(eventId)}/materials`);
-            state.materialsByEvent[String(eventId)] = Array.isArray(result?.materials)
+            if (state.materialLoads.get(id) !== request) return;
+            state.materialsByEvent[id] = Array.isArray(result?.materials)
                 ? result.materials.map(normalizeMaterial)
                 : [];
         } catch (err) {
-            notify(`Не вдалося завантажити матеріали: ${err.message}`, 'error');
-            state.materialsByEvent[String(eventId)] = [];
+            if (state.materialLoads.get(id) === request && id === String(state.selectedId)) {
+                notify(`Не вдалося завантажити матеріали: ${err.message}`, 'error');
+            }
         } finally {
-            state.loadingMaterialsId = null;
-            renderAll();
+            if (state.materialLoads.get(id) === request) {
+                state.materialLoads.delete(id);
+                if (id === String(state.selectedId)) renderAll();
+            }
         }
     }
 
     let loadSequence = 0;
-    async function loadData() {
+    async function loadData({ selectId } = {}) {
         const sequence = ++loadSequence;
         const query = new URLSearchParams({ includeSubstitutions: 'true', month: state.month });
         try {
@@ -579,6 +619,7 @@
             if (sequence !== loadSequence) return;
             state.items = Array.isArray(items) ? items.map(normalizeEvent) : [];
             state.templates = Array.isArray(templates) ? templates : [];
+            if (selectId) state.selectedId = selectId;
             const selectionChanged = ensureSelection();
             renderAll();
             if (state.selectedId && (selectionChanged || !state.materialsByEvent[String(state.selectedId)])) {
@@ -586,6 +627,8 @@
             }
         } catch (err) {
             if (sequence !== loadSequence) return;
+            state.items = [];
+            renderAll();
             console.error('[afisha-page] load failed', err);
             notify(`Не вдалося завантажити афішу: ${err.message}`, 'error');
             $('afishaPageList').innerHTML = '<div class="empty-state">Не вдалося завантажити афішу. Спробуйте оновити сторінку.</div>';
@@ -607,8 +650,8 @@
     }
 
     function collectFormPayload() {
-        const type = $('afishaPageType').value || 'event';
-        const duration = type === 'birthday' || type === 'greeting' ? 15 : Number($('afishaPageDuration').value || 60);
+        const type = $('afishaPageType').value;
+        const duration = GREETING_TYPES.has(type) ? 15 : $('afishaPageDuration').valueAsNumber;
         return {
             type,
             date: $('afishaPageDate').value,
@@ -626,6 +669,13 @@
             notify('Заповніть дату, час і назву події', 'error');
             return;
         }
+        if (!PUBLIC_TYPES.has(payload.type) && !GREETING_TYPES.has(payload.type)) {
+            return notify('Оберіть тип події', 'error');
+        }
+        const [hour, minute] = payload.time.split(':').map(Number);
+        if (!Number.isInteger(payload.duration) || payload.duration <= 0 || hour * 60 + minute + payload.duration > 1440) {
+            return notify('Вкажіть додатну тривалість у хвилинах. Подія має завершитися до кінця доби.', 'error');
+        }
         try {
             let savedId = state.editingId;
             if (state.editingId) {
@@ -638,12 +688,11 @@
             }
             resetForm();
             if (!payload.date.startsWith(state.month)) changeMonth(payload.date.slice(0, 7));
-            if (savedId) state.selectedId = savedId;
             if (payload.type !== 'event' && payload.type !== 'regular' && state.filterType === 'public') {
                 state.filterType = 'all';
                 $('afishaFilterType').value = 'all';
             }
-            await loadData();
+            await loadData({ selectId: savedId });
         } catch (err) {
             notify(`Не вдалося зберегти подію: ${err.message}`, 'error');
         }
@@ -679,6 +728,9 @@
             notify('Подію видалено', 'success');
             if (String(state.selectedId) === String(id)) state.selectedId = null;
             delete state.materialsByEvent[String(id)];
+            state.materialDrafts.delete(String(id));
+            state.materialLoads.delete(String(id));
+            renderMaterials();
             await loadData();
         } catch (err) {
             notify(`Не вдалося видалити: ${err.message}`, 'error');
@@ -826,40 +878,90 @@
         $('afishaMaterialFileWrap')?.classList.toggle('hidden', kind !== 'file');
     }
 
+    const pendingFiles = new Map();
+
+    async function materialReceipt(item, file, title, description) {
+        // Persist only a fingerprint and a per-operation key, not file or form data.
+        const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+            value => value.toString(16).padStart(2, '0')).join('');
+        const data = [window.AppState?.currentUser?.id, window.TimelineMarketing?.context?.(), item.id,
+            title, description, file.name, await digest(await file.arrayBuffer())];
+        const slot = 'afisha-file:' + await digest(new TextEncoder().encode(JSON.stringify(data)));
+        let entry = pendingFiles.get(slot);
+        try { entry ||= JSON.parse(sessionStorage.getItem(slot)); } catch (_) {}
+        if (!(entry?.expires > Date.now())) entry = { key: crypto.randomUUID(), expires: Date.now() + 86400000 };
+        pendingFiles.set(slot, entry);
+        try { sessionStorage.setItem(slot, JSON.stringify(entry)); } catch (_) {}
+        return {
+            key: entry.key,
+            clear() {
+                pendingFiles.delete(slot);
+                try { sessionStorage.removeItem(slot); } catch (_) {}
+            }
+        };
+    }
+
     async function submitMaterial(event) {
         event.preventDefault();
         const item = selectedItem();
-        if (!item) return notify('Спочатку оберіть подію', 'error');
+        const id = event.currentTarget.dataset.eventId;
+        if (!item || String(item.id) !== id) return notify('Спочатку оберіть подію', 'error');
+        if (state.materialSaves.has(id)) return;
 
-        const kind = $('afishaMaterialKind').value || 'note';
-        const file = $('afishaMaterialFile').files?.[0] || null;
-        let title = $('afishaMaterialName').value.trim();
+        const draft = rememberMaterialDraft();
+        const kind = draft.kind;
+        const file = draft.fileInput.files?.[0] || null;
+        let title = draft.name.trim();
         if (kind === 'file' && !title && file) title = file.name;
-        const description = $('afishaMaterialDescription').value.trim();
-        const url = $('afishaMaterialUrl').value.trim();
+        const description = draft.description.trim();
+        const url = draft.url.trim();
 
         if (!title) return notify('Назва матеріалу обовʼязкова', 'error');
         if (kind === 'link' && !url) return notify('Для посилання потрібен URL', 'error');
         if (kind === 'file' && !file) return notify('Додайте файл матеріалу', 'error');
         if (file && file.size > MATERIAL_FILE_LIMIT_BYTES) return notify('Матеріал завеликий. Максимум 8 МБ', 'error');
 
+        state.materialSaves.add(id);
+        $('afishaMaterialSubmitBtn').disabled = true;
         try {
+            let result;
+            let receipt;
             if (kind === 'file') {
+                receipt = await materialReceipt(item, file, title, description);
+                if (String(selectedItem()?.id) !== id || state.materialDrafts.get(id) !== draft) {
+                    return notify('Форма змінилася. Перевірте подію та файл.', 'error');
+                }
                 const form = new FormData();
                 form.append('title', title);
                 form.append('description', description);
                 form.append('file', file);
-                await apiForm('POST', `/afisha/${encodeURIComponent(item.id)}/materials/upload`, form);
+                result = await apiForm('POST', `/afisha/${encodeURIComponent(id)}/materials/upload`, form, receipt.key);
             } else {
-                await api('POST', `/afisha/${encodeURIComponent(item.id)}/materials`, { kind, title, description, url });
+                result = await api('POST', `/afisha/${encodeURIComponent(id)}/materials`, { kind, title, description, url });
             }
-            $('afishaMaterialForm').reset();
-            $('afishaMaterialKind').value = 'note';
-            syncMaterialMode();
-            notify('Матеріал додано в папку події', 'success');
-            await loadMaterials(item.id);
+            if (!result?.success || String(result.material?.event_id) !== id) {
+                throw new Error('Немає підтвердження збереження для цієї події. Перевірте папку.');
+            }
+            receipt?.clear();
+            // A late response must not clear another event or a newer revision of this draft.
+            if (state.materialDrafts.get(id) === draft) {
+                state.materialDrafts.delete(id);
+                const form = $('afishaMaterialForm');
+                if (form.dataset.eventId === id) {
+                    form.reset();
+                    syncMaterialMode();
+                }
+            }
+            notify(`Матеріал додано в папку події «${item.title}»`, 'success');
+            await loadMaterials(id);
         } catch (err) {
+            if (kind === 'file' && (!err.status || err.status >= 500)) {
+                return notify('Збереження не підтверджено. Повторіть додавання того самого файла.', 'error');
+            }
             notify(`Не вдалося додати матеріал: ${err.message}`, 'error');
+        } finally {
+            state.materialSaves.delete(id);
+            renderMaterials();
         }
     }
 
@@ -964,6 +1066,8 @@
         state.month = month;
         state.filterDate = '';
         state.selectedId = null;
+        state.items = [];
+        renderAll();
         const date = $('afishaPageDate');
         if (date && !state.editingId && !String(date.value).startsWith(month)) {
             date.value = month === todayIso().slice(0, 7) ? todayIso() : month + '-01';
@@ -1002,6 +1106,8 @@
     function handleFilterChange(event) {
         if (event.target.id === 'afishaFilterDate') {
             const value = event.target.value;
+            // WebKit delays change until blur. Apply complete dates immediately, without loading a partially typed month.
+            if (value === state.filterDate || (event.type === 'input' && !event.target.validity.valid)) return;
             if (value && !value.startsWith(state.month)) {
                 changeMonth(value.slice(0, 7));
                 if (!value.startsWith(state.month)) return;
@@ -1051,6 +1157,7 @@
         });
         $('afishaPageList')?.addEventListener('click', handleListClick);
         $('afishaEventWorkspace')?.addEventListener('click', handleListClick);
+        $('afishaFilterDate')?.addEventListener('input', handleFilterChange);
         $('afishaFilterDate')?.addEventListener('change', handleFilterChange);
         $('afishaFilterType')?.addEventListener('change', handleFilterChange);
         $('afishaExportBtn')?.addEventListener('click', exportCsv);
@@ -1065,7 +1172,9 @@
             if (duration.disabled) duration.value = '15';
         });
         $('afishaMaterialKind')?.addEventListener('change', syncMaterialMode);
-        $('afishaMaterialForm')?.addEventListener('submit', submitOnce(submitMaterial, '#afishaMaterialSubmitBtn'));
+        $('afishaMaterialForm')?.addEventListener('input', rememberMaterialDraft);
+        $('afishaMaterialForm')?.addEventListener('change', rememberMaterialDraft);
+        $('afishaMaterialForm')?.addEventListener('submit', submitMaterial);
         $('afishaMaterialList')?.addEventListener('click', handleMaterialClick);
         $('afishaReloadMaterialsBtn')?.addEventListener('click', () => {
             if (state.selectedId) loadMaterials(state.selectedId);
@@ -1126,6 +1235,7 @@
         const shellReady = await bootstrapAfishaShell();
         if (!shellReady) return;
         initDefaults();
+        renderMaterials();
         bindEvents();
         mountMonthWorkspace();
         loadData();

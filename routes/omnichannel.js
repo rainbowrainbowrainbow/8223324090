@@ -7,7 +7,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
-const attachmentUpload = require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0 } }).single('file');
+const attachmentUpload = require('multer')({ defParamCharset: 'utf8', storage: require('multer').memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0 } }).single('file');
 const { resolveCapability } = require('../services/accountAccessPolicy');
 const { parseProviderJson } = require('../services/omni-webhook-payload');
 const { createLogger } = require('../utils/logger');
@@ -558,7 +558,12 @@ router.post('/conversations/:id/attachments', auth, async (req, res) => {
     catch { return res.status(404).json({ success: false, error: 'Розмову не знайдено.' }); }
     attachmentUpload(req, res, async error => {
         if (error) return res.status(413).json({ success: false, error: 'Оберіть один файл до 10 МБ.' });
-        try { res.json({ success: true, data: await require('../services/omni-attachments').storeFile(id, businessContext, req.file) }); }
+        try {
+            const data = await require('../services/omni-attachments').storeDraft(
+                id, businessContext, req.file, req.user.id ?? req.user.username, req.get('Idempotency-Key')
+            );
+            res.json({ success: true, data });
+        }
         catch (err) { res.status(err.statusCode || 500).json({ success: false, error: err.statusCode ? err.message : 'Не вдалося зберегти файл.' }); }
     });
 });

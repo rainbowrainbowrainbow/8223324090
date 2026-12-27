@@ -568,15 +568,25 @@
         form.elements.date.addEventListener('change', updateChoices);
         form.addEventListener('submit', async e => {
             e.preventDefault();
+            const title = form.elements.title.value.trim();
+            const time = form.elements.time.value;
+            const duration = Number(form.elements.duration.value);
+            const type = form.elements.type.value;
+            const error = form.querySelector('[data-error]');
+            if (!title) { error.textContent = 'Вкажіть назву заходу'; return; }
+            if (!['event', 'regular', 'greeting'].includes(type)) { error.textContent = 'Оберіть тип заходу'; return; }
+            if (!Number.isInteger(duration) || duration <= 0 || minutes(time) + duration > 1440) {
+                error.textContent = 'Вкажіть додатну тривалість у хвилинах. Подія має завершитися до кінця доби.';
+                return;
+            }
             const ids = [...form.querySelectorAll('[data-lines] input:checked')].map(el => el.value);
-            if (ids.length > 2) { form.querySelector('[data-error]').textContent = 'Оберіть не більше двох аніматорів'; return; }
+            if (ids.length > 2) { error.textContent = 'Оберіть не більше двох аніматорів'; return; }
             const submit = form.querySelector('[type="submit"]');
             submit.disabled = true;
             setModeBusy(true);
             try {
                 await M.request('/afisha/timeline', 'POST', {
-                    title: form.elements.title.value, date: form.elements.date.value, time: form.elements.time.value,
-                    duration: Number(form.elements.duration.value), type: form.elements.type.value,
+                    title, date: form.elements.date.value, time, duration, type,
                     description: form.elements.description.value, lineIds: ids,
                     promotionId: form.elements.promotion.value ? Number(form.elements.promotion.value) : null
                 }, business);

@@ -774,11 +774,28 @@ router.get('/:catalogId/pages', async (req, res) => {
     }
 });
 
+// catalog_pages.price is an optional PostgreSQL integer, independent of price_label.
+function pageInteger(value) {
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) value = Number(value);
+    return Number.isInteger(value) && value >= 0 && value <= 2147483647 ? value : undefined;
+}
+
+function pagePrice(value) {
+    if (value == null || (typeof value === 'string' && !value.trim())) return null;
+    return pageInteger(value);
+}
+
+function invalidPrice(res) {
+    return res.status(400).json({ error: 'Вкажіть ціле число від 0 до 2147483647 грн або залиште поле порожнім.', field: 'price' });
+}
+
 // POST /api/catalogs/:catalogId/pages — create new page
 router.post('/:catalogId/pages', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { title, subtitle, description, price, priceLabel, price_label, imageUrl, image_url, backgroundUrl, background_url, details, detail, product_id } = req.body;
         if (!title?.trim()) return res.status(400).json({ error: 'title required' });
+        const amount = pagePrice(price);
+        if (amount === undefined) return invalidPrice(res);
         const maxPage = await pool.query(
             'SELECT COALESCE(MAX(page_number), -1) as max FROM catalog_pages WHERE catalog_id = $1',
             [req.params.catalogId]
@@ -788,7 +805,7 @@ router.post('/:catalogId/pages', requireAction('catalogs.manage'), async (req, r
             `INSERT INTO catalog_pages (catalog_id, page_number, title, subtitle, description, price, price_label, image_url, background_url, details)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
             [req.params.catalogId, nextPage, title.trim(), subtitle || null, description || null,
-             price ? parseInt(price) : null, priceLabel || price_label || null,
+             amount, priceLabel || price_label || null,
              imageUrl || image_url || null, backgroundUrl || background_url || null,
              JSON.stringify(details || {})]
         );
@@ -803,12 +820,22 @@ router.post('/:catalogId/pages', requireAction('catalogs.manage'), async (req, r
 router.put('/:catalogId/pages/:pageNumber', requireAction('catalogs.manage'), async (req, res) => {
     try {
         const { title, subtitle, description, price, priceLabel, price_label, imageUrl, image_url, backgroundUrl, background_url, details, detail, product_id } = req.body;
-        const sets = [], vals = [req.params.catalogId, parseInt(req.params.pageNumber)];
+        const number = pageInteger(req.params.pageNumber);
+        if (number === undefined) return res.status(400).json({ error: 'Invalid page number' });
+        const amount = pagePrice(price);
+        if (amount === undefined) return invalidPrice(res);
+        const version = pageInteger(req.body.version);
+        // A page number can point at a different row with the same revision after a swap.
+        const pageId = pageInteger(req.body.pageId);
+        if (!version || !pageId) {
+            return res.status(400).json({ error: 'Перечитайте сторінку перед редагуванням.', code: 'page_version_required' });
+        }
+        const sets = [], vals = [req.params.catalogId, number];
         let idx = 3;
         if (title !== undefined) { sets.push(`title=$${idx++}`); vals.push(title); }
         if (subtitle !== undefined) { sets.push(`subtitle=$${idx++}`); vals.push(subtitle); }
         if (description !== undefined) { sets.push(`description=$${idx++}`); vals.push(description); }
-        if (price !== undefined) { sets.push(`price=$${idx++}`); vals.push(price ? parseInt(price) : null); }
+        if (price !== undefined) { sets.push(`price=$${idx++}`); vals.push(amount); }
         const pl = priceLabel !== undefined ? priceLabel : price_label;
         if (pl !== undefined) { sets.push(`price_label=$${idx++}`); vals.push(pl); }
         const iu = imageUrl !== undefined ? imageUrl : image_url;
@@ -821,22 +848,30 @@ router.put('/:catalogId/pages/:pageNumber', requireAction('catalogs.manage'), as
         if (req.body.theme !== undefined) { sets.push(`theme=$${idx++}`); vals.push(req.body.theme); }
         if (req.body.reference_url !== undefined) { sets.push(`reference_url=$${idx++}`); vals.push(req.body.reference_url); }
         if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
-        sets.push('updated_at=NOW()');
-        const r = await pool.query(
-            `UPDATE catalog_pages SET ${sets.join(',')} WHERE catalog_id=$1 AND page_number=$2 RETURNING *`, vals
+        sets.push('updated_at=NOW()', 'version=COALESCE(version,1)+1');
+        vals.push(version, pageId, req.user?.username || 'unknown');
+        // One statement: a failed history insert rolls back the edit and the revision.
+        const result = await pool.query(
+            `WITH edited AS (
+                UPDATE catalog_pages SET ${sets.join(',')}
+                 WHERE catalog_id=$1 AND page_number=$2 AND is_active
+                   AND COALESCE(version,1)=$${idx}
+                   AND id=$${idx+1}
+                 RETURNING *
+             ), recorded AS (
+                INSERT INTO catalog_page_history
+                    (catalog_page_id, version, title, subtitle, description, price_label, image_url, items, theme, details, changed_by)
+                SELECT id, version, title, subtitle, description, price_label, image_url, items, theme, details, $${idx+2}
+                  FROM edited
+             ) SELECT * FROM edited`, vals
         );
-        if (!r.rowCount) return res.status(404).json({ error: 'Page not found' });
-        // Save version history (fire-and-forget)
-        const updated = r.rows[0];
-        pool.query(
-            `INSERT INTO catalog_page_history (catalog_page_id, version, title, subtitle, description, price_label, image_url, items, theme, details, changed_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-            [updated.id, (updated.version || 1), updated.title, updated.subtitle, updated.description, updated.price_label, updated.image_url,
-             JSON.stringify(updated.items || []), updated.theme, JSON.stringify(updated.details || {}), req.user?.username || 'unknown']
-        ).catch(() => {});
-        // Increment version
-        pool.query('UPDATE catalog_pages SET version = COALESCE(version,1) + 1 WHERE id = $1', [updated.id]).catch(() => {});
-        res.json({ success: true, page: updated });
+        if (result.rowCount) return res.json({ success: true, page: result.rows[0] });
+        const current = await pool.query(
+            'SELECT * FROM catalog_pages WHERE catalog_id=$1 AND is_active AND id=$2',
+            [req.params.catalogId, pageId]
+        );
+        if (!current.rowCount) return res.status(404).json({ error: 'Сторінку не знайдено.' });
+        res.status(409).json({ error: 'Сторінку вже змінено.', code: 'page_conflict', page: current.rows[0] });
     } catch (err) {
         log.error('PUT /pages error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -859,18 +894,37 @@ router.delete('/:catalogId/pages/:pageNumber', requireAction('catalogs.manage'),
 
 // POST /api/catalogs/:catalogId/reorder — swap two page numbers
 router.post('/:catalogId/reorder', requireAction('catalogs.manage'), async (req, res) => {
+    const { catalogId } = req.params;
+    const from = pageInteger(req.body.from);
+    const to = pageInteger(req.body.to);
+    if (from === undefined || to === undefined || from === to) {
+        return res.status(400).json({ error: 'Оберіть дві різні позиції.' });
+    }
     const client = await pool.connect();
     try {
-        const { from, to } = req.body;
-        const catalogId = req.params.catalogId;
-        if (from === undefined || to === undefined) return res.status(400).json({ error: 'from and to required' });
-        const fromNum = parseInt(from);
-        const toNum = parseInt(to);
         await client.query('BEGIN');
-        // Swap: from→temp(-1), to→from, temp→to
-        await client.query('UPDATE catalog_pages SET page_number = -1 WHERE catalog_id=$1 AND page_number=$2', [catalogId, fromNum]);
-        await client.query('UPDATE catalog_pages SET page_number = $1 WHERE catalog_id=$2 AND page_number=$3', [fromNum, catalogId, toNum]);
-        await client.query('UPDATE catalog_pages SET page_number = $1 WHERE catalog_id=$2 AND page_number=-1', [toNum, catalogId]);
+        // Lock in stable identity order even if two users drag in opposite directions.
+        const { rows } = await client.query(
+            'SELECT id, page_number, is_active FROM catalog_pages WHERE catalog_id=$1 ORDER BY id FOR UPDATE',
+            [catalogId]
+        );
+        const pages = rows.filter(p => p.is_active).sort((a, b) => a.page_number - b.page_number);
+        const source = pages.find(p => p.page_number === from);
+        const target = pages.find(p => p.page_number === to);
+        if (!source || !target) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ error: 'Позиції немає у цьому каталозі.' });
+        }
+        const { order } = req.body;
+        if (rows.some(p => p.page_number === -1) || (order !== undefined &&
+            (!Array.isArray(order) || order.length !== pages.length || pages.some((p, i) => order[i] !== p.id)))) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ error: 'Порядок змінився. Перечитайте каталог.' });
+        }
+        // The unique (catalog_id, page_number) constraint is immediate.
+        await client.query('UPDATE catalog_pages SET page_number=-1 WHERE id=$1', [source.id]);
+        await client.query('UPDATE catalog_pages SET page_number=$1 WHERE id=$2', [from, target.id]);
+        await client.query('UPDATE catalog_pages SET page_number=$1 WHERE id=$2', [to, source.id]);
         await client.query('COMMIT');
         res.json({ success: true });
     } catch (err) {

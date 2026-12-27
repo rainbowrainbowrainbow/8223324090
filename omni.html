@@ -3568,8 +3568,13 @@
 
         function closeConnectionModal() {
             if (!connectionModal) return;
-            connectionModal.hidden = true;
-            if (connectionReturnFocus?.isConnected) connectionReturnFocus.focus();
+            if (connectionModal._focusTrapHandler) {
+                if (closeModal(connectionModal) === false) return;
+            } else {
+                connectionModal.hidden = true;
+                if (connectionReturnFocus?.isConnected) connectionReturnFocus.focus();
+            }
+            connectionReturnFocus = null;
             connectionModalState = null;
             if (connectionBody) connectionBody.innerHTML = '';
         }
@@ -3657,8 +3662,8 @@
                 '<div class="omni-connection-result" id="omniConnectionResult" hidden></div>';
         }
 
-        function openConnectModal(channel) {
-            connectionReturnFocus = document.activeElement;
+        function openConnectModal(channel, trigger) {
+            connectionReturnFocus = trigger || document.activeElement;
             const acc = omniAccountForChannel(channel);
             if (!acc || !connectionModal) return;
             const provider = defaultProviderForAccount(acc);
@@ -3680,10 +3685,12 @@
             connectionSubmit.className = 'primary';
             connectionSubmit.hidden = acc.channel === 'viber_personal';
             renderConnectModalBody(acc, provider);
-            connectionModal.hidden = false;
-            const firstInput = connectionBody.querySelector('input');
-            if (firstInput) firstInput.focus();
-            else connectionCancel.focus();
+            openModal(connectionModal, connectionReturnFocus, {
+                initialFocus: connectionBody.querySelector('input:not([type=hidden]):enabled') || connectionCancel,
+                show: dialog => { dialog.hidden = false; },
+                hide: dialog => { dialog.hidden = true; },
+                onRequestClose: closeConnectionModal
+            });
         }
 
         function openDisconnectModal(channel) {
@@ -3770,13 +3777,13 @@
         }
 
         async function runAccountAction(channel, action, button) {
-            if (action === 'connect') return openConnectModal(channel);
+            if (action === 'connect') return openConnectModal(channel, button);
             if (action === 'disconnect') return openDisconnectModal(channel);
             if (action === 'bridge-bind-chat') {
                 const acc = omniAccountForChannel(channel);
                 const state = bridgeDiagnostics(acc);
                 setChannelActionFeedback(bridgeNextActionText(state));
-                openConnectModal(channel);
+                openConnectModal(channel, button);
                 return;
             }
             const bridgeCheckLabels = {
@@ -5716,6 +5723,25 @@
             $('omniReplyTarget').textContent = reply ? (reply.mode === 'public_comment' ? 'Відповідь буде публічною.' : 'Одна приватна відповідь автору; подальше листування — після його відповіді.')
                 : isComment ? 'Оберіть під коментарем публічну або приватну відповідь.' : '';
         }
+        const pendingAttachments = new Map();
+        async function attachmentReceipt(key, file) {
+            const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+                value => value.toString(16).padStart(2, '0')).join('');
+            const fingerprint = [window.AppState?.currentUser?.id, key, file.name, await digest(await file.arrayBuffer())];
+            const slot = 'omni-upload:' + await digest(new TextEncoder().encode(JSON.stringify(fingerprint)));
+            let prior = pendingAttachments.get(slot);
+            try { prior ||= JSON.parse(sessionStorage.getItem(slot)); } catch (_) {}
+            const entry = prior?.until > Date.now() ? prior : { key: crypto.randomUUID(), until: Date.now() + 86400000 };
+            pendingAttachments.set(slot, entry);
+            try { sessionStorage.setItem(slot, JSON.stringify(entry)); } catch (_) {}
+            return {
+                key: entry.key,
+                clear() {
+                    pendingAttachments.delete(slot);
+                    try { sessionStorage.removeItem(slot); } catch (_) {}
+                }
+            };
+        }
         async function chooseAttachment(file) {
             if (!file || !currentConvId || isSending) return;
             const conv = currentConversation(), key = selectedDraftKey, id = currentConvId, epoch = workspaceEpoch, context = getOmniBusinessContext();
@@ -5724,15 +5750,29 @@
             const draft = { filename: file.name, size: file.size, uploading: true };
             attachmentDrafts.set(key, draft); updateSendControls(conv);
             try {
+                const receipt = await attachmentReceipt(key, file);
+                if (attachmentDrafts.get(key) !== draft) return;
+                if (epoch !== workspaceEpoch || context !== getOmniBusinessContext()) {
+                    attachmentDrafts.delete(key);
+                    return;
+                }
                 const body = new FormData(); body.append('file', file);
                 const headers = { ...getHeaders(), 'X-Business-Context': context }; delete headers['Content-Type']; delete headers['content-type'];
+                headers['Idempotency-Key'] = receipt.key;
                 const response = await fetch(omniApiUrl('/conversations/' + id + '/attachments', context), { method: 'POST', headers, body });
                 const result = await response.json();
-                if (!response.ok || !result.success) throw new Error(result.error || 'Не вдалося зберегти файл.');
+                if (!response.ok || !result.success || !result.data?.id) {
+                    if ([400, 409, 413, 415, 422].includes(response.status)) receipt.clear();
+                    throw new Error(result.error || 'Не вдалося зберегти файл.');
+                }
+                receipt.clear();
                 if (attachmentDrafts.get(key) === draft) attachmentDrafts.set(key, result.data);
             } catch (error) {
                 if (attachmentDrafts.get(key) === draft) attachmentDrafts.delete(key);
-                if (key === selectedDraftKey && epoch === workspaceEpoch) setSendFeedback(null, error.message);
+                if (key === selectedDraftKey && epoch === workspaceEpoch) {
+                    const uncertain = error instanceof TypeError || error instanceof SyntaxError;
+                    setSendFeedback(null, uncertain ? 'Збереження не підтверджено. Повторно виберіть той самий файл.' : error.message);
+                }
             } finally { if (key === selectedDraftKey && epoch === workspaceEpoch) updateSendControls(currentConversation()); }
         }
         function saveCurrentDraft() {

@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const path = require('node:path');
 const multer = require('multer');
 const chat = require('../services/chatService');
+const { validRaster, validDocumentContainer } = require('../services/fileUploadValidation');
 const { broadcastToChannel, sendToUser } = require('../services/websocket');
 const {
     prepareChatUploadBlob,
@@ -742,6 +743,27 @@ async function findLiveReply(replyTo, channelId) {
     return isLiveMessage(parent) && Number(parent.channel_id) === channelId ? replyId : null;
 }
 
+// Both the early lookup and the transactional duplicate path must acknowledge only
+// the original file. Legacy messages without a linked blob retain their old replay.
+async function respondToUploadReplay(res, message, channelId, file) {
+    const prior = message?.metadata?.file;
+    if (prior?.storageKey) {
+        const { rows } = await require('../db').pool.query(
+            'SELECT checksum_sha256 FROM chat_upload_blobs WHERE channel_id = $1 AND message_id = $2 AND storage_key = $3',
+            [channelId, message.id, prior.storageKey]
+        );
+        const checksum = rows[0]?.checksum_sha256;
+        if (checksum && ((prior.name && prior.name !== file.originalname)
+            || checksum !== crypto.createHash('sha256').update(file.buffer).digest('hex'))) {
+            return res.status(409).json({
+                code: 'chat_upload_conflict',
+                error: 'Під цим ідентифікатором уже надіслано інший файл. Перевірте вкладення й надішліть його окремо.'
+            });
+        }
+    }
+    return res.status(200).json(message);
+}
+
 // POST /api/chat/channels/:id/upload — upload file to channel
 router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, async (req, res) => {
     try {
@@ -754,7 +776,7 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
         const clientKey = readClientMessageId(req.body.clientMessageId, res);
         if (clientKey === undefined) return;
         const existing = await findDuplicateClientMessage(channelId, userId, clientKey);
-        if (existing) return res.status(200).json(existing);
+        if (existing) return await respondToUploadReplay(res, existing, channelId, req.file);
 
         const announce = await require('../db').pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
         if (announce.rows[0]?.is_announce === true && !canPostChatAnnouncements(req.user)) {
@@ -780,6 +802,13 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
         const fileUrl = stored.publicUrl;
         const contentType = stored.kind;
         const isImage = contentType === 'image';
+        if (isImage && !await validRaster(file.buffer, stored.contentType)) {
+            return res.status(400).json({ error: 'Зображення пошкоджене або не відповідає формату. Виберіть інший файл.' });
+        }
+
+        if (contentType === 'file' && !validDocumentContainer(path.extname(file.originalname), file.buffer)) {
+            return res.status(400).json({ error: 'Файл пошкоджений або не відповідає формату документа чи архіву.' });
+        }
 
         const metadata = {
             file: {
@@ -807,7 +836,7 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
             file, storage: stored, clientMessageId: clientKey, replyTo
         });
         const { message, mentionedUserIds } = result;
-        if (result.duplicate) return res.status(200).json(message);
+        if (result.duplicate) return await respondToUploadReplay(res, message, channelId, file);
 
         fanOut({ via: 'upload', channelId, message, senderId: userId, actor: req.user, mentionedUserIds });
 

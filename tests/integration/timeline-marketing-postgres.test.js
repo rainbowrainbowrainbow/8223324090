@@ -10,6 +10,12 @@ test('timeline marketing: real PostgreSQL routes with authenticated fixture prin
     const fixture = await createFixture();
     const { pool, request } = fixture;
     try {
+        // Disposable empty tables used solely by the staff-availability query in a no-conflict check.
+        await pool.query(`CREATE TABLE staff (id int, is_active bool, hr_pool_status text, is_freelance bool, termination_date date);
+            CREATE TABLE staff_schedule (staff_id int, status text, date text);
+            CREATE TABLE hr_shifts (id int, staff_id int, shift_date date);
+            CREATE TABLE hr_shift_segments (id int, hr_shift_id int, planned_start time, planned_end time, sort_order int, profession_key text);
+            CREATE TABLE hr_shift_segment_roles (segment_id int, profession_key text);`);
         await t.test('birthday slots follow Afisha events, retain manual time and reject stale updates', async () => {
             const created = await request('POST', '/api/afisha', {
                 date: '2026-10-22', time: '14:00', title: 'Іменинники', type: 'birthday', duration: 90
@@ -26,28 +32,33 @@ test('timeline marketing: real PostgreSQL routes with authenticated fixture prin
             assert.equal(event.status, 201, JSON.stringify(event.body));
             birthday = (await byDate()).body.find(item => item.id === birthdayId);
             assert.equal(birthday.birthday_slots[0].time, '13:45');
-            const manual = await request('PATCH', `/api/afisha/${birthdayId}/birthday-slots/first`, {
+            // The first slot is based at 14:00 and allows a shift of up to 90 minutes.
+            const outside = await request('PATCH', `/api/afisha/${birthdayId}/birthday-slots/first`, {
                 mode: 'manual', time: '15:45', expectedMode: 'auto', expectedTime: '13:45'
+            });
+            assert.equal(outside.status, 400, JSON.stringify(outside.body));
+            const manual = await request('PATCH', `/api/afisha/${birthdayId}/birthday-slots/first`, {
+                mode: 'manual', time: '15:30', expectedMode: 'auto', expectedTime: '13:45'
             });
             assert.equal(manual.status, 200, JSON.stringify(manual.body));
             assert.deepEqual(manual.body.slots.map(slot => [slot.time, slot.mode]),
-                [['15:45', 'manual'], ['18:00', 'auto']]);
+                [['15:30', 'manual'], ['18:00', 'auto']]);
             const stale = await request('PATCH', `/api/afisha/${birthdayId}/birthday-slots/first`, {
-                mode: 'manual', time: '16:00', expectedMode: 'auto', expectedTime: '13:45'
+                mode: 'manual', time: '15:25', expectedMode: 'auto', expectedTime: '13:45'
             });
             assert.equal(stale.status, 409);
             assert.equal((await pool.query('SELECT mode, time FROM afisha_birthday_slots WHERE afisha_id=$1 AND slot_key=$2',
-                [birthdayId, 'first'])).rows[0].time, '15:45');
+                [birthdayId, 'first'])).rows[0].time, '15:30');
             const occupied = await request('POST', '/api/afisha/timeline', {
-                date: '2026-10-22', time: '15:45', duration: 15, title: 'Новий захід', type: 'event',
+                date: '2026-10-22', time: '15:30', duration: 15, title: 'Новий захід', type: 'event',
                 description: '', promotionId: null, lineIds: []
             });
             assert.equal(occupied.status, 201);
             birthday = (await byDate()).body.find(item => item.id === birthdayId);
-            assert.equal(birthday.birthday_slots[0].time, '15:45');
+            assert.equal(birthday.birthday_slots[0].time, '15:30');
             assert.equal(birthday.birthday_slots[0].conflict, true);
             const reset = await request('PATCH', `/api/afisha/${birthdayId}/birthday-slots/first`, {
-                mode: 'auto', expectedMode: 'manual', expectedTime: '15:45'
+                mode: 'auto', expectedMode: 'manual', expectedTime: '15:30'
             });
             assert.equal(reset.status, 200, JSON.stringify(reset.body));
             assert.equal(reset.body.slots[0].mode, 'auto');

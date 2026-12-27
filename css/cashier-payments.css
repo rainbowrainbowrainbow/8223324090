@@ -392,8 +392,6 @@
 }
 
 .cashier-catalog-line .cashier-catalog-price {
-    grid-column: 1 / -1;
-    grid-row: 2;
     min-height: 0;
     justify-content: flex-start;
     white-space: normal;
@@ -407,7 +405,6 @@
 }
 
 .cashier-catalog-line [data-catalog-line-total] {
-    grid-column: 2 / 4;
     text-align: right;
     align-self: center;
     overflow-wrap: anywhere;

@@ -127,13 +127,13 @@ async function preflight(base, token, payload, expectedStage = 'source') {
     return results;
 }
 
-async function updateTarget(base, token, target, value) {
+async function updateTarget(base, token, target, value, current) {
     await jsonRequest(base,
         `/api/catalogs/${encodeURIComponent(target.catalogId)}/pages/${encodeURIComponent(target.pageNumber)}`,
         {
             method: 'PUT',
             headers: headers(token, true),
-            body: JSON.stringify({ [target.field]: value })
+            body: JSON.stringify({ [target.field]: value, pageId: target.pageId, version: current.version ?? 1 })
         });
     for (let attempt = 0; attempt < 12; attempt += 1) {
         const page = await pageFor(base, token, target);
@@ -158,9 +158,9 @@ async function applyAll(base, token, payload) {
     const attempted = [];
     try {
         for (const target of payload.mapping.targets) {
-            await assertTargetStage(base, token, target, 'source');
+            const current = await assertTargetStage(base, token, target, 'source');
             attempted.push(target);
-            await updateTarget(base, token, target, target.recommendation.replacementValue);
+            await updateTarget(base, token, target, target.recommendation.replacementValue, current);
         }
     } catch (error) {
         const rollbackFailures = [];
@@ -170,7 +170,7 @@ async function applyAll(base, token, payload) {
                 if (Number(page.id) !== Number(target.pageId) || page.business_context !== 'event_genix') fail('ROLLBACK_IDENTITY_DRIFT');
                 if (page[target.field] === target.currentValue) continue;
                 if (page[target.field] !== target.recommendation.replacementValue) fail('ROLLBACK_VALUE_DRIFT');
-                await updateTarget(base, token, target, target.rollback.value);
+                await updateTarget(base, token, target, target.rollback.value, page);
             }
             catch (rollbackError) { rollbackFailures.push({ target, rollbackError }); }
         }
@@ -192,7 +192,10 @@ async function verifyApplied(base, token, payload) {
 
 async function rollbackAll(base, token, payload) {
     await preflight(base, token, payload, 'replacement');
-    for (const target of payload.mapping.targets) await updateTarget(base, token, target, target.rollback.value);
+    for (const target of payload.mapping.targets) {
+        const current = await assertTargetStage(base, token, target, 'replacement');
+        await updateTarget(base, token, target, target.rollback.value, current);
+    }
     return preflight(base, token, payload, 'source').catch(error => {
         if (error.code === 'PAGE_VERSION_DRIFT') return payload.mapping.targets.map(target => ({
             catalogName: target.catalogName,

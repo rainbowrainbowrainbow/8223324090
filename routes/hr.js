@@ -643,6 +643,38 @@ function broadcastRosterDates(values = [], userId = null) {
     }, null));
 }
 
+const { validDocumentContainer } = require('../services/fileUploadValidation');
+const { createHash } = require('node:crypto');
+const { claimHermesIdempotencyKey, storeHermesIdempotencyResponse } = require('../services/hermesIdempotency');
+
+function hrUploadScope(req, kind) {
+    const scope = [kind, hrBusinessContextFromRequest(req), req.user.id ?? req.user.username, req.params.id];
+    return 'hr-upload:' + createHash('sha256').update(JSON.stringify(scope)).digest('hex');
+}
+
+// Same transaction as the HR write. The receipt holds row IDs only.
+async function hrUploadReceipt(req, client, kind, files) {
+    const key = req.get('Idempotency-Key');
+    if (!key) return null;
+    if (!/^[\w.-]{1,128}$/.test(key)) throw Object.assign(new Error('Некоректний ключ завантаження.'), { statusCode: 400 });
+    const hash = data => createHash('sha256').update(data).digest('hex');
+    const inputs = files.map(file => [file.originalname, file.mimetype, hash(file.buffer)]);
+    const options = {
+        pool: client,
+        integrationId: hrUploadScope(req, kind),
+        idempotencyKey: key,
+        requestHash: hash(JSON.stringify([inputs, req.body]))
+    };
+    const claim = await claimHermesIdempotencyKey(options);
+    if (claim.state === 'replay') return { ids: claim.record.response_body.ids };
+    return {
+        async save(ids) {
+            const saved = await storeHermesIdempotencyResponse({ ...options, responseStatus: 200, responseBody: { ids } });
+            if (!saved) throw new Error('Missing HR upload receipt');
+        }
+    };
+}
+
 const RESUME_UPLOAD_LIMIT_BYTES = 5 * 1024 * 1024;
 const RESUME_UPLOAD_LIMIT_FILES = 3;
 const RESUME_TEXT_LIMIT = 50000;
@@ -687,6 +719,7 @@ function validateResumeUploadFile(file) {
 }
 
 const resumeUpload = multer({
+    defParamCharset: 'utf8',
     storage: multer.memoryStorage(),
     limits: {
         fileSize: RESUME_UPLOAD_LIMIT_BYTES,
@@ -704,8 +737,9 @@ const resumeUpload = multer({
 
 function handleResumeUpload(req, res, next) {
     resumeUpload.array('files', RESUME_UPLOAD_LIMIT_FILES)(req, res, (err) => {
+        if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, error: 'Максимальний розмір одного файлу резюме — 5 МБ.' });
         if (!err) return next();
-        const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : (err.statusCode || 400);
+        const status = err.statusCode || 400;
         const error = err.code === 'LIMIT_FILE_COUNT'
             ? `Можна додати не більше ${RESUME_UPLOAD_LIMIT_FILES} файлів`
             : (err.message || 'Не вдалося завантажити резюме');
@@ -4304,12 +4338,21 @@ async function writePrivateStaffRecord(req, work) {
 router.post('/staff/:id/documents', requireHrManage, handleStaffDocumentUpload, async (req, res) => {
     try {
         const created = await writePrivateStaffRecord(req, async client => {
+            const receipt = req.file ? await hrUploadReceipt(req, client, 'document', [req.file]) : null;
+            if (receipt?.ids) {
+                const documents = await listStaffDocuments(req.params.id, {}, client);
+                const data = documents.find(item => item.id === receipt.ids[0]);
+                if (!data) throw Object.assign(new Error('Стан документа змінився. Оновіть картку.'), { statusCode: 409 });
+                return { data };
+            }
             const record = await createStaffDocument(req.params.id, req.file, req.body, req.user?.username || null, client);
+            await receipt?.save([record.data.id]);
             await auditLog('staff_document_upload', Number(req.params.id), req.user?.username, record.audit, req.ip, client);
             return record;
         });
         res.json({ success: true, data: created.data });
     } catch (err) {
+        if (err.statusCode === 409) return res.status(409).json({ success: false, error: 'Стан документа змінився. Оновіть картку.' });
         log.error('POST /hr/staff/:id/documents error', err);
         res.status(err.statusCode || 500).json({ success: false, error: err.statusCode ? err.message : 'Помилка сервера' });
     }
@@ -10250,9 +10293,47 @@ router.post('/vacancies/:id/applications', requireHrManage, async (req, res) => 
         name, phone, telegram_username, telegram_id, source = 'manual', notes, salary_expectation, cv_url,
         birth_date, address, availability, experience, interview_notes, raw_application_text, parsed_payload
     } = req.body;
-    if (!name?.trim()) return res.status(400).json({ error: 'name обов\'язковий' });
+    const key = req.get('Idempotency-Key');
+    const recover = req.body.recoverPending === true;
+    if (recover && !key) return res.status(400).json({ error: 'Потрібен ключ заявки.' });
+    if (!recover && !name?.trim()) return res.status(400).json({ error: 'name обов\'язковий' });
+    let client;
     try {
-        const r = await pool.query(
+        // Check the original receipt under the existing staff, business and vacancy scope.
+        // Never trust a candidate ID from browser storage.
+        if (recover) {
+            res.set('Cache-Control', 'no-store');
+            const result = await pool.query(
+                `SELECT response_body FROM integration_idempotency_keys
+                 WHERE integration_id=$1 AND idempotency_key=$2 AND expires_at > NOW()`,
+                [hrUploadScope(req, 'application'), key]
+            );
+            const id = result.rows[0]?.response_body?.ids?.[0];
+            if (!id) return res.json({ success: true, application: null });
+            const saved = await pool.query(
+                `SELECT id, name, (SELECT count(*)::int FROM job_application_resume_files WHERE application_id=a.id) AS file_count
+                 FROM job_applications a WHERE id=$1 AND vacancy_id=$2`, [id, req.params.id]
+            );
+            if (!saved.rowCount) return res.status(409).json({ error: 'Заявка вже недоступна. Перевірте список кандидатів.' });
+            return res.json({ success: true, application: saved.rows[0] });
+        }
+
+        let receipt;
+        if (key) {
+            client = await pool.connect();
+            await client.query('BEGIN');
+            receipt = await hrUploadReceipt(req, client, 'application', []);
+            if (receipt.ids) {
+                const saved = await client.query(
+                    'SELECT * FROM job_applications WHERE id=$1 AND vacancy_id=$2',
+                    [receipt.ids[0], req.params.id]
+                );
+                await client.query('COMMIT');
+                if (!saved.rowCount) return res.status(409).json({ error: 'Заявка вже недоступна. Перевірте список кандидатів.' });
+                return res.json({ success: true, application: saved.rows[0], replayed: true });
+            }
+        }
+        const r = await (client || pool).query(
             `INSERT INTO job_applications
                 (vacancy_id,name,phone,telegram_username,telegram_id,source,notes,salary_expectation,cv_url,added_by,
                  birth_date,address,availability,experience,interview_notes,raw_application_text,parsed_payload)
@@ -10261,8 +10342,19 @@ router.post('/vacancies/:id/applications', requireHrManage, async (req, res) => 
              source, notes||null, salary_expectation||null, cv_url||null, req.user?.username||null,
              birth_date || null, address || null, availability || null, experience || null, interview_notes || null,
              raw_application_text || null, parsed_payload ? JSON.stringify(parsed_payload) : null]);
+        if (receipt) {
+            await receipt.save([r.rows[0].id]);
+            await client.query('COMMIT');
+        }
         res.json({ success: true, application: r.rows[0] });
-    } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
+    } catch (err) {
+        if (client) await client.query('ROLLBACK').catch(() => {});
+        if (err.statusCode === 409) return res.status(409).json({ error: 'Дані заявки змінилися. Перевірте збереження перед повтором.' });
+        if (err.statusCode === 400) return res.status(400).json({ error: err.message });
+        res.status(500).json({ error: 'Не вдалося підтвердити створення заявки.' });
+    } finally {
+        client?.release();
+    }
 });
 
 router.get('/applications/:id/resume-files', async (req, res) => {
@@ -10279,6 +10371,7 @@ router.get('/applications/:id/resume-files', async (req, res) => {
 });
 
 router.post('/applications/:id/resume-files', requireHrManage, handleResumeUpload, async (req, res) => {
+    let client;
     try {
         const appId = parseInt(req.params.id, 10);
         const files = Array.isArray(req.files) ? req.files : [];
@@ -10287,11 +10380,30 @@ router.post('/applications/:id/resume-files', requireHrManage, handleResumeUploa
         const app = await pool.query('SELECT id, raw_application_text, cv_url FROM job_applications WHERE id=$1 LIMIT 1', [appId]);
         if (!app.rows.length) return res.status(404).json({ error: 'Not found' });
 
+        for (const [index, file] of files.entries()) {
+            if (!file.buffer?.length) return res.status(400).json({ success: false, error: `Файл №${index + 1} порожній. Пакет не збережено.` });
+            if (!validDocumentContainer(resumeFileExt(file), file.buffer)) {
+                return res.status(422).json({ success: false, error: `Файл №${index + 1} пошкоджений або не відповідає формату резюме. Пакет не збережено.` });
+            }
+        }
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const receipt = await hrUploadReceipt(req, client, 'resume', files);
+        if (receipt?.ids) {
+            const saved = await client.query(
+                `SELECT id, application_id, original_name, mime_type, file_ext, file_size,
+                        extracted_text, extraction_status, extraction_note, uploaded_by, created_at
+                 FROM job_application_resume_files WHERE application_id=$1 AND id=ANY($2::int[])
+                 ORDER BY array_position($2::int[],id)`, [appId, receipt.ids]);
+            await client.query('COMMIT');
+            if (saved.rows.length !== receipt.ids.length) return res.status(409).json({ success: false, error: 'Стан вкладень змінився.' });
+            return res.json({ success: true, files: saved.rows.map(resumeFileMeta), extracted_text_appended: saved.rows.some(row => row.extracted_text) });
+        }
         const inserted = [];
         for (const file of files) {
             const ext = resumeFileExt(file);
             const extraction = extractResumeText(file);
-            const row = await pool.query(
+            const row = await client.query(
                 `INSERT INTO job_application_resume_files
                     (application_id, original_name, mime_type, file_ext, file_size, file_data,
                      extracted_text, extraction_status, extraction_note, uploaded_by)
@@ -10319,7 +10431,7 @@ router.post('/applications/:id/resume-files', requireHrManage, handleResumeUploa
             .map(file => `Імпортовано з файлу ${file.original_name}:\n${file.extracted_text}`);
         const appendedText = extractedBlocks.length ? extractedBlocks.join('\n\n') : null;
         const firstDownloadUrl = inserted[0]?.download_url || null;
-        await pool.query(
+        await client.query(
             `UPDATE job_applications
              SET raw_application_text = CASE
                     WHEN $2::text IS NULL THEN raw_application_text
@@ -10332,14 +10444,21 @@ router.post('/applications/:id/resume-files', requireHrManage, handleResumeUploa
             [appId, appendedText, firstDownloadUrl]
         );
 
+        await receipt?.save(inserted.map(item => item.id));
+        await client.query('COMMIT');
         res.json({
             success: true,
             files: inserted,
             extracted_text_appended: Boolean(appendedText)
         });
     } catch (err) {
+        if (client) await client.query('ROLLBACK').catch(() => {});
+        if (err.statusCode === 409) return res.status(409).json({ success: false, error: 'Пакет файлів змінився. Повторно виберіть файли.' });
+        if (err.statusCode === 400) return res.status(400).json({ success: false, error: err.message });
         log.error('POST /applications/:id/resume-files', err);
         res.status(500).json({ error: 'Internal server error' });
+    } finally {
+        client?.release();
     }
 });
 

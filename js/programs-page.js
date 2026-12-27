@@ -2190,6 +2190,28 @@ function readMenuImageFileAsDataUrl(file) {
     });
 }
 
+const pendingMenuFiles = new Map();
+
+async function menuFileReceipt(key, file) {
+    // Keep only the operation key and a digest across reloads, never the file or prompt.
+    const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+    const identity = [key, window.AppState?.currentUser?.id, file.name, await digest(await file.arrayBuffer())];
+    const slot = 'menu-file:' + await digest(new TextEncoder().encode(JSON.stringify(identity)));
+    let entry = pendingMenuFiles.get(slot);
+    try { entry ||= JSON.parse(sessionStorage.getItem(slot)); } catch (_) {}
+    if (!(entry?.expires > Date.now())) entry = { key: crypto.randomUUID(), expires: Date.now() + 86400000 };
+    pendingMenuFiles.set(slot, entry);
+    try { sessionStorage.setItem(slot, JSON.stringify(entry)); } catch (_) {}
+    return {
+        key: entry.key,
+        clear() {
+            pendingMenuFiles.delete(slot);
+            try { sessionStorage.removeItem(slot); } catch (_) {}
+        }
+    };
+}
+
 async function createKitchenMenuExternalDraft(productId, trigger = null, source = '') {
     if (!guardProductWrite('зберегти ручний draft фото меню')) return;
     const businessContext = getProductApiBusinessContext();
@@ -2237,8 +2259,14 @@ async function createKitchenMenuExternalDraft(productId, trigger = null, source 
             showNotification(message, 'error');
             return;
         }
+        if (!file.size) {
+            const message = 'Файл порожній. Оберіть інше фото.';
+            setKitchenMenuImageManualStatus(panel, message, 'error');
+            showNotification(message, 'error');
+            return;
+        }
         if (file.size > MENU_IMAGE_MANUAL_MAX_FILE_BYTES) {
-            const message = 'Файл завеликий. Максимум 12 MB';
+            const message = 'Файл завеликий. Максимум 12 МіБ';
             setKitchenMenuImageManualStatus(panel, message, 'error');
             showNotification(message, 'error');
             return;
@@ -2259,6 +2287,7 @@ async function createKitchenMenuExternalDraft(productId, trigger = null, source 
         if (typeof apiCreateProductMenuExternalDraft !== 'function') {
             throw new Error('Menu image external draft API is not available');
         }
+        let receipt;
         const payload = {
             businessContext,
             prompt: buildKitchenMenuImagePrompt(product, { size, style }),
@@ -2269,7 +2298,11 @@ async function createKitchenMenuExternalDraft(productId, trigger = null, source 
             source: 'manual'
         };
         if (file) {
-            payload.imageBase64 = await readMenuImageFileAsDataUrl(file);
+            receipt = await menuFileReceipt(key, file);
+            if (!panel.isConnected || businessContext !== getProductApiBusinessContext()
+                || panel.dataset.menuImageProduct !== String(productId)) return;
+            payload.file = file;
+            payload.uploadKey = receipt.key;
         } else {
             payload.imageUrl = imageUrl;
         }
@@ -2277,6 +2310,7 @@ async function createKitchenMenuExternalDraft(productId, trigger = null, source 
         const result = await apiCreateProductMenuExternalDraft(productId, payload);
         if (!result?.success) {
             if (result?.code === 'MENU_IMAGE_DRAFT_CHANGED') {
+                receipt?.clear();
                 if (result.product && String(result.product.id) === String(productId)
                     && businessContext === getProductApiBusinessContext()
                     && getProductApiBusinessContext(result.product.businessContext || result.product.business_context || businessContext) === businessContext) {
@@ -2288,6 +2322,7 @@ async function createKitchenMenuExternalDraft(productId, trigger = null, source 
             }
             throw Object.assign(new Error(result?.error || 'Не вдалося зберегти manual draft фото меню'), { code: result?.code });
         }
+        receipt?.clear();
         clearMenuImageGenerationFeedback(businessContext, productId);
         if (result.product && businessContext === getProductApiBusinessContext()) updateProductInState(result.product);
         if (fileInput) fileInput.value = '';

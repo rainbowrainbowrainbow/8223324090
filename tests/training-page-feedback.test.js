@@ -73,3 +73,25 @@ test('a lost quiz response resends one frozen attempt while reopening the test s
     assert.notEqual(attempts[3].attemptId, attempts[0].attemptId);
     assert.deepEqual(attempts[3].answers, attempts[0].answers);
 });
+
+test('an older article response or error cannot replace the currently selected materials', async t => {
+    const { window } = new JSDOM('<div id="articlesGrid"></div>', {
+        url: 'https://example.invalid/training', runScripts: 'outside-only'
+    });
+    t.after(() => window.close());
+    window.console.error = () => {};
+    window.eval(source.replace('void initializeTrainingPage();',
+        'window.readMaterials = role => { currentRole = role; return loadArticles(); };'));
+    const response = title => ({
+        ok: true, json: async () => ({ articles: [{ id: 1, title, role: 'all', difficulty: 'beginner' }] })
+    });
+    for (const late of [response('Older'), { ok: false, status: 500 }]) {
+        const first = Promise.withResolvers();
+        window.apiFetchWithAuthRetry = async url => url.includes('role=animator') ? first.promise : response('Latest');
+        const pending = window.readMaterials('animator');
+        await window.readMaterials('manager');
+        first.resolve(late);
+        await pending;
+        assert.equal(window.document.querySelector('.article-title')?.textContent, 'Latest');
+    }
+});

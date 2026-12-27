@@ -147,11 +147,28 @@ test('publication checks live identity, creates one receipt and refuses a confli
 });
 
 test('Wave 1 notes follow verified live metadata and retain the previous release', async () => {
-    const running = { ...live, version: '0.86.57', releaseLabel: 'Афіша, файли, каталоги та знижки', testMode: false };
+    const running = { ...live, commitSha: 'f48df64d616837a667c7849f2931d27ba143749d', version: '0.86.57', releaseLabel: 'Афіша, файли, каталоги та знижки', testMode: false };
     const open = metadata => createCatalog({ live: metadata, fetchImpl: async () => Response.json([]) });
     const page = await open(running)();
     assert.match(page.html, /v0\.86\.57.*Знижки й промокоди.*v0\.86\.56.*v0\.86\.55/s);
-    for (const override of [{ testMode: true }, { sourceBranch: 'other' }, { deploymentMetadata: {} }]) {
+    for (const override of [{ commitSha: 'b'.repeat(40) }, { testMode: true }, { sourceBranch: 'other' }, { deploymentMetadata: {} }]) {
         assert.equal(await open({ ...running, ...override })({ version: running.version }), null);
     }
+});
+
+test('the verified .57 archive keeps the expanded notes after a short publication and on later releases', async () => {
+    const item = require('../services/changelog-releases.json').find(row => row.version === '0.86.57');
+    assert.equal(item.sha, 'f48df64d616837a667c7849f2931d27ba143749d');
+    const short = { ...item, notes: [{ title: 'Short', text: 'Short version' }] };
+    const remote = { ...release, tag_name: TAG_PREFIX + item.version, target_commitish: item.sha, body: releaseBody(short) };
+    const catalog = createCatalog({ live: { ...live, version: '0.86.58' }, fetchImpl: async () => Response.json([remote]) });
+    const page = await catalog({ version: item.version, archive: true, year: '2026' });
+    assert.match(page.html, /Арт-директор.*резюме/s);
+    assert.match(page.html, /Імпорт звітів CSV/);
+    assert.doesNotMatch(page.html, /Short version/);
+    assert.match(await catalog({ format: 'markdown' }), /Імпорт звітів CSV/);
+    const old = createCatalog({ live: { ...live, version: '0.86.56' }, fetchImpl: async () => Response.json([remote]) });
+    await old();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(await old({ version: item.version }), null);
 });

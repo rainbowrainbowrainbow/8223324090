@@ -14,6 +14,9 @@ const { installRevenueResponseShaper } = require('../services/revenueAccessPolic
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const log = createLogger('Procurement');
+const {
+    buildHermesRequestHash, claimHermesIdempotencyKey, storeHermesIdempotencyResponse
+} = require('../services/hermesIdempotency');
 
 // RBAC: Procurement — management + admin only
 router.use(requireLegacyBusinessSurface('contractors_procurement'));
@@ -62,10 +65,31 @@ function toOptionalInt(value) {
     return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-function toMoney(value) {
-    if (value === undefined || value === null || value === '') return 0;
-    const n = Number(value);
-    return Number.isFinite(n) && n >= 0 ? n : 0;
+function procurementNumber(value, field, { min = 0, decimal = false } = {}) {
+    const raw = typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '';
+    const valid = decimal ? /^\d+(?:[.,]\d{1,2})?$/.test(raw) : /^\d+$/.test(raw);
+    const number = Number(raw.replace(',', '.'));
+    if (!valid || number < min || number > 2147483647 || (decimal && Math.round(number) > 2147483647)) {
+        const error = httpError(400, decimal ? 'Перевірте ціну. Дозволено до двох знаків після коми.'
+            : min ? 'Кількість має бути додатним цілим числом.' : 'Вкажіть ціле невід’ємне число в допустимих межах.');
+        error.field = field;
+        throw error;
+    }
+    return number;
+}
+
+function procurementFailure(res, err) {
+    const conflict = err.code === 'IDEMPOTENCY_KEY_CONFLICT' || err.code === 'IDEMPOTENCY_KEY_IN_PROGRESS';
+    const status = conflict ? 409 : err.code === '22003' ? 400 : err.statusCode || 500;
+    const error = conflict ? 'Ця дія вже оброблена з іншими даними. Оновіть закупівлю.'
+        : err.code === '22003' ? 'Перевищено допустиму кількість або загальну суму.'
+        : status === 500 ? 'Internal server error' : err.message;
+    return res.status(status).json({ success: false, field: err.field, error });
+}
+
+async function lockProcurementList(client, id) {
+    const list = await client.query('SELECT id FROM procurement_lists WHERE id = $1 FOR UPDATE', [id]);
+    if (!list.rowCount) throw httpError(404, 'Закупівлю не знайдено.');
 }
 
 const PROCUREMENT_SUBSTITUTION_SELECT = `(
@@ -163,7 +187,9 @@ router.post('/from-stock-item/:stockItemId', requireProcurementRevenue, async (r
             consumable: 'cleaning', office: 'admin', food: 'cafe', tech: 'tech'
         };
         const deficit = Math.max(Number(item.min_quantity || 0) - Number(item.quantity || 0), 1);
-        const quantity = Number(req.body.quantity || deficit);
+        const quantity = procurementNumber(req.body.quantity === undefined ? deficit : req.body.quantity, 'quantity', { min: 1 });
+        const estimate = procurementNumber(item.purchase_unit_price ?? 0, 'estimatedPrice', { decimal: true });
+        if (!Number.isInteger(estimate)) throw httpError(400, 'Планову ціну потрібно вказати у цілих гривнях.');
         const targetLocationId = toOptionalInt(req.body.targetLocationId) || item.location_id || null;
         const contractorId = toOptionalInt(req.body.contractorId) || item.preferred_contractor_id || null;
         const source = req.body.source === 'kitchen_tech_card' ? 'kitchen_tech_card' : 'low_stock';
@@ -205,13 +231,13 @@ router.post('/from-stock-item/:stockItemId', requireProcurementRevenue, async (r
             item.name,
             quantity,
             item.unit,
-            item.purchase_unit_price || 0,
+            estimate,
             (req.body.notes || `Потрібно поповнити склад ${item.location_name || ''}`).trim(),
             source
         ]);
 
+        await recalcTotals(list.rows[0].id, client);
         await client.query('COMMIT');
-        await recalcTotals(list.rows[0].id);
         res.status(201).json({
             success: true,
             list: mapListRow(list.rows[0]),
@@ -220,7 +246,7 @@ router.post('/from-stock-item/:stockItemId', requireProcurementRevenue, async (r
     } catch (err) {
         await client.query('ROLLBACK');
         log.error('POST /from-stock-item error', err);
-        res.status(500).json({ success: false, error: 'Internal server error' });
+        return procurementFailure(res, err);
     } finally {
         client.release();
     }
@@ -439,6 +465,7 @@ router.delete('/:id', async (req, res) => {
 
 // POST /api/procurement/:id/items — add item to list
 router.post('/:id/items', requireProcurementRevenueFieldWrite, async (req, res) => {
+    const client = await pool.connect();
     try {
         const { id } = req.params;
         const {
@@ -446,17 +473,15 @@ router.post('/:id/items', requireProcurementRevenueFieldWrite, async (req, res) 
             estimatedPrice, notes, note, triggerSource
         } = req.body;
 
-        // Check list exists
-        const list = await pool.query('SELECT id, status FROM procurement_lists WHERE id = $1', [id]);
-        if (list.rows.length === 0) {
-            return res.status(404).json({ error: 'Procurement list not found' });
-        }
-
+        if (quantity !== undefined) procurementNumber(quantity, 'quantity', { min: 1 });
+        if (estimatedPrice !== undefined) procurementNumber(estimatedPrice, 'estimatedPrice');
+        await client.query('BEGIN');
+        await lockProcurementList(client, id);
         if (!name || typeof name !== 'string' || name.trim().length === 0) {
-            return res.status(400).json({ error: 'name is required' });
+            throw httpError(400, 'name is required');
         }
 
-        const result = await pool.query(`
+        const result = await client.query(`
             INSERT INTO procurement_items (
                 list_id, stock_id, warehouse_stock_id, contractor_id, name, quantity,
                 unit, estimated_price, notes, note, trigger_source
@@ -469,26 +494,31 @@ router.post('/:id/items', requireProcurementRevenueFieldWrite, async (req, res) 
             toOptionalInt(warehouseStockId || stockId),
             toOptionalInt(contractorId),
             name.trim(),
-            quantity || 1,
+            quantity === undefined ? 1 : quantity,
             unit || 'шт',
-            estimatedPrice || 0,
+            estimatedPrice === undefined ? 0 : estimatedPrice,
             notes || null,
             note || notes || null,
             triggerSource || 'manual'
         ]);
 
         // Recalculate total estimated
-        await recalcTotals(id);
+        await recalcTotals(id, client);
+        await client.query('COMMIT');
 
         res.status(201).json({ success: true, item: mapItemRow(result.rows[0]) });
     } catch (err) {
+        await client.query('ROLLBACK');
         log.error('POST /:id/items error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return procurementFailure(res, err);
+    } finally {
+        client.release();
     }
 });
 
 // PUT /api/procurement/:id/items/:itemId — update item
 router.put('/:id/items/:itemId', requireProcurementRevenue, async (req, res) => {
+    const client = await pool.connect();
     try {
         const { id, itemId } = req.params;
         const {
@@ -496,15 +526,23 @@ router.put('/:id/items/:itemId', requireProcurementRevenue, async (req, res) => 
             notes, note, contractorId, warehouseStockId, stockId
         } = req.body;
 
-        const existing = await pool.query(
-            'SELECT * FROM procurement_items WHERE id = $1 AND list_id = $2', [itemId, id]
+        if (quantity !== undefined) procurementNumber(quantity, 'quantity', { min: 1 });
+        if (estimatedPrice !== undefined) procurementNumber(estimatedPrice, 'estimatedPrice');
+        if (actualPrice !== undefined && actualPrice !== null) procurementNumber(actualPrice, 'actualPrice');
+        await client.query('BEGIN');
+        await lockProcurementList(client, id);
+        const existing = await client.query(
+            'SELECT * FROM procurement_items WHERE id = $1 AND list_id = $2 FOR UPDATE', [itemId, id]
         );
         if (existing.rows.length === 0) {
-            return res.status(404).json({ error: 'Item not found' });
+            throw httpError(404, 'Item not found');
         }
 
         const cur = existing.rows[0];
-        const result = await pool.query(`
+        if (quantity !== undefined && Number(quantity) < Number(cur.received_quantity)) {
+            throw httpError(409, 'Кількість менша за вже отриману.');
+        }
+        const result = await client.query(`
             UPDATE procurement_items SET
                 name = $1, quantity = $2, unit = $3,
                 estimated_price = $4, actual_price = $5,
@@ -526,30 +564,41 @@ router.put('/:id/items/:itemId', requireProcurementRevenue, async (req, res) => 
             itemId
         ]);
 
-        await recalcTotals(id);
+        await recalcTotals(id, client);
+        await client.query('COMMIT');
 
         res.json({ success: true, item: mapItemRow(result.rows[0]) });
     } catch (err) {
+        await client.query('ROLLBACK');
         log.error('PUT /:id/items/:itemId error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return procurementFailure(res, err);
+    } finally {
+        client.release();
     }
 });
 
 // DELETE /api/procurement/:id/items/:itemId — remove item
 router.delete('/:id/items/:itemId', requireProcurementRevenue, async (req, res) => {
+    const client = await pool.connect();
     try {
         const { id, itemId } = req.params;
-        const result = await pool.query(
+        await client.query('BEGIN');
+        await lockProcurementList(client, id);
+        const result = await client.query(
             'DELETE FROM procurement_items WHERE id = $1 AND list_id = $2 RETURNING id', [itemId, id]
         );
         if (result.rows.length === 0) {
-            return res.status(404).json({ error: 'Item not found' });
+            throw httpError(404, 'Item not found');
         }
-        await recalcTotals(id);
+        await recalcTotals(id, client);
+        await client.query('COMMIT');
         res.json({ success: true });
     } catch (err) {
+        await client.query('ROLLBACK');
         log.error('DELETE /:id/items/:itemId error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return procurementFailure(res, err);
+    } finally {
+        client.release();
     }
 });
 
@@ -563,15 +612,42 @@ router.post('/:id/items/:itemId/receive', requireProcurementRevenue, requireProc
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
-        const result = await receiveProcurementItem(client, req.params.id, req.params.itemId, req.body, req.user.username);
+        const { id, itemId } = req.params;
+        const body = req.body || {};
+        const operationId = body.operationId ?? req.get('Idempotency-Key');
+        let claim;
+        if (operationId !== undefined) {
+            if (typeof operationId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(operationId)) {
+                throw httpError(400, 'Некоректний ідентифікатор приймання.');
+            }
+            claim = {
+                pool: client,
+                integrationId: 'procurement-receipt',
+                idempotencyKey: operationId,
+                requestHash: buildHermesRequestHash({
+                    path: '/procurement/' + id + '/items/' + itemId + '/receive',
+                    body: { actor: req.user.id ?? req.user.username, input: body }
+                })
+            };
+            const prior = await claimHermesIdempotencyKey(claim);
+            if (prior.state === 'replay') {
+                await client.query('COMMIT');
+                return res.json({ ...prior.record.response_body, replayed: true });
+            }
+        }
+        await lockProcurementList(client, id);
+        const result = await receiveProcurementItem(client, id, itemId, body, req.user.username);
+        await recalcTotals(id, client);
+        const response = { success: true, ...result };
+        if (claim && !await storeHermesIdempotencyResponse({
+            ...claim, responseStatus: 200, responseBody: response
+        })) throw new Error('Receipt confirmation could not be saved');
         await client.query('COMMIT');
-        await recalcTotals(req.params.id);
-        res.json({ success: true, ...result });
+        res.json(response);
     } catch (err) {
         await client.query('ROLLBACK');
         log.error('POST /:id/items/:itemId/receive error', err);
-        const status = err.statusCode || 500;
-        res.status(status).json({ success: false, error: status === 500 ? 'Internal server error' : err.message });
+        return procurementFailure(res, err);
     } finally {
         client.release();
     }
@@ -591,17 +667,19 @@ router.post('/:id/complete', requireProcurementRevenue, async (req, res) => {
         }
 
         // Get all items
-        const items = await client.query('SELECT * FROM procurement_items WHERE list_id = $1', [id]);
+        const items = await client.query('SELECT * FROM procurement_items WHERE list_id = $1 ORDER BY id FOR UPDATE', [id]);
 
         // Receive each open item into its target warehouse location.
         let restockedCount = 0;
         for (const item of items.rows) {
-            if (!item.is_purchased) {
-                await receiveProcurementItem(client, id, item.id, {}, req.user.username);
+            const remaining = Number(item.quantity) - Number(item.received_quantity ?? 0);
+            if (!item.is_purchased && remaining > 0) {
+                await receiveProcurementItem(client, id, item.id, { receivedQty: remaining }, req.user.username);
                 restockedCount++;
             }
         }
 
+        await recalcTotals(id, client);
         // Update list status
         await client.query(
             `UPDATE procurement_lists SET status = 'delivered', updated_at = NOW() WHERE id = $1`,
@@ -615,7 +693,7 @@ router.post('/:id/complete', requireProcurementRevenue, async (req, res) => {
     } catch (err) {
         await client.query('ROLLBACK');
         log.error('POST /:id/complete error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return procurementFailure(res, err);
     } finally {
         client.release();
     }
@@ -935,8 +1013,22 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
     if (!itemResult.rowCount) throw httpError(404, 'Procurement item not found');
 
     const item = itemResult.rows[0];
-    const receivedQty = Number(body.receivedQty || body.receivedQuantity || item.quantity || 1);
-    if (!Number.isFinite(receivedQty) || receivedQty <= 0) throw httpError(400, 'receivedQty must be positive');
+    const receivedQty = procurementNumber(body.receivedQty === undefined ? body.receivedQuantity : body.receivedQty,
+        'receivedQty', { min: 1 });
+    if (body.receivedQuantity !== undefined && procurementNumber(body.receivedQuantity, 'receivedQuantity', { min: 1 }) !== receivedQty) {
+        throw httpError(400, 'Кількості приймання суперечать одна одній.');
+    }
+    const received = Number(item.received_quantity ?? 0);
+    if (body.expectedReceivedQuantity !== undefined
+        && procurementNumber(body.expectedReceivedQuantity, 'expectedReceivedQuantity') !== received) {
+        throw httpError(409, 'Позицію вже змінено. Оновіть закупівлю.');
+    }
+    if (receivedQty > Number(item.quantity) - received) {
+        throw httpError(409, 'Кількість перевищує неотриманий залишок позиції.');
+    }
+    const priorPrice = received > 0 ? item.final_price : null;
+    const finalPrice = procurementNumber(body.finalPrice === undefined
+        ? priorPrice ?? item.actual_price ?? item.estimated_price ?? 0 : body.finalPrice, 'finalPrice', { decimal: true });
 
     const requestedLocationId = toOptionalInt(body.locationId) || item.target_location_id || null;
     const locationId = requestedLocationId || await resolveDefaultLocationId(client);
@@ -946,15 +1038,15 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
         stock_id: body.stockId || item.stock_id
     }, locationId, username);
 
-    const finalPrice = body.finalPrice !== undefined
-        ? toMoney(body.finalPrice)
-        : toMoney(item.actual_price || item.final_price || item.estimated_price);
+    if (Number(stock.quantity) + receivedQty > 2147483647) {
+        throw httpError(409, 'Залишок складу перевищить допустиму межу.');
+    }
     const contractorId = toOptionalInt(body.contractorId) || item.contractor_id || item.list_contractor_id || null;
 
     const updatedStock = await client.query(
         `UPDATE warehouse_stock
          SET quantity = quantity + $1,
-             purchase_unit_price = CASE WHEN $2 > 0 THEN $2 ELSE purchase_unit_price END,
+             purchase_unit_price = CASE WHEN $2::numeric > 0 THEN $2::numeric ELSE purchase_unit_price END,
              preferred_contractor_id = COALESCE(preferred_contractor_id, $3),
              updated_at = NOW(),
              updated_by = $4
@@ -983,7 +1075,7 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
          SET stock_id = $1,
              warehouse_stock_id = $1,
              contractor_id = COALESCE(contractor_id, $2),
-             is_purchased = true,
+             is_purchased = (is_purchased OR COALESCE(received_quantity, 0) + $3 >= quantity),
              received_quantity = COALESCE(received_quantity, 0) + $3,
              final_price = $4::numeric,
              actual_price = ROUND($4::numeric)::int,
@@ -1038,14 +1130,14 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
     };
 }
 
-async function recalcTotals(listId) {
-    await pool.query(`
+async function recalcTotals(listId, client = pool) {
+    await client.query(`
         UPDATE procurement_lists SET
             total_estimated = COALESCE((
-                SELECT SUM(quantity * estimated_price) FROM procurement_items WHERE list_id = $1
+                SELECT SUM(quantity::bigint * estimated_price) FROM procurement_items WHERE list_id = $1
             ), 0),
             total_actual = COALESCE((
-                SELECT SUM(quantity * COALESCE(actual_price, estimated_price))
+                SELECT SUM(quantity::bigint * COALESCE(actual_price, estimated_price))
                 FROM procurement_items WHERE list_id = $1 AND is_purchased = true
             ), 0),
             updated_at = NOW()

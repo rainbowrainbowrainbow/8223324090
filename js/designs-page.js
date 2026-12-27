@@ -9,6 +9,8 @@ const PRODUCTS_API = '/api/products';
 // --- State ---
 let designs = [];
 let collections = [];
+let collectionsLoadState = 'loading';
+let collectionsLoadSequence = 0;
 let allTags = [];
 let totalDesigns = 0;
 let currentOffset = 0;
@@ -89,6 +91,13 @@ async function initPage() {
     setupDesignGridActions();
     syncDesignGuideEntry();
 
+    // The authenticated collections view can show its own loading and retry states.
+    const showCollections = activeTab === 'collections';
+    const revealPage = () => {
+        if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
+        else if (typeof Sidebar !== 'undefined' && Sidebar.markShellReady) Sidebar.markShellReady();
+    };
+    if (showCollections) revealPage();
     await Promise.allSettled([
         loadDesigns(),
         loadCollections(),
@@ -97,8 +106,7 @@ async function initPage() {
 
     renderTagChips();
     updateCollectionFilters();
-    if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
-    else if (typeof Sidebar !== 'undefined' && Sidebar.markShellReady) Sidebar.markShellReady();
+    if (!showCollections) revealPage();
 }
 
 // ==========================================
@@ -341,10 +349,24 @@ function syncDesignGuideEntry() {
 }
 
 async function loadCollections() {
-    const res = await apiFetch(`${API}/collections`);
-    if (!res) return;
-    collections = await res.json();
-    document.getElementById('countCollections').textContent = collections.length;
+    const request = ++collectionsLoadSequence;
+    collectionsLoadState = 'loading';
+    if (activeTab === 'collections') renderCollections();
+    try {
+        const res = await apiFetch(`${API}/collections`);
+        if (!res?.ok) throw new Error('Collections unavailable');
+        const items = await res.json();
+        if (request !== collectionsLoadSequence) return;
+        if (!Array.isArray(items)) throw new Error('Invalid collections');
+        collections = items;
+        collectionsLoadState = 'ready';
+    } catch {
+        if (request !== collectionsLoadSequence) return;
+        collectionsLoadState = 'error';
+    }
+    document.getElementById('countCollections').textContent =
+        collectionsLoadState === 'ready' ? collections.length : '—';
+    if (activeTab === 'collections') renderCollections();
 }
 
 async function loadTags() {
@@ -1130,7 +1152,6 @@ function setupCollections() {
         if (res && res.ok) {
             document.getElementById('newCollectionName').value = '';
             await loadCollections();
-            renderCollections();
             updateCollectionFilters();
             showNotification('Колекцію створено');
         }
@@ -1139,6 +1160,18 @@ function setupCollections() {
 
 function renderCollections() {
     const grid = document.getElementById('collectionsGrid');
+    if (collectionsLoadState === 'loading') {
+        grid.innerHTML = '<div class="empty-state" role="status">Завантаження колекцій…</div>';
+        return;
+    }
+    if (collectionsLoadState === 'error') {
+        grid.innerHTML = '<div class="empty-state" role="alert">Не вдалося завантажити колекції. <button type="button" class="btn-secondary">Повторити</button></div>';
+        grid.querySelector('button').addEventListener('click', async () => {
+            await loadCollections();
+            if (collectionsLoadState === 'ready') updateCollectionFilters();
+        });
+        return;
+    }
     if (collections.length === 0) {
         grid.innerHTML = '<div class="empty-state"><span>📁</span>Немає колекцій. Створіть першу!</div>';
         return;
@@ -1172,7 +1205,6 @@ async function deleteCollection(id) {
     if (!await confirmModal('Видалити колекцію? Дизайни збережуться.', { type: 'danger', okText: 'Видалити' })) return;
     await apiFetch(`${API}/collections/${id}`, { method: 'DELETE' });
     await loadCollections();
-    renderCollections();
     updateCollectionFilters();
     showNotification('Колекцію видалено');
 }

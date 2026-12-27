@@ -9,6 +9,7 @@
 
     let currentRole = 'all';
     let articlesData = [];
+    let articlesRequest = 0;
     let testsData = [];
     let currentUser = null;
     let onboardingLoaded = false;
@@ -311,12 +312,14 @@
 
     // ═══ Tab 1: Materials ═══
     async function loadArticles() {
+        const request = ++articlesRequest;
         const grid = document.getElementById('articlesGrid');
         try {
             const roleParam = currentRole !== 'all' ? `?role=${currentRole}` : '';
             const res = await trainingRequest(API + '/api/training/knowledge-base' + roleParam, { headers });
             if (!res.ok) throw new Error('Failed');
             const data = await res.json();
+            if (request !== articlesRequest) return;
             articlesData = data.articles || [];
 
             if (articlesData.length === 0) {
@@ -348,6 +351,7 @@
                 card.addEventListener('click', () => openArticle(parseInt(card.dataset.id)));
             });
         } catch (e) {
+            if (request !== articlesRequest) return;
             console.error('Articles error', e);
             grid.innerHTML = '<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-text">Помилка завантаження</div></div>';
         }

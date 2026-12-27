@@ -208,11 +208,16 @@ async function initPage() {
     renderKitchenSubtabs();
     renderMenuSectionFilter();
     bindProductToolbar();
-    await Promise.all([loadProducts(), loadProductCategories()]);
-    if (activeProductTab === 'catalogs') await loadCatalogEntries();
-    updateProductTabPanels();
-
     bindProductRouteNavigation();
+    // A fast product error must be visible while categories are still loading.
+    updateProductTabPanels();
+    const initialCatalogRequest = productCatalogRequest;
+    await Promise.all([loadProducts(), loadProductCategories()]);
+    // An early navigation to catalogs already started its own request.
+    if (activeProductTab === 'catalogs' && productCatalogRequest === initialCatalogRequest) {
+        await loadCatalogEntries();
+    }
+    updateProductTabPanels();
 
     document.getElementById('addProductBtn')?.addEventListener('click', () => openProductForm());
     document.getElementById('saveProductBtn')?.addEventListener('click', () => saveProduct());

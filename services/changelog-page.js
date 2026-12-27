@@ -66,36 +66,18 @@ async function fetchPublishedEntries(fetchImpl) {
 
 // Preserve the verified production history across cold starts and GitHub outages.
 // The in-flight release only becomes visible on a verified production deployment.
+// Keep the corrected archive tied to the verified production release.
+const waveOne = archivedReleases.find(entry => entry.version === '0.86.57');
+
 function bundledEntries(live) {
     const entries = new Map(archivedReleases.map(entry => [entry.version, entry]));
-    if (live.version === '0.86.57' && live.releaseLabel === 'Афіша, файли, каталоги та знижки'
-        && live.deploymentMetadata?.complete && live.sourceBranch === 'codex/eventgenix-production'
-        && !live.testMode && /^[a-f0-9]{40}$/.test(live.commitSha)) {
-        entries.set(live.version, {
-            version: live.version, sha: live.commitSha, year: '2026', label: live.releaseLabel,
-            notes: [
-                {
-                    "title": "Знижки й промокоди",
-                    "text": "Під час одночасного редагування промокоду система попередить про чужі зміни. У кошику каси видно, який вид знижки застосовано."
-                },
-                {
-                    "title": "Афіша",
-                    "text": "Для кожної події в поточній вкладці зберігається окрема чернетка матеріалу. Після переходу до іншої події можна повернутися до попередньої, щоб продовжити роботу з текстом і вибраним файлом."
-                },
-                {
-                    "title": "Дизайн-борд і каталог",
-                    "text": "Закріплення дизайну зберігає його колекцію й дату. Якщо сторінку каталогу вже змінили, можна перечитати нову версію і звірити її з чернеткою перед збереженням."
-                },
-                {
-                    "title": "Завантаження файлів",
-                    "text": "Якщо з’єднання перервалось після надсилання зображення, виберіть той самий файл повторно. У галереї дизайнів і матеріалах афіші система перевірить, чи його вже прийнято."
-                },
-                {
-                    "title": "Робота з клавіатурою",
-                    "text": "Після закриття форм додавання клієнта та редагування дизайну фокус повертається до кнопки відкриття. З клавіатури зручніше працювати з лідами й підключати канал в Omni."
-                }
-            ]
-        });
+    const isCurrent = live.version === waveOne.version && live.releaseLabel === waveOne.label
+        && live.commitSha === waveOne.sha;
+    const isLater = VERSION.test(live.version) && compareVersion(live, waveOne) < 0;
+    if (!(isCurrent || isLater) || !live.deploymentMetadata?.complete
+        || live.sourceBranch !== 'codex/eventgenix-production' || live.testMode
+        || !/^[a-f0-9]{40}$/.test(live.commitSha)) {
+        entries.delete(waveOne.version);
     }
     return entries;
 }
@@ -116,6 +98,8 @@ function createCatalog({ fetchImpl = fetch, now = Date.now, readFile = fs.readFi
             pending = fetchPublishedEntries(fetchImpl).then(entries => {
                 const merged = new Map(bundled);
                 for (const entry of entries) {
+                    // The original publication has a shorter description for this same commit.
+                    if (entry.version === waveOne.version) continue;
                     const known = bundled.get(entry.version);
                     if (!known || known.sha === entry.sha) merged.set(entry.version, entry);
                 }

@@ -1782,8 +1782,18 @@ function closeProcDetail() {
 async function addProcItem() {
     if (!currentProcListId) return;
     const name = document.getElementById('pd-item-name')?.value.trim();
-    const qty = parseInt(document.getElementById('pd-item-qty')?.value) || 1;
-    const price = canViewProcurementRevenue() ? (parseInt(document.getElementById('pd-item-price')?.value) || 0) : null;
+    const quantityInput = document.getElementById('pd-item-qty');
+    const priceInput = document.getElementById('pd-item-price');
+    const qty = Number(quantityInput.value);
+    const price = canViewProcurementRevenue() ? Number(priceInput.value) : null;
+    if (!/^\d+$/.test(quantityInput.value) || qty < 1 || qty > 2147483647) {
+        quantityInput.focus();
+        return showNotification('Кількість має бути додатним цілим числом.', 'error');
+    }
+    if (price !== null && (priceInput.validity?.badInput || !/^\d*$/.test(priceInput.value) || price > 2147483647)) {
+        priceInput.focus();
+        return showNotification('Вкажіть планову ціну цілими гривнями від нуля.', 'error');
+    }
     const contractorId = document.getElementById('pd-item-contractor')?.value || currentProcDetail?.contractorId || null;
 
     if (!name) {
@@ -1825,24 +1835,47 @@ async function removeProcItem(listId, itemId) {
     }
 }
 
+const receiptRequests = new Set();
+const pendingReceipts = new Map();
+
 async function receiveProcItem(itemId) {
     if (!guardProcurementRevenueMutation()) return;
-    if (!currentProcListId) return;
-    const item = (currentProcDetail?.items || []).find(x => String(x.id) === String(itemId));
-    const locationId = currentProcDetail?.targetLocationId || item?.targetLocationId || currentLocationId || '';
-    const receiptPayload = {
-        receivedQty: item?.quantity || 1,
-        locationId,
-        contractorId: item?.contractorId || currentProcDetail?.contractorId || null,
-        warehouseStockId: item?.warehouseStockId || item?.stockId || null
-    };
-    if (canViewProcurementRevenue()) receiptPayload.finalPrice = item?.estimatedPrice || 0;
-    const result = await apiReceiveProcurementItem(currentProcListId, itemId, receiptPayload);
-    if (result?.success) {
-        showNotification('Позицію оприбутковано на склад', 'success');
-        await Promise.all([openProcDetail(currentProcListId), loadStock(), loadHistory()]);
-    } else {
-        showNotification(result?.error || 'Помилка оприбуткування', 'error');
+    const listId = currentProcListId;
+    const item = currentProcDetail?.items?.find(x => String(x.id) === String(itemId));
+    if (!listId || !item) return;
+    const received = Number(item.receivedQuantity ?? 0);
+    const remaining = Number(item.quantity) - received;
+    if (!Number.isInteger(remaining) || remaining <= 0) {
+        return showNotification('Немає кількості для оприбуткування. Оновіть закупівлю.', 'error');
+    }
+    const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
+    const key = JSON.stringify([context, listId, itemId]);
+    if (receiptRequests.has(key)) return;
+    receiptRequests.add(key);
+    try {
+        const payload = {
+            receivedQty: remaining,
+            expectedReceivedQuantity: received,
+            locationId: currentProcDetail?.targetLocationId || item.targetLocationId || currentLocationId || '',
+            contractorId: item.contractorId || currentProcDetail?.contractorId || null,
+            warehouseStockId: item.warehouseStockId || item.stockId || null
+        };
+        if (canViewProcurementRevenue()) payload.finalPrice = item.estimatedPrice ?? 0;
+        const signature = JSON.stringify(payload);
+        const previous = pendingReceipts.get(key);
+        const operationId = previous?.signature === signature ? previous.operationId : crypto.randomUUID();
+        pendingReceipts.set(key, { signature, operationId });
+        const result = await apiReceiveProcurementItem(listId, itemId, { ...payload, operationId });
+        if (result?.success) pendingReceipts.delete(key);
+        if (currentProcListId !== listId || context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
+        if (result?.success) {
+            showNotification('Позицію оприбутковано на склад', 'success');
+            await Promise.all([openProcDetail(listId), loadStock(), loadHistory()]);
+        } else {
+            showNotification(result?.error || 'Немає підтвердження. Повторіть приймання цієї позиції.', 'error');
+        }
+    } finally {
+        receiptRequests.delete(key);
     }
 }
 

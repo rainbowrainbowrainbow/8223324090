@@ -260,6 +260,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -999,6 +1004,11 @@
           "after": true
         },
         {
+          "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -1271,6 +1281,11 @@
         {
           "page": "/profile",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/job-instructions",
+          "before": false,
           "after": true
         },
         {
@@ -1989,6 +2004,11 @@
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -2268,6 +2288,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -2983,6 +3008,11 @@
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -3262,6 +3292,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -3977,6 +4012,11 @@
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -4256,6 +4296,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -4971,6 +5016,11 @@
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -5250,6 +5300,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -5969,6 +6024,11 @@
           "after": true
         },
         {
+          "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -6241,6 +6301,11 @@
         {
           "page": "/profile",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/job-instructions",
+          "before": false,
           "after": true
         },
         {
@@ -6964,6 +7029,11 @@
         },
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -7253,6 +7323,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -7973,6 +8048,11 @@
         },
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -8282,6 +8362,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -8997,6 +9082,11 @@
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -9286,6 +9376,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -10001,6 +10096,11 @@
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -10280,6 +10380,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -10995,6 +11100,11 @@
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -11294,6 +11404,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -12014,6 +12129,11 @@
         },
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -12293,6 +12413,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -13013,6 +13138,11 @@
         },
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -13317,6 +13447,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -14032,6 +14167,11 @@
       "changes": [
         {
           "capability": "page:/",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -14336,6 +14476,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -15051,6 +15196,11 @@
       "changes": [
         {
           "capability": "page:/",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -15367,6 +15517,11 @@
         {
           "page": "/profile",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/job-instructions",
+          "before": false,
           "after": true
         },
         {
@@ -16094,6 +16249,11 @@
           "after": true
         },
         {
+          "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:hr.attendance.view",
           "before": false,
           "after": true
@@ -16519,6 +16679,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -17232,6 +17397,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "action:hr.attendance.view",
           "before": false,
@@ -17638,6 +17808,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -18357,6 +18532,11 @@
           "after": true
         },
         {
+          "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:create_booking",
           "before": true,
           "after": false
@@ -18714,6 +18894,11 @@
         {
           "page": "/profile",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/job-instructions",
+          "before": false,
           "after": true
         },
         {
@@ -19437,6 +19622,11 @@
         },
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -19811,6 +20001,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -20531,6 +20726,11 @@
         },
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -20952,6 +21152,11 @@
         {
           "page": "/profile",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/job-instructions",
+          "before": false,
           "after": true
         },
         {
@@ -21674,6 +21879,11 @@
           "after": true
         },
         {
+          "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:hr.attendance.view",
           "before": false,
           "after": true
@@ -22081,6 +22291,11 @@
         {
           "page": "/profile",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/job-instructions",
+          "before": false,
           "after": true
         },
         {
@@ -22803,6 +23018,11 @@
           "after": true
         },
         {
+          "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:hr.attendance.view",
           "before": false,
           "after": true
@@ -23280,6 +23500,11 @@
         {
           "page": "/profile",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/job-instructions",
+          "before": false,
           "after": true
         },
         {
@@ -23998,6 +24223,11 @@
       "changes": [
         {
           "capability": "page:/promos",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -24512,6 +24742,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -25227,6 +25462,11 @@
       "changes": [
         {
           "capability": "page:/promos",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -25781,6 +26021,11 @@
           "after": true
         },
         {
+          "page": "/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/quiz",
           "before": true,
           "after": true
@@ -26496,6 +26741,11 @@
       "changes": [
         {
           "capability": "page:/promos",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },
@@ -27152,6 +27402,11 @@
         {
           "page": "/profile",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/job-instructions",
+          "before": false,
           "after": true
         },
         {
@@ -27880,6 +28135,11 @@
         },
         {
           "capability": "page:/promos",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/job-instructions",
           "before": false,
           "after": true
         },

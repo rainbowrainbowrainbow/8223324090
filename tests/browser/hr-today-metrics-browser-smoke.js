@@ -55,7 +55,7 @@ const HR_HTML = readRepo('hr.html');
 const TODAY_MARKUP = extractDivMarkup(HR_HTML, 'tab-today');
 const CORRECTION_MARKUP = extractDivMarkup(HR_HTML, 'correctionModal');
 const HR_ATTENDANCE_STATE_CODE = readRepo('js', 'hr-attendance-state.js');
-const HR_SCRIPTS = ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()].map(file => readRepo(...file.split('/')));
+const HR_SCRIPTS = [require('../helpers/hr-page-source').nameDictionaries(), ...['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()].map(file => readRepo(...file.split('/')))];
 const UI_CODE = readRepo('js', 'ui.js');
 const CSS_BUNDLE = [
     readRepo('css', 'base.css'),

@@ -78,6 +78,7 @@ async function install(page) {
     await page.addScriptTag({ content: authSource.slice(themeStart, themeEnd) });
     if (SHELL) await page.addScriptTag({ content: read('js/hr-pulse-switcher.js') });
     // Added after DOMContentLoaded: unrelated app startup and integrations never run.
+    await page.addScriptTag({ content: require('../helpers/hr-page-source').nameDictionaries() });
     for (const script of ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()]) await page.addScriptTag({ content: read(script) });
     await page.evaluate(() => {
         window.qa = { mode: 'ready', writes: [], requests: [], readonly: false };

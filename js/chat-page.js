@@ -2965,7 +2965,7 @@
                 '<div class="chat-dm-user-item-avatar ' + colorClass + '">' + renderPersonAvatar(u.avatarUrl, u.displayName || u.username) + '</div>' +
                 '<div class="chat-dm-user-item-info">' +
                     '<div class="chat-dm-user-item-name">' + _esc(u.displayName || u.username) + '</div>' +
-                    '<div class="chat-dm-user-item-role">' + _esc(u.position || _roleLabel(u.role)) + '</div>' +
+                    '<div class="chat-dm-user-item-role">' + _esc(_jobLabel(u)) + '</div>' +
                 '</div>';
             item.addEventListener('click', function () {
                 _startDm(u.id);
@@ -3075,7 +3075,7 @@
             id: ref.id != null ? ref.id : user.id,
             name: bot || ref.shortName || user.shortName ||
                 ChatUiHelpers.shortPersonName(user.displayName || ref.displayName || ref.username || user.username),
-            job: bot ? '' : ref.position || user.position || ROLE_LABELS[user.role] || '',
+            job: bot ? '' : ref.position || user.position || '',
             avatarUrl: ref.avatarUrl || user.avatarUrl || null
         };
     }
@@ -3109,11 +3109,9 @@
         return _esc(person.name) + (person.job ? ' <span class="' + jobClass + '">' + _esc(person.job) + '</span>' : '');
     }
 
-    // Words on the screen only: what a person may do is decided by their permissions.
-    var ROLE_LABELS = { admin: 'Адмін', manager: 'Менеджер', animator: 'Аніматор' };
-
-    function _roleLabel(role) {
-        return ROLE_LABELS[role] || 'Користувач';
+    // The chat shows positions; the access level belongs to the access screens.
+    function _jobLabel(user) {
+        return user.position || 'Користувач';
     }
 
     // ==========================================
@@ -3289,7 +3287,7 @@
             });
             var avatarStyle = /^#[0-9a-f]{3,8}$/i.test(profile.avatarColor || '') ? 'background:' + profile.avatarColor : '';
             var colorClass = isProfileGuardian ? 'chat-avatar-guardian' : isProfileBot ? 'chat-avatar-bot' : (avatarStyle ? '' : 'chat-avatar-color-' + _colorIdx(profile.id));
-            var roleLabel = isProfileGuardian ? 'Модерація' : isProfileBot ? 'Помічник' : _roleLabel(profile.role);
+            var jobLabel = isProfileGuardian ? 'Модерація' : isProfileBot ? 'Помічник' : _jobLabel(profile);
             var isOwnProfile = String(profile.id) === _currentUserId;
             var profileStatus = _chatUserStatusLabel(profile.id);
             var hasWorkProfile = !isOwnProfile && !isProfileBot && !isProfileGuardian;
@@ -3297,9 +3295,6 @@
             var fields = '';
             if (profile.department) {
                 fields += '<div class="chat-profile-field"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><div><span class="chat-profile-field-label">Відділ</span>' + _esc(profile.department) + '</div></div>';
-            }
-            if (profile.position) {
-                fields += '<div class="chat-profile-field"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg><div><span class="chat-profile-field-label">Посада</span>' + _esc(profile.position) + '</div></div>';
             }
             if (profile.phone) {
                 fields += '<div class="chat-profile-field"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72"/></svg><div><span class="chat-profile-field-label">Телефон</span>' + _esc(profile.phone) + '</div></div>';
@@ -3333,7 +3328,7 @@
                     presenceHtml +
                     '<div class="chat-shift-mark" data-shift-user="' + _esc(String(profile.id)) + '" hidden></div>' +
                     (profileStatus ? '<div class="chat-peer-status chat-profile-status" data-user-id="' + _esc(String(profile.id)) + '">' + _esc(profileStatus) + '</div>' : '') +
-                    '<div class="chat-profile-role-badge">' + _esc(roleLabel) + '</div>' +
+                    '<div class="chat-profile-role-badge">' + _esc(jobLabel) + '</div>' +
                     '<div class="chat-profile-fields">' + fields + '</div>' +
                     '<div class="chat-profile-actions">' +
                         '<button class="chat-profile-action-btn" data-dm-user="' + _esc(String(profile.id)) + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Написати</button>' +
@@ -5198,7 +5193,7 @@
                 '<div style="flex:1">' +
                     '<div class="chat-info-member-name">' + _esc(u.displayName || u.username) + badgeHtml + '</div>' +
                     '<div class="chat-shift-mark" data-shift-user="' + (u.id || u.userId) + '" hidden></div>' +
-                    '<div class="chat-info-member-role">' + _esc(u.position || _roleLabel(u.role)) + '</div>' +
+                    '<div class="chat-info-member-role">' + _esc(_jobLabel(u)) + '</div>' +
                     '<div class="chat-peer-status chat-info-member-status">' + _esc(_chatUserStatusLabel(u.id || u.userId)) + '</div>' +
                 '</div>' +
                 removeBtn +
@@ -8653,7 +8648,7 @@
                 '<div class="chat-mention-item-avatar ' + avatarColor + '">' + renderPersonAvatar(u.avatarUrl, u.displayName || u.username) + '</div>' +
                 '<div>' +
                     '<div class="chat-mention-item-name">' + _esc(u.displayName || u.username) + '</div>' +
-                    '<div class="chat-mention-item-role">' + _esc(u.position || _roleLabel(u.role)) +
+                    '<div class="chat-mention-item-role">' + _esc(_jobLabel(u)) +
                         (member === false ? ' · не в каналі' : '') + '</div>' +
                 '</div>' +
                 (member === false && _canAddMembers() ? '<span class="chat-mention-item-add">Додати в канал</span>' : '');

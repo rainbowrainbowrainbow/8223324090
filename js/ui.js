@@ -4144,7 +4144,7 @@ function exportTimelinePdf() {
 const POINTS_ROLE_HIERARCHY = [
     { key: 'creator', name: 'Творець', icon: '👑', tier: 'executive' },
     { key: 'director', name: 'Директор', icon: '🎯', tier: 'executive' },
-    { key: 'vice_director', name: 'Заст. директора', icon: '📋', tier: 'executive' },
+    { key: 'vice_director', name: 'Заступник директора', icon: '📋', tier: 'executive' },
     { key: 'senior_manager', name: 'Старший менеджер', icon: '⭐', tier: 'management' },
     { key: 'manager', name: 'Менеджер', icon: '📊', tier: 'management' },
     { key: 'admin', name: 'Адміністратор', icon: '🔧', tier: 'operational' },

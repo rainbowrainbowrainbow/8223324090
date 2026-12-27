@@ -34,6 +34,7 @@ async function main() {
                     };
                 });
                 await page.addScriptTag({ content: read('js/ui.js') });
+                await page.addScriptTag({ content: require('../helpers/hr-page-source').nameDictionaries() });
                 for (const script of ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()]) await page.addScriptTag({ content: read(script) });
                 await page.evaluate(() => {
                     document.addEventListener = window.__savedAddListener;

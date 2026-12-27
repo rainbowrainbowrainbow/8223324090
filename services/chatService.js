@@ -11,6 +11,7 @@ const {
 } = require('./chatUploadStorage');
 const { isListedChatChannel } = require('./chatListing');
 const { attachPolls } = require('./chatPolls');
+const { departmentLabel, staffPositionSql } = require('./staffPosition');
 const { mentionedLogins, shortPersonName } = require('../js/chat-ui-helpers');
 
 const log = createLogger('Chat');
@@ -33,7 +34,7 @@ function invalidateChannelsCache() {
 // The staff card behind an account: the job title, and the name parts when the card keeps them.
 function staffCardJoin(user, card) {
     return `LEFT JOIN LATERAL (
-            SELECT s.position,
+            SELECT ${staffPositionSql('s')} AS position,
                    CASE WHEN s.name = s.family_name || ' ' || s.given_name THEN s.given_name END AS given_name,
                    CASE WHEN s.name = s.family_name || ' ' || s.given_name THEN s.family_name END AS family_name
             FROM employee_profiles ep
@@ -1306,7 +1307,7 @@ async function getUserProfile(userId) {
     const result = await pool.query(`
         SELECT u.id, u.username, u.name, u.role, u.created_at,
             u.avatar_emoji, u.avatar_color, u.last_seen_at, p.avatar_url,
-            s.department, s.position, s.phone, s.telegram_username
+            s.department, ${staffPositionSql('s')} AS position, s.phone, s.telegram_username
         FROM users u
         LEFT JOIN user_profiles_ext p ON p.username = u.username
         LEFT JOIN employee_profiles profile ON profile.user_id = u.id AND profile.is_active IS TRUE
@@ -1323,7 +1324,7 @@ async function getUserProfile(userId) {
         avatarUrl: r.avatar_url || null,
         avatarEmoji: r.avatar_emoji || null,
         avatarColor: r.avatar_color || null,
-        department: r.department || null,
+        department: departmentLabel(r.department),
         position: r.position || null,
         phone: r.phone || null,
         telegram: r.telegram_username || null,

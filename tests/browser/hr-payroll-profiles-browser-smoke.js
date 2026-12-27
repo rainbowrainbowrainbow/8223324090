@@ -50,7 +50,7 @@ function extractDivMarkup(source, id) {
 }
 
 const HR_HTML = readRepo('hr.html');
-const HR_SCRIPTS = ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()].map(file => readRepo(...file.split('/')));
+const HR_SCRIPTS = [require('../helpers/hr-page-source').nameDictionaries(), ...['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()].map(file => readRepo(...file.split('/')))];
 const SIDEBAR_CODE = readRepo('js', 'components', 'sidebar.js');
 const PROFILE_PANEL = extractDivMarkup(HR_HTML, 'tab-profiles');
 const CSS_BUNDLE = [

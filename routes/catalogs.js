@@ -12,6 +12,7 @@ const { uploadFromUrl, makeFilename } = require('../services/imageStorage');
 const { callUnifiedChatCompletion } = require('../services/ai-config');
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
+const { buildAutoCatalog, isAutoCatalogType } = require('../services/autoCatalog');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Catalogs');
 function getTaskEngine() { return require('../services/taskEngine'); }
@@ -68,6 +69,21 @@ function getKieJobRecord(taskId) {
     }
     return kieRequest('GET', `/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(normalizedTaskId)}`);
 }
+
+// ─── Auto catalogs (live prices, nothing stored) ─────────────
+router.get('/auto/:type', async (req, res) => {
+    if (!isAutoCatalogType(req.params.type)) {
+        return res.status(404).json({ success: false, error: 'Такого каталогу немає' });
+    }
+    try {
+        const catalog = await buildAutoCatalog(pool, req.params.type);
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, catalog });
+    } catch (err) {
+        log.error('GET /auto/:type error', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+});
 
 // ─── Catalog definitions ─────────────────────────────────────
 router.get('/definitions', requireAction('catalogs.manage'), async (req, res) => {

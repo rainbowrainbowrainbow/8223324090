@@ -613,6 +613,77 @@ test('procurement export route is declared before the generic id route', () => {
     );
 });
 
+test('procurement reads and sends money only with view_revenue and rejects fractional estimates', async () => {
+    const vm = require('node:vm');
+    const source = fs.readFileSync(path.join(ROOT, 'js', 'warehouse-page.js'), 'utf8');
+
+    async function exercise(permission, amount) {
+        const added = [];
+        const receipts = [];
+        const notices = [];
+        let reads = 0;
+        let writes = 0;
+        let focused = false;
+        const fields = {
+            'pd-item-name': { value: 'Test item' },
+            'pd-item-qty': { value: '2' },
+            'pd-item-price': {
+                get value() { reads++; return amount; },
+                set value(value) { writes++; },
+                focus() { focused = true; }
+            }
+        };
+        const page = {
+            document: { addEventListener() {}, getElementById: id => fields[id] },
+            addEventListener() {},
+            crypto: { randomUUID: () => 'test-operation' },
+            async apiAddProcurementItem(id, payload) {
+                added.push(payload);
+                return { success: true };
+            },
+            async apiReceiveProcurementItem(list, id, payload) {
+                receipts.push(payload);
+                return { success: false };
+            }
+        };
+        if (permission !== undefined) page.canAccess = key => key === 'view_revenue' && permission;
+        page.window = page;
+        vm.createContext(page);
+        vm.runInContext(source, page);
+        page.showNotification = message => notices.push(message);
+        page.openProcDetail = async () => {};
+        vm.runInContext(
+            'currentProcListId = 17; currentLocationId = 1; ' +
+            'currentProcDetail = { items: [{ id: 42, quantity: 3, receivedQuantity: 1, estimatedPrice: 19 }] };',
+            page
+        );
+        await page.addProcItem();
+        await page.receiveProcItem(42);
+        return { added, receipts, notices, reads, writes, focused };
+    }
+
+    for (const permission of [false, undefined]) {
+        const result = await exercise(permission, '230');
+        assert.equal(result.reads, 0);
+        assert.equal(result.writes, 0);
+        assert.equal(result.added.length, 1);
+        assert.deepEqual({ ...result.added[0] }, { name: 'Test item', quantity: 2, contractorId: null });
+        assert.equal(result.receipts.length, 0);
+        assert.equal(result.notices.length, 1);
+    }
+    for (const amount of ['230', '0']) {
+        const result = await exercise(true, amount);
+        assert.equal(result.added.length, 1);
+        assert.equal(result.added[0].estimatedPrice, Number(amount));
+        assert.equal(result.receipts.length, 1);
+        assert.equal(result.receipts[0].finalPrice, 19);
+        assert.equal(result.receipts[0].receivedQty, 2);
+    }
+    const invalid = await exercise(true, '2.5');
+    assert.equal(invalid.added.length, 0);
+    assert.equal(invalid.focused, true);
+});
+
 test('protected financial UI hides redacted values instead of presenting fake zero amounts', () => {
     const warehousePage = fs.readFileSync(path.join(ROOT, 'js', 'warehouse-page.js'), 'utf8');
     const customersPage = fs.readFileSync(path.join(ROOT, 'js', 'customers-page.js'), 'utf8');
@@ -624,10 +695,10 @@ test('protected financial UI hides redacted values instead of presenting fake ze
     assert.match(warehousePage, /const totalFmt = canViewProcurementRevenue\(\) && list\.totalEstimated > 0\s*\? `<span class="proc-card-total">\$\{list\.totalEstimated\.toLocaleString\('uk-UA'\)\}[^\`]*<\/span>` : '';/);
     assert.match(warehousePage, /const priceFmt = canViewProcurementRevenue\(\) && item\.estimatedPrice > 0\s*\? `<span class="proc-item-price">\$\{\(item\.quantity \* item\.estimatedPrice\)\.toLocaleString\('uk-UA'\)\}[^\`]*<\/span>` : '';/);
     assert.doesNotMatch(warehousePage, /\$\{(?:list\.totalEstimated|item\.estimatedPrice)\s*(?:\|\||\?\?)\s*0\}/);
-    assert.match(warehousePage, /const price = canViewProcurementRevenue\(\) \? \(parseInt\(document\.getElementById\('pd-item-price'\)\?\.value\) \|\| 0\) : null;/);
+    assert.match(warehousePage, /const price = canViewProcurementRevenue\(\) \? Number\(priceInput\.value\) : null;/);
     assert.match(warehousePage, /const itemPayload = \{ name, quantity: qty, contractorId \};\s*if \(canViewProcurementRevenue\(\)\) itemPayload\.estimatedPrice = price;/);
     assert.match(warehousePage, /if \(canViewProcurementRevenue\(\)\) document\.getElementById\('pd-item-price'\)\.value = 0;/);
-    assert.match(warehousePage, /const receiptPayload = \{[\s\S]*if \(canViewProcurementRevenue\(\)\) receiptPayload\.finalPrice = item\?\.estimatedPrice \|\| 0;/);
+    assert.match(warehousePage, /const payload = \{\s*receivedQty: remaining,[\s\S]*?if \(canViewProcurementRevenue\(\)\) payload\.finalPrice = item\.estimatedPrice \?\? 0;/);
     assert.doesNotMatch(warehousePage, /apiAddProcurementItem\([^\n]*\{\s*name, quantity: qty, estimatedPrice: price/);
 
     assert.match(customersPage, /function canViewCustomerRevenue\(\)[\s\S]*canAccess\('view_revenue'\)/);

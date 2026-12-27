@@ -1958,11 +1958,12 @@ test('HR staff document service owns private upload, preview, archive, restore, 
     assert.equal(isStaffDocumentPreviewable({ original_name: 'fake.pdf', mime_type: 'text/html' }), false);
     assert.match(queries.at(-1).sql, /status = 'active'/);
 
+    const pdf = require('./helpers/upload-pdf');
     const created = await createStaffDocument(42, {
         originalname: 'contract.pdf',
         mimetype: 'application/pdf',
-        size: 12,
-        buffer: Buffer.from('contract body')
+        size: pdf.length,
+        buffer: pdf
     }, {
         document_type: 'contract',
         issued_at: '2026-06-08',
@@ -1972,7 +1973,7 @@ test('HR staff document service owns private upload, preview, archive, restore, 
     assert.equal(created.data.title, 'contract');
     assert.equal(created.data.file_ext, '.pdf');
     assert.equal(created.audit.document_type, 'contract');
-    assert.equal(queries.at(-1).params[8].toString(), 'contract body');
+    assert.deepEqual(queries.at(-1).params[8], pdf);
     assert.equal(queries.at(-1).params[10], null);
 
     const archived = await archiveStaffDocument(42, 18, 'creator', fakeDb);

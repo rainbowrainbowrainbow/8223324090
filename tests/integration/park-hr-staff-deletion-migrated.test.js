@@ -16,8 +16,9 @@ test('Park manager can upload, preview, download, archive and restore a private 
         const [staff, other] = fixture.rows;
         await withDeletionRouter(async ({ request, state }) => {
             const path = `/staff/${staff.id}/documents`;
+            const pdf = require('../helpers/upload-pdf');
             const payload = new FormData();
-            payload.append('document', new Blob(['%PDF-1.4 synthetic'], { type: 'application/pdf' }), 'документ.pdf');
+            payload.append('document', new Blob([pdf], { type: 'application/pdf' }), 'документ.pdf');
             const uploaded = await request(path, { method: 'POST', body: payload });
             assert.equal(uploaded.status, 200, JSON.stringify(uploaded.body));
             const id = uploaded.body.data.id;
@@ -29,7 +30,7 @@ test('Park manager can upload, preview, download, archive and restore a private 
                 assert.equal(response.status, 200);
                 assert.match(response.headers.get('content-disposition'), /filename\*=UTF-8''/);
                 assert.match(response.headers.get('cache-control'), /no-store/);
-                assert.equal(response.body, '%PDF-1.4 synthetic');
+                assert.equal(response.body, pdf.toString('ascii'));
                 assert.equal((await request(`/staff/${other.id}/documents/${id}/${action}`)).status, 404);
             }
             assert.equal((await request(`${path}/${id}`, { method: 'DELETE' })).status, 200);

@@ -135,7 +135,7 @@ async function post(path, body, form = false) {
 function fileForm() {
     const form = new FormData();
     form.append('clientMessageId', 'key-1');
-    form.append('file', new Blob([Buffer.from('%PDF-1.4')], { type: 'application/pdf' }), 'a.pdf');
+    form.append('file', new Blob([require('./helpers/upload-pdf')], { type: 'application/pdf' }), 'a.pdf');
     return form;
 }
 

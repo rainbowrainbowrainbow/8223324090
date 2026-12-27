@@ -60,7 +60,7 @@ const CHAT_MODULES = ['../db', '../middleware/auth', '../routes/chat', '../servi
     '../services/chat-bot', '../services/guardian', '../services/ai-config', '../services/linkPreview', '../services/gamification'];
 const originalJwtSecret = process.env.JWT_SECRET;
 const realNow = Date.now;
-const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
+const PDF = require('./helpers/upload-pdf');
 const CHANNEL = 5;
 const TARGET_CHANNEL = 6;
 const USER = 1;

@@ -57,7 +57,13 @@ const RESERVED_MIGRATIONS = new Map([
     // claude/break-limits owns 499; event guest chats (claude/chat-guests) took 500.
     [499, '499_profession_break_limits.sql'],
     [500, '500_event_guest_chat.sql'],
-    [501, '501_chat_push_hide_text.sql']
+    [501, '501_chat_push_hide_text.sql'],
+    // Branch with HR reminders hidden-until owns 503; location rounds own 504-506; depremium source owns 507; job instructions took 508.
+    [503, '503_hr_reminders_hidden_until.sql'],
+    [504, '504_location_rounds.sql'],
+    [505, '505_work_zones.sql'],
+    [506, '506_repair_tasks.sql'],
+    [507, '507_depremium_source.sql']
 ]);
 const VERBOSE = process.argv.includes('--verbose');
 

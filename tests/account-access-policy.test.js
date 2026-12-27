@@ -231,7 +231,7 @@ test('strict account writes reject deprecated actions and non-configurable page 
         );
     }
 
-    for (const key of ['/dashboard', '/profile', '/game', '/quiz', '/room', '/shop']) {
+    for (const key of ['/dashboard', '/profile', '/job-instructions', '/game', '/quiz', '/room', '/shop']) {
         assert.throws(
             () => normalizeCapabilityList([key], 'page', {
                 strict: true,

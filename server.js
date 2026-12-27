@@ -430,6 +430,7 @@ app.use('/api/loyalty', require('./routes/loyalty'));
 app.use('/api/users', require('./routes/users'));
 app.use('/api/board', require('./routes/board'));
 app.use('/api/training', require('./routes/training'));
+app.use('/api/job-instructions', require('./routes/job-instructions'));
 app.use('/api/sales', require('./routes/sales'));
 app.use('/api/page-statuses', require('./routes/page-statuses'));
 app.use('/api/leads', require('./routes/leads'));
@@ -648,6 +649,7 @@ app.get('/guardian-ops', (req, res) => {
     res.sendFile(path.join(__dirname, 'guardian-ops.html'));
 });
 // v20.3.0: training page
+app.get('/job-instructions', (_req, res) => res.sendFile(path.join(__dirname, 'job-instructions.html')));
 app.get('/training', (req, res) => {
     res.sendFile(path.join(__dirname, 'training.html'));
 });

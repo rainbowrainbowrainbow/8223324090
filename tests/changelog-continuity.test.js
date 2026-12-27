@@ -119,7 +119,8 @@ test('a conflicting GitHub commit cannot replace a bundled version or duplicate 
     assert.match(page.html, /v0\.90\.1/);
     assert.equal((page.html.match(/<h4>v0\.86\.55/g) || []).length, 1);
     assert.match(page.html, /v0\.86\.55 — Бронювання/);
-    assert.equal(await catalog({ version: '0.86.56' }), null);
+    assert.match((await catalog({ version: '0.86.56' })).html, /Актуальний журнал змін/);
+    assert.equal(await catalog({ version: '0.86.57' }), null);
 });
 
 test('publication checks live identity, creates one receipt and refuses a conflicting tag', async () => {
@@ -143,4 +144,14 @@ test('publication checks live identity, creates one receipt and refuses a confli
     assert.equal(writes, 1);
     await assert.rejects(publishReleaseNotes({ entry: { ...entry, label: 'Інший опис' }, live, sourceBranch: branch, request }), /different content/);
     assert.equal(writes, 1);
+});
+
+test('Wave 1 notes follow verified live metadata and retain the previous release', async () => {
+    const running = { ...live, version: '0.86.57', releaseLabel: 'Афіша, файли, каталоги та знижки', testMode: false };
+    const open = metadata => createCatalog({ live: metadata, fetchImpl: async () => Response.json([]) });
+    const page = await open(running)();
+    assert.match(page.html, /v0\.86\.57.*Знижки й промокоди.*v0\.86\.56.*v0\.86\.55/s);
+    for (const override of [{ testMode: true }, { sourceBranch: 'other' }, { deploymentMetadata: {} }]) {
+        assert.equal(await open({ ...running, ...override })({ version: running.version }), null);
+    }
 });

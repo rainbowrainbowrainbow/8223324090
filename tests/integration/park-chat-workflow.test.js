@@ -268,9 +268,16 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
             const sendText = (key, extra = {}) => api(a, 'POST', `${prefix}/channels/${privateChannel}/messages`, {
                 content: 'Synthetic retried text', clientMessageId: key, replyTo: parent, ...extra
             });
+            // Generate once so every retry sends exactly the same document bytes.
+            const PDFDocument = require('pdfkit');
+            const doc = new PDFDocument();
+            const pdfBytes = require('node:stream/consumers').buffer(doc);
+            doc.text('Synthetic retried file');
+            doc.end();
+            const pdf = await pdfBytes;
             const sendFile = async (key, extra = {}) => {
                 const body = new FormData();
-                body.append('file', new Blob([Buffer.from('Synthetic retried file')], { type: 'application/pdf' }), 'synthetic-retry.pdf');
+                body.append('file', new Blob([pdf], { type: 'application/pdf' }), 'synthetic-retry.pdf');
                 for (const [name, value] of Object.entries({ clientMessageId: key, replyTo: String(parent), ...extra })) body.append(name, value);
                 const res = await fetch(`${origin}${prefix}/channels/${privateChannel}/upload`, { method: 'POST', headers: headers(a), body });
                 return { status: res.status, data: await res.json() };
@@ -344,7 +351,8 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
 
         await t.test('durable file bytes require the same live message/channel ACL on API and historical URLs', async () => {
             const body = new FormData();
-            body.append('file', new Blob([Buffer.from('Synthetic durable file')], { type: 'image/png' }), 'synthetic.png');
+            const png = await require('sharp')({ create: { width: 2, height: 2, channels: 3, background: '#4080c0' } }).png().toBuffer();
+            body.append('file', new Blob([png], { type: 'image/png' }), 'synthetic.png');
             const uploaded = await fetch(`${origin}${prefix}/channels/${privateChannel}/upload`, { method: 'POST', headers: headers(a), body });
             assert.equal(uploaded.status, 201);
             const message = await uploaded.json();
@@ -354,7 +362,7 @@ test('actual authenticated Park Chat enforces channels, recipients, files and bo
                 const allowed = await fetch(origin + url, { headers: headers(a) });
                 assert.equal(allowed.status, 200);
                 assert.match(allowed.headers.get('cache-control'), /private.*no-store/);
-                assert.equal(await allowed.text(), 'Synthetic durable file');
+                assert.deepEqual(Buffer.from(await allowed.arrayBuffer()), png);
                 const anonymous = await fetch(origin + url);
                 assert.equal(anonymous.status, 401);
                 assert.match(anonymous.headers.get('cache-control'), /no-store/);

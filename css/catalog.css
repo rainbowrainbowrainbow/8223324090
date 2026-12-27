@@ -1075,3 +1075,32 @@ body.dark-mode .cat-page-actions { border-color: rgba(255,255,255,0.06); }
     .cat-page-actions { display: none !important; }
     .cat-page-price { color: #10B981 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Catalog editor controls and save conflicts */
+.cat-page-card[draggable] { flex-direction: column; gap: 0; overflow-wrap: anywhere; }
+.cat-page-card[draggable] > div:first-child { flex-wrap: wrap; }
+.cat-page-card .theme-dot, #_feThemePicker .theme-dot { min-height: 20px; }
+.catalog-conflict {
+    padding: 10px; margin: 8px 0; border: 1px solid #d97706; border-radius: 8px;
+    background: #38270e; color: #fef3c7; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;
+}
+html[data-theme="light"] .catalog-conflict { background: #fffbeb; color: #713f12; }
+html[data-theme="light"] .img-picker-modal:has([data-page-save]) .img-picker-header h3,
+html[data-theme="light"] .img-picker-modal [data-page-save] + button {
+    color: #1a1a2e !important;
+}
+.catalog-conflict .catalog-card-btn {
+    background: transparent; color: inherit; border: 1px solid currentColor;
+    margin-top: 8px; padding: 8px; white-space: normal;
+}
+html[data-theme="light"] .cat-page-card [data-field="price_label"],
+html[data-theme="light"] #catalogViewer:not([data-catalog-viewer-type="graduation"]) .cat-price-val {
+    color: #047857 !important;
+}
+.cat-page-card [data-move-to] { flex: none; width: 40px; min-height: 38px; }
+#_feItems input, #_feThemePicker { min-width: 0; }
+#_feThemePicker { flex-wrap: wrap; }
+@media (max-width: 640px) {
+    .cat-page-content { flex-direction: column; }
+    .cat-page-content > div:first-child { width: 100% !important; min-height: 90px !important; }
+}

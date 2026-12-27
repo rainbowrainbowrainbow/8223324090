@@ -1686,7 +1686,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.locator('#editDocumentFile').setInputFiles({
         name: 'qa-upload.png',
         mimeType: 'image/png',
-        buffer: Buffer.from('QA document upload')
+        buffer: await require('sharp')({ create: { width: 2, height: 2, channels: 3, background: '#4080c0' } }).png().toBuffer()
     });
     assert.match(await page.locator('#editDocumentFileStatus').textContent(), /ще не завантажено/);
     await page.evaluate(() => window.__hrTeamBrowserSmoke.failNextWorkspaceRequest('/staff/4/documents'));
@@ -2704,6 +2704,11 @@ async function run() {
         } finally {
             await todayPage.close();
         }
+        // Staff uploads use the browser's native crypto.randomUUID in a secure context.
+        const teamUrl = 'https://hr-team.qa.test/hr';
+        await page.route(teamUrl, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+        await page.goto(teamUrl);
+        assert.equal(await page.evaluate(() => typeof crypto.randomUUID), 'function');
         await installHarness(page, { dark: false });
         await step('layout', assertCardLayoutAndOverflow);
         await step('navigation', assertTeamNavigation);

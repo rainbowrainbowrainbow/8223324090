@@ -23,15 +23,15 @@
         try { if (window.self !== window.top) document.documentElement.classList.add('embed-mode'); } catch(e) { document.documentElement.classList.add('embed-mode'); }
     })();
     </script>
-    <link rel="stylesheet" href="css/base.css?v=0.86.56">
-    <link rel="stylesheet" href="css/layout.css?v=0.86.56">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.56">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.56">
-    <link rel="stylesheet" href="css/modals.css?v=0.86.56">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.56">
-    <link rel="stylesheet" href="css/responsive.css?v=0.86.56">
-    <link rel="stylesheet" href="css/designs.css?v=0.86.56">
-    <link rel="stylesheet" href="css/catalog.css?v=0.86.56">
+    <link rel="stylesheet" href="css/base.css?v=0.86.57">
+    <link rel="stylesheet" href="css/layout.css?v=0.86.57">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.57">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.86.57">
+    <link rel="stylesheet" href="css/modals.css?v=0.86.57">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.86.57">
+    <link rel="stylesheet" href="css/responsive.css?v=0.86.57">
+    <link rel="stylesheet" href="css/designs.css?v=0.86.57">
+    <link rel="stylesheet" href="css/catalog.css?v=0.86.57">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -1090,33 +1090,6 @@
             border-radius: 16px; overflow: hidden;
             transition: border-color 0.2s;
         }
-        .cat-page-card[draggable] { flex-direction: column; gap: 0; overflow-wrap: anywhere; }
-        .cat-page-card[draggable] > div:first-child { flex-wrap: wrap; }
-        .cat-page-card .theme-dot, #_feThemePicker .theme-dot { min-height: 20px; }
-        .catalog-conflict {
-            padding: 10px; margin: 8px 0; border: 1px solid #d97706; border-radius: 8px;
-            background: #38270e; color: #fef3c7; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;
-        }
-        html[data-theme="light"] .catalog-conflict { background: #fffbeb; color: #713f12; }
-        html[data-theme="light"] .img-picker-modal:has([data-page-save]) .img-picker-header h3,
-        html[data-theme="light"] .img-picker-modal [data-page-save] + button {
-            color: #1a1a2e !important;
-        }
-        .catalog-conflict .catalog-card-btn {
-            background: transparent; color: inherit; border: 1px solid currentColor;
-            margin-top: 8px; padding: 8px; white-space: normal;
-        }
-        html[data-theme="light"] .cat-page-card [data-field="price_label"],
-        html[data-theme="light"] #catalogViewer:not([data-catalog-viewer-type="graduation"]) .cat-price-val {
-            color: #047857 !important;
-        }
-        .cat-page-card [data-move-to] { flex: none; width: 40px; min-height: 38px; }
-        #_feItems input, #_feThemePicker { min-width: 0; }
-        #_feThemePicker { flex-wrap: wrap; }
-        @media (max-width: 640px) {
-            .cat-page-content { flex-direction: column; }
-            .cat-page-content > div:first-child { width: 100% !important; min-height: 90px !important; }
-        }
         .cat-page-card:hover { border-color: rgba(255,255,255,0.15); }
         .cat-page-image {
             width: 240px; min-height: 200px; flex-shrink: 0;
@@ -1658,16 +1631,16 @@
         document.body.classList.add('embed-mode');
     }
     </script>
-    <script src="js/ui.js?v=0.86.56"></script>
-    <script src="js/config.js?v=0.86.56"></script>
-    <script src="js/notification.js?v=0.86.56"></script>
-    <script src="js/api.js?v=0.86.56"></script>
-    <script src="js/auth.js?v=0.86.56"></script>
-    <script src="js/push-client.js?v=0.86.56" defer></script>
-    <script src="js/components/sidebar.js?v=0.86.56"></script>
+    <script src="js/ui.js?v=0.86.57"></script>
+    <script src="js/config.js?v=0.86.57"></script>
+    <script src="js/notification.js?v=0.86.57"></script>
+    <script src="js/api.js?v=0.86.57"></script>
+    <script src="js/auth.js?v=0.86.57"></script>
+    <script src="js/push-client.js?v=0.86.57" defer></script>
+    <script src="js/components/sidebar.js?v=0.86.57"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/catalogs.js?v=0.86.56"></script>
-    <script src="js/designs-page.js?v=0.86.56"></script>
+    <script src="js/catalogs.js?v=0.86.57"></script>
+    <script src="js/designs-page.js?v=0.86.57"></script>
 <script>
     // v38.9.0: Create catalog modal functions
     function rememberEditableOverlay(overlay) {
@@ -3022,6 +2995,6 @@
         }
     });
     </script>
-    <script src="js/alerts.js?v=0.86.56"></script>
+    <script src="js/alerts.js?v=0.86.57"></script>
 </body>
 </html>

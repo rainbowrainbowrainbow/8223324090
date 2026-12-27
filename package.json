@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.86.56",
+  "version": "0.86.57",
   "eventGenix": {
-    "releaseLabel": "Актуальний журнал змін"
+    "releaseLabel": "Афіша, файли, каталоги та знижки"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

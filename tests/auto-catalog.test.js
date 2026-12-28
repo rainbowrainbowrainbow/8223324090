@@ -5,10 +5,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { JSDOM } = require('jsdom');
-const { buildAutoCatalog, formatPrice } = require('../services/autoCatalog');
+const { buildAutoCatalog, formatPrice, saveCatalogCompany } = require('../services/autoCatalog');
 
 const ROOT = path.join(__dirname, '..');
 const script = fs.readFileSync(path.join(ROOT, 'js/auto-catalog.js'), 'utf8');
+
+const NO_COMPANY = [/FROM settings/, () => []];
 
 function pool(handlers) {
     const queries = [];
@@ -16,7 +18,7 @@ function pool(handlers) {
         queries,
         async query(sql, params = []) {
             queries.push({ sql, params });
-            const handler = handlers.find(([pattern]) => pattern.test(sql));
+            const handler = [...handlers, NO_COMPANY].find(([pattern]) => pattern.test(sql));
             if (!handler) throw new Error('Unexpected query: ' + sql);
             return { rows: handler[1](params) };
         }
@@ -54,8 +56,26 @@ test('costumes fall back to the wardrobe only when the catalog has none', async 
     assert.equal(empty.groups[0].items[0].image, '/uploads/a.jpg');
     const db = pool([[/FROM catalog_items/, () => [{ id: 1, name: 'Ельза', price: 0 }]]]);
     assert.equal((await buildAutoCatalog(db, 'costumes')).groups[0].items[0].name, 'Ельза');
-    assert.equal(db.queries.length, 1);
+    assert.equal(db.queries.some(({ sql }) => /FROM costumes/.test(sql)), false);
     assert.equal(await buildAutoCatalog(db, 'toString'), null);
+});
+
+test('company details default to the park, are saved trimmed and reject bad input', async () => {
+    const stored = new Map();
+    const db = pool([
+        [/INSERT INTO settings/, ([key, value]) => { stored.set(key, value); return []; }],
+        [/FROM settings/, ([key]) => (stored.has(key) ? [{ value: stored.get(key) }] : [])],
+        [/FROM catalog_items/, () => [{ id: 1, name: 'Ельза' }]]
+    ]);
+    const company = async () => (await buildAutoCatalog(db, 'costumes')).company;
+    assert.equal((await company()).name, 'Парк Закревського');
+    for (const bad of [undefined, {}, { name: '  ' }, { name: 'А'.repeat(61) }, { name: 'А', phone: 5 }]) {
+        assert.equal(await saveCatalogCompany(db, bad), null);
+    }
+    assert.equal(stored.size, 0);
+    await saveCatalogCompany(db, { name: ' Агенція  Веселка ', phone: '', role: 'x' });
+    assert.deepEqual(await company(), { name: 'Агенція Веселка', address: '', phone: '' });
+    assert.deepEqual([...stored.keys()], ['catalog_company:event_genix']);
 });
 
 const item = (id, extra = {}) => ({ id: String(id), name: `Позиція ${id}`, description: '', priceLabel: '100 ₴', image: null, meta: [], ...extra });
@@ -152,4 +172,62 @@ test('print re-reads prices and reports a blocked window', async t => {
     assert.equal(target.document.querySelector('.ac-price').textContent, '150 ₴');
     assert.equal(window.document.querySelector('.ac-price').textContent, '150 ₴');
     assert.match(target.document.title, /Піньяти/);
+});
+
+test('hidden positions leave the sheet, are remembered and new ones still appear', async t => {
+    const items = [item(1), item(2), item(3)];
+    const window = browser(t, async () => Response.json({ catalog: catalog([{ title: 'А', items }]) }));
+    const doc = window.document;
+    const names = () => [...doc.querySelectorAll('.ac-name')].map(node => node.textContent);
+    const toggle = (selector, checked) => {
+        const input = doc.querySelector(selector);
+        input.checked = checked;
+        input.dispatchEvent(new window.Event('change', { bubbles: true }));
+    };
+    window.AutoCatalog.open('pinata');
+    await settle();
+    doc.querySelector('[data-ac="items"]').click();
+    toggle('[data-ac-item="2"]', false);
+    assert.deepEqual(names(), ['Позиція 1', 'Позиція 3']);
+    assert.equal(doc.querySelector('.ac-count').textContent, 'Вибрано 2 з 3');
+    assert.equal(doc.querySelector('[data-ac-group]').indeterminate, true);
+    doc.querySelector('[data-ac="hide-all"]').click();
+    assert.equal(doc.querySelector('[data-ac="print"]').disabled, true);
+    assert.match(doc.querySelector('.ac-status').textContent, /Усі позиції зняті/);
+    toggle('[data-ac-group]', true);
+    toggle('[data-ac-item="2"]', false);
+    // Closing and reopening at once must not leave the dialog waiting forever.
+    doc.querySelector('[data-ac="close"]').click();
+    items.push(item(4));
+    window.AutoCatalog.open('pinata');
+    await settle();
+    assert.deepEqual(names(), ['Позиція 1', 'Позиція 3', 'Позиція 4']);
+});
+
+test('company details are saved from the dialog only with the catalog permission', async t => {
+    const company = { name: 'Стара <b>', address: 'Адреса', phone: '1' };
+    const requests = [];
+    let canEditCompany = false;
+    const window = browser(t, async (url, options) => {
+        if (options?.method !== 'PUT') return Response.json({ catalog: { ...catalog([{ title: 'А', items: [item(1)] }]), company }, canEditCompany });
+        requests.push([url, JSON.parse(options.body)]);
+        return Response.json({ success: true, company: { ...company, name: 'Веселка' } });
+    });
+    const doc = window.document;
+    window.AutoCatalog.open('pinata');
+    await settle();
+    const button = doc.querySelector('[data-ac="company"]');
+    assert.equal(button.hidden, true);
+    canEditCompany = true;
+    window.AutoCatalog.open('pinata');
+    await settle();
+    assert.equal(button.hidden, false);
+    assert.equal(doc.querySelector('.ac-hero-company').textContent, 'Стара <b>');
+    button.click();
+    doc.querySelector('[name="name"]').value = 'Веселка';
+    doc.querySelector('.ac-panel form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    assert.deepEqual(requests, [['/api/catalogs/auto/company', { name: 'Веселка', address: 'Адреса', phone: '1' }]]);
+    assert.equal(doc.querySelector('.ac-hero-company').textContent, 'Веселка');
+    assert.equal(doc.querySelector('.ac-foot span').textContent, 'Адреса · 1');
 });

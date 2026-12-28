@@ -10,9 +10,14 @@ const BUSINESS_CONTEXT = 'event_genix';
 const PUBLIC_AVAILABILITY = ['active', 'seasonal'];
 const SAFE_IMAGE_URL = /^(?:https:\/\/[^\s/]|\/(?!\/|\\))[^\s\\]*$/iu;
 const OTHER_GROUP = 'Інше';
+const COMPANY_KEY = `catalog_company:${BUSINESS_CONTEXT}`;
+const COMPANY_LIMITS = Object.freeze({ name: 60, address: 90, phone: 40 });
+const DEFAULT_COMPANY = Object.freeze({
+    name: 'Парк Закревського', address: 'вул. Закревського 61/2, Київ', phone: '0800 75 35 53'
+});
 
 const AUTO_CATALOGS = Object.freeze({
-    programs: { title: 'Розважальні програми', subtitle: 'Усі програми парку з цінами', load: loadPrograms },
+    programs: { title: 'Розважальні програми', subtitle: 'Усі програми для вашого свята', load: loadPrograms },
     pinata: { title: 'Піньяти', subtitle: 'Оберіть героя свого свята', load: loadPinatas },
     costumes: { title: 'Костюми', subtitle: 'Герої, які прийдуть на свято', load: loadCostumes },
     cakes: { title: 'Торти', subtitle: 'Солодкий фінал свята', load: db => loadKitchen(db, 'cake') },
@@ -162,6 +167,35 @@ async function loadCostumes(db) {
     return groupItems(wardrobe.rows, () => 'Костюми', row => catalogItem({ ...row, image_url: row.photo_url }));
 }
 
+// Details printed on every page. The park's own ones apply until somebody saves others.
+async function readCatalogCompany(db) {
+    const { rows } = await db.query('SELECT value FROM settings WHERE key = $1', [COMPANY_KEY]);
+    if (!rows.length) return { ...DEFAULT_COMPANY };
+    return normalizeCatalogCompany(JSON.parse(rows[0].value));
+}
+
+// Returns null when the input cannot be printed: no name, or a value too long for its line.
+function normalizeCatalogCompany(input) {
+    const company = {};
+    for (const [field, limit] of Object.entries(COMPANY_LIMITS)) {
+        const value = input?.[field] ?? '';
+        if (typeof value !== 'string') return null;
+        company[field] = text(value);
+        if (company[field].length > limit) return null;
+    }
+    return company.name ? company : null;
+}
+
+async function saveCatalogCompany(db, input) {
+    const company = normalizeCatalogCompany(input);
+    if (!company) return null;
+    await db.query(
+        'INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
+        [COMPANY_KEY, JSON.stringify(company)]
+    );
+    return company;
+}
+
 function isAutoCatalogType(type) {
     return Object.hasOwn(AUTO_CATALOGS, type);
 }
@@ -169,7 +203,9 @@ function isAutoCatalogType(type) {
 async function buildAutoCatalog(db, type) {
     if (!isAutoCatalogType(type)) return null;
     const { title, subtitle, load } = AUTO_CATALOGS[type];
-    return { id: type, title, subtitle, groups: await load(db), generatedAt: new Date().toISOString() };
+    const groups = await load(db);
+    const company = await readCatalogCompany(db) || { ...DEFAULT_COMPANY };
+    return { id: type, title, subtitle, company, groups, generatedAt: new Date().toISOString() };
 }
 
-module.exports = { AUTO_CATALOGS, buildAutoCatalog, formatPrice, isAutoCatalogType };
+module.exports = { AUTO_CATALOGS, buildAutoCatalog, formatPrice, isAutoCatalogType, saveCatalogCompany };

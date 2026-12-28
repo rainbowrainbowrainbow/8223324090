@@ -24,6 +24,8 @@
     const NEXT_PAGE_HEIGHT = 257;
     const CSS_URL = document.currentScript?.dataset.printCss || 'css/auto-catalog.css';
 
+    const HIDDEN_KEY = 'auto_catalog_hidden:';
+
     let state = null;
     let requestId = 0;
 
@@ -36,6 +38,30 @@
     function currentSeason(date = new Date()) {
         const month = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Kyiv', month: 'numeric' }).format(date));
         return ['winter', 'spring', 'summer', 'autumn'][Math.floor((month % 12) / 3)];
+    }
+
+    // Hidden ids are kept, not shown ones, so a new product appears without anyone ticking it.
+    function readHidden(catalogId) {
+        try {
+            const ids = JSON.parse(localStorage.getItem(HIDDEN_KEY + catalogId) || '[]');
+            return new Set(Array.isArray(ids) ? ids.map(String) : []);
+        } catch { return new Set(); }
+    }
+
+    function saveHidden() {
+        try { localStorage.setItem(HIDDEN_KEY + state.definition.id, JSON.stringify([...state.options.hidden])); }
+        catch { /* Private mode: the choice lives until the dialog closes. */ }
+    }
+
+    function visibleGroups(catalog, hidden) {
+        if (!hidden?.size) return catalog.groups;
+        return catalog.groups
+            .map(group => ({ ...group, items: group.items.filter(item => !hidden.has(item.id)) }))
+            .filter(group => group.items.length);
+    }
+
+    function countItems(groups) {
+        return groups.reduce((sum, group) => sum + group.items.length, 0);
     }
 
     // Rows have fixed heights, so the page breaks are the same on screen and on paper.
@@ -68,7 +94,7 @@
         }
         const manifest = window.KITCHEN_MENU_IMAGES;
         const kitchen = ['cakes', 'menu'].includes(catalogId) && manifest?.byId?.[item.id];
-        if (kitchen) return { src: `${manifest.basePath}${kitchen}` };
+        if (kitchen) return { src: `${manifest.basePath}${kitchen}`, framed: true };
         return ['quest', 'animation', 'show', 'photo', 'masterclass', 'pinata'].includes(group.categoryKey)
             ? { src: `/images/icon-${group.categoryKey}.png` } : null;
     }
@@ -77,7 +103,7 @@
         const image = itemImage(catalog.id, item, group);
         const icon = CATALOGS.find(entry => entry.id === catalog.id).icon;
         return `<div class="ac-picture"><span aria-hidden="true">${icon}</span>${image
-            ? `<img src="${escapeHtml(image.src)}"${image.original ? ` data-original="${escapeHtml(image.original)}"` : ''} alt="">` : ''}</div>`;
+            ? `<img src="${escapeHtml(image.src)}"${image.original ? ` data-original="${escapeHtml(image.original)}"` : ''}${image.framed ? ' class="ac-framed"' : ''} alt="">` : ''}</div>`;
     }
 
     function itemHtml(catalog, item, group, options) {
@@ -92,15 +118,17 @@
     }
 
     function renderPages(catalog, options) {
-        const pages = paginate(catalog.groups, options.template);
+        const pages = paginate(visibleGroups(catalog, options.hidden), options.template);
+        const company = catalog.company || {};
+        const contacts = [company.address, company.phone].filter(Boolean).join(' · ');
         const date = new Date(catalog.generatedAt).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' });
         return pages.map((blocks, index) => `<section class="ac-page ac-layout-${options.template} ac-season-${options.season} ac-type-${catalog.id}">
             ${index === 0
-                ? `<header class="ac-hero"><img src="/images/catalog-covers/${options.season}.webp" alt=""><div class="ac-hero-text"><h2>${escapeHtml(catalog.title)}</h2><p>${escapeHtml(catalog.subtitle)}</p></div></header>`
-                : `<header class="ac-head"><strong>${escapeHtml(catalog.title)}</strong><span>Парк Закревського</span></header>`}
+                ? `<header class="ac-hero"><img src="/images/catalog-covers/${options.season}.webp" alt=""><div class="ac-hero-text"><strong class="ac-hero-company">${escapeHtml(company.name)}</strong><h2>${escapeHtml(catalog.title)}</h2><p>${escapeHtml(catalog.subtitle)}</p></div></header>`
+                : `<header class="ac-head"><strong>${escapeHtml(catalog.title)}</strong><span>${escapeHtml(company.name)}</span></header>`}
             <div class="ac-body">${blocks.map(block => `<h3 class="ac-group">${escapeHtml(block.title)}${block.continued ? ' <small>(продовження)</small>' : ''}</h3>
                 <div class="ac-row">${block.items.map(item => itemHtml(catalog, item, block, options)).join('')}</div>`).join('')}</div>
-            <footer class="ac-foot"><span>вул. Закревського 61/2, Київ · 0800 75 35 53</span><span>${options.prices ? `Ціни на ${date} · ` : ''}${index + 1} / ${pages.length}</span></footer>
+            <footer class="ac-foot"><span>${escapeHtml(contacts)}</span><span>${options.prices ? `Ціни на ${date} · ` : ''}${index + 1} / ${pages.length}</span></footer>
         </section>`).join('');
     }
 
@@ -129,22 +157,42 @@
                 <label>Шаблон <select data-ac-option="template">${Object.entries(TEMPLATES).map(([id, item]) => `<option value="${id}">${item.title}</option>`).join('')}</select></label>
                 <label>Картинка <select data-ac-option="season">${Object.entries(SEASONS).map(([id, title]) => `<option value="${id}">${title}</option>`).join('')}</select></label>
                 <label class="ac-check"><input type="checkbox" data-ac-option="prices"> Ціни</label>
+                <button type="button" data-ac="items" aria-expanded="false" aria-controls="autoCatalogPanel">Позиції</button>
+                <button type="button" data-ac="company" aria-expanded="false" aria-controls="autoCatalogPanel">Компанія</button>
                 <button type="button" class="ac-print" data-ac="print">Друк / PDF</button>
             </div>
             <p class="ac-status" role="status"></p>
-            <div class="ac-pages" tabindex="0" aria-label="Сторінки каталогу"></div>`;
+            <div class="ac-main">
+                <aside class="ac-panel" id="autoCatalogPanel" aria-label="Налаштування каталогу" hidden></aside>
+                <div class="ac-pages" tabindex="0" aria-label="Сторінки каталогу"></div>
+            </div>`;
         element.addEventListener('click', event => {
             const action = event.target.closest('[data-ac]')?.dataset.ac;
             if (action === 'close') element.close();
             if (action === 'print') printCatalog();
+            if (action === 'items' || action === 'company') togglePanel(action);
+            if (action === 'panel-done') togglePanel(state?.panel);
+            if (action === 'show-all' || action === 'hide-all') setHidden(action === 'hide-all', allItemIds());
         });
         element.addEventListener('change', event => {
-            const option = event.target.dataset.acOption;
-            if (!state || !option) return;
+            const { acOption: option, acItem, acGroup } = event.target.dataset;
+            if (!state) return;
+            if (acItem) setHidden(!event.target.checked, [acItem]);
+            if (acGroup) setHidden(!event.target.checked, state.catalog.groups[Number(acGroup)].items.map(item => item.id));
+            if (!option) return;
             state.options[option] = option === 'prices' ? event.target.checked : event.target.value;
             renderPreview();
         });
-        element.addEventListener('close', () => { requestId++; state = null; });
+        element.addEventListener('submit', event => {
+            event.preventDefault();
+            saveCompany(event.target);
+        });
+        // The close event is asynchronous: the dialog may already be open for another catalog.
+        element.addEventListener('close', () => {
+            if (element.open) return;
+            requestId++;
+            state = null;
+        });
         watchImages(element);
         document.body.appendChild(element);
         return element;
@@ -155,15 +203,119 @@
     }
 
     function hasItems() {
-        return Boolean(state?.catalog?.groups.length);
+        return Boolean(state?.catalog && visibleGroups(state.catalog, state.options.hidden).length);
+    }
+
+    function allItemIds() {
+        return state.catalog.groups.flatMap(group => group.items.map(item => item.id));
+    }
+
+    function setHidden(hide, ids) {
+        ids.forEach(id => state.options.hidden[hide ? 'add' : 'delete'](id));
+        saveHidden();
+        syncItemsPanel();
+        renderPreview();
+    }
+
+    function togglePanel(name) {
+        if (!state?.catalog) return;
+        const previous = state.panel;
+        state.panel = previous === name ? null : name;
+        renderPanel();
+        const target = state.panel ? '.ac-panel h4' : `[data-ac="${previous}"]`;
+        dialog().querySelector(target)?.focus();
+    }
+
+    function renderPanel() {
+        const element = dialog();
+        const panel = element.querySelector('.ac-panel');
+        const name = state?.panel;
+        panel.hidden = !name;
+        element.querySelectorAll('[aria-controls="autoCatalogPanel"]').forEach(button => {
+            button.setAttribute('aria-expanded', String(button.dataset.ac === name));
+        });
+        panel.innerHTML = name === 'items' ? itemsPanelHtml() : name === 'company' ? companyPanelHtml() : '';
+        if (name === 'items') syncItemsPanel();
+    }
+
+    function itemsPanelHtml() {
+        return `<div class="ac-panel-head"><h4 tabindex="-1">Що в каталозі</h4><p class="ac-count" role="status"></p>
+                <button type="button" data-ac="show-all">Вибрати все</button>
+                <button type="button" data-ac="hide-all">Зняти все</button></div>
+            ${state.catalog.groups.map((group, index) => `<fieldset><legend><label class="ac-tick">
+                    <input type="checkbox" data-ac-group="${index}"> <strong>${escapeHtml(group.title)}</strong></label></legend>
+                ${group.items.map(item => `<label class="ac-tick"><input type="checkbox" data-ac-item="${escapeHtml(item.id)}">
+                    <span>${escapeHtml(item.name)}</span><small>${escapeHtml(item.priceLabel)}</small></label>`).join('')}</fieldset>`).join('')}
+            <button type="button" class="ac-print ac-done" data-ac="panel-done">Готово</button>`;
+    }
+
+    function syncItemsPanel() {
+        if (state?.panel !== 'items') return;
+        const panel = dialog().querySelector('.ac-panel');
+        const { hidden } = state.options;
+        panel.querySelectorAll('[data-ac-item]').forEach(input => { input.checked = !hidden.has(input.dataset.acItem); });
+        panel.querySelectorAll('[data-ac-group]').forEach(input => {
+            const { items } = state.catalog.groups[Number(input.dataset.acGroup)];
+            const shown = items.filter(item => !hidden.has(item.id)).length;
+            input.checked = shown === items.length;
+            input.indeterminate = shown > 0 && shown < items.length;
+        });
+        panel.querySelector('.ac-count').textContent =
+            `Вибрано ${countItems(visibleGroups(state.catalog, hidden))} з ${countItems(state.catalog.groups)}`;
+    }
+
+    function companyPanelHtml() {
+        const company = state.catalog.company || {};
+        const field = (name, label, limit, required = '') => `<label>${label}
+            <input type="text" id="autoCatalogCompany_${name}" name="${name}" maxlength="${limit}" ${required} value="${escapeHtml(company[name])}"></label>`;
+        return `<form><div class="ac-panel-head"><h4 tabindex="-1">Компанія на аркуші</h4>
+                <p>Ці дані друкуються на кожній сторінці всіх каталогів.</p></div>
+            ${field('name', 'Назва', 60, 'required')}${field('address', 'Адреса', 90)}${field('phone', 'Телефон', 40)}
+            <p class="ac-form-status" role="status"></p>
+            <button type="submit" class="ac-print">Зберегти</button>
+            <button type="button" data-ac="panel-done">Закрити</button></form>`;
+    }
+
+    async function saveCompany(form) {
+        const status = form.querySelector('.ac-form-status');
+        const button = form.querySelector('[type="submit"]');
+        const request = requestId;
+        button.disabled = true;
+        status.textContent = 'Зберігаємо…';
+        let message = 'Не вдалося зберегти. Спробуйте ще раз.';
+        try {
+            const response = await apiFetch('/api/catalogs/auto/company', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(Object.fromEntries(new FormData(form)))
+            });
+            const body = await response?.json();
+            if (response?.ok && body?.company) {
+                if (request !== requestId) return;
+                state.catalog.company = body.company;
+                renderPreview();
+                message = 'Збережено.';
+            } else if (response?.status === 400 && body?.error) {
+                message = body.error;
+            } else if (response?.status === 403) {
+                message = 'Немає права змінювати дані компанії.';
+            }
+        } catch { /* The message above already says what to do. */ }
+        button.disabled = false;
+        status.textContent = message;
     }
 
     function renderPreview() {
         const element = dialog();
         element.querySelector('[data-ac="print"]').disabled = !hasItems();
+        element.querySelector('[data-ac="items"]').disabled = !state.catalog?.groups.length;
+        element.querySelector('[data-ac="company"]').hidden = !state.catalog?.canEditCompany;
         element.querySelector('.ac-pages').innerHTML = hasItems() ? renderPages(state.catalog, state.options) : '';
         if (state.catalog) {
-            setStatus(hasItems() ? '' : `Тут поки порожньо. Додайте активні позиції у ${state.definition.source}, і каталог заповниться сам.`);
+            const message = state.catalog.groups.length
+                ? 'Усі позиції зняті. Натисніть «Позиції» й виберіть, що показати.'
+                : `Тут поки порожньо. Додайте активні позиції у ${state.definition.source}, і каталог заповниться сам.`;
+            setStatus(hasItems() ? '' : message);
         }
     }
 
@@ -171,7 +323,7 @@
         const response = await apiFetch(`/api/catalogs/auto/${id}`);
         const body = response?.ok ? await response.json() : null;
         if (!body?.catalog) throw new Error('Не вдалося завантажити каталог. Спробуйте ще раз.');
-        return body.catalog;
+        return { ...body.catalog, canEditCompany: body.canEditCompany === true };
     }
 
     async function openAutoCatalog(id) {
@@ -179,11 +331,13 @@
         if (!definition) return;
         const element = dialog();
         const request = ++requestId;
-        state = { definition, catalog: null, options: { template: definition.template, season: currentSeason(), prices: true } };
+        state = { definition, catalog: null, panel: null,
+            options: { template: definition.template, season: currentSeason(), prices: true, hidden: readHidden(id) } };
         element.querySelector('#autoCatalogTitle').textContent = definition.title;
         element.querySelector('[data-ac-option="template"]').value = state.options.template;
         element.querySelector('[data-ac-option="season"]').value = state.options.season;
         element.querySelector('[data-ac-option="prices"]').checked = true;
+        renderPanel();
         renderPreview();
         setStatus('Збираємо каталог…');
         if (!element.open) element.showModal();
@@ -211,10 +365,11 @@
             const catalog = await fetchCatalog(state.definition.id);
             if (request !== requestId) { page.close(); return; }
             state.catalog = catalog;
+            if (state.panel === 'items') renderPanel();
             renderPreview();
             if (!hasItems()) { page.close(); return; }
             const doc = page.document;
-            doc.title = `${catalog.title} — Парк Закревського`;
+            doc.title = [catalog.title, catalog.company?.name].filter(Boolean).join(' — ');
             doc.documentElement.lang = 'uk';
             const base = doc.createElement('base');
             base.href = document.baseURI;

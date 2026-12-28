@@ -11,8 +11,9 @@ const { pool }  = require('../db');
 const { uploadFromUrl, makeFilename } = require('../services/imageStorage');
 const { callUnifiedChatCompletion } = require('../services/ai-config');
 const { requireAction, authenticateToken } = require('../middleware/auth');
+const { resolveCapability } = require('../services/accountAccessPolicy');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
-const { buildAutoCatalog, isAutoCatalogType } = require('../services/autoCatalog');
+const { buildAutoCatalog, isAutoCatalogType, saveCatalogCompany } = require('../services/autoCatalog');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Catalogs');
 function getTaskEngine() { return require('../services/taskEngine'); }
@@ -78,9 +79,25 @@ router.get('/auto/:type', async (req, res) => {
     try {
         const catalog = await buildAutoCatalog(pool, req.params.type);
         res.set('Cache-Control', 'no-store');
-        res.json({ success: true, catalog });
+        // The browser does not receive this action with the session, so the answer carries it.
+        const canEditCompany = resolveCapability(req.user, 'catalogs.manage', { type: 'action' }).allowed;
+        res.json({ success: true, catalog, canEditCompany });
     } catch (err) {
         log.error('GET /auto/:type error', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+});
+
+router.put('/auto/company', requireAction('catalogs.manage'), async (req, res) => {
+    try {
+        const company = await saveCatalogCompany(pool, req.body);
+        if (!company) {
+            return res.status(400).json({ success: false,
+                error: 'Вкажіть назву до 60 символів, адресу до 90 і телефон до 40.' });
+        }
+        res.json({ success: true, company });
+    } catch (err) {
+        log.error('PUT /auto/company error', err);
         res.status(500).json({ success: false, error: 'Internal server error' });
     }
 });

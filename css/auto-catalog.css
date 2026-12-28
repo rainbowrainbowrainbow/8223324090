@@ -18,6 +18,7 @@
 .ac-dialog {
     width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0;
     border: 0; background: #e5e9f0; color: #14213d;
+    color-scheme: light; /* The sheet is always white, so form controls stay light in the dark theme. */
 }
 .ac-dialog[open] { display: flex; flex-direction: column; }
 .ac-toolbar {
@@ -33,12 +34,35 @@
 .ac-toolbar button { cursor: pointer; }
 .ac-toolbar .ac-close { order: 1; min-width: 44px; }
 .ac-toolbar .ac-print { font-weight: 700; color: #fff; background: #1f5fa8; border-color: #1f5fa8; }
-.ac-toolbar .ac-print:disabled { opacity: .5; cursor: not-allowed; }
+.ac-toolbar button:disabled { opacity: .5; cursor: not-allowed; }
 .ac-check { min-height: 44px; }
 .ac-check input { width: 20px; height: 20px; }
 .ac-status { margin: 0; padding: 12px 16px; text-align: center; font-size: 15px; }
 .ac-status:empty { display: none; }
-.ac-pages { flex: 1; overflow: auto; padding: 20px; }
+.ac-main { position: relative; display: flex; flex: 1; min-height: 0; }
+.ac-pages { flex: 1; min-width: 0; overflow: auto; padding: 20px; }
+.ac-toolbar [aria-expanded="true"] { background: #edf4fc; border-color: #1f5fa8; }
+.ac-toolbar [hidden], .ac-panel[hidden] { display: none; }
+.ac-panel { flex: 0 0 340px; overflow: auto; padding: 16px; background: #fff; border-right: 1px solid #d5dbe5; font-size: 15px; }
+.ac-panel h4 { margin: 0; font-size: 17px; }
+.ac-panel p { flex: 1 0 100%; margin: 0; color: #4a566e; }
+.ac-panel-head { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.ac-panel button {
+    min-height: 44px; padding: 0 12px; font: inherit; color: #14213d; background: #fff;
+    border: 1px solid #b8c1d0; border-radius: 8px; cursor: pointer;
+}
+.ac-panel .ac-print { font-weight: 700; color: #fff; background: #1f5fa8; border-color: #1f5fa8; }
+.ac-panel .ac-print:disabled { opacity: .5; }
+.ac-panel fieldset { margin: 0 0 12px; padding: 0; border: 0; }
+.ac-panel legend { width: 100%; padding: 0; }
+.ac-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid #e5e9f0; cursor: pointer; }
+.ac-tick input { flex: none; width: 22px; height: 22px; accent-color: #1f5fa8; }
+.ac-tick span { flex: 1; min-width: 0; }
+.ac-tick small { color: #4a566e; font-size: 13px; }
+.ac-panel form > label { display: block; margin-bottom: 12px; font-weight: 700; }
+.ac-panel form input { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 0 12px; font: inherit; font-size: 16px; font-weight: 500; color: #14213d; background: #fff; border: 1px solid #b8c1d0; border-radius: 8px; }
+.ac-form-status:not(:empty) { margin-bottom: 12px; }
+.ac-done { display: none; }
 .ac-dialog .ac-page { margin: 0 auto 20px; box-shadow: 0 4px 18px rgb(20 33 61 / 18%); }
 
 .ac-page {
@@ -57,6 +81,7 @@
 .ac-hero > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ac-hero-text { position: absolute; left: 13mm; top: 34mm; width: 88mm; color: var(--ac-title); }
 .ac-hero-text h2 { margin: 0; font-size: 28pt; font-weight: 900; line-height: 1.08; color: inherit; }
+.ac-hero-company { display: block; margin-bottom: 3mm; font-size: 12pt; font-weight: 800; line-height: 1.2; }
 .ac-hero-text p { margin: 4mm 0 0; font-size: 14pt; font-weight: 700; line-height: 1.25; }
 .ac-head {
     display: flex; align-items: center; justify-content: space-between; height: 16mm; margin-bottom: 6mm;
@@ -80,6 +105,8 @@
 .ac-picture span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 34pt; opacity: .45; }
 .ac-picture:has(img) span { display: none; }
 .ac-picture img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* Stock kitchen photos carry a pale border of about 13% on the sides; zoom past it. */
+.ac-picture .ac-framed { transform: scale(1.4); }
 .ac-type-menu .ac-picture img, .ac-type-cakes .ac-picture img { object-fit: cover; }
 
 .ac-layout-cards .ac-row { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 60mm; column-gap: 5mm; }
@@ -114,6 +141,9 @@
 
 @media screen and (max-width: 860px) {
     .ac-pages { padding: 10px; }
+    .ac-panel { position: absolute; inset: 0; z-index: 1; padding-bottom: 0; border: 0; }
+    .ac-done { position: sticky; bottom: 0; display: block; width: 100%; }
+    .ac-panel .ac-done { min-height: 48px; }
     /* 210mm is 794px: shrink the sheet to the phone instead of reflowing it. */
     .ac-dialog .ac-page { zoom: calc((100vw - 20px) / 794px); }
     .ac-toolbar { gap: 8px; padding: 8px 10px; }

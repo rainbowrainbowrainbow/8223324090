@@ -14259,6 +14259,7 @@ let currentApplications = [];
 let currentVacancies = [];
 let activeVacancyWorkspaceTab = 'vacancies';
 let vacancyLoadSequence = 0;
+let vacancyLoadContext = null;
 let candidateLoadSequence = 0;
 let vacancyPlatformTemplates = [];
 let vacancyPlatformAiMeta = null;
@@ -14325,9 +14326,10 @@ function initVacancyWorkspaceTabs() {
     }
 }
 
-async function loadVacancyPlatformTemplates() {
+async function loadVacancyPlatformTemplates(loadSequence, context) {
     if (vacancyPlatformTemplates.length) return vacancyPlatformTemplates;
     const data = await hrFetch('/vacancy-platforms').catch(() => null);
+    if (loadSequence !== vacancyLoadSequence || context !== teamAccessContext()) return;
     vacancyPlatformTemplates = Array.isArray(data?.templates) && data.templates.length
         ? data.templates
         : FALLBACK_VACANCY_PLATFORM_TEMPLATES;
@@ -14510,18 +14512,44 @@ async function copyVacancyTemplateOutput() {
     showNotification('Текст вакансії скопійовано', 'success');
 }
 
+// The sidebar may finish resolving the profile while templates or vacancies are in flight.
+window.addEventListener('crmBusinessProfileChanged', () => {
+    if (vacancyLoadContext === null || vacancyLoadContext === teamAccessContext()) return;
+    ++candidateLoadSequence;
+    vacancyLoadContext = null;
+    vacancyPlatformTemplates = [];
+    vacancyPlatformAiMeta = null;
+    currentVacancies = [];
+    currentVacancyId = null;
+    currentApplications = [];
+    document.getElementById('vacanciesList')?.replaceChildren();
+    document.getElementById('vacStats')?.replaceChildren();
+    const section = document.getElementById('candidatesSection');
+    if (section) section.style.display = 'none';
+    renderVacancyResponses();
+    renderInterviewResults();
+    renderVacancyTemplateStudio();
+    if (document.getElementById('tab-vacancies')?.classList.contains('active')
+        && getHrCurrentUser() && canViewHrTab('vacancies')) {
+        void loadVacancies();
+    } else {
+        ++vacancyLoadSequence;
+    }
+});
+
 async function loadVacancies() {
     const loadSequence = ++vacancyLoadSequence;
     const context = teamAccessContext();
+    vacancyLoadContext = context;
+    const list = document.getElementById('vacanciesList');
+    if (list) list.innerHTML = '<div style="text-align:center;color:var(--gray-400);padding:24px">⏳</div>';
     initVacancyWorkspaceTabs();
-    await loadVacancyPlatformTemplates();
+    await loadVacancyPlatformTemplates(loadSequence, context);
     if (loadSequence !== vacancyLoadSequence || context !== teamAccessContext()) return;
     renderVacancyTemplateStudio();
     const statusFilter = document.getElementById('vacStatusFilter');
     if (statusFilter) statusFilter.onchange = loadVacancies;
     const status = statusFilter?.value || 'open';
-    const list = document.getElementById('vacanciesList');
-    if (list) list.innerHTML = '<div style="text-align:center;color:var(--gray-400);padding:24px">⏳</div>';
     const sec = document.getElementById('candidatesSection');
     if (sec) sec.style.display = 'none';
     currentVacancyId = null;

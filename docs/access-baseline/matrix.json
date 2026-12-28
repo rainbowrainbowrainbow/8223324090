@@ -975,6 +975,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -1999,6 +2009,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -3001,6 +3021,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -4007,6 +4037,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -5009,6 +5049,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -6015,6 +6065,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -7017,6 +7077,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -8036,6 +8106,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -9077,6 +9157,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -10091,6 +10181,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -11093,6 +11193,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -12119,6 +12229,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -13126,6 +13246,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -14162,6 +14292,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -15189,6 +15329,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -16233,6 +16383,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -17394,6 +17554,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -18523,6 +18693,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -19610,6 +19790,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -20714,6 +20904,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -21870,6 +22070,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": false
         }
       ],
       "changes": [
@@ -23007,6 +23217,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -24216,6 +24436,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -25455,6 +25685,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -26734,6 +26974,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "roadmap.manage",
           "before": false,
           "after": false
         }
@@ -28120,6 +28370,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": true
+        },
+        {
+          "action": "roadmap.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "roadmap.manage",
+          "before": false,
+          "after": true
         }
       ],
       "changes": [
@@ -28565,6 +28825,16 @@
         },
         {
           "capability": "action:products.menu_image.reconcile",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:roadmap.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:roadmap.manage",
           "before": false,
           "after": true
         }

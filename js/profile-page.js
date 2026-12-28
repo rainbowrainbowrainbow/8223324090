@@ -6186,6 +6186,9 @@ function myDayTaskDetailActions(taskId) {
         status: status => mutate(apiPatch(taskPath + '/status', { status, sourceSurface: 'profile_my_cabinet' }), 'Стан задачі збережено'),
         pinataOrdered: () => mutate(apiPost(taskPath + '/pinata-ordered', { sourceSurface: 'profile_my_cabinet' }), 'Замовлення друку підтверджено'),
         bookingOutcome: outcome => mutate(apiPost(taskPath + '/booking-outcome', { outcome, sourceSurface: 'profile_my_cabinet' }), 'Результат перевірки збережено'),
+        taskOutcome: (outcome, reason) => mutate(apiPost(taskPath + '/outcome', { outcome, reason, sourceSurface: 'profile_my_cabinet' }), 'Задачу закрито'),
+        requestExcuse: reason => mutate(apiPost(taskPath + '/excuse', { reason, sourceSurface: 'profile_my_cabinet' }), 'Причину надіслано на розгляд'),
+        decideExcuse: (decision, reason) => mutate(apiPost(taskPath + '/excuse-decision', { decision, reason, sourceSurface: 'profile_my_cabinet' }), 'Рішення збережено'),
         // «Відкрити період» (Г21): the first approver's decision wins; the server closes the other tasks.
         scheduleUnlockDecision(requestId, decision) {
             return mutate(apiPost('/schedule-unlock/requests/' + encodeURIComponent(requestId) + '/decision', { decision }),

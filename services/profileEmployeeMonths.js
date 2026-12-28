@@ -9,7 +9,7 @@ const { loadEmployeePayTerms, savedEmployeePayTerms } = require('./profileEmploy
 const { loadPayrollSettlementReadModels } = require('./payrollSettlement');
 const { taskWorkloadDateSql } = require('./taskCabinetProjection');
 const { taskKpiCompletionJoinSql, taskKpiMissedDeadlineSql, taskKpiParticipantSql, taskKpiEligibleSql, taskKpiCompletedSql,
-    taskKpiCreditInPeriodSql, taskKpiDaySql, taskKpiPeriodSql } = require('./taskPerformancePolicy');
+    taskKpiCreditInPeriodSql, taskKpiDaySql, taskKpiPeriodSql, taskKpiStatusSql } = require('./taskPerformancePolicy');
 const { buildTaskVisibilityScope } = require('./taskPolicy');
 const { taskUrl } = require('../js/task-links');
 const { notArrivedDaysSql } = require('./hrAttendanceRuleSql');
@@ -279,8 +279,8 @@ async function loadResultPeriod(db, staffId, userId, scope, range) {
              WHERE COALESCE(t.business_context, 'event_genix') = $4
                 AND ${taskKpiEligibleSql()}
                 AND COALESCE(t.visibility, 'team') = 'team'
-                AND COALESCE(t.workflow_state, '') NOT IN ('archived', 'cancelled')
-                AND COALESCE(t.status, '') NOT IN ('archived', 'cancelled')
+                AND ${taskKpiStatusSql()} NOT IN ('archived', 'cancelled')
+                AND (t.outcome = 'missed' OR COALESCE(t.workflow_state, '') NOT IN ('archived', 'cancelled'))
                 AND ((${within(completed)}) OR (${within(deadline)}))`, taskParams
         ),
         db.query(

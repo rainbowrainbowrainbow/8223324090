@@ -75,6 +75,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkEventChats` | `checkEventChats` | `services/eventChatSync.js` | chat | `60000` | none |
 | `checkBusinessGeneralChat` | `checkBusinessGeneralChat` | `services/businessGeneralChat.js` | chat | `60000` | none |
 | `checkTaskKpiReminders` | `checkTaskKpiReminders` | `services/taskKpiReminder.js` | tasks | `60000` | none |
+| `checkTaskOverdueSignals` | `checkTaskOverdueSignals` | `services/taskOverdueSignals.js` | tasks | `60000` | none |
 | `checkTaskReminderSounds` | `checkTaskReminderSounds` | `services/taskReminderSound.js` | tasks | `60000` | none |
 | `checkAttendanceReviewTasks` | `checkAttendanceReviewTasks` | `services/scheduler.js` | hr | `60000` | none |
 | `checkTrainingPrompts` | `checkTrainingPrompts` | `server.js:inline` | training | `60000` | `daily` |
@@ -133,6 +134,8 @@ through another path (banquet set, lesson series) returns a booked lead to
 `checkTaskKpiReminders` sends one reminder an hour before the deadline of an open checklist task, to the owner and, once, to the person who set it. The trigger is derived every minute from the current deadline, so a moved deadline never fires the old one; each (task, deadline, person, channel) is claimed in `task_kpi_reminders` before sending, and the task is re-checked as open right before delivery. Everyone the task concerns receives it; the channel (CRM, Telegram or both) is the `kpi_reminder_channel` setting. Coverage lives in `tests/task-kpi-reminder.test.js`.
 
 `checkChatMentionLadder` follows up unread chat mentions: it claims due rows of `chat_mentions` by moving `ladder_step` on with `FOR UPDATE SKIP LOCKED`, then repeats the push (0 to 1) or writes to Telegram (1 to 2). The claim comes before the send, so a restart or a second instance never doubles a step. Both intervals are the `chat_mention_ladder` setting; a step found more than 24 hours late is closed silently.
+
+`checkTaskOverdueSignals` tells the assignee 60, 30 and 10 minutes before a task deadline, and the person on shift once the task is late: at the deadline for work before an event, after 120 working minutes for the rest. A late task of the administrator goes to the manager. Each (task, deadline, person, kind, channel) is claimed in `task_overdue_signals` before sending and the task is re-checked as open. `MODE` in `config/taskOverdueSignals.js` is `off`, `log` (the shipped value: the journal is written and nobody is messaged) or `send`. Coverage: `tests/task-overdue-signals.test.js` and, against real PostgreSQL, `tests/integration/task-outcomes-postgres.integration.test.js`.
 
 `checkTaskReminderSounds` signals an in-CRM reminder: every minute it claims open tasks whose `remind_at` came due in the last 15 minutes and are not snoozed (`remind_at` and `snoozed_until` are zone-less `TIMESTAMP` columns holding UTC clock time, so the query reads them `AT TIME ZONE 'UTC'`, never as Europe/Kyiv), stamps `tasks.sound_reminded_for` so each `remind_at` is signalled once, and sends a `task:reminder` WebSocket event to the owner, which the client turns into the Prism «reminder» sound. It sends no Telegram message and creates no notification row. Coverage: `tests/sound-prism-policy.test.js` and, against real PostgreSQL, `tests/integration/task-reminder-sound.integration.test.js` (My Day isolated job).
 

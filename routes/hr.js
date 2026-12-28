@@ -119,7 +119,8 @@ const {
     taskKpiMachineSignalSql,
     taskKpiMissedDeadlineSql, taskKpiParticipantSql,
     taskKpiPrimaryOwnerSql,
-    taskKpiPeriodSql
+    taskKpiPeriodSql,
+    taskKpiStatusSql
 } = require('../services/taskPerformancePolicy');
 const {
     ONBOARDING_TASK_SOURCE_TYPE,
@@ -3230,7 +3231,7 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
                    )::int AS tasks_done,
                    COUNT(t.id) FILTER (
                        WHERE ${taskKpiEligibleSql('t')}
-                         AND ${taskKpiMissedDeadlineSql('t', `COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'archived', 'cancelled')
+                         AND ${taskKpiMissedDeadlineSql('t', `${taskKpiStatusSql('t')} NOT IN ('done', 'completed', 'archived', 'cancelled')
                          AND t.deadline IS NOT NULL
                          AND t.deadline::date <= p.date_to`)}
                    )::int AS tasks_overdue,
@@ -8238,7 +8239,7 @@ async function loadEventGenixMonthlyReport({ dateFrom, dateTo, today = reportTod
     const completedInPeriod = `${taskKpiDaySql('t.completed_at')} BETWEEN $1::date AND $2::date`;
     const creditInPeriod = `${creditEligible} AND ${taskKpiCreditInPeriodSql('t', '$1::date', '$2::date')}`;
     const taskOverdueSql = `${creditEligible}
-        AND ${taskKpiMissedDeadlineSql('t', `COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
+        AND ${taskKpiMissedDeadlineSql('t', `${taskKpiStatusSql('t')} NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
         AND t.deadline IS NOT NULL AND t.deadline < NOW()`)}`;
     let taskKpiUnavailable = false;
     const taskKpiRows = await pool.query(

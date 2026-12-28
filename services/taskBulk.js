@@ -170,7 +170,9 @@ function updateSql(action, ctx) {
     if (action === 'restore') {
         return { sql: `UPDATE tasks t
              SET status = 'todo', workflow_state = 'todo', archived_at = NULL, archive_reason = NULL,
-                 duplicate_of_task_id = NULL, completed_at = NULL, updated_at = NOW()
+                 duplicate_of_task_id = NULL, completed_at = NULL,
+                 outcome = NULL, excuse_requested_at = NULL, excuse_decision = NULL, excuse_decided_at = NULL,
+                 updated_at = NOW()
              WHERE ${where} AND COALESCE(t.status, 'todo') = 'archived'
                AND t.archive_reason IS DISTINCT FROM 'booking_rule_merged'
              RETURNING t.*`, extra: [] };

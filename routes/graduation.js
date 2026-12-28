@@ -29,6 +29,7 @@ const {
 const {
     buildGraduationTimelineItemsForQuote,
     buildGraduationSegmentsForQuote,
+    resolveFirstUserByRoles,
     syncGraduationOpsForQuote
 } = require('../services/graduationOpsAutomation');
 const {
@@ -2203,6 +2204,13 @@ function formatUAH(amount) {
 
 // --- Catalog auto-tasks on price changes ---
 
+/** The art director prints the catalog; without one the task stays with the person who changed the price. */
+async function catalogTaskOwner(username, businessContext) {
+    const artDirector = await resolveFirstUserByRoles(pool, ['art_director'], businessContext);
+    if (!artDirector) return { assigned_to: username };
+    return { owner_user_id: artDirector.id, assigned_to: artDirector.name || artDirector.username };
+}
+
 async function onServicePriceChanged(serviceId, username, businessContext = DEFAULT_BUSINESS_CONTEXT) {
     const packages = await pool.query(`
         SELECT DISTINCT gp.name, gp.slug
@@ -2214,12 +2222,13 @@ async function onServicePriceChanged(serviceId, username, businessContext = DEFA
           AND COALESCE(gpi.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
     `, [serviceId, businessContext]);
 
+    const owner = packages.rows.length ? await catalogTaskOwner(username, businessContext) : {};
     for (const pkg of packages.rows) {
         await getTaskEngine().createTask({
             businessContext,
             title: `Каталог: оновити та надрукувати сторінку "${pkg.name}"`,
             description: `Ціна послуги змінилась. Потрібно оновити каталог та роздрукувати оновлену сторінку пакету "${pkg.name}".`,
-            assigned_to: 'sergiy',
+            ...owner,
             priority: 'high',
             category: 'admin',
             created_by: username,
@@ -2244,12 +2253,13 @@ async function onSettingsChanged(key, newValue, username, businessContext = DEFA
           AND COALESCE(gs.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
     `, [businessContext]);
 
+    const owner = packages.rows.length ? await catalogTaskOwner(username, businessContext) : {};
     for (const pkg of packages.rows) {
         await getTaskEngine().createTask({
             businessContext,
             title: `Каталог: оновити та надрукувати сторінку "${pkg.name}"`,
             description: `Глобальний параметр "${key}" змінився (нове значення: ${newValue}). Формульні ціни перераховані. Потрібно оновити каталог та роздрукувати оновлену сторінку.`,
-            assigned_to: 'sergiy',
+            ...owner,
             priority: 'high',
             category: 'admin',
             created_by: username,

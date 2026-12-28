@@ -44,6 +44,7 @@ const { buildSoundUploadBlobFallbackHandler } = require('./services/audioStorage
 const { recordCompatibilityTelemetrySafe } = require('./services/businessCutover');
 const { checkAfishaAnnouncements } = require('./services/afishaAnnouncementWorker');
 const { checkBookingTaskRules } = require('./services/bookingTaskRuleWorker');
+const { checkBookingPreparationTasks } = require('./services/bookingPreparationSync');
 const { checkAutoDigest, checkAutoReminder, checkAutoBackup, checkRecurringTasks, checkScheduledDeletions, checkRecurringAfisha, checkCertificateExpiry, checkReplyAutoEscalations, checkWorkDayTriggers, checkStreakUpdates, checkBirthdayGreetings, checkBirthdayReminders, checkDormantCustomers, checkUpcomingBookings, checkEventQueue, checkSLABreach, checkScheduledAnnouncements, checkTaskOverdue, checkCustomerRetention, checkAutoReport, checkHotLeads, checkScheduledChatMessages, checkExpiredChatMessages, checkAutoReviewRequests, checkTeamPulseReminder, checkAutoOrdering, checkBookingPushReminders, checkCertExpiryReminders, checkChatDailyDigest, checkRecurringAnnouncements, checkEventPipeline, checkNpsFollowUp, checkCleaningTasks, checkGraduationOpsAutomation, checkAttendanceReviewTasks, checkBirthdayTagSync } = require('./services/scheduler');
 const { checkHrAutoClose, checkHrNoShow } = require('./services/hr');
 const { sendWeeklyTrainingPrompts, sendWeeklySummaryToDirector } = require('./services/training');
@@ -909,6 +910,7 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkRecurringAfisha', checkRecurringAfisha, { dedup: 'daily' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkAfishaAnnouncements', checkAfishaAnnouncements, { dedup: null }), 30000));
         schedulerIntervals.push(setInterval(guardScheduler('checkBookingTaskRules', checkBookingTaskRules, { dedup: null }), 60000));
+        schedulerIntervals.push(setInterval(guardScheduler('checkBookingPreparationTasks', () => checkBookingPreparationTasks(), { dedup: null }), 120000));
         schedulerIntervals.push(setInterval(guardScheduler('checkScheduledDeletions', checkScheduledDeletions, { dedup: 'daily' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkCertificateExpiry', checkCertificateExpiry, { dedup: 'hourly' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkReplyAutoEscalations', checkReplyAutoEscalations, { dedup: 'hourly' }), 60000));
@@ -968,6 +970,9 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkLeadBookingStageSync', checkLeadBookingStageSync, { dedup: 'hourly' }), 60000));
         const { checkTaskKpiReminders } = require('./services/taskKpiReminder');
         schedulerIntervals.push(setInterval(guardScheduler('checkTaskKpiReminders', checkTaskKpiReminders, { dedup: null }), 60000));
+        // Overdue signals: mode off | log | send in config/taskOverdueSignals.js, journal only for now.
+        const { checkTaskOverdueSignals } = require('./services/taskOverdueSignals');
+        schedulerIntervals.push(setInterval(guardScheduler('checkTaskOverdueSignals', checkTaskOverdueSignals, { dedup: null }), 60000));
         const { checkTaskReminderSounds } = require('./services/taskReminderSound');
         schedulerIntervals.push(setInterval(guardScheduler('checkTaskReminderSounds', checkTaskReminderSounds, { dedup: null }), 60000));
         const { checkEventChats } = require('./services/eventChatSync');

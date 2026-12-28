@@ -419,42 +419,38 @@ async function _quickAction(alertId, action) {
         const promptText = isUrgentTask
             ? (alert.action?.commitmentQuestion || 'Коли візьмете термінову задачу в роботу?')
             : 'Нова дата дедлайну:';
-        const newDate = await promptModal(promptText, {
-            inputType: isUrgentTask ? 'datetime-local' : 'date',
-            defaultValue: isUrgentTask ? _alertDateTimeLocalValue(new Date(Date.now() + 60 * 60000)) : new Date().toISOString().slice(0, 10),
-            okText: isUrgentTask ? 'Зберегти час' : 'Перенести'
-        });
-        if (!newDate) return;
         const taskId = alert.taskId;
-        if (taskId) {
-            try {
+        if (!taskId) return;
+        const scope = _alertScopeVersion;
+        _closeAlertsPanel();
+        const saved = await formModal(promptText, [{
+            key: 'deadline', label: isUrgentTask ? 'Дата й час' : 'Дата', required: true,
+            type: isUrgentTask ? 'datetime-local' : 'date',
+            defaultValue: isUrgentTask ? _alertDateTimeLocalValue(new Date(Date.now() + 60 * 60000)) : new Date().toISOString().slice(0, 10)
+        }], {
+            okText: isUrgentTask ? 'Зберегти час' : 'Перенести', submitOnEnter: true,
+            reviewUrl: '/tasks',
+            save: async ({ deadline }) => {
+                if (scope !== _alertScopeVersion) return { status: 409, error: 'Контекст змінився. Відкрийте задачу знову.' };
                 const fetchWithAuth = typeof apiFetchWithAuthRetry === 'function' ? apiFetchWithAuthRetry : fetch;
-                if (isUrgentTask) {
-                    const commitmentAt = new Date(newDate).toISOString();
-                    const res = await fetchWithAuth(`/api/tasks/${taskId}/commitment`, {
-                        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ commitmentAt, sourceSurface: 'alerts_panel' })
-                    });
-                    if (!res.ok) throw new Error('commitment failed');
-                    if (typeof showNotification === 'function') showNotification('Час для термінової задачі збережено', 'success');
-                    _dismissAlert(alertId);
-                    loadAlertBell();
-                    return;
-                }
-                await fetchWithAuth(`/api/tasks/${taskId}/reschedule`, {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        schedule: { date: newDate, slot: 'morning', durationMinutes: 30 },
-                        sourceSurface: 'alerts_panel'
-                    })
+                const payload = isUrgentTask
+                    ? { commitmentAt: new Date(deadline).toISOString(), sourceSurface: 'alerts_panel' }
+                    : { schedule: { date: deadline, slot: 'morning', durationMinutes: 30 }, sourceSurface: 'alerts_panel' };
+                const url = isUrgentTask ? `/api/tasks/${taskId}/commitment` : `/api/tasks/${taskId}/reschedule`;
+                const res = await fetchWithAuth(url, {
+                    method: isUrgentTask ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload), signal: AbortSignal.timeout(15000)
                 });
-                if (typeof showNotification === 'function') showNotification('Дедлайн перенесено', 'success');
-                _dismissAlert(alertId);
-                loadAlertBell();
-            } catch {
-                if (typeof showNotification === 'function') showNotification('Не вдалося оновити час задачі', 'error');
+                const body = await res?.json().catch(() => null);
+                if (scope !== _alertScopeVersion) return null;
+                return res?.ok && body?.success === true ? body
+                    : { status: res?.status, error: body?.error || 'Не вдалося оновити час задачі' };
             }
-        }
+        });
+        if (!saved || scope !== _alertScopeVersion) return;
+        if (typeof showNotification === 'function') showNotification(isUrgentTask ? 'Час для термінової задачі збережено' : 'Дедлайн перенесено', 'success');
+        _dismissAlert(alertId);
+        loadAlertBell();
     } else if (action === 'order') {
         const stockName = alert.stockItem || alert.title;
         const result = await formModal('Замовити товар', [

@@ -87,6 +87,11 @@ function procurementFailure(res, err) {
     return res.status(status).json({ success: false, field: err.field, error });
 }
 
+// A purchase checkbox cannot substitute for a warehouse receipt. A manual,
+// unlinked line retains its existing checkbox-based accounting.
+const STOCK_LINE = '(warehouse_stock_id IS NOT NULL OR stock_id IS NOT NULL OR COALESCE(received_quantity, 0) > 0)';
+const PENDING_RECEIPT = `(${STOCK_LINE} AND COALESCE(received_quantity, 0) < quantity)`;
+
 async function lockProcurementList(client, id) {
     const list = await client.query('SELECT id FROM procurement_lists WHERE id = $1 FOR UPDATE', [id]);
     if (!list.rowCount) throw httpError(404, 'Закупівлю не знайдено.');
@@ -395,14 +400,10 @@ router.post('/', async (req, res) => {
 
 // PUT /api/procurement/:id — update a procurement list
 router.put('/:id', async (req, res) => {
+    const client = await pool.connect();
     try {
         const { id } = req.params;
         const { title, department, status, plannedDate, assignedTo, notes, targetLocationId, contractorId, source } = req.body;
-
-        const existing = await pool.query('SELECT * FROM procurement_lists WHERE id = $1', [id]);
-        if (existing.rows.length === 0) {
-            return res.status(404).json({ error: 'Procurement list not found' });
-        }
 
         if (department && !VALID_DEPARTMENTS.includes(department)) {
             return res.status(400).json({ error: 'invalid department' });
@@ -411,8 +412,18 @@ router.put('/:id', async (req, res) => {
             return res.status(400).json({ error: 'invalid status' });
         }
 
+        // Serialize a manual status update with receipt, completion and item edits.
+        await client.query('BEGIN');
+        const existing = await client.query('SELECT * FROM procurement_lists WHERE id = $1 FOR UPDATE', [id]);
+        if (!existing.rowCount) throw httpError(404, 'Procurement list not found');
         const cur = existing.rows[0];
-        const result = await pool.query(`
+        if (status === 'delivered') {
+            const pending = await client.query(
+                `SELECT 1 FROM procurement_items WHERE list_id = $1 AND ${PENDING_RECEIPT} LIMIT 1`, [id]
+            );
+            if (pending.rowCount) throw httpError(409, 'Спочатку прийміть залишок на склад.');
+        }
+        const result = await client.query(`
             UPDATE procurement_lists SET
                 title = $1, department = $2, status = $3,
                 planned_date = $4, assigned_to = $5, notes = $6,
@@ -432,11 +443,15 @@ router.put('/:id', async (req, res) => {
             id
         ]);
 
+        await client.query('COMMIT');
         log.info(`Procurement list updated: #${id} by ${req.user.username}`);
         res.json({ success: true, list: mapListRow(result.rows[0]) });
     } catch (err) {
+        await client.query('ROLLBACK');
         log.error('PUT /:id error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return procurementFailure(res, err);
+    } finally {
+        client.release();
     }
 });
 
@@ -539,7 +554,10 @@ router.put('/:id/items/:itemId', requireProcurementRevenue, async (req, res) => 
         }
 
         const cur = existing.rows[0];
-        if (quantity !== undefined && Number(quantity) < Number(cur.received_quantity)) {
+        const ordered = quantity !== undefined ? Number(quantity) : Number(cur.quantity);
+        const received = Number(cur.received_quantity ?? 0);
+        const changedOrder = ordered !== Number(cur.quantity);
+        if (ordered < received) {
             throw httpError(409, 'Кількість менша за вже отриману.');
         }
         const result = await client.query(`
@@ -555,7 +573,8 @@ router.put('/:id/items/:itemId', requireProcurementRevenue, async (req, res) => 
             unit || cur.unit,
             estimatedPrice !== undefined ? estimatedPrice : cur.estimated_price,
             actualPrice !== undefined ? actualPrice : cur.actual_price,
-            isPurchased !== undefined ? isPurchased : cur.is_purchased,
+            received > 0 && changedOrder ? ordered === received
+                : (isPurchased !== undefined ? isPurchased : cur.is_purchased),
             notes !== undefined ? notes : cur.notes,
             note !== undefined ? note : cur.note,
             contractorId !== undefined ? toOptionalInt(contractorId) : cur.contractor_id,
@@ -564,7 +583,7 @@ router.put('/:id/items/:itemId', requireProcurementRevenue, async (req, res) => 
             itemId
         ]);
 
-        await recalcTotals(id, client);
+        await recalcTotals(id, client, { settle: changedOrder && ordered === received });
         await client.query('COMMIT');
 
         res.json({ success: true, item: mapItemRow(result.rows[0]) });
@@ -637,7 +656,7 @@ router.post('/:id/items/:itemId/receive', requireProcurementRevenue, requireProc
         }
         await lockProcurementList(client, id);
         const result = await receiveProcurementItem(client, id, itemId, body, req.user.username);
-        await recalcTotals(id, client);
+        await recalcTotals(id, client, { settle: true });
         const response = { success: true, ...result };
         if (claim && !await storeHermesIdempotencyResponse({
             ...claim, responseStatus: 200, responseBody: response
@@ -667,13 +686,16 @@ router.post('/:id/complete', requireProcurementRevenue, async (req, res) => {
         }
 
         // Get all items
-        const items = await client.query('SELECT * FROM procurement_items WHERE list_id = $1 ORDER BY id FOR UPDATE', [id]);
+        const items = await client.query(
+            `SELECT id, quantity, received_quantity, is_purchased, ${PENDING_RECEIPT} AS pending_receipt
+             FROM procurement_items WHERE list_id = $1 ORDER BY id FOR UPDATE`, [id]
+        );
 
         // Receive each open item into its target warehouse location.
         let restockedCount = 0;
         for (const item of items.rows) {
             const remaining = Number(item.quantity) - Number(item.received_quantity ?? 0);
-            if (!item.is_purchased && remaining > 0) {
+            if (remaining > 0 && (item.pending_receipt || !item.is_purchased)) {
                 await receiveProcurementItem(client, id, item.id, { receivedQty: remaining }, req.user.username);
                 restockedCount++;
             }
@@ -1109,19 +1131,6 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
         );
     }
 
-    const remaining = await client.query(
-        `SELECT COUNT(*)::int AS open_count
-         FROM procurement_items
-         WHERE list_id = $1 AND COALESCE(is_purchased, false) = false`,
-        [listId]
-    );
-    if (Number(remaining.rows[0].open_count || 0) === 0) {
-        await client.query(
-            `UPDATE procurement_lists SET status = 'delivered', updated_at = NOW() WHERE id = $1`,
-            [listId]
-        );
-    }
-
     return {
         item: mapItemRow(updatedItem.rows[0]),
         stock: updatedStock.rows[0],
@@ -1130,19 +1139,30 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
     };
 }
 
-async function recalcTotals(listId, client = pool) {
+async function recalcTotals(listId, client = pool, { settle = false } = {}) {
     await client.query(`
         UPDATE procurement_lists SET
-            total_estimated = COALESCE((
-                SELECT SUM(quantity::bigint * estimated_price) FROM procurement_items WHERE list_id = $1
-            ), 0),
-            total_actual = COALESCE((
-                SELECT SUM(quantity::bigint * COALESCE(actual_price, estimated_price))
-                FROM procurement_items WHERE list_id = $1 AND is_purchased = true
-            ), 0),
+            total_estimated = totals.estimated,
+            total_actual = totals.actual,
+            status = CASE
+                WHEN status = 'delivered' AND totals.missing_stock THEN 'in_progress'
+                WHEN $2 AND status <> 'cancelled' AND NOT totals.has_open_item THEN 'delivered'
+                ELSE status
+            END,
             updated_at = NOW()
+        FROM (
+            SELECT COALESCE(SUM(quantity::bigint * estimated_price), 0) AS estimated,
+                   COALESCE(SUM((CASE
+                       WHEN ${STOCK_LINE} THEN COALESCE(received_quantity, 0)
+                       WHEN is_purchased THEN quantity
+                       ELSE 0
+                   END)::bigint * COALESCE(actual_price, estimated_price)), 0) AS actual,
+                   BOOL_OR(${PENDING_RECEIPT}) AS missing_stock,
+                   BOOL_OR(${PENDING_RECEIPT} OR NOT COALESCE(is_purchased, false)) AS has_open_item
+            FROM procurement_items WHERE list_id = $1
+        ) totals
         WHERE id = $1
-    `, [listId]);
+    `, [listId, settle]);
 }
 
 module.exports = router;

@@ -557,8 +557,11 @@ async function syncLeadCelebrantsToCustomerChildren(queryable, lead = {}, custom
                 original_lead_child_name_snapshot: legacyChildSnapshot.childName
             }
         },
-        { client: queryable }
+        { client: queryable, reportSkippedLeadSync: true }
     );
+    if (savedChildren === null) {
+        return { customer, children: [], skipped: true, reason: 'lead_birthday_needs_review' };
+    }
 
     const updated = await queryable.query(
         `UPDATE customers

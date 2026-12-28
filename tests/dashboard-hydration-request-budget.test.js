@@ -1421,7 +1421,7 @@ test('KPI strip reuses quick_stats and orientation data: each number is a link, 
         ['unconfirmed', '2', '/?date=2026-12-13&highlight=9'],
         ['my_tasks', '4', '/profile#myday'],
         ['overdue', '1', '/tasks?dashboardFilter=my-overdue&businessContext=event_genix'],
-        ['leads_waiting', '7', '/sales-funnel?attention=1']
+        ['leads_waiting', '7', '/sales-funnel?view=kanban&lead_type=quality&attention=stale_contact_48h&lifecycle=active&businessContext=event_genix&dashboardFilter=stale_contact_48h']
     ]);
     assert.equal(harness.dom.window.document.getElementById('dashboardKpiStrip').hidden, false);
     const counts = widgetRequestCounts(harness.requests);

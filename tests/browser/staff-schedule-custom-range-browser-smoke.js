@@ -4656,7 +4656,10 @@ async function runDesktopFlow(browser, base) {
         await page.locator('#scheduleDateFrom').fill(firstHalfTo);
         await page.locator('#scheduleDateTo').fill(firstHalfFrom);
         await page.locator('#applyScheduleRangeBtn').click();
-        await page.waitForFunction(expected => document.querySelector('#scheduleDateFrom')?.value === expected, firstHalfFrom, { timeout: 20000 });
+        assert.ok(await page.locator('#schedulePeriodPopover').isVisible());
+        assert.ok(await page.locator('#scheduleRangeError').isVisible());
+        assert.equal(await page.locator('#scheduleDateFrom').inputValue(), firstHalfTo);
+        assert.equal(await page.locator('#scheduleDateTo').inputValue(), firstHalfFrom);
         assert.equal(apiCalls.scheduleRanges.length, scheduleCallsAfterFirstHalf, 'invalid reversed range does not refetch schedule');
         await waitForDayColumns(page, 15);
 

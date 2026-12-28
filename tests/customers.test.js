@@ -85,11 +85,21 @@ liveDescribe('Customers', () => {
         assert.ok([400, 500].includes(res.status), `Expected 400 or 500, got ${res.status}`);
     });
 
+    it('POST /api/customers - rejects manual as a selectable source', async () => {
+        const res = await authRequest('POST', '/api/customers', {
+            name: 'Manual Source Smoke',
+            phone: '+380660000778',
+            source: 'manual'
+        });
+        assert.equal(res.status, 400);
+        assert.equal(res.data.code, 'source_not_allowed');
+    });
+
     it('POST /api/customers - create customer with three children', async () => {
         const res = await authRequest('POST', '/api/customers', {
             name: `Multi Children Smoke ${Date.now()}`,
             phone: `+38066${String(Date.now()).slice(-7)}`,
-            source: 'manual',
+            source: 'instagram',
             notes: 'multi child search notes',
             children: [
                 { name: 'Anna', birthday: '2018-01-01', ageSnapshot: 8 },
@@ -366,7 +376,7 @@ liveDescribe('Customers', () => {
         const res = await authRequest('PUT', `/api/customers/${multiChildCustomerId}`, {
             name: 'Multi Children Smoke Updated',
             phone: '+380660000777',
-            source: 'manual',
+            source: 'instagram',
             children: [
                 { name: 'Anna Updated', birthday: '2018-01-01', ageSnapshot: 8 },
                 { name: 'Bohdan Updated', birthday: '2019-02-03', ageSnapshot: 7 },

@@ -3566,6 +3566,20 @@ router.get('/detail/:id', async (req, res) => {
     }
 });
 
+// Count the already scoped, active bookings before the room view narrows the list.
+// A second host is a technical copy. Afisha comes from a separate data source.
+function timelineDayBookingTotals(bookings) {
+    const seen = new Set();
+    let preliminary = 0;
+    for (const booking of bookings) {
+        const id = String(booking.linkedTo || booking.id);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        if (booking.status === 'preliminary') preliminary++;
+    }
+    return { total: seen.size, preliminary };
+}
+
 // Get bookings for a date
 router.get('/:date', async (req, res) => {
     try {
@@ -3609,6 +3623,11 @@ router.get('/:date', async (req, res) => {
             ? await attachRoomTimelineResourceResolution(pool, sourceBookings, businessContext)
             : sourceBookings;
         const mapped = projectBookingsForTimelineView(resolvedBookings, timelineView);
+        if (businessContext === DEFAULT_BUSINESS_CONTEXT) {
+            const totals = timelineDayBookingTotals(sourceBookings);
+            res.set('X-Timeline-Day-Bookings', String(totals.total));
+            res.set('X-Timeline-Day-Preliminary', String(totals.preliminary));
+        }
         res.set('X-Timeline-View', timelineView);
         res.json(await attachBanquetLinksToBookings(mapped, businessContext));
     } catch (err) {

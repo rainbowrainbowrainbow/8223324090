@@ -172,3 +172,63 @@ test('the verified .57 archive keeps the expanded notes after a short publicatio
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(await old({ version: item.version }), null);
 });
+
+const p1 = require('../services/changelog-releases.json').find(row => row.version === '0.86.58');
+const p1Live = { ...live, version: p1.version, releaseLabel: p1.label, commitSha: p1.sha, testMode: false };
+const nextLive = { ...live, version: '0.86.59', releaseLabel: 'Updated CRM', testMode: false };
+const nextNotes = require('../services/changelog-0.86.59.json');
+const summaryFor = metadata => ({
+    ...release, tag_name: TAG_PREFIX + metadata.version, target_commitish: metadata.commitSha,
+    body: releaseBody({ version: metadata.version, label: metadata.releaseLabel, sha: metadata.commitSha,
+        notes: [{ title: 'Short', text: 'Remote summary' }] })
+});
+
+test('the exact .58 archive survives a cold outage and retains all .57 items', async () => {
+    assert.equal(p1.sha, 'baaaada90a4c5ede4b00757010ad2a5372052b90');
+    assert.equal(p1.notes.length, 13);
+    const list = createCatalog({ live: p1Live, fetchImpl: async () => { throw new Error('offline'); } });
+    const page = await list();
+    assert.match(page.html, /v0\.86\.58.*v0\.86\.57.*v0\.86\.56/s);
+    assert.equal((await list({ version: nextLive.version })), null);
+    assert.equal((await list({ version: '0.86.57' })).html.match(/<li>/g).length, 19);
+    for (const note of p1.notes) assert.ok(page.html.includes(note.text), note.title);
+});
+
+test('verified .59 shows the complete .59 and .58 notes across refresh, archive, year and Markdown', async () => {
+    const list = createCatalog({ live: nextLive, fetchImpl: async () =>
+        Response.json([summaryFor(nextLive), summaryFor(p1Live)]) });
+    assert.equal(nextNotes.length, 29);
+    assert.match((await list()).html, /v0\.86\.59.*v0\.86\.58.*v0\.86\.57/s);
+    await new Promise(resolve => setImmediate(resolve));
+    const page = await list({ archive: true, year: '2026' });
+    const markdown = await list({ format: 'markdown' });
+    assert.doesNotMatch(page.html + markdown, /Remote summary/);
+    for (const [version, notes] of [[nextLive.version, nextNotes], [p1.version, p1.notes]]) {
+        const direct = await list({ archive: true, version });
+        assert.equal(page.html.split('<h4>v' + version + ' ').length, 2);
+        for (const { title, text } of notes) {
+            for (const value of [title, text]) {
+                assert.ok(page.html.includes(value) && direct.html.includes(value) && markdown.includes(value), value);
+            }
+        }
+    }
+});
+
+test('the provider cannot reveal .59 early or override the identity of .58', async () => {
+    for (const deployment of [p1Live, nextLive]) {
+        for (const overrides of [{ testMode: true }, { deploymentMetadata: { complete: false } },
+            { sourceBranch: 'preview' }, { commitSha: 'invalid' }, { releaseLabel: '' },
+            { commitSha: deployment === p1Live ? live.commitSha : p1.sha }]) {
+            const list = createCatalog({ live: { ...deployment, ...overrides },
+                fetchImpl: async () => Response.json([summaryFor(p1Live), summaryFor(nextLive)]) });
+            await list();
+            await new Promise(resolve => setImmediate(resolve));
+            assert.equal(await list({ version: deployment.version }), null);
+            assert.equal(await list({ version: nextLive.version }), null);
+        }
+    }
+    const list = createCatalog({ live: p1Live, fetchImpl: async () => Response.json([summaryFor(nextLive)]) });
+    await list();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(await list({ version: nextLive.version }), null);
+});

@@ -140,6 +140,10 @@ test('attention widgets and the alert bell count unconfirmed, overdue and cold l
     assert.ok(unconfirmedQueries.length >= 5);
     assert.ok(unconfirmedQueries.every(query => predicate(query.text)), 'every unconfirmed count uses the shared predicate');
     const coldQueries = queries.filter(query => /FROM leads l/.test(query.text));
+    const { qaLeadSql } = require('../services/leadBoardFilters');
+    assert.ok(coldQueries.length >= 3);
+    assert.ok(coldQueries.every(query => query.text.includes('AND NOT ' + qaLeadSql('l'))));
+    assert.ok(coldQueries.every(query => query.text.includes("COALESCE(NULLIF(l.lead_type, ''), 'quality') = 'quality'")));
     assert.ok(coldQueries.every(query => /COALESCE\(l\.last_contact_at, l\.created_at\) < NOW\(\) - INTERVAL '48 hours'/.test(query.text)));
     assert.ok(coldQueries.every(query => /COALESCE\(l\.pipeline_stage, 'new'\) = 'new'/.test(query.text)));
     const overdueTaskQueries = queries.filter(query => /FROM tasks t/.test(query.text) && /AS overdue|AS effective_date/.test(query.text));

@@ -14363,8 +14363,8 @@ function vacancySourcePayload() {
         department: vacancy.department || '',
         description: vacancy.description || '',
         requirements: vacancy.requirements || '',
-        salary_from: vacancy.salary_from || null,
-        salary_to: vacancy.salary_to || null,
+        salary_from: vacancy.salary_from ?? null,
+        salary_to: vacancy.salary_to ?? null,
         schedule: vacancy.schedule || '',
         work_format: vacancy.work_format || ''
     };
@@ -14417,6 +14417,7 @@ function renderVacancyResponses() {
                     </div>
                     <span>${files.length ? `${files.length} файл(и)` : 'без файлів'}</span>
                 </div>
+                ${candidate.birth_date ? `<div class="kc-meta">🎂 ${escapeHtml(candidateBirthLabel(candidate))}</div>` : ''}
                 <p class="vacancy-response-text">${escapeHtml(responseText).slice(0, 700)}</p>
                 <div class="kc-actions">
                     <button type="button" class="kc-btn" onclick="openCandidateDetail(${candidate.id})">Картка</button>
@@ -14454,9 +14455,9 @@ function renderInterviewResults() {
             <div class="vacancy-interview-head">
                 <div>
                     <h4>${escapeHtml(candidate.name || 'Кандидат')}</h4>
-                    <span>${escapeHtml(APP_STATUS_LABEL[candidate.status] || candidate.status || 'new')}${candidate.interview_date ? ` · ${new Date(candidate.interview_date).toLocaleDateString('uk-UA')}` : ''}</span>
+                    <span>${escapeHtml(APP_STATUS_LABEL[candidate.status] || candidate.status || 'new')}${candidate.interview_date ? ` · ${escapeHtml(candidateInterviewDay(candidate).split('-').reverse().join('.'))}` : ''}</span>
                 </div>
-                ${candidate.salary_expectation ? `<span>${escapeHtml(candidate.salary_expectation)} грн</span>` : ''}
+                ${candidate.salary_expectation != null ? `<span>${escapeHtml(String(candidate.salary_expectation))} грн</span>` : ''}
             </div>
             <p class="vacancy-interview-notes">${escapeHtml(candidate.interview_notes || candidate.notes || 'Результат співбесіди ще не описаний.').slice(0, 700)}</p>
             <div class="kc-actions">
@@ -14572,7 +14573,7 @@ async function loadVacancies() {
             <div class="vac-role">${ROLE_LABELS[v.role_type] || v.role_type}</div>
             ${v.target_hires ? `<div class="vac-meta">Найнято ${Number(v.hired_count || 0)} із ${Number(v.target_hires)}</div>` : '<div class="vac-meta">Headcount не задано · закриття вручну</div>'}
             ${v.schedule ? `<div class="vac-meta">🕐 ${escapeHtml(v.schedule)}</div>` : ''}
-            ${v.salary_from || v.salary_to ? `<div class="vac-meta">💰 ${v.salary_from || '?'}–${v.salary_to || '?'} ₴</div>` : ''}
+            ${v.salary_from != null || v.salary_to != null ? `<div class="vac-meta">💰 ${v.salary_from ?? '?'}–${v.salary_to ?? '?'} ₴</div>` : ''}
             ${v.description ? `<div class="vac-desc">${escapeHtml(v.description.slice(0, 120))}${v.description.length > 120 ? '…' : ''}</div>` : ''}
             <div class="vac-actions" onclick="event.stopPropagation()">
                 <button type="button" class="btn-vac-action" onclick="editVacancy(${v.id})">Редагувати</button>
@@ -14601,52 +14602,235 @@ async function patchVacancy(id, status) {
     await loadVacancies();
 }
 
+function validateVacancyNumbers(values, { overlay }) {
+    const range = {};
+    const fail = (key, message) => {
+        const input = overlay.querySelector('#fm_' + key);
+        const error = overlay.querySelector('.form-modal-validation-error');
+        if (input && error) input.after(error);
+        return { key, message };
+    };
+    for (const key of ['salary_from', 'salary_to']) {
+        const raw = String(values[key] ?? '').trim();
+        if (!raw) continue;
+        if (!/^\d+$/.test(raw) || Number(raw) > 2147483647) {
+            return fail(key, 'Вкажіть цілу суму від 0 до 2 147 483 647 грн або залиште поле порожнім.');
+        }
+        range[key] = Number(raw);
+    }
+    if (range.salary_from != null && range.salary_to != null && range.salary_from > range.salary_to) {
+        return fail('salary_to', 'Зарплата «до» має бути не меншою за зарплату «від».');
+    }
+    const target = String(values.target_hires ?? '').trim();
+    if (target && (!/^\d+$/.test(target) || Number(target) < 1 || Number(target) > 2147483647)) {
+        return fail('target_hires', 'Вкажіть додатну цілу кількість людей або залиште поле порожнім.');
+    }
+    return null;
+}
+
+// Keep the original formModal instance alive until this vacancy write is confirmed.
+// Its validation hook is synchronous, so only the accepted pass may close it.
+async function vacancySaveForm(title, fields, options, save) {
+    const context = teamAccessContext();
+    const current = () => context === teamAccessContext() && (!options.isCurrent || options.isCurrent());
+    let accepted = null;
+    let pending = false;
+    let priority = null;
+
+    const submit = async (values, overlay) => {
+        const ok = overlay.querySelector('.confirm-ok');
+        const controls = overlay.querySelectorAll('.fm-field, .confirm-btn');
+        const error = overlay.querySelector('.form-modal-validation-error');
+        const dialog = overlay.querySelector('.form-modal-dialog');
+        const status = document.createElement('div');
+        status.setAttribute('role', 'status');
+        status.tabIndex = -1;
+        status.textContent = 'Зберігаємо…';
+        error.before(status);
+        status.focus();
+        error.hidden = true;
+        controls.forEach(el => { el.disabled = true; });
+        dialog.setAttribute('aria-busy', 'true');
+
+        let choosing = false;
+        let cancelled = false;
+        const preventDismiss = event => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (choosing) {
+                cancelled = true;
+                closeActiveConfirmModal();
+            }
+        };
+        window.addEventListener('keydown', preventDismiss, true);
+        let response;
+        try {
+            if (options.choosePriority && priority === null) {
+                choosing = true;
+                const choice = confirmModal('Терміново?', {
+                    type: 'danger', okText: 'Терміново', cancelText: 'Звичайна'
+                });
+                const prompt = document.querySelector('[data-confirm-kind="confirm"]');
+                prompt?.addEventListener('click', event => {
+                    // The second tap on Save can land on this new backdrop.
+                    if (event.target === prompt) event.stopImmediatePropagation();
+                }, true);
+                let explicitChoice = false;
+                prompt?.addEventListener('click', event => {
+                    if (event.target.closest('.confirm-btn')) explicitChoice = true;
+                }, true);
+                const urgent = await choice;
+                if (!explicitChoice) cancelled = true;
+                choosing = false;
+                if (!cancelled) priority = urgent ? 'urgent' : 'normal';
+            }
+            if (!cancelled && current()) {
+                response = await save(values, priority, AbortSignal.timeout(12000));
+            }
+        } catch {
+            // A transport exception cannot tell us whether the write committed.
+        } finally {
+            window.removeEventListener('keydown', preventDismiss, true);
+            status.remove();
+            dialog.removeAttribute('aria-busy');
+            controls.forEach(el => { el.disabled = false; });
+            pending = false;
+        }
+        if (!overlay.isConnected) return;
+        if (cancelled) {
+            ok.focus();
+            return;
+        }
+        if (response?.success === true && current()) {
+            accepted = response;
+            ok.click();
+            return;
+        }
+        const changed = !current();
+        const rejected = !changed && [400, 403, 404, 409, 422].includes(response?.status);
+        const reason = typeof response?.error === 'string' ? response.error : '';
+        const key = response?.field || (/target_hires/.test(reason) ? 'target_hires' : '');
+        const field = rejected && Array.from(overlay.querySelectorAll('.fm-field')).find(el => el.dataset.key === key);
+        error.style.color = 'var(--text, inherit)';
+        error.style.flexShrink = '0';
+        error.style.padding = '6px 8px';
+        error.style.maxHeight = '24dvh';
+        error.style.overflowY = 'auto';
+        error.style.overflowWrap = 'anywhere';
+        error.tabIndex = -1;
+        error.id = 'vacancySaveError';
+        error.hidden = false;
+        ok.textContent = 'Повторити';
+        if (rejected) {
+            error.textContent = (options.candidate ? 'Зміни не збережено. ' : 'Вакансію не збережено. ') + (response.status === 403
+                ? 'Бракує прав для цієї дії.'
+                : /target_hires/.test(reason) ? 'Вкажіть цілу кількість людей від 1.'
+                : reason || 'Перевірте дані та спробуйте ще раз.');
+            if (field) {
+                field.setAttribute('aria-invalid', 'true');
+                field.setAttribute('aria-describedby', error.id);
+                field.focus();
+            } else {
+                error.focus();
+            }
+            return;
+        }
+        if (options.candidate) {
+            error.textContent = changed
+                ? 'Змінився контекст заявки. Поверніться до початкової вакансії.'
+                : 'Збереження не підтверджено. Під час повтору перевіримо запис кандидата.';
+            ok.disabled = changed;
+            error.focus();
+            return;
+        }
+        // POST has no idempotency key. Never automatically replay a lost response.
+        ok.disabled = true;
+        ok.style.opacity = '0.5';
+        const check = document.createElement('div');
+        check.style.cssText = 'font-size:13px;text-align:left;line-height:1.35';
+        check.setAttribute('role', 'alert');
+        check.tabIndex = -1;
+        check.id = 'vacancyUnconfirmed';
+        check.textContent = changed ? 'Контекст змінився. Перевірте вакансію у вихідному просторі.'
+            : 'Результат невідомий. Запис міг зберегтися. ';
+        error.hidden = true;
+        error.before(check);
+        if (!changed) {
+            const link = document.createElement('a');
+            link.href = '/hr?tab=vacancies';
+            link.target = '_blank';
+            link.rel = 'noopener';
+            link.textContent = 'Перевірити вакансії в новій вкладці';
+            const label = document.createElement('label');
+            label.style.cssText = 'display:flex;gap:8px;align-items:center;min-height:36px;cursor:pointer';
+            const verified = document.createElement('input');
+            verified.type = 'checkbox';
+            verified.style.cssText = 'width:20px;height:20px;flex:none';
+            label.append(verified, ' Перевірено, зміни не збережено');
+            check.append(link, label);
+            verified.addEventListener('change', () => {
+                ok.disabled = !verified.checked;
+                ok.style.opacity = verified.checked ? '' : '0.5';
+            });
+        }
+        check.focus();
+    };
+
+    await formModal(title, fields, {
+        ...options,
+        compact: true,
+        closeOnBackdrop: false,
+        validate(values, ui) {
+            if (accepted) return null;
+            const issue = options.candidate ? options.validate?.(values, ui) : validateVacancyNumbers(values, ui);
+            if (issue) return issue;
+            if (!pending) {
+                pending = true;
+                ui.overlay.querySelector('#vacancyUnconfirmed')?.remove();
+                ui.overlay.querySelector('[aria-describedby="vacancySaveError"]')?.removeAttribute('aria-describedby');
+                queueMicrotask(() => submit(values, ui.overlay));
+            }
+            return 'Зберігаємо…';
+        }
+    });
+    return accepted;
+}
+
 async function editVacancy(id) {
     const vacancy = currentVacancies.find(item => Number(item.id) === Number(id));
     if (!vacancy) {
         showNotification('Вакансію не знайдено. Оновіть список і повторіть дію.', 'error');
         return;
     }
-    const result = await formModal(`Редагувати вакансію · ${vacancy.title}`, [
+    const data = await vacancySaveForm(`Редагувати вакансію · ${vacancy.title}`, [
         { key: 'title', label: 'Назва вакансії', required: true, defaultValue: vacancy.title || '' },
-        { key: 'salary_from', label: 'Зарплата від (₴)', type: 'number', defaultValue: vacancy.salary_from ?? '' },
-        { key: 'salary_to', label: 'Зарплата до (₴)', type: 'number', defaultValue: vacancy.salary_to ?? '' },
+        { key: 'salary_from', label: 'Зарплата від (₴)', type: 'text', defaultValue: vacancy.salary_from ?? '' },
+        { key: 'salary_to', label: 'Зарплата до (₴)', type: 'text', defaultValue: vacancy.salary_to ?? '' },
         {
             key: 'target_hires',
             label: 'Потрібно найняти людей',
-            type: 'number',
+            type: 'text',
             defaultValue: vacancy.target_hires ?? '',
             hint: 'Залиште порожнім, щоб повернути вакансію в ручний режим.'
         },
         { key: 'schedule', label: 'Графік', defaultValue: vacancy.schedule || '', placeholder: 'Пн-Пт 10:00-18:00' }
     ], {
-        icon: '✏️',
-        validate: values => {
-            const rawTarget = String(values.target_hires || '').trim();
-            if (!rawTarget) return null;
-            const target = Number(rawTarget);
-            if (!Number.isInteger(target) || target <= 0) {
-                return { key: 'target_hires', message: 'Headcount має бути додатним цілим числом' };
-            }
-            return null;
-        }
+        icon: '✏️'
+    }, (result, _priority, signal) => {
+        const rawTarget = String(result.target_hires || '').trim();
+        return hrFetch(`/vacancies/${id}`, {
+            method: 'PATCH', signal,
+            body: JSON.stringify({
+                title: result.title.trim(),
+                salary_from: String(result.salary_from || '').trim() ? Number(result.salary_from) : null,
+                salary_to: String(result.salary_to || '').trim() ? Number(result.salary_to) : null,
+                target_hires: rawTarget ? Number(rawTarget) : null,
+                schedule: result.schedule.trim() || null
+            })
+        });
     });
-    if (!result) return;
-    const rawTarget = String(result.target_hires || '').trim();
-    const data = await hrFetch(`/vacancies/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-            title: result.title.trim(),
-            salary_from: String(result.salary_from || '').trim() ? Number(result.salary_from) : null,
-            salary_to: String(result.salary_to || '').trim() ? Number(result.salary_to) : null,
-            target_hires: rawTarget ? Number(rawTarget) : null,
-            schedule: result.schedule.trim() || null
-        })
-    });
-    if (!data?.success) {
-        showNotification(data?.error || 'Не вдалося зберегти вакансію', 'error');
-        return;
-    }
+    if (!data) return;
     if (data.auto_filled_by_headcount) {
         showNotification(`Вакансію автоматично закрито: найнято ${Number(data.hired_count || 0)} із ${Number(data.target_hires || 0)}`, 'success');
     } else if (data.target_hires == null) {
@@ -14705,11 +14889,11 @@ async function refreshCandidates() {
                         <div class="kc-name">${escapeHtml(a.name)}</div>
                         ${a.phone ? `<div class="kc-meta">📞 ${escapeHtml(a.phone)}</div>` : ''}
                         ${a.telegram_username ? `<div class="kc-meta">✈️ @${escapeHtml(a.telegram_username)}</div>` : ''}
-                        ${a.birth_date ? `<div class="kc-meta">🎂 ${new Date(a.birth_date).toLocaleDateString('uk-UA')}</div>` : ''}
+                        ${a.birth_date ? `<div class="kc-meta">🎂 ${escapeHtml(candidateBirthLabel(a))}</div>` : ''}
                         ${a.address ? `<div class="kc-meta">📍 ${escapeHtml(a.address)}</div>` : ''}
                         ${a.availability ? `<div class="kc-meta">🕒 ${escapeHtml(a.availability)}</div>` : ''}
-                        ${a.salary_expectation ? `<div class="kc-meta">💰 ${a.salary_expectation} ₴</div>` : ''}
-                        ${a.interview_date ? `<div class="kc-meta">📅 ${new Date(a.interview_date).toLocaleDateString('uk-UA')}</div>` : ''}
+                        ${a.salary_expectation != null ? `<div class="kc-meta">💰 ${escapeHtml(String(a.salary_expectation))} ₴</div>` : ''}
+                        ${a.interview_date ? `<div class="kc-meta">📅 ${escapeHtml(candidateInterviewDay(a).split('-').reverse().join('.'))}</div>` : ''}
                         ${a.experience ? `<div class="kc-meta">${escapeHtml(a.experience).slice(0, 120)}</div>` : ''}
                         ${a.interview_notes ? `<div class="kc-meta">${escapeHtml(a.interview_notes).slice(0, 120)}</div>` : ''}
                         ${candidateResumeBadgeHtml(a)}
@@ -14782,6 +14966,11 @@ function openCandidateDetail(id) {
             <div class="candidate-detail-grid">
                 <section>
                     <h4>Контакти і рекрутерські нотатки</h4>
+                    <div class="candidate-detail-row">
+                        <span>Дата народження</span>
+                        <strong>${escapeHtml(candidateBirthLabel(candidate))}</strong>
+                    </div>
+                    ${canManage ? `<button class="kc-btn" type="button" onclick="editCandidateBirthDate(${candidate.id})">Змінити дату народження</button>` : ''}
                     ${candidate.phone ? `<div class="candidate-detail-row"><span>Телефон</span><strong>${escapeHtml(candidate.phone)}</strong></div>` : ''}
                     ${candidate.telegram_username ? `<div class="candidate-detail-row"><span>Telegram</span><strong>@${escapeHtml(candidate.telegram_username)}</strong></div>` : ''}
                     ${candidate.availability ? `<div class="candidate-detail-row"><span>Доступність</span><strong>${escapeHtml(candidate.availability)}</strong></div>` : ''}
@@ -14856,26 +15045,84 @@ async function moveCandidate(id, status) {
     await refreshCandidates();
 }
 
+// A PostgreSQL timestamp without time zone must keep the day selected in HR.
+function candidateInterviewDay(candidate) {
+    return String(candidate.interview_day || candidate.interview_date || '').slice(0, 10);
+}
+
+function candidateBirthLabel(candidate) {
+    const date = String(candidate.birth_date || '').slice(0, 10);
+    if (!date) return 'Не вказано';
+    const review = candidate.birth_date_review || date > hrTodayKyivDate();
+    return date.split('-').reverse().join('.') + (review ? ' · Потрібно уточнити' : '');
+}
+
+function candidateBirthError(input) {
+    if (input.validity.badInput || (input.value && !/^\d{4}-\d{2}-\d{2}$/.test(input.value))) {
+        return 'Вкажіть коректну дату народження або залиште поле порожнім.';
+    }
+    if (input.value > hrTodayKyivDate()) return 'Дата народження не може бути в майбутньому.';
+    return '';
+}
+
+async function editCandidateBirthDate(id) {
+    const candidate = findCurrentApplication(id);
+    if (!candidate || !canManage) return;
+    const context = teamAccessContext();
+    const vacancyId = currentVacancyId;
+    closeCandidateDetailModal();
+    await saveCandidateFields(candidate, 'Дата народження', [
+        { key: 'birth_date', label: 'Дата народження', type: 'date',
+            defaultValue: String(candidate.birth_date || '').slice(0, 10),
+            hint: 'Уточніть дату або залиште поле порожнім.' }
+    ], values => ({ birth_date: values.birth_date || null }), (_values, { overlay }) => {
+        const message = candidateBirthError(overlay.querySelector('#fm_birth_date'));
+        return message ? { key: 'birth_date', message } : null;
+    });
+    if (context === teamAccessContext() && vacancyId === currentVacancyId) openCandidateDetail(id);
+}
+
+async function saveCandidateFields(candidate, title, fields, payload, validate) {
+    const context = teamAccessContext();
+    const vacancyId = currentVacancyId;
+    const id = candidate.id;
+    const isCurrent = () => context === teamAccessContext() && vacancyId === currentVacancyId
+        && Boolean(findCurrentApplication(id));
+    let attempted = null;
+    const result = await vacancySaveForm(title + ' · ' + escapeHtml(candidate.name), fields, {
+        candidate: true, isCurrent, validate
+    }, async (values, _priority, signal) => {
+        const body = payload(values, attempted);
+        if (attempted) {
+            // Check a lost PATCH receipt before sending the same edit again.
+            const list = await hrFetch(`/vacancies/${vacancyId}/applications`, { cache: 'no-store', signal });
+            const saved = list?.success && list.applications?.find(row => row.id === id);
+            if (!saved || !isCurrent()) return null;
+            const matches = source => Object.keys(body).every(key => {
+                if (key === 'interview_date') return candidateInterviewDay(saved) === candidateInterviewDay(source);
+                return (saved[key] ?? null) === (source[key] ?? null);
+            });
+            if (matches(body)) return { success: true };
+            if (!matches(candidate) && !matches(attempted)) {
+                return { status: 409, error: 'Запис змінився. Звірте дані перед редагуванням.' };
+            }
+        }
+        attempted = body;
+        return hrFetch(`/applications/${id}`, { method: 'PATCH', body, signal });
+    });
+    if (result && isCurrent()) await refreshCandidates();
+}
+
 async function editCandidateInterview(id) {
     const candidate = findCurrentApplication(id);
     if (!candidate) return;
-    const context = teamAccessContext();
-    const vacancyId = currentVacancyId;
-    const result = await formModal(`Співбесіда · ${candidate.name}`, [
-        { key: 'date', label: 'Дата співбесіди', type: 'date', defaultValue: String(candidate.interview_date || '').slice(0, 10) },
+    await saveCandidateFields(candidate, 'Співбесіда', [
+        { key: 'date', label: 'Дата співбесіди', type: 'date', defaultValue: candidateInterviewDay(candidate) },
         { key: 'notes', label: 'Результат співбесіди', type: 'textarea', defaultValue: escapeHtml(candidate.interview_notes || '') }
-    ]);
-    if (!result || context !== teamAccessContext() || vacancyId !== currentVacancyId) return;
-    const response = await hrFetch(`/applications/${id}`, {
-        method: 'PATCH',
-        body: { interview_date: result.date || null, interview_notes: String(result.notes || '').trim() || null }
-    }).catch(() => null);
-    if (context !== teamAccessContext() || vacancyId !== currentVacancyId) return;
-    if (!response?.success) {
-        showNotification(response?.error || 'Не вдалося зберегти співбесіду', 'error');
-        return;
-    }
-    await refreshCandidates();
+    ], (values, attempted) => ({
+        ...(values.date === candidateInterviewDay(candidate) && attempted?.interview_date === undefined ? {} : { interview_date: values.date || null }),
+        interview_notes: String(values.notes || '').trim() || null
+    }));
 }
 
 async function hireCandidate(id, button = null) {
@@ -15094,7 +15341,9 @@ function addCandidatePrompt(vacancyId) {
                 <label>Ім'я кандидата<input name="name" placeholder="Іван Петренко"></label>
                 <label>Телефон<input name="phone" placeholder="+380..."></label>
                 <label>Telegram<input name="telegram_username" placeholder="@username"></label>
-                <label>Дата народження<input name="birth_date" type="date"></label>
+                <label>Дата народження<input name="birth_date" type="date" aria-describedby="candidateBirthError">
+                    <small id="candidateBirthError" role="alert" hidden></small>
+                </label>
                 <label class="wide">Адреса<input name="address" placeholder="Місто, район, вулиця"></label>
                 <label class="wide">Доступність<input name="availability" placeholder="Будні після 16:00, вихідні повний день"></label>
                 <label class="wide">Досвід<textarea name="experience" rows="3" placeholder="Коротко про досвід і ролі"></textarea></label>
@@ -15126,6 +15375,23 @@ function addCandidatePrompt(vacancyId) {
     const form = overlay.querySelector('form');
     form.intakeContext = teamAccessContext();
     form.intakeVacancyId = vacancyId;
+    const birth = form.elements.namedItem('birth_date');
+    const error = form.querySelector('#candidateBirthError');
+    const setToday = () => { birth.max = hrTodayKyivDate(); };
+    setToday();
+    birth.addEventListener('focus', setToday);
+    birth.addEventListener('input', () => {
+        setToday();
+        error.hidden = true;
+        birth.removeAttribute('aria-invalid');
+    });
+    birth.addEventListener('invalid', event => {
+        event.preventDefault();
+        error.textContent = candidateBirthError(birth) || 'Перевірте дату народження.';
+        error.hidden = false;
+        birth.setAttribute('aria-invalid', 'true');
+        birth.focus();
+    });
     const submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
     form.addEventListener('submit', event => handleCandidateIntakeSubmit(event, vacancyId));
@@ -15241,6 +15507,11 @@ async function handleCandidateIntakeSubmit(event, vacancyId) {
     const status = document.getElementById('candidateIntakeStatus');
     const submit = form.querySelector('button[type="submit"]');
     if (!currentCandidateIntake(form) || submit.disabled || form.saving) return;
+    const birth = form.elements.namedItem('birth_date');
+    if (!form.dataset.applicationId && candidateBirthError(birth)) {
+        birth.dispatchEvent(new Event('invalid', { cancelable: true }));
+        return;
+    }
     const pending = readCandidateIntake(form.intakeSlot);
     if (pending?.key !== form.intake?.key) {
         status.textContent = 'Стан заявки змінився. Закрийте й відкрийте форму повторно.';
@@ -15330,28 +15601,26 @@ async function handleCandidateIntakeSubmit(event, vacancyId) {
 document.getElementById('btnAddVacancy')?.addEventListener('click', async () => {
     const roleKeys = Object.keys(ROLE_LABELS);
     const roleOptions = roleKeys.map(k => ({ value: k, label: ROLE_LABELS[k] }));
-    const result = await formModal('Нова вакансія', [
+    const data = await vacancySaveForm('Нова вакансія', [
         { key: 'title', label: 'Назва вакансії', required: true, placeholder: 'Аніматор на свята' },
         { key: 'role_type', label: 'Роль', type: 'select', options: roleOptions, required: true },
-        { key: 'salary_from', label: 'Зарплата від (₴)', type: 'number', placeholder: '0' },
-        { key: 'salary_to', label: 'Зарплата до (₴)', type: 'number', placeholder: '0' },
-        { key: 'target_hires', label: 'Потрібно найняти людей', type: 'number', placeholder: 'Наприклад, 2', hint: 'Залиште порожнім для ручного закриття вакансії.' },
+        { key: 'salary_from', label: 'Зарплата від (₴)', type: 'text', placeholder: '0' },
+        { key: 'salary_to', label: 'Зарплата до (₴)', type: 'text', placeholder: '0' },
+        { key: 'target_hires', label: 'Потрібно найняти людей', type: 'text', placeholder: 'Наприклад, 2', hint: 'Залиште порожнім для ручного закриття вакансії.' },
         { key: 'schedule', label: 'Графік', placeholder: 'Пн-Пт 10:00-18:00' }
-    ], { icon: '📋' });
-    if (!result) return;
-    const priority = (await confirmModal('Терміново?', { type: 'danger' })) ? 'urgent' : 'normal';
-    hrFetch('/vacancies', {
-        method: 'POST',
+    ], { icon: '💼', choosePriority: true }, (result, priority, signal) => hrFetch('/vacancies', {
+        method: 'POST', signal,
         body: JSON.stringify({
             title: result.title.trim(),
             role_type: result.role_type,
-            salary_from: parseInt(result.salary_from) || null,
-            salary_to: parseInt(result.salary_to) || null,
-            target_hires: parseInt(result.target_hires) || null,
+            salary_from: result.salary_from.trim() ? Number(result.salary_from) : null,
+            salary_to: result.salary_to.trim() ? Number(result.salary_to) : null,
+            target_hires: result.target_hires.trim() ? Number(result.target_hires) : null,
             schedule: result.schedule || null,
             priority
         })
-    }).then(r => { if (r?.success) loadVacancies(); });
+    }));
+    if (data) await loadVacancies();
 });
 
 // ==========================================

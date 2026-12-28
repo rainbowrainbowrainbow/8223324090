@@ -263,19 +263,25 @@ function normalizeCustomerChildrenPayload(body = {}) {
 }
 
 /**
- * X-01: new phones are stored as +380XXXXXXXXX. A new customer cannot be
- * created with junk in the phone field; an edit keeps an existing legacy value
- * as typed so old records stay editable (their cleanup is Red PHONE-BACKFILL).
+ * X-01/R10: leave an untouched phone exactly as stored, even on a legacy
+ * record. Only a new or changed value must normalize to a valid E.164 number.
  */
-function normalizeCustomerPhoneInput(rawPhone, { isCreate = false } = {}) {
+function normalizeCustomerPhoneInput(rawPhone, storedPhone = null) {
+    if (rawPhone === undefined) return { phone: storedPhone };
+    const invalid = { error: 'Перевірте номер телефону з кодом оператора або міжнародним кодом країни.', code: 'invalid_phone' };
+    if (rawPhone !== null && typeof rawPhone !== 'string' && !Number.isSafeInteger(rawPhone)) return invalid;
     const phone = cleanText(rawPhone);
+    if (phone === cleanText(storedPhone)) return { phone: storedPhone };
     if (!phone) return { phone: null };
     const normalized = normalizePhone(phone);
-    if (normalized.valid) return { phone: normalized.e164 };
-    if (isCreate) {
-        return { error: 'Перевірте номер телефону: потрібно 10 цифр, наприклад 067 123 45 67', code: 'invalid_phone' };
-    }
-    return { phone };
+    return normalized.valid ? { phone: normalized.e164 } : invalid;
+}
+
+function normalizeCustomerContacts(body, storedPhone) {
+    const phoneInput = normalizeCustomerPhoneInput(body.phone, storedPhone);
+    if (phoneInput.error) return phoneInput;
+    const channelError = validateCustomerChannels(parseJsonArray(body.socialIdentities ?? body.social_identities), phoneInput.phone);
+    return channelError ? { error: channelError, code: 'invalid_contact' } : phoneInput;
 }
 
 /**
@@ -298,10 +304,9 @@ function normalizeCustomerPayload(body = {}, { businessContext = DEFAULT_BUSINES
     if (childBirthday && !/^\d{4}-\d{2}-\d{2}$/.test(childBirthday)) {
         return { error: 'Дата народження має бути у форматі YYYY-MM-DD' };
     }
-    const phoneInput = normalizeCustomerPhoneInput(body.phone, { isCreate });
+    // Updates compare against the current row inside the write transaction.
+    const phoneInput = isCreate ? normalizeCustomerContacts(body) : {};
     if (phoneInput.error) return phoneInput;
-    const channelError = validateCustomerChannels(parseJsonArray(body.socialIdentities ?? body.social_identities), phoneInput.phone);
-    if (channelError) return { error: channelError, code: 'invalid_contact' };
     const sourceCheck = validateCustomerSourceInput(body.source, { businessContext, isCreate });
     if (!sourceCheck.ok) return { error: sourceCheck.error, code: sourceCheck.code };
     return {
@@ -441,6 +446,16 @@ function parseCustomerListPage(query = {}) {
     };
 }
 
+function customerVisitDate(value) {
+    if (value === undefined) return '';
+    if (typeof value !== 'string') return null;
+    const text = value.trim();
+    if (!text) return '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || text.startsWith('0000-')) return null;
+    const date = new Date(text + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === text ? text : null;
+}
+
 let customerSocialIdentitiesColumnReady = false;
 
 function isMissingCustomerSocialIdentitiesColumnError(err) {
@@ -573,7 +588,6 @@ async function updateCustomerPg(id, input, queryable = pool) {
         : 'child_name=COALESCE($4, child_name), child_birthday=COALESCE($5, child_birthday)';
 
     try {
-        await ensureCustomerSocialIdentitiesColumn();
         return await queryable.query(
             `UPDATE customers SET name=$1, phone=$2, instagram=$3, ${childSql},
              source=$6, notes=$7, social_identities=$8::jsonb, updated_at=NOW()
@@ -2388,8 +2402,11 @@ router.get('/', async (req, res) => {
         const source = (req.query.source || '').trim();
         const minVisits = parseCustomerVisitBound(req.query.minVisits);
         const maxVisits = parseCustomerVisitBound(req.query.maxVisits);
-        const dateFrom = (req.query.dateFrom || '').trim();
-        const dateTo = (req.query.dateTo || '').trim();
+        const dateFrom = customerVisitDate(req.query.dateFrom);
+        const dateTo = customerVisitDate(req.query.dateTo);
+        if (dateFrom === null || dateTo === null) return res.status(400).json({
+            error: 'Перевірте дати періоду.', code: 'invalid_date_range'
+        });
         if (dateFrom && dateTo && dateFrom > dateTo) return res.status(400).json({
             error: 'Початок періоду має бути не пізніше кінця.', code: 'invalid_date_range'
         });
@@ -2421,8 +2438,8 @@ router.get('/', async (req, res) => {
             params.push(normalizedSource);
             conditions.push(`${customerSourceSqlExpression('c.source')} = $${params.length}`);
         }
-        const hasDateFrom = /^\d{4}-\d{2}-\d{2}$/.test(dateFrom);
-        const hasDateTo = /^\d{4}-\d{2}-\d{2}$/.test(dateTo);
+        const hasDateFrom = Boolean(dateFrom);
+        const hasDateTo = Boolean(dateTo);
         if (hasDateFrom) { params.push(dateFrom); conditions.push(`b_agg.real_last_visit >= $${params.length}::date`); }
         if (hasDateTo) { params.push(dateTo); conditions.push(`b_agg.real_last_visit <= $${params.length}::date`); }
         const birthdayFilter = customerBirthdayTagFilterSql(tag ? [tag] : [], params);
@@ -2838,29 +2855,39 @@ router.put('/:id', async (req, res) => {
             return res.status(400).json({ error: "Ім'я клієнта обов'язкове" });
         }
 
-
+        // The schema guard uses the pool and must run before we lock a customer.
+        await ensureCustomerSocialIdentitiesColumn();
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
-            await assertNoNewFutureBirthday(input.children, { customerId: id, businessContext, client });
-            const result = await updateCustomerPg(id, input, client);
-            let savedChildren = [];
-            if (result.rows.length > 0) {
-                savedChildren = await saveCustomerChildrenFromCustomerApi(
-                    result.rows[0].id,
-                    input,
-                    businessContext,
-                    'customers.update',
-                    client
-                );
-            }
-            if (result.rows.length === 0) {
+            const current = await client.query(
+                `SELECT phone FROM customers
+                 WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+                   AND archived_at IS NULL FOR UPDATE`,
+                [parseInt(id, 10), businessContext]
+            );
+            if (!current.rows.length) {
                 await client.query('ROLLBACK');
-                if (await isCustomerArchived(id, businessContext)) {
+                if (await isCustomerArchived(id, businessContext, client)) {
                     return res.status(409).json({ error: CUSTOMER_ARCHIVED_ERROR, code: 'customer_archived' });
                 }
                 return res.status(404).json({ error: 'Клієнта не знайдено' });
             }
+            const contacts = normalizeCustomerContacts(req.body, current.rows[0].phone);
+            if (contacts.error) {
+                await client.query('ROLLBACK');
+                return res.status(400).json(contacts);
+            }
+            input.phone = contacts.phone;
+            await assertNoNewFutureBirthday(input.children, { customerId: id, businessContext, client });
+            const result = await updateCustomerPg(id, input, client);
+            const savedChildren = await saveCustomerChildrenFromCustomerApi(
+                result.rows[0].id,
+                input,
+                businessContext,
+                'customers.update',
+                client
+            );
             if (input.tagsProvided) {
                 await syncManualCustomerTags(client, result.rows[0].id, input.tags, req.user?.id || null);
             }

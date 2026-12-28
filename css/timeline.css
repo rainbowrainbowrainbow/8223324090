@@ -439,6 +439,31 @@ body.timeline-mode-park .mini-line-header {
     background: var(--eg-panel-bg, var(--white));
 }
 
+/* Sticky resource names must travel as far as the full weekly grid. */
+@media screen {
+    body.timeline-mode-park .mini-timeline-lines,
+    body.timeline-mode-park .mini-timeline-line {
+        width: max-content;
+        min-width: 100%;
+    }
+}
+
+/* Preserve the wider labels on small phones and desktop. */
+@media screen and (480px < width <= 768px) {
+    body.timeline-mode-park .day-section-content {
+        --mini-line-header-w: 78px;
+    }
+
+    body.timeline-mode-park .mini-time-scale {
+        margin-left: var(--mini-line-header-w);
+    }
+
+    body.timeline-mode-park .mini-line-header {
+        width: var(--mini-line-header-w);
+        min-width: var(--mini-line-header-w);
+    }
+}
+
 body.timeline-mode-park #timeScale:empty {
     display: none;
 }

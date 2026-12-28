@@ -266,6 +266,9 @@ function validateStaffProfilePayload(body) {
         const text = value == null ? '' : String(value).trim();
         if (['name', 'given_name', 'family_name'].includes(field) && !text) {
             errors.push({ field, message: 'Заповніть це поле.' });
+        } else if (field === 'birth_date' && (document.getElementById('editBirthDate')?.validity?.badInput
+            || (text && (!/^\d{4}-\d{2}-\d{2}$/.test(text) || text > hrTodayKyivDate())))) {
+            errors.push({ field, message: 'Перевірте дату народження. Вона не може бути в майбутньому.' });
         } else if (field === 'position' && !text) {
             errors.push({ field, message: 'Оберіть посаду.' });
         } else if (limits[field] && Array.from(text).length > limits[field]) {
@@ -793,8 +796,8 @@ function restoreStaffMainFields(staff) {
     }
     const phone = document.getElementById('editPhone');
     if (phone) phone.value = staff.phone || '';
+    setStaffBirthDate(staff.birth_date);
     const personal = {
-        editBirthDate: staff.birth_date ? String(staff.birth_date).substring(0, 10) : '',
         editAddress: staff.address || '',
         editEmergencyContact: staff.emergency_contact || '',
         editEmergencyPhone: staff.emergency_phone || '',

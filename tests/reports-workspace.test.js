@@ -1007,3 +1007,25 @@ test('reports page is the team finance report page, outside the company pulse ta
     assert.match(html, /<h2>Фінзвіти команди<\/h2>/);
     assert.doesNotMatch(html, /staff-pulse/);
 });
+
+test('report CSV retains quotes and multiline values when a cell is edited', async t => {
+    const { window } = await setupReportsDom();
+    t.after(() => window.close());
+    const { document } = window;
+    const picker = document.getElementById('reportTemplatePicker');
+    picker.value = 'operations-checklist';
+    picker.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await waitFor(() => /Операційний/.test(document.getElementById('reportSheetTitle').textContent));
+    const input = document.getElementById('reportTableImportCsv');
+    const csv = '\ufeff"A ""1""";B;B\r\n"say ""yes""";"x\r\ny";0\r\n"normal";"\nstart";""';
+    Object.defineProperty(input, 'files', { value: [{ text: async () => csv }] });
+    input.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const fields = () => Array.from(document.querySelectorAll('#reportSheetTable [data-row-index]'));
+    await waitFor(() => fields().length === 6 && fields()[0].value.startsWith('say'));
+    assert.deepEqual(fields().map(el => el.value), ['say "yes"', 'x\ny', '0', 'normal', '\nstart', '']);
+    assert.match(fields()[0].getAttribute('aria-label'), /A "1"/);
+    fields()[1].value += 'Z';
+    fields()[1].dispatchEvent(new window.Event('input', { bubbles: true }));
+    document.getElementById('reportTemplateAddRowBtn').click();
+    assert.equal(fields()[1].value, 'x\nyZ');
+});

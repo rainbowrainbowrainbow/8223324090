@@ -1,10 +1,10 @@
 /**
- * Park timeline on a computer, «Свята» and «Кімнати»: page heading, toolbar,
+ * Park timeline, «Свята» and «Кімнати»: page heading, toolbar,
  * day scale and legend.
  *
  * Presentation only. The canonical controls keep their ids, places and handlers;
- * the buttons built here click them and mirror their state. The phone and
- * education layouts are left as they are; the week grid keeps its own scale.
+ * the buttons built here click them and mirror their state. The phone only
+ * shares the day summary. The week grid and education keep their own layouts.
  */
 (() => {
     'use strict';
@@ -37,16 +37,26 @@
 
     function isBoard() {
         const classes = body().classList;
+        return isParkTimeline() && !classes.contains('timeline-phone-layout') && window.matchMedia(DESKTOP).matches;
+    }
+
+    function isParkTimeline() {
+        const classes = body().classList;
         return classes.contains('timeline-dashboard-page')
             && classes.contains('timeline-mode-park')
-            && (classes.contains('timeline-view-animators') || classes.contains('timeline-view-rooms'))
-            && !classes.contains('timeline-phone-layout')
-            && window.matchMedia(DESKTOP).matches;
+            && (classes.contains('timeline-view-animators') || classes.contains('timeline-view-rooms'));
     }
 
     function isDay() {
-        return isBoard()
-            && Boolean(document.querySelector('#periodSelector .period-btn[data-period="1"]')?.classList.contains('active'));
+        return isBoard() && daySelected();
+    }
+
+    function daySelected() {
+        return Boolean(document.querySelector('#periodSelector .period-btn[data-period="1"]')?.classList.contains('active'));
+    }
+
+    function showsDaySummary() {
+        return isParkTimeline() && daySelected() && build() && Boolean(isBoard() || tools.actions);
     }
 
     const isRooms = () => body().classList.contains('timeline-view-rooms');
@@ -142,7 +152,9 @@
             ['Крупніше', 'large', () => setScale('large')]
         ]);
 
-        tools = { print, create, lineBreak, view, period, status, scale };
+        const actions = panel.querySelector('.action-buttons');
+        const counts = head.querySelector('.tboard-counts');
+        tools = { print, create, lineBreak, view, period, status, scale, actions, counts };
         panel.append(head, print, create, lineBreak, view, period, status, scale);
 
         const dateText = document.createElement('span');
@@ -157,20 +169,37 @@
         if (el && el.textContent !== text) el.textContent = text;
     }
 
-    function syncCounts() {
-        const counts = head.querySelector('.tboard-counts');
+    function dayTotals(lines) {
+        if (lines?.dataset.dayBookingCount !== undefined) {
+            return { total: Number(lines.dataset.dayBookingCount), preliminary: Number(lines.dataset.dayPreliminaryCount) };
+        }
+        // Older cached responses contain only bookings from this view, never Afisha cards.
+        const bookings = summary.bookings.filter(item => !item.linkedTo && item.status !== 'cancelled');
+        return { total: bookings.length, preliminary: bookings.filter(item => item.status === 'preliminary').length };
+    }
+
+    function syncCounts(active) {
+        const { counts, actions } = tools;
+        const day = showsDaySummary();
+        const host = day && !active ? actions : head;
+        if (counts.parentElement !== host) host.appendChild(counts);
+        if (!day) return setText(counts, '');
         if (summary.status === 'loading') return setText(counts, 'Завантажую день…');
         if (summary.status === 'error' || !summary.bookings) return setText(counts, '');
-        // A linked booking is the second host of the same party, not one more party.
-        const bookings = summary.bookings.filter(item => !item.linkedTo && item.status !== 'cancelled');
-        const preliminary = bookings.filter(item => item.status === 'preliminary').length;
-        const parts = [bookings.length
-            ? `${bookings.length} ${plural(bookings.length, 'бронь', 'броні', 'бронювань')}`
-            : 'Бронювань немає'];
-        const afisha = byId('timelineLines')?.querySelector('.afisha-line-count')?.textContent?.trim();
-        if (afisha && !/^0\s/.test(afisha)) parts.push(`${afisha} афіші`);
-        if (preliminary) parts.push(`${preliminary} ${plural(preliminary, 'попередня', 'попередні', 'попередніх')}`);
-        setText(counts, parts.join(' · '));
+
+        const lines = byId('timelineLines');
+        const { total, preliminary } = dayTotals(lines);
+        const parts = [`${total} ${plural(total, 'бронювання', 'бронювання', 'бронювань')}`];
+        if (preliminary) parts.push(`${preliminary} ${plural(preliminary, 'попереднє', 'попередні', 'попередніх')}`);
+        const hint = !total && !viewer() && typeof canAccess === 'function' && canAccess('create_booking')
+            && lines?.querySelector('.timeline-line[data-assignment-allowed="true"]:not([data-room-quarantine]) .grid-cell:not([data-availability="unavailable"])');
+        const label = parts.join(' · ');
+        if (!hint) return setText(counts, label);
+        if (counts.querySelector('.tboard-day-hint')) return;
+        const advice = document.createElement('strong');
+        advice.className = 'tboard-day-hint';
+        advice.innerHTML = 'Оберіть <span>вільний </span>час';
+        counts.replaceChildren(label + ' · ', advice);
     }
 
     function syncDate() {
@@ -308,13 +337,13 @@
         syncLegend(active);
         syncNowLabel();
         if (syncRowHeight() || dayChanged) fitCards();
+        syncCounts(active);
         if (!active) return;
         const business = window.TimelineBusinessContext?.current?.()?.key || 'event_genix';
         if (namesRequestedFor !== business) {
             namesRequestedFor = business;
             window.CategoryLook?.load().then(changed => { if (changed) syncLegend(isBoard()); });
         }
-        syncCounts();
         syncDate();
         syncControls(day);
     }
@@ -333,6 +362,7 @@
 
     // The density function in js/ui.js asks here which scale the day grid has now.
     window.TimelineBoard = Object.freeze({
+        showsDaySummary,
         nameColumnWidth: NAME_COLUMN_WIDTH,
         dayScale: () => (isDay() ? savedScale() : '')
     });

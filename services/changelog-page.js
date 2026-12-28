@@ -64,20 +64,33 @@ async function fetchPublishedEntries(fetchImpl) {
     }
 }
 
-// Preserve the verified production history across cold starts and GitHub outages.
-// The in-flight release only becomes visible on a verified production deployment.
-// Keep the corrected archive tied to the verified production release.
-const waveOne = archivedReleases.find(entry => entry.version === '0.86.57');
+// Preserve complete notes for verified production releases even when the provider
+// only has a short summary. A future release has no SHA until it is deployed.
+const expanded = new Map(archivedReleases.filter(item => ['0.86.57', '0.86.58'].includes(item.version))
+    .map(item => [item.version, item]));
+const candidateVersion = '0.86.59';
+const candidateNotes = require('./changelog-0.86.59.json');
+
+function verifiedProduction(live) {
+    return VERSION.test(live.version) && live.deploymentMetadata?.complete
+        && live.sourceBranch === 'codex/eventgenix-production' && !live.testMode
+        && /^[a-f0-9]{40}$/.test(live.commitSha);
+}
 
 function bundledEntries(live) {
     const entries = new Map(archivedReleases.map(entry => [entry.version, entry]));
-    const isCurrent = live.version === waveOne.version && live.releaseLabel === waveOne.label
-        && live.commitSha === waveOne.sha;
-    const isLater = VERSION.test(live.version) && compareVersion(live, waveOne) < 0;
-    if (!(isCurrent || isLater) || !live.deploymentMetadata?.complete
-        || live.sourceBranch !== 'codex/eventgenix-production' || live.testMode
-        || !/^[a-f0-9]{40}$/.test(live.commitSha)) {
-        entries.delete(waveOne.version);
+    const verified = verifiedProduction(live);
+    for (const item of expanded.values()) {
+        const current = live.version === item.version && live.releaseLabel === item.label
+            && live.commitSha === item.sha;
+        if (!verified || (!current && compareVersion(live, item) >= 0)) entries.delete(item.version);
+    }
+    if (verified && live.version === candidateVersion && live.releaseLabel?.trim()
+        && !entries.has(candidateVersion) && !archivedReleases.some(item => item.sha === live.commitSha)) {
+        entries.set(candidateVersion, {
+            version: candidateVersion, year: '2026', sha: live.commitSha,
+            label: live.releaseLabel, notes: candidateNotes
+        });
     }
     return entries;
 }
@@ -98,8 +111,14 @@ function createCatalog({ fetchImpl = fetch, now = Date.now, readFile = fs.readFi
             pending = fetchPublishedEntries(fetchImpl).then(entries => {
                 const merged = new Map(bundled);
                 for (const entry of entries) {
-                    // The original publication has a shorter description for this same commit.
-                    if (entry.version === waveOne.version) continue;
+                    if (expanded.has(entry.version)) continue;
+                    if (entry.version === candidateVersion) {
+                        // Only a subsequent verified deployment can use the provider's archived identity.
+                        if (verifiedProduction(live) && compareVersion(live, entry) < 0 && !merged.has(entry.version)) {
+                            merged.set(entry.version, { ...entry, notes: candidateNotes });
+                        }
+                        continue;
+                    }
                     const known = bundled.get(entry.version);
                     if (!known || known.sha === entry.sha) merged.set(entry.version, entry);
                 }

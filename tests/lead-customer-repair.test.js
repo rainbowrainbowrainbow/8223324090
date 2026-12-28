@@ -59,6 +59,7 @@ function createFakeRepairDb({ leads = [], customers = [], children = [] } = {}) 
         queries,
         async query(sql, params = []) {
             queries.push({ sql, params });
+            if (/SELECT id FROM customers WHERE id = .*FOR UPDATE/i.test(sql)) return { rows: [{ id: params[0] }] };
             if (/^\s*SELECT \*/i.test(sql) && /FROM leads/i.test(sql)) {
                 return {
                     rows: state.leads.filter(row =>
@@ -350,4 +351,32 @@ describe('lead customer children repair', () => {
         assert.equal(report.skipped[0].reason, 'customer_not_found_or_context_mismatch');
         assert.ok(!db.queries.some(query => /INSERT INTO customer_children/i.test(query.sql)));
     });
+});
+
+it('lead repair keeps a rejected DOB in the source and never copies it into a new birthday', async () => {
+    const db = createFakeRepairDb({
+        leads: [{ id: 501, business_context: 'event_genix', celebrants: [
+            { name: 'Old', birthday: '2099-05-01', notes: 'keep' },
+            { name: 'Sibling', birthday: '2024-02-29' }
+        ] }],
+        customers: [{ id: 701, business_context: 'event_genix', lead_id: 501 }],
+        children: []
+    });
+    const options = { apply: true, auditReport: childrenAuditReport([{
+        leadId: 501, customerId: 701, businessContext: 'event_genix',
+        classification: 'missing_customer_child', missingChildCount: 2
+    }]) };
+    const result = await repairLeadCustomerChildren(db, options);
+    assert.equal(result.repairedCount, 1);
+    const [first, second] = db.state.children;
+    assert.equal(first.birthday, null);
+    assert.equal(first.note, 'keep');
+    assert.equal(first.source_payload.birthday_rejected, true);
+    assert.equal(db.state.leads[0].celebrants[0].birthday, '2099-05-01');
+    assert.equal(second.birthday, '2024-02-29');
+    assert.equal(second.source_payload.birthday_rejected, undefined);
+    const snapshot = JSON.stringify(db.state.children);
+    const retry = await repairLeadCustomerChildren(db, options);
+    assert.equal(retry.skipped[0].reason, 'lead_birthday_needs_review');
+    assert.equal(JSON.stringify(db.state.children), snapshot);
 });

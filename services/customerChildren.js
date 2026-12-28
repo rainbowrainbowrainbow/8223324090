@@ -222,22 +222,38 @@ function validateChildBirthday(value, field = 'birthday') {
  */
 async function assertNoNewFutureBirthday(children, { customerId = null, businessContext = DEFAULT_BUSINESS_CONTEXT, client = null } = {}) {
     const today = kyivDate();
-    const future = (children || []).map(child => dateOnlyFromRow(child?.birthday)).filter(date => date && date > today);
+    const future = (children || []).filter(child => dateOnlyFromRow(child?.birthday) > today);
     if (!future.length) return;
-    const stored = new Set();
     if (customerId && client) {
         const ctx = normalizeBusinessContext(businessContext);
-        for (const child of await listCustomerChildren(customerId, ctx, { client })) stored.add(dateOnlyFromRow(child.birthday));
-        const legacy = await client.query(
-            `SELECT child_birthday
-             FROM customers
-             WHERE id = $1
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-            [customerId, ctx]
-        );
-        stored.add(dateOnlyFromRow(legacy.rows[0]?.child_birthday));
+        const rows = await listCustomerChildren(customerId, ctx, { client, lock: true });
+        if (rows.length) {
+            // Match by the same persistent id used by applyCustomerChildrenEdit.
+            // A second occurrence of that id can fall through to INSERT, even if
+            // the first occurrence cleared or corrected its date.
+            const preserved = future.every(child => {
+                const id = positiveIntegerOrNull(child.id);
+                return id && (typeof child.id === 'number' || typeof child.id === 'string' && /^\d+$/.test(child.id))
+                    && children.filter(item => positiveIntegerOrNull(item.id) === id).length === 1
+                    && rows.some(row => !row.superseded && Number(row.id) === id && row.birthday === child.birthday);
+            });
+            if (preserved) return;
+        } else if (future.length === 1 && future[0].id == null) {
+            // A snapshot has no child id. It represents one named child only
+            // when there is no canonical history, never an extra allowance.
+            const legacy = await client.query(
+                `SELECT child_birthday, child_name
+                 FROM customers
+                 WHERE id = $1
+                   AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+                 FOR UPDATE`,
+                [customerId, ctx]
+            );
+            const row = legacy.rows[0];
+            if (row && dateOnlyFromRow(row.child_birthday) === future[0].birthday
+                && customerChildNameKey({ name: row.child_name }) === customerChildNameKey(future[0])) return;
+        }
     }
-    if (future.every(date => stored.has(date))) return;
     throw new CustomerChildrenError('Дата народження не може бути в майбутньому', {
         code: 'VALIDATION_BIRTHDAY_FUTURE',
         details: { field: 'birthday' }
@@ -421,7 +437,7 @@ async function listCustomerChildren(customerId, businessContext = DEFAULT_BUSINE
              FROM customer_children
              WHERE customer_id = $1
                AND business_context = $2
-             ORDER BY sort_order ASC, id ASC`,
+             ORDER BY sort_order ASC, id ASC${options.lock ? ' FOR UPDATE' : ''}`,
             [id, ctx]
         );
         return (result.rows || []).map(mapCustomerChildRow);
@@ -555,6 +571,10 @@ async function replaceCustomerChildren(
             return row && { ...row, id: positiveIntegerOrNull(child.id) };
         })
         .filter(Boolean);
+    // Lead sync and repair both rebuild their own rows. The original date
+    // stays on the lead and in provenance, never on a new child's birthday.
+    const leadToday = sourceLeadId && sourceKind === 'lead_celebrant' ? kyivDate() : null;
+    const rejected = child => leadToday && child.birthday && child.birthday > leadToday;
     const sourcePayloadBase = jsonObject(source.sourcePayload || source.payload, {});
 
     const payloadFor = index => ({
@@ -572,6 +592,18 @@ async function replaceCustomerChildren(
             return listCustomerChildren(id, ctx, { client });
         }
         if (sourceLeadId) {
+            if (normalized.some(rejected)) {
+                // Without a stable child id we cannot assign an old DOB to
+                // a replacement row. Leave a previously synced set intact.
+                await client.query(
+                    'SELECT id FROM customers WHERE id = $1 AND business_context = $2 FOR UPDATE',
+                    [id, ctx]
+                );
+                const existing = await listCustomerChildren(id, ctx, { client });
+                if (existing.some(row => row.sourceKind === sourceKind && Number(row.leadId) === sourceLeadId)) {
+                    return options.reportSkippedLeadSync ? null : existing;
+                }
+            }
             await client.query(
                 `DELETE FROM customer_children
                  WHERE customer_id = $1
@@ -596,9 +628,9 @@ async function replaceCustomerChildren(
                 ctx,
                 leadId: sourceLeadId,
                 bookingId: sourceBookingId,
-                child,
+                child: rejected(child) ? { ...child, birthday: null } : child,
                 sourceKind,
-                payload: payloadFor(index),
+                payload: rejected(child) ? { ...payloadFor(index), birthday_rejected: true } : payloadFor(index),
                 sortOrder: sortOrderBase + index
             });
         }

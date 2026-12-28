@@ -361,8 +361,8 @@ function parseOptionalNonNegativeInt(value, fieldName) {
     if (value === undefined) return { provided: false };
     if (value === null || value === '') return { provided: true, value: null };
 
-    const parsed = Number(value);
-    if (!Number.isInteger(parsed) || parsed < 0) {
+    const parsed = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 2147483647) {
         return { provided: true, error: `${fieldName} повинен бути цілим невідʼємним числом` };
     }
 
@@ -5548,30 +5548,69 @@ router.post('/:id/interactions', async (req, res) => {
         if (text.length > LEAD_QUICK_NOTE_MAX_LENGTH) {
             return res.status(400).json({ success: false, error: `Нотатка — до ${LEAD_QUICK_NOTE_MAX_LENGTH} символів` });
         }
-        const lead = await pool.query(
-            `SELECT id FROM leads WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2 LIMIT 1`,
-            [leadId, businessContext]
-        );
-        if (!lead.rows.length) {
-            return res.status(404).json({ success: false, error: 'Лід не знайдено' });
+        const requestId = req.body?.requestId;
+        if (requestId !== undefined && (typeof requestId !== 'string' || !/^[\w-]{8,100}$/.test(requestId))) {
+            return res.status(400).json({ success: false, error: 'Некоректний ідентифікатор нотатки' });
         }
-        const inserted = await pool.query(`
-            INSERT INTO lead_interactions (lead_id, user_id, type, summary, details, created_at)
-            VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
-            RETURNING id, lead_id, user_id, type, summary, details, follow_up_date, follow_up_done, created_at
-        `, [leadId, req.user?.id || null, type, text, JSON.stringify({ source: 'leads.workspace_quick_note' })]);
-        // EG-L02: an internal note is not a contact with the client; a recorded call is.
-        if (type === 'call') {
-            await pool.query(
-                `UPDATE leads SET last_contact_at = NOW()
-                 WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+        const userId = req.user?.id || null;
+        const result = await withLeadPatchGuardedTransaction(async client => {
+            // Serialize writes on this lead. A retry waiting for the first commit
+            // must read its receipt in a separate statement after acquiring the lock.
+            const lead = await client.query(
+                `SELECT id, archived_at FROM leads
+                 WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+                 FOR UPDATE`,
                 [leadId, businessContext]
             );
+            if (!lead.rows.length) return { status: 404, error: 'Лід не знайдено' };
+            if (lead.rows[0].archived_at) {
+                return { status: 409, code: 'lead_archived', error: 'Спочатку відновіть лід з архіву' };
+            }
+            const details = { source: 'leads.workspace_quick_note' };
+            if (requestId) {
+                const prior = await client.query(`
+                    SELECT id, lead_id, user_id, type, summary, details, follow_up_date, follow_up_done, created_at
+                    FROM lead_interactions
+                    WHERE lead_id = $1 AND user_id IS NOT DISTINCT FROM $2
+                      AND details->>'source' = 'leads.workspace_quick_note'
+                      AND details->>'businessContext' = $3 AND details->>'requestId' = $4
+                    LIMIT 1
+                `, [leadId, userId, businessContext, requestId]);
+                const saved = prior.rows[0];
+                if (saved) {
+                    if (saved.type !== type || saved.summary !== text) {
+                        return { status: 409, code: 'note_request_conflict', error: 'З цим ідентифікатором уже збережено іншу нотатку' };
+                    }
+                    return { interaction: saved, replayed: true };
+                }
+                details.businessContext = businessContext;
+                details.requestId = requestId;
+            }
+            const inserted = await client.query(`
+                INSERT INTO lead_interactions (lead_id, user_id, type, summary, details, created_at)
+                VALUES ($1, $2, $3, $4, $5::jsonb, statement_timestamp())
+                RETURNING id, lead_id, user_id, type, summary, details, follow_up_date, follow_up_done, created_at
+            `, [leadId, userId, type, text, JSON.stringify(details)]);
+            if (!inserted.rows[0]) throw new Error('Lead interaction was not inserted');
+            // EG-L02: internal notes and replays do not record another contact.
+            if (type === 'call') {
+                const updated = await client.query(
+                    `UPDATE leads SET last_contact_at = statement_timestamp()
+                     WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+                    [leadId, businessContext]
+                );
+                if (updated.rowCount !== 1) throw new Error('Lead contact time was not updated');
+            }
+            return { interaction: inserted.rows[0] };
+        });
+        if (result.status) {
+            const { status, ...failure } = result;
+            return res.status(status).json({ success: false, ...failure });
         }
-        log.info('Lead quick note saved', { leadId, type });
-        res.json({ success: true, interaction: { ...inserted.rows[0], manager_name: req.user?.name || null } });
+        if (!result.replayed) log.info('Lead quick note saved', { leadId, type });
+        res.json({ success: true, interaction: { ...result.interaction, manager_name: req.user?.name || null } });
     } catch (err) {
-        log.error('POST /leads/:id/interactions error', err);
+        log.error('POST /leads/:id/interactions error', { code: err.code });
         res.status(500).json({ success: false, error: 'Не вдалося зберегти нотатку' });
     }
 });

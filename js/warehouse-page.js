@@ -1729,6 +1729,10 @@ async function openProcDetail(listId) {
     const statusBadge = `<span class="proc-status-badge proc-status-${data.status}">${escapeHtml(data.statusLabel)}</span>`;
     document.getElementById('procDetailMeta').innerHTML =
         `${data.departmentLabel} ${statusBadge} ${data.plannedDate ? `· 📅 ${data.plannedDate}` : ''} ${data.assignedName ? `· 👤 ${escapeHtml(data.assignedName)}` : ''} ${data.targetLocationName ? `· 🏬 ${escapeHtml(data.targetLocationName)}` : ''} ${data.contractorName ? `· 🤝 ${escapeHtml(data.contractorName)}` : ''}`;
+    if (canViewProcurementRevenue() && data.totalActual != null) {
+        const actual = Number(data.totalActual).toLocaleString('uk-UA');
+        document.getElementById('procDetailMeta').append(` · Фактично ${actual} ₴`);
+    }
     const substitution = renderProcurementSubstitution(data.substitution);
     if (substitution) document.getElementById('procDetailMeta').insertAdjacentHTML('beforeend', `<div>${substitution}</div>`);
     const pdContractor = document.getElementById('pd-item-contractor');
@@ -1752,18 +1756,24 @@ function renderProcDetailItems(items) {
     }
 
     container.innerHTML = items.map(item => {
+        const received = Number(item.receivedQuantity ?? 0);
+        const linked = item.warehouseStockId != null || item.stockId != null || received > 0;
         const priceFmt = canViewProcurementRevenue() && item.estimatedPrice > 0
             ? `<span class="proc-item-price">${(item.quantity * item.estimatedPrice).toLocaleString('uk-UA')} ₴</span>` : '';
-        const nameClass = item.isPurchased ? 'proc-item-name proc-item-purchased' : 'proc-item-name';
+        const pending = linked && received < Number(item.quantity);
+        const nameClass = item.isPurchased && !pending ? 'proc-item-purchased' : '';
 
         return `<div class="proc-item-row">
             <input type="checkbox" class="proc-item-check" ${item.isPurchased ? 'checked' : ''}
                    onchange="toggleProcItem(${currentProcListId}, ${item.id}, this.checked)">
-            <span class="${nameClass}">${escapeHtml(item.name)}</span>
+            <span class="proc-item-name">
+                <span class="${nameClass}">${escapeHtml(item.name)}</span>
+                ${linked ? `<small style="display:block;font-weight:400">Прийнято ${received} із ${Number(item.quantity)}</small>` : ''}
+            </span>
             <span style="color:var(--gray-400);font-size:12px;">${item.quantity} ${escapeHtml(item.unit)}</span>
             ${item.targetLocationName ? `<span class="wh-owner-badge">${escapeHtml(item.targetLocationName)}</span>` : ''}
             ${item.contractorName ? `<span class="wh-owner-badge">${escapeHtml(item.contractorName)}</span>` : ''}
-            ${priceFmt}
+            ${priceFmt ? `<span>План ${priceFmt}</span>` : ''}
             ${item.contractorId || currentProcDetail?.contractorId ? `<button class="wh-btn" onclick="openProcItemContractorCard(${item.id})" title="Контакт підрядника" style="width:28px;height:28px;font-size:12px;">🤝</button>` : ''}
             <button class="wh-btn restock" onclick="receiveProcItem(${item.id})" title="Оприбуткувати" style="width:28px;height:28px;font-size:12px;">↧</button>
             <button class="wh-btn danger" onclick="removeProcItem(${currentProcListId}, ${item.id})" title="Видалити" style="width:28px;height:28px;font-size:12px;">✕</button>

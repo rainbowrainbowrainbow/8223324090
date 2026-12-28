@@ -1,5 +1,6 @@
 const { taskUrl } = require('../js/task-links');
 const LeadDictionary = require('../js/lead-dictionary');
+const { LEAD_OPEN_STAGES, qaLeadSql } = require('./leadBoardFilters');
 const { getKyivDateStr } = require('./booking');
 const { REPLY_SLA_STATES, deriveReplySlaState } = require('./replySla');
 const { enrichQueueBuckets } = require('./queueIntelligence');
@@ -992,6 +993,7 @@ async function buildWorkQueue({
     const funnelInsights = await source(pool, warnings, 'leads_funnel_summary', async () => {
         const funnelParams = [CLOSED_LEAD_STAGES];
         const funnelBusinessCondition = appendWorkQueueBusinessScope(funnelParams, businessScope, 'l');
+        const openStages = pushParam(funnelParams, LEAD_OPEN_STAGES);
         const typeParams = [];
         const typeBusinessCondition = appendWorkQueueBusinessScope(typeParams, businessScope, 'l');
         const [result, typeResult] = await Promise.all([
@@ -1000,12 +1002,14 @@ async function buildWorkQueue({
                        COUNT(*)::int AS total,
                        COUNT(*) FILTER (
                            WHERE COALESCE(l.last_contact_at, l.created_at) < NOW() - INTERVAL '48 hours'
+                             AND COALESCE(l.pipeline_stage, 'new') = ANY(${openStages}::text[])
+                             AND NOT ${qaLeadSql('l')}
                        )::int AS waiting_action,
                        MIN(COALESCE(l.last_contact_at, l.created_at)) AS oldest_touch_at
                 FROM leads l
                 WHERE COALESCE(l.pipeline_stage, 'new') <> ALL($1::text[])
                   AND l.archived_at IS NULL
-                  AND COALESCE(l.lead_type, 'quality') = 'quality'
+                  AND COALESCE(NULLIF(l.lead_type, ''), 'quality') = 'quality'
                   ${funnelBusinessCondition}
                 GROUP BY COALESCE(NULLIF(l.pipeline_stage, ''), 'new')
                 ORDER BY waiting_action DESC, total DESC, stage ASC

@@ -76,20 +76,28 @@ test('manager table reports a refused request instead of "no data"', async () =>
 
 test('adding a lead keeps the typed values after a failure and confirms only a real save', async () => {
     const replies = [response({ error: 'Збій' }, 500), response({ success: true })];
-    const forms = [];
+    let submit;
     const notices = [];
     let reloads = 0;
     const { context, document } = loadContext('<button id="addLeadBtn"></button>', {
+        AbortSignal,
         fetch: async () => replies.shift(),
-        formModal: async (_title, fields) => { forms.push(fields.map(field => field.value)); return { name: 'QA', phone: '+380' }; },
+        formModal: async (_title, _fields, options) => {
+            const values = { name: 'QA', phone: '000' };
+            submit = async () => options.save(values);
+            assert.equal((await submit()).success, false);
+            assert.deepEqual(notices, []);
+            assert.equal(reloads, 0);
+            assert.equal((await submit()).success, true);
+            return values;
+        },
         showNotification: (message, type) => notices.push(type),
         loadCenterSection: async () => { reloads += 1; }
-    }, [slice('async function centerMutationJson(', 'function centerBookingIsBanquet('), slice('function initAddLeadBtn(', 'async function loadConversion(')], ['initAddLeadBtn']);
+    }, [slice('function initAddLeadBtn(', 'async function loadConversion(')], ['initAddLeadBtn']);
     context.initAddLeadBtn();
     document.getElementById('addLeadBtn').click();
     await new Promise(resolve => setTimeout(resolve, 20));
-    assert.deepEqual(notices, ['error', 'success']);
-    assert.deepEqual(Array.from(forms[1]), ['QA', '+380']);
+    assert.deepEqual(notices, ['success']);
     assert.equal(reloads, 1);
 });
 

@@ -1017,6 +1017,7 @@ const DashboardPage = (() => {
         if (item.state === 'error' || retrying) {
             return `<li><button type="button" ${attrs}${retrying ? ' aria-busy="true"' : ''} onclick="DashboardPage.retryKpiSource('${escapeJsString(item.source)}')">${body}</button></li>`;
         }
+        if (!item.href) return `<li><span ${attrs}>${body}</span></li>`;
         return `<li><a ${attrs} href="${escapeHtml(item.href)}">${body}</a></li>`;
     }
 
@@ -1031,6 +1032,11 @@ const DashboardPage = (() => {
             _kpiRetrying.delete(type);
             renderKpiStrip();
         }
+    }
+
+    function staleLeadKpiHref(stage = null) {
+        const href = dashboardFunnelHref(stage, { attention: 'stale_contact_48h' });
+        return dashboardHrefWithParams(href, { dashboardFilter: 'stale_contact_48h' });
     }
 
     function dashboardKpiItems() {
@@ -1054,10 +1060,11 @@ const DashboardPage = (() => {
         }
         if (canUseWidget('funnel')) {
             const insights = kpiFunnelInsights();
-            add('funnel', 'leads_waiting', 'Ліди чекають дії', number(insights?.waitingAction), insights?.href || '/sales-funnel');
+            add('funnel', 'leads_waiting', 'Ліди чекають дії', number(insights?.waitingAction), staleLeadKpiHref());
         } else if (quick.enabled) {
             const stats = quick.data || {};
-            add('quick_stats', 'cold_leads', 'Без контакту 48 год', number(stats.coldLeads), stats.links?.coldLeads || '/sales-funnel');
+            add('quick_stats', 'cold_leads', 'Без контакту 48 год', number(stats.coldLeads),
+                canUseDashboardAction('/sales-funnel', 'page') ? staleLeadKpiHref('new') : null);
         }
         return items;
     }
@@ -1930,7 +1937,7 @@ const DashboardPage = (() => {
                     <span>Каталог віджетів</span>
                     <h3 id="settingsWidgetTitle">Віджети на дашборді</h3>
                 </div>
-                <strong id="settingsWidgetActiveCount">${Number(counts.activeWidgetCount || 0)}/${Number(counts.availableWidgetCount || 0)}</strong>
+                <strong id="settingsWidgetActiveCount" role="status" aria-live="polite" aria-atomic="true">${Number(counts.activeWidgetCount || 0)}/${Number(counts.availableWidgetCount || 0)}</strong>
             </div>
             <div class="settings-widget-toolbar">
                 <label class="settings-widget-search">
@@ -1938,9 +1945,9 @@ const DashboardPage = (() => {
                     <input type="search" id="settingsWidgetSearch" placeholder="Назва віджета..." autocomplete="off">
                 </label>
                 <div class="settings-widget-filters" role="group" aria-label="Фільтр віджетів">
-                    <button type="button" class="settings-widget-filter active" data-settings-widget-filter="all">Усі</button>
-                    <button type="button" class="settings-widget-filter" data-settings-widget-filter="active">Увімкнені</button>
-                    <button type="button" class="settings-widget-filter" data-settings-widget-filter="inactive">Приховані</button>
+                    <button type="button" class="settings-widget-filter active" data-settings-widget-filter="all" aria-pressed="true" aria-controls="settingsWidgetList">Усі</button>
+                    <button type="button" class="settings-widget-filter" data-settings-widget-filter="active" aria-pressed="false" aria-controls="settingsWidgetList">Увімкнені</button>
+                    <button type="button" class="settings-widget-filter" data-settings-widget-filter="inactive" aria-pressed="false" aria-controls="settingsWidgetList">Приховані</button>
                 </div>
             </div>
             <div class="settings-recommend-card" id="settingsRecommendedLayoutCard">
@@ -1974,8 +1981,10 @@ const DashboardPage = (() => {
             if (button.dataset.settingsFilterBound === '1') return;
             button.dataset.settingsFilterBound = '1';
             button.addEventListener('click', () => {
-                overlay.querySelectorAll('[data-settings-widget-filter]').forEach(item => item.classList.remove('active'));
-                button.classList.add('active');
+                overlay.querySelectorAll('[data-settings-widget-filter]').forEach(item => {
+                    item.classList.toggle('active', item === button);
+                    item.setAttribute('aria-pressed', String(item === button));
+                });
                 filterSettingsWidgets();
             });
         });
@@ -2097,9 +2106,10 @@ const DashboardPage = (() => {
 
         const term = String(overlay.querySelector('#settingsWidgetSearch')?.value || '').trim().toLowerCase();
         const filter = overlay.querySelector('[data-settings-widget-filter].active')?.dataset.settingsWidgetFilter || 'all';
+        const items = list.querySelectorAll('.settings-widget-item');
         let visible = 0;
 
-        list.querySelectorAll('.settings-widget-item').forEach(item => {
+        items.forEach(item => {
             const title = String(item.dataset.widgetTitle || item.textContent || '').toLowerCase();
             const state = item.classList.contains('active') ? 'active' : 'inactive';
             const matchesSearch = !term || title.includes(term);
@@ -2109,6 +2119,11 @@ const DashboardPage = (() => {
             if (show) visible += 1;
         });
 
+        const count = document.getElementById('settingsWidgetActiveCount');
+        if (count) {
+            count.textContent = `${visible}/${items.length}`;
+            count.setAttribute('aria-label', `Показано віджетів: ${visible} з ${items.length}`);
+        }
         const empty = document.getElementById('settingsWidgetEmptyState');
         if (empty) empty.hidden = visible > 0;
     }
@@ -2118,8 +2133,6 @@ const DashboardPage = (() => {
         if (!list) return;
         const items = Array.from(list.querySelectorAll('.settings-widget-item'));
         const activeItems = items.filter(item => item.classList.contains('active'));
-        const count = document.getElementById('settingsWidgetActiveCount');
-        if (count) count.textContent = `${activeItems.length}/${items.length}`;
 
         activeItems.forEach((item, index) => {
             const badge = item.querySelector('.settings-widget-order');

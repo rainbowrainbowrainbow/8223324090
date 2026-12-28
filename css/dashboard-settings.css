@@ -503,6 +503,7 @@
     font-weight: 950;
 }
 
+.dashboard-settings-overlay .settings-widget-item[hidden],
 .settings-widget-order[hidden],
 .settings-widget-empty-state[hidden] {
     display: none !important;

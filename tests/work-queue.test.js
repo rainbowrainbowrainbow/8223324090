@@ -803,7 +803,11 @@ describe('work queue endpoint', () => {
         assert.match(eventSoonQuery.text, /COALESCE\(l\.lead_type, 'quality'\) = 'quality'/i);
         assert.match(eventSoonQuery.text, /COALESCE\(l\.business_context, 'event_genix'\) = \$\d+/i);
         const funnelQuery = queries.find(q => /FROM leads l/i.test(q.text) && /INTERVAL '48 hours'/i.test(q.text));
-        assert.match(funnelQuery.text, /COALESCE\(l\.lead_type, 'quality'\) = 'quality'/i);
+        assert.match(funnelQuery.text, /COALESCE\(NULLIF\(l\.lead_type, ''\), 'quality'\) = 'quality'/i);
+        const { LEAD_OPEN_STAGES, qaLeadSql } = require('../services/leadBoardFilters');
+        assert.ok(funnelQuery.text.includes('AND NOT ' + qaLeadSql('l')));
+        assert.match(funnelQuery.text, /COALESCE\(l\.pipeline_stage, 'new'\) = ANY\(\$\d+::text\[\]\)/);
+        assert.deepEqual(funnelQuery.params.at(-1), LEAD_OPEN_STAGES);
         assert.match(funnelQuery.text, /COALESCE\(l\.business_context, 'event_genix'\) = \$\d+/i);
         const funnelTypeQuery = queries.find(q => /FROM leads l/i.test(q.text) && /GROUP BY COALESCE\(NULLIF\(l\.lead_type, ''\), 'quality'\)/i.test(q.text));
         assert.match(funnelTypeQuery.text, /COALESCE\(l\.business_context, 'event_genix'\) = \$\d+/i);

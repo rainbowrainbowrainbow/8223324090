@@ -4093,12 +4093,13 @@ function updateTimelineEmptyStates() {
     const scopes = AppState.multiDayMode ? container.querySelectorAll('.mini-timeline-lines') : [container];
     for (const scope of scopes) {
         scope.querySelector('.timeline-empty-state')?.remove();
-        const blocks = [...scope.querySelectorAll('.booking-block, .mini-booking-block')];
+        const blocks = [...scope.querySelectorAll('.booking-block:not(.afisha-block), .mini-booking-block')];
         const kind = Number(scope.dataset.resourceCount) === 0 ? 'resources'
             : Number(scope.dataset.bookingCount) === 0 ? 'bookings'
                 : blocks.length && blocks.every(block => block.classList.contains('status-hidden')) ? 'filtered' : '';
         scope.dataset.emptyState = kind;
         if (!kind) continue;
+        if (scope === container && kind === 'bookings' && window.TimelineBoard?.showsDaySummary?.()) continue;
         const notice = document.createElement('div');
         notice.className = 'timeline-empty-state';
         notice.dataset.emptyState = kind;
@@ -4229,7 +4230,7 @@ async function renderTimeline() {
     renderTimelineLoading(container);
 
     // v25.4.1: Robust data fetch — each source independently
-    let lines = [], bookings = [], afishaEvents = [];
+    let lines = [], bookings = [], afishaEvents = [], dayTotals;
     let bookingFetchError = null;
     let linesFetchError = null;
     let afishaFetchFailed = false;
@@ -4275,6 +4276,7 @@ async function renderTimeline() {
             });
             return false;
         }
+        dayTotals = bookingsResult?.timelineDayTotals;
         bookings = normalizeTimelineBookingsForContext(Array.isArray(bookingsResult) ? bookingsResult : []);
         afishaEvents = Array.isArray(afishaResult) ? afishaResult : [];
         AppState.lines = lines;
@@ -4325,6 +4327,14 @@ async function renderTimeline() {
     container.innerHTML = '';
     container.dataset.resourceCount = String(lines.length);
     container.dataset.bookingCount = String(bookings.length);
+    // The visible grid and the full day can differ, especially in the room view.
+    if (dayTotals) {
+        container.dataset.dayBookingCount = String(dayTotals.total);
+        container.dataset.dayPreliminaryCount = String(dayTotals.preliminary);
+    } else {
+        delete container.dataset.dayBookingCount;
+        delete container.dataset.dayPreliminaryCount;
+    }
 
     // v0.61.56: contexts without Afisha must not render stale assigned Afisha blocks on staff lines.
     const allAfisha = showAfisha ? (afishaEvents || []) : [];
@@ -5335,7 +5345,9 @@ function ensureBanquetLinkLayer() {
         layer.setAttribute('aria-hidden', 'true');
         scroll.insertBefore(layer, document.getElementById('timelineLines'));
     }
-    const width = Math.max(timelineBanquetLinkLayerSurfaceWidth(scroll), scroll.clientWidth);
+    // WebKit can still report the pre-scrollbar viewport while the fitted grid already has its final width.
+    const surfaceWidth = timelineBanquetLinkLayerSurfaceWidth(scroll);
+    const width = window.TimelineBoard?.dayScale?.() === 'fit' ? surfaceWidth : Math.max(surfaceWidth, scroll.clientWidth);
     const height = Math.max(scroll.scrollHeight, scroll.clientHeight);
     layer.setAttribute('width', String(width));
     layer.setAttribute('height', String(height));
@@ -8023,7 +8035,11 @@ function renderMiniLineHtml(line, lineBookings, start, end, cellWidth) {
 
 function attachMultiDayListeners() {
     document.querySelectorAll('.mini-booking-block').forEach(item => {
-        if (item.classList.contains('education-lesson')) item.addEventListener('keydown', event => {
+        if (document.body.classList.contains('timeline-mode-park')) {
+            item.setAttribute('role', 'button');
+            item.tabIndex = 0;
+        }
+        if (item.getAttribute('role') === 'button') item.addEventListener('keydown', event => {
             if (event.key !== 'Enter' && event.key !== ' ') return;
             event.preventDefault();
             item.click();

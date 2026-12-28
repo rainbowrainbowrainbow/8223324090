@@ -2095,7 +2095,7 @@ const ReportsPage = (() => {
                         <th>
                             <span class="rpt-sheet-th-content">
                                 <span>${esc(col.label)}</span>
-                                ${locked ? '' : `<button type="button" class="rpt-sheet-column-delete" data-report-column-delete="${esc(col.key)}" title="Видалити колонку ${esc(col.label)}">×</button>`}
+                                ${locked ? '' : `<button type="button" class="rpt-sheet-column-delete" data-report-column-delete="${esc(col.key)}" title="Видалити колонку ${reportCellAttribute(col.label)}">×</button>`}
                             </span>
                         </th>
                     `).join('')}
@@ -2140,12 +2140,16 @@ const ReportsPage = (() => {
         queuePayrollReconciliationRefresh();
     }
 
+    function reportCellAttribute(value) {
+        return esc(value).replace(/"/g, '&quot;');
+    }
+
     function renderReportSheetField(col, row, rowIndex, locked) {
         const common = `
             data-row-index="${rowIndex}"
             data-column-key="${esc(col.key)}"
             ${locked ? 'disabled aria-readonly="true"' : ''}
-            aria-label="${esc(col.label)} рядок ${rowIndex + 1}"`;
+            aria-label="${reportCellAttribute(col.label)} рядок ${rowIndex + 1}"`;
         if (col.type === 'select') {
             const current = String(row[col.key] ?? '');
             const options = Array.isArray(col.options) ? col.options : [];
@@ -2178,12 +2182,18 @@ const ReportsPage = (() => {
                 </select>
             `;
         }
+        // Single-line inputs strip line breaks from quoted CSV fields on edit.
+        const text = row[col.key];
+        if (col.type === 'text' && typeof text === 'string' && /[\r\n]/.test(text)) {
+            // The HTML parser discards the first newline after a textarea start tag.
+            return `<textarea class="rpt-sheet-input" ${common} rows="2">\n${esc(text)}</textarea>`;
+        }
         return `
             <input class="rpt-sheet-input"
                 ${common}
                 type="${col.type === 'number' ? 'number' : col.type === 'date' ? 'date' : 'text'}"
                 step="${col.type === 'number' ? '0.01' : ''}"
-                value="${esc(row[col.key])}"
+                value="${reportCellAttribute(row[col.key])}"
                 placeholder="${esc(col.placeholder)}">
         `;
     }

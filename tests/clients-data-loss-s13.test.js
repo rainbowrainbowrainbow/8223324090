@@ -201,6 +201,7 @@ test('П7-04 PUT without child fields leaves saved children and the snapshot alo
         release() {},
         async query(sql, params) {
             queries.push({ sql: String(sql), params });
+            if (/^\s*SELECT phone FROM customers\s+WHERE[\s\S]+FOR UPDATE\s*$/i.test(sql)) return { rows: [{ phone: '+380500000001' }], rowCount: 1 };
             if (/^\s*UPDATE customers/i.test(sql)) return { rows: [row] };
             if (/^\s*SELECT[\s\S]*FROM customer_children/i.test(sql)) return { rows: [childRow(1)] };
             return { rows: [], rowCount: 0 };
@@ -228,8 +229,9 @@ test('NEW-DOB the API rejects a new future birthday and leaves an old bad one al
         release() {},
         async query(sql, params) {
             queries.push(String(sql).trim());
+            if (/^\s*SELECT phone FROM customers\s+WHERE[\s\S]+FOR UPDATE\s*$/i.test(sql)) return { rows: [{ phone: '+380500000001' }], rowCount: 1 };
             if (/^\s*(UPDATE|INSERT INTO) customers/i.test(sql)) return { rows: [{ id: 4, name: 'QA Client', business_context: 'event_genix' }] };
-            if (/^\s*SELECT child_birthday\s+FROM customers/i.test(sql)) return { rows: [{ child_birthday: legacyBirthday }] };
+            if (/^\s*SELECT child_birthday, child_name\s+FROM customers/i.test(sql)) return { rows: [{ child_birthday: legacyBirthday, child_name: 'QA Child 1' }] };
             if (/^\s*SELECT[\s\S]*FROM customer_children/i.test(sql)) return { rows: stored };
             return { rows: [], rowCount: 0 };
         }
@@ -259,9 +261,20 @@ test('NEW-DOB the API rejects a new future birthday and leaves an old bad one al
     for (const birthday of ['2021-02-29', `${kyivDay(0)}T10:00:00Z`]) {
         assert.equal((await save('PUT', '/4', child(birthday))).status, 400, birthday);
     }
+    const old = child('2099-05-01').children[0];
+    const extra = { name: 'Other', birthday: old.birthday };
+    for (const children of [[old, extra], [old, { ...extra, id: 1 }], [{ ...old, birthday: null }, { ...extra, id: 1 }],
+        [extra], [{ ...old, id: 99 }]]) {
+        assert.equal((await save('PUT', '/4', { children })).status, 400, 'REL47-DOB-01');
+        assert.equal(queries.some(sql => /^(UPDATE|INSERT|DELETE)/i.test(sql)), false);
+    }
     stored = [];
     legacyBirthday = '2099-05-01';
-    assert.equal((await save('PUT', '/4', child('2099-05-01'))).status, 200, 'the old customer field counts as stored');
+    const snapshot = { name: old.name, birthday: old.birthday };
+    assert.equal((await save('PUT', '/4', { children: [snapshot] })).status, 200, 'preserve the unlinked snapshot');
+    for (const children of [[old], [extra], [snapshot, extra]]) {
+        assert.equal((await save('PUT', '/4', { children })).status, 400, 'never give the snapshot to another child');
+    }
 });
 
 test('NEW-DOB the children review never confirms a future birthday', async t => {
@@ -304,6 +317,12 @@ test('NEW-DOB the forms stop a future birthday before sending', async t => {
     open('2099-05-01');
     await context.handleSave();
     assert.equal(sent.length, 2, 'an old bad date does not block other edits');
+    context.updateCustomerEditingChild(1, 'name', 'New');
+    context.updateCustomerEditingChild(1, 'birthday', '2099-05-01');
+    context.renderCustomerEditChildren();
+    await context.handleSave();
+    assert.equal(sent.length, 2, 'REL47-DOB-01 must stop before HTTP');
+    assert.equal(doc.getElementById('editChildBirthday1').getAttribute('aria-invalid'), 'true');
 
     sent.length = 0;
     state.childrenReview = { items: [{ customerId: 4, name: 'QA Client', sourceChildIds: [1], issueCodes: [],

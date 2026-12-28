@@ -219,16 +219,25 @@ function customerKyivToday() {
     return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date());
 }
 
-/** Focuses the birthday that lies in the future; dates in `known` were saved earlier and stay. */
+/** Only the original child may retain an unchanged future date. */
 function rejectFutureChildBirthday(children, fieldPrefix, known = []) {
     const today = customerKyivToday();
-    const index = children.findIndex(child => child.birthday > today && !known.includes(child.birthday));
+    const index = children.findIndex((child, i) => {
+        const control = document.getElementById(fieldPrefix + i);
+        if (control) control.max = today;
+        if (control?.validity?.badInput) return true;
+        if (child.birthday <= today) return false;
+        if (child.id) return children.filter(item => item.id === child.id).length !== 1
+            || !known.some(saved => saved.id === child.id && saved.birthday === child.birthday);
+        return !child.legacyBirthday || !known.some(saved => !saved.id && saved.name === child.name
+            && saved.birthday === child.birthday);
+    });
     children.forEach((_, i) => document.getElementById(fieldPrefix + i)?.toggleAttribute('aria-invalid', false));
     if (index < 0) return false;
     const field = document.getElementById(fieldPrefix + index);
     field?.setAttribute('aria-invalid', 'true');
     field?.focus();
-    showNotification('Дата народження не може бути в майбутньому', 'error');
+    showNotification(field?.validity?.badInput ? 'Перевірте дату народження.' : 'Дата народження не може бути в майбутньому', 'error');
     return true;
 }
 
@@ -372,6 +381,7 @@ function normalizeCustomerChildForEdit(child = {}) {
     const ageSnapshot = child.ageSnapshot ?? child.age_snapshot ?? child.age ?? child.childAge ?? child.child_age ?? '';
     return {
         ...(Number(child.id) > 0 ? { id: Number(child.id) } : {}),
+        ...(child.legacyBirthday ? { legacyBirthday: true } : {}),
         name: String(child.name ?? child.childName ?? child.child_name ?? '').trim(),
         birthday: dateInputValue(child.birthday ?? child.birthDate ?? child.birth_date ?? child.childBirthday ?? child.child_birthday),
         ageSnapshot: ageSnapshot === null || ageSnapshot === undefined ? '' : String(ageSnapshot).trim(),
@@ -2165,8 +2175,8 @@ function readCustomerFiltersFromUrl(params = new URLSearchParams(window.location
     filters.search = String(params.get('q') || params.get('search') || '').trim();
     filters.source = String(params.get('source') || '').trim();
     filters.sortBy = String(params.get('sort') || 'updated_at').trim() || 'updated_at';
-    filters.dateFrom = dateInputValue(params.get('from'));
-    filters.dateTo = dateInputValue(params.get('to'));
+    filters.dateFrom = (params.get('from') || '').trim();
+    filters.dateTo = (params.get('to') || '').trim();
     filters.minVisits = parseCustomerVisitBound(params.get('minVisits'));
     filters.maxVisits = parseCustomerVisitBound(params.get('maxVisits'));
     const tag = String(params.get('tag') || '').trim();
@@ -2731,11 +2741,19 @@ async function fetchCustomers() {
     const requestSeq = ++customersRequestSeq;
     customersRequestController?.abort();
     const { dateFrom, dateTo } = CrmState.filters;
-    const invalidRange = Boolean(dateFrom && dateTo && dateFrom > dateTo);
+    // A link can carry a value that the native date input cannot display.
+    const invalidDate = [dateFrom, dateTo].some(value => {
+        if (!value) return false;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return true;
+        const date = new Date(value + 'T00:00:00Z');
+        return !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value;
+    });
+    const invalidRange = invalidDate || Boolean(dateFrom && dateTo && dateFrom > dateTo);
     const error = document.getElementById('customerRangeError');
     if (error) {
         error.hidden = !invalidRange;
-        error.textContent = invalidRange ? 'Дата «від» пізніше за «до». Виправте період. Список не оновлено.' : '';
+        error.textContent = invalidDate ? 'Перевірте дати періоду. Список не оновлено.'
+            : invalidRange ? 'Дата «від» пізніше за «до». Виправте період. Список не оновлено.' : '';
         for (const id of ['dateFromFilter', 'dateToFilter']) {
             document.getElementById(id)?.setAttribute('aria-invalid', String(invalidRange));
         }
@@ -3550,7 +3568,10 @@ function openEditModal(customer, options = {}) {
     hideCustomerPhoneDuplicateHint();
     ['editName', 'editPhone', 'editSource'].forEach(id => setCustomerEditFieldError(id, ''));
     setCustomerEditingChildren(maysternyaMode ? [] : customerChildrenForEdit(customer || {}));
-    CrmState.savedChildBirthdays = CrmState.editingChildren.map(child => child.birthday).filter(Boolean);
+    CrmState.savedChildBirthdays = CrmState.editingChildren.map(({ id, name, birthday }) => ({ id, name, birthday }));
+    if (CrmState.editingChildren.length === 1 && !CrmState.editingChildren[0].id && CrmState.editingChildren[0].birthday) {
+        CrmState.editingChildren[0].legacyBirthday = true;
+    }
     renderCustomerEditChildren();
     setCustomerEditSource(customer?.source);
     refreshCustomerSourceCatalog();

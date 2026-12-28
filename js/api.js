@@ -2495,7 +2495,17 @@ async function apiGetBookings(date, options = {}) {
             error.url = `${API_BASE}${path}`;
             throw error;
         }
-        return await response.json();
+        const bookings = await response.json();
+        const total = response.headers?.get?.('X-Timeline-Day-Bookings');
+        const preliminary = response.headers?.get?.('X-Timeline-Day-Preliminary');
+        if (Array.isArray(bookings) && /^\d+$/.test(total) && /^\d+$/.test(preliminary)
+            && Number.isSafeInteger(Number(total)) && Number(preliminary) <= Number(total)) {
+            // Bind the totals to this exact snapshot, including cache hits and aborted date changes.
+            Object.defineProperty(bookings, 'timelineDayTotals', {
+                value: { total: Number(total), preliminary: Number(preliminary) }
+            });
+        }
+        return bookings;
     } catch (err) {
         if (err?.name === 'AbortError') throw err;
         console.error('API getBookings error:', {

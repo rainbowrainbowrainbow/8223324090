@@ -14,6 +14,7 @@ const { getVisibleBookingScope } = require('./bookingVisibility');
 const { cleaningTaskMatchesBookingSql } = require('./bookingCleaningTask');
 const { businessBookingSql } = require('./financeQaReadScope');
 const { pushBusinessScopeCondition } = require('./businessContext');
+const { qaLeadSql } = require('./leadBoardFilters');
 const { TASK_ACTION_TYPES } = require('./taskActionHistory');
 const { BOOKING_OUTCOME_REVIEW_REASONS } = require('./taskDetailContract');
 const {
@@ -210,7 +211,8 @@ function overdueTaskSql(alias = 't', todaySql) {
 function coldLeadSql(alias = 'l') {
     return `COALESCE(${alias}.pipeline_stage, 'new') = 'new'
         AND ${alias}.archived_at IS NULL
-        AND COALESCE(${alias}.lead_type, 'quality') = 'quality'
+        AND COALESCE(NULLIF(${alias}.lead_type, ''), 'quality') = 'quality'
+        AND NOT ${qaLeadSql(alias)}
         AND COALESCE(${alias}.last_contact_at, ${alias}.created_at) < NOW() - INTERVAL '${COLD_LEAD_HOURS} hours'`;
 }
 

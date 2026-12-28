@@ -753,6 +753,19 @@ function cleanStaffText(value, limit = 1000) {
     return normalized ? normalized.slice(0, limit) : null;
 }
 
+// DOB is an optional civil date. Never let PostgreSQL coerce timestamps or non-date values.
+function hrBirthDateError(value, today = todayKyiv()) {
+    if (value === undefined || value === null || value === '') return null;
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')
+        || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value) {
+        return { success: false, field: 'birth_date', code: 'VALIDATION_BIRTHDAY_INVALID', error: 'Вкажіть коректну дату народження або залиште поле порожнім.' };
+    }
+    if (value > today) {
+        return { success: false, field: 'birth_date', code: 'VALIDATION_BIRTHDAY_FUTURE', error: 'Дата народження не може бути в майбутньому.' };
+    }
+    return null;
+}
+
 function cleanStaffDate(value) {
     const normalized = cleanStaffText(value, 20);
     return normalized && /^\d{4}-\d{2}-\d{2}$/.test(normalized) ? normalized : null;
@@ -4082,7 +4095,7 @@ router.get('/staff', async (req, res) => {
         const { active, role_type, include_freelance } = req.query;
         let sql = `SELECT id, name, department, position, phone, emergency_contact, emergency_phone,
                     role_type, COALESCE(secondary_professions, '[]'::jsonb) AS secondary_professions,
-                    hire_date, birth_date, address, is_active, hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit,
+                    hire_date, birth_date::text AS birth_date, address, is_active, hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit,
                     company_structure_node_id, photo_url, notes,
                     (SELECT p.avatar_url
                      FROM employee_profiles ep JOIN users u ON u.id = ep.user_id
@@ -4265,7 +4278,7 @@ router.get('/staff/:id', async (req, res) => {
         const staff = await pool.query(
             `SELECT id, name, department, position, phone, emergency_contact, emergency_phone,
                     role_type, COALESCE(secondary_professions, '[]'::jsonb) AS secondary_professions,
-                    hire_date, birth_date, address, is_active, hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit,
+                    hire_date, birth_date::text AS birth_date, address, is_active, hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit,
                     company_structure_node_id, photo_url, notes,
                     (SELECT p.avatar_url
                      FROM employee_profiles ep JOIN users u ON u.id = ep.user_id
@@ -5339,6 +5352,10 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
         );
         if (!beforeStaffResult.rows.length) return res.status(404).json({ success: false, error: 'Не знайдено' });
         const beforeStaff = beforeStaffResult.rows[0];
+        if (fieldPresence.birth_date) {
+            const issue = hrBirthDateError(birth_date);
+            if (issue && birth_date !== toDateOnly(beforeStaff.birth_date)) return res.status(400).json(issue);
+        }
         const revision = expectedRevision ?? beforeStaff.profile_revision;
         const conflict = () => res.status(409).json({ success: false, code: 'STAFF_PROFILE_CONFLICT',
             error: 'Інший оператор змінив картку. Перевірте актуальні дані перед збереженням.' });
@@ -5569,7 +5586,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
             requested_fields: photo ? ['photo_url'] : Object.keys(req.body || {}),
             schedule_cleanup: scheduleCleanup
         }, req.ip);
-        res.json({ success: true, data: result.rows[0], schedule_cleanup: scheduleCleanup });
+        res.json({ success: true, data: { ...result.rows[0], birth_date: toDateOnly(result.rows[0].birth_date) }, schedule_cleanup: scheduleCleanup });
     } catch (err) {
         log.error('PUT /hr/staff/:id error', err);
         if (err.code?.startsWith('HR_QA_') || err.code?.startsWith('QA_RUN_')) {
@@ -10130,13 +10147,39 @@ router.get('/vacancies', async (req, res) => {
     } catch (err) { log.error('GET /vacancies', err); res.status(500).json({ error: 'Internal server error' }); }
 });
 
+// Keep omitted PATCH values distinct from an explicit clear.
+function optionalHrInteger(raw, minimum = 0) {
+    if (raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim())) return null;
+    const value = typeof raw === 'string' && /^-?\d+$/.test(raw.trim()) ? Number(raw) : raw;
+    return Number.isInteger(value) && value >= minimum && value <= 2147483647 ? value : NaN;
+}
+
+// Salaries are nullable PostgreSQL integers in whole hryvnias.
+function vacancySalaryRange(body, current = {}) {
+    const range = {};
+    for (const field of ['salary_from', 'salary_to']) {
+        const raw = body[field] === undefined ? current[field] : body[field];
+        const value = optionalHrInteger(raw);
+        if (Number.isNaN(value)) {
+            return { field, error: 'Вкажіть цілу суму від 0 до 2 147 483 647 грн або залиште поле порожнім.' };
+        }
+        range[field] = value;
+    }
+    if (range.salary_from != null && range.salary_to != null && range.salary_from > range.salary_to) {
+        return { field: 'salary_to', error: 'Зарплата «до» має бути не меншою за зарплату «від».' };
+    }
+    return range;
+}
+
 router.post('/vacancies', requireHrManage, async (req, res) => {
     const { title, role_type, department = 'animators', description, requirements,
-            salary_from, salary_to, schedule, work_format = 'office',
+            schedule, work_format = 'office',
             status = 'open', priority = 'normal' } = req.body;
-    const targetHires = req.body.target_hires ?? req.body.targetHires ?? null;
+    const salary = vacancySalaryRange(req.body);
+    if (salary.error) return res.status(400).json({ success: false, ...salary });
+    const targetHires = optionalHrInteger(req.body.target_hires ?? req.body.targetHires, 1);
     if (!title?.trim() || !role_type) return res.status(400).json({ error: 'title і role_type обов\'язкові' });
-    if (targetHires !== null && targetHires !== '' && (!Number.isInteger(Number(targetHires)) || Number(targetHires) <= 0)) {
+    if (Number.isNaN(targetHires)) {
         return res.status(400).json({ error: 'target_hires має бути додатним цілим числом або null' });
     }
     try {
@@ -10144,8 +10187,8 @@ router.post('/vacancies', requireHrManage, async (req, res) => {
             `INSERT INTO job_vacancies (title,role_type,department,description,requirements,salary_from,salary_to,schedule,work_format,status,priority,created_by,target_hires,business_context)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
             [title.trim(), role_type, department, description||null, requirements||null,
-             salary_from||null, salary_to||null, schedule||null, work_format, status, priority, req.user?.username||null,
-             targetHires === null || targetHires === '' ? null : Number(targetHires), DEFAULT_BUSINESS_CONTEXT]);
+             salary.salary_from, salary.salary_to, schedule||null, work_format, status, priority, req.user?.username||null,
+             targetHires, DEFAULT_BUSINESS_CONTEXT]);
         res.json({ success: true, vacancy: r.rows[0] });
     } catch (err) { log.error('POST /vacancies', err); res.status(500).json({ error: 'Internal server error' }); }
 });
@@ -10159,13 +10202,11 @@ router.patch('/vacancies/:id', requireHrManage, async (req, res) => {
     const targetHiresInput = Object.prototype.hasOwnProperty.call(body, 'target_hires')
         ? body.target_hires
         : body.targetHires;
-    const targetHires = targetHiresInput === null || targetHiresInput === ''
-        ? null
-        : Number(targetHiresInput);
+    const targetHires = optionalHrInteger(targetHiresInput, 1);
     if (!Number.isInteger(vacancyId) || vacancyId <= 0) {
         return res.status(400).json({ success: false, error: 'Некоректний id вакансії' });
     }
-    if (hasTargetHires && targetHires !== null && (!Number.isInteger(targetHires) || targetHires <= 0)) {
+    if (hasTargetHires && Number.isNaN(targetHires)) {
         return res.status(400).json({ success: false, error: 'target_hires має бути додатним цілим числом або null' });
     }
     const hasUpdates = title !== undefined
@@ -10192,6 +10233,12 @@ router.patch('/vacancies/:id', requireHrManage, async (req, res) => {
             return res.status(404).json({ success: false, error: 'Вакансію не знайдено' });
         }
         const current = currentResult.rows[0];
+        const salary = salary_from !== undefined || salary_to !== undefined
+            ? vacancySalaryRange(body, current) : null;
+        if (salary?.error) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ success: false, ...salary });
+        }
         const hiredResult = await client.query(
             `SELECT COUNT(*)::int AS hired_count
              FROM job_applications
@@ -10215,8 +10262,8 @@ router.patch('/vacancies/:id', requireHrManage, async (req, res) => {
         if (priority) updates.set('priority', priority);
         if (description !== undefined) updates.set('description', description);
         if (requirements !== undefined) updates.set('requirements', requirements);
-        if (salary_from !== undefined) updates.set('salary_from', salary_from);
-        if (salary_to !== undefined) updates.set('salary_to', salary_to);
+        if (salary_from !== undefined) updates.set('salary_from', salary.salary_from);
+        if (salary_to !== undefined) updates.set('salary_to', salary.salary_to);
         if (schedule !== undefined) updates.set('schedule', schedule);
         if (hasTargetHires) updates.set('target_hires', nextTargetHires);
 
@@ -10272,7 +10319,8 @@ router.get('/vacancies/:id/applications', async (req, res) => {
     try {
         const r = await pool.query(
             `SELECT a.*, v.role_type AS vacancy_role_type, v.title AS vacancy_title,
-                    v.department AS vacancy_department, v.target_hires AS vacancy_target_hires
+                    v.department AS vacancy_department, v.target_hires AS vacancy_target_hires,
+                    a.interview_date::date::text AS interview_day
              FROM job_applications a
              JOIN job_vacancies v ON v.id = a.vacancy_id
              WHERE a.vacancy_id=$1
@@ -10280,13 +10328,20 @@ router.get('/vacancies/:id/applications', async (req, res) => {
             [req.params.id]
         );
         const filesByApplication = await loadResumeFilesForApplications(r.rows.map(row => row.id));
+        const today = todayKyiv();
         const applications = r.rows.map(row => ({
             ...row,
+            birth_date: toDateOnly(row.birth_date),
+            birth_date_review: hrBirthDateError(toDateOnly(row.birth_date), today) ? 'Потрібно уточнити' : null,
             resume_files: filesByApplication.get(parseInt(row.id, 10)) || []
         }));
         res.json({ success: true, applications });
     } catch (err) { res.status(500).json({ error: 'Internal server error' }); }
 });
+
+function invalidSalaryExpectation() {
+    return { success: false, field: 'salary_expectation', error: 'Вкажіть цілу суму від 0 до 2 147 483 647 грн або залиште поле порожнім.' };
+}
 
 router.post('/vacancies/:id/applications', requireHrManage, async (req, res) => {
     const {
@@ -10297,6 +10352,12 @@ router.post('/vacancies/:id/applications', requireHrManage, async (req, res) => 
     const recover = req.body.recoverPending === true;
     if (recover && !key) return res.status(400).json({ error: 'Потрібен ключ заявки.' });
     if (!recover && !name?.trim()) return res.status(400).json({ error: 'name обов\'язковий' });
+    const expectation = optionalHrInteger(salary_expectation);
+    if (!recover) {
+        const issue = hrBirthDateError(birth_date);
+        if (issue) return res.status(400).json(issue);
+        if (Number.isNaN(expectation)) return res.status(400).json(invalidSalaryExpectation());
+    }
     let client;
     try {
         // Check the original receipt under the existing staff, business and vacancy scope.
@@ -10330,7 +10391,7 @@ router.post('/vacancies/:id/applications', requireHrManage, async (req, res) => 
                 );
                 await client.query('COMMIT');
                 if (!saved.rowCount) return res.status(409).json({ error: 'Заявка вже недоступна. Перевірте список кандидатів.' });
-                return res.json({ success: true, application: saved.rows[0], replayed: true });
+                return res.json({ success: true, application: { ...saved.rows[0], birth_date: toDateOnly(saved.rows[0].birth_date) }, replayed: true });
             }
         }
         const r = await (client || pool).query(
@@ -10339,14 +10400,14 @@ router.post('/vacancies/:id/applications', requireHrManage, async (req, res) => 
                  birth_date,address,availability,experience,interview_notes,raw_application_text,parsed_payload)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
             [parseInt(req.params.id), name.trim(), phone||null, telegram_username||null, telegram_id||null,
-             source, notes||null, salary_expectation||null, cv_url||null, req.user?.username||null,
+             source, notes||null, expectation, cv_url||null, req.user?.username||null,
              birth_date || null, address || null, availability || null, experience || null, interview_notes || null,
              raw_application_text || null, parsed_payload ? JSON.stringify(parsed_payload) : null]);
         if (receipt) {
             await receipt.save([r.rows[0].id]);
             await client.query('COMMIT');
         }
-        res.json({ success: true, application: r.rows[0] });
+        res.json({ success: true, application: { ...r.rows[0], birth_date: toDateOnly(r.rows[0].birth_date) } });
     } catch (err) {
         if (client) await client.query('ROLLBACK').catch(() => {});
         if (err.statusCode === 409) return res.status(409).json({ error: 'Дані заявки змінилися. Перевірте збереження перед повтором.' });
@@ -10495,9 +10556,16 @@ router.patch('/applications/:id', requireHrManage, async (req, res) => {
     if (status)              { sets.push(`status=$${i++}`); vals.push(status); }
     if (notes !== undefined) { sets.push(`notes=$${i++}`);  vals.push(notes); }
     if (interview_date !== undefined) { sets.push(`interview_date=$${i++}`); vals.push(interview_date || null); }
-    if (salary_expectation)  { sets.push(`salary_expectation=$${i++}`); vals.push(salary_expectation); }
+    if (salary_expectation !== undefined) {
+        const expectation = optionalHrInteger(salary_expectation);
+        if (Number.isNaN(expectation)) return res.status(400).json(invalidSalaryExpectation());
+        sets.push(`salary_expectation=$${i++}`);
+        vals.push(expectation);
+    }
     if (address !== undefined) { sets.push(`address=$${i++}`); vals.push(address); }
-    if (birth_date !== undefined) { sets.push(`birth_date=$${i++}`); vals.push(birth_date || null); }
+    const issue = hrBirthDateError(birth_date);
+    if (issue && issue.code !== 'VALIDATION_BIRTHDAY_FUTURE') return res.status(400).json(issue);
+    if (!issue && birth_date !== undefined) { sets.push(`birth_date=$${i++}`); vals.push(birth_date || null); }
     if (availability !== undefined) { sets.push(`availability=$${i++}`); vals.push(availability); }
     if (experience !== undefined) { sets.push(`experience=$${i++}`); vals.push(experience); }
     if (interview_notes !== undefined) { sets.push(`interview_notes=$${i++}`); vals.push(interview_notes); }
@@ -10505,12 +10573,15 @@ router.patch('/applications/:id', requireHrManage, async (req, res) => {
     if (parsed_payload !== undefined) { sets.push(`parsed_payload=$${i++}`); vals.push(parsed_payload ? JSON.stringify(parsed_payload) : null); }
     sets.push('updated_at=NOW()');
     vals.push(parseInt(req.params.id));
+    // A repeated future DOB is a no-op only on that same row. Check it atomically.
+    const unchangedBirthDate = issue ? ` AND birth_date=$${vals.push(birth_date)}::date` : '';
     try {
         const updated = await pool.query(
-            `UPDATE job_applications SET ${sets.join(',')} WHERE id=$${i}
+            `UPDATE job_applications SET ${sets.join(',')} WHERE id=$${i}${unchangedBirthDate}
              ${status ? "AND staff_id IS NULL AND status <> 'hired'" : ''} RETURNING id`, vals
         );
         if (!updated.rows.length) {
+            if (issue) return res.status(400).json(issue);
             return res.status(409).json({ success: false, error: 'Запис кандидата змінився. Оновіть список і повторіть дію.' });
         }
         res.json({ success: true });
@@ -10566,6 +10637,12 @@ router.post('/applications/:id/hire', requireHrManage, async (req, res) => {
                 staff_id: a.staff_id || null,
                 profession_key: a.profession_key || null
             });
+        }
+        const birthIssue = hireMode === 'new_staff' && hrBirthDateError(a.application_birth_date);
+        if (birthIssue) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ ...birthIssue,
+                error: 'Потрібно уточнити дату народження кандидата перед створенням картки працівника.' });
         }
         const professionKey = normalizeProfessionKey(a.role_type);
         const profession = await client.query('SELECT key, title FROM hr_professions WHERE key = $1 AND is_active = true LIMIT 1', [professionKey]);

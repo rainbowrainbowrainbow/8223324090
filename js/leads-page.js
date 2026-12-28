@@ -779,6 +779,7 @@ function initLeadBusinessContext(user) {
         beforeChange: async () => closeLeadWorkspace({ pushState: false, guard: true }),
         onChange: async ({ current }) => {
             currentBusinessContext = current;
+            clearDashboardLeadSelection();
             restoreLeadView();
             syncLeadUrlState();
             workspaceLeadId = null;
@@ -1074,6 +1075,7 @@ async function loadLeads({ preservePosition = false, finishedToggle = null } = {
     if (tbody && !preservePosition) tbody.innerHTML = `<tr><td colspan="${LEAD_TABLE_COLUMN_COUNT}" class="empty-state">Завантаження...</td></tr>`;
     syncLeadPresentationUi();
     syncLeadBoardControlsUi();
+    if (!preservePosition) renderLeadExplainability();
     currentTypeFilter = leadTypeForCurrentQueue();
     leadCustomerSearchMatches = [];
     leadCustomerSearchQuery = '';
@@ -1206,6 +1208,7 @@ function syncLeadQueueUi() {
 }
 
 function setLeadQueue(queue, { replace = true } = {}) {
+    clearDashboardLeadSelection();
     if (queue === LEAD_RETURN_LATER_QUEUE) {
         currentLeadReturnLater = true;
         currentLeadQueue = DEFAULT_LEAD_QUEUE;
@@ -1681,8 +1684,22 @@ function saveLeadView() {
 }
 
 function setArchiveView(enabled) {
+    clearDashboardLeadSelection();
     currentLeadArchived = enabled;
     setLeadViewButtons(enabled ? 'table' : preferredLeadView);
+}
+
+// The dashboard source is URL-only. It must never survive a queue or business change.
+function isDashboardLeadSelection() {
+    return currentLeadAttentionFilter === 'stale_contact_48h'
+        && new URLSearchParams(window.location.search).get('dashboardFilter') === currentLeadAttentionFilter;
+}
+
+function clearDashboardLeadSelection() {
+    if (!isDashboardLeadSelection()) return;
+    currentPipelineStage = '';
+    currentLeadAttentionFilter = '';
+    currentLeadLifecycleFilter = '';
 }
 
 function applyLeadQueryParams() {
@@ -1746,6 +1763,7 @@ function syncLeadUrlState({ replace = true } = {}) {
     setOrDelete('event_date', currentDateFilter);
     setOrDelete('pipeline_stage', currentPipelineStage);
     setOrDelete('attention', currentLeadAttentionFilter);
+    if (!isDashboardLeadSelection()) url.searchParams.delete('dashboardFilter');
     setOrDelete('lifecycle', currentLeadLifecycleFilter);
     setOrDelete('return_later', currentLeadReturnLater ? '1' : '');
     setOrDelete('mine', currentLeadMineOnly ? '1' : '');
@@ -1788,10 +1806,11 @@ function getLeadFilterSummary() {
 function renderLeadExplainability() {
     if (!window.Explainability) return;
     const filters = getLeadFilterSummary();
+    const fromDashboard = isDashboardLeadSelection();
     const html = Explainability.renderFilterSummary(filters, {
-        label: 'Фільтри лідів',
+        label: fromDashboard ? 'Вибірка з дашборду' : 'Фільтри лідів',
         clearAction: filters.length ? 'leads' : '',
-        clearLabel: 'Скинути фільтри'
+        clearLabel: fromDashboard ? 'Показати всі' : 'Скинути фільтри'
     });
     Explainability.setRegion('leadsExplainability', html);
 }
@@ -2108,6 +2127,7 @@ function renderLeadBulkAssigneeOptions() {
 function leadActiveFilterCount() {
     return [
         leadStageFilterValue(),
+        currentLeadAttentionFilter,
         currentLeadMineOnly,
         currentDateFilter,
         currentLeadShowTest,
@@ -2564,9 +2584,10 @@ function setupLeadBoardControls() {
     document.getElementById('leadsStageFilter')?.addEventListener('change', event => {
         const value = event.target.value;
         currentFilter = '';
-        currentLeadAttentionFilter = '';
+        const keepSelection = isDashboardLeadSelection() && (!value || LEAD_OPEN_STAGE_KEYS.includes(value));
+        if (!keepSelection) currentLeadAttentionFilter = '';
         currentPipelineStage = PIPELINE_STAGES.some(stage => stage.key === value) ? value : '';
-        currentLeadLifecycleFilter = value === LEAD_FINISHED_GROUP_KEY ? 'finished' : '';
+        currentLeadLifecycleFilter = keepSelection ? 'active' : value === LEAD_FINISHED_GROUP_KEY ? 'finished' : '';
         applyLeadBoardFilterChange();
     });
     document.getElementById('leadsMineToggle')?.addEventListener('click', () => {
@@ -2735,6 +2756,8 @@ function openLeadDetails(leadId) {
 
 // Keep unfinished edits in this page only, scoped to the signed-in operator and business.
 const leadWorkspaceDrafts = new Map();
+// Only an unacknowledged submission keeps its key, in the same scope as its draft.
+const leadQuickNoteIntents = new Map();
 const leadDraftFields = {
     note: ['leadQuickNoteText', 'leadQuickNoteType'],
     step: ['leadNextActionText', 'leadNextActionAt']
@@ -2753,6 +2776,7 @@ function trackLeadDrafts(leadId) {
         const draft = leadWorkspaceDrafts.get(key);
         const remember = () => {
             const values = fields.map(field => field.value);
+            if (kind === 'note' && !values[0].trim()) leadQuickNoteIntents.delete(key);
             if (values.every((value, i) => value === original[i])) leadWorkspaceDrafts.delete(key);
             else leadWorkspaceDrafts.set(key, values);
             if (values[0].trim()) {
@@ -7665,14 +7689,22 @@ async function saveLeadQuickNote(leadId) {
     }
     leadWorkspaceSaving = true;
     try {
+        const key = leadDraftKey(leadId, 'note');
+        const type = typeEl?.value === 'call' ? 'call' : 'note';
+        let intent = leadQuickNoteIntents.get(key);
+        if (!intent || intent.type !== type || intent.text !== text) {
+            intent = { type, text, requestId: window.crypto.randomUUID() };
+            leadQuickNoteIntents.set(key, intent);
+        }
         const clearNote = leadDraftSaved(leadId, 'note');
         const res = await apiFetch(`/api/leads/${leadId}/interactions`, {
             method: 'POST',
-            body: JSON.stringify(leadPayload({ type: typeEl?.value === 'call' ? 'call' : 'note', text }))
+            body: JSON.stringify(leadPayload(intent))
         });
         if (!res) throw new Error('Не вдалося зберегти нотатку. Текст залишено в полі.');
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || data.success === false) throw new Error(data.error || 'Не вдалося зберегти нотатку. Текст залишено в полі.');
+        if (!res.ok || data?.success !== true) throw new Error(data?.error || 'Не вдалося зберегти нотатку. Текст залишено в полі.');
+        leadQuickNoteIntents.delete(key);
         clearNote();
         if (textEl && textEl.value.trim() === text) textEl.value = '';
         syncLeadQuickNoteButton();

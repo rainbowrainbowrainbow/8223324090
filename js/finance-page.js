@@ -2752,18 +2752,26 @@ function openTransModal(id, trigger = null, type = 'income') {
 
     _transEditInitialState = getTransEditState();
     transEditTrigger = trigger;
-    modal.classList.remove('hidden');
+    if (typeof openModal === 'function') openModal(modal, trigger, {
+        initialFocus: '#editType', onRequestClose: () => closeTransModal(false)
+    });
+    else {
+        modal.classList.remove('hidden');
+        document.getElementById('editType')?.focus();
+    }
     if (window.UnsafeDismissGuard && modal) window.UnsafeDismissGuard.remember(modal);
-    if (trigger) document.getElementById('editType')?.focus();
 }
 
 async function closeTransModal(force = false) {
     const modal = document.getElementById('transEditModal');
     const closeNow = () => {
-        modal?.classList.add('hidden');
+        if (typeof closeModal === 'function') closeModal(modal, { force: true });
+        else {
+            modal?.classList.add('hidden');
+            if (transEditTrigger?.isConnected) transEditTrigger.focus();
+        }
         FinState.editingId = null;
         _transEditInitialState = getTransEditState();
-        if (transEditTrigger?.isConnected) transEditTrigger.focus();
         transEditTrigger = null;
     };
     if (window.UnsafeDismissGuard && modal) {
@@ -3637,7 +3645,7 @@ async function initFinancePage() {
     });
 
     // Add transaction button (income by default)
-    document.getElementById('addTransactionBtn')?.addEventListener('click', () => openTransModal());
+    document.getElementById('addTransactionBtn')?.addEventListener('click', event => openTransModal(null, event.currentTarget));
     document.querySelectorAll('[data-finance-categories]').forEach(button => {
         button.addEventListener('click', () => openCategoryModal(button.dataset.financeCategories || '', button));
     });
@@ -3654,8 +3662,8 @@ async function initFinancePage() {
     });
 
     // v33.3: Quick-add expense button
-    document.getElementById('addExpenseBtn')?.addEventListener('click', () => {
-        openTransModal(null, null, 'expense');
+    document.getElementById('addExpenseBtn')?.addEventListener('click', event => {
+        openTransModal(null, event.currentTarget, 'expense');
     });
 
     // Export CSV & XLSX
@@ -3678,6 +3686,7 @@ async function initFinancePage() {
             if (modal?.id === 'transEditModal') closeTransModal(false);
             else if (modal?.id === 'addAccountModal') closeAddAccountModal(false);
             else if (modal?.id === 'debtPaymentModal') closeDebtPayment();
+            else if (modal?.id === 'currencyRatesModal' && typeof closeModal === 'function') closeModal(modal);
             else modal?.classList.add('hidden');
         });
     });
@@ -3690,6 +3699,7 @@ async function initFinancePage() {
             else if (modal.id === 'addAccountModal') closeAddAccountModal(false);
             else if (modal.id === 'financeCategoryModal') closeCategoryModal();
             else if (modal.id === 'debtPaymentModal') closeDebtPayment();
+            else if (modal.id === 'currencyRatesModal' && typeof closeModal === 'function') closeModal(modal);
             else modal.classList.add('hidden');
         });
     });
@@ -3840,7 +3850,7 @@ function refreshManualMoneyWorkspace() {
             if (legacy && !available) legacy.open = true;
             legacy?.classList.toggle('fm-legacy--main', !available);
         },
-        onCreateAccount: () => openAddAccountModal(),
+        onCreateAccount: () => openAddAccountModal(null, document.getElementById('fmCreateAccount')),
         onCreateCategory: ({ targetId, type }) => openCategoryModal(targetId, document.activeElement, { type })
     });
 }
@@ -4541,7 +4551,10 @@ for (const eventName of ['crmBusinessContextChanged', 'crmBusinessScopeChanged',
 function openCurrencyRatesModal(options = {}) {
     const modal = document.getElementById('currencyRatesModal');
     if (!modal) return;
-    modal.classList.remove('hidden');
+    const launcher = document.getElementById('openCurrencyRatesBtn');
+    const trigger = launcher?.closest('details:not([open])')?.querySelector('summary') || launcher;
+    if (typeof openModal === 'function') openModal(modal, trigger);
+    else modal.classList.remove('hidden');
     if (options.updateUrl) {
         try {
             const url = new URL(window.location.href);
@@ -4587,7 +4600,7 @@ function renderFinanceAccounts() {
                 <p class="fin-category-note">${escapeHtml(typeLabel)}${account.description ? ' · ' + escapeHtml(account.description) : ''}</p>
             </div>
             ${canEdit && Number.isSafeInteger(id) ? `<div class="fin-account-actions">
-                <button type="button" class="btn-page-ghost" onclick="openEditAccountModal(${id})" aria-label="Редагувати рахунок ${escapeHtml(account.name)}"${disabled}>Редагувати</button>
+                <button type="button" class="btn-page-ghost" onclick="openEditAccountModal(${id}, this)" aria-label="Редагувати рахунок ${escapeHtml(account.name)}"${disabled}>Редагувати</button>
                 <button type="button" class="btn-page-ghost" onclick="toggleAccount(${id}, false)" aria-label="Архівувати рахунок ${escapeHtml(account.name)}"${disabled}>Архівувати</button>
             </div>` : ''}
         </article>`;
@@ -4629,7 +4642,7 @@ async function loadAccounts() {
     }
 }
 
-function openAddAccountModal(id = null) {
+function openAddAccountModal(id = null, trigger = document.activeElement) {
     if (accountEditor.busy || !canEditFinanceAccounts()) return;
     const scope = financeActorBusinessKey();
     const account = id === null ? null : financeAccounts.find(item => Number(item.id) === Number(id));
@@ -4651,15 +4664,15 @@ function openAddAccountModal(id = null) {
     typeSelect.disabled = Boolean(account);
     document.getElementById('accDescription').value = account?.description || '';
     _accountModalInitialState = getAccountModalState();
-    if (typeof openModal === 'function') openModal(modal, document.activeElement, {
+    if (typeof openModal === 'function') openModal(modal, trigger, {
         initialFocus: '#accName', onRequestClose: () => closeAddAccountModal(false)
     });
     else { modal?.classList.remove('hidden'); document.getElementById('accName').focus(); }
     if (window.UnsafeDismissGuard && modal) window.UnsafeDismissGuard.remember(modal);
 }
 
-function openEditAccountModal(id) {
-    openAddAccountModal(id);
+function openEditAccountModal(id, trigger) {
+    openAddAccountModal(id, trigger);
 }
 
 async function closeAddAccountModal(force = false) {

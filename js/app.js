@@ -185,7 +185,9 @@ function setTimelineViewPanelOpen(open, options = {}) {
     }
 
     if (nextOpen && options.focusPanel) {
-        const firstControl = panel.querySelector('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])');
+        const controls = panel.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])');
+        // Desktop filters have separate toolbar buttons and are hidden inside this menu.
+        const firstControl = Array.from(controls).find(control => control.getClientRects().length && getComputedStyle(control).visibility === 'visible');
         firstControl?.focus?.({ preventScroll: true });
     } else if (!nextOpen && options.returnFocus) {
         toggle.focus?.({ preventScroll: true });

@@ -2240,6 +2240,39 @@ function generateInitialAccountPassword() {
  * options = [{ value, label }] for select type
  * Returns Promise<Object|null> (null = cancelled).
  */
+// A missing reply is not evidence of a failed write. Never replay it automatically.
+function requireSaveVerification(button, message, reviewUrl) {
+    const box = document.createElement('div');
+    box.className = 'save-verification';
+    box.style.cssText = 'flex:none;font-size:13px;line-height:1.35;text-align:left';
+    box.tabIndex = -1;
+    box.setAttribute('role', 'alert');
+    box.textContent = 'Результат невідомий. Зміни могли зберегтися. ';
+    if (reviewUrl) {
+        const link = document.createElement('a');
+        link.href = reviewUrl;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = 'Перевірити в новій вкладці';
+        box.append(link);
+    }
+    const label = document.createElement('label');
+    label.style.cssText = 'display:flex;align-items:center;gap:8px;min-height:36px';
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.style.cssText = 'width:20px;height:20px;flex:none';
+    const sync = () => {
+        button.disabled = !check.checked;
+        button.style.opacity = check.checked ? '' : '0.5';
+    };
+    check.addEventListener('change', sync);
+    sync();
+    label.append(check, 'Перевірено, зміни не збережено');
+    box.append(label);
+    message.before(box);
+    box.focus();
+}
+
 function formModal(title, fields, options = {}) {
     return new Promise((resolve) => {
         const {
@@ -2472,7 +2505,9 @@ function formModal(title, fields, options = {}) {
                 overlay.querySelector('.confirm-ok').textContent = okTextForValues(getValues()) || okText;
             }
         };
+        let saving = false;
         const requestCancel = async () => {
+            if (saving) return;
             if (isDirty() && window.UnsafeDismissGuard) {
                 const ok = await window.UnsafeDismissGuard.confirmDiscardIfDirty(overlay, {
                     isDirty,
@@ -2486,7 +2521,9 @@ function formModal(title, fields, options = {}) {
         };
 
         overlay.querySelector('.confirm-cancel').addEventListener('click', () => requestCancel());
-        overlay.querySelector('.confirm-ok').addEventListener('click', () => {
+        const submitButton = overlay.querySelector('.confirm-ok');
+        submitButton.addEventListener('click', async () => {
+            if (closed || saving || submitButton.disabled) return;
             clearValidationError();
             const vals = getValues();
             for (const f of fields) {
@@ -2512,8 +2549,48 @@ function formModal(title, fields, options = {}) {
                     return;
                 }
             }
+            if (typeof options.save === 'function') {
+                saving = true;
+                overlay.querySelector('.save-verification')?.remove();
+                overlay.setAttribute('aria-busy', 'true');
+                const enabled = overlay.querySelectorAll('.fm-field:enabled, .confirm-btn:enabled');
+                enabled.forEach(control => { control.disabled = true; });
+                submitButton.textContent = 'Зберігаємо…';
+                let result;
+                try {
+                    result = await options.save(vals);
+                } catch {
+                    result = null;
+                } finally {
+                    saving = false;
+                    overlay.removeAttribute('aria-busy');
+                    enabled.forEach(control => { control.disabled = false; });
+                    submitButton.textContent = 'Повторити';
+                }
+                if (closed || !overlay.isConnected) return;
+                if (result?.success !== true) {
+                    const error = overlay.querySelector('.form-modal-validation-error');
+                    if (result?.status >= 400 && result.status < 500 && result.status !== 408) {
+                        error.style.cssText += ';color:inherit;overflow-wrap:anywhere;max-height:24dvh;overflow:auto;flex:none';
+                        error.tabIndex = -1;
+                        const key = fields.find(f => f.key === result.field)?.key;
+                        showValidationError(result.error || 'Не вдалося зберегти зміни.', key);
+                        if (!key) error.focus();
+                    } else {
+                        requireSaveVerification(submitButton, error, options.reviewUrl);
+                    }
+                    return;
+                }
+            }
             close(vals);
         });
+        if (options.submitOnEnter) {
+            overlay.addEventListener('keydown', event => {
+                if (event.key !== 'Enter' || event.isComposing || !event.target.matches('input.fm-field')) return;
+                event.preventDefault();
+                submitButton.click();
+            });
+        }
         overlay.addEventListener('click', (e) => { if (e.target === overlay && closeOnBackdrop) requestCancel(); });
         overlay.querySelectorAll('[data-fm-password-toggle]').forEach(button => {
             const input = button.closest('[data-fm-field-wrap]').querySelector('input.fm-field');
@@ -3133,13 +3210,24 @@ function _timelineResponsiveHeaderWidth() {
     return 130;
 }
 
+// The desktop board temporarily needs quarter-hour cells. Keep the user's interval for the return trip.
+let timelineZoomBeforeBoard = null;
+
 function applyTimelineResponsiveDensity() {
     if (typeof CONFIG === 'undefined' || !CONFIG.TIMELINE) return false;
     syncTimelineViewportMetrics();
     // The park day board has two scales of its own: the whole day in the visible width, or a larger one.
     const board = window.TimelineBoard;
     const boardScale = board?.dayScale?.() || '';
-    if (boardScale) AppState.zoomLevel = 15;
+    const previousZoom = AppState.zoomLevel;
+    if (boardScale) {
+        timelineZoomBeforeBoard ??= AppState.zoomLevel || CONFIG.TIMELINE.CELL_MINUTES;
+        AppState.zoomLevel = 15;
+    } else if (timelineZoomBeforeBoard !== null) {
+        AppState.zoomLevel = timelineZoomBeforeBoard;
+        timelineZoomBeforeBoard = null;
+    }
+    if (previousZoom !== AppState.zoomLevel && typeof updateZoomButtons === 'function') updateZoomButtons();
     const level = typeof normalizeTimelineZoomLevel === 'function'
         ? normalizeTimelineZoomLevel(AppState.zoomLevel || CONFIG.TIMELINE.CELL_MINUTES)
         : (AppState.zoomLevel || CONFIG.TIMELINE.CELL_MINUTES || 30);
@@ -3175,7 +3263,7 @@ function applyTimelineResponsiveDensity() {
     }
     const nextLineHeight = isTimelinePhoneOverview() ? 64
         : compact ? (level === 15 ? 44 : level === 30 ? 40 : 46) : (level === 15 ? 64 : level === 30 ? 72 : 80);
-    const changed = CONFIG.TIMELINE.CELL_WIDTH !== nextCellWidth;
+    const changed = CONFIG.TIMELINE.CELL_WIDTH !== nextCellWidth || CONFIG.TIMELINE.CELL_MINUTES !== level;
 
     CONFIG.TIMELINE.CELL_WIDTH = nextCellWidth;
     CONFIG.TIMELINE.CELL_MINUTES = level;

@@ -3735,7 +3735,21 @@ async function renderContractors() {
     }).join('');
 }
 
+function resetContractorSaveState() {
+    const form = document.getElementById('contractorForm');
+    if (form?.getAttribute('aria-busy') === 'true') return false;
+    form?.querySelector('.save-verification')?.remove();
+    form?.querySelector('.contractor-save-error')?.remove();
+    const button = form?.querySelector('[type=submit]');
+    if (button) {
+        button.style.opacity = '';
+        button.disabled = false;
+    }
+    return true;
+}
+
 function showAddContractor() {
+    if (!resetContractorSaveState()) return;
     const modal = document.getElementById('contractorModal');
     if (!modal) return;
     document.getElementById('contractorForm')?.reset();
@@ -3746,6 +3760,7 @@ function showAddContractor() {
 }
 
 async function showEditContractor(id) {
+    if (!resetContractorSaveState()) return;
     const c = cachedContractors.find(x => x.id === id);
     if (!c) return;
     const modal = document.getElementById('contractorModal');
@@ -3764,6 +3779,9 @@ async function showEditContractor(id) {
 
 async function handleContractorSubmit(e) {
     e.preventDefault();
+    const form = e.currentTarget;
+    const button = form.querySelector('[type=submit]');
+    if (button.disabled || form.getAttribute('aria-busy') === 'true') return;
     const editId = document.getElementById('contractorEditId')?.value;
     const name = document.getElementById('contractorName')?.value.trim();
     const specialtyStr = document.getElementById('contractorSpecialty')?.value.trim();
@@ -3788,41 +3806,67 @@ async function handleContractorSubmit(e) {
         is_active: true
     };
 
+    resetContractorSaveState();
+    const controls = form.querySelectorAll('input:enabled, textarea:enabled, button:enabled');
+    controls.forEach(el => { el.disabled = true; });
+    form.setAttribute('aria-busy', 'true');
+    let response, data;
     try {
-        const url = editId ? `${API_BASE}/contractors/${editId}` : `${API_BASE}/contractors`;
-        const method = editId ? 'PUT' : 'POST';
-        const response = await fetch(url, {
-            method,
-            headers: getAuthHeaders(),
-            body: JSON.stringify(body)
+        response = await fetch(API_BASE + '/contractors' + (editId ? '/' + editId : ''), {
+            method: editId ? 'PUT' : 'POST', headers: getAuthHeaders(),
+            body: JSON.stringify(body), signal: AbortSignal.timeout(15000)
         });
-        const data = await response.json();
-        if (data.success) {
-            document.getElementById('contractorModal')?.classList.add('hidden');
-            showNotification(editId ? 'Підрядника оновлено!' : 'Підрядника додано!', 'success');
-            renderContractors();
-            populateContractorSelect(); // refresh dropdown in automation rules
-        } else {
-            showNotification(data.error || 'Помилка', 'error');
-        }
-    } catch (err) {
-        showNotification('Помилка збереження', 'error');
+        data = await response.json().catch(() => null);
+    } catch {
+        // Check the result below before permitting a repeat.
+    } finally {
+        controls.forEach(el => { el.disabled = false; });
+        form.removeAttribute('aria-busy');
+    }
+    if (response?.ok && data?.success === true) {
+        document.getElementById('contractorModal')?.classList.add('hidden');
+        showNotification(editId ? 'Підрядника оновлено!' : 'Підрядника додано!', 'success');
+        renderContractors();
+        populateContractorSelect();
+        return;
+    }
+    const error = document.createElement('div');
+    error.className = 'contractor-save-error';
+    error.setAttribute('role', 'alert');
+    error.tabIndex = -1;
+    button.before(error);
+    if (response?.status >= 400 && response.status < 500 && response.status !== 408) {
+        error.textContent = data?.error || 'Не вдалося зберегти підрядника.';
+        error.focus();
+    } else {
+        requireSaveVerification(button, error, '/index.html?open=settings');
     }
 }
 
+const pendingContractorDeletes = new Set();
 async function deleteContractor(id) {
-    const confirmed = await customConfirm('Видалити цього підрядника?', 'Видалення');
-    if (!confirmed) return;
+    if (pendingContractorDeletes.has(id)) return;
+    pendingContractorDeletes.add(id);
     try {
-        await fetch(`${API_BASE}/contractors/${id}`, {
-            method: 'DELETE',
-            headers: getAuthHeaders()
+        if (!await customConfirm('Видалити цього підрядника?', 'Видалення')) return;
+        const response = await fetch(API_BASE + '/contractors/' + id, {
+            method: 'DELETE', headers: getAuthHeaders(), signal: AbortSignal.timeout(15000)
         });
-        showNotification('Підрядника видалено', 'success');
-        renderContractors();
-    } catch (err) {
-        showNotification('Помилка видалення', 'error');
+        const data = await response.json().catch(() => null);
+        if (response.ok && data?.success === true) {
+            showNotification('Підрядника видалено', 'success');
+        } else if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+            showNotification(data?.error || 'Помилка видалення', 'error');
+            return;
+        } else {
+            showNotification('Видалення не підтверджено. Перевірте список підрядників.', 'error');
+        }
+    } catch {
+        showNotification('Видалення не підтверджено. Перевірте список підрядників.', 'error');
+    } finally {
+        pendingContractorDeletes.delete(id);
     }
+    await renderContractors();
 }
 
 async function testContractorMessage(id) {

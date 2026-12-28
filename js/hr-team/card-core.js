@@ -268,6 +268,30 @@ function bindStaffCardMenu(modal) {
     modal.querySelector('#staffDeleteDuplicate')?.addEventListener('click', () => void deleteStaffDuplicateFromCard());
 }
 
+function setStaffBirthDate(value) {
+    const field = document.getElementById('editBirthDate');
+    if (!field) return;
+    field.value = String(value || '').slice(0, 10);
+    let hint = document.getElementById('staffBirthReview');
+    if (!hint) {
+        hint = document.createElement('small');
+        hint.id = 'staffBirthReview';
+        hint.setAttribute('role', 'status');
+        field.after(hint);
+        field.addEventListener('input', updateStaffBirthDateHint);
+        field.addEventListener('focus', updateStaffBirthDateHint);
+    }
+    updateStaffBirthDateHint();
+}
+
+function updateStaffBirthDateHint() {
+    const field = document.getElementById('editBirthDate');
+    const hint = document.getElementById('staffBirthReview');
+    if (!field || !hint) return;
+    field.max = hrTodayKyivDate();
+    hint.textContent = field.validity.rangeOverflow ? 'Потрібно уточнити' : '';
+}
+
 function formatStaffDateValue(value) {
     if (!value) return 'без дати';
     const date = new Date(value);
@@ -1409,7 +1433,7 @@ async function openStaffEdit(staffId, options = {}) {
     if (editStaffPhotoFile) editStaffPhotoFile.value = '';
     syncStaffPhotoFileStatus();
     updateStaffPhotoPreview(s.photo_url || '');
-    document.getElementById('editBirthDate').value = s.birth_date ? s.birth_date.substring(0, 10) : '';
+    setStaffBirthDate(s.birth_date);
     document.getElementById('editAddress').value = s.address || '';
     document.getElementById('editEmergencyContact').value = s.emergency_contact || '';
     document.getElementById('editEmergencyPhone').value = s.emergency_phone || '';

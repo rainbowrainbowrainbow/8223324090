@@ -301,3 +301,31 @@ test('NEW-DOB: a saved future birthday is marked «Потрібно уточни
     assert.deepEqual(marks, ['Потрібно уточнити', '', '']);
     assert.match(card.textContent, new RegExp(tomorrow.split('-').reverse().join('\\.')), 'the saved date is shown unchanged');
 });
+
+test('customer visit filters reject impossible URL days before loading and allow an equal leap day', async t => {
+    const { context, state, doc } = page(t, 'https://crm.test/customers?from=2026-02-31&to=2026-03-01');
+    let reads = 0;
+    context.fetch = async () => {
+        reads++;
+        return { ok: true, status: 200, json: async () => ({ customers: [], total: 0 }) };
+    };
+    state.filters = context.readCustomerFiltersFromUrl();
+    assert.equal(await context.fetchCustomers(), false);
+    assert.equal(reads, 0);
+    assert.equal(doc.getElementById('customerRangeError').hidden, false);
+    state.filters.dateFrom = state.filters.dateTo = '2024-02-29';
+    assert.equal(await context.fetchCustomers(), true);
+    assert.equal(reads, 1);
+    assert.equal(doc.getElementById('customerRangeError').hidden, true);
+});
+
+test('customer visit API checks the full calendar day without a past-only constraint', () => {
+    const start = route.indexOf('function customerVisitDate(');
+    assert.ok(start >= 0);
+    const parse = vm.runInNewContext('(' + route.slice(start, route.indexOf('\n}', start) + 2) + ')');
+    for (const bad of ['0000-01-01', '1900-02-29', '2026-02-31', '2024-01-01X', 'bad', ['2024-01-01']]) {
+        assert.equal(parse(bad), null);
+    }
+    for (const day of ['2000-02-29', '2024-02-29', '2099-01-01', '']) assert.equal(parse(day), day);
+    assert.equal(parse(undefined), '');
+});

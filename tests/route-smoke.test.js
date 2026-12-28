@@ -3674,15 +3674,18 @@ function createFakePool() {
                 const fileMatches = params.length === 2 || (id === 701 && Number(params[2]) === 801);
                 return { rows: vacancy?.business_context === params[1] && fileMatches ? [{ id }] : [] };
             }
-            if (/SELECT a\.\*, v\.role_type AS vacancy_role_type, v\.title AS vacancy_title, v\.department AS vacancy_department, v\.target_hires AS vacancy_target_hires FROM job_applications a JOIN job_vacancies v ON v\.id = a\.vacancy_id WHERE a\.vacancy_id=\$1/i.test(text)) {
+            if (/SELECT a\.\*, v\.role_type AS vacancy_role_type, v\.title AS vacancy_title, v\.department AS vacancy_department, v\.target_hires AS vacancy_target_hires, a\.interview_date::date::text AS interview_day FROM job_applications a JOIN job_vacancies v ON v\.id = a\.vacancy_id WHERE a\.vacancy_id=\$1/i.test(text)) {
                 const rows = Array.from(hrState.jobApplications.values())
                     .filter(row => Number(row.vacancy_id) === Number(params[0]))
                     .map(row => {
                         const vacancy = hrState.jobVacancies.get(Number(row.vacancy_id)) || {};
-                        return { ...row, vacancy_role_type: vacancy.role_type, vacancy_title: vacancy.title, vacancy_department: vacancy.department, vacancy_target_hires: vacancy.target_hires ?? null };
+                        return { ...row, vacancy_role_type: vacancy.role_type, vacancy_title: vacancy.title, vacancy_department: vacancy.department, vacancy_target_hires: vacancy.target_hires ?? null,
+                            interview_day: row.interview_date?.slice(0, 10) ?? null };
                     });
                 if (Number(params[0]) === 55) rows.push({
                     id: 701,
+                    interview_date: '2026-07-16 11:00:00',
+                    interview_day: '2026-07-16',
                     vacancy_id: 55,
                     name: 'РђРЅРЅР° РљР°РЅРґРёРґР°С‚',
                     phone: '+380501112233',
@@ -7051,6 +7054,7 @@ describe('route-level API safety smoke', () => {
 
         const listed = await request('GET', '/api/hr/vacancies/55/applications', undefined, withAuth());
         assert.equal(listed.status, 200, JSON.stringify(listed.data));
+        assert.equal(listed.data.applications.find(row => row.id === 701).interview_day, '2026-07-16');
         assert.equal(listed.data.applications[0].resume_files[0].original_name, 'anna-resume.txt');
         assert.equal(listed.data.applications[0].resume_files[0].download_url, '/api/hr/applications/701/resume-files/801/download');
 
@@ -7105,6 +7109,7 @@ describe('route-level API safety smoke', () => {
 
         const linked = await request('GET', '/api/hr/vacancies/56/applications', undefined, withAuth());
         assert.equal(linked.status, 200, JSON.stringify(linked.data));
+        assert.equal(linked.data.applications[0].interview_day, null);
         assert.equal(linked.data.applications[0].staff_id, 45);
         assert.equal(linked.data.applications[0].profession_key, 'cook');
         assert.equal(linked.data.applications[0].onboarding_progress_id, existing.data.onboarding_progress_id);

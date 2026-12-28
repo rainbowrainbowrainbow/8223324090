@@ -63,13 +63,85 @@ test('candidate creation and resume uploads recover independently under the same
         });
         await t.test('failed SQL rolls back the receipt and explicit new submissions stay independent', async () => {
             const op = randomUUID();
-            assert.equal((await send(first, { ...candidate, birth_date: 'invalid' }, op)).status, 500);
+            assert.equal((await send(first, { ...candidate, birth_date: 'invalid' }, op)).status, 400);
+            assert.deepEqual(await receipts(op), []);
+            // An unsupported source forces the database CHECK to fail after the receipt claim.
+            assert.equal((await send(first, { ...candidate, source: 'invalid_fixture_source' }, op)).status, 500);
             assert.deepEqual(await receipts(op), []);
             const retry = await send(first, candidate, op);
             const legacy = await send(first, candidate);
             assert.equal(retry.status, 200);
             assert.equal(legacy.status, 200);
             assert.equal(new Set([id, retry.data.application.id, legacy.data.application.id]).size, 3);
+        });
+        const write = async (method, path, body) => {
+            const response = await fetch(origin + '/api/hr' + path, {
+                method, headers: { ...headers(root), 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            return { status: response.status, data: await response.json() };
+        };
+        await t.test('vacancy integer boundaries, explicit clears and serialized partial range changes', async () => {
+            const create = body => write('POST', '/vacancies', { title: 'Synthetic vacancy', role_type: 'animator', ...body });
+            for (const bad of [-1, 1.5, 2147483648, true, [1], {}, '1e2', '2,5', '0xA', 'NaN', 'Infinity']) {
+                assert.equal((await create({ salary_from: bad })).status, 400);
+                assert.equal((await create({ target_hires: bad })).status, 400);
+            }
+            assert.equal((await create({ targetHires: 0 })).status, 400);
+            assert.equal((await create({ salary_from: 11, salary_to: 10 })).status, 400);
+            const { vacancy } = (await create({ salary_from: ' 00 ', salary_to: 0, targetHires: '2' })).data;
+            assert.deepEqual([vacancy.salary_from, vacancy.salary_to, vacancy.target_hires], [0, 0, 2]);
+            const change = body => write('PATCH', '/vacancies/' + vacancy.id, body);
+            assert.equal((await change({ salary_from: 1, title: 'reject' })).status, 400);
+            assert.equal((await change({ targetHires: [1] })).status, 400);
+            const cleared = (await change({ salary_to: null, target_hires: '' })).data.vacancy;
+            assert.deepEqual([cleared.title, cleared.salary_from, cleared.salary_to, cleared.target_hires],
+                ['Synthetic vacancy', 0, null, null]);
+            assert.equal((await change({ salary_to: 2147483647 })).status, 200);
+            const race = await Promise.all([change({ salary_from: 90 }), change({ salary_to: 10 })]);
+            assert.deepEqual(race.map(r => r.status).sort(), [200, 400]);
+            const { rows: [row] } = await db.query('SELECT salary_from, salary_to FROM job_vacancies WHERE id=$1', [vacancy.id]);
+            assert.ok(row.salary_from <= row.salary_to);
+        });
+        await t.test('application DOB and expected amount validate before committing, including replay and clear', async () => {
+            const op = randomUUID();
+            for (const birth_date of ['2023-02-29', '2099-01-01', '2000-01-01T00:00:00Z', '0000-01-01', [], false]) {
+                const r = await send(first, { ...candidate, birth_date }, op);
+                assert.equal(r.status, 400);
+                assert.equal(r.data.field, 'birth_date');
+            }
+            const invalid = [-30, '-1', 2.5, 2147483648, -2147483649, '2e4', true, [5], {}];
+            for (const salary_expectation of invalid) {
+                assert.equal((await send(first, { ...candidate, salary_expectation }, op)).status, 400);
+            }
+            assert.deepEqual(await receipts(op), []);
+            const payload = { ...candidate, birth_date: '2000-02-29', salary_expectation: 0 };
+            const created = (await send(first, payload, op)).data.application;
+            const replay = (await send(first, payload, op)).data;
+            assert.ok(replay.replayed);
+            for (const row of [created, replay.application]) {
+                assert.deepEqual([row.id, row.birth_date, row.salary_expectation], [created.id, '2000-02-29', 0]);
+            }
+            const change = body => write('PATCH', '/applications/' + created.id, body);
+            const saved = async () => (await db.query(
+                'SELECT salary_expectation, birth_date::text FROM job_applications WHERE id=$1', [created.id])).rows[0];
+            assert.equal((await change({ salary_expectation: 120 })).status, 200);
+            assert.equal((await change({ notes: 'Keep' })).status, 200);
+            for (const salary_expectation of invalid) assert.equal((await change({ salary_expectation })).status, 400);
+            assert.equal((await change({ birth_date: '2099-12-31', salary_expectation: null })).status, 400);
+            assert.deepEqual(await saved(), { salary_expectation: 120, birth_date: '2000-02-29' });
+            assert.equal((await change({ salary_expectation: null })).status, 200);
+            assert.deepEqual(await saved(), { salary_expectation: null, birth_date: '2000-02-29' });
+            await db.query("UPDATE job_applications SET birth_date='2099-12-31' WHERE id=$1", [created.id]);
+            assert.equal((await change({ birth_date: '2099-12-31', notes: 'Same row', interview_date: '2026-10-15' })).status, 200);
+            const list = await fetch(origin + '/api/hr/vacancies/' + first.id + '/applications', { headers: headers(root) });
+            const legacy = (await list.json()).applications.find(row => row.id === created.id);
+            assert.equal(legacy.birth_date, '2099-12-31');
+            assert.ok(legacy.birth_date_review);
+            assert.equal(legacy.interview_day, '2026-10-15');
+            assert.equal((await change({ birth_date: null, salary_expectation: 0 })).status, 200);
+            assert.equal((await change({ birth_date: '2099-12-31' })).status, 400);
+            assert.deepEqual(await saved(), { salary_expectation: 0, birth_date: null });
         });
     } finally {
         await db.end();

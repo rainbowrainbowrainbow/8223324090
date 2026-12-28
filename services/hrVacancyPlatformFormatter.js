@@ -95,8 +95,8 @@ function normalizeVacancy(input = {}) {
 }
 
 function salaryLine(vacancy) {
-    const from = vacancy.salaryFrom ? String(vacancy.salaryFrom) : '';
-    const to = vacancy.salaryTo ? String(vacancy.salaryTo) : '';
+    const from = String(vacancy.salaryFrom ?? '');
+    const to = String(vacancy.salaryTo ?? '');
     if (from && to) return `${from}-${to} грн`;
     if (from) return `від ${from} грн`;
     if (to) return `до ${to} грн`;

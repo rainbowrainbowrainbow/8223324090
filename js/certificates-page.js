@@ -515,7 +515,19 @@
         }
         dialog.returnValue = '';
         dialog.showModal();
+        // Native Tab can move to browser chrome at the edges of this two-action dialog.
+        const cycleActions = event => {
+            if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+            const actions = dialog.querySelectorAll('button:enabled');
+            const first = actions[0], last = actions[actions.length - 1];
+            if (!first || event.target !== (event.shiftKey ? first : last)) return;
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
+        };
+        dialog.addEventListener('keydown', cycleActions);
         await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+        dialog.removeEventListener('keydown', cycleActions);
+        if (current() && action.isConnected) action.focus();
         if (dialog.returnValue !== 'confirm' || !current()) return;
         state.reprintOrder = orderId;
         action.setAttribute('aria-disabled', 'true');

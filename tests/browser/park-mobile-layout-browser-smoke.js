@@ -8,6 +8,37 @@ const { waitForStableLayout } = require('../helpers/browser-smoke-sync');
 const output = process.env.PARK_MOBILE_LAYOUT_OUTPUT || path.join(__dirname, '../../output/playwright/park-mobile-layout');
 const date = '2026-10-25';
 
+async function verifyWeekRightEdge(page, label) {
+    for (const [width, height, expectedWidth] of [[568, 240, 78], [769, 960, 80]]) {
+        await page.setViewportSize({ width, height });
+        await page.locator('.mini-line-name').first().waitFor({ state: 'attached' });
+        await waitForStableLayout(page, ['.day-section-content', '.mini-line-header', '.mini-time-scale']);
+        const edge = await page.locator('.mini-line-name').first().evaluate(async name => {
+            const header = name.closest('.mini-line-header');
+            const day = header.closest('.day-section-content');
+            const scale = day.querySelector('.mini-time-scale');
+            const grid = header.nextElementSibling;
+            const left = header.getBoundingClientRect().left;
+            day.scrollTo({ left: day.scrollWidth, behavior: 'instant' });
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const rect = header.getBoundingClientRect();
+            return {
+                moved: day.scrollLeft,
+                remaining: day.scrollWidth - day.clientWidth - day.scrollLeft,
+                width: rect.width,
+                drift: Math.abs(rect.left - left),
+                alignment: Math.abs(scale.getBoundingClientRect().left - grid.getBoundingClientRect().left),
+                endGap: day.getBoundingClientRect().right - scale.querySelector('.mini-time-mark.end').getBoundingClientRect().right
+            };
+        });
+        const scenario = `${label}/week/${width}`;
+        assert.ok(edge.moved > 0 && Math.abs(edge.remaining) <= 1, `${scenario}: did not reach the last hour`);
+        assert.equal(edge.width, expectedWidth, `${scenario}: wrong resource width`);
+        assert.ok(edge.drift <= 1, `${scenario}: resource moved off screen`);
+        assert.ok(edge.alignment <= 1 && edge.endGap >= -1, `${scenario}: scale is offset or clipped`);
+    }
+}
+
 async function run() {
     fs.mkdirSync(output, { recursive: true });
     const { server, baseUrl } = await createStaticServer();
@@ -156,6 +187,7 @@ async function run() {
                             assert.ok(pinned, `${label}/${period}: resource label is lost or translucent over scrolled events`);
                             await page.screenshot({ path: path.join(output, `${label}-${period}-scrolled.png`) });
                         }
+                        if (width === 390) await verifyWeekRightEdge(page, label);
                         assert.deepEqual(errors, []);
                     } finally { await context.close(); }
                 }

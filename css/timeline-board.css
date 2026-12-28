@@ -128,6 +128,44 @@ body.timeline-board .tboard-counts {
     font-size: 14px;
     line-height: 20px;
 }
+/* One status region: heading on desktop, existing actions row on smaller screens. */
+body.timeline-mode-park .action-buttons > .tboard-counts {
+    order: 6; /* Keep Sales and Undo in their usual positions. */
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0 4px;
+    color: var(--eg-text-secondary, #475569);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+body.timeline-mode-park .action-buttons > .tboard-counts:empty { display: none; }
+body.timeline-mode-park .tboard-day-hint {
+    color: var(--tb-active-text, #075b4b);
+    font-weight: 700;
+}
+body.timeline-mode-park .tboard-day-hint::before {
+    content: "";
+    display: inline-block;
+    width: .95em;
+    height: .95em;
+    margin-right: .35em;
+    vertical-align: -.08em;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    background: linear-gradient(currentColor, currentColor) 50% 27% / 1px 32% no-repeat,
+        linear-gradient(currentColor, currentColor) 70% 55% / 26% 1px no-repeat;
+}
+body.timeline-mode-park.dark-mode .action-buttons > .tboard-counts,
+html[data-theme="dark"] body.timeline-mode-park .action-buttons > .tboard-counts { color: #cbd5e1; }
+body.timeline-mode-park.dark-mode .tboard-day-hint,
+html[data-theme="dark"] body.timeline-mode-park .tboard-day-hint { color: #88ead2; }
+@media (max-width: 359px), (max-height: 460px) {
+    body.timeline-mode-park .tboard-day-hint span { display: none; }
+    body.timeline-mode-park .tboard-day-hint::before { display: none; }
+}
 body.timeline-board .tboard-scale { order: 2; }
 body.timeline-board .tboard-print { order: 3; }
 body.timeline-board #mainApp #timelineViewPanelToggle { order: 4; }

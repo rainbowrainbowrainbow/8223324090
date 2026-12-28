@@ -2201,7 +2201,9 @@ function scheduleRangeDayCount(from, to) {
     const start = cloneScheduleDate(from);
     const end = cloneScheduleDate(to);
     if (!start || !end) return 0;
-    return Math.floor((end.getTime() - start.getTime()) / 86400000) + 1;
+    // Count inclusive calendar dates, even when a local day lasts 23 or 25 hours.
+    const dayStamp = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+    return (dayStamp(end) - dayStamp(start)) / 86400000 + 1;
 }
 
 function getScheduleWindowRange(startDate) {
@@ -2288,7 +2290,7 @@ function validateScheduleRange(startValue, endValue) {
         return { ok: false, error: 'Оберіть коректні дати періоду' };
     }
     if (start > end) {
-        return { ok: false, error: 'Дата початку має бути не пізніше дати завершення' };
+        return { ok: false, reversed: true, error: 'Дата початку має бути не пізніше дати завершення' };
     }
     const days = scheduleRangeDayCount(start, end);
     if (days > STAFF_SCHEDULE_MAX_RANGE_DAYS) {
@@ -2333,8 +2335,11 @@ function syncScheduleRangeControls() {
     const activeMode = scheduleHasCommittedRange()
         ? StaffState.rangeMode
         : (schedulePendingRange()?.mode || StaffState.rangeRetry?.mode || '');
-    if (fromInput) fromInput.value = formatDateStr(range.start);
-    if (toInput) toInput.value = formatDateStr(range.end);
+    // A background refresh must not discard the dates being corrected.
+    if (!fromInput?.dataset?.draft) {
+        if (fromInput) fromInput.value = formatDateStr(range.start);
+        if (toInput) toInput.value = formatDateStr(range.end);
+    }
     document.querySelectorAll('[data-schedule-range-preset]').forEach(button => {
         // «Найближчі дні» is the rolling window (yesterday + the next days); the rest match their own mode.
         const active = schedulePresetMode(button.dataset.scheduleRangePreset) === activeMode;
@@ -3596,13 +3601,27 @@ function bindScheduleStaffSearchControls() {
     search.dataset.scheduleSearchBound = 'true';
 }
 
+function showScheduleRangeError(message = '') {
+    const error = document.getElementById('scheduleRangeError');
+    const end = document.getElementById('scheduleDateTo');
+    error.textContent = message;
+    error.hidden = !message;
+    if (message) end.setAttribute('aria-invalid', 'true');
+    else end.removeAttribute('aria-invalid');
+}
+
 async function applyScheduleRangeFromInputs() {
     const fromInput = document.getElementById('scheduleDateFrom');
     const toInput = document.getElementById('scheduleDateTo');
-    const validation = validateScheduleRange(fromInput?.value, toInput?.value);
+    const validation = validateScheduleRange(fromInput.value, toInput.value);
+    if (validation.reversed) {
+        fromInput.dataset.draft = 'true';
+        showScheduleRangeError(validation.error);
+        return false;
+    }
+    setScheduleToolbarPopover(document.getElementById('weekLabel'), false);
     if (!validation.ok) {
         showNotification(validation.error, 'error');
-        syncScheduleRangeControls();
         return false;
     }
     return goToScheduleRange(validation.start, validation.end, 'custom');
@@ -3652,8 +3671,13 @@ function setScheduleToolbarPopover(trigger, open, options = {}) {
         keepScheduleDropdownOffDayTab(panel);
         const first = panel.querySelector('[aria-pressed="true"], [role="menuitem"]:not([hidden]):not(:disabled), button:not([hidden]):not(:disabled), input, select');
         if (options.focus !== false) first?.focus({ preventScroll: true });
-    } else if (options.restoreFocus !== false && panel.contains(document.activeElement)) {
-        trigger.focus({ preventScroll: true });
+    } else {
+        if (panel.id === 'schedulePeriodPopover') {
+            delete document.getElementById('scheduleDateFrom').dataset.draft;
+            showScheduleRangeError();
+            syncScheduleRangeControls();
+        }
+        if (options.restoreFocus !== false && panel.contains(document.activeElement)) trigger.focus({ preventScroll: true });
     }
 }
 
@@ -3670,7 +3694,6 @@ function bindScheduleToolbarPopover(trigger, panel) {
     });
     panel.querySelectorAll('[data-schedule-popover-close]').forEach(button => {
         button.addEventListener('click', () => {
-            if (panel.id === 'schedulePeriodPopover') syncScheduleRangeControls();
             setScheduleToolbarPopover(trigger, false);
         });
     });
@@ -3707,25 +3730,19 @@ function bindScheduleRangeControls() {
     const applyBtn = document.getElementById('applyScheduleRangeBtn');
     const fromInput = document.getElementById('scheduleDateFrom');
     const toInput = document.getElementById('scheduleDateTo');
-    const applyAndClose = async () => {
-        const request = applyScheduleRangeFromInputs();
-        if (toggle && fromInput?.value && toInput?.value && validateScheduleRange(fromInput.value, toInput.value).ok) {
-            setScheduleToolbarPopover(toggle, false);
-        }
-        return request;
-    };
 
     syncScheduleRangeControls();
     if (applyBtn && applyBtn.dataset.scheduleRangeBound !== 'true') {
-        applyBtn.addEventListener('click', applyAndClose);
+        applyBtn.addEventListener('click', applyScheduleRangeFromInputs);
         applyBtn.dataset.scheduleRangeBound = 'true';
     }
     [fromInput, toInput].forEach(input => {
         if (!input || input.dataset.scheduleRangeBound === 'true') return;
+        input.addEventListener('input', () => showScheduleRangeError());
         input.addEventListener('keydown', event => {
             if (event.key === 'Enter') {
                 event.preventDefault();
-                applyAndClose();
+                applyScheduleRangeFromInputs();
             }
         });
         input.dataset.scheduleRangeBound = 'true';
@@ -5052,24 +5069,42 @@ async function chooseFreelanceStaff(button, fixed = null) {
     blockHint.textContent = '';
     templates.replaceChildren();
     templates.setAttribute('aria-label', 'Швидкий вибір — зберігає одним натиском');
-    const updateNightHint = () => {
+    const timeError = form.querySelector('#scheduleQuickTimeError');
+    let selectionReady = false;
+    const updateQuickTimes = blurred => {
+        const start = normalizeSchedulePlanTimeInput(startInput);
+        const end = normalizeSchedulePlanTimeInput(endInput);
+        const invalid = [];
+        for (const [input, time, label] of [[startInput, start, 'Початок'], [endInput, end, 'Завершення']]) {
+            if (time) {
+                input.removeAttribute('aria-invalid');
+                input.setCustomValidity('');
+            } else if (input === blurred) {
+                input.setAttribute('aria-invalid', 'true');
+            }
+            if (input.hasAttribute('aria-invalid')) invalid.push(label);
+        }
+        timeError.hidden = !invalid.length;
+        timeError.textContent = invalid.length ? invalid.join(' і ') + ' — вкажіть час від 00:00 до 23:59.' : '';
+        submitButton.disabled = saving || !selectionReady || !start || !end;
         const date = fixed?.date || button.dataset.freelanceDate || form.elements.date.value;
-        nightHint.textContent = scheduleNightHintText(date, normalizeSchedulePlanTimeInput(startInput), normalizeSchedulePlanTimeInput(endInput));
+        nightHint.textContent = scheduleNightHintText(date, start, end);
         nightHint.hidden = !nightHint.textContent;
     };
     for (const input of [startInput, endInput]) {
         input.setCustomValidity('');
+        input.removeAttribute('aria-invalid');
         input.oninput = () => {
             hoursEdited = true;
             pickedTemplateId = null;
             input.setCustomValidity('');
-            updateNightHint();
+            updateQuickTimes();
             hideQuestion();
         };
         input.onblur = () => {
             const time = normalizeSchedulePlanTimeInput(input);
             if (time) input.value = time;
-            updateNightHint();
+            updateQuickTimes(input);
         };
     }
     form.elements.profession.onchange = null;
@@ -5172,7 +5207,6 @@ async function chooseFreelanceStaff(button, fixed = null) {
             blockHint.hidden = false;
         }
     }
-    updateNightHint();
     let prefilledFor = '';
     const updateSelection = () => {
         const candidate = selectedCandidate();
@@ -5189,7 +5223,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
         renderScheduleRolePills(form.querySelector('[data-shift-role-pills]'), profession);
         const segments = candidate ? scheduleEntrySegmentsForUi(currentEntry(candidate), candidate.professionKey) : [];
         existing.textContent = candidate ? (segments.length ? 'У графіку: ' + scheduleDaySegmentsSummary(segments) : 'На цей день виходів ще немає.') : '';
-        submitButton.disabled = saving || !candidate;
+        selectionReady = Boolean(candidate);
         // Г13: the header «Додати зміну» fills in the person's typical shift once they are picked.
         if (!pinned && candidate && !candidate.isReserve && !original && !hoursEdited && mode.value === 'regular') {
             const prefillKey = `${selectedValue}:${profession.value}:${dateInput.value}`;
@@ -5201,10 +5235,10 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 if (typical) {
                     startInput.value = typical.startTime;
                     endInput.value = typical.endTime;
-                    updateNightHint();
                 }
             }
         }
+        updateQuickTimes();
         renderFreelanceTemplates(candidate, profession.value || candidate?.professionKey);
     };
     // Г17: the profession's named shifts fill the hours of a freelance shift (D's templates, Г13).
@@ -5233,7 +5267,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 startInput.value = template.start;
                 endInput.value = template.end;
                 hoursEdited = true;
-                updateNightHint();
+                updateQuickTimes();
                 endInput.focus({ preventScroll: true });
             };
             return chipButton;
@@ -5423,6 +5457,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
         const professionKey = form.elements.profession.value || candidate.professionKey;
         if (!canManageStaffScheduleRecord(staff.id)) {
             reportError('Цей графік більше недоступний для редагування. Відкрийте вибір повторно.');
+            selectionReady = false;
             submitButton.disabled = true;
             return;
         }
@@ -5698,7 +5733,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
                     endInput.value = shiftEnd;
                     hoursEdited = true;
                     pickedTemplateId = templateId;
-                    updateNightHint();
+                    updateQuickTimes();
                     quickSubmit();
                 };
                 // The person's typical shift comes first: one tap saves it (Г13).
@@ -5756,7 +5791,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
                     : scheduleShiftPreferenceForProfessionDate(result.data, role, fixedDate));
                 form.elements.shiftStart.value = preference.startTime;
                 form.elements.shiftEnd.value = preference.endTime;
-                updateNightHint();
+                updateQuickTimes();
             };
             form.elements.profession.onchange = applyHours;
             applyHours();

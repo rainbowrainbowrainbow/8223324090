@@ -271,7 +271,44 @@ test('quick note posts to the lead history and keeps the text when saving fails 
     h.setHandler(request => request.method === 'POST'
         ? jsonResponse({ success: true, interaction: { id: 9 } })
         : jsonResponse({ success: true, workspace: richWorkspace(604) }));
+    const key = JSON.parse(post.body).requestId;
+    assert.match(key, /^[\w-]{8,100}$/);
     assert.equal(await h.app.saveLeadQuickNote(604), true);
+    assert.equal(JSON.parse(h.mutations().at(-1).body).requestId, key);
+    await h.flush();
+    h.document.getElementById('leadQuickNoteType').value = 'call';
+    h.document.getElementById('leadQuickNoteText').value = JSON.parse(post.body).text;
+    assert.equal(await h.app.saveLeadQuickNote(604), true);
+    assert.notEqual(JSON.parse(h.mutations().at(-1).body).requestId, key, 'new intent after acknowledgement');
+});
+
+test('quick note retains its key across a lost or unreadable acknowledgement and a workspace reopen', async t => {
+    const h = harness(t);
+    h.setHandler(request => request.method === 'POST'
+        ? { ok: true, json: async () => { throw new Error('truncated'); } }
+        : jsonResponse({ success: true, workspace: richWorkspace(608) }));
+    await h.app.openLeadWorkspace(608);
+    await h.flush();
+    function type(text) {
+        const field = h.document.getElementById('leadQuickNoteText');
+        field.value = text;
+        field.dispatchEvent(new h.document.defaultView.Event('input', { bubbles: true }));
+    }
+    const submit = async () => {
+        assert.equal(await h.app.saveLeadQuickNote(608), false);
+        return JSON.parse(h.mutations().at(-1).body).requestId;
+    };
+    type('Draft');
+    const first = await submit();
+    await h.app.openLeadWorkspace(608);
+    await h.flush();
+    assert.equal(h.document.getElementById('leadQuickNoteText').value, 'Draft');
+    assert.equal(await submit(), first);
+    type('Edited');
+    const edited = await submit();
+    assert.notEqual(edited, first);
+    h.document.getElementById('leadQuickNoteType').value = 'call';
+    assert.notEqual(await submit(), edited);
 });
 
 test('quick note button is active only when the note has text (EG-L59)', async t => {
@@ -572,14 +609,20 @@ test('server: contact-matches compares canonical phone digits inside one busines
 test('server: quick note checks the lead business, records the note and logs no text', async () => {
     const { pool } = require('../db');
     const router = require('../routes/leads');
-    const original = pool.query;
+    const original = pool.connect;
     const calls = [];
-    pool.query = async (sql, params) => {
+    let failed = false;
+    let existing;
+    let released = 0;
+    const query = async (sql, params) => {
         calls.push({ sql: String(sql), params });
-        if (/SELECT id FROM leads/.test(sql)) return { rows: params[0] === 404 ? [] : [{ id: params[0] }] };
+        if (/SELECT id, archived_at FROM leads/.test(sql)) return { rows: params[0] === 404 ? [] : [{ id: params[0] }] };
+        if (/FROM lead_interactions/.test(sql)) return { rows: existing ? [existing] : [] };
+        if (failed && /UPDATE leads/.test(sql)) throw new Error('synthetic update failure');
         if (/INSERT INTO lead_interactions/.test(sql)) return { rows: [{ id: 51, lead_id: params[0], type: params[2], summary: params[3] }] };
         return { rows: [], rowCount: 1 };
     };
+    pool.connect = async () => ({ query, release() { released++; } });
     try {
         const handler = routeHandler(router, 'post', '/:id/interactions');
         const res = responseCapture();
@@ -588,8 +631,12 @@ test('server: quick note checks the lead business, records the note and logs no 
         assert.equal(res.body.interaction.type, 'call');
         assert.equal(res.body.interaction.summary, 'Передзвонити завтра');
         assert.equal(res.body.interaction.manager_name, 'QA User');
-        assert.deepEqual(calls[0].params, [606, 'event_genix']);
-        assert.ok(calls.some(call => /UPDATE leads SET last_contact_at = NOW\(\)/.test(call.sql)));
+        assert.equal(calls[0].sql, 'BEGIN');
+        assert.equal(calls.at(-1).sql, 'COMMIT');
+        const lock = calls.find(call => /FROM leads/.test(call.sql));
+        assert.deepEqual(lock.params, [606, 'event_genix']);
+        assert.match(lock.sql, /FOR UPDATE/);
+        assert.ok(calls.some(call => /UPDATE leads SET last_contact_at = statement_timestamp\(\)/.test(call.sql)));
 
         calls.length = 0;
         const note = responseCapture();
@@ -598,6 +645,31 @@ test('server: quick note checks the lead business, records the note and logs no 
         assert.ok(calls.some(call => /INSERT INTO lead_interactions/.test(call.sql)), 'the note stays in the history');
         assert.equal(calls.some(call => /last_contact_at/.test(call.sql)), false, 'a note is not a contact (EG-L02)');
 
+        const body = { type: 'call', text: 'Fixture', requestId: 'request-606' };
+        const send = async payload => {
+            calls.length = 0;
+            const response = responseCapture();
+            await handler(routeRequest('POST', { params: { id: '606' }, body: payload }), response);
+            return response;
+        };
+        failed = true;
+        assert.equal((await send(body)).statusCode, 500);
+        assert.equal(calls.at(-1).sql, 'ROLLBACK');
+        assert.ok(calls.some(call => /INSERT INTO lead_interactions/.test(call.sql)));
+        assert.equal(released, 3);
+        failed = false;
+        const saved = await send(body);
+        assert.equal(saved.statusCode, 200);
+        assert.equal(JSON.parse(calls.find(c => /INSERT INTO lead_interactions/.test(c.sql)).params[4]).requestId, body.requestId);
+        existing = saved.body.interaction;
+        const retry = await send(body);
+        assert.deepEqual(retry.body, saved.body);
+        assert.equal(calls.some(call => /INSERT INTO|UPDATE leads/.test(call.sql)), false);
+        assert.deepEqual(calls.find(call => /FROM lead_interactions/.test(call.sql)).params, [606, 7, 'event_genix', body.requestId]);
+        assert.equal((await send({ ...body, text: 'Other' })).statusCode, 409);
+        assert.equal(calls.some(call => /INSERT INTO|UPDATE leads/.test(call.sql)), false);
+        assert.equal((await send({ ...body, requestId: [] })).statusCode, 400);
+        assert.equal(calls.length, 0);
         const missing = responseCapture();
         await handler(routeRequest('POST', { params: { id: '404' }, body: { text: 'x' } }), missing);
         assert.equal(missing.statusCode, 404);
@@ -605,7 +677,7 @@ test('server: quick note checks the lead business, records the note and logs no 
         await handler(routeRequest('POST', { params: { id: '606' }, body: { text: '   ' } }), empty);
         assert.equal(empty.statusCode, 400);
     } finally {
-        pool.query = original;
+        pool.connect = original;
     }
     const route = read('routes/leads.js');
     assert.doesNotMatch(route, /last_contact_at = COALESCE\(last_contact_at, NOW\(\)\)/, 'stage and type changes do not touch the contact date (EG-L02)');

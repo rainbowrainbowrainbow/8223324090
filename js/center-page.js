@@ -3509,15 +3509,24 @@ async function closeHotLeadAsLost(id) {
             options: [{ value: '', label: '— оберіть причину —' }, ...CENTER_LEAD_LOSS_REASONS.map(reason => ({ value: reason, label: reason }))]
         },
         { key: 'notes', label: 'Додатково', type: 'textarea', placeholder: 'Що саме сказав клієнт' }
-    ], { okText: 'Зберегти', cancelText: 'Скасувати', type: 'warning', icon: '✖' });
+    ], {
+        okText: 'Зберегти', cancelText: 'Скасувати', type: 'warning', icon: '✖',
+        reviewUrl: '/leads',
+        save: async values => {
+            const reason = values.reason.trim();
+            const notes = values.notes.trim();
+            const response = await fetch(centerScopedApiUrl('/api/leads/' + leadId), {
+                method: 'PATCH', headers: getAuthHeaders(),
+                body: JSON.stringify({ pipeline_stage: 'lost', lost_reason: notes ? reason + ': ' + notes : reason }),
+                signal: AbortSignal.timeout(15000)
+            });
+            return centerLeadResult(response);
+        }
+    });
     if (!result) return false;
-    const reason = String(result.reason || '').trim();
-    const notes = String(result.notes || '').trim();
-    if (!reason) return false;
-    const lostReason = notes ? `${reason}: ${notes}` : reason;
-    const saved = await updateLeadStatus(leadId, 'lost', { lost_reason: lostReason });
-    if (saved && typeof showNotification === 'function') showNotification('Лід закрито як втрачений', 'success');
-    return saved;
+    showNotification('Лід закрито як втрачений', 'success');
+    await loadHotLeads();
+    return true;
 }
 window.closeHotLeadAsLost = closeHotLeadAsLost;
 
@@ -3526,30 +3535,31 @@ function initAddLeadBtn() {
     const btn = document.getElementById('addLeadBtn');
     if (!btn) return;
     btn.addEventListener('click', async () => {
-        // On a failure the form opens again with what was typed, so nothing is lost.
-        let entered = { name: '', phone: '' };
-        for (;;) {
-            const result = await formModal('Новий лід', [
-                { key: 'name', label: 'Ім\'я клієнта', required: true, placeholder: 'Іван Петренко', value: entered.name },
-                { key: 'phone', label: 'Телефон', placeholder: '+380...', value: entered.phone }
-            ], { icon: '👤' });
-            if (!result) return;
-            entered = { name: result.name || '', phone: result.phone || '' };
-            try {
+        const saved = await formModal('Новий лід', [
+            { key: 'name', label: "Ім'я клієнта", required: true, placeholder: 'Іван Петренко' },
+            { key: 'phone', label: 'Телефон', placeholder: '+380...' }
+        ], {
+            icon: '👤', reviewUrl: '/leads',
+            save: async values => {
                 const response = await fetch(centerScopedApiUrl('/api/leads'), {
-                    method: 'POST',
-                    headers: getAuthHeaders(),
-                    body: JSON.stringify({ client_name: entered.name, phone: entered.phone || null })
+                    method: 'POST', headers: getAuthHeaders(),
+                    body: JSON.stringify({ client_name: values.name, phone: values.phone || null }),
+                    signal: AbortSignal.timeout(15000)
                 });
-                await centerMutationJson(response, 'Не вдалося додати лід');
-                showNotification('Лід додано', 'success');
-                await loadCenterSection('hotLeadsSection', { force: true });
-                return;
-            } catch (err) {
-                showNotification(err.message || 'Не вдалося додати лід', 'error');
+                return centerLeadResult(response);
             }
-        }
+        });
+        if (!saved) return;
+        showNotification('Лід додано', 'success');
+        await loadCenterSection('hotLeadsSection', { force: true });
     });
+}
+
+async function centerLeadResult(response) {
+    if (typeof handleAuthError === 'function' && handleAuthError(response)) return null;
+    const data = await response.json().catch(() => null);
+    return response.ok && data?.success === true ? data
+        : { success: false, status: response.status, error: data?.error || 'Не вдалося зберегти лід.' };
 }
 
 // ==========================================

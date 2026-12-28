@@ -253,10 +253,12 @@ function createRouter(state) {
         pool: {
             async connect() {
                 state.connections++;
+                if (state.client) return state.client;
                 throw new Error('No DB client expected in these tests');
             },
             async query(sql, params) {
                 state.queries.push({ sql, params });
+                if (state.client && /^\s*(ALTER TABLE customers|DO )/.test(sql)) return { rows: [] };
                 if (/SELECT COUNT\(\*\)::int AS found FROM customers/.test(sql)) return { rows: [{ found: state.found ?? 2 }] };
                 if (/INSERT INTO customer_duplicate_dismissals/.test(sql)) return { rows: [] };
                 if (/DELETE FROM customer_duplicate_dismissals/.test(sql)) return { rows: [] };
@@ -362,4 +364,67 @@ test('customer routes: phone, source, catalog, vCard import and «Це не ду
         assert.equal(undo.status, 200);
         assert.equal((await undo.json()).dismissed, false);
     });
+});
+
+test('customer PUT accepts only the same legacy phone or a valid replacement', async t => {
+    const calls = [];
+    const state = {
+        connections: 0, queries: [],
+        client: {
+            release() {},
+            async query(sql, params) {
+                const text = sql.trim().replace(/\s+/g, ' ');
+                calls.push({ text, params });
+                if (/^SELECT phone FROM customers/.test(text)) {
+                    assert.match(text, /WHERE id = \$1 AND COALESCE\(business_context, 'event_genix'\) = \$2 AND archived_at IS NULL FOR UPDATE/);
+                    assert.deepEqual(Array.from(params), [5, 'event_genix']);
+                    return { rows: [{ phone: state.stored }] };
+                }
+                if (/^UPDATE customers SET name/.test(text)) {
+                    return { rows: [{ id: 5, name: params[0], phone: params[1], business_context: 'event_genix' }] };
+                }
+                if (/^(BEGIN|COMMIT|ROLLBACK|SELECT|WITH|SAVEPOINT|RELEASE)/.test(text)) return { rows: [] };
+                throw new Error('Unexpected fixture write: ' + text.slice(0, 35));
+            }
+        }
+    };
+    const base = await withServer(t, state);
+    const canonical = '+380000000123';
+    for (const [label, stored, phone, expected, status = 200] of [
+        ['valid to invalid', canonical, '123', null, 400],
+        ['legacy to other invalid', 'legacy', 'other', null, 400],
+        ['do not trust a supplied original number', canonical, 'other', null, 400],
+        ['reject an array', canonical, [canonical], null, 400],
+        ['reject an object', canonical, {}, null, 400],
+        ['malformed international prefix', canonical, '++48000000000', null, 400],
+        ['legacy except outer spaces', '  legacy ', 'legacy', '  legacy '],
+        ['unchanged formatted legacy', '000 000 01 23', '000 000 01 23', '000 000 01 23'],
+        ['omitted phone', canonical, undefined, canonical],
+        ['explicit clear', canonical, null, null],
+        ['correct legacy', 'legacy', '000 000 01 23', canonical],
+        ['international', canonical, '+48 000 000 000', '+48000000000'],
+        ['international 00 prefix', canonical, '0048 000 000 000', '+48000000000']
+    ]) {
+        await t.test(label, async () => {
+            calls.length = 0;
+            state.stored = stored;
+            const res = await fetch(base + '/5?businessContext=event_genix', {
+                method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-test-role': 'creator' },
+                body: JSON.stringify({ name: 'Synthetic', phone, originalPhone: phone })
+            });
+            const data = await res.json();
+            assert.equal(res.status, status);
+            const updates = calls.filter(call => /^UPDATE customers SET name/.test(call.text));
+            if (status === 400) {
+                assert.equal(data.code, 'invalid_phone');
+                assert.equal(updates.length, 0);
+                assert.ok(!calls.some(call => call.text === 'COMMIT'));
+            } else {
+                assert.equal(updates.length, 1);
+                assert.equal(updates[0].params[1], expected);
+                assert.equal(data.phone, expected);
+                assert.equal(calls.at(-1).text, 'COMMIT');
+            }
+        });
+    }
 });

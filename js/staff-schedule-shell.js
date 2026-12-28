@@ -77,9 +77,10 @@
                             </label>
                             <label class="staff-schedule-date-field">
                                 <span>До</span>
-                                <input type="date" id="scheduleDateTo" class="staff-schedule-date-input">
+                                <input type="date" id="scheduleDateTo" aria-describedby="scheduleRangeError" class="staff-schedule-date-input">
                             </label>
                         </div>
+                        <p id="scheduleRangeError" class="staff-schedule-input-error" role="alert" hidden></p>
                         <div class="schedule-popover-actions">
                             <button type="button" class="btn-page-secondary" data-schedule-popover-close>Скасувати</button>
                             <button type="button" id="applyScheduleRangeBtn" class="btn-page-primary staff-schedule-range-apply">Показати</button>
@@ -208,10 +209,11 @@
                         <div class="schedule-quick-templates" data-quick-templates role="group" aria-label="Швидкий вибір — зберігає одним натиском" hidden></div>
                         <div class="schedule-shift-fields" data-quick-time-fields>
                             <input type="hidden" name="workMode" value="regular">
-                            <label>Початок<input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time name="shiftStart" aria-describedby="scheduleQuickTimeHint" required></label>
-                            <label>Завершення<input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time name="shiftEnd" aria-describedby="scheduleQuickTimeHint" required></label>
+                            <label>Початок<input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time name="shiftStart" aria-describedby="scheduleQuickTimeHint scheduleQuickTimeError" required></label>
+                            <label>Завершення<input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time name="shiftEnd" aria-describedby="scheduleQuickTimeHint scheduleQuickTimeError" required></label>
                         </div>
                         <p id="scheduleQuickTimeHint" class="schedule-time-hint">24-годинний формат. Наприклад, 09:00 або 18:30.</p>
+                        <p id="scheduleQuickTimeError" class="staff-schedule-input-error" role="alert" hidden></p>
                         <p class="schedule-night-hint" data-quick-night-hint aria-live="polite" hidden></p>
                         <div class="form-group" data-freelance-pay hidden>
                             <label for="scheduleFreelancePayMode">Оплата за вихід</label>

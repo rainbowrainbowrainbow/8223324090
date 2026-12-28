@@ -298,6 +298,7 @@
     "test:browser:chat-mention-settings": "npx --yes --package playwright node tests/browser/chat-mention-settings-browser-smoke.js",
     "test:browser:chat-reminders": "npx --yes --package playwright node tests/browser/chat-reminders-browser-smoke.js",
     "test:browser:chat-sound-notices": "npx --yes --package playwright node tests/browser/chat-sound-notices-browser-smoke.js",
+    "test:browser:chat-comfort": "npx --yes --package playwright node tests/browser/chat-comfort-browser-smoke.js",
     "test:browser:chat-scheduled": "npx --yes --package playwright node tests/browser/chat-scheduled-browser-smoke.js",
     "test:browser:chat-search-back-status": "npx --yes --package playwright node tests/browser/chat-search-back-status-browser-smoke.js",
     "test:browser:chat-app-role-tabs": "npx --yes --package playwright node tests/browser/chat-app-role-tabs-browser-smoke.js"

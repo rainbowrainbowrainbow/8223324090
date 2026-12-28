@@ -6,7 +6,7 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 
 const H = require('../js/chat-ui-helpers.js');
-const { loadChat, message, channel, ME, OTHER } = require('./helpers/chat-page-harness');
+const { loadChat, jsonResponse, message, channel, ME, OTHER } = require('./helpers/chat-page-harness');
 
 const type = (chat, value, id = 'chatInput') => {
     const input = chat.doc.getElementById(id);
@@ -38,5 +38,52 @@ describe('the «@» list', () => {
         await chat.flush();
         type(chat, '@тест');
         assert.equal(chat.doc.querySelectorAll('.chat-mention-item').length, 23);
+    });
+});
+
+describe('a like', () => {
+    const chip = (chat, on) => chat.receive.handleChatEvent({ detail: { eventType: 'chat:reaction', payload: { channelId: 7, messageId: 11, reactions: on ? [{ emoji: '👍', userId: ME, username: 'me' }] : [] } } });
+    const press = (chat, index = 0) => {
+        chat.bubble(11).dispatchEvent(new chat.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
+        chat.doc.querySelectorAll('#chatContextReactions button')[index].click();
+    };
+
+    it('a second one before the answer takes it off, in order', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        await chat.open(channel(7), [message(11, 1)]);
+        press(chat);
+        press(chat);
+        await chat.flush();
+        assert.deepEqual(chat.sent('POST', /reactions$/).length, 1);
+        assert.deepEqual(chat.sent('DELETE', /reactions\//).length, 1);
+        assert.ok(chat.requests.findIndex((r) => r.method === 'DELETE') > chat.requests.findIndex((r) => /reactions$/.test(r.url)));
+    });
+
+    it('one from the other people does not hide a refusal of ours', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        await chat.open(channel(7), [message(11, 1)]);
+        chat.route('POST', /reactions$/, () => jsonResponse(500, { error: 'x' }));
+        press(chat);
+        await chat.flush();
+        assert.match(chat.notices.at(-1).text, /Реакцію не поставлено/);
+        chat.route('POST', /reactions$/, {});
+        press(chat);
+        await chat.flush();
+        assert.equal(chat.sent('POST', /reactions$/).length, 2, 'after a refusal the next tap likes again');
+        chip(chat, true);
+        press(chat);
+        await chat.flush();
+        assert.equal(chat.sent('DELETE', /reactions\//).length, 1);
+    });
+
+    it('is not offered under a sticker', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        await chat.open(channel(7), [message(11, 1, { contentType: 'sticker', content: '👍' })]);
+        chat.bubble(11).dispatchEvent(new chat.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        assert.equal(chat.doc.getElementById('chatContextReactions').hidden, true);
+        assert.equal(chat.doc.getElementById('chatContextMenu').style.display, 'block');
     });
 });

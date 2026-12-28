@@ -600,6 +600,8 @@
         '😱': 'Я в шоці', '😡': 'Злюся', '😍': 'В захваті', '😮‍💨': 'Видихнули'
     };
     var QUICK_REACTIONS = '👍 ❤️ 😂 🔥 👀 ✅ 👎 😏 😒 😬 👏 🎉 🫡 🚀 🪄 🏆 ☕ 🙏'.split(' ');
+    // One row above the message on a long press; the last button opens all of them.
+    var ROW_REACTIONS = '👍 ❤️ 😂 🔥 👏 🙏'.split(' ');
     var _emojiCells = new Map();
     var _emojiRequests = new Set();
     EMOJI_SHEETS.forEach(function (row, sheet) {
@@ -929,6 +931,30 @@
         if (window.ChatPopups) window.ChatPopups.keepInView(el, opts);
     }
 
+    // Below the message when there is room, else above it. Otherwise the message itself is lifted (`lift`)
+    // and stays between the reactions and the menu; only one too tall for that goes under the menu.
+    function _besideMessage(bubble, rowH, menuH, top, bottom) {
+        if (bubble.bottom + 8 + menuH <= bottom && bubble.bottom >= top + rowH) {
+            return { side: 'bottom', menuTop: bubble.bottom + 8, rowTop: Math.max(top, bubble.top - rowH) };
+        }
+        if (bubble.top - 8 - menuH - rowH >= top) {
+            return { side: 'top', menuTop: bubble.top - 8 - menuH, rowTop: bubble.top - 8 - menuH - rowH };
+        }
+        var height = bubble.bottom - bubble.top;
+        var highest = Math.max(top + rowH, _messagesEl.getBoundingClientRect().top + 4);
+        var low = Math.min(menuH, bottom - highest - height - 8);
+        if (low >= 180) {
+            var place = bottom - low - 8 - height;
+            return { side: 'clamped', menuTop: bottom - low, maxHeight: low < menuH ? low : 0, rowTop: place - rowH, lift: place - bubble.top };
+        }
+        var room = bottom - top - rowH;
+        var menuTop = Math.max(top + rowH, bottom - menuH);
+        return {
+            side: 'clamped', menuTop: menuTop, maxHeight: menuH > room ? room : 0,
+            rowTop: Math.max(top, Math.min(bubble.top, menuTop) - rowH)
+        };
+    }
+
     function _positionChatContextMenu(event, anchorEl) {
         if (!_contextMenu) return;
         var padding = 10;
@@ -940,6 +966,7 @@
 
         _contextMenu.style.position = 'fixed';
         _contextMenu.style.maxWidth = 'calc(100vw - ' + (padding * 2) + 'px)';
+        _contextMenu.style.maxHeight = '';
         _contextMenu.style.left = '0px';
         _contextMenu.style.top = '0px';
         _contextMenu.style.display = 'block';
@@ -970,10 +997,40 @@
             placementY = 'clamped';
         }
 
+        var rowH = _contextReactions && !_contextReactions.hidden ? _contextReactions.offsetHeight + 8 : 0;
+        // A finger covers the place it pressed: the message stays visible between the reactions and the menu.
+        if (event.beside && anchorEl) {
+            var bubbleEl = anchorEl.querySelector('.chat-bubble') || anchorEl;
+            bubbleEl.style.translate = '';
+            var bubble = bubbleEl.getBoundingClientRect();
+            var beside = _besideMessage(bubble, rowH, menuH, padding, viewportH - padding);
+            preferredX = anchorEl.classList.contains('own') ? bubble.right - menuW : bubble.left;
+            preferredY = beside.menuTop;
+            if (beside.maxHeight) {
+                menuH = beside.maxHeight;
+                _contextMenu.style.maxHeight = menuH + 'px';
+            }
+            placementY = beside.side;
+            if (beside.lift) bubbleEl.style.translate = '0 ' + beside.lift + 'px';
+        } else {
+            preferredY = Math.max(preferredY, padding + rowH);
+            if (preferredY + menuH > viewportH - padding) {
+                menuH = viewportH - padding - preferredY;
+                _contextMenu.style.maxHeight = menuH + 'px';
+            }
+        }
+
         var maxX = Math.max(padding, viewportW - menuW - padding);
         var maxY = Math.max(padding, viewportH - menuH - padding);
         _contextMenu.style.left = _clampNumber(preferredX, padding, maxX) + 'px';
-        _contextMenu.style.top = _clampNumber(preferredY, padding, maxY) + 'px';
+        var top = _clampNumber(preferredY, padding, maxY);
+        _contextMenu.style.top = top + 'px';
+        if (rowH) {
+            var rowW = _contextReactions.offsetWidth;
+            var rowX = event.beside && anchorEl.classList.contains('own') ? preferredX + menuW - rowW : preferredX;
+            _contextReactions.style.left = _clampNumber(rowX, padding, Math.max(padding, viewportW - rowW - padding)) + 'px';
+            _contextReactions.style.top = (event.beside ? beside.rowTop : top - rowH) + 'px';
+        }
         _contextMenu.dataset.placementX = placementX;
         _contextMenu.dataset.placementY = placementY;
         _contextMenu.style.visibility = '';
@@ -3815,6 +3872,7 @@
 
     // Context menu (right-click on messages)
     var _contextMenu = document.getElementById('chatContextMenu');
+    var _contextReactions = document.getElementById('chatContextReactions');
     // One owner for the quick bar, message menu and reaction picker. A hover
     // never takes a history entry. A tap or keyboard opening participates in ChatLayers.
     var _messageSurface = null;
@@ -3842,6 +3900,10 @@
         current.el.classList.remove('show-actions');
         if (current.node === _contextMenu) {
             _contextMenu.style.display = 'none';
+            _contextReactions.hidden = true;
+            _messagesEl.classList.remove('has-message-menu');
+            current.el.classList.remove('has-menu');
+            current.el.querySelector('.chat-bubble').style.translate = '';
             _extra.hidden = true;
             _moreActions.setAttribute('aria-expanded', 'false');
             var trigger = current.el.querySelector('.chat-msg-actions [data-action="more"]');
@@ -3890,9 +3952,14 @@
         _messageSurface = { el: el, node: node, hover: hover, id: el.dataset.messageId, sameScroll: _menuScrollGuard(el) };
     }
 
+    function _inMessageSurface(target) {
+        return _messageSurface.node.contains(target) ||
+            (_messageSurface.node === _contextMenu && _contextReactions.contains(target));
+    }
+
     function _messageOutside(e) {
         var current = _messageSurface;
-        if (!current || current.node.contains(e.target)) return;
+        if (!current || _inMessageSurface(e.target)) return;
         if (current.node.classList.contains('chat-msg-actions') && current.el === e.target) return;
         _closeMessageSurface(false);
     }
@@ -3908,7 +3975,7 @@
         _closePlusMenu(false);
     }
     window.addEventListener('scroll', function (e) {
-        if (_messageSurface && _messageSurface.node.contains(e.target)) return;
+        if (_messageSurface && _inMessageSurface(e.target)) return;
         if (e.target !== document && e.target !== document.body && e.target !== document.documentElement &&
             !(e.target.closest && e.target.closest('#chatMessages,#chatChannelsList,.chat-layout'))) return;
         if (e.target.closest && e.target.closest('#chatMoreMenu,#chatStatusPicker,.chat-wallpaper-popup,#chatPlusMenu')) return;
@@ -3948,7 +4015,8 @@
         // A deleted message has no actions: the browser's own menu may open instead.
         if (!_validMessage(msgEl)) { _dismissMessage(); return; }
         e.preventDefault();
-        _openMessageContextMenu(msgEl, e);
+        // Android asks for the menu itself, sometimes before our own long press.
+        _openMessageContextMenu(msgEl, { clientX: e.clientX, clientY: e.clientY, beside: e.pointerType === 'touch' });
     });
 
     // Touch screens have no right click (iOS Safari never fires contextmenu):
@@ -3975,7 +4043,7 @@
                 if (!_validMessage(msgEl)) return;
                 suppressClick = true;
                 if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
-                _openMessageContextMenu(msgEl, { clientX: startX, clientY: startY });
+                _openMessageContextMenu(msgEl, { clientX: startX, clientY: startY, beside: true });
             }, 450);
         }, { passive: true });
         container.addEventListener('touchmove', function (e) {
@@ -4025,9 +4093,10 @@
             hasThread: hasThread
         }, _messageMenuChat());
         if (!actions.length || !_validMessage(msgEl)) { _dismissMessage(); return; }
+        var canReact = actions.indexOf('react') !== -1;
         // Direct entry (right-click / long press) has no quick bar. Keep fallbacks there.
         if (e.fromQuick) {
-            var quick = { reply: 'reply', react: 'react', forward: 'forward', 'create-task': 'ai-task' };
+            var quick = { reply: 'reply', forward: 'forward', 'create-task': 'ai-task' };
             actions = actions.filter(function (name) {
                 if (!quick[name]) return true;
                 var button = msgEl.querySelector('.chat-msg-actions [data-action="' + quick[name] + '"]');
@@ -4054,11 +4123,51 @@
         _moreActions.style.display = Array.from(_extra.children).some(function (item) {
             return item.style.display !== 'none';
         }) ? 'flex' : 'none';
-        _messageSurface.point = { clientX: e.clientX, clientY: e.clientY };
+        _messageSurface.point = { clientX: e.clientX, clientY: e.clientY, beside: e.beside === true };
+        _paintMenuReactions(msgEl, canReact);
+        _messagesEl.classList.add('has-message-menu');
+        msgEl.classList.add('has-menu');
         _positionChatContextMenu(e, msgEl);
         _contextMenu.scrollTop = 0;
         _contextItems()[0].focus({ preventScroll: true });
     }
+
+    // The person's own reactions are pressed: another tap takes one off.
+    function _paintMenuReactions(msgEl, canReact) {
+        _contextReactions.hidden = !canReact;
+        _contextReactions.replaceChildren();
+        if (!canReact) return;
+        var own = Array.from(msgEl.querySelectorAll('.chat-reaction-chip.own')).map(function (chip) { return chip.dataset.emoji; });
+        ROW_REACTIONS.forEach(function (emoji) {
+            var btn = document.createElement('button');
+            btn.className = 'chat-emoji-btn';
+            _emojiButton(btn, emoji);
+            btn.setAttribute('aria-pressed', String(own.indexOf(emoji) !== -1));
+            btn.addEventListener('click', function () {
+                _closeMessageSurface(true);
+                _toggleReaction(msgEl.dataset.messageId, emoji);
+            });
+            _contextReactions.appendChild(btn);
+        });
+        var all = document.createElement('button');
+        all.type = 'button';
+        all.className = 'chat-emoji-btn chat-context-all';
+        all.dataset.action = 'react';
+        all.title = 'Усі реакції';
+        all.setAttribute('aria-label', 'Усі реакції');
+        all.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+        all.addEventListener('click', function () {
+            _closeMessageSurface(true);
+            _reactFromContext();
+        });
+        _contextReactions.appendChild(all);
+    }
+    if (_contextReactions) _contextReactions.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        var next = document.activeElement[e.key === 'ArrowRight' ? 'nextElementSibling' : 'previousElementSibling'];
+        e.preventDefault();
+        if (next) next.focus();
+    });
 
     function _contextItems() {
         return Array.from(_contextMenu.querySelectorAll('button')).filter(function (item) {
@@ -4109,9 +4218,6 @@
                     break;
                 case 'pin':
                     _pinFromContext();
-                    break;
-                case 'react':
-                    _reactFromContext();
                     break;
                 case 'delete':
                     _deleteFromContext();
@@ -7565,21 +7671,40 @@
 
     }
 
-    async function _toggleReaction(messageId, emoji) {
-        try {
-            var msgEl = _bubbleById(messageId);
-            var existingChip = msgEl && Array.from(msgEl.querySelectorAll('.chat-reaction-chip.own')).some(function (chip) {
-                return chip.dataset.emoji === emoji;
-            });
+    // What was asked for and has not come back yet: a quick second tap must undo the first one.
+    var _askedReactions = new Map();
 
-            if (existingChip) {
-                await _api('DELETE', '/messages/' + messageId + '/reactions/' + encodeURIComponent(emoji));
-            } else {
-                await _api('POST', '/messages/' + messageId + '/reactions', { emoji: emoji });
-            }
-        } catch (err) {
+    async function _toggleReaction(messageId, emoji) {
+        var key = messageId + ' ' + emoji;
+        var asked = _askedReactions.get(key);
+        var msgEl = _bubbleById(messageId);
+        var on = asked ? !asked.on : !(msgEl && Array.from(msgEl.querySelectorAll('.chat-reaction-chip.own')).some(function (chip) {
+            return chip.dataset.emoji === emoji;
+        }));
+        var mine = { on: on };
+        mine.done = (asked ? asked.done : Promise.resolve()).then(function () {
+            return on
+                ? _api('POST', '/messages/' + messageId + '/reactions', { emoji: emoji })
+                : _api('DELETE', '/messages/' + messageId + '/reactions/' + encodeURIComponent(emoji));
+        }).catch(function (err) {
             console.error('[Chat] Reaction error:', err);
-        }
+            showNotification(err && err.status === 403 ? err.message
+                : on ? 'Реакцію не поставлено. Спробуйте ще раз.' : 'Реакцію не знято. Спробуйте ще раз.', 'error');
+            if (_askedReactions.get(key) === mine) _askedReactions.delete(key);
+        });
+        _askedReactions.set(key, mine);
+        await mine.done;
+        // The chip itself arrives with the live event; without it the screen decides again.
+        setTimeout(function () { if (_askedReactions.get(key) === mine) _askedReactions.delete(key); }, 3000);
+    }
+
+    function _reactionArrived(messageId, reactions) {
+        _askedReactions.forEach(function (asked, key) {
+            var split = key.indexOf(' ');
+            if (key.slice(0, split) !== String(messageId)) return;
+            var has = (reactions || []).some(function (r) { return r.emoji === key.slice(split + 1) && String(r.userId) === _currentUserId; });
+            if (has === asked.on) _askedReactions.delete(key);
+        });
     }
 
     // ==========================================
@@ -9377,6 +9502,7 @@
         var msgEl = _bubbleById(payload.messageId);
         if (!msgEl) return;
 
+        _reactionArrived(payload.messageId, payload.reactions);
         _growMessage(msgEl, function () { _paintReactions(msgEl, payload); });
     }
 
@@ -11068,6 +11194,18 @@
         // WebKit can redirect the click from a short reply to the nearby
         // quote button. Keep the actual touch target for this click only.
         var touchedTextId = null;
+        var tapTimer = null;
+        document.addEventListener('pointerdown', function () { clearTimeout(tapTimer); }, true);
+        window.addEventListener('chat:channel-selected', function () { clearTimeout(tapTimer); });
+        if (window.ChatDoubleTap) window.ChatDoubleTap.watch(_messagesEl, function (target) {
+            var message = target.closest('.chat-bubble') && target.closest('.chat-message');
+            return message && _validMessage(message) && message.querySelector('.chat-msg-actions [data-action="react"]') ? message : null;
+        }, function (message) {
+            clearTimeout(tapTimer);
+            _dismissMessage();
+            if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
+            _toggleReaction(message.dataset.messageId, '👍');
+        });
         _messagesEl.addEventListener('touchstart', function (e) {
             var text = e.target.closest && e.target.closest('.chat-bubble-content');
             var message = text && text.closest('.chat-message');
@@ -11101,6 +11239,20 @@
         _messagesEl.addEventListener('focusin', function (e) {
             if (e.target.matches('.chat-message:focus-visible')) _showQuickActions(e.target, false);
         });
+        // The browser may give the tap on a text to the reaction below it: that is still a tap on the text.
+        _messagesEl.addEventListener('click', function (e) {
+            var chip = e.detail && touchedTextId && e.target.closest('.chat-reaction-chip');
+            if (!chip || chip.closest('.chat-message').dataset.messageId !== touchedTextId) return;
+            e.stopPropagation();
+            _tapMessage(chip.closest('.chat-message'), true);
+            touchedTextId = null;
+        }, true);
+        function _tapMessage(message, touch) {
+            clearTimeout(tapTimer);
+            // The second tap of a like may follow: the buttons wait, or they would blink under the finger.
+            if (touch) tapTimer = setTimeout(function () { _showQuickActions(message, false); }, 250);
+            else _showQuickActions(message, false);
+        }
         _messagesEl.addEventListener('click', function (e) {
             var quote = e.target.closest('button.chat-reply-block');
             var textId = touchedTextId;
@@ -11123,7 +11275,7 @@
                 return;
             }
             if (!e.target.closest('button,a,input,textarea,video,audio,.chat-avatar,.chat-bubble-username,.chat-voice-player,.chat-emoji-picker')) {
-                _showQuickActions(e.target.closest('.chat-message'), false);
+                _tapMessage(e.target.closest('.chat-message'), Boolean(textId) || e.pointerType === 'touch');
             }
         });
         _messagesEl.addEventListener('keydown', function (e) {

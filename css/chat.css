@@ -3279,7 +3279,7 @@ body.dark-mode {
 .chat-reaction-chip::after {
     content: "";
     position: absolute;
-    inset: -11px -2px -10px;
+    inset: -5px -2px -13px;
 }
 
 .chat-reaction-chip:hover {
@@ -4164,6 +4164,52 @@ body.dark-mode .chat-shift-mark.on-shift {
     overflow-y: auto;
     overscroll-behavior: contain;
     animation: chatPop 0.2s cubic-bezier(0.22,1,0.36,1);
+}
+
+.chat-context-reactions {
+    position: fixed;
+    z-index: 201;
+    display: flex;
+    max-width: calc(100vw - 20px);
+    padding: 4px 6px;
+    border-radius: 26px;
+    background: var(--white);
+    box-shadow: 0 8px 30px rgba(0,0,0,0.12),0 0 0 0.5px rgba(0,0,0,0.04);
+    animation: chatPop 0.2s cubic-bezier(0.22,1,0.36,1);
+}
+
+.chat-context-reactions[hidden] {
+    display: none;
+}
+
+.chat-context-reactions > button {
+    flex: 0 1 44px;
+    min-width: 0;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: none;
+    color: var(--gray-600);
+    font-size: 27px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+}
+
+.chat-context-reactions > button[aria-pressed="true"] {
+    background: var(--chat-accent-soft);
+}
+
+/* The pressed message stays clear while its menu is open. */
+#chatMessages.has-message-menu > .chat-message:not(.has-menu) {
+    opacity: 0.45;
+}
+
+#chatContextMenu [data-action="reply"] {
+    font-weight: 700;
+    color: var(--chat-accent-strong, var(--primary-dark));
 }
 
 .chat-context-menu[data-placement-x="left"],
@@ -6042,6 +6088,7 @@ body.dark-mode .chat-msg-actions {
     box-shadow: 0 4px 16px rgba(0,0,0,0.35),0 0 0 0.5px rgba(255,255,255,0.06);
 }
 
+body.dark-mode .chat-context-reactions,
 body.dark-mode .chat-context-menu {
     background: #2a2a3e;
     box-shadow: 0 8px 30px rgba(0,0,0,0.4),0 0 0 0.5px rgba(255,255,255,0.06);

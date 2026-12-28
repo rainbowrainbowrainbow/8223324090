@@ -78,6 +78,7 @@ const {
     replaceCustomerChildren,
     buildCustomerChildrenProjection,
     buildLegacyChildSnapshot,
+    savedChildName,
     customerChildrenNameDisplay,
     customerChildrenBirthdayDisplay,
     isCustomerChildrenStorageMissing
@@ -1947,12 +1948,13 @@ async function syncLeadCelebrantsToCustomerChildren(queryable, lead = {}, custom
             { client: queryable }
         );
 
-        const firstChildName = legacyChildSnapshot.childName;
         const updated = await queryable.query(
             `UPDATE customers
              SET child_name = CASE
                      WHEN lead_id = $4 THEN $1
                      WHEN NULLIF(child_name, '') IS NULL THEN $1
+                     -- The name came from this lead and may have been removed on the card.
+                     WHEN LOWER(BTRIM(child_name)) = LOWER(BTRIM($5::text)) THEN $1
                      ELSE child_name
                  END,
                  updated_at = CASE
@@ -1962,7 +1964,7 @@ async function syncLeadCelebrantsToCustomerChildren(queryable, lead = {}, custom
              WHERE id = $2
                AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
              RETURNING *`,
-            [firstChildName || null, customerId, normalizedBusinessContext, leadId]
+            [savedChildName(savedChildren, legacyChildSnapshot.childName, normalizedBusinessContext), customerId, normalizedBusinessContext, leadId, legacyChildSnapshot.childName]
         );
         const nextCustomer = updated.rows[0] || customer;
         nextCustomer.children = buildCustomerChildrenProjection(nextCustomer, savedChildren);

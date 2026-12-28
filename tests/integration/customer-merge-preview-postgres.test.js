@@ -383,6 +383,12 @@ test('removing children on the card: education is explained, a removal survives 
     await mergeCustomers(pool, 1, 2, 'event_genix');
     await syncLeadChildren(pool, 1, [a, b]);
     assert.deepEqual(await childIds(pool, 1), { 'Fixture B': kept });
+
+    // The lead renames the grouped child: the row stays for review, the new name gets its own.
+    await syncLeadChildren(pool, 1, [a, { name: 'Fixture Bb' }]);
+    const renamed = await listCustomerChildren(1, 'event_genix', { pool });
+    assert.deepEqual(renamed.map(row => [row.name, row.needsReview]), [['Fixture B', true], ['Fixture Bb', false]]);
+    assert.equal(String(renamed[0].id), kept);
 });
 
 test('parallel saves neither duplicate a child nor block each other (real tables)', { timeout: 60000 }, async t => {

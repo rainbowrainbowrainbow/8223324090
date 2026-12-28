@@ -83,20 +83,28 @@ backfill of guessed links.
 Traps found in the current code:
 
 - Fixed in step 1: lead sync used to delete and re-insert children, changing their ids. Now a
-  child keeps its id when the name or the birthday still matches one row unambiguously. An equal
-  birthday counts only when the names look like a typo or a shortened form: otherwise it may be a
-  twin, who must not inherit an allergy or a group. In doubt a new row is created. A child removed
-  from the lead is deleted as before, unless it belongs to an education group or has attendance.
-  New tables that reference a child must be added to that check.
+  child keeps its id when one row matches unambiguously. Names are never guessed: they are equal
+  only after normalising case, spaces, apostrophes and word order. The same birthday with another
+  name is always a new row, because it may be a twin who must not inherit an allergy or a group.
+  A birthday alone matches only when one side has no name.
+- Accepted consequence: correcting a child's name in the lead creates a new row. The old row is
+  deleted only if it holds nothing of its own. If it has dietary data, an education group or
+  attendance, a booking, or edits made on the card, it stays on the card marked
+  `needs_review` / `missing_in_source` in `source_payload`, for a person to sort out. The mark is
+  cleared when the lead lists that child again. New tables that reference a child must be added
+  to that check.
 - Fixed in step 1: a synced child edited on the customer card was added again by the next lead
   save. Fields changed on the card win; the lead can still update the others but not erase them.
 - Fixed in step 1: a child removed on the card came back with the next lead save. The removal is
   kept in `customer_child_removals` (migration 519) until the lead stops listing the child, so
   removing it from the lead, saving and adding it again brings it back, as does adding it on the
-  card. Removing a child in an education group on the card answers 409 with an explanation.
+  card. `customers.child_name` follows the children really left on the card, so a removed only
+  child does not come back through it. Removing a child in an education group on the card answers
+  409 with an explanation, and the form puts the row back with all its data.
 - One child can still have several rows: the same child in two leads of a family, a lead changed
-  after a manual review, or a row created in doubt. The queue must make one call: group children of
-  a customer by birthday and name, and treat a refusal for one row as a refusal for the group.
+  after a manual review, or a renamed child whose old row waits for review. The queue must make
+  one call: group children of a customer by birthday and name, and treat a refusal for one row as
+  a refusal for the group.
 - `queryUpcomingBirthdayRows` and `queryCustomersByChildBirthday` return rows that a manual review
   already replaced. Use `birthdayChildrenSql` from `services/customerBirthdaySegments.js`, which
   leaves them out.

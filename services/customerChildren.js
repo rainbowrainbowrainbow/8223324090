@@ -482,7 +482,7 @@ async function deleteCardChildren(client, { id, ctx, rows }) {
         const name = rows.find(row => String(row.id) === blockedId)?.name;
         throw new CustomerChildrenError(
             `${name ? `Дитину «${name}»` : 'Дитину'} не можна прибрати з картки: вона є в навчальній групі або журналі відвідування. `
-            + 'Зміни не збережено. Поверніть дитину до списку й збережіть ще раз.',
+            + 'Зміни не збережено.',
             { status: 409, code: 'CUSTOMER_CHILD_IN_USE', details: { childId: blockedId ? Number(blockedId) : null } }
         );
     }
@@ -544,7 +544,7 @@ async function removedOnCardIndexes(client, { id, ctx, leadId, children, matches
 }
 
 function isSameRemovedChild(child, removed) {
-    const [name, removedName] = [customerChildNameKey(child), customerChildNameKey(removed)];
+    const [name, removedName] = [childIdentityName(child), childIdentityName(removed)];
     const [birthday, removedBirthday] = [dateOnlyFromRow(child.birthday), dateOnlyFromRow(removed.birthday)];
     if (!name && !birthday) {
         return !removedName && !removedBirthday
@@ -552,10 +552,7 @@ function isSameRemovedChild(child, removed) {
             && (child.note || null) === (removed.note || null);
     }
     if (birthday && removedBirthday && birthday !== removedBirthday) return false;
-    if (name && removedName) {
-        return name === removedName || Boolean(birthday && removedBirthday && areNamesAlike(name, removedName));
-    }
-    return Boolean(birthday && removedBirthday) && !name && !removedName;
+    return name === removedName;
 }
 
 /**
@@ -650,37 +647,15 @@ function editedRowSource(row) {
     return payload.child_age ? sourceChildSnapshot({ ageSnapshot: payload.child_age }) : null;
 }
 
-const TYPO_LETTER_GROUPS = Object.freeze(['ао', 'иіїйы', 'еєэё', 'гґх', 'сз', 'iy', 'ae']);
-
 /**
- * Whether two different names look like one name with a typo or a shortened form.
- * Used only next to an equal birthday, where the alternative is a twin, so it
- * refuses real name pairs: changed first or last letters (Саша / Паша, Олександр /
- * Олександра), short names (Дана / Діана) and unrelated letters (Аліна / Аріна).
+ * The same name written differently: letter case, spaces, apostrophes, word order.
+ * Anything else is another name. Never guess at typos or short forms here: with an
+ * equal birthday the other name may belong to a twin.
  */
-function areNamesAlike(left, right) {
-    const clean = value => customerChildNameKey({ name: value }).replace(/[^\p{L}\s]/gu, '');
-    const [short, long] = [clean(left), clean(right)].sort((a, b) => a.length - b.length);
-    if (!short) return false;
-    if (short === long) return true;
-    const isLetter = char => Boolean(char) && /\p{L}/u.test(char);
-    if (long.startsWith(short) && short.length >= 4) {
-        const feminine = /[аяa]$/u.test(long) && !/[аяa]$/u.test(short);
-        return !isLetter(long[short.length]) || !feminine;
-    }
-    const at = [...short].findIndex((char, index) => char !== long[index]);
-    if (at <= 0) return false;
-    const inside = (text, index) => isLetter(text[index - 1]) && isLetter(text[index + 1]);
-    if (long.length === short.length + 1) {
-        return short.slice(at) === long.slice(at + 1) && inside(long, at)
-            && (short.length >= 5 || long[at] === long[at - 1]);
-    }
-    if (long.length !== short.length || short.length < 5 || !inside(short, at)) return false;
-    if (short.slice(at + 1) === long.slice(at + 1)) {
-        return TYPO_LETTER_GROUPS.some(group => group.includes(short[at]) && group.includes(long[at]));
-    }
-    return inside(short, at + 1) && short[at] === long[at + 1] && short[at + 1] === long[at]
-        && short.slice(at + 2) === long.slice(at + 2);
+function childIdentityName(child = {}) {
+    return customerChildNameKey(child).normalize('NFC')
+        .replace(/['’‘ʼʹ`´"]/g, '')
+        .split(' ').filter(Boolean).sort().join(' ');
 }
 
 /**
@@ -692,7 +667,7 @@ function areNamesAlike(left, right) {
  */
 function matchSourceChildren(rows, edited, children) {
     const matches = new Array(children.length).fill(null);
-    const nameKey = customerChildNameKey;
+    const nameKey = childIdentityName;
     const birthdayKey = child => dateOnlyFromRow(child.birthday);
     const isBlank = child => !nameKey(child) && !birthdayKey(child);
     const identityKey = child => (isBlank(child) ? null : JSON.stringify([nameKey(child), birthdayKey(child)]));
@@ -728,12 +703,12 @@ function matchSourceChildren(rows, edited, children) {
     const same = keyOf => (child, row) => Boolean(keyOf(child)) && views.get(row).some(view => keyOf(view) === keyOf(child));
     const namesAgree = (child, row) => {
         const known = views.get(row).map(nameKey).filter(Boolean);
-        return !nameKey(child) || !known.length || known.some(name => areNamesAlike(name, nameKey(child)));
+        return !nameKey(child) || !known.length || known.includes(nameKey(child));
     };
 
     pairInOrder(same(child => (nameKey(child) && birthdayKey(child) ? identityKey(child) : null)));
     pair(same(nameKey));
-    // An equal birthday alone may be a twin, so the names must not disagree.
+    // An equal birthday alone may be a twin, so it only helps when a name is missing.
     pair((child, row) => same(birthdayKey)(child, row) && namesAgree(child, row));
 
     pairInOrder(same(child => (isBlank(child) ? JSON.stringify([child.ageSnapshot ?? null, child.note || null]) : null)));
@@ -747,7 +722,7 @@ function matchSourceChildren(rows, edited, children) {
             && Math.abs(Number(row.ageSnapshot) - Number(child.ageSnapshot)) > 1;
         if (!conflicts(nameKey) && !conflicts(birthdayKey) && !agesApart) matches[left[0]] = row;
     }
-    return matches;
+    return { matches, unmatched: free.filter(row => !matches.includes(row)) };
 }
 
 /**
@@ -755,8 +730,9 @@ function matchSourceChildren(rows, edited, children) {
  * with that source. Known children are updated in place and keep their id. A row
  * edited on the customer card keeps the edited fields; the source may still change
  * the others, and a child removed on the card stays removed. Only synced rows whose
- * child is gone from the source are deleted, and never a child who belongs to an
- * education group or its attendance history.
+ * child is gone from the source are deleted. A child with data of its own (allergy,
+ * booking, card edits, education group or attendance) stays and is marked for manual
+ * review, because the lead may only have renamed it.
  */
 async function syncSourceChildren(client, { id, ctx, sourceKind, sourceLeadId, sourceBookingId, sortOrderBase, children, payloadFor }) {
     // Unlike listCustomerChildren this reports missing storage: callers recover with
@@ -764,11 +740,16 @@ async function syncSourceChildren(client, { id, ctx, sourceKind, sourceLeadId, s
     const all = await selectCustomerChildren(client, id, ctx, { lock: true });
     const rows = all.filter(row => row.sourceKind === sourceKind && (!sourceLeadId || Number(row.leadId) === sourceLeadId));
     const edited = all.filter(row => isEditedSourceRow(row, sourceKind, sourceLeadId));
-    const matches = matchSourceChildren(rows, edited, children);
+    const { matches, unmatched } = matchSourceChildren(rows, edited, children);
     const removed = sourceLeadId && sourceKind === 'lead_celebrant'
         ? await removedOnCardIndexes(client, { id, ctx, leadId: sourceLeadId, children, matches })
         : new Set();
-    const keptIds = matches.filter(row => row && !edited.includes(row)).map(row => row.id);
+    // Clearing the legacy card fields is a person removing the child; a lead or
+    // another child in those fields is not.
+    const ownDataStays = Boolean(sourceLeadId) || children.length > 0;
+    const keptIds = rows
+        .filter(row => matches.includes(row) || (ownDataStays && hasOwnChildData(row)))
+        .map(row => row.id);
 
     const params = [id, ctx, sourceKind];
     const leadFilter = sourceLeadId ? `AND lead_id = $${params.push(sourceLeadId)}` : '';
@@ -787,6 +768,11 @@ async function syncSourceChildren(client, { id, ctx, sourceKind, sourceLeadId, s
            ${historyFilter}`,
         params
     );
+    const dropped = [
+        ...rows.filter(row => !matches.includes(row)),
+        ...unmatched.filter(row => edited.includes(row))
+    ];
+    for (const row of dropped) await markForReview(client, { id, ctx, row, sourceLeadId });
 
     for (const [index, child] of children.entries()) {
         if (removed.has(index)) continue;
@@ -806,6 +792,30 @@ async function syncSourceChildren(client, { id, ctx, sourceKind, sourceLeadId, s
     }
 }
 
+function hasOwnChildData(row) {
+    return Boolean(row.dietaryTags.length || row.dietaryNote || row.bookingId);
+}
+
+/**
+ * Marks a row whose child the source no longer lists. Rows deleted just before are
+ * simply not found. A row is marked once: a card save clears the mark for good.
+ */
+async function markForReview(client, { id, ctx, row, sourceLeadId }) {
+    const previous = jsonObject(row.sourcePayload.previous_source_payload, null);
+    if (row.superseded || row.sourcePayload.missing_in_source || previous?.missing_in_source) return;
+    const payload = { ...row.sourcePayload, needs_review: true, missing_in_source: true };
+    // One row per customer may hold the legacy fields, so a kept one steps aside.
+    const sourceKind = sourceLeadId ? row.sourceKind : `${row.sourceKind}_kept`;
+    await client.query(
+        `UPDATE customer_children
+         SET source_kind = $4, source_payload = $5::jsonb, updated_at = NOW()
+         WHERE id = $1
+           AND customer_id = $2
+           AND business_context = $3`,
+        [row.id, id, ctx, sourceKind, JSON.stringify(payload)]
+    );
+}
+
 function isEditedSourceRow(row, sourceKind, sourceLeadId) {
     return Boolean(sourceLeadId) && Number(row.leadId) === sourceLeadId
         && row.sourceKind !== sourceKind
@@ -818,14 +828,16 @@ async function updateEditedChild(client, { id, ctx, row, child }) {
     const shown = sourceChildSnapshot(row);
     // A value erased in the lead does not erase it on a card people maintain.
     for (const field of SOURCE_FIELDS) after[field] = after[field] ?? before[field] ?? null;
-    if (SOURCE_FIELDS.every(field => before[field] === after[field])) return;
+    const { missing_in_source: marked, ...cardPayload } = row.sourcePayload;
+    if (marked) delete cardPayload.needs_review;
+    if (!marked && SOURCE_FIELDS.every(field => before[field] === after[field])) return;
 
     const next = { ...row };
     for (const field of SOURCE_FIELDS) {
         if (before[field] === shown[field]) next[field] = after[field];
     }
     const payload = {
-        ...row.sourcePayload,
+        ...cardPayload,
         previous_source_payload: { ...jsonObject(row.sourcePayload.previous_source_payload, {}), source_child: after }
     };
     await updateSourceChild(client, { id, ctx, row, child: next, payload, sortOrder: row.sortOrder });
@@ -1000,6 +1012,15 @@ function buildCustomerChildrenProjection(customerRow = {}, canonicalRows = []) {
     return rows.length ? projection : buildLegacyChildProjection(customerRow);
 }
 
+/**
+ * The customers.child_name snapshot after a lead sync: the lead's child if it is
+ * really on the card, otherwise the first named child there, otherwise nothing.
+ */
+function savedChildName(savedChildren, leadChildName, businessContext = DEFAULT_BUSINESS_CONTEXT) {
+    const names = buildCustomerChildrenProjection({ businessContext }, savedChildren).map(child => child.name).filter(Boolean);
+    return names.find(name => name === leadChildName) || names[0] || null;
+}
+
 function buildLegacyChildSnapshot(children = [], fallback = {}) {
     const rows = Array.isArray(children) ? children : [];
     const first = rows.find(child => {
@@ -1078,6 +1099,7 @@ module.exports = {
     replaceCustomerChildren,
     buildCustomerChildrenProjection,
     buildLegacyChildSnapshot,
+    savedChildName,
     customerChildrenNameDisplay,
     customerChildrenBirthdayDisplay,
     customerChildrenFullDisplay,

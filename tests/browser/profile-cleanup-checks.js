@@ -202,6 +202,16 @@ async function verifySalary(page, origin, evidence) {
     assert.equal(await monthInput.getAttribute('max'), current);
     assert.equal(await page.getByRole('button', { name: 'Наступний місяць', exact: true }).isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: 'Поточний', exact: true }).isDisabled(), true);
+    // A dropped business profile request must not send a signed-in person to the login page.
+    let drops = 1;
+    await page.route('**/api/auth/business-profile?*', route => (drops-- > 0 ? route.abort() : route.continue()));
+    await page.goto(origin + '/profile?tab=salary&month=2025-12');
+    await panel.getByText('За цей місяць розрахунку ще немає.', { exact: true }).waitFor();
+    drops = Infinity;
+    await page.reload();
+    await page.locator('.auth-session-bootstrap-error').waitFor();
+    assert.equal(new URL(page.url()).pathname, '/profile');
+    await page.unroute('**/api/auth/business-profile?*');
     await page.unroute('**/api/auth/profile/me/salary?*');
 }
 

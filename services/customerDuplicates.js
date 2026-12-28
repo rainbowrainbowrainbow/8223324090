@@ -6,7 +6,6 @@
  * - Phones are compared by canonical digits (`0…` = `380…` = `+380 (..)`),
  *   only when both stored values are usable numbers; «Нема» never matches.
  * - Instagram is compared case-insensitively without leading `@`.
- * - Pairs marked «Це не дубль» are hidden (customer_duplicate_dismissals).
  * Read-only: nothing is merged or rewritten here (merge is Red CUSTOMER-MERGE).
  */
 
@@ -15,15 +14,6 @@ const { normalizedPhoneSql, validPhoneSql } = require('./phone');
 
 const DEFAULT_DUPLICATES_LIMIT = 100;
 const MAX_DUPLICATES_LIMIT = 200;
-
-class CustomerDuplicateError extends Error {
-    constructor(message, { status = 400, code = 'invalid_duplicate_pair' } = {}) {
-        super(message);
-        this.name = 'CustomerDuplicateError';
-        this.status = status;
-        this.code = code;
-    }
-}
 
 function boundedInt(value, fallback, min, max) {
     const parsed = Number.parseInt(value, 10);
@@ -83,12 +73,6 @@ function buildCustomerDuplicatesQuery({ businessContext = DEFAULT_BUSINESS_CONTE
             JOIN customers c2 ON c2.id = best.id2
             WHERE COALESCE(c1.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
               AND COALESCE(c2.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
-              AND NOT EXISTS (
-                  SELECT 1 FROM customer_duplicate_dismissals d
-                  WHERE d.business_context = $1
-                    AND d.customer_id_low = best.id1
-                    AND d.customer_id_high = best.id2
-              )
             ORDER BY c1.id, c2.id
             LIMIT ${page.limit + 1} OFFSET ${page.offset}`
     };
@@ -107,58 +91,10 @@ async function findCustomerDuplicates(queryable, options = {}) {
     };
 }
 
-function normalizeDuplicatePair(body = {}) {
-    const a = Number.parseInt(body.id1 ?? body.customerId, 10);
-    const b = Number.parseInt(body.id2 ?? body.otherCustomerId, 10);
-    if (!Number.isInteger(a) || !Number.isInteger(b) || a <= 0 || b <= 0 || a === b) {
-        throw new CustomerDuplicateError('Потрібні два різні клієнти');
-    }
-    return { low: Math.min(a, b), high: Math.max(a, b) };
-}
-
-async function assertPairInBusiness(queryable, pair, businessContext) {
-    const result = await queryable.query(
-        `SELECT COUNT(*)::int AS found FROM customers
-         WHERE id = ANY($1::int[]) AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-        [[pair.low, pair.high], businessContext]
-    );
-    if ((result.rows[0]?.found || 0) !== 2) {
-        throw new CustomerDuplicateError('Клієнтів не знайдено', { status: 404, code: 'customer_not_found' });
-    }
-}
-
-/** «Це не дубль»: hide the pair from the duplicates list. Idempotent. */
-async function dismissCustomerDuplicate(queryable, { businessContext, body, userId = null }) {
-    const pair = normalizeDuplicatePair(body);
-    await assertPairInBusiness(queryable, pair, businessContext);
-    await queryable.query(
-        `INSERT INTO customer_duplicate_dismissals (business_context, customer_id_low, customer_id_high, dismissed_by)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (business_context, customer_id_low, customer_id_high) DO NOTHING`,
-        [businessContext, pair.low, pair.high, userId]
-    );
-    return { id1: pair.low, id2: pair.high, dismissed: true };
-}
-
-/** Undo «Це не дубль». Idempotent. */
-async function restoreCustomerDuplicate(queryable, { businessContext, body }) {
-    const pair = normalizeDuplicatePair(body);
-    await queryable.query(
-        `DELETE FROM customer_duplicate_dismissals
-         WHERE business_context = $1 AND customer_id_low = $2 AND customer_id_high = $3`,
-        [businessContext, pair.low, pair.high]
-    );
-    return { id1: pair.low, id2: pair.high, dismissed: false };
-}
-
 module.exports = {
-    CustomerDuplicateError,
     DEFAULT_DUPLICATES_LIMIT,
     MAX_DUPLICATES_LIMIT,
     buildCustomerDuplicatesQuery,
-    dismissCustomerDuplicate,
     findCustomerDuplicates,
-    normalizeDuplicatePair,
-    parseDuplicatesPage,
-    restoreCustomerDuplicate
+    parseDuplicatesPage
 };

@@ -1,25 +1,17 @@
 'use strict';
 
-// S1 clients/leads audit: the SQL of phone search, duplicates, «Це не дубль»
+// S1 clients/leads audit: the SQL of phone search, duplicates
 // and 29 February birthdays runs on real PostgreSQL. Synthetic data only.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { normalizePhone, normalizedPhoneSql, validPhoneSql } = require('../../services/phone');
 const { customerPhoneSearchSql } = require('../../services/customerSearchQuery');
-const {
-    dismissCustomerDuplicate,
-    findCustomerDuplicates,
-    restoreCustomerDuplicate
-} = require('../../services/customerDuplicates');
+const { findCustomerDuplicates } = require('../../services/customerDuplicates');
 const { daysUntilBirthday, daysUntilBirthdaySql } = require('../../services/birthdayDates');
-
-const MIGRATION = fs.readFileSync(path.join(__dirname, '..', '..', 'db', 'migrations', '461_customer_duplicate_dismissals.sql'), 'utf8');
 
 test('customer data quality SQL on real PostgreSQL', { timeout: 60000 }, async t => {
     const configuredUrl = process.env.CUSTOMER_DATA_TEST_DATABASE_URL;
@@ -45,8 +37,6 @@ test('customer data quality SQL on real PostgreSQL', { timeout: 60000 }, async t
         CREATE TABLE customers (id INT PRIMARY KEY, name TEXT, phone TEXT, instagram TEXT, business_context TEXT,
             total_bookings INT DEFAULT 0, total_spent INT DEFAULT 0, child_birthday DATE);
     `);
-    await pool.query(MIGRATION);
-    await pool.query(MIGRATION); // idempotent
 
     await pool.query(`INSERT INTO customers (id, name, phone, instagram, business_context) VALUES
         (1, 'Синтетика А', '+380671234567', NULL, 'event_genix'),
@@ -89,23 +79,6 @@ test('customer data quality SQL on real PostgreSQL', { timeout: 60000 }, async t
         const paged = await findCustomerDuplicates(pool, { businessContext: 'event_genix', limit: 2, offset: 1 });
         assert.deepEqual(paged.duplicates.map(r => `${r.id1}-${r.id2}`), ['1-3', '2-3']);
         assert.equal(paged.hasMore, true);
-    });
-
-    await t.test('«Це не дубль» hides a pair and can be undone; customers stay unchanged', async () => {
-        const before = (await pool.query('SELECT * FROM customers ORDER BY id')).rows;
-        await dismissCustomerDuplicate(pool, { businessContext: 'event_genix', body: { id1: 2, id2: 1 }, userId: 7 });
-        await dismissCustomerDuplicate(pool, { businessContext: 'event_genix', body: { id1: 1, id2: 2 }, userId: 7 });
-        let pairs = (await findCustomerDuplicates(pool, { businessContext: 'event_genix' })).duplicates.map(r => `${r.id1}-${r.id2}`);
-        assert.ok(!pairs.includes('1-2'));
-        assert.ok(pairs.includes('1-3'));
-        await assert.rejects(
-            dismissCustomerDuplicate(pool, { businessContext: 'event_genix', body: { id1: 1, id2: 8 } }),
-            error => error.status === 404
-        );
-        await restoreCustomerDuplicate(pool, { businessContext: 'event_genix', body: { id1: 1, id2: 2 } });
-        pairs = (await findCustomerDuplicates(pool, { businessContext: 'event_genix' })).duplicates.map(r => `${r.id1}-${r.id2}`);
-        assert.ok(pairs.includes('1-2'));
-        assert.deepEqual((await pool.query('SELECT * FROM customers ORDER BY id')).rows, before);
     });
 
     await t.test('29 February birthdays compute in leap and non-leap years', async () => {

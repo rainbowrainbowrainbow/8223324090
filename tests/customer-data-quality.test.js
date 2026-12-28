@@ -29,7 +29,6 @@ const { escapeCsvCell } = require('../services/csvCell');
 const { daysUntilBirthday, daysUntilBirthdaySql, birthdayInYear } = require('../services/birthdayDates');
 const {
     buildCustomerDuplicatesQuery,
-    normalizeDuplicatePair,
     parseDuplicatesPage,
     findCustomerDuplicates
 } = require('../services/customerDuplicates');
@@ -146,7 +145,7 @@ test('RFM and birthday lists are paged on the server', () => {
 
 // ---------- C-15 duplicates ----------
 
-test('duplicate query compares canonical phones, Instagram and skips dismissed pairs', () => {
+test('duplicate query compares canonical phones and Instagram', () => {
     const query = buildCustomerDuplicatesQuery({ businessContext: 'dar', limit: 10, offset: 20 });
     assert.deepEqual(query.params, ['dar']);
     assert.match(query.sql, /FROM customers c1/);
@@ -155,19 +154,15 @@ test('duplicate query compares canonical phones, Instagram and skips dismissed p
     assert.match(query.sql, /WHEN [^\n]+ ~ '\^0\[0-9\]\{9\}\$' THEN '38' \|\|/);
     assert.match(query.sql, /WHERE a\.phone_valid AND b\.phone_valid/);
     assert.match(query.sql, /regexp_replace\(TRIM\(COALESCE\(c1\.instagram, ''\)\), '\^@\+', ''\)/);
-    assert.match(query.sql, /customer_duplicate_dismissals d/);
+    assert.doesNotMatch(query.sql, /customer_duplicate_dismissals/);
     assert.match(query.sql, /LIMIT 11 OFFSET 20/);
     assert.doesNotMatch(query.sql, /LOWER\(TRIM\(c1\.phone\)\) = LOWER\(TRIM\(c2\.phone\)\)/);
 });
 
-test('duplicate paging and pair input are bounded', () => {
+test('duplicate paging is bounded', () => {
     assert.deepEqual(parseDuplicatesPage({}), { limit: 100, offset: 0 });
     assert.deepEqual(parseDuplicatesPage({ limit: '9999', offset: '-4' }), { limit: 200, offset: 0 });
     assert.deepEqual(parseDuplicatesPage({ limit: 'x; DROP', offset: '3' }), { limit: 100, offset: 3 });
-    assert.deepEqual(normalizeDuplicatePair({ id1: 42, id2: '41' }), { low: 41, high: 42 });
-    for (const body of [{}, { id1: 1, id2: 1 }, { id1: 'a', id2: 2 }, { id1: -1, id2: 2 }]) {
-        assert.throws(() => normalizeDuplicatePair(body), /Потрібні два різні клієнти/);
-    }
 });
 
 test('findCustomerDuplicates reports hasMore from one extra row', async () => {
@@ -240,7 +235,7 @@ test('QA records script is read-only', () => {
     }
 });
 
-// ---------- Routes: X-01 create, X-09 catalog, C-03, «Це не дубль» ----------
+// ---------- Routes: X-01 create, X-09 catalog, C-03 ----------
 
 function createRouter(state) {
     const auth = nativeRequire('../middleware/auth');
@@ -253,9 +248,6 @@ function createRouter(state) {
             },
             async query(sql, params) {
                 state.queries.push({ sql, params });
-                if (/SELECT COUNT\(\*\)::int AS found FROM customers/.test(sql)) return { rows: [{ found: state.found ?? 2 }] };
-                if (/INSERT INTO customer_duplicate_dismissals/.test(sql)) return { rows: [] };
-                if (/DELETE FROM customer_duplicate_dismissals/.test(sql)) return { rows: [] };
                 throw new Error('Unexpected query');
             }
         }
@@ -294,7 +286,7 @@ async function withServer(t, state) {
     return `http://127.0.0.1:${server.address().port}/api/customers`;
 }
 
-test('customer routes: phone, source, catalog, vCard import and «Це не дубль»', async t => {
+test('customer routes: phone, source, catalog and vCard import', async t => {
     const state = { connections: 0, queries: [] };
     const base = await withServer(t, state);
     const headers = { 'Content-Type': 'application/json', 'x-test-role': 'creator' };
@@ -342,20 +334,9 @@ test('customer routes: phone, source, catalog, vCard import and «Це не ду
         assert.equal(state.queries.length, 0);
     });
 
-    await t.test('«Це не дубль» stores a sorted pair for managers only', async () => {
-        assert.equal((await post('/duplicates/dismiss?businessContext=event_genix', { id1: 42, id2: 41 }, { 'x-test-role': 'reception' })).status, 403);
-        assert.equal((await post('/duplicates/dismiss?businessContext=event_genix', { id1: 41, id2: 41 })).status, 400);
+    await t.test('the «Це не дубль» routes are not shipped without their table', async () => {
         const res = await post('/duplicates/dismiss?businessContext=event_genix', { id1: 42, id2: 41 });
-        assert.equal(res.status, 200);
-        assert.deepEqual(await res.json(), { success: true, id1: 41, id2: 42, dismissed: true });
-        const insert = state.queries.find(q => /INSERT INTO customer_duplicate_dismissals/.test(q.sql));
-        assert.deepEqual(Array.from(insert.params), ['event_genix', 41, 42, 7]);
-        state.found = 1;
-        const foreign = await post('/duplicates/dismiss?businessContext=event_genix', { id1: 41, id2: 99 });
-        assert.equal(foreign.status, 404);
-        state.found = 2;
-        const undo = await fetch(base + '/duplicates/dismiss?businessContext=event_genix', { method: 'DELETE', headers, body: JSON.stringify({ id1: 41, id2: 42 }) });
-        assert.equal(undo.status, 200);
-        assert.equal((await undo.json()).dismissed, false);
+        assert.equal(res.status, 404);
+        assert.equal(state.queries.length, 0);
     });
 });

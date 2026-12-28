@@ -16,11 +16,8 @@ const { normalizePhone } = require('../services/phone');
 const { escapeCsvCell } = require('../services/csvCell');
 const { daysUntilBirthdaySql } = require('../services/birthdayDates');
 const {
-    CustomerDuplicateError,
-    dismissCustomerDuplicate,
     findCustomerDuplicates,
-    parseDuplicatesPage,
-    restoreCustomerDuplicate
+    parseDuplicatesPage
 } = require('../services/customerDuplicates');
 const {
     isSourceAvailableForBusiness,
@@ -1676,7 +1673,7 @@ router.get('/duplicates', async (req, res) => {
     try {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
-        // C-15: normalized phone + Instagram, without pairs marked «Це не дубль».
+        // C-15: normalized phone + Instagram.
         const page = await findCustomerDuplicates(pool, { businessContext, ...parseDuplicatesPage(req.query) });
         res.json({ success: true, ...page });
     } catch (err) {
@@ -1684,25 +1681,6 @@ router.get('/duplicates', async (req, res) => {
         res.status(500).json({ error: 'Internal server error' });
     }
 });
-
-async function handleDuplicateDismissal(req, res, action) {
-    const businessContext = ensureBusinessContext(req, res);
-    if (!businessContext) return;
-    try {
-        const pair = await action(pool, { businessContext, body: req.body || {}, userId: req.user?.id || null });
-        res.json({ success: true, ...pair });
-    } catch (err) {
-        if (err instanceof CustomerDuplicateError) {
-            return res.status(err.status).json({ success: false, code: err.code, error: err.message });
-        }
-        log.error('Customer duplicate mark failed', { code: err.code || 'UNKNOWN' });
-        res.status(500).json({ success: false, error: 'Не вдалося зберегти позначку. Спробуйте ще раз.' });
-    }
-}
-
-// «Це не дубль» — hides the pair; DELETE brings it back. No customer data changes.
-router.post('/duplicates/dismiss', requireMinRole('manager'), (req, res) => handleDuplicateDismissal(req, res, dismissCustomerDuplicate));
-router.delete('/duplicates/dismiss', requireMinRole('manager'), (req, res) => handleDuplicateDismissal(req, res, restoreCustomerDuplicate));
 
 router.get('/:primaryId/merge-preview', requireMinRole('manager'), async (req, res) => {
     const businessContext = ensureBusinessContext(req, res);

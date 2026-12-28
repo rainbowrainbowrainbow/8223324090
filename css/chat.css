@@ -1864,10 +1864,60 @@ body.dark-mode #chatMessages [data-author-color] .chat-bubble-time {
 }
 
 .chat-message.own .chat-bubble-time {
+    font-variant-numeric: tabular-nums;
     color: rgba(0,80,40,0.4);
 }
 
+/* A trailing float fits beside the last text run or moves down as a unit.
+   The flow root ends it before reactions, previews and thread controls. */
+.chat-own-line {
+    display: flow-root;
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.chat-own-file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+}
+
+.chat-own-file > .chat-file-attachment {
+    flex: 1 1 128px;
+    min-width: 0;
+    margin: 0;
+}
+
+.chat-own-file > .chat-own-stamp {
+    margin-left: auto;
+    padding-left: 8px;
+}
+
+.chat-own-line > .chat-bubble-content:not(.chat-long-collapsed) {
+    display: inline;
+}
+
+.chat-own-stamp {
+    float: right;
+    margin-left: 8px;
+    white-space: nowrap;
+    font-size: 11px;
+    line-height: 20px;
+}
+
+.chat-voice-stamp .chat-bubble-edited,
+.chat-own-stamp .chat-bubble-edited {
+    margin: 0 5px 0 0;
+}
+
 .chat-read-check {
+    /* One slot for the pending clock, the sent tick and both read ticks. */
+    display: inline-block;
+    box-sizing: border-box;
+    width: 16px;
+    text-align: center;
+    vertical-align: middle;
+    line-height: 1;
     font-size: 12px;
     margin-left: 3px;
     letter-spacing: -2px;
@@ -2541,17 +2591,66 @@ body.dark-mode {
     box-sizing: border-box;
     width: 272px;
     max-width: 100%;
-    padding: 12px 14px 28px;
+    padding: 7px 12px;
 }
 
 .chat-message.media-voice:not(.grouped, .own) .chat-bubble-header {
     margin-bottom: 8px;
 }
 
-.chat-message.media-voice .chat-bubble .chat-bubble-header .chat-bubble-time {
-    position: absolute;
-    right: 14px;
-    bottom: 8px;
+.chat-voice-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 4px;
+    overflow-wrap: anywhere;
+}
+
+.chat-voice-transcribe {
+    display: inline-flex;
+    flex: 0 0 44px;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    /* Separate touch targets even when a browser adjusts taps near the slider. */
+    margin: 4px 0 -6px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    color: var(--voice-action);
+    background: transparent;
+    cursor: pointer;
+}
+
+/* Keep the full 44px square clickable, including the corners next to the seek bar. */
+.chat-voice-transcribe > svg {
+    box-sizing: border-box;
+    width: 34px;
+    height: 34px;
+    padding: 8px 6px;
+    border-radius: 9px;
+    background-color: color-mix(in srgb, currentColor 11%, transparent);
+    pointer-events: none;
+}
+
+.chat-voice-transcribe:hover > svg,
+.chat-voice-transcribe:active > svg {
+    background-color: color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.chat-voice-transcribe:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+
+.chat-voice-stamp {
+    margin-left: auto;
+    white-space: nowrap;
+    cursor: default;
+}
+
+.chat-message.media-voice .chat-voice-stamp .chat-bubble-time {
     color: var(--voice-note);
     font-size: 12px;
     line-height: 16px;
@@ -4905,38 +5004,42 @@ body.dark-mode .guardian-system-msg .chat-system-text {
     color: #2563EB;
 }
 
+/* Two short lines. The job is part of the accessible name and tooltip. */
 .chat-reply-block {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
     background: rgba(16,185,129,0.08);
+    border: 0;
     border-left: 3px solid var(--primary);
     border-radius: 4px;
-    padding: 3px 8px;
-    margin-bottom: 4px;
+    padding: 2px 6px;
+    margin: 0 0 3px;
+    font: inherit;
     font-size: 12px;
+    line-height: 1.25;
+    text-align: start;
+    color: inherit;
     cursor: pointer;
-    position: relative;
 }
 
-.chat-reply-block::before {
-    content: "";
-    position: absolute;
-    left: -18px;
-    top: 50%;
-    width: 14px;
-    height: 2px;
-    background: var(--primary);
-    opacity: 0.3;
-    border-radius: 1px;
+button.chat-reply-block {
+    min-height: 44px;
+    margin-bottom: 1px;
 }
 
-.chat-message:not(.own) .chat-reply-block::before {
-    left: -18px;
+/* Reuse the padding above an empty header. Keep the full touch target. */
+.chat-message.own:not(.has-media) .chat-bubble-header:has(> .chat-bubble-username:only-child) + button.chat-reply-block {
+    margin-top: -5px;
 }
 
-.chat-message.own .chat-reply-block::before {
-    left: auto;
-    right: -18px;
-    background: var(--primary);
-}
+.chat-reply-block .chat-reply-block-user { color: inherit; }
+.chat-reply-block.is-deleted { cursor: default; }
+.chat-reply-block:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.chat-reply-block .chat-reply-block-text { color: inherit; opacity: .9; }
 
 .chat-link-preview {
     border: 1px solid rgba(0,0,0,0.08);
@@ -6260,6 +6363,19 @@ body.dark-mode .chat-file-attachment.chat-image-attachment {
     background: transparent;
 }
 
+/* Keep an unavailable photo label clear of the receipt on narrow screens. */
+.chat-message.media-only.has-media .chat-media-missing {
+    padding-right: 76px;
+    line-height: 1.3;
+}
+
+/* Even a thumbnail needs room for the time and a tappable image. */
+.chat-message.media-only :is(.chat-attached-image, .chat-attached-gif) {
+    min-width: 84px;
+    min-height: 44px;
+    object-fit: contain;
+}
+
 .chat-message.has-media .chat-gif-message,
 .chat-message.has-media .chat-sticker-message {
     margin: 0;
@@ -6283,7 +6399,7 @@ body.dark-mode .chat-file-attachment.chat-image-attachment {
 }
 
 .chat-message.has-media:not(.media-only):not(.media-file):not(.media-voice) .chat-bubble-header,
-.chat-message.has-media:not(.media-only):not(.media-file):not(.media-voice) .chat-bubble-content {
+.chat-message.has-media:not(.media-only):not(.media-file):not(.media-voice) .chat-bubble > :is(.chat-bubble-content, .chat-own-line) {
     padding: 0 9px;
 }
 
@@ -6496,8 +6612,18 @@ body.dark-mode .chat-gif-search {
     color: var(--chat-text-muted);
 }
 
+/* Keep the live status available without adding a row beside the receipt.
+   Connection, verification and failure details stay visible. */
+.chat-send-state.is-compact,
 .chat-send-state.is-sent {
-    color: var(--success, #16a34a);
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 /* Video messages: a tap-to-play card, then the native player */
@@ -6974,15 +7100,15 @@ body.dark-mode .chat-forward-item[aria-pressed="true"] {
 #chatForwardOverlay .chat-modal-btn { min-height: 44px; }
 #chatForwardSend:disabled { opacity: .5; cursor: default; }
 
-/* Who is quoted: photo, «Сергій К.» and a small job title. */
-.chat-reply-block { display: flex; align-items: center; gap: 8px; }
+/* Shared avatar and ellipsis rules for quotes and the composer preview. */
 .chat-reply-block-body { min-width: 0; flex: 1; }
+.chat-reply-block-body > span { display: block; }
 .chat-reply-block-user,
 .chat-reply-preview-user { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-reply-block-avatar,
 .chat-reply-preview-avatar {
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;

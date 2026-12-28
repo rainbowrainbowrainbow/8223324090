@@ -240,12 +240,25 @@
         return percent(positions.get(String(id)) || 0, Number(duration));
     }
 
+    // This notice is local only. It never reads the recording or schedules transcription.
+    var transcriptNotice;
+    function showTranscriptNotice() {
+        if (transcriptNotice && transcriptNotice.isConnected) return;
+        transcriptNotice = showNotification('Розшифрування голосових повідомлень ще готується. Плануємо запустити приблизно за два тижні', 'info', {
+            durationMs: 8500, actions: [], eventKey: 'voice-info-' + Date.now()
+        });
+    }
+
     // The whole card is the touch target; the button inside is what the keyboard and screen readers use.
     document.addEventListener('click', function (event) {
         var target = event.target && event.target.closest ? event.target : null;
         var card = target && target.closest('.chat-voice-player');
+        if (card && target.closest('.chat-voice-transcribe')) {
+            showTranscriptNotice();
+            return;
+        }
         // A tap on the line moves the sound; it must not also start or stop it.
-        if (card && !target.closest('.chat-voice-seek:not(:disabled)')) handleVoiceClick(card);
+        if (card && !target.closest('.chat-voice-seek:not(:disabled), .chat-voice-stamp')) handleVoiceClick(card);
     });
     document.addEventListener('input', function (event) {
         var target = event.target;

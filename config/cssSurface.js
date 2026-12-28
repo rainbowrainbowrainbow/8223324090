@@ -686,6 +686,13 @@ const CSS_SURFACE = [
         reason: 'Root booking timeline styles.'
     },
     {
+        file: 'css/job-instructions.css',
+        owner: 'job-instructions',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Job instructions page styles.'
+    },
+    {
         file: 'css/training.css',
         owner: 'training',
         category: 'page-scoped',

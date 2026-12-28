@@ -314,7 +314,7 @@ test('accountant opens the expanded operational and finance pages restored by AC
         '/designer', '/designs', '/hermes-studio', '/graduation', '/customers', '/staff', '/warehouse', '/training',
         '/booking-summary.html', '/demo', '/programs', '/hr', '/checkin', '/finance', '/cashier-payments',
         '/accounting-deposits', '/omni', '/sound', '/afisha', '/certificates', '/promos', '/sales-funnel', '/report-agent',
-        '/reports', '/game', '/profile', '/quiz', '/room', '/shop']);
+        '/reports', '/game', '/profile', '/job-instructions', '/quiz', '/room', '/shop']);
     for (const page of registry.PAGE_PERMISSIONS.filter(entry => !entry.deprecated)) {
         assert.equal(assertParity(user, page.key, { type: 'page' }).allowed, allowed.has(page.key), page.key);
     }

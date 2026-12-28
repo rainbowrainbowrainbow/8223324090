@@ -388,6 +388,14 @@ const ROOT_HTML_SURFACE = [
         purpose: 'Task management page.'
     },
     {
+        file: 'job-instructions.html',
+        canonicalPath: '/job-instructions',
+        owner: 'job-instructions',
+        status: 'canonical-page',
+        aliases: [],
+        purpose: 'Job instructions with versions and acknowledgements.'
+    },
+    {
         file: 'training.html',
         canonicalPath: '/training',
         owner: 'training',

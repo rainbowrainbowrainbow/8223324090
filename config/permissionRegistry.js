@@ -542,6 +542,12 @@ const PAGE_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/personal-accounts.js', '/api/personal-accounts', null, 'Bot API key and verified account-owner checks remain independent from page access.'), api('routes/achievements.js', '/api/achievements', null)]
     }),
     page({
+        key: '/job-instructions', label: 'Посадові інструкції', group: 'personal', canonicalPath: '/job-instructions',
+        defaultRoles: ROLE_HIERARCHY, risk: 'low', status: PAGE_STATUS.REDUNDANT, configurable: false,
+        frontendConsumers: [source('job-instructions.html', 'js/auth.js')],
+        apiConsumers: [api('routes/job-instructions.js', '/api/job-instructions/mine', null, 'Own staff card only; versions and signatures need hr.staff.manage in the Park business.')]
+    }),
+    page({
         key: '/quiz', label: 'Квіз', group: 'personal', canonicalPath: '/quiz',
         defaultRoles: ROLE_HIERARCHY, risk: 'low', status: PAGE_STATUS.REDUNDANT, configurable: false,
         frontendConsumers: [source('quiz.html', 'js/auth.js')],
@@ -645,7 +651,7 @@ const ACTION_PERMISSIONS = Object.freeze([
     action({
         key: 'hr.staff.manage', label: 'Керування HR-даними персоналу', group: 'hr', defaultRoles: [...MANAGER_UP, 'hr', 'admin'], legacyKeys: ['manage_staff'], risk: 'critical',
         backendConsumers: [source('routes/hr.js', 'function requireHrCapabilityContract', { enforces: true })],
-        frontendConsumers: [source('js/hr-page.js', "'hr.staff.manage'", { enforces: true }), source('js/staff-page.js', "canUseStaffCapability('hr.staff.manage')", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr staff mutations', null, 'Enforced by requireHrCapabilityContract.'), api('routes/staff.js', '/api/staff profile mutations', 'hr.staff.manage')]
+        frontendConsumers: [source('js/hr-page.js', "'hr.staff.manage'", { enforces: true }), source('js/staff-page.js', "canUseStaffCapability('hr.staff.manage')", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr staff mutations', null, 'Enforced by requireHrCapabilityContract.'), api('routes/staff.js', '/api/staff profile mutations', 'hr.staff.manage'), api('routes/job-instructions.js', '/api/job-instructions/manage', null, 'Checked by canManageJobInstructions together with the Park membership.')]
     }),
     action({
         key: 'hr.staff.create', label: 'Додавання співробітників', group: 'hr', risk: 'high',

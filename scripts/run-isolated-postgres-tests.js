@@ -85,10 +85,12 @@ const MODES = {
     'banquet-recovery': ['tests/integration/banquet-production-recovery.integration.test.js'],
     hr: ['tests/integration/hr-disposable.integration.test.js', 'tests/integration/staff-substitution-actual-db.integration.test.js'],
     'staff-deletion': ['tests/integration/park-hr-staff-deletion-migrated.test.js'],
+    'job-instructions': ['tests/integration/job-instructions.test.js'],
     permissions: [
         'tests/integration/permission-capabilities.integration.test.js',
         'tests/integration/timeline-membership-postgres.test.js',
         'tests/integration/park-training-workflow.test.js',
+        'tests/integration/job-instructions.test.js',
         'tests/integration/park-chat-workflow.test.js',
         'tests/integration/chat-foreign-ids.test.js',
         'tests/integration/chat-notes-archive.test.js',

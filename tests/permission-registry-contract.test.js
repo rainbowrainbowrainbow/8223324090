@@ -100,7 +100,7 @@ test('registry describes the current page catalog and active action contract', (
     const pageKeys = registry.PAGE_PERMISSIONS.map(entry => entry.key);
     const actionKeys = registry.ACTION_PERMISSIONS.filter(entry => entry.deprecated !== true).map(entry => entry.key);
 
-    assert.equal(pageKeys.length, 45);
+    assert.equal(pageKeys.length, 46);
     assert.equal(pageKeys.includes('/copilot'), false);
     // Entries in the access-fix stream blocks are counted separately so stream
     // merges do not fight over these numbers.

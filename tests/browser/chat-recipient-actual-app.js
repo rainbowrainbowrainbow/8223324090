@@ -14,7 +14,8 @@ const { SIZES, checkThread, declineNotifications, requirePlaywright } = require(
 const OUTPUT = process.env.CHAT_RECIPIENT_SHOT_DIR || path.resolve(__dirname, '../../output/chat-recipient-browser');
 const SECRET = 'Таємний текст для видалення';
 const DELETED = 'Повідомлення видалено';
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=', 'base64');
+// A whole 1x1 picture: the site decodes an upload and refuses a damaged one.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC', 'base64');
 
 async function openAs(browser, f, actor, channelId, viewport, mobile = false, link = null) {
     const context = await browser.newContext({ locale: 'uk-UA', viewport, hasTouch: mobile, isMobile: mobile, serviceWorkers: 'block' });

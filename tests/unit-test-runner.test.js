@@ -109,3 +109,43 @@ test('CI unit inventory keeps required evidence and source checks registered exa
             'Required CI unit gate must execute exactly once: ' + required);
     }
 });
+
+// A live test signs in to TEST_URL and writes there, or opens the database from the environment.
+// Such a file must never run from plain `npm test`: on a release machine those variables can be set.
+const LIVE_TARGET_ENV = /\b(?:TEST_URL|TEST_USER|TEST_PASS|BASE_URL|(?:[A-Z]+_)*DATABASE_URL|PG(?:HOST|PORT|USER|PASSWORD|DATABASE))\b/;
+
+function liveTargetReads(file, seen = new Set()) {
+    if (seen.has(file)) return [];
+    seen.add(file);
+    const source = fs.readFileSync(file, 'utf8');
+    const reads = [
+        ...source.matchAll(/process\.env(?:\.|\[\s*['"])(\w+)(?!\w)(?!['"\]\s]*=(?!=))/g),
+        ...source.matchAll(/\{([^{}]*)\}\s*=\s*process\.env\b/g)
+    ].filter(match => LIVE_TARGET_ENV.test(match[1])).map(match => `${path.basename(file)}: ${match[0]}`);
+    // Shared helpers count too: tests/helpers.js is how the API tests reach a server.
+    for (const [, request] of source.matchAll(/require\(\s*['"](\.[^'"]+)['"]\s*\)/g)) {
+        let dependency;
+        try { dependency = require.resolve(path.resolve(path.dirname(file), request)); } catch { continue; }
+        const inTests = !path.relative(__dirname, dependency).startsWith('..');
+        if (inTests && dependency.endsWith('.js')) reads.push(...liveTargetReads(dependency, seen));
+    }
+    return reads;
+}
+
+test('the extra unit list holds no test that can reach a server or a database from the environment', () => {
+    const prefix = 'node scripts/run-unit-tests.js ';
+    const command = require('../package.json').scripts['test:unit:more'];
+    assert.ok(command.startsWith(prefix));
+    const files = command.slice(prefix.length).trim().split(/\s+/);
+    assert.ok(files.length > 0);
+    for (const file of files) {
+        assert.match(file, /^tests\/[\w-]+\.test\.js$/, 'Only plain unit files, no patterns or folders');
+        assert.deepEqual(liveTargetReads(path.resolve(__dirname, '..', file)), [], `${file} is a live test: keep it out of npm test`);
+    }
+});
+
+test('the live-test check recognises the API tests that use the shared helpers', () => {
+    for (const file of ['customers.test.js', 'leads.test.js', 'tasks.test.js']) {
+        assert.ok(liveTargetReads(path.join(__dirname, file)).length > 0, file);
+    }
+});

@@ -65,6 +65,10 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     const db = new Pool({ connectionString: target.url.toString() });
     t.after(() => db.end());
 
+    // An empty database starts with a sample schedule from 7 days ago to 14 days ahead (db/index.js).
+    // Around the new year it covers the January days that this test fills itself.
+    await db.query('DELETE FROM staff_schedule');
+
     const { createParkScheduleDeadlineTasks, parkScheduleDeadlineWindows, createManualScheduleTask } = require('../../services/parkScheduleDeadlineTasks');
     const { loadParkScheduleTaskProgress } = require('../../services/parkScheduleTaskProgress');
     const { completeTask } = require('../../services/taskExecution');

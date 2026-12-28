@@ -15,7 +15,7 @@ const { DASHBOARD_WIDGET_CAPABILITIES } = require('../services/dashboardWidgetAc
 const { pageCapabilityDecision } = require('../middleware/auth');
 
 const ROOT = path.resolve(__dirname, '..');
-const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 
 function sliceBetween(source, startMarker, endMarker) {
     const start = source.indexOf(startMarker);

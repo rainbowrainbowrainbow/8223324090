@@ -82,9 +82,13 @@ backfill of guessed links.
 
 Traps found in the current code:
 
-- `replaceCustomerChildren` deletes and re-inserts rows on lead sync, so a child
-  id is not stable there. Keep ids on sync first; otherwise a refusal is lost
-  and the family is called again. Do not fall back to matching by name.
+- Fixed in step 1: lead sync used to delete and re-insert children, changing their ids. Now a
+  child keeps its id when the name or the birthday still matches one row unambiguously. It gets
+  a new id when both changed at once, or when siblings cannot be told apart. Such a child, or one
+  removed from the lead, is deleted as before. New tables must decide what happens to their rows
+  then (`ON DELETE RESTRICT` makes saving the lead fail).
+- Open: editing a synced child on the customer card turns the row into `customer_api`. The next
+  lead save adds the same child again under a second id. The queue must not call twice for it.
 - `services/customerMerge.js` lists every table that references a customer. New
   tables must be added there, including the case where both cards have a record.
 - `customer_children.booking_id` is the origin of the child record, not the

@@ -2,11 +2,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { mergeCustomers, previewCustomerMerge } = require('../../services/customerMerge');
+const { listCustomerChildren, replaceCustomerChildren } = require('../../services/customerChildren');
 
-test('merge reference preview uses real PostgreSQL without changing customer data', { timeout: 60000 }, async t => {
+async function createFixtureDatabase(t) {
     const configuredUrl = process.env.CUSTOMER_MERGE_TEST_DATABASE_URL;
     assert.ok(configuredUrl, 'CUSTOMER_MERGE_TEST_DATABASE_URL required; no production fallback');
     const target = assertSafeTestDatabaseUrl(configuredUrl, process.env);
@@ -26,6 +29,11 @@ test('merge reference preview uses real PostgreSQL without changing customer dat
     const fixtureUrl = new URL(target.url.href);
     fixtureUrl.pathname = '/' + database;
     pool = new Pool({ connectionString: fixtureUrl.href, connectionTimeoutMillis: 5000 });
+    return pool;
+}
+
+test('merge reference preview uses real PostgreSQL without changing customer data', { timeout: 60000 }, async t => {
+    const pool = await createFixtureDatabase(t);
     await pool.query(`
         CREATE TABLE customers (id INT PRIMARY KEY, name TEXT, phone TEXT, instagram TEXT,
             child_name TEXT, child_birthday DATE, social_identities JSONB DEFAULT '[]', business_context TEXT,
@@ -246,4 +254,67 @@ test('merge reference preview uses real PostgreSQL without changing customer dat
         await pool.query("UPDATE customers SET archived_at = NOW() WHERE id = 1");
         await assert.rejects(mergeCustomers(pool, 1, 2, 'event_genix'), error => error.blockers?.some(row => row.code === 'CUSTOMER_MERGE_PRIMARY_ARCHIVED'));
     });
+});
+
+test('a child keeps its id through lead syncs, a customer merge and a foreign business (real table)', { timeout: 60000 }, async t => {
+    const pool = await createFixtureDatabase(t);
+    await pool.query(`
+        CREATE TABLE leads (id INT PRIMARY KEY, business_context TEXT, celebrants JSONB);
+        CREATE TABLE customers (id INT PRIMARY KEY, name TEXT, phone TEXT, instagram TEXT, child_name TEXT, child_birthday DATE,
+            social_identities JSONB DEFAULT '[]', business_context TEXT, lead_id INT, archived_at TIMESTAMPTZ, archived_by INT);
+        CREATE TABLE bookings (id VARCHAR(50) PRIMARY KEY, customer_id INT REFERENCES customers(id), business_context TEXT);
+        CREATE TABLE lead_customer_links (id INT PRIMARY KEY, customer_id INT REFERENCES customers(id),
+            lead_id INT REFERENCES leads(id), business_context TEXT, link_type TEXT, metadata JSONB DEFAULT '{}');
+        INSERT INTO leads VALUES (10, 'event_genix', '[{"name":"Fixture A","birthday":"2018-01-02"},{"name":"Fixture B"}]'), (20, 'dar', '[]');
+        INSERT INTO customers (id, name, phone, business_context) VALUES (1, 'Primary', '+380000000001', 'event_genix'),
+            (2, 'Duplicate', '+380000000001', 'event_genix'), (3, 'Other business', '+380000000001', 'dar');
+        INSERT INTO lead_customer_links VALUES (10, 2, 10, 'event_genix', 'customer_card', '{}');
+    `);
+    // Rows start exactly as the original backfill wrote them.
+    for (const prefix of ['270_', '282_']) {
+        const directory = path.join(__dirname, '../../db/migrations');
+        const file = fs.readdirSync(directory).find(name => name.startsWith(prefix));
+        await pool.query(fs.readFileSync(path.join(directory, file), 'utf8'));
+    }
+    // Stands for any history that points at a child.
+    await pool.query('CREATE TABLE child_history (child_id BIGINT REFERENCES customer_children(id) ON DELETE RESTRICT)');
+
+    const sync = (customerId, children, context = 'event_genix', leadId = 10) => replaceCustomerChildren(customerId, children, context, {
+        sourceKind: 'lead_celebrant', sourceLeadId: leadId, source: 'leads.celebrants', sortOrderBase: 10
+    }, { pool });
+    const ids = async (customerId, context = 'event_genix') => Object.fromEntries(
+        (await listCustomerChildren(customerId, context, { pool })).map(child => [child.name, String(child.id)])
+    );
+    const a = { name: 'Fixture A', birthday: '2018-01-02' };
+    const b = { name: 'Fixture B' };
+    const original = await ids(2);
+    assert.equal(Object.keys(original).length, 2);
+    await pool.query('INSERT INTO child_history SELECT id FROM customer_children');
+
+    await sync(2, [a, b]);
+    await sync(2, [{ ...b, birthday: '2020-03-04' }, a]);
+    assert.deepEqual(await ids(2), original);
+
+    await sync(3, [a], 'dar', 20);
+    const foreign = (await pool.query('SELECT * FROM customer_children WHERE customer_id = 3')).rows;
+    // The same lead and customer numbers under another business must match nothing.
+    await sync(3, [], 'event_genix', 20);
+    await sync(2, [], 'dar', 10);
+    assert.deepEqual((await pool.query('SELECT * FROM customer_children WHERE customer_id = 3')).rows, foreign);
+    assert.deepEqual(await ids(2), original);
+
+    await mergeCustomers(pool, 1, 2, 'event_genix');
+    assert.deepEqual(await ids(1), original, 'merge moves the same children');
+    assert.deepEqual(await ids(2), {});
+    await sync(1, [a, { ...b, birthday: '2020-03-04' }, { name: 'Fixture C' }]);
+    const merged = await ids(1);
+    assert.equal(merged['Fixture A'], original['Fixture A']);
+    assert.equal(merged['Fixture B'], original['Fixture B']);
+    assert.equal(Object.keys(merged).length, 3);
+
+    await sync(1, [a, { ...b, birthday: '2020-03-04' }]);
+    assert.deepEqual(await ids(1), original, 'only the child gone from the lead is removed');
+
+    await Promise.all(Array.from({ length: 4 }, () => sync(1, [a, { ...b, birthday: '2020-03-04' }])));
+    assert.deepEqual(await ids(1), original, 'parallel syncs do not duplicate or renumber');
 });

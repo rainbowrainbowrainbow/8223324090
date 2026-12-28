@@ -430,21 +430,25 @@ async function listCustomerChildren(customerId, businessContext = DEFAULT_BUSINE
 
     const ctx = normalizeBusinessContext(businessContext);
     try {
-        const result = await queryable(options).query(
-            `SELECT id, business_context, customer_id, lead_id, booking_id, name, birthday,
-                    age_snapshot, note, source_kind, source_payload, sort_order,
-                    dietary_tags, dietary_note, created_at, updated_at
-             FROM customer_children
-             WHERE customer_id = $1
-               AND business_context = $2
-             ORDER BY sort_order ASC, id ASC${options.lock ? ' FOR UPDATE' : ''}`,
-            [id, ctx]
-        );
-        return (result.rows || []).map(mapCustomerChildRow);
+        return await selectCustomerChildren(queryable(options), id, ctx, { lock: options.lock });
     } catch (err) {
         if (isCustomerChildrenStorageMissing(err)) return [];
         throw err;
     }
+}
+
+async function selectCustomerChildren(db, id, ctx, { lock = false } = {}) {
+    const result = await db.query(
+        `SELECT id, business_context, customer_id, lead_id, booking_id, name, birthday,
+                age_snapshot, note, source_kind, source_payload, sort_order,
+                dietary_tags, dietary_note, created_at, updated_at
+         FROM customer_children
+         WHERE customer_id = $1
+           AND business_context = $2
+         ORDER BY sort_order ASC, id ASC${lock ? ' FOR UPDATE' : ''}`,
+        [id, ctx]
+    );
+    return (result.rows || []).map(mapCustomerChildRow);
 }
 
 function customerChildContentKey(child = {}) {
@@ -527,6 +531,104 @@ async function applyCustomerChildrenEdit(client, { id, ctx, children, sourceKind
     }
 }
 
+/**
+ * Pairs children of a source with the rows that already hold them, so a child
+ * keeps its id. Anything ambiguous stays unpaired: a new id is safer than handing
+ * one child the history of another.
+ */
+function matchSourceChildren(rows, children) {
+    const matches = new Array(children.length).fill(null);
+    let free = rows.slice();
+    let left = children.map((child, index) => index);
+    const pair = (keyOf, { unique }) => {
+        const keys = new Set(left.map(index => keyOf(children[index])).filter(Boolean));
+        for (const key of keys) {
+            const candidates = free.filter(row => keyOf(row) === key);
+            const indexes = left.filter(index => keyOf(children[index]) === key);
+            if (unique && (candidates.length !== 1 || indexes.length !== 1)) continue;
+            candidates.slice(0, indexes.length).forEach((row, position) => { matches[indexes[position]] = row; });
+        }
+        free = free.filter(row => !matches.includes(row));
+        left = left.filter(index => !matches[index]);
+    };
+    const nameKey = customerChildNameKey;
+    const birthdayKey = child => dateOnlyFromRow(child.birthday);
+    pair(child => (nameKey(child) && birthdayKey(child) ? `${birthdayKey(child)} ${nameKey(child)}` : null), { unique: false });
+    pair(nameKey, { unique: true });
+    pair(birthdayKey, { unique: true });
+
+    // A row without a name or birthday can only be the single child left over.
+    if (left.length === 1 && free.length === 1 && !nameKey(free[0]) && !birthdayKey(free[0])) {
+        matches[left[0]] = free[0];
+    }
+    return matches;
+}
+
+/**
+ * Brings the rows of one source (one lead, or the legacy customer fields) in line
+ * with that source. Known children are updated in place and keep their id; only
+ * rows whose child is gone from the source are removed.
+ */
+async function syncSourceChildren(client, { id, ctx, sourceKind, sourceLeadId, sourceBookingId, sortOrderBase, children, payloadFor }) {
+    // Unlike listCustomerChildren this reports missing storage: callers recover with
+    // a savepoint, because the failed query has already aborted the transaction.
+    const rows = (await selectCustomerChildren(client, id, ctx, { lock: true }))
+        .filter(row => row.sourceKind === sourceKind && (!sourceLeadId || Number(row.leadId) === sourceLeadId));
+    const matches = matchSourceChildren(rows, children);
+    const keptIds = matches.filter(Boolean).map(row => row.id);
+
+    const params = [id, ctx, sourceKind];
+    const leadFilter = sourceLeadId ? `AND lead_id = $${params.push(sourceLeadId)}` : '';
+    const keptFilter = keptIds.length ? `AND id <> ALL($${params.push(keptIds)}::bigint[])` : '';
+    await client.query(
+        `DELETE FROM customer_children
+         WHERE customer_id = $1
+           AND business_context = $2
+           AND source_kind = $3
+           ${leadFilter}
+           ${keptFilter}`,
+        params
+    );
+
+    for (const [index, child] of children.entries()) {
+        const row = matches[index];
+        const payload = child.birthdayRejected ? { ...payloadFor(index), birthday_rejected: true } : payloadFor(index);
+        const sortOrder = sortOrderBase + index;
+        if (!row) {
+            await insertCustomerChild(client, {
+                id, ctx, leadId: sourceLeadId, bookingId: sourceBookingId, child, sourceKind, payload, sortOrder
+            });
+            continue;
+        }
+        // These sources carry no dietary data, so an empty value is not a request to clear it.
+        const next = {
+            ...child,
+            dietaryTags: child.dietaryTags.length ? child.dietaryTags : row.dietaryTags,
+            dietaryNote: child.dietaryNote || row.dietaryNote
+        };
+        if (row.manualReview) {
+            // A review covers the data it was made on; changed data is shown again.
+            const unchanged = customerChildContentKey(next) === customerChildContentKey(row);
+            payload[unchanged ? 'manual_review' : 'previous_manual_review'] = row.manualReview;
+        }
+        await client.query(
+            `UPDATE customer_children
+             SET name = $4, birthday = $5, age_snapshot = $6, note = $7,
+                 source_payload = $8::jsonb, sort_order = $9,
+                 dietary_tags = $10::text[], dietary_note = $11, updated_at = NOW()
+             WHERE id = $1
+               AND customer_id = $2
+               AND business_context = $3`,
+            [
+                row.id, id, ctx,
+                next.name, next.birthday, next.ageSnapshot, next.note,
+                JSON.stringify(payload), sortOrder,
+                next.dietaryTags, next.dietaryNote
+            ]
+        );
+    }
+}
+
 async function insertCustomerChild(client, { id, ctx, leadId = null, bookingId = null, child, sourceKind, payload, sortOrder }) {
     await client.query(
         `INSERT INTO customer_children (
@@ -593,8 +695,8 @@ async function replaceCustomerChildren(
         }
         if (sourceLeadId) {
             if (normalized.some(rejected)) {
-                // Without a stable child id we cannot assign an old DOB to
-                // a replacement row. Leave a previously synced set intact.
+                // A rejected date must not overwrite a synced child: leave
+                // the previously synced set intact until the lead is fixed.
                 await client.query(
                     'SELECT id FROM customers WHERE id = $1 AND business_context = $2 FOR UPDATE',
                     [id, ctx]
@@ -604,36 +706,12 @@ async function replaceCustomerChildren(
                     return options.reportSkippedLeadSync ? null : existing;
                 }
             }
-            await client.query(
-                `DELETE FROM customer_children
-                 WHERE customer_id = $1
-                   AND business_context = $2
-                   AND source_kind = $3
-                   AND lead_id = $4`,
-                [id, ctx, sourceKind, sourceLeadId]
-            );
-        } else {
-            await client.query(
-                `DELETE FROM customer_children
-                 WHERE customer_id = $1
-                   AND business_context = $2
-                   AND source_kind = $3`,
-                [id, ctx, sourceKind]
-            );
         }
 
-        for (const [index, child] of normalized.entries()) {
-            await insertCustomerChild(client, {
-                id,
-                ctx,
-                leadId: sourceLeadId,
-                bookingId: sourceBookingId,
-                child: rejected(child) ? { ...child, birthday: null } : child,
-                sourceKind,
-                payload: rejected(child) ? { ...payloadFor(index), birthday_rejected: true } : payloadFor(index),
-                sortOrder: sortOrderBase + index
-            });
-        }
+        await syncSourceChildren(client, {
+            id, ctx, sourceKind, sourceLeadId, sourceBookingId, sortOrderBase, payloadFor,
+            children: normalized.map(child => (rejected(child) ? { ...child, birthday: null, birthdayRejected: true } : child))
+        });
 
         return listCustomerChildren(id, ctx, { client });
     });

@@ -809,3 +809,142 @@ test('CLOSE child DATE preserves driver-parsed civil days across runtime timezon
     const program=`const assert=require('node:assert/strict');const {mapCustomerChildRow,buildLegacyChildSnapshot}=require('./services/customerChildren');const parse=require('pg-types').getTypeParser(1082,'text');for(const day of ['2020-05-14','2024-02-29','2026-03-29','2026-10-25','2026-12-31','2027-01-01']){const birthday=parse(day);const row=mapCustomerChildRow({id:1,customer_id:2,name:'Synthetic child',birthday});assert.equal(row.birthday,day);assert.equal(buildLegacyChildSnapshot([row]).childBirthday,day);}`;
     for(const TZ of ['Europe/Kyiv','UTC','America/New_York']){const r=spawnSync(process.execPath,['-e',program],{cwd:ROOT,env:{...process.env,TZ},encoding:'utf8',windowsHide:true});assert.equal(r.status,0,TZ+': '+r.stderr);}
 });
+
+// Minimal customer_children table: ids grow like BIGSERIAL and are never reused.
+function childIdTable(initial = []) {
+    let rows = initial.map((row, index) => ({
+        id: index + 1, business_context: 'event_genix', customer_id: 12, lead_id: 34, booking_id: null,
+        name: null, birthday: null, age_snapshot: null, note: null, source_kind: 'lead_celebrant',
+        source_payload: {}, sort_order: 10 + index, dietary_tags: [], dietary_note: null, ...row
+    }));
+    let nextId = rows.reduce((max, row) => Math.max(max, row.id), 0) + 1;
+    return {
+        rows: () => rows,
+        async query(text, params = []) {
+            const inScope = row => row.customer_id === params[0] && row.business_context === params[1];
+            if (/^\s*DELETE FROM customer_children/i.test(text)) {
+                const byLead = /lead_id = \$4/.test(text);
+                const keep = /<> ALL/.test(text) ? params[params.length - 1].map(Number) : [];
+                rows = rows.filter(row => !(inScope(row) && row.source_kind === params[2]
+                    && (!byLead || row.lead_id === params[3]) && !keep.includes(row.id)));
+            } else if (/^\s*UPDATE customer_children/i.test(text)) {
+                const row = rows.find(item => item.id === Number(params[0])
+                    && item.customer_id === params[1] && item.business_context === params[2]);
+                assert.ok(row, 'an update must target a row of the same customer and business');
+                Object.assign(row, {
+                    name: params[3], birthday: params[4], age_snapshot: params[5], note: params[6],
+                    source_payload: JSON.parse(params[7]), sort_order: params[8],
+                    dietary_tags: params[9], dietary_note: params[10]
+                });
+            } else if (/^\s*INSERT INTO customer_children/i.test(text)) {
+                rows.push({
+                    id: nextId++, business_context: params[0], customer_id: params[1], lead_id: params[2],
+                    booking_id: params[3], name: params[4], birthday: params[5], age_snapshot: params[6],
+                    note: params[7], source_kind: params[8], source_payload: JSON.parse(params[9]),
+                    sort_order: params[10], dietary_tags: params[11], dietary_note: params[12]
+                });
+            } else if (/FROM customer_children/i.test(text)) {
+                return { rows: rows.filter(inScope).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id) };
+            }
+            return { rows: [] };
+        }
+    };
+}
+
+const syncLead = (db, children, overrides = {}) => replaceCustomerChildren(12, children, 'event_genix', {
+    sourceKind: 'lead_celebrant', sourceLeadId: 34, source: 'leads.celebrants', sortOrderBase: 10, ...overrides
+}, { db });
+const idByName = db => Object.fromEntries(db.rows().map(row => [row.name, row.id]));
+
+test('repeated lead sync keeps child ids and follows a child when the list is reordered', async () => {
+    const db = childIdTable();
+    const anna = { name: 'Anna', birthday: '2018-01-02' };
+    const bohdan = { name: 'Bohdan', birthday: '2020-03-04' };
+    await syncLead(db, [anna, bohdan]);
+    const before = idByName(db);
+    await syncLead(db, [anna, bohdan]);
+    assert.deepEqual(idByName(db), before);
+    await syncLead(db, [bohdan, { name: 'Vira' }, anna]);
+    assert.deepEqual(idByName(db), { ...before, Vira: 3 });
+    assert.deepEqual(db.rows().slice().sort((a, b) => a.sort_order - b.sort_order).map(row => row.name), ['Bohdan', 'Vira', 'Anna']);
+});
+
+test('lead sync keeps the id through a birthday correction, a typo fix and a filled-in name', async () => {
+    const db = childIdTable([
+        { name: 'Anna', birthday: '2018-01-02' },
+        { name: 'Bodan', birthday: '2020-03-04' },
+        { age_snapshot: 5 }
+    ]);
+    await syncLead(db, [
+        { name: 'anna ', birthday: '2018-01-12' },
+        { name: 'Bohdan', birthday: '2020-03-04' },
+        { name: 'Vira', birthday: '2021-05-06', ageSnapshot: 5 }
+    ]);
+    assert.deepEqual(idByName(db), { anna: 1, Bohdan: 2, Vira: 3 });
+    assert.equal(db.rows()[0].birthday, '2018-01-12');
+});
+
+test('lead sync never hands the id of one child to another', async () => {
+    const replaced = childIdTable([{ name: 'Anna' }]);
+    await syncLead(replaced, [{ name: 'Bohdan' }]);
+    assert.deepEqual(idByName(replaced), { Bohdan: 2 });
+
+    const conflicting = childIdTable([{ name: 'Anna', birthday: '2018-01-02' }]);
+    await syncLead(conflicting, [{ name: 'Bohdan', birthday: '2020-03-04' }]);
+    assert.deepEqual(idByName(conflicting), { Bohdan: 2 });
+
+    // Two candidates share the birthday, so the old row cannot be attributed.
+    const twins = childIdTable([{ name: 'Anna', birthday: '2018-01-02' }]);
+    await syncLead(twins, [{ name: 'Hanna', birthday: '2018-01-02' }, { name: 'Bohdan', birthday: '2018-01-02' }]);
+    assert.deepEqual(idByName(twins), { Hanna: 2, Bohdan: 3 });
+
+    const removed = childIdTable([{ name: 'Anna' }, { name: 'Bohdan' }]);
+    await syncLead(removed, [{ name: 'Bohdan' }]);
+    assert.deepEqual(idByName(removed), { Bohdan: 2 });
+});
+
+test('lead sync leaves rows of other businesses, customers, leads and sources untouched', async () => {
+    const foreign = [
+        { business_context: 'dar', name: 'Anna' }, { customer_id: 13, name: 'Anna' },
+        { lead_id: 35, name: 'Anna' }, { source_kind: 'customer_api', name: 'Anna' }
+    ];
+    const db = childIdTable(foreign);
+    const before = structuredClone(db.rows());
+    await syncLead(db, [{ name: 'Anna' }]);
+    assert.deepEqual(db.rows().slice(0, 4), before);
+    assert.equal(db.rows()[4].id, 5);
+});
+
+test('lead sync keeps allergies, booking link and an unchanged review decision', async () => {
+    const review = { status: 'resolved', superseded: true };
+    const db = childIdTable([
+        { name: 'Anna', booking_id: 'BK-QA', dietary_tags: ['nuts'], dietary_note: 'QA note', source_payload: { manual_review: review } }
+    ]);
+    await syncLead(db, [{ name: 'Anna' }]);
+    let [row] = db.rows();
+    assert.deepEqual([row.id, row.booking_id, row.dietary_tags, row.dietary_note], [1, 'BK-QA', ['nuts'], 'QA note']);
+    assert.deepEqual(row.source_payload.manual_review, review);
+
+    // New lead data has not been reviewed yet, so the child is shown again.
+    await syncLead(db, [{ name: 'Anna', birthday: '2018-01-02' }]);
+    [row] = db.rows();
+    assert.equal(row.id, 1);
+    assert.equal(row.source_payload.manual_review, undefined);
+    assert.deepEqual(row.source_payload.previous_manual_review, review);
+});
+
+test('legacy child fields keep the child id between saves', async () => {
+    const db = childIdTable([{ lead_id: 34, source_kind: 'legacy_customer_child', name: 'Anna', sort_order: 0 }]);
+    const save = child => replaceCustomerChildren(12, [child], 'event_genix', { sourceKind: 'legacy_customer_child', source: 'customers.update' }, { db });
+    await save({ name: 'Anna', birthday: '2018-01-02' });
+    await save({ name: 'Hanna', birthday: '2018-01-02' });
+    assert.deepEqual(db.rows().map(row => [row.id, row.name, row.lead_id]), [[1, 'Hanna', 34]]);
+});
+
+test('lead sync reports missing storage before touching the transaction further', async () => {
+    const calls = [];
+    const missing = Object.assign(new Error('relation "customer_children" does not exist'), { code: '42P01' });
+    const db = { async query(text) { calls.push(text); throw missing; } };
+    await assert.rejects(syncLead(db, [{ name: 'Anna' }]), error => error === missing);
+    assert.equal(calls.length, 1);
+});

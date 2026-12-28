@@ -3001,7 +3001,10 @@ async function saveCustomer(data) {
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
-        throw new Error(payload.error || 'Помилка збереження клієнта');
+        const error = new Error(payload.error || 'Помилка збереження клієнта');
+        error.code = payload.code;
+        error.details = payload.details;
+        throw error;
     }
     return payload;
 }
@@ -3613,6 +3616,7 @@ function openEditModal(customer, options = {}) {
     hideCustomerPhoneDuplicateHint();
     ['editName', 'editPhone', 'editSource'].forEach(id => setCustomerEditFieldError(id, ''));
     setCustomerEditingChildren(maysternyaMode ? [] : customerChildrenForEdit(customer || {}));
+    CrmState.savedChildren = CrmState.editingChildren.slice();
     CrmState.savedChildBirthdays = CrmState.editingChildren.map(({ id, name, birthday }) => ({ id, name, birthday }));
     if (CrmState.editingChildren.length === 1 && !CrmState.editingChildren[0].id && CrmState.editingChildren[0].birthday) {
         CrmState.editingChildren[0].legacyBirthday = true;
@@ -3690,6 +3694,17 @@ async function closeEditModal(force = false) {
         });
     }
     closeNow();
+    return true;
+}
+
+/** The server refused to remove this child: put the row back where it was, with all its data. */
+function restoreCustomerEditingChild(childId) {
+    const saved = CrmState.savedChildren || [];
+    const position = saved.findIndex(child => Number(child.id) === Number(childId));
+    const current = CrmState.editingChildren || [];
+    if (position < 0 || current.some(child => Number(child.id) === Number(childId))) return false;
+    CrmState.editingChildren = [...current.slice(0, position), saved[position], ...current.slice(position)];
+    renderCustomerEditChildren();
     return true;
 }
 
@@ -3784,7 +3799,8 @@ async function handleSave() {
             await showCustomerDetail(result.id);
         }
     } catch (err) {
-        showNotification(err.message || 'Помилка збереження', 'error');
+        const restored = err.code === 'CUSTOMER_CHILD_IN_USE' && restoreCustomerEditingChild(err.details?.childId);
+        showNotification(`${err.message || 'Помилка збереження'}${restored ? ' Дитину повернуто до списку, збережіть ще раз.' : ''}`, 'error');
     } finally {
         if (saveBtn) {
             saveBtn.disabled = false;

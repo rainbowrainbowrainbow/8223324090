@@ -508,6 +508,9 @@ test('replaceCustomerChildren uses a provided pg transaction client directly', a
         },
         async query(text, params = []) {
             calls.push({ text, params });
+            if (/SELECT id FROM customers[\s\S]*FOR NO KEY UPDATE/i.test(text)) return { rows: [{ id: params[0] }] };
+            if (/FROM customer_child_removals/i.test(text)) return { rows: [] };
+            if (/SET source_kind = \$4, source_payload/i.test(text)) return { rows: [], rowCount: 0 };
             if (/DELETE FROM customer_children[\s\S]*AND source_kind = \$3/i.test(text)) {
                 assert.deepEqual(params, [321, 'event_genix', 'legacy_customer_child']);
                 savedRows.length = 0;
@@ -564,6 +567,9 @@ test('replaceCustomerChildren replaces customer truth and returns all saved chil
     const db = {
         async query(text, params = []) {
             calls.push({ text, params });
+            if (/SELECT id FROM customers[\s\S]*FOR NO KEY UPDATE/i.test(text)) return { rows: [{ id: params[0] }] };
+            if (/FROM customer_child_removals/i.test(text)) return { rows: [] };
+            if (/SET source_kind = \$4, source_payload/i.test(text)) return { rows: [], rowCount: 0 };
             if (/INSERT INTO customer_children/i.test(text)) {
                 savedRows.push({
                     id: savedRows.length + 1,
@@ -648,6 +654,9 @@ test('replaceCustomerChildren can replace only one source without truncating exp
     const db = {
         async query(text, params = []) {
             calls.push({ text, params });
+            if (/SELECT id FROM customers[\s\S]*FOR NO KEY UPDATE/i.test(text)) return { rows: [{ id: params[0] }] };
+            if (/FROM customer_child_removals/i.test(text)) return { rows: [] };
+            if (/SET source_kind = \$4, source_payload/i.test(text)) return { rows: [], rowCount: 0 };
             if (/DELETE FROM customer_children[\s\S]*AND source_kind = \$3/i.test(text)) {
                 assert.deepEqual(params, [12, 'event_genix', 'legacy_customer_child']);
                 for (let index = savedRows.length - 1; index >= 0; index--) {
@@ -745,6 +754,9 @@ test('replaceCustomerChildren can scope lead celebrant replacement to one lead',
     const db = {
         async query(text, params = []) {
             calls.push({ text, params });
+            if (/SELECT id FROM customers[\s\S]*FOR NO KEY UPDATE/i.test(text)) return { rows: [{ id: params[0] }] };
+            if (/FROM customer_child_removals/i.test(text)) return { rows: [] };
+            if (/SET source_kind = \$4, source_payload/i.test(text)) return { rows: [], rowCount: 0 };
             if (/DELETE FROM customer_children[\s\S]*AND source_kind = \$3[\s\S]*AND lead_id = \$4/i.test(text)) {
                 assert.deepEqual(params, [12, 'event_genix', 'lead_celebrant', 34]);
                 for (let index = savedRows.length - 1; index >= 0; index--) {
@@ -808,4 +820,406 @@ test('CLOSE child DATE preserves driver-parsed civil days across runtime timezon
     const {spawnSync}=require('node:child_process');
     const program=`const assert=require('node:assert/strict');const {mapCustomerChildRow,buildLegacyChildSnapshot}=require('./services/customerChildren');const parse=require('pg-types').getTypeParser(1082,'text');for(const day of ['2020-05-14','2024-02-29','2026-03-29','2026-10-25','2026-12-31','2027-01-01']){const birthday=parse(day);const row=mapCustomerChildRow({id:1,customer_id:2,name:'Synthetic child',birthday});assert.equal(row.birthday,day);assert.equal(buildLegacyChildSnapshot([row]).childBirthday,day);}`;
     for(const TZ of ['Europe/Kyiv','UTC','America/New_York']){const r=spawnSync(process.execPath,['-e',program],{cwd:ROOT,env:{...process.env,TZ},encoding:'utf8',windowsHide:true});assert.equal(r.status,0,TZ+': '+r.stderr);}
+});
+
+// Minimal customer_children table: ids grow like BIGSERIAL and are never reused.
+function childIdTable(initial = []) {
+    let rows = initial.map((row, index) => ({
+        id: index + 1, business_context: 'event_genix', customer_id: 12, lead_id: 34, booking_id: null,
+        name: null, birthday: null, age_snapshot: null, note: null, source_kind: 'lead_celebrant',
+        source_payload: {}, sort_order: 10 + index, dietary_tags: [], dietary_note: null, ...row
+    }));
+    let nextId = rows.reduce((max, row) => Math.max(max, row.id), 0) + 1;
+    let removals = [];
+    let nextRemovalId = 1;
+    return {
+        rows: () => rows,
+        removals: () => removals,
+        async query(text, params = []) {
+            const inScope = row => row.customer_id === params[0] && row.business_context === params[1];
+            if (/INSERT INTO customer_child_removals/i.test(text)) {
+                removals.push({
+                    id: nextRemovalId++, business_context: params[0], customer_id: params[1], lead_id: params[2],
+                    source_child: JSON.parse(params[3]), card_child: JSON.parse(params[4])
+                });
+                return { rows: [] };
+            }
+            if (/DELETE FROM customer_child_removals/i.test(text)) {
+                removals = removals.filter(row => !(inScope(row) && params[2].includes(row.id)));
+                return { rows: [] };
+            }
+            if (/FROM customer_child_removals/i.test(text)) {
+                return { rows: removals.filter(row => inScope(row) && row.lead_id === params[2]) };
+            }
+            if (/^\s*DELETE FROM customer_children/i.test(text)) {
+                if (/id = ANY/.test(text)) {
+                    rows = rows.filter(row => !(inScope(row) && params[2].map(Number).includes(row.id)));
+                    return { rows: [] };
+                }
+                const byLead = /lead_id = \$4/.test(text);
+                const keep = /<> ALL/.test(text) ? params[params.length - 1].map(Number) : [];
+                rows = rows.filter(row => !(inScope(row) && row.source_kind === params[2]
+                    && (!byLead || row.lead_id === params[3]) && !keep.includes(row.id)));
+            } else if (/^\s*UPDATE customer_children\s+SET source_kind = \$4/i.test(text)) {
+                const row = rows.find(item => item.id === Number(params[0]) && item.customer_id === params[1] && item.business_context === params[2]);
+                if (row) Object.assign(row, { source_kind: params[3], source_payload: JSON.parse(params[4]) });
+            } else if (/^\s*UPDATE customer_children/i.test(text)) {
+                const row = rows.find(item => item.id === Number(params[0])
+                    && item.customer_id === params[1] && item.business_context === params[2]);
+                assert.ok(row, 'an update must target a row of the same customer and business');
+                const byCard = /source_kind = \$8/.test(text);
+                Object.assign(row, {
+                    name: params[3], birthday: params[4], age_snapshot: params[5], note: params[6],
+                    ...(byCard ? { source_kind: params[7], source_payload: JSON.parse(params[8]) }
+                        : { source_payload: JSON.parse(params[7]), sort_order: params[8] }),
+                    dietary_tags: params[9], dietary_note: params[10]
+                });
+            } else if (/^\s*INSERT INTO customer_children/i.test(text)) {
+                rows.push({
+                    id: nextId++, business_context: params[0], customer_id: params[1], lead_id: params[2],
+                    booking_id: params[3], name: params[4], birthday: params[5], age_snapshot: params[6],
+                    note: params[7], source_kind: params[8], source_payload: JSON.parse(params[9]),
+                    sort_order: params[10], dietary_tags: params[11], dietary_note: params[12]
+                });
+            } else if (/FROM customer_children/i.test(text)) {
+                return { rows: rows.filter(inScope).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id) };
+            }
+            return { rows: [] };
+        }
+    };
+}
+
+const syncLead = (db, children, overrides = {}) => replaceCustomerChildren(12, children, 'event_genix', {
+    sourceKind: 'lead_celebrant', sourceLeadId: 34, source: 'leads.celebrants', sortOrderBase: 10, ...overrides
+}, { db });
+const idByName = db => Object.fromEntries(db.rows().map(row => [row.name, row.id]));
+
+test('repeated lead sync keeps child ids and follows a child when the list is reordered', async () => {
+    const db = childIdTable();
+    const anna = { name: 'Anna', birthday: '2018-01-02' };
+    const bohdan = { name: 'Bohdan', birthday: '2020-03-04' };
+    await syncLead(db, [anna, bohdan]);
+    const before = idByName(db);
+    await syncLead(db, [anna, bohdan]);
+    assert.deepEqual(idByName(db), before);
+    await syncLead(db, [bohdan, { name: 'Vira' }, anna]);
+    assert.deepEqual(idByName(db), { ...before, Vira: 3 });
+    assert.deepEqual(db.rows().slice().sort((a, b) => a.sort_order - b.sort_order).map(row => row.name), ['Bohdan', 'Vira', 'Anna']);
+});
+
+test('lead sync keeps the id through a birthday correction, a spelling variant and a filled-in name', async () => {
+    const db = childIdTable([
+        { name: 'Anna', birthday: '2018-01-02' },
+        { name: "Fixture Mar'yana", birthday: '2020-03-04' },
+        { age_snapshot: 5 }
+    ]);
+    await syncLead(db, [
+        { name: 'anna ', birthday: '2018-01-12' },
+        { name: 'mar’yana  fixture', birthday: '2020-03-04' },
+        { name: 'Vira', birthday: '2021-05-06', ageSnapshot: 5 }
+    ]);
+    assert.deepEqual(idByName(db), { anna: 1, 'mar’yana  fixture': 2, Vira: 3 });
+    assert.equal(db.rows()[0].birthday, '2018-01-12');
+});
+
+test('lead sync never hands the id of one child to another', async () => {
+    const replaced = childIdTable([{ name: 'Anna' }]);
+    await syncLead(replaced, [{ name: 'Bohdan' }]);
+    assert.deepEqual(idByName(replaced), { Bohdan: 2 });
+
+    const conflicting = childIdTable([{ name: 'Anna', birthday: '2018-01-02' }]);
+    await syncLead(conflicting, [{ name: 'Bohdan', birthday: '2020-03-04' }]);
+    assert.deepEqual(idByName(conflicting), { Bohdan: 2 });
+
+    // Two candidates share the birthday, so the old row cannot be attributed.
+    const twins = childIdTable([{ name: 'Anna', birthday: '2018-01-02' }]);
+    await syncLead(twins, [{ name: 'Hanna', birthday: '2018-01-02' }, { name: 'Bohdan', birthday: '2018-01-02' }]);
+    assert.deepEqual(idByName(twins), { Hanna: 2, Bohdan: 3 });
+
+    const removed = childIdTable([{ name: 'Anna' }, { name: 'Bohdan' }]);
+    await syncLead(removed, [{ name: 'Bohdan' }]);
+    assert.deepEqual(idByName(removed), { Bohdan: 2 });
+});
+
+test('lead sync leaves rows of other businesses, customers, leads and sources untouched', async () => {
+    const foreign = [
+        { business_context: 'dar', name: 'Anna' }, { customer_id: 13, name: 'Anna' },
+        { lead_id: 35, name: 'Anna' }, { source_kind: 'customer_api', name: 'Anna' }
+    ];
+    const db = childIdTable(foreign);
+    const before = structuredClone(db.rows());
+    await syncLead(db, [{ name: 'Anna' }]);
+    assert.deepEqual(db.rows().slice(0, 4), before);
+    assert.equal(db.rows()[4].id, 5);
+});
+
+test('lead sync keeps allergies, booking link and an unchanged review decision', async () => {
+    const review = { status: 'resolved', superseded: true };
+    const db = childIdTable([
+        { name: 'Anna', booking_id: 'BK-QA', dietary_tags: ['nuts'], dietary_note: 'QA note', source_payload: { manual_review: review } }
+    ]);
+    await syncLead(db, [{ name: 'Anna' }]);
+    let [row] = db.rows();
+    assert.deepEqual([row.id, row.booking_id, row.dietary_tags, row.dietary_note], [1, 'BK-QA', ['nuts'], 'QA note']);
+    assert.deepEqual(row.source_payload.manual_review, review);
+
+    // New lead data has not been reviewed yet, so the child is shown again.
+    await syncLead(db, [{ name: 'Anna', birthday: '2018-01-02' }]);
+    [row] = db.rows();
+    assert.equal(row.id, 1);
+    assert.equal(row.source_payload.manual_review, undefined);
+    assert.deepEqual(row.source_payload.previous_manual_review, review);
+});
+
+test('legacy child fields keep the child id between saves', async () => {
+    const db = childIdTable([{ lead_id: 34, source_kind: 'legacy_customer_child', name: 'Anna', sort_order: 0 }]);
+    const save = child => replaceCustomerChildren(12, [child], 'event_genix', { sourceKind: 'legacy_customer_child', source: 'customers.update' }, { db });
+    await save({ name: 'Anna', birthday: '2018-01-02' });
+    await save({ name: 'ANNA', birthday: '2018-01-12' });
+    assert.deepEqual(db.rows().map(row => [row.id, row.name, row.lead_id]), [[1, 'ANNA', 34]]);
+});
+
+test('lead sync reports missing storage before touching the transaction further', async () => {
+    const calls = [];
+    const missing = Object.assign(new Error('relation "customer_children" does not exist'), { code: '42P01' });
+    const db = { async query(text) { calls.push(text); throw missing; } };
+    await assert.rejects(syncLead(db, [{ name: 'Anna' }]), error => error === missing);
+    assert.equal(calls.length, 1);
+});
+
+const editCard = (db, children) => replaceCustomerChildren(12, children, 'event_genix', {
+    sourceKind: 'customer_api', source: 'customers.update', requireName: true, replaceAllForCustomer: true
+}, { db });
+const shown = db => db.rows().map(row => [row.id, row.name, row.birthday]);
+
+test('a child edited on the customer card is not added again by the next lead saves', async () => {
+    const db = childIdTable();
+    const lead = [{ name: 'Bodan', birthday: '2020-03-04' }, { name: 'Anna' }];
+    await syncLead(db, lead);
+    await editCard(db, [{ id: 1, name: 'Bohdan', birthday: '2020-03-05', note: 'QA note' }, { id: 2, name: 'Anna' }]);
+    const edited = structuredClone(db.rows());
+    await syncLead(db, lead);
+    await syncLead(db, lead);
+    assert.deepEqual(db.rows().map(row => [row.id, row.name, row.birthday, row.note, row.source_kind]), [
+        [1, 'Bohdan', '2020-03-05', 'QA note', 'customer_api'], [2, 'Anna', null, null, 'lead_celebrant']
+    ]);
+    assert.deepEqual(db.rows()[0], edited[0]);
+});
+
+test('the card wins for the fields it changed and the lead can still update the others', async () => {
+    const db = childIdTable();
+    await syncLead(db, [{ name: 'Anna', ageSnapshot: 7 }]);
+    await editCard(db, [{ id: 1, name: 'Hanna', ageSnapshot: 7, dietaryTags: ['nuts'] }]);
+    await syncLead(db, [{ name: 'Anna', ageSnapshot: 7, birthday: '2019-05-06' }]);
+    assert.deepEqual(shown(db), [[1, 'Hanna', '2019-05-06']]);
+    await syncLead(db, [{ name: 'Anna', birthday: '2019-06-06' }]);
+    assert.deepEqual(shown(db), [[1, 'Hanna', '2019-06-06']]);
+    assert.deepEqual(db.rows()[0].dietary_tags, ['nuts']);
+});
+
+test('children known only by age keep the names given on the card', async () => {
+    const db = childIdTable();
+    const lead = [{ ageSnapshot: 5 }, { ageSnapshot: 5 }];
+    await syncLead(db, lead);
+    // The card requires a name, so both children are named there.
+    await editCard(db, [{ id: 1, name: 'Anna', ageSnapshot: 5 }, { id: 2, name: 'Bohdan', ageSnapshot: 5 }]);
+    await syncLead(db, lead);
+    assert.deepEqual(shown(db), [[1, 'Anna', null], [2, 'Bohdan', null]]);
+    await syncLead(db, [{ name: 'Anna', ageSnapshot: 5 }, { name: 'Vira', ageSnapshot: 5 }]);
+    assert.deepEqual(shown(db), [[1, 'Anna', null], [2, 'Bohdan', null], [3, 'Vira', null]]);
+});
+
+test('rows edited on the card before this fix are recognised by the stored lead data', async () => {
+    const lead = [{ name: 'Bodan', birthday: '2020-03-04' }];
+    const old = payload => childIdTable([{
+        name: 'Bohdan', birthday: '2021-01-01', source_kind: 'customer_api',
+        source_payload: { previous_source_kind: 'lead_celebrant', previous_source_payload: payload }
+    }]);
+    for (const payload of [
+        { input_index: 1, lead_celebrants: [{ name: 'Anna' }, { name: 'Bodan', birthday: '2020-03-04' }] },
+        { celebrant_index: 1, celebrant: { childName: 'Bodan', birthDate: '2020-03-04' } }
+    ]) {
+        const db = old(payload);
+        await syncLead(db, lead);
+        assert.deepEqual(shown(db), [[1, 'Bohdan', '2021-01-01']]);
+    }
+});
+
+test('existing duplicates stay as they are and a new sibling gets a row of its own', async () => {
+    const lead = { name: 'Bohdan', birthday: '2020-03-04' };
+    const db = childIdTable([
+        { ...lead, note: 'card', source_kind: 'customer_api',
+            source_payload: { previous_source_kind: 'lead_celebrant', previous_source_payload: { source_child: { ...lead, ageSnapshot: null, note: null } } } },
+        { ...lead }
+    ]);
+    await syncLead(db, [lead]);
+    assert.deepEqual(db.rows().map(row => row.id), [1, 2]);
+    await syncLead(db, [lead, { name: 'Twin', birthday: '2020-03-04' }]);
+    assert.deepEqual(db.rows().map(row => [row.id, row.name]), [[1, 'Bohdan'], [2, 'Bohdan'], [3, 'Twin']]);
+});
+
+test('an edited child of another lead is never taken over, and a future lead date changes nothing', async () => {
+    const db = childIdTable();
+    await syncLead(db, [{ name: 'Anna', birthday: '2018-01-02' }]);
+    await editCard(db, [{ id: 1, name: 'Anna', birthday: '2018-01-02', note: 'card' }]);
+    const before = structuredClone(db.rows());
+    await syncLead(db, [{ name: 'Anna', birthday: '2999-01-02' }]);
+    assert.deepEqual(db.rows(), before);
+    await syncLead(db, [{ name: 'Anna', birthday: '2018-01-02' }], { sourceLeadId: 35 });
+    assert.deepEqual(db.rows()[0], before[0]);
+    assert.deepEqual([db.rows()[1].id, db.rows()[1].lead_id], [2, 35]);
+});
+
+test('an equal birthday is not a rename: a twin gets a row of its own', async () => {
+    // The lead lists the twin instead of a child whose allergy was added on the card.
+    const swapped = childIdTable();
+    await syncLead(swapped, [{ name: 'Anna', birthday: '2018-01-02' }]);
+    await editCard(swapped, [{ id: 1, name: 'Anna', birthday: '2018-01-02', dietaryTags: ['nuts'] }]);
+    await syncLead(swapped, [{ name: 'Bohdan', birthday: '2018-01-02' }]);
+    assert.deepEqual(swapped.rows().map(row => [row.id, row.name, row.dietary_tags]), [[1, 'Anna', ['nuts']], [2, 'Bohdan', []]]);
+
+    // One twin was edited on the card, the other left the lead: neither row is up for grabs.
+    const twins = childIdTable();
+    await syncLead(twins, [{ name: 'Anna', birthday: '2018-01-02' }, { name: 'Bohdan', birthday: '2018-01-02' }]);
+    await editCard(twins, [{ id: 1, name: 'Anna', birthday: '2018-01-02', dietaryTags: ['nuts'] }, { id: 2, name: 'Bohdan', birthday: '2018-01-02' }]);
+    await syncLead(twins, [{ name: 'Anya', birthday: '2018-01-02' }]);
+    assert.deepEqual(shown(twins), [[1, 'Anna', '2018-01-02'], [3, 'Anya', '2018-01-02']]);
+});
+
+test('a different name with the same birthday is always another child', async () => {
+    const keeps = async (before, after) => {
+        const db = childIdTable([{ name: before, birthday: '2018-01-02' }]);
+        await syncLead(db, [{ name: after, birthday: '2018-01-02' }]);
+        return db.rows()[0].id === 1;
+    };
+    for (const [left, right] of [
+        ['Мар\'яна Приклад', 'мар’яна  приклад'], ['Приклад Анна', 'Анна Приклад'], [' Анна', 'АННА'], [null, 'Анна']
+    ]) {
+        assert.equal(await keeps(left, right), true, `${left} / ${right}`);
+        assert.equal(await keeps(right, left), true, `${right} / ${left}`);
+    }
+    for (const [left, right] of [
+        ['Дана Приклад', 'Діана Приклад'], ['Віта', 'Віталій'], ['Марк', 'Маркіян'], ['Анна', 'Анна-Марія'], ['Макс', 'Максим'],
+        ['Марина', 'Мартина'], ['Ілона', 'Ілана'], ['Bodan', 'Bohdan'], ['Приклад', 'Приклад Анна'], ['Саша', 'Паша']
+    ]) {
+        assert.equal(await keeps(left, right), false, `${left} / ${right}`);
+        assert.equal(await keeps(right, left), false, `${right} / ${left}`);
+    }
+});
+
+test('a child renamed in the lead keeps an allergy, a booking or card edits for manual review', async () => {
+    for (const own of [
+        { dietary_tags: ['nuts'] }, { dietary_note: 'QA note' }, { booking_id: 'BK-QA' },
+        { source_kind: 'customer_api', source_payload: { previous_source_kind: 'lead_celebrant', previous_source_payload: { source_child: { name: 'Dana', birthday: '2018-01-02', ageSnapshot: null, note: null } } } }
+    ]) {
+        const db = childIdTable([{ name: 'Dana', birthday: '2018-01-02', ...own }]);
+        await syncLead(db, [{ name: 'Diana', birthday: '2018-01-02' }]);
+        const [kept, added] = db.rows();
+        assert.deepEqual([kept.id, kept.name, kept.source_payload.needs_review], [1, 'Dana', true]);
+        for (const [field, value] of Object.entries(own)) if (field !== 'source_payload') assert.deepEqual(kept[field], value);
+        assert.deepEqual([added.id, added.name, added.dietary_tags, added.booking_id], [2, 'Diana', [], null]);
+
+        // The lead lists the child again: the mark goes away.
+        await syncLead(db, [{ name: 'Dana', birthday: '2018-01-02' }]);
+        assert.deepEqual(db.rows().map(row => [row.id, row.name, Boolean(row.source_payload.needs_review)]), [[1, 'Dana', false]]);
+    }
+
+    const plain = childIdTable([{ name: 'Dana', birthday: '2018-01-02' }]);
+    await syncLead(plain, [{ name: 'Diana', birthday: '2018-01-02' }]);
+    assert.deepEqual(shown(plain), [[2, 'Diana', '2018-01-02']]);
+});
+
+test('a kept child is marked once: a card save answers the question', async () => {
+    const db = childIdTable([{ name: 'Dana', dietary_tags: ['nuts'] }]);
+    await syncLead(db, [{ name: 'Diana' }]);
+    await editCard(db, [{ id: 1, name: 'Dana', note: 'checked', dietaryTags: ['nuts'] }, { id: 2, name: 'Diana' }]);
+    await syncLead(db, [{ name: 'Diana' }]);
+    assert.deepEqual(db.rows().map(row => [row.id, Boolean(row.source_payload.needs_review)]), [[1, false], [2, false]]);
+});
+
+test('another child in the legacy card fields does not take over an allergy', async () => {
+    const db = childIdTable([{ source_kind: 'legacy_customer_child', name: 'Dana', birthday: '2018-01-02', dietary_tags: ['nuts'], sort_order: 0 }]);
+    const save = children => replaceCustomerChildren(12, children, 'event_genix', { sourceKind: 'legacy_customer_child', source: 'customers.update' }, { db });
+    await save([{ name: 'Diana', birthday: '2018-01-02' }]);
+    assert.deepEqual(db.rows().map(row => [row.id, row.name, row.dietary_tags]), [[1, 'Dana', ['nuts']], [2, 'Diana', []]]);
+    // Only one row per customer may have this source (unique index).
+    assert.equal(db.rows().filter(row => row.source_kind === 'legacy_customer_child').length, 1);
+});
+
+test('a row known only by age is not taken by a child of a different age', async () => {
+    const db = childIdTable([{ age_snapshot: 4, dietary_tags: ['nuts'] }]);
+    await syncLead(db, [{ name: 'Anna', ageSnapshot: 9 }]);
+    assert.deepEqual(db.rows().map(row => [row.id, row.name, row.dietary_tags]), [[1, null, ['nuts']], [2, 'Anna', []]]);
+});
+
+test('the same child listed twice in a lead keeps both ids', async () => {
+    const db = childIdTable();
+    const lead = [{ name: 'Anna', birthday: '2018-01-02' }, { name: 'Anna', birthday: '2018-01-02' }];
+    await syncLead(db, lead);
+    await syncLead(db, lead);
+    assert.deepEqual(db.rows().map(row => row.id), [1, 2]);
+});
+
+test('a value erased in the lead stays on a card that was edited', async () => {
+    const db = childIdTable();
+    await syncLead(db, [{ name: 'Anna', birthday: '2018-01-02' }]);
+    await editCard(db, [{ id: 1, name: 'Anna', birthday: '2018-01-02', dietaryTags: ['nuts'] }]);
+    await syncLead(db, [{ name: 'Anna' }]);
+    assert.deepEqual(shown(db), [[1, 'Anna', '2018-01-02']]);
+    await syncLead(db, [{ name: 'Anna', birthday: '2018-01-12' }]);
+    assert.deepEqual(shown(db), [[1, 'Anna', '2018-01-12']]);
+});
+
+test('a child removed on the card stays removed until the lead drops it and lists it again', async () => {
+    const db = childIdTable();
+    const anna = { name: 'Anna', birthday: '2018-01-02' };
+    const bohdan = { name: 'Bohdan', birthday: '2020-03-04' };
+    await syncLead(db, [anna, bohdan]);
+    await editCard(db, [{ id: 1, ...anna }]);
+    await syncLead(db, [anna, bohdan]);
+    await syncLead(db, [bohdan, { ...anna, note: 'changed' }]);
+    assert.deepEqual(shown(db), [[1, 'Anna', '2018-01-02']]);
+
+    // Another lead of the family and a namesake with another birthday are not affected.
+    await syncLead(db, [bohdan], { sourceLeadId: 35 });
+    await syncLead(db, [anna, bohdan, { name: 'Bohdan', birthday: '2015-05-05' }]);
+    assert.deepEqual(db.rows().map(row => [row.id, row.lead_id, row.birthday]), [[1, 34, '2018-01-02'], [3, 35, '2020-03-04'], [4, 34, '2015-05-05']]);
+
+    await syncLead(db, [anna]);
+    assert.deepEqual(db.removals(), []);
+    await syncLead(db, [anna, bohdan]);
+    assert.deepEqual(db.rows().map(row => row.id), [1, 3, 5]);
+});
+
+test('a removed child can be added back on the card without a second row from the lead', async () => {
+    const db = childIdTable();
+    const lead = [{ name: 'Bodan', birthday: '2020-03-04' }, { ageSnapshot: 5 }];
+    await syncLead(db, lead);
+    // Renamed on the card first: the lead still knows the child under the old name.
+    await editCard(db, [{ id: 1, name: 'Bohdan Fixture', birthday: '2020-03-05' }, { id: 2, name: 'Vira', ageSnapshot: 5 }]);
+    await editCard(db, []);
+    await syncLead(db, lead);
+    assert.deepEqual(db.rows(), []);
+    await editCard(db, [{ name: 'Bohdan Fixture', birthday: '2020-03-05' }]);
+    await syncLead(db, lead);
+    assert.deepEqual(shown(db), [[3, 'Bohdan Fixture', '2020-03-05']]);
+});
+
+test('removing a child in use on the card explains why instead of failing blindly', async () => {
+    const db = childIdTable([{ name: 'Anna' }]);
+    const query = db.query;
+    db.query = async (text, params) => {
+        if (/^\s*DELETE FROM customer_children/i.test(text)) {
+            throw Object.assign(new Error('violates foreign key constraint'), {
+                code: '23503', detail: 'Key (id)=(1) is still referenced from table "education_group_members".'
+            });
+        }
+        return query.call(db, text, params);
+    };
+    await assert.rejects(editCard(db, []), error => {
+        assert.ok(error instanceof CustomerChildrenError);
+        assert.equal(error.status, 409);
+        assert.match(error.message, /«Anna» не можна прибрати/);
+        return true;
+    });
 });

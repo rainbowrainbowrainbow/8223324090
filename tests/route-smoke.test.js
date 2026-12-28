@@ -3566,6 +3566,8 @@ function createFakePool() {
                     rowCount: 1
                 };
             }
+            if (/SELECT id FROM customers[\s\S]*FOR NO KEY UPDATE/i.test(text)) return { rows: [{ id: params[0] }], rowCount: 1 };
+            if (/FROM customer_child_removals/i.test(text)) return { rows: [], rowCount: 0 };
             if (/DELETE FROM customer_children[\s\S]*AND source_kind = \$3[\s\S]*AND lead_id = \$4/i.test(text)) {
                 hrState.customerChildren = hrState.customerChildren.filter(row =>
                     !(Number(row.customer_id) === Number(params[0])
@@ -3594,6 +3596,18 @@ function createFakePool() {
                 };
                 hrState.customerChildren.push(row);
                 return { rows: [], rowCount: 1 };
+            }
+            if (/UPDATE customer_children\s+SET name = \$4/i.test(text)) {
+                const row = hrState.customerChildren.find(item => Number(item.id) === Number(params[0])
+                    && Number(item.customer_id) === Number(params[1])
+                    && (item.business_context || 'event_genix') === params[2]);
+                if (row) {
+                    Object.assign(row, {
+                        name: params[3], birthday: params[4], age_snapshot: params[5], note: params[6],
+                        source_payload: JSON.parse(params[7]), sort_order: params[8]
+                    });
+                }
+                return { rows: [], rowCount: row ? 1 : 0 };
             }
             if (/FROM customer_children/i.test(text)) {
                 const rows = hrState.customerChildren

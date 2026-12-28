@@ -95,7 +95,7 @@
             <p>${p.wifiSaved ? `Мережу запам’ятано ${stamp(p.wifiSavedAt)}. Востаннє впізнали ${p.wifiSeenAt ? stamp(p.wifiSeenAt) : '—'}.` : 'Мережу ще не запам’ятано.'}
                 ${p.currentNetwork ? `Зараз ти в мережі ${esc(p.currentNetwork)}${p.currentIsSaved ? ' — це мережа парку.' : '.'}` : ''}</p>
             <button type="button" data-network>Запам’ятати цю мережу</button>
-            ${check('fastEnabled', 'Сигнал «Підозріло швидко»', p.fastEnabled, 'Його бачить лише директорка.')}
+            ${check('fastEnabled', 'Сигнал «Підозріло швидко»', p.fastEnabled, state.testMode ? 'Його бачиш лише ти.' : 'Його бачать лише ті, хто має доступ до налаштувань.')}
             <label>Усі локації швидше ніж за, секунд<input type="number" name="fastSeconds" min="10" max="900" required value="${p.fastSeconds}"></label>
             <p class="lr-note">Адміністратор бачить: «${placeWarning}»</p>
             <button type="submit" class="lr-primary">Зберегти</button></form>`);

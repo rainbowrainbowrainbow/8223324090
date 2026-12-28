@@ -32,7 +32,7 @@
             show('wait', 'Місце не визначилося', `<p>${esc(error.message)}</p>
                 <button type="button" class="lr-primary" data-again>Спробувати ще раз</button>
                 <button type="button" data-manual>Закрити вручну</button>
-                <p class="lr-hint">Якщо закрити вручну, директорка побачить причину «місце не визначилося».</p>`);
+                <p class="lr-hint">Якщо закрити вручну, у перевірці місця залишиться причина «місце не визначилося».</p>`);
             root.querySelector('[data-again]').onclick = () => resolve(false);
             root.querySelector('[data-manual]').onclick = () => resolve(true);
         });

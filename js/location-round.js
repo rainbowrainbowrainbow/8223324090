@@ -299,7 +299,7 @@
         }
         const close = (id, action, note) => withPlace(
             place => call(`${path}/items/${Number(id)}`, { method: 'POST', body: { action, note, ...place } }),
-            { say: text => say(id, text), askManual: async error => global.confirm(`${error.message}\n\nЗакрити вручну? Директорка побачить причину «місце не визначилося».`) }
+            { say: text => say(id, text), askManual: async error => global.confirm(`${error.message}\n\nЗакрити вручну? У перевірці місця залишиться причина «місце не визначилося».`) }
         );
 
         async function showForm(node, name) {

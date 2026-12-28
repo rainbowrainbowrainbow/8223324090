@@ -1486,7 +1486,7 @@ async function checkAutoReport() {
         const tasksResult = await pool.query(
             "SELECT COUNT(*)::int AS total, SUM(CASE WHEN status='done' THEN 1 ELSE 0 END)::int AS done " +
             `FROM tasks WHERE (date = $1::text OR ($1::text)::date BETWEEN (${taskPeriodStartSql('tasks')}) AND (${taskPeriodEndSql('tasks')}))
-               AND ${notRoundTestSql('tasks')} AND ${reportTaskBusinessScope}`,
+               AND ${reportTaskBusinessScope} AND ${notRoundTestSql('tasks')}`,
             reportTaskParams
         );
         const taskStats = tasksResult.rows[0];

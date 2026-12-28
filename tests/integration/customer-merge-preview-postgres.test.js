@@ -419,3 +419,27 @@ test('parallel saves neither duplicate a child nor block each other (real tables
     const saved = await listCustomerChildren(2, 'event_genix', { pool });
     assert.deepEqual(saved.map(row => [row.name, row.note]), [['Fixture A', 'card']]);
 });
+
+test('promo code uses block a merge instead of moving, and nobody else is blocked (real table)', { timeout: 60000 }, async t => {
+    const pool = await createChildrenDatabase(t);
+    await pool.query(`CREATE TABLE discount_codes (id SERIAL PRIMARY KEY, code TEXT);
+        INSERT INTO discount_codes (code) VALUES ('FIXTURE')`);
+    const migration = fs.readFileSync(path.join(__dirname, '../../db/migrations/514_promotion_rules.sql'), 'utf8');
+    await pool.query(migration.match(/CREATE TABLE IF NOT EXISTS promotion_uses \([\s\S]*?\n\);/)[0]);
+    const addUse = customerId => pool.query(`INSERT INTO promotion_uses
+        (business_context, kind, reference, rule_id, customer_id, state, source_name, original_minor, discount_minor, offer)
+        VALUES ('event_genix', 'booking', 'fixture-' || $1::int, 1, $1::int, 'paid', 'Fixture', 1000, 100, '{}')`, [customerId]);
+    const uses = async () => (await pool.query('SELECT * FROM promotion_uses ORDER BY id')).rows;
+
+    await addUse(2);
+    const before = await uses();
+    await assert.rejects(mergeCustomers(pool, 1, 2, 'event_genix'),
+        error => error.blockers?.some(row => row.code === 'CUSTOMER_MERGE_PROTECTED_HISTORY'));
+    assert.deepEqual(await uses(), before);
+
+    await pool.query('DELETE FROM promotion_uses');
+    await addUse(1);
+    const primaryUses = await uses();
+    await mergeCustomers(pool, 1, 2, 'event_genix');
+    assert.deepEqual(await uses(), primaryUses, 'uses of the kept card are neither lost nor doubled');
+});

@@ -36,6 +36,8 @@ const CUSTOMER_MERGE_RELATIONS = Object.freeze([
         columns: Object.freeze(['customer_id_low', 'customer_id_high']) },
     { table: 'certificates', label: 'Захищені записи', mode: 'protected' },
     { table: 'discount_usage', label: 'Захищені записи', mode: 'protected' },
+    // Promo code uses count towards per-customer discount limits and paid totals.
+    { table: 'promotion_uses', label: 'Захищені записи', mode: 'protected' },
     { table: 'banquet_deposits', label: 'Захищені записи', mode: 'protected' },
     { table: 'graduation_quotes', label: 'Захищені записи', mode: 'protected' },
     { table: 'customer_retention_log', label: 'Історичні записи без зовнішнього ключа', mode: 'review' },

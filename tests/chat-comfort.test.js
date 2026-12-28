@@ -42,7 +42,7 @@ describe('the «@» list', () => {
 });
 
 describe('a like', () => {
-    const chip = (chat, on) => chat.receive.handleChatEvent({ detail: { eventType: 'chat:reaction', payload: { channelId: 7, messageId: 11, reactions: on ? [{ emoji: '👍', userId: ME, username: 'me' }] : [] } } });
+    const chip = (chat, on) => chat.receive.handleChatEvent({ eventType: 'chat:reaction', payload: { channelId: 7, messageId: 11, reactions: on ? [{ emoji: '👍', userId: ME, username: 'me' }] : [] } });
     const press = (chat, index = 0) => {
         chat.bubble(11).dispatchEvent(new chat.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
         chat.doc.querySelectorAll('#chatContextReactions button')[index].click();
@@ -132,5 +132,80 @@ describe('a draft in the chat list', () => {
         assert.equal(here.drafts()['c:1'], undefined);
         here.save('c:4', state({ text: 'старий текст', edit: { id: 1 }, preEditText: 'своє' }));
         assert.equal(here.drafts()['c:4'].text, 'своє', 'an edit is not a draft');
+    });
+});
+
+describe('mentions nobody looked at', () => {
+    const Marks = require('../js/chat-mention-marks.js');
+    const storageOf = (map) => ({ getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) });
+    const ids = (store, ch) => store.list(ch).map((item) => item.id);
+
+    it('stay after the chat is marked read, until they were on screen', () => {
+        const map = new Map();
+        const make = (user = 5) => Marks.createStore({ storage: storageOf(map), getUserId: () => user, now: () => 1000 });
+        const store = make();
+        const ch = { id: 7, lastReadSeq: 3, unreadMentions: [{ id: 14, seq: 4 }, { id: 19, seq: 9, threadRootId: 12 }] };
+        assert.deepEqual(ids(store, ch), [14, 19]);
+        store.keepUnseen(ch);
+        ch.lastReadSeq = 20;
+        const reloaded = { id: 7, lastReadSeq: 20, unreadMentions: [] };
+        assert.deepEqual(ids(make(), reloaded), [14, 19]);
+        assert.equal(make().list(reloaded)[1].root, 12, 'a mention in a thread knows its thread');
+        store.see([14]);
+        assert.deepEqual(ids(make(), reloaded), [19]);
+        assert.deepEqual(ids(make(6), reloaded), [], 'another account on this device starts empty');
+    });
+
+    it('leave when the chat was read on another device', () => {
+        const store = Marks.createStore({ storage: null, getUserId: () => 5 });
+        const ch = { id: 7, lastReadSeq: 3, unreadMentions: [{ id: 14, seq: 4 }] };
+        assert.deepEqual(ids(store, ch), [14]);
+        assert.deepEqual(ids(store, { id: 7, lastReadSeq: 9, unreadMentions: [] }), []);
+        store.add(ch, { id: 30, seq: 2 });
+        assert.deepEqual(ids(store, ch), [30, 14], 'an event that came after the reading still counts');
+    });
+
+    it('are asked for in one query and only for this person', async () => {
+        const id = require.resolve('../db');
+        const old = require.cache[id];
+        const queries = [];
+        const pool = {
+            async query(sql, params) {
+                queries.push({ sql, params });
+                if (/FROM chat_mentions/.test(sql)) return { rows: [{ id: 14, channel_id: 1, seq: '4', thread_root_id: null }] };
+                if (/AS unread_count/.test(sql)) return { rows: [{ id: 1, name: 'А' }, { id: 2, name: 'Б' }] };
+                return { rows: [] };
+            }
+        };
+        const service = require.resolve('../services/chatService');
+        delete require.cache[service];
+        require.cache[id] = { id, filename: id, loaded: true, exports: { pool } };
+        try {
+            const list = await require('../services/chatService').getChannels(5);
+            assert.deepEqual(list.map((ch) => ch.unreadMentions), [[{ id: 14, seq: 4, threadRootId: null }], []]);
+            const asked = queries.filter((q) => /FROM chat_mentions/.test(q.sql));
+            assert.equal(asked.length, 1);
+            assert.deepEqual(asked[0].params, [5, [1, 2]]);
+        } finally {
+            delete require.cache[service];
+            if (old) require.cache[id] = old; else delete require.cache[id];
+        }
+    });
+
+    it('show «@» in the list as soon as the event comes', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        const [one, two] = [channel(7), channel(8, { unreadMentions: [{ id: 80, seq: 1, threadRootId: null }] })];
+        chat.receive.setChannels([one, two]);
+        await chat.open(one, [message(11, 1)]);
+        const marks = () => [...chat.doc.querySelectorAll('.chat-channel-mention')].map((el) => el.closest('.chat-channel-item').dataset.channelId);
+        assert.deepEqual(marks(), ['8']);
+        chat.receive.handleChatEvent({ eventType: 'chat:message-deleted', payload: { channelId: 8, messageId: 80 } });
+        chat.receive.handleChatEvent({ eventType: 'chat:delete', payload: { channelId: 8, messageId: 80 } });
+        await chat.flush();
+        assert.deepEqual(marks(), []);
+        chat.receive.handleChatEvent({ eventType: 'chat:mention', payload: { channelId: 8, messageId: 81, seq: 2, threadRootId: null } });
+        await chat.flush();
+        assert.deepEqual(marks(), ['8']);
     });
 });

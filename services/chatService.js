@@ -193,7 +193,34 @@ async function getChannels(userId, allowedChannelIds = null) {
         }
     }
 
+    const mentions = await getUnreadMentions(userId, channels.map(ch => ch.id));
+    for (const ch of channels) ch.unreadMentions = mentions.get(ch.id) || [];
+
     return channels;
+}
+
+/**
+ * Mentions of the user after the read position of each channel, oldest first:
+ * Map(channelId -> [{ id, seq, threadRootId }]). Ids only, the text comes with the messages.
+ */
+async function getUnreadMentions(userId, channelIds) {
+    const byChannel = new Map();
+    if (!channelIds.length) return byChannel;
+    const result = await pool.query(`
+        SELECT cm.id, cm.channel_id, cm.seq, cm.thread_root_id
+        FROM chat_mentions mention
+        JOIN chat_messages cm ON cm.id = mention.message_id
+        JOIN chat_channel_members m ON m.channel_id = cm.channel_id AND m.user_id = mention.user_id
+        WHERE mention.user_id = $1 AND cm.channel_id = ANY($2)
+          AND cm.seq > COALESCE(m.last_read_seq, 0)
+          AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE AND cm.user_id <> $1
+        ORDER BY cm.seq
+        LIMIT 500`, [userId, channelIds]);
+    for (const row of result.rows) {
+        if (!byChannel.has(row.channel_id)) byChannel.set(row.channel_id, []);
+        byChannel.get(row.channel_id).push({ id: row.id, seq: Number(row.seq), threadRootId: row.thread_root_id || null });
+    }
+    return byChannel;
 }
 
 /**

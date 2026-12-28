@@ -277,6 +277,126 @@ const CHECKS = {
     }
 };
 
+Object.assign(CHECKS, {
+    async 'the @ sign leads from mention to mention and goes when they were seen'(run) {
+        for (const device of ['phone', 'computer']) {
+            const channels = ROOMS();
+            Object.assign(channels[0], {
+                unreadCount: 2, lastReadSeq: 58,
+                unreadMentions: [{ id: 1003, seq: 3, threadRootId: null }, { id: 1010, seq: 10, threadRootId: null }, { id: 1090, seq: 59, threadRootId: 1030 }].map((m) => ({ ...m, seq: m.seq }))
+            });
+            channels[0].lastReadSeq = 2;
+            channels[1].unreadMentions = [{ id: 2001, seq: 5, threadRootId: null }];
+            const feed = Array.from({ length: 60 }, (_, i) => message(i + 1, i === 2 || i === 9 ? '@smoke подивись, будь ласка' : 'Повідомлення ' + (i + 1), i === 29 ? { threadReplyCount: 1 } : {}));
+            const page = await run({
+                messages: { 1: feed }, channels, device,
+                api: { 'GET /api/chat/messages/1030/thread': (route, json) => json(route, [message(59, '@smoke у треді', { id: 1090, threadRootId: 1030 })]) }
+            });
+            await page.evaluate(() => { const l = document.getElementById('chatMessages'); l.scrollTop = l.scrollHeight; });
+            await page.waitForTimeout(300);
+            const count = () => page.locator('.chat-mention-jump-count').textContent();
+            const rows = () => page.evaluate(() => [...document.querySelectorAll('.chat-channel-mention')].map((el) => el.closest('.chat-channel-item').dataset.channelId));
+            assert.equal(await count(), '3', device);
+            assert.deepEqual(await rows(), ['1', '2']);
+            await shot(page, `mention-${device}`);
+            const visible = (id) => page.locator(bubble(id)).evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+            await page.locator('#chatMentionJump').click();
+            await page.waitForTimeout(900);
+            assert.ok(await visible(1003), 'the oldest mention first');
+            const [jump, down] = [await box(page, '#chatMentionJump'), await box(page, '#chatScrollBottom')];
+            assert.ok(down.top > 0 && jump.bottom <= down.top, 'the two round buttons do not touch');
+            // Both may fit on one screen: seen is seen.
+            if (await count() === '2') { await page.locator('#chatMentionJump').click(); await page.waitForTimeout(900); }
+            assert.ok(await visible(1010));
+            assert.equal(await count(), '');
+            await page.locator('#chatMentionJump').click();
+            await page.waitForSelector('.chat-thread-msg[data-thread-message-id="1090"]');
+            await page.waitForTimeout(200);
+            assert.equal(await page.locator('#chatMentionJump').isVisible(), false);
+            assert.deepEqual(await rows(), ['2']);
+        }
+    },
+
+    async 'a draft stands in the list and is read as one'(run) {
+        for (const [device, dark] of [['phone', false], ['computer', false], ['computer', true]]) {
+            const channels = ROOMS();
+            channels.forEach((ch) => Object.assign(ch, { lastMessageContent: 'Дякую всім', lastMessageAt: new Date().toISOString(), lastMessageUserId: 2 }));
+            Object.assign(channels[1], { unreadCount: 4, unreadMentions: [{ id: 2001, seq: 5, threadRootId: null }] });
+            const page = await run({ messages: { 1: LONG }, channels, device, dark });
+            await page.fill('#chatInput', 'Леся, забери реквізит зі складу до четвертої');
+            const row = page.locator('.chat-channel-item[data-channel-id="1"]');
+            if (device === 'phone') {
+                await page.waitForTimeout(500);
+                await page.locator('.chat-header').getByText('Чати').click();
+            } else await page.locator('.chat-channel-item[data-channel-id="3"]').click();
+            await page.waitForTimeout(500);
+            assert.match(await row.locator('.chat-channel-preview').textContent(), /^Чернетка: Леся, забери/);
+            await shot(page, `draft-${device}${dark ? '-dark' : ''}`);
+        }
+    }
+});
+
+// One second of silence, a real file the browser can play.
+function silence(seconds) {
+    const samples = Math.round(8000 * seconds);
+    const wav = Buffer.alloc(44 + samples, 128);
+    wav.write('RIFF', 0); wav.writeUInt32LE(36 + samples, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28);
+    wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(samples, 40);
+    return wav;
+}
+const voice = (seq, extra = {}) => message(seq, 'Голосове повідомлення (2 с)', {
+    contentType: 'file', metadata: { duration: 2, file: { url: `/uploads/chat/voice-${seq}.wav`, name: `voice-${seq}.wav`, type: 'file', duration: 2 } }, ...extra
+});
+
+Object.assign(CHECKS, {
+    async 'a voice note plays faster and the next one follows'(run) {
+        const file = (route) => route.fulfill({ status: 200, contentType: 'audio/wav', body: silence(2) });
+        const api = { 'GET /api/chat/uploads/voice-(21|24|26).wav': file, 'GET /api/chat/uploads/voice-28.wav': (route, json) => json(route, { error: 'x' }, 404) };
+        const feed = LONG.map((m) => [21, 24, 26, 28].includes(m.seq) ? voice(m.seq, { userId: m.seq === 24 ? ME : 3 }) : m);
+        for (const [device, dark] of [['small', false], ['phone', true], ['computer', false]]) {
+            const page = await run({ messages: { 1: feed }, device, dark, api });
+            await place(page, 1021);
+            const state = (id) => page.locator(`${bubble(id)} .chat-voice-player`).getAttribute('data-voice-state');
+            const fits = await page.locator(`${bubble(1021)} .chat-voice-meta`).evaluate((el) => {
+                const tops = [...el.children].map((child) => { const r = child.getBoundingClientRect(); return (r.top + r.bottom) / 2; });
+                return { lines: Math.max(...tops) - Math.min(...tops), overflow: el.scrollWidth - el.clientWidth, page: document.documentElement.scrollWidth - innerWidth };
+            });
+            await shot(page, `voice-idle-${device}${dark ? '-dark' : ''}`);
+            assert.ok(fits.lines < 12 && fits.overflow <= 0 && fits.page <= 0, `${device}: one line ${JSON.stringify(fits)}`);
+            const speed = page.locator(`${bubble(1021)} .chat-voice-speed`);
+            assert.equal(await speed.textContent(), '1×');
+            await speed.click();
+            assert.equal(await speed.textContent(), '1,5×');
+            assert.equal(await state(1021), null, 'the speed does not start the sound');
+            await speed.click();
+            assert.equal(await page.locator(`${bubble(1024)} .chat-voice-speed`).textContent(), '2×', 'one speed for all');
+            const top = await page.evaluate(() => document.getElementById('chatMessages').scrollTop);
+            const started = Date.now();
+            await page.locator(`${bubble(1021)} .chat-voice-play-btn`).click();
+            await page.waitForSelector(`${bubble(1024)} [data-voice-state="playing"]`);
+            assert.ok(Date.now() - started < 1900, 'two seconds at double speed');
+            await shot(page, `voice-${device}${dark ? '-dark' : ''}`);
+            assert.ok(await page.locator(`${bubble(1024)} .chat-voice-meta`).evaluate((el) => el.clientHeight) < 50, `${device}: one line while it plays`);
+            assert.equal(await state(1021), 'idle');
+            await page.waitForSelector(`${bubble(1026)} [data-voice-state="playing"]`);
+            await page.waitForSelector(`${bubble(1028)} [data-voice-state="failed"]`);
+            assert.equal(await page.evaluate(() => document.getElementById('chatMessages').scrollTop), top, 'the view stays');
+            assert.equal(await page.locator('.notification:visible, .toast:visible').count(), 0, 'nobody pressed the broken one');
+            // The first one still plays after it gave its sound away.
+            await page.locator(`${bubble(1021)} .chat-voice-play-btn`).click();
+            await page.waitForSelector(`${bubble(1021)} [data-voice-state="playing"]`);
+            await page.locator(`${bubble(1021)} .chat-voice-play-btn`).click();
+            await page.waitForTimeout(300);
+            assert.equal(await state(1021), 'paused');
+            assert.notEqual(await state(1024), 'playing', 'a pause does not go on to the next one');
+            await page.reload();
+            await page.waitForSelector(bubble(1021));
+            assert.equal(await page.locator(`${bubble(1021)} .chat-voice-speed`).textContent(), '2×');
+        }
+    }
+});
+
 async function main() {
     const browser = await T.requirePlaywright().chromium.launch();
     const { server, url } = await serve();

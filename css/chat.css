@@ -2668,6 +2668,43 @@ body.dark-mode {
     background-color: color-mix(in srgb, currentColor 20%, transparent);
 }
 
+/* At the end of the progress line: the row below is full while the note plays. */
+.chat-voice-speed {
+    position: absolute;
+    top: -10px;
+    right: -6px;
+    z-index: 0;
+    box-sizing: border-box;
+    width: 48px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--voice-action);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.chat-voice-body:has(> .chat-voice-speed) > .chat-voice-track {
+    margin-inline-end: 50px;
+}
+
+.chat-voice-player[data-voice-state="failed"] .chat-voice-speed {
+    display: none;
+}
+
+.chat-voice-speed::before {
+    position: absolute;
+    inset: 9px 4px;
+    z-index: -1;
+    border-radius: 9px;
+    background-color: color-mix(in srgb, currentColor 11%, transparent);
+    content: "";
+}
+
+.chat-voice-speed:focus-visible,
 .chat-voice-transcribe:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: -3px;
@@ -2750,6 +2787,7 @@ body.dark-mode {
 }
 
 .chat-voice-body {
+    position: relative;
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -4010,6 +4048,62 @@ body.dark-mode .chat-channel-item .chat-channel-preview.is-typing {
     font-size: 12px;
     font-weight: 600;
     color: var(--chat-accent, var(--primary));
+}
+
+.chat-channel-mention {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--chat-accent-soft);
+    color: var(--chat-accent-strong);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.chat-mention-jump {
+    position: absolute;
+    bottom: 128px;
+    right: 17px;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border: none;
+    border-radius: 50%;
+    background: var(--white);
+    box-shadow: 0 2px 12px rgba(0,0,0,0.1);
+    color: var(--chat-accent-strong);
+    font-family: inherit;
+    font-size: 19px;
+    font-weight: 700;
+    cursor: pointer;
+    z-index: 5;
+}
+
+/* At the end of the chat the arrow is away and the sign takes its place. */
+.chat-mention-jump:has(+ .chat-scroll-bottom:not(.visible)) {
+    bottom: 77px;
+}
+
+.chat-mention-jump[hidden] {
+    display: none;
+}
+
+.chat-mention-jump-count:not(:empty) {
+    position: absolute;
+    top: -5px;
+    right: -3px;
+    min-width: 20px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: var(--primary-dark);
+    color: #fff;
+    font-size: 12px;
+    line-height: 20px;
 }
 
 .chat-scroll-bottom {
@@ -6123,6 +6217,10 @@ body.dark-mode .chat-context-menu {
 body.dark-mode .chat-channel-item.active {
     background: var(--chat-accent-soft);
     box-shadow: 0 0 0 1px var(--chat-accent-soft);
+}
+
+body.dark-mode .chat-mention-jump {
+    background: #2a2a3e;
 }
 
 body.dark-mode .chat-scroll-bottom {

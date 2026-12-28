@@ -4447,6 +4447,7 @@
             if (!known) _threadMessages.appendChild(node);
         });
         _threadMessages.scrollTop = _threadMessages.scrollHeight;
+        _checkMentionsSoon();
         return true;
     }
 
@@ -5641,6 +5642,74 @@
         });
     }
 
+    // ---- «@»: mentions nobody has looked at yet (js/chat-mention-marks.js) ----
+    var _mentionJump = document.getElementById('chatMentionJump');
+    var _mentionMarks = window.ChatMentionMarks ? window.ChatMentionMarks.createStore({
+        storage: (function () { try { return window.localStorage; } catch (e) { return null; } })(),
+        getUserId: function () { return _currentUserId; }
+    }) : { list: function () { return []; }, add: function () {}, keepUnseen: function () {}, see: function () {} };
+
+    function _openMentions() {
+        var channel = _currentChannel && (_findChannel(_currentChannel.id) || _currentChannel);
+        return channel ? _mentionMarks.list(channel) : [];
+    }
+
+    function _paintMentionJump() {
+        if (!_mentionJump) return;
+        var count = _openMentions().length;
+        _mentionJump.hidden = !count;
+        _mentionJump.lastElementChild.textContent = count > 1 ? count : '';
+        _mentionJump.setAttribute('aria-label', 'Перейти до згадки. Непрочитаних згадок: ' + count);
+    }
+
+    // A mention is read when its message is on screen; one in a thread, when that thread shows it.
+    function _checkMentions() {
+        var open = _openMentions();
+        if (open.length && _isConversationInView(_currentChannel.id)) {
+            var area = _messagesEl.getBoundingClientRect();
+            var seen = open.filter(function (item) {
+                if (item.root) {
+                    return String(_currentThreadId) === String(item.root) &&
+                        Boolean(document.querySelector('.chat-thread-msg[data-thread-message-id="' + Number(item.id) + '"]'));
+                }
+                var el = _bubbleById(item.id);
+                var box = el && el.getBoundingClientRect();
+                return Boolean(box) && box.top < area.bottom - 20 && box.bottom > area.top + 20;
+            });
+            if (seen.length) _mentionsSeen(seen.map(function (item) { return item.id; }));
+        }
+        _paintMentionJump();
+    }
+
+    function _mentionsSeen(ids) {
+        _mentionMarks.see(ids);
+        _paintMentionJump();
+        _scheduleChannelsRender();
+    }
+
+    var _mentionCheckRaf = 0;
+    function _checkMentionsSoon() {
+        if (_mentionCheckRaf) return;
+        _mentionCheckRaf = requestAnimationFrame(function () { _mentionCheckRaf = 0; _checkMentions(); });
+    }
+
+    async function _jumpToMention() {
+        var next = _openMentions()[0];
+        if (!next) return _paintMentionJump();
+        var sameChat = _sameChat();
+        var found = await _jumpToMessage(next.root || next.id, 0);
+        if (!sameChat()) return;
+        if (found && next.root) found = await _openThread(next.root, _bubbleById(next.root));
+        if (!sameChat()) return;
+        // Found or gone, this one is dealt with: the next press goes on to the next mention.
+        _mentionsSeen([next.id]);
+        if (!found) showNotification('Не вдалося знайти повідомлення зі згадкою', 'warning');
+    }
+    if (_mentionJump) _mentionJump.addEventListener('click', _jumpToMention);
+    window.addEventListener('focus', _checkMentionsSoon);
+    document.addEventListener('visibilitychange', _checkMentionsSoon);
+    window.addEventListener('chat:channel-selected', _paintMentionJump);
+
     // Scroll to bottom button
     var _scrollBottomBtn = document.getElementById('chatScrollBottom');
     var _messagesEl = document.getElementById('chatMessages');
@@ -5658,6 +5727,7 @@
 
     // Infinite scroll + scroll-to-bottom visibility
     if (_messagesEl) {
+        _messagesEl.addEventListener('scroll', _checkMentionsSoon, { passive: true });
         _messagesEl.addEventListener('scroll', function () {
             // Infinite scroll up
             // After a failure only the button in the feed asks again, or every scroll would repeat it.
@@ -6146,6 +6216,7 @@
     // Mark read, then let the sidebar badges recount (js/ws.js listens).
     function _markChannelRead(channelId, seq) {
         var readChannel = _findChannel(channelId);
+        if (readChannel) _mentionMarks.keepUnseen(readChannel);
         if (readChannel && seq != null && !(Number(readChannel.lastReadSeq) >= Number(seq))) readChannel.lastReadSeq = Number(seq);
         return Promise.resolve(_api('PUT', '/channels/' + channelId + '/read', { seq: seq }))
             .then(function () {
@@ -6178,6 +6249,7 @@
         var preview = _channelPreviewText(ch);
         var unsentVoice = _voiceStaysIn(ch.id);
         var draft = _channelDraftHtml(ch, isActive);
+        var mentioned = _mentionMarks.list(ch).length > 0;
 
         var timeStr = '';
         if (ch.lastMessageAt) {
@@ -6201,6 +6273,7 @@
                     (unsentVoice
                         ? '<div class="chat-channel-preview is-unsent-voice">Голосове не надіслано</div>'
                         : draft || '<div class="chat-channel-preview">' + _esc(_truncate(preview, 35)) + '</div>') +
+                    (mentioned ? '<span class="chat-channel-mention" role="img" aria-label="Вас згадали" title="Вас згадали">@</span>' : '') +
                     (hasUnread ? '<div class="chat-channel-badge' + (ch.muted ? ' is-muted' : '') + '">' + ch.unreadCount + '</div>' : '') +
                 '</div>' +
             '</div>' +
@@ -6466,6 +6539,7 @@
                 if (!_pendingReadSeq) channel.unreadCount = 0;
                 _renderChannels();
             }
+            _checkMentionsSoon();
             _scheduleHistorySave();
             // Anything sent between the page load and now, plus the cursor for later catch-ups.
             _catchUp({ channels: false });
@@ -7067,6 +7141,8 @@
                         '<input type="range" class="chat-voice-seek" min="0" max="' + (vmDuration || 1) + '" step="0.5" value="' + (vmProgress * vmDuration / 100) + '"' +
                             ' aria-label="Перемотати голосове" aria-valuetext="' + _esc(vmDurStr) + '"' + (vmDuration ? '' : ' disabled') + '>' +
                     '</div>' +
+                    (window.ChatVoicePlayer ? '<button type="button" class="chat-voice-speed" title="Швидкість" aria-label="' + window.ChatVoicePlayer.rateName() + '">' +
+                        window.ChatVoicePlayer.rateLabel() + '</button>' : '') +
                     '<span class="chat-voice-title"></span>' +
                     '<div class="chat-voice-meta">' +
                         '<span class="chat-voice-duration">' + _esc(vmDurStr) + '</span>' +
@@ -9220,6 +9296,12 @@
                 break;
             case 'chat:mention':
                 _soundMention(payload);
+                var mentionedIn = _findChannel(payload.channelId);
+                if (mentionedIn && payload.messageId != null) {
+                    _mentionMarks.add(mentionedIn, { id: payload.messageId, seq: payload.seq, threadRootId: payload.threadRootId });
+                    _scheduleChannelsRender();
+                    _checkMentionsSoon();
+                }
                 _showIncomingNotice(payload.channelId, payload.messageId, true);
                 break;
             case 'chat:channel-invite':
@@ -9618,6 +9700,7 @@
         }
         var ch = _findChannel(payload.channelId);
         if (!ch) return;
+        if (_mentionMarks.list(ch).some(function (item) { return item.id === Number(payload.messageId); })) _mentionsSeen([payload.messageId]);
         if (payload.preview && typeof payload.preview === 'object') _applyChannelPreview(ch, payload.preview);
         else _scheduleChannelListRefresh();
         var othersMessage = payload.userId != null && String(payload.userId) !== String(_currentUserId);

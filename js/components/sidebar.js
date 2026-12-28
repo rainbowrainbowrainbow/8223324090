@@ -40,7 +40,7 @@ const Sidebar = (() => {
         menuConfirmed: false,
         previewDrawn: false,
         countsWaiting: false,
-        backStep: { depth: 0, href: '', carry: null, leaving: false, unwinding: false, timer: null, bound: false }
+        backStep: { depth: 0, href: '', carry: null, leaving: false, unwinding: false, timer: null, guard: null, bound: false }
     };
     const MENU_SCROLL_KEY = 'pzp_sidebar_scroll';
     const LAST_MENU_KEY = 'pzp_sidebar_last_menu';
@@ -1453,8 +1453,9 @@ const Sidebar = (() => {
         // The page may have changed its address on the menu's entry: the entry under it must get it.
         step.carry = { href: location.href, state: history.state };
         history.go(-count);
-        // A browser that refuses the step sends no event.
-        setTimeout(() => {
+        // A browser that refuses the step sends no event. Only the latest step is watched.
+        clearTimeout(step.guard);
+        step.guard = setTimeout(() => {
             if (!step.unwinding) return;
             step.unwinding = false;
             step.carry = null;
@@ -1471,6 +1472,7 @@ const Sidebar = (() => {
         step.depth = depth;
         if (own) event.stopImmediatePropagation();
         if (step.unwinding) {
+            clearTimeout(step.guard);
             step.unwinding = false;
             const { href, state } = step.carry || {};
             step.carry = null;

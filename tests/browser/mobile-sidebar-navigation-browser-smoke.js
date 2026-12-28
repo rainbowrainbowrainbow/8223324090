@@ -119,6 +119,39 @@ async function runMobileSidebarNavigation({ browser, baseUrl, output }) {
         finally { await f.context.close(); }
     }
 
+    {
+        // Closing the menu twice within a second: the guard of the first step must not cancel the second.
+        const f = await fixture();
+        try {
+            // A slow step back keeps the second one pending when the first one's second is over.
+            await f.page.evaluate(() => {
+                const go = history.go.bind(history);
+                history.go = delta => setTimeout(() => go(delta), 400);
+            });
+            const closed = () => f.page.waitForFunction(() => !history.state?.sidebarLayer);
+            const view = () => new URL(f.page.url()).searchParams.get('timelineView');
+            await f.menu(true);
+            const started = Date.now();
+            await f.menu(false);
+            await closed();
+            await f.menu(true);
+            // The page changes its address while the menu is open.
+            await f.page.evaluate(() => {
+                const url = new URL(location.href);
+                url.searchParams.set('timelineView', 'animators');
+                history.replaceState(history.state, '', url);
+            });
+            await f.page.waitForTimeout(Math.max(0, 750 - (Date.now() - started)));
+            await f.menu(false);
+            await closed();
+            await f.page.waitForTimeout(700);
+            assert.equal(view(), 'animators', 'the address keeps what the page showed when the menu closed');
+            assert.deepEqual(f.errors, []); assert.deepEqual(f.writes, []);
+            results.push({ label: 'double-close-within-a-second', status: 'passed' });
+            console.log('Mobile navigation passed: double-close-within-a-second');
+        } finally { await f.context.close(); }
+    }
+
     for (const fault of ['no-content', 'abort']) {
         const f = await fixture(); let requests = 0;
         let navigationRequested;

@@ -3927,6 +3927,16 @@
         if (!e.target.closest('#chatPlusMenu,#chatPlusBtn')) _closePlusMenu(false);
     }, true);
 
+    // The buttons sit above the message (CSS); where the feed has no room there, they go under it.
+    function _placeQuickActions(el, bar) {
+        bar.classList.remove('is-below', 'is-over');
+        var feed = _messagesEl.getBoundingClientRect();
+        var bubble = el.querySelector('.chat-bubble').getBoundingClientRect();
+        var room = bar.offsetHeight + 4;
+        if (bubble.top - feed.top >= room) return;
+        bar.classList.add(feed.bottom - bubble.bottom >= room ? 'is-below' : 'is-over');
+    }
+
     function _showQuickActions(el, hover) {
         if (!_validMessage(el) || _returningToMessage) return;
         if (_messageSurface && (_messageSurface.el === el || (hover && !_messageSurface.hover))) return;
@@ -3937,6 +3947,7 @@
         if (!bar) return;
         _claimMessage(el, bar, hover);
         el.classList.add('show-actions');
+        _placeQuickActions(el, bar);
         _keepPopupInView(bar, { maxDrop: 30, avoid: _scrollBottomBtn });
         if (!hover && _chatLayers) _chatLayers.sync();
     }

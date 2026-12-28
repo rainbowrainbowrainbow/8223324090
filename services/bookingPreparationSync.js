@@ -6,7 +6,7 @@ const shiftConfig = require('../config/shiftTaskOwners');
 const { bookingInstant } = require('./bookingTaskRuleDecision');
 const { loadRuleBooking } = require('./bookingTaskRulePreview');
 const { listBookingActionTasks, lockBookingTaskBusiness, taskBookingOperation } = require('./bookingTaskOccurrence');
-const { isTerminalOrArchived } = require('./taskAutomationPolicy');
+const { isTerminalOrArchived, taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { PREPARATION_OPERATIONS, assignBookingCleaning, assignBookingPreparation } = require('./bookingShiftAssignment');
 const { shiftOwnerFields } = require('./shiftTaskOwner');
 
@@ -62,6 +62,7 @@ async function updateTask(client, task, { owner, ownerId, title, description, du
                 owner_user_id = $5,
                 owner = CASE WHEN $6::boolean THEN $7 ELSE owner END,
                 assigned_to = CASE WHEN $6::boolean THEN $7 ELSE assigned_to END,
+                ${taskOutcomeOwnerChangeSql('$5')},
                 control_meta = COALESCE(control_meta, '{}'::jsonb) || $8::jsonb,
                 updated_at = NOW(), version = COALESCE(version, 1) + 1
          WHERE id = $1 RETURNING *`,

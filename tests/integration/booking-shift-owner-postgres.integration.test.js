@@ -133,10 +133,29 @@ test('automatic tasks belong to the person on shift and follow the booking', { s
     assert.equal((await task('shift-first')).version, first.version);
     assert.equal((await task('shift-second')).owner_user_id, second.owner_user_id);
 
+    // An excuse belongs to the person who gave it: it never passes to the next one.
+    const excuse = {
+        excuse_requested_at: new Date(at('10:40')), excuse_requested_by_user_id: first.owner_user_id, excuse_reason: 'Захворів',
+        excuse_decision: 'rejected', excuse_decided_at: new Date(at('10:50')), excuse_decided_by_user_id: duty.id
+    };
+    const giveExcuse = id => db.query(
+        `UPDATE tasks SET excuse_requested_at = $2, excuse_requested_by_user_id = $3, excuse_reason = $4,
+                excuse_decision = $5, excuse_decided_at = $6, excuse_decided_by_user_id = $7 WHERE id = $1`,
+        [id, ...Object.values(excuse)]
+    );
+    const excuseLeft = row => Object.keys(excuse).filter(column => row[column] !== null);
+    await giveExcuse(first.id);
+    await db.query("UPDATE bookings SET room = 'Зала Космос' WHERE id = 'shift-first'");
+    await sync('10:55');
+    const sameOwner = await task('shift-first');
+    assert.match(sameOwner.title, /Космос/);
+    assert.equal(sameOwner.excuse_reason, excuse.excuse_reason);
+
     // A new time moves the deadline and the text, and picks the person of the new hour.
     await db.query("UPDATE bookings SET time = '21:30' WHERE id = 'shift-first'");
     await sync('11:00');
     const later = await task('shift-first');
+    assert.deepEqual(excuseLeft(later), []);
     assert.equal(later.id, first.id);
     assert.equal(later.owner_user_id, nightWaiter.id);
     assert.equal(later.due.toISOString(), iso('20:30'));
@@ -193,6 +212,19 @@ test('automatic tasks belong to the person on shift and follow the booking', { s
     assert.equal((await task('shift-cleaning')).owner_user_id, null);
     await sync('09:30', nextDay);
     assert.equal((await task('shift-cleaning')).owner_user_id, duty.id);
+
+    // The same holds when a reply task follows the conversation to another person.
+    const { updateActiveReplyEscalationTaskForMessage } = require('../../services/replyEscalation');
+    const reply = await createTask({
+        title: 'Fixture reply', source_type: 'conversation_reply', source_id: 'fixture-message', businessContext: context,
+        created_by: 'isolated_test', ...shiftOwnerFields(dayWaiters[0])
+    }, { pool: db, skipNotifications: true });
+    await giveExcuse(reply.id);
+    const followOwner = async ownerUserId => (await updateActiveReplyEscalationTaskForMessage(
+        'fixture-message', { ownerUserId }, { pool: db }
+    ))[0];
+    assert.equal((await followOwner(dayWaiters[0].id)).excuse_reason, excuse.excuse_reason);
+    assert.deepEqual(excuseLeft(await followOwner(duty.id)), []);
 
     // The switch turns both the choice and the sync off.
     shiftConfig.SHIFT_TASK_OWNERS_ENABLED = false;

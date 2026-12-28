@@ -3,7 +3,7 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { businessRecipientSql } = require('./businessUserAccess');
 const { createLogger } = require('../utils/logger');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
-const { isTerminalOrArchived } = require('./taskAutomationPolicy');
+const { isTerminalOrArchived, taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { pickShiftTaskOwner, shiftOwnerFields, workdayMoments } = require('./shiftTaskOwner');
 
 const log = createLogger('GraduationOpsAutomation');
@@ -527,6 +527,7 @@ async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
                  assigned_to = $5,
                  owner = $6,
                  owner_user_id = $7,
+                 ${taskOutcomeOwnerChangeSql('$7')},
                  deadline = $8,
                  source_entity_type = $9,
                  source_entity_id = $10,

@@ -3,6 +3,7 @@ const { createLogger } = require('../utils/logger');
 const { createTask } = require('./taskEngine');
 const { getAssignableTaskOwner } = require('./taskExecution');
 const { normalizeUserId } = require('./taskPolicy');
+const { taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { TASK_ACTION_TYPES, logTaskActionEvent } = require('./taskActionHistory');
 const { emitTaskAssignedToOwner } = require('./taskNotifications');
 const { normalizeProfessionKey } = require('./professions');
@@ -637,6 +638,7 @@ async function syncOnboardingTasks(progress, staff, responsible, actor, options 
                      assigned_to = $5,
                      owner = $5,
                      owner_user_id = $6,
+                     ${taskOutcomeOwnerChangeSql('$6')},
                      category = 'checklist',
                      task_kind = 'action',
                      visibility = 'team',

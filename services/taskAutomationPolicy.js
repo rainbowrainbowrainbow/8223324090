@@ -521,6 +521,19 @@ function historicalTaskWorkSql(taskAlias = 't') {
     return `EXISTS (SELECT 1 FROM task_subtasks history WHERE history.task_id = ${taskAlias}.id)`;
 }
 
+const TASK_OUTCOME_COLUMNS = Object.freeze([
+    'outcome', 'outcome_at', 'outcome_by_user_id', 'outcome_reason',
+    'excuse_requested_at', 'excuse_requested_by_user_id', 'excuse_reason',
+    'excuse_decision', 'excuse_decided_at', 'excuse_decided_by_user_id'
+]);
+
+/** SET list for automatic reassignment: an excuse or its outcome belongs to the person who had the task. */
+function taskOutcomeOwnerChangeSql(nextOwnerParam) {
+    return TASK_OUTCOME_COLUMNS
+        .map(column => `${column} = CASE WHEN owner_user_id IS DISTINCT FROM ${nextOwnerParam}::integer THEN NULL ELSE ${column} END`)
+        .join(', ');
+}
+
 module.exports = {
     historicalTaskWorkSql,
     BOOKING_TERMINAL_STATUSES,
@@ -563,6 +576,7 @@ module.exports = {
     taskKpiEligibleSql,
     taskKpiStatusSql,
     taskMachineSignalSql,
+    taskOutcomeOwnerChangeSql,
     taskOwnerAcceptedSql,
     taskProtectedKpiSignalSql,
     taskTerminalExclusionSql,

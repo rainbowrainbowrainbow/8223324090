@@ -9,6 +9,7 @@ const {
     activeTaskBusinessContext
 } = require('./taskBusinessScope');
 const { emitTaskAssignedToOwner } = require('./taskNotifications');
+const { taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
 
 const log = createLogger('ReplyEscalation');
@@ -115,6 +116,7 @@ async function updateActiveReplyEscalationTaskForMessage(messageId, updates = {}
     if (Object.prototype.hasOwnProperty.call(updates, 'ownerUserId')) {
         params.push(updates.ownerUserId || null);
         setSql.push(`owner_user_id = $${params.length}`);
+        setSql.push(taskOutcomeOwnerChangeSql(`$${params.length}`));
     }
     if (Object.prototype.hasOwnProperty.call(updates, 'deadline')) {
         params.push(updates.deadline || null);

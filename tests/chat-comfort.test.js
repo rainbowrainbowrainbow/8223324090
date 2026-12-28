@@ -87,3 +87,50 @@ describe('a like', () => {
         assert.equal(chat.doc.getElementById('chatContextMenu').style.display, 'block');
     });
 });
+
+describe('a draft in the chat list', () => {
+    const row = (chat, id) => chat.doc.querySelector(`.chat-channel-item[data-channel-id="${id}"] .chat-channel-preview`);
+
+    it('shows for a chat that was left, and goes with the text', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        const [one, two] = [channel(7, { lastMessageContent: 'Останнє', lastMessageAt: '2026-12-17T10:00:00Z' }), channel(8)];
+        chat.receive.setChannels([one, two]);
+        chat.serve(two, []);
+        await chat.open(one, []);
+        type(chat, 'Привезіть <b>торт</b>\nдо третьої');
+        await chat.flush();
+        assert.doesNotMatch(row(chat, 7).textContent, /Чернетка/, 'the open chat shows it in the field');
+        await chat.receive.selectChannel(two);
+        await chat.flush();
+        assert.equal(row(chat, 7).textContent, 'Чернетка: Привезіть <b>торт</b> до третьої');
+        assert.equal(row(chat, 7).querySelectorAll('b').length, 1, 'the text stays a text');
+        await chat.receive.selectChannel(one);
+        type(chat, '');
+        await chat.receive.selectChannel(two);
+        await chat.flush();
+        assert.match(row(chat, 7).textContent, /Останнє/);
+    });
+
+    it('takes the newer draft of another tab and leaves out a quote without words', () => {
+        const Composer = require('../js/chat-composer.js');
+        const map = new Map();
+        const storage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) };
+        let changes = 0;
+        const make = (extra) => Composer.createStore({ storage, getUserId: () => 5, now: () => 1000, ...extra });
+        const [here, there] = [make({ onChange: () => { changes++; } }), make()];
+        const state = (extra) => ({ ...Composer.emptyState(), ...extra });
+        here.save('c:1', state({ text: 'моє' }));
+        here.save('c:2', state({ reply: { id: 4, content: 'x' } }));
+        here.save('c:3', state({ missingFile: 'план.pdf' }));
+        assert.equal(changes, 3);
+        assert.deepEqual(here.drafts(), { 'c:1': { text: 'моє', fileName: '' }, 'c:3': { text: '', fileName: 'план.pdf' } });
+        there.load('c:1');
+        there.save('c:1', state({ text: 'новіше' }));
+        assert.equal(here.drafts()['c:1'].text, 'новіше');
+        there.clear('c:1');
+        assert.equal(here.drafts()['c:1'], undefined);
+        here.save('c:4', state({ text: 'старий текст', edit: { id: 1 }, preEditText: 'своє' }));
+        assert.equal(here.drafts()['c:4'].text, 'своє', 'an edit is not a draft');
+    });
+});

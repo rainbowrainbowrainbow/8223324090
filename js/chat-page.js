@@ -66,13 +66,14 @@
         ? window.ChatComposer.createStore({
             storage: (function () { try { return window.localStorage; } catch (e) { return null; } })(),
             getUserId: function () { return _currentUserId; },
+            onChange: function () { _scheduleChannelsRender(); },
             session: (function () { try { return window.sessionStorage; } catch (e) { return null; } })()
         })
         : {
             channelKey: function (id) { return 'c:' + id; },
             threadKey: function (id) { return 't:' + id; },
             save: function () {}, clear: function () {}, clearAll: function () {},
-            load: _composerEmptyState, resolve: _composerEmptyState,
+            load: _composerEmptyState, resolve: _composerEmptyState, drafts: function () { return {}; },
             ownsStorageKey: function () { return false; }
         };
 
@@ -422,7 +423,9 @@
 
     // Another tab changed a draft: an untouched field follows it, an edited one asks.
     window.addEventListener('storage', function (event) {
-        if (_composerStore.ownsStorageKey(event.key)) _composerSaveCurrent();
+        if (!_composerStore.ownsStorageKey(event.key)) return;
+        _composerSaveCurrent();
+        _scheduleChannelsRender();
     });
     window.addEventListener('crm:auth-cleared', function () {
         clearTimeout(_composerSaveTimer);
@@ -6032,6 +6035,7 @@
         var pinnedChannels = shownChannels.filter(function (c) { return c.pinned; });
         var otherChannels = shownChannels.filter(function (c) { return !c.pinned; });
 
+        _rowDrafts = _composerStore.drafts();
         // Rows that did not change stay the same elements: the list redraws on every chat event.
         var rows = new Map();
         var labels = new Map();
@@ -6079,6 +6083,16 @@
             if (/[\p{L}\p{N}]/u.test(chars[i])) return chars[i].toUpperCase();
         }
         return '#';
+    }
+
+    // «Чернетка: …» in place of the last message. The open chat shows its draft in the field itself;
+    // on a phone the list covers that field.
+    var _rowDrafts = {};
+    function _channelDraftHtml(ch, isActive) {
+        var draft = _rowDrafts[_composerStore.channelKey(ch.id)];
+        if (!draft || (isActive && !_isPhoneLayout())) return '';
+        var text = ChatUiHelpers.nameMentions(draft.text.replace(/\s+/g, ' '), _mentionName);
+        return '<div class="chat-channel-preview is-draft"><b>Чернетка:</b> ' + _esc(_truncate(text || '📎 ' + draft.fileName, 35)) + '</div>';
     }
 
     function _channelPreviewText(ch) {
@@ -6152,6 +6166,7 @@
             : _esc(_channelInitial(ch.name));
         var preview = _channelPreviewText(ch);
         var unsentVoice = _voiceStaysIn(ch.id);
+        var draft = _channelDraftHtml(ch, isActive);
 
         var timeStr = '';
         if (ch.lastMessageAt) {
@@ -6174,7 +6189,7 @@
                 '<div class="chat-channel-preview-row">' +
                     (unsentVoice
                         ? '<div class="chat-channel-preview is-unsent-voice">Голосове не надіслано</div>'
-                        : '<div class="chat-channel-preview">' + _esc(_truncate(preview, 35)) + '</div>') +
+                        : draft || '<div class="chat-channel-preview">' + _esc(_truncate(preview, 35)) + '</div>') +
                     (hasUnread ? '<div class="chat-channel-badge' + (ch.muted ? ' is-muted' : '') + '">' + ch.unreadCount + '</div>' : '') +
                 '</div>' +
             '</div>' +

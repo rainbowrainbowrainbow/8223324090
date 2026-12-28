@@ -2817,6 +2817,12 @@ body.dark-mode {
     font-variant-numeric: tabular-nums;
 }
 
+/* A text that was started here and not sent yet. */
+.chat-channel-preview.is-draft b {
+    color: var(--voice-danger);
+    font-weight: 700;
+}
+
 /* The recording waits in this chat while another one is open. */
 .chat-channel-item .chat-channel-preview.is-unsent-voice {
     color: var(--voice-danger);

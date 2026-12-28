@@ -8884,17 +8884,14 @@
             return;
         }
 
-        var query = beforeCursor.substring(atIdx + 1).toLowerCase();
+        var query = beforeCursor.substring(atIdx + 1);
         _mentionStart = atIdx;
 
-        var matching = _chatUsers.filter(function (u) {
-            return u.username.toLowerCase().startsWith(query) ||
-                   (u.displayName && u.displayName.toLowerCase().startsWith(query));
-        });
+        var matching = _chatUsers.filter(function (u) { return ChatUiHelpers.mentionMatches(u, query); });
         // Members first. Nobody else reads a private chat, so there the others are not offered at all.
         var isDm = Boolean(_currentChannel && _currentChannel.isDm);
-        var filtered = matching.filter(function (u) { return _isMember(u) !== false; }).slice(0, 6)
-            .concat(isDm ? [] : matching.filter(function (u) { return _isMember(u) === false; }).slice(0, 4));
+        var filtered = matching.filter(function (u) { return _isMember(u) !== false; })
+            .concat(isDm ? [] : matching.filter(function (u) { return _isMember(u) === false; }));
 
         if (filtered.length === 0) {
             _closeMentionPopup();
@@ -8939,6 +8936,7 @@
             });
             popup.appendChild(item);
         });
+        popup.scrollTop = 0;
         _keepPopupInView(popup, { shrink: true });
     }
 
@@ -8948,6 +8946,7 @@
         items[_mentionActiveIdx].classList.remove('active');
         _mentionActiveIdx = (_mentionActiveIdx + dir + items.length) % items.length;
         items[_mentionActiveIdx].classList.add('active');
+        items[_mentionActiveIdx].scrollIntoView({ block: 'nearest' });
     }
 
     function _selectMention() {

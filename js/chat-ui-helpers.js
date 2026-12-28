@@ -190,6 +190,14 @@
         });
     }
 
+    /** The «@» list: a login, or a name whose first, last or any other word starts with what was typed. */
+    function mentionMatches(user, query) {
+        var typed = String(query || '').toLocaleLowerCase('uk-UA').replace(/[ʼ’`]/g, "'");
+        var name = String(user.displayName || '').toLocaleLowerCase('uk-UA').replace(/[ʼ’`]/g, "'").trim();
+        return String(user.username || '').toLowerCase().indexOf(typed) === 0 ||
+            (' ' + name).indexOf(' ' + typed) !== -1;
+    }
+
     // Names are stored both ways: «Коваль Сергій» on staff cards, «Сергій Коваль» on old accounts.
     // Where the card keeps the parts they decide; otherwise a known first name does.
     var FIRST_NAMES = (' адам аліна аліса алла альбіна анастасія анатолій ангеліна андрій анжела анна антон антоніна аріна ' +
@@ -261,6 +269,7 @@
         nameMentions: nameMentions,
         mentionedLogins: mentionedLogins,
         highlightMentions: highlightMentions,
+        mentionMatches: mentionMatches,
         kyivWallToDate: kyivWallToDate,
         dateToKyivWall: dateToKyivWall,
         kyivTomorrowAt: kyivTomorrowAt,

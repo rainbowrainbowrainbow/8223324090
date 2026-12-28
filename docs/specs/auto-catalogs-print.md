@@ -5,6 +5,7 @@ Owner decision, 2026-12-28: build the printed catalog first. A public client pag
 ## What it does
 
 - Designs → Catalogs shows five catalogs: programs, pinatas, costumes, cakes, menu. Prices are read from the CRM on every open and again before printing.
+- Prices written into a description by hand are not printed; weights, volumes and counts stay. A product with several prices for several sizes shows the CRM price as "від".
 - The manager picks a layout, a seasonal cover, whether prices are shown, and which positions go on the sheet.
 - Position choices are stored per catalog in this browser as *hidden* ids, so new products appear by themselves. The panel always says how many positions are shown.
 - Company name, address and phone come from one saved record (`settings` key `catalog_company:event_genix`). Until it is saved, the park's current details are used. Editing needs the existing `catalogs.manage` action.

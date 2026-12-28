@@ -94,7 +94,7 @@
         }
         const manifest = window.KITCHEN_MENU_IMAGES;
         const kitchen = ['cakes', 'menu'].includes(catalogId) && manifest?.byId?.[item.id];
-        if (kitchen) return { src: `${manifest.basePath}${kitchen}`, framed: true };
+        if (kitchen) return { src: `${manifest.basePath}${kitchen}`, framed: kitchen.endsWith('.jpg') };
         return ['quest', 'animation', 'show', 'photo', 'masterclass', 'pinata'].includes(group.categoryKey)
             ? { src: `/images/icon-${group.categoryKey}.png` } : null;
     }

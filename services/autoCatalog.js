@@ -28,6 +28,29 @@ function text(value) {
     return String(value ?? '').replace(/\s+/g, ' ').trim();
 }
 
+// Old descriptions carry prices as plain words («Гарячі напої. 50 грн.»). They do not follow
+// the CRM price, so the catalog drops them and keeps every other number: weight, volume, count.
+const AMOUNT = String.raw`(?:\d{1,3}(?: \d{3})+|\d+)(?:[.,]\d+)?`;
+const AMOUNTS = String.raw`${AMOUNT}(?:\s*[/–—-]\s*${AMOUNT})*`;
+const CURRENCY = String.raw`(?:₴|(?:грн|гривень|гривня|гривні|гривню|uah)(?!\p{L}))`;
+const PRICE_IN_TEXT = new RegExp(
+    String.raw`(?<![\p{L}\d.,/])(?:(?:ціна|вартість)\s*[:—–-]?\s*)?(?:(?:від|до|за|по)\s+)?[+≈~]?\s*`
+    + String.raw`(?:${AMOUNTS}\s*${CURRENCY}|₴\s*${AMOUNTS})`
+    + String.raw`(?:\s*(?:/|за(?=\s))\s*(?:\d+\s*)?(?:кг|г|л|мл|шт|порці[яїю]|дитин[ауи]|особ[ауи]|год|хв)(?!\p{L})\.?)?`,
+    'giu'
+);
+
+function descriptionText(value) {
+    const source = text(value);
+    const stripped = source.replace(PRICE_IN_TEXT, '');
+    if (stripped === source) return source;
+    return text(stripped
+        .replace(/\(\s*\)/g, '')
+        .replace(/\s+([.,;:)])/g, '$1')
+        .replace(/([.,;:])(?:\s*[.,;:])+/g, '$1')
+        .replace(/^[\s.,;:/–—-]+|[\s,;:/–—-]+$/g, ''));
+}
+
 function safeImage(value) {
     const url = String(value || '').trim();
     return SAFE_IMAGE_URL.test(url) ? url : null;
@@ -39,6 +62,14 @@ function formatPrice(value, unit = '') {
     const digits = String(Math.round(amount * 100) / 100).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
     const per = text(unit).replace(/^(?:грн|₴)\s*/iu, '').replace(/^\/\s*/, '');
     return `${digits}\u00a0₴${per ? `/${per}` : ''}`;
+}
+
+// One price for several sizes is the price of the smallest one.
+function productPriceLabel(row, price, unit) {
+    const label = formatPrice(price, unit);
+    if (!label) return text(row.price_variant_note);
+    const severalPrices = new RegExp(String.raw`\d\s*/\s*${AMOUNT}\s*${CURRENCY}`, 'iu').test(text(row.price_variant_note));
+    return severalPrices ? `від\u00a0${label}` : label;
 }
 
 function groupItems(rows, titleOf, itemOf) {
@@ -57,8 +88,8 @@ function productItem(row, unit, meta) {
     return {
         id: String(row.id),
         name: text(row.name || row.label),
-        description: text(row.short_description || row.promo_description || row.description || row.ingredients),
-        priceLabel: formatPrice(price, unit) || text(row.price_variant_note),
+        description: descriptionText(row.short_description || row.promo_description || row.description || row.ingredients),
+        priceLabel: productPriceLabel(row, price, unit),
         image: safeImage(row.icon_url),
         meta: meta.map(text).filter(Boolean)
     };
@@ -127,7 +158,7 @@ function catalogItem(row) {
     return {
         id: String(row.id),
         name: text(row.name),
-        description: text(row.description),
+        description: descriptionText(row.description),
         priceLabel: formatPrice(row.price),
         image: safeImage(row.image_url),
         meta: row.catalog_number ? [`№ ${text(row.catalog_number)}`] : []

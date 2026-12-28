@@ -49,6 +49,50 @@ test('kitchen catalog follows the current price and exposes no internal fields',
     assert.deepEqual(db.queries[0].params, ['event_genix', ['active', 'seasonal'], 'menu']);
 });
 
+test('prices written into descriptions never reach the sheet, other numbers stay', async () => {
+    const describe = async (description, extra = {}) => {
+        const row = { id: 'x', name: 'Х', domain: 'kitchen', menu_section: 'Меню', price: 75, short_description: description, ...extra };
+        return (await buildAutoCatalog(pool([[/FROM products/, () => [row]]]), 'menu')).groups[0].items[0];
+    };
+    for (const [source, expected] of [
+        ['Гарячі напої. 50 грн.', 'Гарячі напої.'],
+        ['Додатки до піци. 30 г. 40 грн.', 'Додатки до піци. 30 г.'],
+        ['Перші страви. 350/50/20 г. 150 грн.', 'Перші страви. 350/50/20 г.'],
+        ['Холодні напої. 0,5 л / 1 л / 1,5 л. 40 / 50 / 70 грн.', 'Холодні напої. 0,5 л / 1 л / 1,5 л.'],
+        ['Торт 2 кг, ціна: від 1 200 ₴ за 1 кг, на 12 порцій', 'Торт 2 кг, на 12 порцій'],
+        ['Набір (150 грн/порція) на 4 особи', 'Набір на 4 особи'],
+        ['Доставка +100–150 гривень. Готуємо 30 хв', 'Доставка. Готуємо 30 хв'],
+        ['200 грн', ''],
+        ['Піца 30 см, 450 г, 8 шматочків. 100% сир', 'Піца 30 см, 450 г, 8 шматочків. 100% сир'],
+        ['Грнуватий 5 грнок', 'Грнуватий 5 грнок']
+    ]) assert.equal((await describe(source)).description, expected, source);
+    assert.equal((await describe('', { price_variant_note: '0,5 л / 1 л - 40 / 50 грн' })).priceLabel, 'від\u00a075\u00a0₴');
+    assert.equal((await describe('', { price_variant_note: 'Акція' })).priceLabel, '75\u00a0₴');
+});
+
+test('no description in the starting menu keeps a price', async () => {
+    const seed = fs.readFileSync(path.join(ROOT, 'db/migrations/220_kitchen_menu_2026_catalog.sql'), 'utf8');
+    const priced = [...seed.matchAll(/'((?:''|[^'])*\d\s*грн\.?)'/g)].map(match => match[1]);
+    assert.ok(priced.length >= 29);
+    const rows = priced.map((description, id) => ({ id, name: 'Х', menu_section: 'М', price: 1, description }));
+    const built = await buildAutoCatalog(pool([[/FROM products/, () => rows]]), 'menu');
+    for (const { description } of built.groups[0].items) assert.doesNotMatch(description, /грн|₴/);
+});
+
+test('every stock dish photo belongs to its own dish or shares one with the same kind of food', () => {
+    const { window } = new JSDOM('', { runScripts: 'outside-only' });
+    window.eval(fs.readFileSync(path.join(ROOT, 'js/kitchen-menu-images.js'), 'utf8'));
+    const { byId, byCode } = window.KITCHEN_MENU_IMAGES;
+    // Shared pictures: cheese sticks, burgers and potato sides. Anything else needs its own photo.
+    const shared = { 'products/menu-998.png': [21], 'products/menu-999.png': [26, 27, 28, 29], 'products/menu-997.png': [62, 63, 64] };
+    for (const [id, file] of Object.entries(byId)) {
+        const number = /^menu_2026_(\d+)_item$/.exec(id)?.[1];
+        if (!number) continue;
+        if (shared[file]) assert.ok(shared[file].includes(Number(number)), `${id} shows ${file}`);
+        else assert.equal(file, byCode[`MENU-${number}`], id);
+    }
+});
+
 test('costumes fall back to the wardrobe only when the catalog has none', async () => {
     const wardrobe = [/FROM costumes/, () => [{ id: 4, name: 'Людина-павук', photo_url: '/uploads/a.jpg' }]];
     const empty = await buildAutoCatalog(pool([[/FROM catalog_items/, () => []], wardrobe]), 'costumes');

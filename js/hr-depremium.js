@@ -162,7 +162,7 @@
         </li>`;
     }
 
-    async function load({ month, isCurrent = () => true }) {
+    async function load({ month, salaryRows = [], isCurrent = () => true }) {
         const panel = document.getElementById('depremiumPanel');
         if (!panel) return;
         const request = ++loadRequest;
@@ -193,27 +193,32 @@
         // A decision reloads the salary and redraws the panel: leave it as the person had it.
         const details = panel.querySelector('details');
         details?.addEventListener('toggle', () => { if (details.isConnected) keepOpen = details.open; });
-        panel.querySelector('[data-depremium-retry]')?.addEventListener('click', () => void load({ month, isCurrent }));
+        panel.querySelector('[data-depremium-retry]')?.addEventListener('click', () => void load({ month, salaryRows, isCurrent }));
         panel.querySelector('[data-depremium-create]')?.addEventListener('click', () => void open({ staff: data.staff, month }));
         panel.querySelector('[data-depremium-settings]')?.addEventListener('click', () => void openSettings());
         panel.querySelectorAll('[data-depremium-action]').forEach(button => button.addEventListener('click', () => {
             const row = rows.find(item => Number(item.id) === Number(button.dataset.depremiumId));
-            void decide(button.dataset.depremiumAction, row, button);
+            const accrued = salaryRows.find(item => Number(item.staff_id) === Number(row?.staff_id))?.total_salary;
+            void decide(button.dataset.depremiumAction, row, button, accrued === undefined ? null : Number(accrued));
         }));
     }
 
-    async function decide(action, row, button) {
+    async function decide(action, row, button, salary) {
         const text = DECISIONS[action];
         if (!text || !row) return;
         const answer = await formModal(text.title, [
             { key: 'about', type: 'note', text: `${row.staff_name}, ${moneyText(row.amount)}, ${SOURCES[row.deduction_source] || SOURCES.salary}. ${row.reason || ''}` },
+            ...(action === 'approve' && salary !== null && Number(row.amount) > salary
+                ? [{ key: 'over', type: 'note', text: `Сума більша за нараховане: зараз у працівника ${moneyText(salary)}. Після погодження до виплати нічого не лишиться.` }] : []),
             ...(text.why ? [{ key: 'reason', label: text.why, type: 'textarea', required: true }] : [])
         ], { icon: '📋', type: 'warning', okText: text.ok, cancelText: 'Назад' });
         if (!answer) return;
         button.disabled = true;
         const data = await hrFetch(`${text.path}/${Number(row.id)}/${action}`, 'PUT', { reason: answer.reason || '' });
-        if (data?.success) showNotification(text.done, 'success');
-        else showNotification(errorText(data, 'Не вдалося зберегти рішення'), 'error');
+        if (data?.success) {
+            showNotification(data.reportOutdated
+                ? `${text.done}. Відомість за цей місяць уже створена, її треба розрахувати заново` : text.done, 'success');
+        } else showNotification(errorText(data, 'Не вдалося зберегти рішення'), 'error');
         loadSalary();
     }
 
@@ -227,6 +232,7 @@
         }
         const current = settingsData.data;
         const people = (current.people || []).map(person => ({ value: String(person.id), label: person.name || person.username }));
+        const namesOf = ids => people.filter(person => ids.includes(Number(person.value))).map(person => person.label).join(', ');
         const templates = [...templateData.data].sort((a, b) => templateLabel(a).localeCompare(templateLabel(b), 'uk'));
         const values = await formModal('Налаштування депреміювань', [
             { key: 'defaultSource', label: 'Звідки знімати', type: 'select', defaultValue: current.defaultSource, options: [
@@ -234,13 +240,20 @@
             ], hint: 'Якщо премії не вистачить, решта зніметься із зарплати. Уже створені записи не зміняться.' },
             { key: 'repeatWindowDays', label: 'Повторним вважати те саме порушення протягом, днів', type: 'number', min: 1, max: 366, step: 1,
                 required: true, defaultValue: current.repeatWindowDays },
-            ...(current.canChangeApprovers ? [{ key: 'approverUserIds', label: 'Хто погоджує', type: 'checkboxGroup', options: people, defaultValue: current.approverUserIds,
-                hint: 'Поки нікого не вибрано, погодити не може ніхто. Потім цей список змінює лише той, хто в ньому є, або власник.' }] : [{ key: 'approversNote', type: 'note', text: `Погоджує: ${people.filter(person => current.approverUserIds.includes(Number(person.value))).map(person => person.label).join(', ') || 'ще нікого не вибрано'}. Змінити може лише той, хто погоджує, або власник.` }]),
-            { key: 'copyUserIds', label: 'Кому надсилати копію', type: 'checkboxGroup', options: people, defaultValue: current.copyUserIds,
-                hint: 'У Telegram, про кожне рішення. Якщо нікого не вибрати, копій немає.' },
-            { key: 'notifyEmployee', label: 'Повідомляти працівника', type: 'select', defaultValue: current.notifyEmployee ? 'yes' : 'no', options: [
-                { value: 'no', label: 'Ні' }, { value: 'yes', label: 'Так, у Telegram' }
-            ], hint: 'Коли депреміювання погодили або скасували. У своєму кабінеті працівник бачить запис завжди.' },
+            ...(current.canChangePeople ? [
+                { key: 'approverUserIds', label: 'Хто погоджує', type: 'checkboxGroup', options: people, defaultValue: current.approverUserIds,
+                    hint: 'Поки нікого не вибрано, погодити не може ніхто. Цей список і повідомлення змінює лише той, хто погоджує, або власник.' },
+                { key: 'copyUserIds', label: 'Кому надсилати копію', type: 'checkboxGroup', options: people, defaultValue: current.copyUserIds,
+                    hint: 'У Telegram, про кожне рішення. Якщо нікого не вибрати, копій немає.' },
+                { key: 'notifyEmployee', label: 'Повідомляти працівника', type: 'select', defaultValue: current.notifyEmployee ? 'yes' : 'no', options: [
+                    { value: 'no', label: 'Ні' }, { value: 'yes', label: 'Так, у Telegram' }
+                ], hint: 'Коли депреміювання погодили або скасували. У своєму кабінеті працівник бачить запис завжди.' }
+            ] : [{ key: 'peopleNote', type: 'note', text: [
+                `Погоджує: ${namesOf(current.approverUserIds) || 'ще нікого не вибрано'}.`,
+                `Копії: ${namesOf(current.copyUserIds) || 'нікому'}.`,
+                `Повідомлення працівнику: ${current.notifyEmployee ? 'увімкнені' : 'вимкнені'}.`,
+                'Змінити це може лише той, хто погоджує, або власник.'
+            ].join(' ') }]),
             ...templates.map(item => ({ key: `template_${item.id}`, label: item.title, type: 'select', defaultValue: item.deduction_source || '', options: [
                 { value: '', label: 'Як загальне правило' }, { value: 'salary', label: SOURCES.salary }, { value: 'premium', label: SOURCES.premium }
             ] }))
@@ -249,9 +262,9 @@
         const saved = await hrFetch('/salary/depremium-settings', 'PUT', {
             defaultSource: values.defaultSource,
             repeatWindowDays: Number(values.repeatWindowDays),
-            approverUserIds: current.canChangeApprovers ? values.approverUserIds.map(Number) : current.approverUserIds,
-            copyUserIds: values.copyUserIds.map(Number),
-            notifyEmployee: values.notifyEmployee === 'yes',
+            approverUserIds: current.canChangePeople ? values.approverUserIds.map(Number) : current.approverUserIds,
+            copyUserIds: current.canChangePeople ? values.copyUserIds.map(Number) : current.copyUserIds,
+            notifyEmployee: current.canChangePeople ? values.notifyEmployee === 'yes' : current.notifyEmployee,
             templateSources: Object.fromEntries(templates.map(item => [item.id, values[`template_${item.id}`] || '']))
         });
         if (saved?.success) {

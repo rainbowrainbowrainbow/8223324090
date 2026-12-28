@@ -200,7 +200,8 @@ const {
     listDepremiumStaff,
     listDepremiums,
     loadEditableDepremiumSettings,
-    mayChangeApprovers,
+    mayChangePeople,
+    payrollReportExists,
     notifyDepremium,
     saveDepremiumSettings,
     voidDepremium
@@ -2769,11 +2770,13 @@ async function handleDepremium(req, res, { kind, run }) {
                 reason: result.record.void_reason || result.record.reason
             }, req.ip, client);
         }
+        const reportOutdated = ['approved', 'voided'].includes(kind)
+            && await payrollReportExists(client, { staffId: result.record.staff_id, month: result.record.month });
         await client.query('COMMIT');
         if (!result.duplicate) {
             setImmediate(() => notifyDepremium(pool, { ...result, kind, sendTelegramMessage, log }));
         }
-        return res.json({ success: true, data: result.record, needsReview: result.record.status === 'pending_review' });
+        return res.json({ success: true, data: result.record, needsReview: result.record.status === 'pending_review', reportOutdated });
     } catch (err) {
         if (client) await client.query('ROLLBACK').catch(() => {});
         return sendDepremiumError(res, err, `depremium ${kind} error`);
@@ -10988,7 +10991,7 @@ router.get('/salary/depremium-settings', requirePayrollView, async (req, res) =>
             loadEditableDepremiumSettings(pool, hrBusinessContextFromRequest(req)),
             listApproverCandidates(pool)
         ]);
-        res.json({ success: true, data: { ...settings, people, canChangeApprovers: mayChangeApprovers(settings, {
+        res.json({ success: true, data: { ...settings, people, canChangePeople: mayChangePeople(settings, {
             userId: req.user?.id, isOwner: canUseAction(req.user, 'payroll.depremium.approvers.manage')
         }) } });
     } catch (err) {

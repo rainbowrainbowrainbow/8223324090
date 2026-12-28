@@ -1,7 +1,7 @@
 -- MIGRATION_KIND: mixed
 -- SAFETY: Additive and idempotent. Adds nullable columns and one partial unique index on a new column. No existing accrual, template or setting is updated or deleted; NULL deduction_source keeps the current meaning (from salary). Then names the CRM owner as the only depremium approver, only when account 4 is still the active login 'Sergey' and the setting does not exist yet; elsewhere the list stays empty and nobody can approve.
 -- DATA_SCOPE: At most one new row in settings (key 'depremium_settings:event_genix'). Nothing existing is changed.
--- ROLLBACK: Set every depremium source back to salary in the CRM first, then revert the application. The nullable columns and the index can stay; drop them later only when no record uses deduction_source = 'premium'.
+-- ROLLBACK: Revert the application only. Do not void premium-sourced records: the previous version deducts the same sums, and voiding would return the money. The nullable columns and the index can stay; drop them later only when no record uses deduction_source = 'premium'.
 -- OPERATOR_APPROVAL: required
 
 -- NULL = from salary: this is what every record written before this migration means.

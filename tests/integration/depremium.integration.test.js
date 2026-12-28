@@ -13,7 +13,8 @@ const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { pool: appPool } = require('../../db');
 const { authRequest, getToken, BASE_URL } = require('../helpers');
 const {
-    createDepremium, decideDepremium, loadDepremiumSettings, saveDepremiumSettings, voidDepremium
+    createDepremium, decideDepremium, loadDepremiumSettings, notifyDepremium, payrollReportExists,
+    saveDepremiumSettings, voidDepremium
 } = require('../../services/depremium');
 const { getEmployeePayrollPreview } = require('../../services/payroll');
 
@@ -114,7 +115,7 @@ describe('depremium path on PostgreSQL', { skip: !enabled, concurrency: 1 }, () 
         const { record } = await create();
         await assert.rejects(decide(record.id, actors.approver), code('DEPREMIUM_APPROVER_NOT_CHOSEN'));
         // A manager of payroll rules cannot appoint themselves, not even into an empty list.
-        await assert.rejects(saveSettings({ approverUserIds: [actors.author.id] }, actors.author), code('DEPREMIUM_APPROVERS_LOCKED'));
+        await assert.rejects(saveSettings({ approverUserIds: [actors.author.id] }, actors.author), code('DEPREMIUM_PEOPLE_LOCKED'));
         await saveSettings({}, { ...actors.author, isOwner: true });
         assert.equal(record.status, 'pending_review');
         assert.equal(record.deduction_source, 'salary');
@@ -128,6 +129,11 @@ describe('depremium path on PostgreSQL', { skip: !enabled, concurrency: 1 }, () 
         assert.deepEqual(await deductions(), [['HR depremium', 100]]);
 
         await assert.rejects(cancel(record.id, ' '), code('DEPREMIUM_VOID_REASON_REQUIRED'));
+        assert.equal(await payrollReportExists(pool, { staffId, month: MONTH }), false);
+        const { rows: [report] } = await pool.query(
+            'INSERT INTO payroll_reports (period_month, staff_id) VALUES ($1, $2) RETURNING id', [MONTH, staffId]);
+        assert.equal(await payrollReportExists(pool, { staffId, month: MONTH }), true);
+        await pool.query('DELETE FROM payroll_reports WHERE id = $1', [report.id]);
         await cancel(record.id, 'Помилка');
         assert.deepEqual(await deductions(), []);
         await assert.rejects(cancel(record.id, 'Ще раз'), code('DEPREMIUM_NOT_APPLIED'));
@@ -199,14 +205,40 @@ describe('depremium path on PostgreSQL', { skip: !enabled, concurrency: 1 }, () 
     test('only the chosen person approves, their own records included', async () => {
         await saveSettings({ approverUserIds: [actors.author.id] });
         // Whoever edits payroll rules cannot appoint themselves over the chosen person.
-        await assert.rejects(saveSettings({ approverUserIds: [actors.approver.id] }), code('DEPREMIUM_APPROVERS_LOCKED'));
-        await assert.rejects(saveSettings({ approverUserIds: [] }), code('DEPREMIUM_APPROVERS_LOCKED'));
+        await assert.rejects(saveSettings({ approverUserIds: [actors.approver.id] }), code('DEPREMIUM_PEOPLE_LOCKED'));
+        await assert.rejects(saveSettings({ approverUserIds: [] }), code('DEPREMIUM_PEOPLE_LOCKED'));
         await saveSettings({ approverUserIds: [actors.author.id], repeatWindowDays: 30 });
         const { record } = await create();
         await assert.rejects(decide(record.id, actors.approver), code('DEPREMIUM_APPROVER_ONLY'));
         await decide(record.id, actors.author, 'reject', 'Прибрати');
         await assert.rejects(saveSettings({ approverUserIds: [2147483647] }, actors.author), code('DEPREMIUM_PERSON_UNKNOWN'));
         await saveSettings({}, actors.author);
+    });
+
+    test('a payroll-rules manager cannot change who gets messages, and a recipient must hold the right to approve', async () => {
+        const locked = code('DEPREMIUM_PEOPLE_LOCKED');
+        await assert.rejects(saveSettings({ notifyEmployee: true }, actors.author), locked);
+        await assert.rejects(saveSettings({ copyUserIds: [actors.author.id] }, actors.author), locked);
+        await saveSettings({ repeatWindowDays: 60 }, actors.author);
+
+        const { rows: [animator] } = await pool.query(
+            `INSERT INTO users (username, password_hash, role, name) VALUES ($1, 'x', 'animator', 'Animator') RETURNING id`,
+            [`dep_animator_${process.pid}_${Date.now()}`]
+        );
+        for (const field of ['copyUserIds', 'approverUserIds']) {
+            await assert.rejects(saveSettings({ [field]: [actors.approver.id, animator.id] }), code('DEPREMIUM_PERSON_UNKNOWN'), field);
+        }
+        await saveSettings({ copyUserIds: [actors.author.id], notifyEmployee: true });
+        const sent = [];
+        const notify = settings => notifyDepremium(pool, {
+            kind: 'rejected', record: { staff_id: staffId, amount: 1, reason: 'x' }, staff: { name: 'Test' }, settings,
+            sendTelegramMessage: async chat => { sent.push(String(chat)); }, log: { warn: assert.fail }
+        });
+        await pool.query('UPDATE users SET telegram_chat_id = id WHERE id = ANY($1::int[])', [[actors.author.id, animator.id]]);
+        // The animator would get nothing even from settings saved in some other way.
+        await notify({ approverUserIds: [], copyUserIds: [actors.author.id, animator.id], notifyEmployee: false });
+        assert.deepEqual(sent, [String(actors.author.id)]);
+        await saveSettings({});
     });
 
     test('a closed month accepts neither a record, nor a decision, nor a cancellation', async () => {

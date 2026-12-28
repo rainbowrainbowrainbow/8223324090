@@ -112,9 +112,9 @@ async function loadEditableDepremiumSettings(db, businessContext) {
     }
 }
 
-// Editing payroll rules is not enough to choose who approves: otherwise anyone who edits
-// them could appoint themselves. Only a current approver or the owner changes the list.
-function mayChangeApprovers(settings, { userId, isOwner }) {
+// Editing payroll rules is not enough to choose who approves and who gets messages about
+// somebody's pay. Only a current approver or the owner changes these settings.
+function mayChangePeople(settings, { userId, isOwner }) {
     return isOwner === true || settings.approverUserIds.includes(Number(userId));
 }
 
@@ -134,16 +134,21 @@ async function saveDepremiumSettings(db, { businessContext, actor, input = {} })
         notifyEmployee: input.notifyEmployee === true
     };
     const current = await loadEditableDepremiumSettings(db, businessContext);
-    const sameApprovers = current.approverUserIds.length === settings.approverUserIds.length
-        && current.approverUserIds.every(id => settings.approverUserIds.includes(id));
-    if (!sameApprovers && !mayChangeApprovers(current, { userId: actor?.id, isOwner: actor?.isOwner })) {
-        throw depremiumError(403, 'DEPREMIUM_APPROVERS_LOCKED', 'Змінити, хто погоджує, може лише той, хто погоджує зараз, або власник');
+    const samePeople = (before, after) => before.length === after.length && before.every(id => after.includes(id));
+    const locked = !samePeople(current.approverUserIds, settings.approverUserIds)
+        || !samePeople(current.copyUserIds, settings.copyUserIds)
+        || current.notifyEmployee !== settings.notifyEmployee;
+    if (locked && !mayChangePeople(current, { userId: actor?.id, isOwner: actor?.isOwner })) {
+        throw depremiumError(403, 'DEPREMIUM_PEOPLE_LOCKED',
+            'Змінити, хто погоджує й кому йдуть повідомлення, може лише той, хто погоджує зараз, або власник');
     }
-    const people = [...new Set([...settings.approverUserIds, ...settings.copyUserIds])];
-    if (people.length) {
-        const known = await db.query('SELECT id FROM users WHERE id = ANY($1::int[]) AND is_active IS NOT FALSE', [people]);
-        if (known.rows.length !== people.length) {
-            throw depremiumError(400, 'DEPREMIUM_PERSON_UNKNOWN', 'Одного з вибраних людей немає серед активних користувачів');
+    // Only newly added people are checked, so one dismissed person does not block other settings.
+    const known = [...current.approverUserIds, ...current.copyUserIds];
+    const added = [...settings.approverUserIds, ...settings.copyUserIds].filter(id => !known.includes(id));
+    if (added.length) {
+        const allowed = new Set((await listApproverCandidates(db)).map(person => Number(person.id)));
+        if (!added.every(id => allowed.has(id))) {
+            throw depremiumError(400, 'DEPREMIUM_PERSON_UNKNOWN', 'Вибрати можна лише активних людей, які мають право погоджувати');
         }
     }
     await db.query(
@@ -162,8 +167,8 @@ async function saveDepremiumSettings(db, { businessContext, actor, input = {} })
     return settings;
 }
 
-// People offered in the settings window. The list only suggests names: the right
-// to approve is always checked by the capability on the route.
+// People who may be chosen as approvers or copy recipients. The right to approve
+// itself is always checked by the capability on the route.
 async function listApproverCandidates(db) {
     const roles = ACTION_PERMISSION_BY_KEY[APPROVE_CAPABILITY].defaultRoles;
     const result = await db.query(
@@ -378,6 +383,13 @@ async function listDepremiumStaff(db) {
     return result.rows;
 }
 
+// A report generated before the decision keeps its old sum until it is calculated again.
+async function payrollReportExists(db, { staffId, month }) {
+    const result = await db.query(
+        'SELECT 1 FROM payroll_reports WHERE staff_id = $1 AND period_month = $2 AND voided_at IS NULL', [staffId, month]);
+    return result.rows.length > 0;
+}
+
 // ---- Messages -----------------------------------------------------------
 
 const SOURCE_LABELS = Object.freeze({ salary: 'із зарплати', premium: 'з премії' });
@@ -412,11 +424,12 @@ async function notifyDepremium(db, { kind, record, staff, settings, sendTelegram
     try {
         const text = depremiumMessage(kind, { record, staff });
         const ids = [...new Set([...(kind === 'pending' ? settings.approverUserIds : []), ...settings.copyUserIds])];
+        // Somebody who has lost the role since being chosen gets nothing about other people's pay.
         const people = await db.query(
             `SELECT DISTINCT telegram_chat_id FROM users
-             WHERE is_active IS NOT FALSE AND telegram_chat_id IS NOT NULL
-               AND id = ANY($1::int[])`,
-            [ids]
+             WHERE is_active IS NOT FALSE AND telegram_chat_id IS NOT NULL AND id = ANY($1::int[])
+               AND (role = ANY($2::text[]) OR COALESCE(extra_roles, '{}') && $2::text[])`,
+            [ids, [...ACTION_PERMISSION_BY_KEY[APPROVE_CAPABILITY].defaultRoles]]
         );
         for (const person of people.rows) await sendTo(person.telegram_chat_id, text);
         if (settings.notifyEmployee && (kind === 'approved' || kind === 'voided')) {
@@ -438,7 +451,8 @@ module.exports = {
     listDepremiums,
     loadDepremiumSettings,
     loadEditableDepremiumSettings,
-    mayChangeApprovers,
+    mayChangePeople,
+    payrollReportExists,
     notifyDepremium,
     resolveDeductionSource,
     saveDepremiumSettings,

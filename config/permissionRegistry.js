@@ -1266,7 +1266,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         notes: 'AC-13. Approve or reject salary adjustments. Default roles mirror the former requireRole list in routes/hr.js.'
     }),
     action({
-        key: 'payroll.depremium.approvers.manage', label: 'Вибір, хто погоджує депреміювання', group: 'payroll',
+        key: 'payroll.depremium.approvers.manage', label: 'Вибір, хто погоджує депреміювання й кому йдуть повідомлення', group: 'payroll',
         defaultRoles: ['creator'], risk: 'critical', delegable: false,
         backendConsumers: [source('routes/hr.js', "canUseAction(req.user, 'payroll.depremium.approvers.manage')", { enforces: true })],
         notes: 'Owner only. A current approver may also change the list (services/depremium.js); editing payroll rules is not enough.'

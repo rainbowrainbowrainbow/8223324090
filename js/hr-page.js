@@ -10624,7 +10624,7 @@ async function loadSalary() {
         normalizeSalaryPayrollActivation(data);
         if (!currentSalaryPeriod()?.isCustom) zrsSalaryContextCache.set(zrsSalaryCacheKey(month), data);
         renderSalary(data);
-        void window.HrDepremium?.load({ month, isCurrent: () => request === salaryLoadRequest && context === salaryAccessContext() });
+        void window.HrDepremium?.load({ month, salaryRows: data.data, isCurrent: () => request === salaryLoadRequest && context === salaryAccessContext() });
     } catch (error) {
         if (request !== salaryLoadRequest || context !== salaryAccessContext()) return;
         zrsSalaryContextCache.delete(zrsSalaryCacheKey(month));

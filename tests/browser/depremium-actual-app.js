@@ -141,6 +141,7 @@ async function run() {
         await page.screenshot({ path: path.join(output, 'desktop-settings.png') });
         await form.locator('.confirm-ok').click();
         await panel.getByRole('button', { name: 'Погодити' }).click();
+        assert.equal(await form.getByText('Сума більша за нараховане').count(), 0);
         await form.locator('.confirm-ok').click();
         await panel.getByText('Застосовано', { exact: true }).waitFor();
         await form.waitFor({ state: 'detached' });
@@ -153,6 +154,17 @@ async function run() {
         await light.page.locator('#depremiumPanel summary').click();
         await light.page.screenshot({ path: path.join(output, 'desktop-light.png') });
         await light.context.close();
+
+        const huge = await request('/api/hr/salary/adjustment', token, 'POST',
+            { staff_id: staffId, month, type: 'penalty', amount: 99999, reason: 'Завелика сума', violation_date: `${month}-01` });
+        assert.equal(huge.status, 200, JSON.stringify(huge.body));
+        const warned = await openSalary(browser, auth, { viewport: { width: 390, height: 844 } });
+        await warned.page.locator('#depremiumPanel').getByRole('button', { name: 'Погодити' }).click();
+        await warned.page.getByText('Сума більша за нараховане').waitFor();
+        await warned.page.screenshot({ path: path.join(output, 'phone-warning.png') });
+        await warned.context.close();
+        const refused = await request(`/api/hr/salary/adjustment/${huge.body.data.id}/reject`, token, 'PUT', { reason: 'Помилка' });
+        assert.equal(refused.status, 200, JSON.stringify(refused.body));
 
         for (const dark of [false, true]) {
             const phone = await openSalary(browser, auth, { viewport: { width: 390, height: 844 }, dark });

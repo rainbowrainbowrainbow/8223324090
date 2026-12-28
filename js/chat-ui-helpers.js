@@ -218,8 +218,11 @@
         'слава соня стас тоня тома федя юра яся яр ').replace(/[ʼ’`]/g, "'");
     var PATRONYMIC_RE = /(?:ович|йович|івна|ївна|льович|ич)$/i;
 
+    // A double name («Анна-Марія») is a first name when both of its halves are.
     function isFirstName(word) {
-        return FIRST_NAMES.indexOf(' ' + String(word).toLowerCase().replace(/[ʼ’`]/g, "'") + ' ') !== -1;
+        return String(word).toLowerCase().replace(/[ʼ’`]/g, "'").split('-').every(function (part) {
+            return !!part && FIRST_NAMES.indexOf(' ' + part + ' ') !== -1;
+        });
     }
 
     /** «Сергій К.»: the first name and the first letter of the family name. */

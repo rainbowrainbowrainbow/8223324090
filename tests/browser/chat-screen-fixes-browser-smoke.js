@@ -327,6 +327,71 @@ const CHECKS = {
         await Promise.all([worker(), worker(), worker()]);
     },
 
+    // The buttons of a message leave its text readable, and every one of them can be pressed.
+    async actions(browser, baseUrl) {
+        const tablet = { ...PHONE, viewport: { width: 768, height: 1024 } };
+        const cases = [
+            ['narrow', { ...PHONE, viewport: { width: 320, height: 640 } }, false], ['phone', PHONE, false], ['phone-dark', PHONE, true],
+            ['tablet', tablet, false], ['desktop', DESKTOP, false], ['desktop-dark', DESKTOP, true]
+        ];
+        for (const [name, device, dark] of cases) {
+            const messages = makeMessages(30);
+            messages[28].content = 'Добре';
+            messages[29].content = 'Ок';
+            const chat = await openChat(browser, baseUrl, device, { dark, dismissPush: true, messages: { 1: messages } });
+            const { page } = chat;
+            await page.waitForTimeout(500);
+            const show = async (message) => {
+                const text = message.locator('.chat-bubble-content');
+                if (device.hasTouch) await text.tap();
+                else await text.hover();
+                await message.locator('.chat-msg-actions').waitFor();
+                await page.waitForTimeout(300);
+                return message.evaluate(el => {
+                    const rect = node => node.getBoundingClientRect();
+                    const bar = rect(el.querySelector('.chat-msg-actions'));
+                    const text = rect(el.querySelector('.chat-bubble-content'));
+                    const feed = rect(document.getElementById('chatMessages'));
+                    const buttons = [...el.querySelectorAll('.chat-msg-action-btn')];
+                    return {
+                        covered: Math.max(0, Math.min(bar.bottom, text.bottom) - Math.max(bar.top, text.top)) > 0 &&
+                            Math.min(bar.right, text.right) > Math.max(bar.left, text.left),
+                        inside: bar.top >= feed.top && bar.bottom <= feed.bottom && bar.left >= feed.left && bar.right <= feed.right,
+                        smallest: Math.min(...buttons.map(button => Math.min(button.offsetWidth, button.offsetHeight))),
+                        pressable: buttons.every(button => {
+                            const r = rect(button);
+                            return button.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2));
+                        })
+                    };
+                });
+            };
+            const close = async () => {
+                await page.mouse.move(1, 1);
+                await page.locator('.chat-header').dispatchEvent('pointerdown');
+                await page.waitForTimeout(200);
+            };
+            const own = page.locator('.chat-message[data-message-id="1030"]');
+            const other = page.locator('.chat-message[data-message-id="1029"]');
+            for (const [who, message] of [['own', own], ['other', other]]) {
+                const seen = await show(message);
+                await shot(page, `actions-${who}-${name}`);
+                assert.equal(seen.covered, false, `${name}: the buttons cover the ${who} text`);
+                assert.ok(seen.inside, `${name}: the buttons of the ${who} message are on the screen`);
+                assert.ok(seen.smallest >= (device.hasTouch ? 42 : 30), `${name}: buttons are ${seen.smallest}px`);
+                assert.ok(seen.pressable, `${name}: every button of the ${who} message can be pressed`);
+                await close();
+            }
+            // At the very top there is no room above: the buttons go under the message.
+            await page.evaluate(() => { document.getElementById('chatMessages').scrollTop = 0; });
+            await page.waitForTimeout(300);
+            const first = await show(page.locator('.chat-message[data-message-id="1002"]'));
+            await shot(page, `actions-first-${name}`);
+            assert.ok(first.inside && first.pressable, `${name}: the first message's buttons are on the screen`);
+            assert.deepEqual(chat.state.errors, []);
+            await chat.close();
+        }
+    },
+
     // With one to three messages the phone keyboard must not hide them.
     async keyboard(browser, baseUrl) {
         for (const count of [1, 2, 3, 50]) {

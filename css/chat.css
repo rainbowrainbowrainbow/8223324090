@@ -1328,6 +1328,14 @@ body.dark-mode .chat-bubble-username.role-cashier {
         padding-left: 10px;
         padding-right: 10px;
     }
+
+    /* The usual hint must stay on one line, or the empty box grows and the feed jumps at the first letter.
+       A longer text (why sending is blocked) still wraps. */
+    .chat-input-row .chat-input[placeholder="Написати повідомлення..."]::placeholder {
+        font-size: 14px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
 }
 
 @supports (padding-bottom:env(safe-area-inset-bottom)) {
@@ -3317,7 +3325,8 @@ body.dark-mode {
 .chat-msg-actions {
     display: none;
     position: absolute;
-    top: -14px;
+    /* Above the message: over it the buttons hid the whole text of a short one. */
+    bottom: calc(100% - 4px);
     right: 8px;
     gap: 2px;
     background: var(--white);
@@ -3330,6 +3339,17 @@ body.dark-mode {
 
 .chat-message.show-actions .chat-msg-actions {
     display: flex;
+}
+
+/* No room above (the first message in view): under it; a message taller than the screen keeps them on it. */
+.chat-msg-actions.is-below {
+    top: calc(100% - 4px);
+    bottom: auto;
+}
+
+.chat-msg-actions.is-over {
+    top: -14px;
+    bottom: auto;
 }
 
 /* Touch browsers can keep :hover after tapping play. A second tap restores the actions. */

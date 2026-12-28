@@ -105,6 +105,20 @@ test('actual app booking and certificate redemption share one PostgreSQL transac
             label: 'Certificate Fixture Booking', programName: 'Fixture', category: 'custom',
             price: 0, status: 'confirmed', certificateCode: cert.cert_code });
 
+        // The ordinary Park member can redeem a non-QA certificate and see it in the used list.
+        const issuedForFilter = await request('POST', '/api/certificates', {
+            displayValue: 'Used Filter ' + crypto.randomUUID(), validUntil: '2099-12-31'
+        });
+        assert.equal(issuedForFilter.status, 201);
+        const filterId = issuedForFilter.body.id;
+        const redeemRes = await request('POST', `/api/certificates/${filterId}/redeem`, {});
+        assert.equal(redeemRes.status, 200);
+        assert.equal(redeemRes.body.certificate.status, 'used');
+        const usedList = await request('GET', '/api/certificates?status=used');
+        assert.equal(usedList.status, 200);
+        assert.ok(usedList.body.items.some(item => item.id === filterId));
+        for (const item of usedList.body.items) assert.equal(item.status, 'used');
+
         const cert = await certificate();
         const createdBooking = await request('POST', '/api/bookings', booking(cert));
         assert.equal(createdBooking.status, 200, JSON.stringify(createdBooking.body));

@@ -984,17 +984,6 @@ html[data-theme="light"] .crm-assistant-rail .assistant-rail-btn {
 }
 
 /* v0.63.40: hotfix AI Command Bar header geometry. */
-.header .header-content.assistant-rail-mounted,
-.header-content.assistant-rail-mounted {
-    min-height: 66px !important;
-    height: auto !important;
-    display: flex !important;
-    align-items: center !important;
-    align-content: center !important;
-    gap: 10px !important;
-    overflow: visible !important;
-}
-
 .header .header-content.assistant-rail-mounted > .crm-assistant-rail-host,
 .header-content.assistant-rail-mounted > .crm-assistant-rail-host,
 .crm-assistant-rail-host {
@@ -1169,11 +1158,8 @@ body.dark-mode .crm-assistant-rail .assistant-rail-btn {
 }
 
 .assistant-command-panel {
-    left: 0 !important;
     right: 218px !important;
-    top: calc(100% + 8px) !important;
     width: auto !important;
-    max-height: min(360px, calc(100dvh - 96px)) !important;
     overflow: auto !important;
 }
 
@@ -1459,5 +1445,40 @@ body.dark-mode .crm-assistant-rail .assistant-rail-btn {
         width: 100% !important;
         max-width: none !important;
         margin: 6px 0 0 !important;
+    }
+}
+
+/* The suggestions must stay below the field while it has focus. */
+body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantCommandPanel {
+    position: absolute !important;
+}
+
+/* The search icon is hidden here. Keep the remaining three items in their
+   own tracks, even when the status text is longer than the available space. */
+@media (max-width: 680px) {
+    body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantRail {
+        grid-template-columns: minmax(0, 1fr) repeat(3, 40px) !important;
+        gap: 4px !important;
+    }
+
+    body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantCommandPanel {
+        right: 0 !important;
+    }
+
+    body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantInlineForm {
+        grid-template-columns: 38px minmax(48px, 1fr) minmax(0, max-content) !important;
+        padding-inline: 5px !important;
+        gap: 5px !important;
+    }
+
+    body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantInlineInput {
+        padding-inline: 0 !important;
+        text-overflow: ellipsis;
+    }
+
+    body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantRailState {
+        padding-inline: 4px !important;
+        white-space: normal !important;
+        overflow-wrap: anywhere;
     }
 }

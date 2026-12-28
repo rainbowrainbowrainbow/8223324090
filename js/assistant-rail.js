@@ -606,7 +606,7 @@
                 <span class="assistant-rail-engine" id="crmAssistantVoiceStateLabel">Текстовий режим</span>
             </form>
             <div class="assistant-command-panel" id="crmAssistantCommandPanel">
-                <div class="assistant-rail-subtitles-wrap" id="crmAssistantRailSubtitlesWrap" role="button" tabindex="0" title="Відкрити відповідь у чаті" aria-label="Відкрити відповідь Помічника у чаті">
+                <div class="assistant-rail-subtitles-wrap" id="crmAssistantRailSubtitlesWrap" role="button" aria-haspopup="dialog" tabindex="0" title="Відкрити відповідь у чаті" aria-label="Відкрити відповідь Помічника у чаті">
                     <div class="assistant-rail-subtitles" id="crmAssistantRailSubtitles">Я поруч, якщо треба допомога по сторінці.</div>
                 </div>
                 <div class="assistant-rail-context-strip" aria-label="Контекст AI-помічника">
@@ -640,7 +640,7 @@
                 <button type="button" class="assistant-rail-btn" id="crmAssistantReplayBtn" title="Повторити останню репліку" aria-label="Повторити останню репліку">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 1 2.34 5.66"/><path d="M4 18v-6h6"/></svg>
                 </button>
-                <button type="button" class="assistant-rail-btn" id="crmAssistantExpandBtn" title="Розгорнути AI-помічника" aria-label="Розгорнути AI-помічника">
+                <button type="button" class="assistant-rail-btn" id="crmAssistantExpandBtn" aria-haspopup="dialog" title="Розгорнути AI-помічника" aria-label="Розгорнути AI-помічника">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
                 </button>
             </div>
@@ -665,7 +665,7 @@
         document.getElementById('crmAssistantStopBtn')?.addEventListener('click', stopAssistantActivity);
         document.getElementById('crmAssistantVoiceToggle')?.addEventListener('click', toggleVoice);
         document.getElementById('crmAssistantReplayBtn')?.addEventListener('click', replayLastLine);
-        document.getElementById('crmAssistantExpandBtn')?.addEventListener('click', expand);
+        document.getElementById('crmAssistantExpandBtn')?.addEventListener('click', event => expand(event.currentTarget));
         const subtitlesWrap = document.getElementById('crmAssistantRailSubtitlesWrap');
         subtitlesWrap?.addEventListener('click', openAssistantChatFromText);
         subtitlesWrap?.addEventListener('keydown', event => {
@@ -694,13 +694,7 @@
         if (line && !history.some(item => item.role === 'assistant' && item.text === line)) {
             appendHistory('assistant', line);
         }
-        expand();
-        window.setTimeout(() => {
-            const historyPanel = document.getElementById('crmAssistantHistory');
-            const input = document.getElementById('crmAssistantPromptInput');
-            historyPanel?.scrollIntoView?.({ block: 'nearest' });
-            input?.focus();
-        }, 50);
+        expand(document.getElementById('crmAssistantRailSubtitlesWrap'));
     }
 
     function assistantTickerThreshold(mode = state.mode) {
@@ -2322,7 +2316,13 @@
         return data;
     }
 
-    async function openCrmChatFromAssistant() {
+    async function openCrmChatFromAssistant(event) {
+        const overlay = document.getElementById('crmAssistantPanelOverlay');
+        if (!overlay || overlay.dataset.confirming || overlay.dataset.transferring) return;
+        const drafts = assistantExitDrafts(overlay, true);
+        if (drafts.length && !(await allowAssistantExit(overlay, drafts, event.currentTarget))) return;
+        if (!overlay.isConnected) return;
+        overlay.dataset.transferring = 'true';
         let channelId = '';
         try {
             const snapshot = buildAssistantSnapshot();
@@ -2342,6 +2342,9 @@
         const target = channelId
             ? `/chat?assistantReturn=1&channelId=${encodeURIComponent(channelId)}`
             : '/chat?assistantReturn=1';
+        delete overlay.dataset.transferring;
+        // A delayed transfer must not navigate away from new input or a reopened panel.
+        if (!overlay.isConnected || !sameAssistantDrafts(drafts, assistantExitDrafts(overlay, true))) return;
         window.location.href = target;
     }
 
@@ -2361,7 +2364,7 @@
         }, 220);
     }
 
-    function expand() {
+    function expand(trigger = document.activeElement) {
         if (!isAssistantRailSurfaceEnabled() || isDashboardAssistantSuppressed()) return false;
         const prev = document.getElementById('crmAssistantPanelOverlay');
         if (prev) {
@@ -2371,6 +2374,8 @@
         }
         const overlay = document.createElement('div');
         overlay.id = 'crmAssistantPanelOverlay';
+        // Pointer clicks in WebKit need the actual launcher, not document.activeElement.
+        overlay.assistantOpener = trigger;
         overlay.className = 'crm-assistant-panel-overlay';
         overlay.dataset.mode = state.mode;
         overlay.dataset.aiState = UI_STATES[state.mode] || 'ready';
@@ -2379,7 +2384,7 @@
         const stageStatusLabel = escapeHtml(LABELS[state.mode] || LABELS.idle);
         const stageSubtitleText = escapeHtml(assistantDisplayText(state.subtitle || state.tickerText || 'Я готовий допомогти по цій сторінці.') || 'Я готовий допомогти по цій сторінці.');
         overlay.innerHTML = `
-            <div class="crm-assistant-panel" role="dialog" aria-modal="true" aria-label="AI-провідник CRM">
+            <div class="crm-assistant-panel" tabindex="-1" role="dialog" aria-modal="true" aria-label="AI-провідник CRM">
                 <div class="crm-assistant-panel-header">
                     <div>
                         <strong>Помічник</strong>
@@ -2447,6 +2452,7 @@
         overlay.addEventListener('click', event => {
             if (event.target === overlay) closePanel();
         });
+        overlay.addEventListener('keydown', handlePanelKey);
         document.body.appendChild(overlay);
         document.getElementById('crmAssistantRail')?.setAttribute('data-expanded', 'true');
         pulseAssistantWindowBridge(overlay, { holdMs: 1400 });
@@ -2464,12 +2470,103 @@
         });
         renderPanelSnapshot();
         renderHistory();
-        document.getElementById('crmAssistantPromptInput')?.focus();
+        // On narrow layouts the prompt is below the fold. Keep the header visible.
+        const narrow = window.matchMedia('(max-width: 940px)').matches;
+        const fromSubtitle = trigger?.id === 'crmAssistantRailSubtitlesWrap';
+        const initial = narrow ? (fromSubtitle ? '#crmAssistantOpenChatInline' : '#crmAssistantPanelClose')
+            : '#crmAssistantPromptInput';
+        overlay.querySelector(initial)?.focus();
+        if (fromSubtitle) overlay.querySelector('#crmAssistantHistory')?.scrollIntoView({ block: 'nearest' });
     }
 
-    function closePanel() {
-        document.getElementById('crmAssistantPanelOverlay')?.remove();
+    // Keep the listener on the disposable overlay. Some rail hosts omit ui.js
+    // and can unmount the whole rail directly when a page changes.
+    function handlePanelKey(event) {
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        const panel = event.currentTarget.querySelector('.crm-assistant-panel');
+        if (event.target.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"]') !== panel) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) closePanel();
+            return;
+        }
+        if (event.key !== 'Tab') return;
+        const controls = Array.from(panel.querySelectorAll('button, textarea, input, select, a[href], [tabindex]'))
+            .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length
+                && getComputedStyle(el).visibility === 'visible');
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.target !== panel && event.target !== (event.shiftKey ? first : last)) return;
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+    }
+
+    function assistantExitDrafts(overlay, leavingPage) {
+        const drafts = [];
+        const prompt = overlay.querySelector('#crmAssistantPromptInput').value;
+        if (prompt) drafts.push({ label: 'текст у вікні помічника', value: prompt });
+        if (leavingPage) {
+            const inline = document.getElementById('crmAssistantInlineInput')?.value;
+            if (inline) drafts.push({ label: 'текст помічника в шапці', value: inline });
+            if (window.hasUnsavedTaskTemplate?.()) {
+                drafts.push({ label: 'незбережені зміни шаблону задачі', value: true });
+            }
+        }
+        return drafts;
+    }
+
+    function sameAssistantDrafts(previous, current) {
+        return previous.length === current.length && previous.every((item, i) =>
+            item.label === current[i].label && item.value === current[i].value);
+    }
+
+    async function allowAssistantExit(overlay, drafts, chatButton) {
+        const message = chatButton
+            ? 'Перейти в «Мої чати»? Буде втрачено ' + drafts.map(item => item.label).join(', ') + '.'
+            : 'Закрити помічника й видалити ненадісланий текст?';
+        overlay.dataset.confirming = 'true';
+        try {
+            const options = {
+                safeDefault: true, okText: chatButton ? 'Перейти без збереження' : 'Видалити текст',
+                cancelText: 'Повернутись'
+            };
+            let decision;
+            if (window.UnsafeDismissGuard) {
+                decision = window.UnsafeDismissGuard.confirmDiscardIfDirty(overlay, {
+                    ...options, isDirty: () => drafts.length > 0, message
+                });
+            } else if (typeof window.confirmModal === 'function') {
+                decision = window.confirmModal(message, { ...options, type: 'danger', initialFocus: '.confirm-cancel' });
+            } else {
+                // Without a confirmation UI, keep the panel and every draft intact.
+                window.showNotification?.('Підтвердження недоступне. Чернетки залишилися на сторінці.', 'warning');
+            }
+            // Route immediate Escape to the new dialog before the next frame.
+            document.querySelector('.confirm-overlay[data-confirm-kind="confirm"] .confirm-cancel')?.focus();
+            const discard = await decision;
+            if (!overlay.isConnected) return false;
+            if (!discard || !sameAssistantDrafts(drafts, assistantExitDrafts(overlay, Boolean(chatButton)))) {
+                (chatButton || overlay.querySelector('#crmAssistantPromptInput')).focus();
+                return false;
+            }
+            return true;
+        } finally {
+            delete overlay.dataset.confirming;
+        }
+    }
+
+    async function closePanel() {
+        const overlay = document.getElementById('crmAssistantPanelOverlay');
+        if (!overlay || overlay.dataset.confirming) return false;
+        const drafts = assistantExitDrafts(overlay, false);
+        if (drafts.length && !(await allowAssistantExit(overlay, drafts))) return false;
+        overlay.remove();
         document.getElementById('crmAssistantRail')?.setAttribute('data-expanded', 'false');
+        const opener = overlay.assistantOpener;
+        if (opener?.isConnected && opener !== document.body && opener.getClientRects().length) opener.focus();
+        else document.getElementById('crmAssistantExpandBtn')?.focus();
+        return true;
     }
 
     function renderHistory() {

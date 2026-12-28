@@ -175,7 +175,8 @@ test('the verified .57 archive keeps the expanded notes after a short publicatio
 
 const p1 = require('../services/changelog-releases.json').find(row => row.version === '0.86.58');
 const p1Live = { ...live, version: p1.version, releaseLabel: p1.label, commitSha: p1.sha, testMode: false };
-const nextLive = { ...live, version: '0.86.59', releaseLabel: 'Updated CRM', testMode: false };
+const nextLive = { ...live, version: '0.86.59', releaseLabel: 'Команда, клієнти, графік і закупівлі',
+    commitSha: 'e00f915a517eaf850e5a9f5750ebabf4d4814f6c', testMode: false };
 const nextNotes = require('../services/changelog-0.86.59.json');
 const summaryFor = metadata => ({
     ...release, tag_name: TAG_PREFIX + metadata.version, target_commitish: metadata.commitSha,
@@ -231,4 +232,54 @@ test('the provider cannot reveal .59 early or override the identity of .58', asy
     await list();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(await list({ version: nextLive.version }), null);
+});
+
+const wave60Notes = require('../services/changelog-0.86.60.json');
+const wave60 = {
+    ...live, version: '0.86.60', releaseLabel: 'Склад, ціни, сертифікати й Помічник',
+    testMode: false, commitSha: 'c'.repeat(40)
+};
+
+test('cold .60 includes the exact .59 archive and seven current entries without a provider', async () => {
+    const archived = require('../services/changelog-releases.json').find(item => item.version === nextLive.version);
+    assert.equal(archived.sha, nextLive.commitSha);
+    assert.equal(archived.label, nextLive.releaseLabel);
+    assert.equal(archived.year, '2026');
+    assert.deepEqual(archived.notes, nextNotes);
+    assert.equal(wave60Notes.length, 7);
+    const list = createCatalog({ live: wave60, fetchImpl: async () => { throw new Error('offline'); } });
+    const modal = await list();
+    const archive = await list({ archive: true, year: '2026' });
+    const markdown = await list({ format: 'markdown' });
+    assert.match(modal.html, /v0\.86\.60.*v0\.86\.59.*v0\.86\.58.*v0\.86\.57/s);
+    for (const [version, notes] of [[wave60.version, wave60Notes], [nextLive.version, nextNotes], [p1.version, p1.notes]]) {
+        const direct = await list({ version });
+        assert.equal(direct.html.match(/<li>/g).length, notes.length);
+        assert.equal(archive.html.split('<h4>v' + version + ' ').length, 2);
+        assert.equal(markdown.split('## v' + version + ' ').length, 2);
+        for (const { title, text } of notes) {
+            for (const value of [title, text]) {
+                assert.ok([modal.html, archive.html, direct.html, markdown].every(view => view.includes(value)), value);
+            }
+        }
+    }
+});
+
+test('short remote summaries cannot replace .60 or .59, or expose .60 before its deployment', async () => {
+    const fetchImpl = async () => Response.json([summaryFor(wave60), summaryFor(nextLive), summaryFor(p1Live)]);
+    const list = createCatalog({ live: wave60, fetchImpl });
+    await list();
+    await new Promise(resolve => setImmediate(resolve));
+    const page = await list({ archive: true });
+    assert.doesNotMatch(page.html, /Remote summary/);
+    assert.equal((await list({ version: wave60.version })).html.match(/<li>/g).length, 7);
+    assert.equal((await list({ version: nextLive.version })).html.match(/<li>/g).length, 29);
+    for (const overrides of [nextLive, p1Live, { testMode: true }, { sourceBranch: 'preview' },
+        { commitSha: nextLive.commitSha }, { commitSha: 'invalid' }, { releaseLabel: '' },
+        { deploymentMetadata: { complete: false } }]) {
+        const hidden = createCatalog({ live: { ...wave60, ...overrides }, fetchImpl });
+        await hidden();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(await hidden({ version: wave60.version }), null);
+    }
 });

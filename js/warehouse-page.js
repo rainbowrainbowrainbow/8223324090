@@ -855,12 +855,24 @@ function openItemForm(itemId = null) {
         document.getElementById('wf-quantity').disabled = false;
     }
 
+    document.getElementById('wf-name')?.focus({ preventScroll: true });
     form.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    setTimeout(() => document.getElementById('wf-name')?.focus(), 120);
 }
 
 function closeItemForm() {
     document.getElementById('itemForm').style.display = 'none';
+}
+
+function stockInputNumber(id, money = false, optional = false) {
+    const input = document.getElementById(id);
+    const text = (input?.value ?? '').trim().replace(',', '.');
+    if (!input?.validity?.badInput) {
+        if (optional && !text) return 0;
+        if ((money ? /^\d+(?:\.\d{1,2})?$/ : /^\d+$/).test(text) &&
+            Number(text) <= (money ? 9999999999.99 : 2147483647)) return Number(text);
+    }
+    input?.focus();
+    return null;
 }
 
 async function saveItem() {
@@ -868,8 +880,8 @@ async function saveItem() {
     const item = {
         name: document.getElementById('wf-name')?.value.trim(),
         category: document.getElementById('wf-category')?.value,
-        quantity: parseInt(document.getElementById('wf-quantity')?.value) || 0,
-        minQuantity: parseInt(document.getElementById('wf-min')?.value) || 0,
+        quantity: stockInputNumber('wf-quantity', false, true),
+        minQuantity: stockInputNumber('wf-min', false, true),
         unit: document.getElementById('wf-unit')?.value,
         notes: document.getElementById('wf-notes')?.value.trim() || null,
         owner: document.getElementById('wf-owner')?.value || 'park',
@@ -879,7 +891,11 @@ async function saveItem() {
         isProcuredExternally: document.getElementById('wf-procured-externally')?.checked === true
     };
     if (canViewProcurementRevenue()) {
-        item.purchaseUnitPrice = parseFloat(document.getElementById('wf-purchase-price')?.value || '0') || 0;
+        item.purchaseUnitPrice = stockInputNumber('wf-purchase-price', true, true);
+        if (item.purchaseUnitPrice === null) return showNotification('Перевірте закупівельну ціну. Дозволено до двох знаків після коми.', 'error');
+    }
+    if (item.quantity === null || item.minQuantity === null) {
+        return showNotification('Кількість і мінімальний залишок мають бути цілими числами від 0 до 2147483647.', 'error');
     }
 
     if (!item.name) {
@@ -947,7 +963,7 @@ function closeTransferModal() {
 async function confirmTransfer() {
     const stockId = document.getElementById('transferStockId')?.value;
     const toLocationId = document.getElementById('transferToLocation')?.value;
-    const quantity = parseInt(document.getElementById('transferQuantity')?.value) || 0;
+    const quantity = stockInputNumber('transferQuantity');
     const reason = document.getElementById('transferReason')?.value.trim() || null;
     if (!stockId || !toLocationId || quantity <= 0) {
         showNotification('Вкажіть склад і кількість', 'error');
@@ -1099,7 +1115,7 @@ async function confirmQtyModal() {
     const amount = parseInt(document.getElementById('qtyModalAmount')?.value);
     const reason = document.getElementById('qtyModalReason')?.value.trim();
 
-    if (!amount || amount <= 0) {
+    if (!amount || amount <= 0 || amount !== stockInputNumber('qtyModalAmount')) {
         showNotification('Вкажіть кількість', 'error');
         return;
     }

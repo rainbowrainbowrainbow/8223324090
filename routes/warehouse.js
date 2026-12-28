@@ -137,11 +137,14 @@ function validateStock(body) {
     if (body.category && !VALID_CATEGORIES.includes(body.category)) {
         errors.push('invalid category');
     }
-    if (body.quantity !== undefined && (typeof body.quantity !== 'number' || body.quantity < 0 || !Number.isInteger(body.quantity))) {
+    if (body.quantity !== undefined && (typeof body.quantity !== 'number' || body.quantity < 0 || body.quantity > 2147483647 || !Number.isInteger(body.quantity))) {
         errors.push('quantity must be a non-negative integer');
     }
-    if (body.minQuantity !== undefined && (typeof body.minQuantity !== 'number' || body.minQuantity < 0 || !Number.isInteger(body.minQuantity))) {
+    if (body.minQuantity !== undefined && (typeof body.minQuantity !== 'number' || body.minQuantity < 0 || body.minQuantity > 2147483647 || !Number.isInteger(body.minQuantity))) {
         errors.push('minQuantity must be a non-negative integer');
+    }
+    if (toOptionalMoney(body.purchaseUnitPrice) === null) {
+        errors.push('Перевірте закупівельну ціну. Дозволено до двох знаків після коми.');
     }
     if (body.unit && !VALID_UNITS.includes(body.unit)) {
         errors.push('invalid unit');
@@ -160,8 +163,10 @@ function toOptionalInt(value) {
 
 function toOptionalMoney(value) {
     if (value === undefined || value === null || value === '') return 0;
-    const n = Number(value);
-    return Number.isFinite(n) && n >= 0 ? n : 0;
+    const raw = typeof value === 'string' ? value.trim().replace(',', '.') : typeof value === 'number' ? String(value) : '';
+    if (!/^\d+(?:\.\d{1,2})?$/.test(raw)) return null;
+    const n = Number(raw);
+    return n <= 9999999999.99 ? n : null;
 }
 
 function normalizeComparableText(value, maxLength = 255) {
@@ -880,11 +885,11 @@ router.post('/stock/:id/transfer', requireWarehouseManage, async (req, res) => {
         if (!businessContext) return;
         const { id } = req.params;
         const { toLocationId, quantity, reason } = req.body;
-        const amount = Number(quantity);
+        const amount = typeof quantity === 'string' && /^\d+$/.test(quantity.trim()) ? Number(quantity) : quantity;
         const targetLocationId = toOptionalInt(toLocationId);
 
         if (!targetLocationId) return res.status(400).json({ success: false, error: 'toLocationId is required' });
-        if (!Number.isInteger(amount) || amount <= 0) return res.status(400).json({ success: false, error: 'quantity must be a positive integer' });
+        if (!Number.isInteger(amount) || amount <= 0 || amount > 2147483647) return res.status(400).json({ success: false, error: 'quantity must be a positive integer' });
 
         await client.query('BEGIN');
 
@@ -936,6 +941,10 @@ router.post('/stock/:id/transfer', requireWarehouseManage, async (req, res) => {
 
         let targetStockId;
         if (target.rowCount) {
+            if (amount > 2147483647 - Number(target.rows[0].quantity)) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ success: false, field: 'quantity', error: 'Перевищено допустимий залишок.' });
+            }
             targetStockId = target.rows[0].id;
             await client.query(
                 `UPDATE warehouse_stock SET quantity = quantity + $1, updated_at = NOW(), updated_by = $2 WHERE id = $3`,
@@ -1256,6 +1265,10 @@ router.post('/:id/restock', async (req, res) => {
             `SELECT * FROM warehouse_stock WHERE id = $1 AND is_active = true AND ${businessScopeSql('', '$2')} FOR UPDATE`,
             [id, businessContext]
         );
+        if (stock.rows.length && amount > 2147483647 - Number(stock.rows[0].quantity)) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ success: false, field: 'amount', error: 'Перевищено допустимий залишок.' });
+        }
         if (stock.rows.length === 0) {
             await client.query('ROLLBACK');
             return res.status(404).json({ error: 'Stock item not found' });

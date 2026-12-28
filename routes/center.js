@@ -611,12 +611,19 @@ router.get('/prices/:code', requireCenterRevenue, async (req, res) => {
     }
 });
 
+function centerWholeValue(value, max = 2147483647) {
+    const number = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+    return Number.isSafeInteger(number) && number >= 0 && number <= max ? number : null;
+}
+
 // PUT /api/center/prices/:code — update price (senior_manager+)
 // v20.9.25: syncs price to products table if product_id is linked
 router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, async (req, res) => {
     const client = await pool.connect();
     try {
-        const { value, name, unit, category, description, effectiveFrom, productId } = req.body;
+        const { name, unit, category, description, effectiveFrom, productId } = req.body;
+        const value = req.body.value === undefined ? undefined : centerWholeValue(req.body.value);
+        if (value === null) return res.status(400).json({ success: false, field: 'value', error: 'Вкажіть цілу ціну від 0 до 2147483647 грн.' });
         const hasProductLinkUpdate = Object.prototype.hasOwnProperty.call(req.body, 'productId');
         const hasEffectiveFromUpdate = Object.prototype.hasOwnProperty.call(req.body, 'effectiveFrom');
         const hasAnyUpdate = value !== undefined
@@ -758,7 +765,9 @@ router.get('/prices/:code/history', requireCenterRevenue, async (req, res) => {
 // POST /api/center/prices — create new price rule (senior_manager+)
 router.post('/prices', requireCenterPrices, requireCenterRevenue, async (req, res) => {
     try {
-        const { code, name, value, unit, category, description } = req.body;
+        const { code, name, unit, category, description } = req.body;
+        const value = req.body.value === undefined ? undefined : centerWholeValue(req.body.value);
+        if (value === null) return res.status(400).json({ success: false, field: 'value', error: 'Вкажіть цілу ціну від 0 до 2147483647 грн.' });
         if (!code || !name || value === undefined) {
             return res.status(400).json({ success: false, error: "Обов'язкові поля: code, name, value" });
         }
@@ -963,7 +972,13 @@ router.get('/goals', requireCenterRevenue, async (req, res) => {
 
 router.post('/goals', requireCenterSettings, requireCenterRevenue, async (req, res) => {
     try {
-        const { weeklyRevenue, weeklyBookings, monthlyRevenue, monthlyBookings } = req.body;
+        const goals = {};
+        for (const field of ['weeklyRevenue', 'weeklyBookings', 'monthlyRevenue', 'monthlyBookings']) {
+            if (req.body[field] === undefined) continue;
+            goals[field] = centerWholeValue(req.body[field], Number.MAX_SAFE_INTEGER);
+            if (goals[field] === null) return res.status(400).json({ success: false, field, error: 'Ціль має бути цілим невід’ємним числом.' });
+        }
+        const { weeklyRevenue, weeklyBookings, monthlyRevenue, monthlyBookings } = goals;
         const data = JSON.stringify({ weeklyRevenue, weeklyBookings, monthlyRevenue, monthlyBookings, updatedBy: req.user.username, updatedAt: new Date().toISOString() });
         await pool.query(
             `INSERT INTO settings (key, value) VALUES ('center_revenue_goals', $1)

@@ -632,6 +632,7 @@ function renderProductOverviewState() {
 function bindProductRouteNavigation() {
     if (productRouteNavigationBound) return;
     productRouteNavigationBound = true;
+    let pendingCatalogRoute = null;
     const restore = async () => {
         // Business context remains owned by the shared context lifecycle.
         if (!isParkProductsContext()) return;
@@ -653,7 +654,18 @@ function bindProductRouteNavigation() {
         renderMenuSectionFilter();
         updateProductTabPanels();
         renderProducts();
-        if (activeProductTab === 'catalogs' && !catalogEntriesLoaded) void loadCatalogEntries();
+        if (activeProductTab !== 'catalogs' || catalogEntriesLoaded) return;
+        // One hash navigation can dispatch both popstate and hashchange.
+        const context = window.getLegacyBusinessSurfaceContextKey?.('catalogs');
+        if (pendingCatalogRoute?.generation === productCatalogRequest && pendingCatalogRoute.context === context) return;
+        const loading = loadCatalogEntries();
+        const request = { generation: productCatalogRequest, context };
+        pendingCatalogRoute = request;
+        try {
+            await loading;
+        } finally {
+            if (pendingCatalogRoute === request) pendingCatalogRoute = null;
+        }
     };
     window.addEventListener('popstate', restore);
     window.addEventListener('hashchange', restore);
@@ -5363,6 +5375,13 @@ async function saveProduct(options = {}) {
     const domain = document.getElementById('pf-domain')?.value === 'kitchen' ? 'kitchen' : 'program';
     const kitchenType = document.getElementById('pf-kitchen-type')?.value === 'menu' ? 'menu' : (domain === 'kitchen' ? 'cake' : null);
     const hostsValue = parseInt(document.getElementById('pf-hosts')?.value);
+    const priceInput = document.getElementById('pf-price');
+    const priceText = priceInput?.value.trim() ?? '';
+    if (priceInput?.validity?.badInput || !/^\d*$/.test(priceText) || Number(priceText) > 2147483647) {
+        priceInput?.focus();
+        showNotification('Вкажіть цілу ціну від 0 до 2147483647 грн.', 'error');
+        return { success: false, error: 'invalid_price' };
+    }
     const product = {
         businessContext: getProductApiBusinessContext(),
         code: document.getElementById('pf-code')?.value.trim(),
@@ -5374,7 +5393,7 @@ async function saveProduct(options = {}) {
         domain,
         kitchenType,
         duration: parseInt(document.getElementById('pf-duration')?.value) || 0,
-        price: parseInt(document.getElementById('pf-price')?.value) || 0,
+        price: Number(priceText),
         hosts: Number.isFinite(hostsValue) ? hostsValue : (domain === 'kitchen' ? 0 : 1),
         ageRange: document.getElementById('pf-age')?.value.trim(),
         kidsCapacity: document.getElementById('pf-kids')?.value.trim(),

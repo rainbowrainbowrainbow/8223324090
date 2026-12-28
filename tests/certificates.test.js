@@ -204,7 +204,7 @@ describe('POST /api/certificates/batch — Batch generate', () => {
             assert.equal(cert.issueSource, 'batch');
             assert.equal(cert.displayValue, '');
             assert.ok(cert.batchGroupId, 'batchGroupId should be set');
-            assert.match(cert.certCode, /^CERT-\d{4}-\d{5}$/);
+            assert.match(cert.certCode, /^CAR-\d{4}-\d{5}$/);
             createdIds.push(cert.id);
         }
     });
@@ -369,8 +369,18 @@ describe('GET /api/certificates — List with filters', () => {
         }
     });
 
-    it('GET /api/certificates — filter by status used', async () => {
-        // Create a cert and mark as used
+    it('GET /api/certificates — filter by status used', async t => {
+        assert.equal(process.env.NODE_ENV, 'test');
+        assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
+        const { assertSafeTestDatabaseUrl, assertSafeIsolatedTestUrl } = require('../scripts/test-db-safety');
+        assertSafeIsolatedTestUrl(process.env.TEST_URL);
+        const db = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL, process.env);
+        assert.ok(db.isLocal);
+        const client = new (require('pg').Client)({ connectionString: process.env.TEST_DATABASE_URL, ssl: false });
+        await client.connect();
+        t.after(() => client.end());
+
+        // The isolated bootstrap user does not have active Park membership.
         const createRes = await authRequest('POST', '/api/certificates', {
             displayValue: uniqueRecipient('Used Filter Тест'),
             validUntil: '2099-12-31'
@@ -379,10 +389,22 @@ describe('GET /api/certificates — List with filters', () => {
         createdIds.push(createRes.data.id);
 
         const redeemRes = await authRequest('POST', `/api/certificates/${createRes.data.id}/redeem`, {});
-        assert.equal(redeemRes.status, 200);
+        assert.equal(redeemRes.status, 403);
+        assert.equal(redeemRes.data.code, 'certificate_redemption_denied');
+        const active = await authRequest('GET', `/api/certificates/${createRes.data.id}`);
+        assert.equal(active.status, 200);
+        assert.equal(active.data.status, 'active');
 
+        const used = await client.query(`INSERT INTO certificates
+            (cert_code, display_mode, display_value, type_text, type_code, valid_until, status, used_at)
+            VALUES ('CERT-2099-12345', 'fio', $1, 'на одноразовий вхід', 'one_time_admission',
+                '2099-12-31', 'used', NOW()) RETURNING id`, [uniqueRecipient('Pre-used fixture')]);
+        const usedId = used.rows[0].id;
+        createdIds.push(usedId);
         const res = await authRequest('GET', '/api/certificates?status=used');
         assert.equal(res.status, 200);
+        assert.ok(res.data.items.some(item => item.id === usedId));
+        assert.ok(!res.data.items.some(item => item.id === createRes.data.id));
         for (const item of res.data.items) {
             assert.equal(item.status, 'used');
         }
@@ -513,9 +535,10 @@ describe('GET /api/certificates/:id — Single get', () => {
         assert.equal(res.data.error, 'Certificate not found');
     });
 
-    it('GET /api/certificates/:id — invalid ID format returns 404 or 500', async () => {
+    it('GET /api/certificates/:id — invalid ID format returns 400', async () => {
         const res = await authRequest('GET', '/api/certificates/not-a-number');
-        assert.ok([404, 500].includes(res.status), `Expected 404 or 500, got ${res.status}`);
+        assert.equal(res.status, 400);
+        assert.equal(res.data.error, 'Invalid ID format');
     });
 });
 

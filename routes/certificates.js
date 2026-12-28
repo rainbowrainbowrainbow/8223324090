@@ -405,7 +405,8 @@ router.post('/', async (req, res) => {
 router.post('/batch', async (req, res) => {
     const client = await pool.connect();
     try {
-        const quantity = parseInt(req.body.quantity);
+        const input = req.body.quantity;
+        const quantity = typeof input === 'string' && /^\d+$/.test(input.trim()) ? Number(input) : input;
         if (!printOrders.BATCH_SIZES.includes(quantity)) {
             return res.status(400).json({ error: 'Кількість має бути 4, 8 або 16' });
         }

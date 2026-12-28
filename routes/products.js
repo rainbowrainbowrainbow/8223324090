@@ -1319,8 +1319,8 @@ function validateProduct(body) {
     if (body.duration === undefined || body.duration === null || typeof body.duration !== 'number' || body.duration < 0) {
         errors.push('duration is required (non-negative number)');
     }
-    if (body.price !== undefined && (typeof body.price !== 'number' || body.price < 0)) {
-        errors.push('price must be a non-negative number');
+    if (body.price !== undefined && (!Number.isInteger(body.price) || body.price < 0 || body.price > 2147483647)) {
+        errors.push('Ціна має бути цілим числом від 0 до 2147483647 грн.');
     }
     if (body.hosts !== undefined && (typeof body.hosts !== 'number' || body.hosts < 0)) {
         errors.push('hosts must be a non-negative number');

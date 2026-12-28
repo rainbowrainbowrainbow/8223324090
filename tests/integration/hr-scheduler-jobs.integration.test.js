@@ -227,6 +227,7 @@ describe('HR scheduler jobs on isolated PostgreSQL', { skip: !enabled, concurren
         const name = `integrationSchedulerLease-${process.pid}-${Date.now()}`;
         const entered = deferred();
         const release = deferred();
+        const leaseMs = 60_000;
         let sideEffects = 0;
 
         try {
@@ -234,11 +235,28 @@ describe('HR scheduler jobs on isolated PostgreSQL', { skip: !enabled, concurren
                 sideEffects += 1;
                 entered.resolve();
                 await release.promise;
-            }, { dedup: null, dbPool: firstPool, leaseMs: 100, heartbeatMs: 50 })();
+            }, { dedup: null, dbPool: firstPool, leaseMs, heartbeatMs: 50 })();
             await entered.promise;
-            await new Promise(resolve => setTimeout(resolve, 180));
+            // Age the claim past its lease in the database instead of racing a short
+            // real lease against a busy runner. Only a heartbeat can make it fresh again.
+            await pool.query(
+                `UPDATE scheduler_executions SET last_run_at = NOW() - INTERVAL '10 minutes'
+                  WHERE scheduler_name = $1 AND result = 'running'`,
+                [name]
+            );
+            await withDeadline((async () => {
+                for (;;) {
+                    const { rows } = await pool.query(
+                        `SELECT last_run_at > NOW() - INTERVAL '1 minute' AS fresh
+                           FROM scheduler_executions WHERE scheduler_name = $1`,
+                        [name]
+                    );
+                    if (rows[0]?.fresh) return;
+                    await new Promise(resolve => setTimeout(resolve, 20));
+                }
+            })(), 'heartbeat renewing the claim');
             await guardScheduler(name, async () => { sideEffects += 1; }, {
-                dedup: null, dbPool: secondPool, leaseMs: 100, heartbeatMs: 50
+                dedup: null, dbPool: secondPool, leaseMs, heartbeatMs: 50
             })();
             assert.equal(sideEffects, 1, 'heartbeat must retain the active claim');
             release.resolve();
@@ -246,12 +264,12 @@ describe('HR scheduler jobs on isolated PostgreSQL', { skip: !enabled, concurren
 
             await pool.query(
                 `UPDATE scheduler_executions
-                    SET result = 'running', last_run_at = NOW() - INTERVAL '1 second', error_message = 'claim:crashed'
+                    SET result = 'running', last_run_at = NOW() - INTERVAL '10 minutes', error_message = 'claim:crashed'
                   WHERE scheduler_name = $1`,
                 [name]
             );
             await guardScheduler(name, async () => { sideEffects += 1; }, {
-                dedup: null, dbPool: secondPool, leaseMs: 100, heartbeatMs: 50
+                dedup: null, dbPool: secondPool, leaseMs, heartbeatMs: 50
             })();
             assert.equal(sideEffects, 2, 'expired process claims must be recoverable');
         } finally {

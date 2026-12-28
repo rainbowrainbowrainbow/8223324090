@@ -76,6 +76,7 @@ async function run() {
             await link.waitFor({ state: 'attached' });
             await page.waitForFunction(() => !document.getElementById('taskCenterRoundSettings').hidden);
             await declineNotifications(page);
+            if (size.mobile) await page.locator('#taskCenterToolsToggle').click();
             await link.scrollIntoViewIfNeeded();
             await shot(page, '1-tasks');
             await link.click();

@@ -170,7 +170,8 @@ const MODES = {
         'tests/integration/booking-task-rules-postgres.integration.test.js',
         'tests/integration/booking-shift-owner-postgres.integration.test.js',
         'tests/integration/task-outcomes-postgres.integration.test.js',
-        'tests/integration/task-outcome-chat-postgres.integration.test.js'
+        'tests/integration/task-outcome-chat-postgres.integration.test.js',
+        'tests/integration/recurring-task-recovery.integration.test.js'
     ],
     'chat-mention-ladder': ['tests/integration/chat-mention-ladder.integration.test.js'],
     'chat-guests': ['tests/integration/event-guest-chat.integration.test.js'],

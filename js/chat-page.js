@@ -6429,8 +6429,17 @@
     if (_messagesEl) _keepEndWhileMediaLoads(_messagesEl);
 
     // The same for a message that grew on the spot: a reaction, a longer text after an edit.
-    function _followGrownMessage() {
-        if (_messagesEl && _stayAtEnd) _messagesEl.scrollTop = _messagesEl.scrollHeight;
+    // Above the visible part it must not move what the person reads. Safari does not hold the place itself.
+    function _growMessage(el, change) {
+        var list = _messagesEl;
+        var before = list && el ? el.getBoundingClientRect() : null;
+        var above = Boolean(before) && !_stayAtEnd && before.bottom <= list.getBoundingClientRect().top;
+        change();
+        if (list && _stayAtEnd) list.scrollTop = list.scrollHeight;
+        else if (above) {
+            var moved = el.getBoundingClientRect().bottom - before.bottom;
+            if (moved) list.scrollTop += moved;
+        }
     }
 
     // A message joins the previous bubble group only when the same person wrote
@@ -9369,6 +9378,10 @@
         var msgEl = _bubbleById(payload.messageId);
         if (!msgEl) return;
 
+        _growMessage(msgEl, function () { _paintReactions(msgEl, payload); });
+    }
+
+    function _paintReactions(msgEl, payload) {
         var existingReactions = msgEl.querySelector('.chat-reactions');
         var fakeMsg = { reactions: payload.reactions };
         var newHtml = _renderReactions(fakeMsg);
@@ -9388,7 +9401,6 @@
                 _toggleReaction(payload.messageId, chip.dataset.emoji);
             });
         });
-        _followGrownMessage();
     }
 
     // chat:edit (a person edited) and chat:message-edited (a bot reworded) update the same bubble.
@@ -9429,6 +9441,10 @@
         var msgEl = document.querySelector('.chat-message[data-message-id="' + String(messageId).replace(/"/g, '') + '"]');
         if (!msgEl || msgEl.classList.contains('is-deleted')) return;
         msgEl._rawText = content;
+        _growMessage(msgEl, function () { _paintEditedText(msgEl, content); });
+    }
+
+    function _paintEditedText(msgEl, content) {
         var contentEl = msgEl.querySelector('.chat-bubble-content');
         if (contentEl) {
             var isBot = msgEl.classList.contains('bot') || msgEl.classList.contains('guardian');
@@ -9439,7 +9455,6 @@
             var timeEl = msgEl.querySelector('.chat-bubble-time');
             if (timeEl) timeEl.insertAdjacentHTML('beforebegin', '<span class="chat-bubble-edited">(ред.)</span>');
         }
-        _followGrownMessage();
     }
 
     // One event keeps the bubble, the conversation preview and the unread badge in step.

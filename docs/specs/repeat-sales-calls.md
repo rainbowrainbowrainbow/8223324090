@@ -91,7 +91,8 @@ Traps found in the current code:
   deleted only if it holds nothing of its own. If it has dietary data, an education group or
   attendance, a booking, or edits made on the card, it stays on the card marked
   `needs_review` / `missing_in_source` in `source_payload`, for a person to sort out. The mark is
-  cleared when the lead lists that child again. New tables that reference a child must be added
+  cleared when the lead lists that child again. The mark is only in the data so far: showing it on
+  the customer card is part of the call queue work. New tables that reference a child must be added
   to that check.
 - Fixed in step 1: a synced child edited on the customer card was added again by the next lead
   save. Fields changed on the card win; the lead can still update the others but not erase them.

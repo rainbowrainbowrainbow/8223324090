@@ -66,10 +66,10 @@ async function fetchPublishedEntries(fetchImpl) {
 
 // Preserve complete notes for verified production releases even when the provider
 // only has a short summary. A future release has no SHA until it is deployed.
-const expanded = new Map(archivedReleases.filter(item => ['0.86.57', '0.86.58', '0.86.59', '0.86.60'].includes(item.version))
+const expanded = new Map(archivedReleases.filter(item => ['0.86.57', '0.86.58', '0.86.59', '0.86.60', '0.86.61'].includes(item.version))
     .map(item => [item.version, item]));
-const candidateVersion = '0.86.61';
-const candidateNotes = require('./changelog-0.86.61.json');
+const candidateVersion = '0.86.62';
+const candidateNotes = require('./changelog-0.86.62.json');
 
 function verifiedProduction(live) {
     return VERSION.test(live.version) && live.deploymentMetadata?.complete

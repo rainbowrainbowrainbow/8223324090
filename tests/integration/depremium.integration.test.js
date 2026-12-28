@@ -6,6 +6,8 @@
 
 const { after, before, describe, test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { pool: appPool } = require('../../db');
@@ -111,7 +113,9 @@ describe('depremium path on PostgreSQL', { skip: !enabled, concurrency: 1 }, () 
     test('a record waits for another person and changes the salary only after approval', async () => {
         const { record } = await create();
         await assert.rejects(decide(record.id, actors.approver), code('DEPREMIUM_APPROVER_NOT_CHOSEN'));
-        await saveSettings({}, actors.author);
+        // A manager of payroll rules cannot appoint themselves, not even into an empty list.
+        await assert.rejects(saveSettings({ approverUserIds: [actors.author.id] }, actors.author), code('DEPREMIUM_APPROVERS_LOCKED'));
+        await saveSettings({}, { ...actors.author, isOwner: true });
         assert.equal(record.status, 'pending_review');
         assert.equal(record.deduction_source, 'salary');
         assert.deepEqual(await deductions(), []);
@@ -196,6 +200,7 @@ describe('depremium path on PostgreSQL', { skip: !enabled, concurrency: 1 }, () 
         await saveSettings({ approverUserIds: [actors.author.id] });
         // Whoever edits payroll rules cannot appoint themselves over the chosen person.
         await assert.rejects(saveSettings({ approverUserIds: [actors.approver.id] }), code('DEPREMIUM_APPROVERS_LOCKED'));
+        await assert.rejects(saveSettings({ approverUserIds: [] }), code('DEPREMIUM_APPROVERS_LOCKED'));
         await saveSettings({ approverUserIds: [actors.author.id], repeatWindowDays: 30 });
         const { record } = await create();
         await assert.rejects(decide(record.id, actors.approver), code('DEPREMIUM_APPROVER_ONLY'));
@@ -217,6 +222,35 @@ describe('depremium path on PostgreSQL', { skip: !enabled, concurrency: 1 }, () 
         await assert.rejects(create({ month, violation_date: '2025-02-12' }), closed);
         await assert.rejects(decide(waiting.record.id, actors.approver), closed);
         await assert.rejects(cancel(applied.record.id, 'Помилка'), closed);
+    });
+
+    test('the migration names the owner only for the exact active account and keeps saved settings', async () => {
+        const sql = fs.readFileSync(path.join(__dirname, '../../db/migrations/507_depremium_source.sql'), 'utf8');
+        const key = 'depremium_settings:event_genix';
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const run = async (username, active) => {
+                await client.query('DELETE FROM settings WHERE key = $1', [key]);
+                await client.query(
+                    `INSERT INTO users (id, username, password_hash, role, name, is_active) VALUES (4, $1, 'x', 'creator', 'Owner', $2)
+                     ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username, is_active = EXCLUDED.is_active`, [username, active]);
+                await client.query(sql);
+                return (await loadDepremiumSettings(client, 'event_genix')).approverUserIds;
+            };
+            await client.query(`UPDATE users SET username = username || '_other' WHERE username = 'Sergey' AND id <> 4`);
+            assert.deepEqual(await run('someone_else', true), []);
+            assert.deepEqual(await run('Sergey', false), []);
+            assert.deepEqual(await run('Sergey', true), [4]);
+            const seeded = await loadDepremiumSettings(client, 'event_genix');
+            assert.deepEqual([seeded.defaultSource, seeded.repeatWindowDays, seeded.notifyEmployee], ['salary', 90, false]);
+            await client.query('UPDATE settings SET value = $1 WHERE key = $2', ['{"approverUserIds":[5]}', key]);
+            await client.query(sql);
+            assert.deepEqual((await loadDepremiumSettings(client, 'event_genix')).approverUserIds, [5]);
+        } finally {
+            await client.query('ROLLBACK');
+            client.release();
+        }
     });
 
     test('the HTTP path creates, lists, refuses self-approval and reads the settings', async () => {

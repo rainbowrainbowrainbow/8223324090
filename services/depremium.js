@@ -112,15 +112,10 @@ async function loadEditableDepremiumSettings(db, businessContext) {
     }
 }
 
-// Once approvers are chosen, only one of them may change the list; otherwise anyone who
-// edits payroll rules could appoint themselves. A list without active people does not lock.
-async function assertMayChangeApprovers(db, { current, next, actor }) {
-    const same = current.length === next.length && current.every(id => next.includes(id));
-    if (same || current.includes(Number(actor?.id))) return;
-    const active = await db.query('SELECT 1 FROM users WHERE id = ANY($1::int[]) AND is_active IS NOT FALSE LIMIT 1', [current]);
-    if (active.rows.length) {
-        throw depremiumError(403, 'DEPREMIUM_APPROVERS_LOCKED', 'Змінити, хто погоджує, може лише той, хто погоджує зараз');
-    }
+// Editing payroll rules is not enough to choose who approves: otherwise anyone who edits
+// them could appoint themselves. Only a current approver or the owner changes the list.
+function mayChangeApprovers(settings, { userId, isOwner }) {
+    return isOwner === true || settings.approverUserIds.includes(Number(userId));
 }
 
 async function saveDepremiumSettings(db, { businessContext, actor, input = {} }) {
@@ -138,9 +133,12 @@ async function saveDepremiumSettings(db, { businessContext, actor, input = {} })
         copyUserIds: uniqueIds(input.copyUserIds),
         notifyEmployee: input.notifyEmployee === true
     };
-    await assertMayChangeApprovers(db, {
-        current: (await loadEditableDepremiumSettings(db, businessContext)).approverUserIds, next: settings.approverUserIds, actor
-    });
+    const current = await loadEditableDepremiumSettings(db, businessContext);
+    const sameApprovers = current.approverUserIds.length === settings.approverUserIds.length
+        && current.approverUserIds.every(id => settings.approverUserIds.includes(id));
+    if (!sameApprovers && !mayChangeApprovers(current, { userId: actor?.id, isOwner: actor?.isOwner })) {
+        throw depremiumError(403, 'DEPREMIUM_APPROVERS_LOCKED', 'Змінити, хто погоджує, може лише той, хто погоджує зараз, або власник');
+    }
     const people = [...new Set([...settings.approverUserIds, ...settings.copyUserIds])];
     if (people.length) {
         const known = await db.query('SELECT id FROM users WHERE id = ANY($1::int[]) AND is_active IS NOT FALSE', [people]);
@@ -440,6 +438,7 @@ module.exports = {
     listDepremiums,
     loadDepremiumSettings,
     loadEditableDepremiumSettings,
+    mayChangeApprovers,
     notifyDepremium,
     resolveDeductionSource,
     saveDepremiumSettings,

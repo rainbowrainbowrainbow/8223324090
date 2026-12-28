@@ -179,7 +179,7 @@
             access.configure ? '<button type="button" class="btn-add hr-salary-secondary" data-depremium-settings>Налаштування</button>' : ''
         ].filter(Boolean).join('');
         const setupNote = data?.success && !data.approverChosen
-            ? '<p role="status">Ще не вибрано, хто погоджує. Поки це так, суми не змінюються. Вибрати можна в налаштуваннях.</p>' : '';
+            ? '<p role="status">Ще не вибрано, хто погоджує. Поки це так, суми не змінюються. Вибирає власник у налаштуваннях.</p>' : '';
         const rows = data?.success && Array.isArray(data.data) ? data.data : null;
         const waiting = rows ? rows.filter(row => row.status === 'pending_review').length : 0;
         const body = !rows
@@ -234,8 +234,8 @@
             ], hint: 'Якщо премії не вистачить, решта зніметься із зарплати. Уже створені записи не зміняться.' },
             { key: 'repeatWindowDays', label: 'Повторним вважати те саме порушення протягом, днів', type: 'number', min: 1, max: 366, step: 1,
                 required: true, defaultValue: current.repeatWindowDays },
-            { key: 'approverUserIds', label: 'Хто погоджує', type: 'checkboxGroup', options: people, defaultValue: current.approverUserIds,
-                hint: 'Поки нікого не вибрано, погодити не може ніхто. Потім цей список змінює лише той, хто в ньому є.' },
+            ...(current.canChangeApprovers ? [{ key: 'approverUserIds', label: 'Хто погоджує', type: 'checkboxGroup', options: people, defaultValue: current.approverUserIds,
+                hint: 'Поки нікого не вибрано, погодити не може ніхто. Потім цей список змінює лише той, хто в ньому є, або власник.' }] : [{ key: 'approversNote', type: 'note', text: `Погоджує: ${people.filter(person => current.approverUserIds.includes(Number(person.value))).map(person => person.label).join(', ') || 'ще нікого не вибрано'}. Змінити може лише той, хто погоджує, або власник.` }]),
             { key: 'copyUserIds', label: 'Кому надсилати копію', type: 'checkboxGroup', options: people, defaultValue: current.copyUserIds,
                 hint: 'У Telegram, про кожне рішення. Якщо нікого не вибрати, копій немає.' },
             { key: 'notifyEmployee', label: 'Повідомляти працівника', type: 'select', defaultValue: current.notifyEmployee ? 'yes' : 'no', options: [
@@ -249,7 +249,7 @@
         const saved = await hrFetch('/salary/depremium-settings', 'PUT', {
             defaultSource: values.defaultSource,
             repeatWindowDays: Number(values.repeatWindowDays),
-            approverUserIds: values.approverUserIds.map(Number),
+            approverUserIds: current.canChangeApprovers ? values.approverUserIds.map(Number) : current.approverUserIds,
             copyUserIds: values.copyUserIds.map(Number),
             notifyEmployee: values.notifyEmployee === 'yes',
             templateSources: Object.fromEntries(templates.map(item => [item.id, values[`template_${item.id}`] || '']))

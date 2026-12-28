@@ -141,6 +141,15 @@ test('Park membership accounts reach depremium only, other salary adjustments st
     assert.equal(caps('PUT', '/salary/adjustment/5/other'), null);
 });
 
+test('only the owner holds the right to choose approvers, and it cannot be delegated', () => {
+    const { ACTION_PERMISSION_BY_KEY } = require('../config/permissionRegistry');
+    const right = ACTION_PERMISSION_BY_KEY['payroll.depremium.approvers.manage'];
+    assert.deepEqual([...right.defaultRoles], ['creator']);
+    assert.equal(right.delegable, false);
+    // The general settings route must not become a way around it.
+    assert.equal(require('../services/booking').validateSettingKey('depremium_settings:event_genix'), false);
+});
+
 test('the form refuses incomplete or impossible values', () => {
     const { validateForm } = loadClient();
     const ok = { staffId: '1', templateId: '1', amount: '', violationDate: '2020-01-01' };

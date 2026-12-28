@@ -200,6 +200,7 @@ const {
     listDepremiumStaff,
     listDepremiums,
     loadEditableDepremiumSettings,
+    mayChangeApprovers,
     notifyDepremium,
     saveDepremiumSettings,
     voidDepremium
@@ -411,6 +412,7 @@ function hrCapabilityCandidates(req) {
     if (routePath === '/report/export' || routePath.startsWith('/attendance-document')) return ['hr.reports.export'];
     // AC-13: registry actions instead of hardcoded role lists.
     if (/^\/salary\/adjustment\/[^/]+\/(?:approve|reject)$/.test(routePath)) return ['payroll.adjustments.approve'];
+    if (/^\/salary\/depremium\/[^/]+\/void$/.test(routePath)) return ['payroll.adjustments.approve'];
     if (routePath.startsWith('/discipline-log') || routePath === '/depremium-summary') return ['hr.discipline.view'];
     if (routePath.startsWith('/report/') || routePath === '/role-assignments/report') return ['hr.reports.view'];
     const payrollPreview = req.method === 'POST' && (
@@ -10986,7 +10988,9 @@ router.get('/salary/depremium-settings', requirePayrollView, async (req, res) =>
             loadEditableDepremiumSettings(pool, hrBusinessContextFromRequest(req)),
             listApproverCandidates(pool)
         ]);
-        res.json({ success: true, data: { ...settings, people } });
+        res.json({ success: true, data: { ...settings, people, canChangeApprovers: mayChangeApprovers(settings, {
+            userId: req.user?.id, isOwner: canUseAction(req.user, 'payroll.depremium.approvers.manage')
+        }) } });
     } catch (err) {
         sendDepremiumError(res, err, 'GET /salary/depremium-settings error');
     }
@@ -11000,7 +11004,7 @@ router.put('/salary/depremium-settings', requirePayrollRules, async (req, res) =
         await client.query('BEGIN');
         const settings = await saveDepremiumSettings(client, {
             businessContext: hrBusinessContextFromRequest(req),
-            actor: { id: req.user?.id },
+            actor: { id: req.user?.id, isOwner: canUseAction(req.user, 'payroll.depremium.approvers.manage') },
             input: req.body || {}
         });
         await auditLog('depremium_settings', null, payrollActor(req.user), {

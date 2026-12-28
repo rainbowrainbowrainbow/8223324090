@@ -45,6 +45,7 @@ const MODES = {
     'frontline-pilot-isolation': ['tests/integration/frontline-pilot-isolation.integration.test.js'],
     'park-chat-browser': ['tests/browser/park-chat-private-uploads.js'],
     'task-outcome-chat-browser': ['tests/browser/task-outcome-chat-actual-app.js'],
+    'roadmap-browser': ['tests/browser/roadmap-profile-menu-actual-app.js'],
     'chat-recipient-browser': ['tests/browser/chat-recipient-actual-app.js'],
     'work-readiness': ['tests/integration/work-readiness-workflow.test.js'],
     'park-chat': ['tests/integration/park-chat-workflow.test.js'],

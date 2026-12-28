@@ -23,7 +23,7 @@ const {
 } = require('./taskActionHistory');
 const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
 const { buildTaskAuthorMatch } = require('./taskPersonalScope');
-const { isTerminalOrArchived } = require('./taskAutomationPolicy');
+const { isTerminalOrArchived, taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { assertParkScheduleTaskComplete } = require('./parkScheduleTaskProgress');
 const { businessUserAccessSql } = require('./businessUserAccess');
 const { DEPARTMENT_LABELS, staffPositionSql } = require('./staffPosition');
@@ -640,6 +640,7 @@ async function reassignTaskOwner(taskId, ownerUserId, actor, options = {}) {
             `UPDATE tasks
              SET owner_user_id = $2,
                  assigned_to = $3,
+                 ${taskOutcomeOwnerChangeSql('$2', { openTaskAlias: 'tasks' })},
                  updated_at = NOW(),
                  version = COALESCE(version, 1) + 1
              WHERE id = $1

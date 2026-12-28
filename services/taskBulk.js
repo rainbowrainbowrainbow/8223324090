@@ -5,6 +5,7 @@
 // with the registry action tasks.bulk (creator, admin, manager). Everyone else
 // works on one task at a time. Bulk actors get a per-task result list, not all-or-nothing.
 
+const { taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { canBulkManageTasks } = require('./taskPolicy');
 
 const MANAGER_ONLY_CODE = 'TASK_BULK_MANAGER_ONLY';
@@ -178,7 +179,8 @@ function updateSql(action, ctx) {
              RETURNING t.*`, extra: [] };
     }
     if (action === 'assign') {
-        return { sql: `UPDATE tasks t SET owner_user_id = $@1, assigned_to = $@2, updated_at = NOW()
+        return { sql: `UPDATE tasks t SET owner_user_id = $@1, assigned_to = $@2,
+                 ${taskOutcomeOwnerChangeSql('$@1', { openTaskAlias: 't' })}, updated_at = NOW()
              WHERE ${where} AND t.status IS DISTINCT FROM 'cancelled'
                AND (t.owner_user_id IS DISTINCT FROM $@1
                     OR COALESCE(t.assigned_to, '') IS DISTINCT FROM COALESCE($@2, ''))

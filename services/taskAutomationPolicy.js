@@ -527,14 +527,31 @@ const TASK_OUTCOME_COLUMNS = Object.freeze([
     'excuse_decision', 'excuse_decided_at', 'excuse_decided_by_user_id'
 ]);
 
-/** SET list for automatic reassignment: an excuse or its outcome belongs to the person who had the task. */
-function taskOutcomeOwnerChangeSql(nextOwnerParam) {
+/**
+ * SET list for a new owner: an excuse or its outcome belongs to the person who had the task.
+ * People may also hand over closed tasks. With `openTaskAlias` a closed task keeps its recorded result,
+ * so a handover cannot take it out of the indicators.
+ */
+function taskOutcomeOwnerChangeSql(nextOwnerParam, { openTaskAlias = null } = {}) {
+    const onlyOpen = openTaskAlias ? ` AND ${taskActiveWorkSql(openTaskAlias)}` : '';
     return TASK_OUTCOME_COLUMNS
-        .map(column => `${column} = CASE WHEN owner_user_id IS DISTINCT FROM ${nextOwnerParam}::integer THEN NULL ELSE ${column} END`)
+        .map(column => `${column} = CASE WHEN owner_user_id IS DISTINCT FROM ${nextOwnerParam}::integer${onlyOpen} THEN NULL ELSE ${column} END`)
         .join(', ');
 }
 
+/**
+ * A person closed this automatic task with a recorded result, so automation must not make a copy of it.
+ * Another day is new work, unless the task itself was a mistake.
+ * Automation that archives a task writes its own archive reason, and such a task may be replaced.
+ */
+function isDecidedTaskForDate(task, date) {
+    const decided = Boolean(task.outcome) && isTerminalOrArchived(task)
+        && /^task_(missed|excused|created_by_mistake)$/.test(task.archive_reason || '');
+    return decided && (task.outcome === 'created_by_mistake' || task.date === date);
+}
+
 module.exports = {
+    TASK_OUTCOME_COLUMNS,
     historicalTaskWorkSql,
     BOOKING_TERMINAL_STATUSES,
     MACHINE_CREATORS,
@@ -559,6 +576,7 @@ module.exports = {
     hasStrictMachineProvenance,
     isAiAssisted,
     isAttendance,
+    isDecidedTaskForDate,
     isIntegration,
     isPrivateOrPersonal,
     isTerminalOrArchived,

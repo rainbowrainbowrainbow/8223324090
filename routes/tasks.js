@@ -92,7 +92,7 @@ const { undoQuickTodayReschedule } = require('../services/taskReschedule');
 const { parseMyDayTaskOperation, isMyDayTaskOperationApplied, assertMyDayTaskOperationVersion } = require('../services/myDayTaskOperation');
 const { listTaskActionHistory, logBulkTaskActionEvents, logTaskActionEvent, TASK_ACTION_TYPES } = require('../services/taskActionHistory');
 const { validateTaskActiveUntil } = require('../services/taskPeriod');
-const { historicalTaskWorkSql, isCalendarDateText, isTerminalStatus, taskActiveWorkSql, taskAutomaticOriginSql, taskPeriodEndSql, taskWorkloadDateSql } = require('../services/taskAutomationPolicy');
+const { historicalTaskWorkSql, isCalendarDateText, isTerminalStatus, taskActiveWorkSql, taskAutomaticOriginSql, taskOutcomeOwnerChangeSql, taskPeriodEndSql, taskWorkloadDateSql } = require('../services/taskAutomationPolicy');
 const { normalizeTaskPayload: normalizeTaskContractPayload } = require('../services/taskContract');
 const { withTaskDrawerContract } = require('../services/taskDetailContract');
 const { listScheduleTaskOwners, createManualScheduleTask, eligibleOwnersSql } = require('../services/parkScheduleDeadlineTasks');
@@ -4372,7 +4372,7 @@ router.put('/:id', requireTaskMutationActor, async (req, res) => {
         const setClauses = ['title=COALESCE($1, title)',
             b.description === undefined ? 'description=COALESCE($2, description)' : 'description=$2',
             'date=$3', 'status=$4', 'priority=$5',
-            'assigned_to=$6', 'owner=$7', 'owner_user_id=$8', `updated_at=NOW()`, `completed_at=CASE WHEN $9<>'done' THEN NULL WHEN status='done' AND completed_at IS NOT NULL THEN completed_at ELSE NOW() AT TIME ZONE 'UTC' END`,
+            'assigned_to=$6', 'owner=$7', 'owner_user_id=$8', taskOutcomeOwnerChangeSql('$8', { openTaskAlias: 'tasks' }), `updated_at=NOW()`, `completed_at=CASE WHEN $9<>'done' THEN NULL WHEN status='done' AND completed_at IS NOT NULL THEN completed_at ELSE NOW() AT TIME ZONE 'UTC' END`,
             'version=COALESCE(version,1)+1'];
         const values = [b.title === undefined ? null : title.trim(),
                         b.description === undefined ? null : description || null, old.date || null, taskStatus, taskPriority,

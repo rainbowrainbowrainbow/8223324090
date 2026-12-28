@@ -3397,8 +3397,72 @@ function syncTimelineViewHeight(reason = 'manual', options = {}) {
 
 window.syncTimelineViewHeight = syncTimelineViewHeight;
 
+// Leave at least 44px of the grid at the current time above the fixed tabs.
+function revealLandscapeNowLine(reason, scroll, timeScale) {
+    if (!document.body.classList.contains('timeline-phone-layout')
+        || _timelineViewportWidth() <= _timelineViewportHeight()
+        || (window.visualViewport?.scale || 1) !== 1
+        || document.activeElement?.matches('input, textarea, [contenteditable="true"]')
+        || document.querySelector('.schedule-command-center.is-view-panel-open, .timeline-marketing-toggle[aria-expanded="true"]')) return;
+
+    const bar = document.getElementById('crmTabbar')?.getBoundingClientRect();
+    if (!bar?.height || !timeScale) return;
+    const marker = scroll.querySelector('.now-line-global');
+    if (!marker) {
+        delete scroll.dataset.landscapeFocusKey;
+        return;
+    }
+
+    // Leave manual scrolling alone on background refreshes.
+    const key = scroll.dataset.timelineDayKey || scroll.dataset.timelineView;
+    if (reason === 'render-complete' && scroll.dataset.landscapeFocusKey === key
+        && scroll.dataset.timelineDayFocus !== 'now') return;
+    scroll.dataset.landscapeFocusKey = key;
+
+    // WebKit can leave the focused filter button above the viewport after "Now".
+    const dateTop = document.getElementById('timelineDate')?.getBoundingClientRect().top || 0;
+    if (reason === 'render-complete' && dateTop < 0 && document.activeElement?.id === 'timelineViewPanelToggle') {
+        window.scrollBy({ top: dateTop - 4, behavior: 'instant' });
+    }
+    const line = marker.getBoundingClientRect();
+    const grid = scroll.getBoundingClientRect();
+    if (!line.height || line.left < grid.left || line.left >= grid.right || grid.top < 0) return;
+    const needed = Math.ceil(line.top + 44 - bar.top);
+    if (needed > 0) {
+        // Scroll past the promotion strip only as far as the sticky time scale.
+        const room = Math.max(0, Math.floor(timeScale.getBoundingClientRect().top - grid.top));
+        const before = scroll.scrollTop;
+        if (room) scroll.scrollTop += room;
+        // On the shortest screens, align the date controls instead of clipping the header.
+        if (needed > scroll.scrollTop - before && dateTop > 4) {
+            window.scrollBy({ top: dateTop - 4, behavior: 'instant' });
+        }
+    }
+
+    // A collapsed promotion strip can grow after its placeholder has rendered.
+    const loading = scroll.querySelector('.timeline-promotions[aria-busy="true"]');
+    if (loading) {
+        const { scrollTop, scrollLeft } = scroll;
+        const pageY = window.scrollY;
+        const ready = new MutationObserver(() => {
+            if (loading.hasAttribute('aria-busy')) return;
+            ready.disconnect();
+            if (loading.isConnected && scroll.scrollTop === scrollTop
+                && scroll.scrollLeft === scrollLeft && window.scrollY === pageY) {
+                revealLandscapeNowLine('promotions-ready', scroll, timeScale);
+            }
+        });
+        ready.observe(loading, { attributes: true, attributeFilter: ['aria-busy'] });
+    }
+}
+
 function scheduleTimelineViewHeightSync(reason = 'manual', options = {}) {
-    const run = () => syncTimelineViewHeight(reason, options);
+    const run = () => {
+        syncTimelineViewHeight(reason, options);
+        if (!['render-complete', 'view-changed', 'resize'].includes(reason)) return;
+        const scroll = document.getElementById('timelineScroll');
+        if (scroll) revealLandscapeNowLine(reason, scroll, document.getElementById('timeScale'));
+    };
     if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(() => requestAnimationFrame(run));
     } else {

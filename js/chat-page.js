@@ -158,8 +158,28 @@
                 _paintLongToggle(el);
             });
         }
-        contentEl.after(toggle);
+        _textBlock(contentEl).after(toggle);
         _paintLongToggle(el);
+    }
+
+    // Keep the original time and receipt outside the text used for copy, edit and reply.
+    function _packOwnContent(el, fileOnly) {
+        var body = el.querySelector(fileOnly ? '.chat-file-attachment' : '.chat-bubble-content');
+        var time = el.querySelector('.chat-bubble-header .chat-bubble-time');
+        if (!body || !time) return;
+        var line = document.createElement('div');
+        line.className = fileOnly ? 'chat-own-file' : 'chat-own-line';
+        var stamp = document.createElement('span');
+        stamp.className = 'chat-own-stamp';
+        var edited = el.querySelector('.chat-bubble-edited');
+        if (edited) stamp.appendChild(edited);
+        stamp.appendChild(time);
+        body.replaceWith(line);
+        line.append(body, stamp);
+    }
+
+    function _textBlock(contentEl) {
+        return contentEl.closest('.chat-own-line') || contentEl;
     }
 
     function _paintLongToggle(el) {
@@ -167,7 +187,8 @@
         var contentEl = el.querySelector('.chat-bubble-content');
         if (!toggle || !contentEl) return;
         // Reactions and link previews are inserted right after the text: the button stays first.
-        if (contentEl.nextElementSibling !== toggle) contentEl.after(toggle);
+        var block = _textBlock(contentEl);
+        if (block.nextElementSibling !== toggle) block.after(toggle);
         var expanded = _expandedLongMessages.has(el.dataset.messageId || el.dataset.clientMessageId);
         contentEl.classList.toggle('chat-long-collapsed', !expanded);
         toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
@@ -4988,6 +5009,12 @@
         msgEl.classList.add('is-deleted');
         var bubble = msgEl.querySelector('.chat-bubble');
         if (!bubble) return;
+        var mediaTime = bubble.querySelector('.chat-voice-stamp time, .chat-own-file time');
+        if (mediaTime) bubble.querySelector('.chat-bubble-header').appendChild(mediaTime);
+        var fileLine = bubble.querySelector('.chat-own-file');
+        if (fileLine) fileLine.remove();
+        var edited = bubble.querySelector('.chat-bubble-edited');
+        if (edited) edited.remove();
         bubble.querySelectorAll('.chat-poll, .chat-file-attachment, .chat-gif-message, .chat-sticker-message, .chat-voice-player, .chat-video-attachment, .chat-link-preview, .chat-booking-preview, .chat-reactions, .chat-msg-actions, .chat-forwarded-badge, .chat-reply-block').forEach(function (node) {
             node.remove();
         });
@@ -4998,6 +5025,7 @@
             bubble.appendChild(contentEl);
         }
         contentEl.innerHTML = DELETED_TEXT;
+        if (msgEl.matches('.own:not(.bot)')) _packOwnContent(msgEl);
         _paintLongMessage(msgEl, '');
         var check = msgEl.querySelector('.chat-read-check');
         if (check) check.remove();
@@ -5041,13 +5069,18 @@
             id: msg.replyUserId, username: msg.replyUsername, displayName: msg.replyUsername,
             shortName: msg.replyShortName, position: msg.replyPosition, avatarUrl: msg.replyAvatarUrl
         });
-        return '<div class="chat-reply-block' + (msg.replyDeleted ? ' is-deleted' : '') + '" data-reply-to="' + _esc(String(msg.replyTo)) + '">' +
-            (msg.replyDeleted
-                ? '<div class="chat-reply-block-text">Повідомлення видалено</div>'
-                : '<span class="chat-reply-block-avatar chat-avatar-color-' + _colorIdx(author.id || 0) + '">' + renderPersonAvatar(author.avatarUrl, author.name) + '</span>' +
-                  '<div class="chat-reply-block-body"><div class="chat-reply-block-user">' + _personNameHtml(author, 'chat-reply-job') + '</div>' +
-                  '<div class="chat-reply-block-text">' + _esc(_quoteText(msg.replyContent, 60)) + '</div></div>') +
-            '</div>';
+        var target = _esc(String(msg.replyTo));
+        if (msg.replyDeleted) {
+            return '<div class="chat-reply-block is-deleted" data-reply-to="' + target + '">' +
+                '<div class="chat-reply-block-text">Повідомлення видалено</div></div>';
+        }
+        var who = author.name + (author.job ? ', ' + author.job : '');
+        var snippet = _quoteText(msg.replyContent, 60);
+        return '<button type="button" class="chat-reply-block" data-reply-to="' + target +
+            '" title="' + _esc(who) + '" aria-label="Перейти до повідомлення. ' + _esc(who + '. ' + snippet) + '">' +
+            '<span aria-hidden="true" class="chat-reply-block-avatar chat-avatar-color-' + _colorIdx(author.id || 0) + '">' + renderPersonAvatar(author.avatarUrl, author.name) + '</span>' +
+            '<span class="chat-reply-block-body"><span class="chat-reply-block-user">' + _personNameHtml(author, 'chat-reply-job') + '</span>' +
+            '<span class="chat-reply-block-text">' + _esc(snippet) + '</span></span></button>';
     }
 
     // Search messages button
@@ -6487,7 +6520,7 @@
         var editedHtml = msg.editedAt && !msg.deletedAt ? '<span class="chat-bubble-edited">(ред.)</span>' : '';
         var readCheckHtml = '';
         if (isOwn && !msg.deletedAt) {
-            readCheckHtml = '<span class="chat-read-check sent" title="Відправлено">✓</span>';
+            readCheckHtml = '<span class="chat-read-check sent" role="img" aria-label="Відправлено" title="Відправлено">✓</span>';
         }
 
         var avatarColorClass = isGuardian ? 'chat-avatar-guardian' : isBot ? 'chat-avatar-bot' : 'chat-avatar-color-' + _colorIdx(msg.userId);
@@ -6550,6 +6583,9 @@
 
         var author = isBot || isGuardian ? null : _person({ id: msg.userId, username: msg.username, displayName: msg.displayName });
         var authorName = author ? author.name : (msg.displayName || msg.username);
+        var voiceTime = mediaKind === 'voice';
+        var stampHtml = editedHtml +
+            '<time class="chat-bubble-time" datetime="' + _esc(msg.createdAt || '') + '" title="' + _esc(_fullMessageTime(msg.createdAt)) + '">' + time + readCheckHtml + '</time>';
 
         el.innerHTML =
             '<div class="chat-avatar ' + avatarColorClass + '">' + messageAvatar + onlineDotHtml + '</div>' +
@@ -6561,12 +6597,11 @@
                     (oldAssistantSession ? '<span class="chat-old-session-badge">стара сесія</span>' : '') +
                     (msg.isImportant ? '<span class="chat-important-badge">Важливо</span>' : '') +
                     (msg.metadata && msg.metadata.urgentMention === true ? '<span class="chat-important-badge">Терміново</span>' : '') +
-                    editedHtml +
-                    '<time class="chat-bubble-time" datetime="' + _esc(msg.createdAt || '') + '" title="' + _esc(_fullMessageTime(msg.createdAt)) + '">' + time + readCheckHtml + '</time>' +
+                    (voiceTime ? '' : stampHtml) +
                 '</div>' +
                 replyHtml +
                 _renderForwardedBadge(msg) +
-                _renderFileAttachment(msg) +
+                _renderFileAttachment(msg, voiceTime ? stampHtml : '') +
                 (hasPoll ? '<div class="chat-poll"></div>' : '') +
                 (hideContent ? '' : '<div class="chat-bubble-content">' + content + '</div>') +
                 bookingPreviewHtml +
@@ -6587,6 +6622,9 @@
             '</div>' +
             '<span class="chat-swipe-reply-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></span>';
 
+        if (isOwn && !isBot && !emojiOnly && !voiceTime && (!hideContent || mediaKind === 'file')) {
+            _packOwnContent(el, hideContent);
+        }
         if (hasPoll) _polls.mount(el.querySelector('.chat-poll'), msg.poll);
         if (msg.metadata && msg.metadata.keepExpanded === true) el.dataset.keepExpanded = '1';
         _paintLongMessage(el, msg.deletedAt ? '' : String(msg.content || ''));
@@ -6823,7 +6861,7 @@
     };
 
     /** Render file/image attachment from metadata */
-    function _renderFileAttachment(msg) {
+    function _renderFileAttachment(msg, voiceStamp) {
         // Built-in catalog sticker / GIF: rendered from its stored ID, for every viewer.
         if (_catalogMediaRef(msg)) return window.ChatMediaPicker.messageHtml(msg);
         // GIF content type
@@ -6876,7 +6914,15 @@
                             ' aria-label="Перемотати голосове" aria-valuetext="' + _esc(vmDurStr) + '"' + (vmDuration ? '' : ' disabled') + '>' +
                     '</div>' +
                     '<span class="chat-voice-title"></span>' +
-                    '<span class="chat-voice-duration">' + _esc(vmDurStr) + '</span>' +
+                    '<div class="chat-voice-meta">' +
+                        '<span class="chat-voice-duration">' + _esc(vmDurStr) + '</span>' +
+                        '<button type="button" class="chat-voice-transcribe" title="Розшифрувати" aria-label="Розшифрувати">' +
+                            '<svg aria-hidden="true" width="22" height="18" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
+                                '<path d="M1.5 9H10M6.5 5.5L10 9l-3.5 3.5M11.5 15l5-12h1l5 12M13.5 11h7"/>' +
+                            '</svg>' +
+                        '</button>' +
+                        (voiceStamp ? '<span class="chat-voice-stamp">' + voiceStamp + '</span>' : '') +
+                    '</div>' +
                 '</div>' +
             '</div>';
         }
@@ -7188,7 +7234,7 @@
         el.classList.remove('is-pending');
         el.classList.add('is-failed');
         var check = el.querySelector('.chat-read-check');
-        if (check) { check.textContent = '!'; check.title = 'Не надіслано'; check.className = 'chat-read-check failed'; }
+        if (check) { check.textContent = '!'; _setReceiptLabel(check, 'Не надіслано'); check.className = 'chat-read-check failed'; }
         var bar = el.querySelector('.chat-failed-bar');
         if (entry.replyUnavailable) {
             if (bar) bar.remove();
@@ -7333,7 +7379,7 @@
         el.classList.add('is-pending', 'is-outbox');
         if (clientMessageId) el.dataset.clientMessageId = clientMessageId;
         var check = el.querySelector('.chat-read-check');
-        if (check) { check.textContent = '🕓'; check.title = 'Надсилаємо'; check.className = 'chat-read-check pending'; }
+        if (check) { check.textContent = '🕓'; _setReceiptLabel(check, 'Надсилаємо'); check.className = 'chat-read-check pending'; }
         container.appendChild(el);
         container.scrollTop = container.scrollHeight;
         return el;
@@ -9172,7 +9218,7 @@
                     check.classList.remove('sent');
                     check.classList.add('read');
                     check.textContent = '✓✓';
-                    check.title = 'Прочитано';
+                    _setReceiptLabel(check, 'Прочитано');
                 }
             }
         });
@@ -9204,7 +9250,7 @@
         if (existing) return; // already rendered
         var fakeMsg = { metadata: { linkPreview: payload.linkPreview } };
         var html = _renderLinkPreview(fakeMsg);
-        if (html) contentEl.insertAdjacentHTML('afterend', html);
+        if (html) _textBlock(contentEl).insertAdjacentHTML('afterend', html);
         _paintLongToggle(msgEl);
     }
 
@@ -9250,7 +9296,7 @@
                         check.classList.remove('sent');
                         check.classList.add('read');
                         check.textContent = '✓✓';
-                        check.title = 'Прочитано';
+                        _setReceiptLabel(check, 'Прочитано');
                     }
                 } else {
                     // Channel: count how many read this message
@@ -9259,7 +9305,7 @@
                         check.classList.remove('sent');
                         check.classList.add('read');
                         check.textContent = '✓✓';
-                        check.title = 'Прочитано: ' + readBy + '/' + otherReadSeqs.length;
+                        _setReceiptLabel(check, 'Прочитано: ' + readBy + '/' + otherReadSeqs.length);
                     }
                 }
             });
@@ -9290,7 +9336,7 @@
             // Media-only bubbles have no text block: put reactions before the action bar.
             var content = msgEl.querySelector('.chat-bubble-content');
             var actions = msgEl.querySelector('.chat-msg-actions');
-            if (content) { content.insertAdjacentHTML('afterend', newHtml); _paintLongToggle(msgEl); }
+            if (content) { _textBlock(content).insertAdjacentHTML('afterend', newHtml); _paintLongToggle(msgEl); }
             else if (actions) actions.insertAdjacentHTML('beforebegin', newHtml);
         }
 
@@ -10184,6 +10230,11 @@
         }
     }
 
+    function _setReceiptLabel(check, text) {
+        check.title = text;
+        check.setAttribute('aria-label', text);
+    }
+
     function _paintOutboxEntry(entry) {
         if (!entry) return;
         var el = _findOutboxEl(entry.clientMessageId);
@@ -10204,7 +10255,7 @@
         var progress = _outboxProgress[entry.clientMessageId];
         if (state === 'sending' && progress != null) text += ' ' + progress + '%';
         var check = el.querySelector('.chat-read-check');
-        if (check) { check.textContent = '🕓'; check.title = text; check.className = 'chat-read-check pending'; }
+        if (check) { check.textContent = '🕓'; _setReceiptLabel(check, text); check.className = 'chat-read-check pending'; }
         var label = el.querySelector('.chat-send-state');
         if (!_chatFeatureOn('reliableSendUi')) {
             if (label) label.remove();
@@ -10216,6 +10267,10 @@
             label.setAttribute('role', 'status');
             (el.querySelector('.chat-bubble') || el).appendChild(label);
         }
+        // The first online queue paint precedes sending. A real offline queue
+        // still needs its explanation, and uploads have their own progress bar.
+        var starting = state === 'queued' && !entry.attempts && navigator.onLine !== false;
+        label.classList.toggle('is-compact', state === 'sending' || starting);
         label.textContent = text;
     }
 
@@ -10763,7 +10818,7 @@
                         '<div class="chat-link-preview-domain">' + _esc(domain) + '</div>' +
                     '</div>';
                 var bubble = link.closest('.chat-bubble-content');
-                if (bubble) bubble.parentNode.insertBefore(preview, bubble.nextSibling);
+                if (bubble) _textBlock(bubble).after(preview);
             } catch (e) { /* ignore invalid URLs */ }
         });
     }
@@ -10952,11 +11007,22 @@
         // WebKit can replay a mouse move at the last tap when content scrolls
         // under it. Keep this point across chat switches, including taps on menus.
         var lastChatTap = null;
+        // WebKit can redirect the click from a short reply to the nearby
+        // quote button. Keep the actual touch target for this click only.
+        var touchedTextId = null;
+        _messagesEl.addEventListener('touchstart', function (e) {
+            var text = e.target.closest && e.target.closest('.chat-bubble-content');
+            var message = text && text.closest('.chat-message');
+            touchedTextId = message ? message.dataset.messageId : null;
+        }, { passive: true });
         document.addEventListener('pointerup', function (e) {
             if (e.pointerType === 'touch') lastChatTap = { x: e.clientX, y: e.clientY };
         }, true);
         document.addEventListener('pointerdown', function (e) {
-            if (e.pointerType === 'mouse') lastChatTap = null;
+            if (e.pointerType === 'mouse') {
+                lastChatTap = null;
+                touchedTextId = null;
+            }
         }, true);
         _messagesEl.addEventListener('pointermove', function (e) {
             if (e.pointerType === 'mouse' && lastChatTap) {
@@ -10978,6 +11044,22 @@
             if (e.target.matches('.chat-message:focus-visible')) _showQuickActions(e.target, false);
         });
         _messagesEl.addEventListener('click', function (e) {
+            var quote = e.target.closest('button.chat-reply-block');
+            var textId = touchedTextId;
+            touchedTextId = null;
+            if (quote) {
+                var message = quote.closest('.chat-message');
+                if (e.detail && textId && message && message.dataset.messageId === textId) {
+                    _showQuickActions(message, false);
+                    return;
+                }
+                _dismissMessage();
+                var sameChat = _sameChat();
+                _jumpToMessage(Number(quote.dataset.replyTo), 0).then(function (found) {
+                    if (!found && sameChat()) showNotification('Не вдалося знайти повідомлення', 'warning');
+                });
+                return;
+            }
             if (e.target.closest('.chat-msg-actions')) {
                 if (_messageSurface && _messageSurface.node.classList.contains('chat-msg-actions')) _closeMessageSurface(true);
                 return;

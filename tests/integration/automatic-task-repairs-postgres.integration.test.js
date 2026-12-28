@@ -195,6 +195,67 @@ dbTest('a person chosen by hand keeps the task and the reason when no manager is
     assert.deepEqual([passed.owner_user_id, passed.excuse_requested_at, passed.excuse_reason], [onShift.id, null, null]);
 });
 
+dbTest('a person chosen by hand wins over the manager of the graduation', async () => {
+    const id = await quote([DIPLOMA, CAPSULE]);
+    const { missingRoster, printReminder, capsulePrep } = (await sync(id)).tasks;
+    assert.equal(capsulePrep.owner_user_id, manager.id);
+    const chosen = await user('chosen_over_manager', 'admin');
+    assert.equal((await api('POST', `/api/tasks/${capsulePrep.id}/reassign`, { ownerUserId: chosen.id })).status, 200);
+    assert.equal((await api('PUT', `/api/tasks/${printReminder.id}`, { ownerUserId: chosen.id })).status, 200);
+    await decide('requestTaskExcuse', capsulePrep.id, { reason: 'Захворів' }, 'admin', chosen);
+    await sync(id);
+    let kept = await row(capsulePrep.id);
+    assert.deepEqual([kept.owner_user_id, kept.assigned_to, kept.excuse_reason], [chosen.id, chosen.name, 'Захворів']);
+    assert.equal((await row(printReminder.id)).owner_user_id, chosen.id);
+
+    // Another manager takes over only the task that nobody moved by hand.
+    const nextManager = await user('next_manager', 'manager');
+    await db.query('UPDATE graduation_quotes SET created_by = $2 WHERE id = $1', [id, nextManager.username]);
+    await sync(id);
+    await sync(id);
+    assert.equal((await row(missingRoster.id)).owner_user_id, nextManager.id);
+    kept = await row(capsulePrep.id);
+    assert.deepEqual([kept.owner_user_id, kept.excuse_reason], [chosen.id, 'Захворів']);
+
+    await db.query('UPDATE users SET is_active = false WHERE id = $1', [chosen.id]);
+    await sync(id);
+    assert.equal((await row(capsulePrep.id)).owner_user_id, nextManager.id);
+});
+
+dbTest('a deadline moved by hand stays until the graduation itself moves to another day', async () => {
+    const id = await quote([DIPLOMA, CAPSULE], { startTime: '12:00' });
+    const { missingRoster, printReminder } = (await sync(id)).tasks;
+    const timing = async task => [(await row(task.id)).date, await isoUtc(task.id, 'deadline'), await isoUtc(task.id, 'remind_at')];
+    const moved = '2099-06-05T08:00:00.000Z';
+    assert.equal((await api('POST', `/api/tasks/${printReminder.id}/reschedule`, { deadline: moved })).status, 200);
+    const byHand = await timing(printReminder);
+    assert.equal(byHand[1], moved);
+
+    // A new hour on the same day moves only the automatic deadline.
+    await db.query("UPDATE graduation_quotes SET event_start_time = '15:00' WHERE id = $1", [id]);
+    await sync(id);
+    await sync(id);
+    assert.deepEqual(await timing(printReminder), byHand);
+    assert.equal(await isoUtc(missingRoster.id, 'deadline'), '2099-06-10T12:00:00.000Z');
+    assert.match((await row(printReminder.id)).description, /15:00/);
+
+    await db.query("UPDATE graduation_quotes SET event_date = '2099-06-20' WHERE id = $1", [id]);
+    await sync(id);
+    assert.deepEqual(await timing(printReminder), ['2099-06-19', '2099-06-19T07:00:00.000Z', '2099-06-19T07:00:00.000Z']);
+});
+
+dbTest('a task from before this rule keeps following the graduation', async () => {
+    const id = await quote([CAPSULE]);
+    const { capsulePrep } = (await sync(id)).tasks;
+    await db.query(
+        `UPDATE tasks SET owner_user_id = $2, deadline = '2099-01-01', control_meta = control_meta - 'automaticAssignment' WHERE id = $1`,
+        [capsulePrep.id, onShift.id]
+    );
+    await sync(id);
+    assert.equal((await row(capsulePrep.id)).owner_user_id, manager.id);
+    assert.equal(await isoUtc(capsulePrep.id, 'deadline'), '2099-06-07T09:00:00.000Z');
+});
+
 dbTest('a repeated graduation check changes nothing and never reopens closed work', async () => {
     const open = await quote([DIPLOMA, CAPSULE], { createdBy: null });
     const partial = await quote([CAPSULE]);

@@ -485,6 +485,30 @@ function closedByPerson(task) {
     return isTerminalOrArchived(task) && !closedByAutomation;
 }
 
+/** What the check itself last put on the task. A different value on the task means a person changed it. */
+function automaticAssignment(task) {
+    return task?.control_meta?.automaticAssignment || null;
+}
+
+/** A person chosen by hand wins over everybody the check would choose, for as long as that account is active. */
+async function hasManualOwner(query, existing) {
+    const automatic = automaticAssignment(existing);
+    return Boolean(automatic && existing.owner_user_id) && existing.owner_user_id !== automatic.ownerUserId
+        && isActiveUser(query, existing.owner_user_id);
+}
+
+/** A deadline moved by hand stays until the graduation itself moves to another day. */
+async function hasManualDeadline(query, existing, eventDate) {
+    const automatic = automaticAssignment(existing);
+    if (!automatic || automatic.eventDate !== eventDate) return false;
+    const { rows } = await query.query(
+        `SELECT 1 FROM tasks WHERE id = $1
+           AND (date IS DISTINCT FROM $2 OR deadline IS DISTINCT FROM $3::timestamp)`,
+        [existing.id, automatic.date, automatic.deadline]
+    );
+    return rows.length > 0;
+}
+
 // Columns the check keeps in step with the graduation, in the order of the query parameters.
 const SYNCED_TASK_COLUMNS = Object.freeze([
     ['title', 1], ['description', 2], ['date', 3], ['priority', 4], ['assigned_to', 5], ['owner', 6], ['owner_user_id', 7],
@@ -493,25 +517,41 @@ const SYNCED_TASK_COLUMNS = Object.freeze([
     ['source_module', 18], ['control_mode', 19], ['critical_reason', 20], ['control_meta', 21], ['pack_status', 22],
     ['business_context', 23]
 ]);
+const DEADLINE_COLUMNS = new Set(['date', 'deadline', 'remind_at', 'next_notification_at']);
+// $25 is true when a person moved the deadline.
+const syncedTaskValue = ([column, param]) => (DEADLINE_COLUMNS.has(column)
+    ? `CASE WHEN $25::boolean THEN ${column} ELSE $${param} END` : `$${param}`);
 
 async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
     const businessContext = graduationAutomationBusinessContext(data.businessContext || data.business_context);
     const existing = await findAutomationTask(query, sourceType, quoteId, businessContext);
     if (existing && closedByPerson(existing)) return existing;
+    const manualOwner = await hasManualOwner(query, existing);
+    const manualDeadline = await hasManualDeadline(query, existing, data.eventDate || null);
+    let named = existing;
+    if (!manualOwner) {
+        named = data.owner?.id
+            ? { owner_user_id: data.owner.id, assigned_to: data.owner.name || data.owner.username }
+            : await fallbackTaskOwner(query, existing, businessContext);
+    }
+    const ownerUserId = named?.owner_user_id || null;
+    // Without a person the task still says who is expected to take it.
+    const assignedTo = (ownerUserId && named.assigned_to) || data.ownerLabel || null;
+    const previous = automaticAssignment(existing);
     const controlMeta = {
         ...(data.controlMeta || {}),
+        automaticAssignment: {
+            ownerUserId: manualOwner ? previous.ownerUserId : ownerUserId,
+            eventDate: data.eventDate || null,
+            date: manualDeadline ? previous.date : data.date || null,
+            deadline: manualDeadline ? previous.deadline : data.deadline || null
+        },
         automationSource: sourceType,
         businessContext,
         graduationQuoteId: quoteId,
         bookingId: data.bookingId || null,
         lifecycle: data.lifecycle || 'active'
     };
-    const named = data.owner?.id
-        ? { owner_user_id: data.owner.id, assigned_to: data.owner.name || data.owner.username }
-        : await fallbackTaskOwner(query, existing, businessContext);
-    const ownerUserId = named?.owner_user_id || null;
-    // Without a person the task still says who is expected to take it.
-    const assignedTo = (ownerUserId && named.assigned_to) || data.ownerLabel || null;
     const params = [
         data.title,
         data.description || null,
@@ -540,7 +580,7 @@ async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
     if (existing) {
         const result = await query.query(
             `UPDATE tasks
-             SET ${SYNCED_TASK_COLUMNS.map(([column, param]) => `${column} = $${param}`).join(', ')},
+             SET ${SYNCED_TASK_COLUMNS.map(entry => `${entry[0]} = ${syncedTaskValue(entry)}`).join(', ')},
                  ${taskOutcomeOwnerChangeSql('$7')},
                  workflow_state = CASE WHEN status IN ('done','archived','cancelled') THEN $13 ELSE COALESCE(NULLIF(workflow_state, 'done'), $13) END,
                  status = CASE WHEN status IN ('done','archived','cancelled') THEN 'todo' ELSE status END,
@@ -555,9 +595,9 @@ async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
                AND (NOT ${taskActiveWorkSql('tasks')}
                     OR COALESCE(workflow_state, 'done') = 'done'
                     OR (visibility, task_mode, task_type) IS DISTINCT FROM ('team', 'work', 'human')
-                    OR ${SYNCED_TASK_COLUMNS.map(([column, param]) => `${column} IS DISTINCT FROM $${param}`).join(' OR ')})
+                    OR ${SYNCED_TASK_COLUMNS.map(entry => `${entry[0]} IS DISTINCT FROM ${syncedTaskValue(entry)}`).join(' OR ')})
              RETURNING *`,
-            [...params, businessContext, existing.id]
+            [...params, businessContext, existing.id, manualDeadline]
         );
         return result.rows[0] || existing;
     }
@@ -698,6 +738,7 @@ async function ensureMissingRosterTask(query, context, actor = {}, outboxOptions
         deadline: context.eventDate ? makeKyivTimestamp(context.eventDate, context.eventTime || '10:00') : null,
         priority: 'high',
         owner: manager,
+        eventDate: context.eventDate,
         ownerLabel: context.managerUsername || 'Менеджер',
         ownerRole: 'manager',
         taskKind: 'checklist',
@@ -751,6 +792,7 @@ async function ensurePrintReminderTask(query, context, rosterReady, actor = {}, 
         nextNotificationAt: reminderAt,
         priority: rosterReady ? 'normal' : 'high',
         owner: artDirector,
+        eventDate: context.eventDate,
         ownerLabel: 'Арт-директор',
         ownerRole: 'art_director',
         taskKind: 'reminder',
@@ -803,6 +845,7 @@ async function ensureCapsulePrepTask(query, context, actor = {}, outboxOptions =
         deadline: deadlineAt,
         priority: 'high',
         owner: manager,
+        eventDate: context.eventDate,
         ownerLabel: context.managerUsername || 'Менеджер',
         ownerRole: 'manager',
         taskKind: 'action',

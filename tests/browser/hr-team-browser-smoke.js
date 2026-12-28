@@ -35,7 +35,7 @@ function requirePlaywright() {
 }
 
 const UI_CODE = readRepo('js', 'ui.js');
-const HR_SCRIPTS = ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()].map(file => readRepo(...file.split('/')));
+const HR_SCRIPTS = [require('../helpers/hr-page-source').nameDictionaries(), ...['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()].map(file => readRepo(...file.split('/')))];
 const HR_HTML = readRepo('hr.html');
 const CSS_BUNDLE = [
     readRepo('css', 'base.css'),

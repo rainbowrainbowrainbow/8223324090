@@ -44,8 +44,21 @@ function hrPageSemanticSource() {
     return core + SCRIPT_BOUNDARY + team + SCRIPT_BOUNDARY + body + '\n' + events;
 }
 
+// hr.html loads js/auth.js before js/hr-page.js. Harnesses that stub auth still need
+// its shared access level and department names, so they take only these two lists.
+function nameDictionaries() {
+    const auth = read('js/auth.js');
+    const pick = pattern => {
+        const found = auth.match(pattern);
+        if (!found) throw new Error(`js/auth.js: ${pattern} not found`);
+        return found[0];
+    };
+    return [pick(/^const ROLE_NAMES = \{[\s\S]*?^\};/m), pick(/^const DEPARTMENT_NAMES = Object\.freeze\(\{[\s\S]*?^\}\);/m)].join('\n');
+}
+
 module.exports = hrPageSemanticSource;
 module.exports.hrPageSemanticSource = hrPageSemanticSource;
 module.exports.hrPageRuntimeSource = hrPageRuntimeSource;
 module.exports.hrTeamScripts = hrTeamScripts;
 module.exports.hrTeamStyles = hrTeamStyles;
+module.exports.nameDictionaries = nameDictionaries;

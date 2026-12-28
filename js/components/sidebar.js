@@ -3400,10 +3400,10 @@ const Sidebar = (() => {
         const labels = {
             creator: 'Творець',
             director: 'Директор',
-            vice_director: 'Заст. директора',
-            senior_manager: 'Ст. менеджер',
+            vice_director: 'Заступник директора',
+            senior_manager: 'Старший менеджер',
             manager: 'Менеджер',
-            admin: 'Адмін',
+            admin: 'Адміністратор',
             hr: 'HR',
             hr_manager: 'HR',
             accountant: 'Бухгалтер',

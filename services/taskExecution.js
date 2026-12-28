@@ -26,7 +26,7 @@ const { buildTaskAuthorMatch } = require('./taskPersonalScope');
 const { isTerminalOrArchived } = require('./taskAutomationPolicy');
 const { assertParkScheduleTaskComplete } = require('./parkScheduleTaskProgress');
 const { businessUserAccessSql } = require('./businessUserAccess');
-const { STAFF_DISPLAY_GROUPS } = require('./staffDisplayGroups');
+const { DEPARTMENT_LABELS, staffPositionSql } = require('./staffPosition');
 const { rescheduleTask: canonicalRescheduleTask } = require('./taskReschedule');
 const { postponementAttentionLevel } = require('./taskPostponementPolicy');
 const { stopActiveTimerForUser } = require('./myDayTimeTracking');
@@ -228,13 +228,12 @@ async function listTaskOwnerCandidates(options = {}) {
     let pagination = '';
     let order = "COALESCE(NULLIF(name, ''), username), id";
     let search = '';
-    if (options.searchStaff) params.push(JSON.stringify(Object.fromEntries(STAFF_DISPLAY_GROUPS.map(({ key, label }) => [key, label]))));
+    if (options.searchStaff) params.push(JSON.stringify(DEPARTMENT_LABELS));
     const staffJoin = options.searchStaff ? `LEFT JOIN LATERAL (
         SELECT s.position, s.department,
-               COALESCE(profession.title, NULLIF(btrim(s.position), '')) AS position_label,
+               ${staffPositionSql('s')} AS position_label,
                COALESCE($${params.length}::jsonb ->> lower(btrim(s.department)), NULLIF(btrim(s.department), '')) AS department_label
         FROM employee_profiles ep JOIN staff s ON s.id = ep.staff_id
-        LEFT JOIN hr_professions profession ON profession.key = lower(COALESCE(NULLIF(btrim(s.position), ''), s.role_type))
         WHERE ep.user_id = users.id AND ep.is_active IS TRUE AND s.is_active IS DISTINCT FROM FALSE
         ORDER BY ep.id DESC LIMIT 1
     ) staff_profile ON true` : '';

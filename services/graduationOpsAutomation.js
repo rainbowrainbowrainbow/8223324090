@@ -3,6 +3,7 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { businessRecipientSql } = require('./businessUserAccess');
 const { createLogger } = require('../utils/logger');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
+const { isTerminalOrArchived } = require('./taskAutomationPolicy');
 const { pickShiftTaskOwner, shiftOwnerFields, workdayMoments } = require('./shiftTaskOwner');
 
 const log = createLogger('GraduationOpsAutomation');
@@ -466,9 +467,19 @@ async function fallbackTaskOwner(query, existing, businessContext) {
     return owner ? shiftOwnerFields(owner) : existing;
 }
 
+/**
+ * A person ended this task with a recorded outcome, so the automation must not reopen it.
+ * Closing by the automation itself leaves its own mark in control_meta and stays reversible.
+ */
+function closedWithOutcome(task) {
+    const closedByAutomation = task.control_meta?.resolvedReason || task.control_meta?.cancelReason;
+    return Boolean(task.outcome) && isTerminalOrArchived(task) && !closedByAutomation;
+}
+
 async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
     const businessContext = graduationAutomationBusinessContext(data.businessContext || data.business_context);
     const existing = await findAutomationTask(query, sourceType, quoteId, businessContext);
+    if (existing && closedWithOutcome(existing)) return existing;
     const controlMeta = {
         ...(data.controlMeta || {}),
         automationSource: sourceType,

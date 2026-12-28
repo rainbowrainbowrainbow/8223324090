@@ -284,6 +284,7 @@ async function checkTaskKpiReminders() {
 module.exports = {
     checkTaskKpiReminders,
     CHANNEL_SETTING_KEY,
+    defaultDeliverers,
     LEAD_MINUTES,
     normalizeChannelMode,
     buildReminderText,

@@ -111,6 +111,7 @@ function mapChannelRow(row) {
         linkedEntityType: row.linked_entity_type || null,
         linkedEntityId: row.linked_entity_id || null,
         listed: isListedChatChannel(row),
+        taskOutcomesEnabled: row.task_outcomes_enabled === true,
         createdAt: row.created_at || null,
         isDefault: row.is_default,
         createdBy: row.created_by == null ? null : Number(row.created_by),
@@ -1336,12 +1337,13 @@ async function getUserProfile(userId) {
 /**
  * Update channel name/description.
  */
-async function updateChannel(channelId, { name, description }) {
+async function updateChannel(channelId, { name, description, taskOutcomesEnabled }) {
     const fields = [];
     const params = [];
     let idx = 1;
     if (name !== undefined) { fields.push(`name = $${idx++}`); params.push(name); }
     if (description !== undefined) { fields.push(`description = $${idx++}`); params.push(description); }
+    if (taskOutcomesEnabled !== undefined) { fields.push(`task_outcomes_enabled = $${idx++}`); params.push(taskOutcomesEnabled); }
     if (fields.length === 0) return null;
     fields.push(`updated_at = NOW()`);
     params.push(channelId);
@@ -1425,20 +1427,28 @@ async function searchMessages(userId, query, channelId, filters = {}) {
 /**
  * Send a system/bot message (no user auth needed).
  */
-async function sendBotMessage(channelId, content, { contentType = 'system', metadata = null } = {}) {
+async function sendBotMessage(channelId, content, { contentType = 'system', metadata = null, clientMessageId = null } = {}) {
+    const messageKey = normalizeClientMessageId(clientMessageId);
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
-        const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
-        const seq = seqResult.rows[0].seq;
         // Prefer openclaw user, fallback to first admin
         const botUser = await client.query("SELECT id FROM users WHERE username = 'openclaw' OR role = 'admin' ORDER BY (username = 'openclaw') DESC, id LIMIT 1");
         const botUserId = botUser.rows[0]?.id || 1;
+        // A keyed message is posted once per channel, however often the caller repeats it.
+        await lockClientMessageKey(client, channelId, botUserId, messageKey);
+        const existingId = await findClientMessageRowId(client, channelId, botUserId, messageKey);
+        if (existingId) {
+            await client.query('COMMIT');
+            return { ...await loadFullMessage(pool, existingId), duplicate: true };
+        }
+        const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
+        const seq = seqResult.rows[0].seq;
         const result = await client.query(`
-            INSERT INTO chat_messages (channel_id, user_id, seq, content, is_bot, content_type, metadata)
-            VALUES ($1, $2, $3, $4, true, $5, $6)
+            INSERT INTO chat_messages (channel_id, user_id, seq, content, is_bot, content_type, metadata, client_message_id)
+            VALUES ($1, $2, $3, $4, true, $5, $6, $7)
             RETURNING *
-        `, [channelId, botUserId, seq, content, contentType, metadata ? JSON.stringify(metadata) : null]);
+        `, [channelId, botUserId, seq, content, contentType, metadata ? JSON.stringify(metadata) : null, messageKey]);
         await client.query('COMMIT');
         const msg = result.rows[0];
         const full = await pool.query(`

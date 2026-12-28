@@ -38,6 +38,7 @@ async function archivePreparation(client, task, reason) {
 async function restorePreparation(client, task) {
     await client.query(
         `UPDATE tasks SET status = 'todo', workflow_state = 'todo', archived_at = NULL, archive_reason = NULL,
+                outcome = NULL, excuse_requested_at = NULL, excuse_decision = NULL, excuse_decided_at = NULL,
                 updated_at = NOW(), version = COALESCE(version, 1) + 1
          WHERE id = $1`, [task.id]
     );

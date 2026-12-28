@@ -172,7 +172,26 @@ function classifyTaskAutomation(row = {}) {
     return { classification: 'human_created', protected: true, reason: 'manual_or_human' };
 }
 
+const BLAMELESS_OUTCOMES = Object.freeze(['excused', 'created_by_mistake']);
+
+// «Не виконано» closes a task but keeps it in the indicators as an overdue one; an accepted reason and a
+// task created by mistake leave them. See services/taskOutcome.js.
+function isMissedOutcome(row = {}) {
+    return normalize(row.outcome) === 'missed' && Boolean(row.archived_at);
+}
+
+function taskMissedOutcomeSql(taskAlias = 't') {
+    return `(${taskAlias}.archived_at IS NOT NULL AND COALESCE(${taskAlias}.outcome, '') = 'missed')`;
+}
+
+// Status as the indicators see it: a missed task counts exactly like the open overdue task it was.
+function taskKpiStatusSql(taskAlias = 't') {
+    return `CASE WHEN ${taskMissedOutcomeSql(taskAlias)} THEN 'todo' ELSE COALESCE(${taskAlias}.status, 'todo') END`;
+}
+
 function isKpiExcluded(row = {}) {
+    if (BLAMELESS_OUTCOMES.includes(normalize(row.outcome))) return true;
+    if (isMissedOutcome(row)) return false;
     return Boolean(row.archived_at)
         || bool(row.archived)
         || KPI_EXCLUDED_STATUSES.includes(normalize(row.task_status || row.status));
@@ -264,8 +283,11 @@ function classifyTaskKpiEligibility(row = {}, now = Date.now()) {
 
 function taskTerminalExclusionSql(taskAlias = 't') {
     return `(
-        ${taskAlias}.archived_at IS NOT NULL
-        OR LOWER(COALESCE(${taskAlias}.status, 'todo')) IN (${listToSql(KPI_EXCLUDED_STATUSES)})
+        COALESCE(${taskAlias}.outcome, '') IN (${listToSql(BLAMELESS_OUTCOMES)})
+        OR (NOT ${taskMissedOutcomeSql(taskAlias)} AND (
+            ${taskAlias}.archived_at IS NOT NULL
+            OR LOWER(COALESCE(${taskAlias}.status, 'todo')) IN (${listToSql(KPI_EXCLUDED_STATUSES)})
+        ))
     )`;
 }
 
@@ -539,6 +561,7 @@ module.exports = {
     taskHumanCreatedSql,
     taskHumanTouchSql,
     taskKpiEligibleSql,
+    taskKpiStatusSql,
     taskMachineSignalSql,
     taskOwnerAcceptedSql,
     taskProtectedKpiSignalSql,

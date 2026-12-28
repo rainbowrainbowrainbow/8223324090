@@ -300,6 +300,7 @@ test('booking rules create one task per occurrence, preserve manual ownership an
 
     // The seeded booking_create rules also run on confirm and would create the print
     // task first; this part checks the notifications of the fixture rule only.
+    const seededRules = (await db.query('SELECT id FROM automation_rules WHERE is_active')).rows.map(row => row.id);
     await db.query('UPDATE automation_rules SET is_active = false');
     await booking('rule-legacy-print', { mode: 'park' });
     await db.query(
@@ -327,6 +328,7 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.equal(printedTasks.length, 1);
     assert.equal(printedTasks[0].source_module, 'booking_task_rules');
     assert.deepEqual(groupDeliveries, ['Окреме повідомлення для зміни', 'Окреме повідомлення для зміни']);
+    await db.query('UPDATE automation_rules SET is_active = true WHERE id = ANY($1)', [seededRules]);
 
     await booking('rule-tshirt-sizes', { program: 'mk_tshirt', category: 'masterclass' });
     await processBookingAutomation((await db.query("SELECT * FROM bookings WHERE id = 'rule-tshirt-sizes'")).rows[0]);

@@ -10,6 +10,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
+const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { PARK_SCHEDULE_DEADLINE_SOURCE, MANUAL_SCHEDULE_TASK_SOURCE } = require('../services/taskAutomationPolicy');
 
 const log = createLogger('SvitlanaRoute');
@@ -37,7 +38,7 @@ router.get('/tasks', requireSecret, async (req, res) => {
             ? date
             : new Date().toISOString().split('T')[0];
 
-        const conditions = ['date = $1'];
+        const conditions = ['date = $1', notRoundTestSql('tasks')];
         const params = [today];
 
         if (status && ['todo', 'in_progress', 'done'].includes(status)) {

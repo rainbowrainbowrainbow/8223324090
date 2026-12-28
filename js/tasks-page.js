@@ -1601,6 +1601,7 @@ function syncTaskSurfaceVisibility(view = currentView) {
             scheduleRuleButton.hidden = taskBusinessContext() !== 'event_genix' || scope.readOnly || scope.canWrite === false
                 || typeof window.canUseAction !== 'function' || !window.canUseAction('hr.schedule.supervise');
         }
+        void syncRoundSettingsLink();
     }
     if (operationsSummary) operationsSummary.hidden = isTemplates || !supportsSubcategory(currentCategory);
     if (boardContent) boardContent.hidden = isTemplates;
@@ -2230,14 +2231,33 @@ function renderSubcategoryFilters() {
     renderTaskTaxonomyChips(host, items, 'subcat-chip', 'data-subcat', currentSubcategory);
 }
 
-// The schedule settings are rare, so on a phone the button waits under «Інструменти».
+// These settings are rare, so on a phone they wait under «Інструменти».
 function placeTaskScheduleRuleButton(phone) {
-    const button = document.getElementById('taskCenterScheduleRule');
+    const buttons = ['taskCenterRoundSettings', 'taskCenterScheduleRule'].map(id => document.getElementById(id)).filter(Boolean);
     const tools = document.getElementById('taskCenterLegacyControls');
     const actions = document.querySelector('.task-center-create-actions');
-    if (!button || !tools || !actions) return;
-    if (phone) tools.prepend(button);
-    else actions.insertBefore(button, document.getElementById('taskCenterCreateLink'));
+    if (!tools || !actions) return;
+    for (const button of buttons) {
+        if (phone) tools.prepend(button);
+        else actions.insertBefore(button, document.getElementById('taskCenterCreateLink'));
+    }
+}
+
+let roundAccess = null;
+
+// Location rounds are tested by one person, so the server says who sees the link. Only settings managers ask.
+async function syncRoundSettingsLink() {
+    const link = document.getElementById('taskCenterRoundSettings');
+    if (!link) return;
+    const possible = taskBusinessContext() === 'event_genix'
+        && typeof window.canUseAction === 'function' && window.canUseAction('manage_settings');
+    if (possible && !roundAccess) {
+        roundAccess = taskApiFetch(`${API_BASE}/location-rounds/access`, { headers: getAuthHeaders(false) })
+            .then(async response => response.ok && (await response.json()).allowed === true)
+            .catch(() => { roundAccess = null; return false; });
+    }
+    const allowed = possible && await roundAccess;
+    link.hidden = !allowed || taskBusinessContext() !== 'event_genix';
 }
 
 function taskOverviewModeActive() {

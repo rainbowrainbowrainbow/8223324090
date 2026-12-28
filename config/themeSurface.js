@@ -13,6 +13,20 @@ const THEME_STANDALONE_PAGES = {
         maxInlineStyleAttrs: 4,
         maxHardColors: 60
     },
+    'round.html': {
+        owner: 'tasks',
+        reason: 'Phone scan page opened by the camera, without the authenticated CRM shell.',
+        maxStyleBytes: 200,
+        maxInlineStyleAttrs: 0,
+        maxHardColors: 0
+    },
+    'round-settings.html': {
+        owner: 'tasks',
+        reason: 'Single-purpose settings page with its own printable QR sheets.',
+        maxStyleBytes: 200,
+        maxInlineStyleAttrs: 0,
+        maxHardColors: 0
+    },
     'invite.html': {
         owner: 'invite',
         reason: 'Public invite card that must keep its own printable/shareable shell.',

@@ -1,6 +1,7 @@
-# ACCESS-2026-12-28-location-rounds-test: owner decision
+# ACCESS-2026-12-28-location-rounds-test — owner decision
 
-- Area: Location rounds (QR). Decided: 2026-12-28, by the owner
+- Area: Location rounds (QR)
+- Decided: 2026-12-28, by the owner (Сергій)
 
 ## Decision
 

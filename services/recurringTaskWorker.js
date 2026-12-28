@@ -6,6 +6,8 @@ const { createTask } = require('./taskEngine');
 const { createParkScheduleDeadlineTasks } = require('./parkScheduleDeadlineTasks');
 const { buildMachineTaskControlMetaPatch } = require('./taskAutomationPolicy');
 const { DEFAULT_TASK_BUSINESS_CONTEXT } = require('./taskBusinessScope');
+const { DUTY_PROFESSIONS, SHIFT_TASK_OWNERS_ENABLED } = require('../config/shiftTaskOwners');
+const { namesActiveUser, pickShiftTaskOwner, shiftOwnerFields, workdayMoments } = require('./shiftTaskOwner');
 
 const log = createLogger('RecurringTasks');
 const localClock = new Intl.DateTimeFormat('en-GB', {
@@ -23,7 +25,18 @@ function dueForDay(template, weekday) {
     }
 }
 
-async function processOccurrence(db, context, id, date, weekday) {
+/** A template without a real person goes to its position on shift, then to the duty admin or manager. */
+async function recurringShiftOwner(client, template, context, date, now) {
+    if (!SHIFT_TASK_OWNERS_ENABLED || await namesActiveUser(client, template.assigned_to)) return null;
+    const role = String(template.owner_role || '').trim().toLowerCase();
+    const { owner, reason, professionKey } = await pickShiftTaskOwner(client, {
+        transaction: true, businessContext: context, now, at: workdayMoments(date, now),
+        professions: [...new Set([role, ...DUTY_PROFESSIONS].filter(Boolean))]
+    });
+    return { owner, marker: { operation: 'recurring', automaticOwnerId: owner?.id || null, reason, professionKey } };
+}
+
+async function processOccurrence(db, context, id, date, weekday, now) {
     const client = await db.connect();
     const afterCommit = [];
     let created = false;
@@ -47,18 +60,23 @@ async function processOccurrence(db, context, id, date, weekday) {
                        AND source_type = 'recurring' ORDER BY id LIMIT 1`,
                     [id, date, DEFAULT_TASK_BUSINESS_CONTEXT, context]
                 );
+                const shift = existing ? null : await recurringShiftOwner(client, template, context, date, now);
                 const task = existing || await createTask({
                     title: template.title,
                     description: template.description,
                     date,
                     priority: template.priority,
                     assigned_to: template.assigned_to,
+                    ...shiftOwnerFields(shift?.owner),
                     created_by: 'system',
                     source_type: 'recurring',
                     template_id: id,
-                    control_meta: buildMachineTaskControlMetaPatch('recurring_task_template', {
-                        ruleId: id, ruleCode: template.recurrence_pattern
-                    }),
+                    control_meta: {
+                        ...buildMachineTaskControlMetaPatch('recurring_task_template', {
+                            ruleId: id, ruleCode: template.recurrence_pattern
+                        }),
+                        ...(shift ? { shiftAssignment: shift.marker } : {})
+                    },
                     category: template.category || 'admin',
                     subcategory: template.subcategory || null,
                     task_kind: template.default_task_kind === 'checklist' ? 'action' : template.default_task_kind || 'action',
@@ -105,7 +123,7 @@ async function checkRecurringTasks({ db = pool, now = Date.now() } = {}) {
     );
     let created = 0;
     for (const row of rows) {
-        if (dueForDay(row, weekday) && await processOccurrence(db, row.business_context, row.id, date, weekday)) created++;
+        if (dueForDay(row, weekday) && await processOccurrence(db, row.business_context, row.id, date, weekday, Number(now))) created++;
     }
     if (created) log.info('Recurring tasks created', { date, count: created });
     const scheduleTasks = await createParkScheduleDeadlineTasks(db, createTask, date);

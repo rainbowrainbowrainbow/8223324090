@@ -11,6 +11,7 @@ const {
     isChannelNote, loadOwnNote, shapeNote, emitChannelNoteEvent
 } = require('../services/channelNotes');
 const { positiveId } = require('../services/parkChatAccess');
+const { assignableOwnerById, shiftOwnerFields } = require('../services/shiftTaskOwner');
 const log = createLogger('Notes');
 function getTaskEngine() { return require('../services/taskEngine'); }
 
@@ -243,7 +244,7 @@ router.post('/meeting/:id/create-tasks', requireAction('notes.use'), async (req,
     try {
         client = await pool.connect();
         await client.query('BEGIN');
-        const items = await client.query(`SELECT a.* FROM meeting_action_items a
+        const items = await client.query(`SELECT a.*, to_char(a.due_date, 'YYYY-MM-DD') AS due_day FROM meeting_action_items a
             WHERE a.meeting_id=$1 AND a.task_id IS NULL ORDER BY a.id FOR UPDATE OF a`, [req.params.id]);
         const claims = await client.query(`SELECT source_id,state FROM staff_substitutions WHERE business_context='event_genix'
             AND source_type='meeting_action' AND source_id=ANY($1::text[]) AND state<>'cancelled'`,
@@ -254,15 +255,23 @@ router.post('/meeting/:id/create-tasks', requireAction('notes.use'), async (req,
         const completedActions = new Set(claims.rows.map(claim => claim.source_id));
         const meeting = await client.query('SELECT title FROM meeting_notes WHERE id = $1', [req.params.id]);
         const meetingTitle = meeting.rows[0]?.title || 'Зустріч';
+        const authorId = req.user.id || req.user.userId || null;
         let created = 0;
 
         for (const item of items.rows) {
             if (completedActions.has(String(item.id))) continue;
+            // The assignee owns the task; the author keeps it only when that account cannot take tasks.
+            const assignee = await assignableOwnerById(client, { userId: item.assigned_to });
             const taskResult = await getTaskEngine().createTask({
                 title: `[${meetingTitle}] ${item.description}`,
-                description: `Задача зі зустрічі: ${meetingTitle}`,
-                assigned_to: item.assigned_to,
-                owner_user_id: req.user.id || req.user.userId || null,
+                description: [
+                    `Задача зі зустрічі: ${meetingTitle}`,
+                    item.assigned_to && !assignee
+                        ? 'Призначена людина не має активного облікового запису, тому задача лишилась в автора.' : null
+                ].filter(Boolean).join('\n'),
+                ...(assignee ? shiftOwnerFields(assignee) : { owner_user_id: authorId }),
+                created_by_user_id: authorId,
+                date: item.due_day || undefined,
                 category: 'operational',
                 source_type: 'meeting_action',
                 source_id: String(item.id),

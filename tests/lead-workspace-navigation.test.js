@@ -844,3 +844,38 @@ test('EG-L10 the card and the editor show «Не оцінено» and only an ex
     assert.equal(h.field('leadLeadType').value, 'quality');
     assert.equal(h.field('leadLeadType').querySelector('option[value="unrated"]').disabled, true);
 });
+
+test('compact lead title, Escape and visual viewport changes preserve the active editor', async t => {
+    const h = harness(t);
+    const { window, document } = h;
+    const view = new window.EventTarget();
+    Object.assign(view, { height: 390, offsetTop: 0, scale: 1 });
+    Object.defineProperty(window, 'visualViewport', { value: view });
+    window.innerWidth = 844;
+    await h.app.openLeadWorkspace(901);
+    await h.app.edit(901);
+    const panel = document.getElementById('leadWorkspace');
+    const toggle = document.getElementById('leadTitleToggle');
+    const field = document.getElementById('leadPhone');
+    field.value = '+155501000000001';
+    assert.ok(panel.classList.contains('is-compact'));
+    toggle.click();
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(h.app.state().leadId, 901);
+    toggle.click();
+    field.focus();
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    Object.assign(view, { height: 150, offsetTop: 42 });
+    view.dispatchEvent(new window.Event('resize'));
+    assert.ok(panel.classList.contains('is-shallow'));
+    assert.equal(panel.style.getPropertyValue('--lead-visible-top'), '42px');
+    assert.equal(panel.style.getPropertyValue('--lead-visible-height'), '150px');
+    Object.assign(view, { height: 900, offsetTop: 0 });
+    view.dispatchEvent(new window.Event('resize'));
+    assert.ok(!panel.classList.contains('is-compact'));
+    assert.ok(!panel.classList.contains('is-shallow'));
+    assert.equal(document.getElementById('leadPhone').value, '+155501000000001');
+    assertOnlyReads(h);
+});

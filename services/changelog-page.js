@@ -66,10 +66,10 @@ async function fetchPublishedEntries(fetchImpl) {
 
 // Preserve complete notes for verified production releases even when the provider
 // only has a short summary. A future release has no SHA until it is deployed.
-const expanded = new Map(archivedReleases.filter(item => ['0.86.57', '0.86.58', '0.86.59'].includes(item.version))
+const expanded = new Map(archivedReleases.filter(item => ['0.86.57', '0.86.58', '0.86.59', '0.86.60'].includes(item.version))
     .map(item => [item.version, item]));
-const candidateVersion = '0.86.60';
-const candidateNotes = require('./changelog-0.86.60.json');
+const candidateVersion = '0.86.61';
+const candidateNotes = require('./changelog-0.86.61.json');
 
 function verifiedProduction(live) {
     return VERSION.test(live.version) && live.deploymentMetadata?.complete
@@ -81,6 +81,14 @@ function bundledEntries(live) {
     const entries = new Map(archivedReleases.map(entry => [entry.version, entry]));
     const verified = verifiedProduction(live);
     for (const item of expanded.values()) {
+        // Keep the .60 live-metadata contract when rendering that version itself.
+        // Later deployments always use the recorded .60 production SHA.
+        if (verified && item.version === '0.86.60' && live.version === item.version
+            && live.releaseLabel === item.label
+            && !archivedReleases.some(other => other.version !== item.version && other.sha === live.commitSha)) {
+            entries.set(item.version, { ...item, sha: live.commitSha });
+            continue;
+        }
         const current = live.version === item.version && live.releaseLabel === item.label
             && live.commitSha === item.sha;
         if (!verified || (!current && compareVersion(live, item) >= 0)) entries.delete(item.version);

@@ -15057,12 +15057,58 @@ function candidateBirthLabel(candidate) {
     return date.split('-').reverse().join('.') + (review ? ' · Потрібно уточнити' : '');
 }
 
+function candidateBirthValue(value) {
+    if (!value) return null;
+    const parts = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value);
+    if (!parts || parts[3] === '0000') return undefined;
+    const iso = `${parts[3]}-${parts[2]}-${parts[1]}`;
+    const date = new Date(iso);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : undefined;
+}
+
 function candidateBirthError(input) {
-    if (input.validity.badInput || (input.value && !/^\d{4}-\d{2}-\d{2}$/.test(input.value))) {
-        return 'Вкажіть коректну дату народження або залиште поле порожнім.';
-    }
-    if (input.value > hrTodayKyivDate()) return 'Дата народження не може бути в майбутньому.';
+    const value = candidateBirthValue(input.value);
+    if (value === undefined) return 'Вкажіть коректну дату у форматі ДД.ММ.РРРР або залиште поле порожнім.';
+    if (value && value > hrTodayKyivDate()) return 'Дата народження не може бути в майбутньому.';
     return '';
+}
+
+function bindCandidateBirthInput(input) {
+    input.inputMode = 'numeric';
+    input.placeholder = 'ДД.ММ.РРРР';
+    input.addEventListener('beforeinput', event => {
+        // Delete the adjacent digit with a separator so it cannot trap the caret.
+        const pos = input.selectionStart;
+        if (!event.cancelable || pos !== input.selectionEnd || input.readOnly) return;
+        if (event.inputType === 'deleteContentBackward' && input.value[pos - 1] === '.') {
+            event.preventDefault();
+            input.setRangeText('', Math.max(0, pos - 2), pos, 'start');
+        } else if (event.inputType === 'deleteContentForward' && input.value[pos] === '.') {
+            event.preventDefault();
+            input.setRangeText('', pos, Math.min(input.value.length, pos + 2), 'start');
+        } else return;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    input.addEventListener('input', event => {
+        if (event.isComposing) return;
+        const value = input.value;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+            input.value = value.split('-').reverse().join('.');
+            return;
+        }
+        // Keep explicit paste separators for validation instead of silently moving digits.
+        if (event.inputType === 'insertFromPaste' && value.includes('.')) return;
+        if (!/^[\d.]+$/.test(value)) return;
+        const digits = value.replaceAll('.', '');
+        if (!digits || digits.length > 8) return;
+        const count = value.slice(0, input.selectionStart).replaceAll('.', '').length;
+        const formatted = digits.replace(/^(\d{2})(?=\d)/, '$1.').replace(/^(\d{2}\.\d{2})(?=\d)/, '$1.');
+        if (formatted !== value) {
+            input.value = formatted;
+            const caret = count + Number(count > 2) + Number(count > 4);
+            input.setSelectionRange(caret, caret);
+        }
+    });
 }
 
 async function editCandidateBirthDate(id) {
@@ -15071,14 +15117,16 @@ async function editCandidateBirthDate(id) {
     const context = teamAccessContext();
     const vacancyId = currentVacancyId;
     closeCandidateDetailModal();
-    await saveCandidateFields(candidate, 'Дата народження', [
-        { key: 'birth_date', label: 'Дата народження', type: 'date',
-            defaultValue: String(candidate.birth_date || '').slice(0, 10),
-            hint: 'Уточніть дату або залиште поле порожнім.' }
-    ], values => ({ birth_date: values.birth_date || null }), (_values, { overlay }) => {
+    const saving = saveCandidateFields(candidate, 'Дата народження', [
+        { key: 'birth_date', label: 'Дата народження', type: 'text',
+            defaultValue: String(candidate.birth_date || '').slice(0, 10).split('-').reverse().join('.'),
+            hint: candidate.birth_date_review ? 'Потрібно уточнити. Виправте дату або очистьте поле.' : 'ДД.ММ.РРРР або порожнє поле.' }
+    ], values => ({ birth_date: candidateBirthValue(values.birth_date) }), (_values, { overlay }) => {
         const message = candidateBirthError(overlay.querySelector('#fm_birth_date'));
         return message ? { key: 'birth_date', message } : null;
     });
+    bindCandidateBirthInput(document.getElementById('fm_birth_date'));
+    await saving;
     if (context === teamAccessContext() && vacancyId === currentVacancyId) openCandidateDetail(id);
 }
 
@@ -15341,7 +15389,7 @@ function addCandidatePrompt(vacancyId) {
                 <label>Ім'я кандидата<input name="name" placeholder="Іван Петренко"></label>
                 <label>Телефон<input name="phone" placeholder="+380..."></label>
                 <label>Telegram<input name="telegram_username" placeholder="@username"></label>
-                <label>Дата народження<input name="birth_date" type="date" aria-describedby="candidateBirthError">
+                <label>Дата народження<input name="birth_date" type="text" aria-describedby="candidateBirthError">
                     <small id="candidateBirthError" role="alert" hidden></small>
                 </label>
                 <label class="wide">Адреса<input name="address" placeholder="Місто, район, вулиця"></label>
@@ -15377,11 +15425,8 @@ function addCandidatePrompt(vacancyId) {
     form.intakeVacancyId = vacancyId;
     const birth = form.elements.namedItem('birth_date');
     const error = form.querySelector('#candidateBirthError');
-    const setToday = () => { birth.max = hrTodayKyivDate(); };
-    setToday();
-    birth.addEventListener('focus', setToday);
+    bindCandidateBirthInput(birth);
     birth.addEventListener('input', () => {
-        setToday();
         error.hidden = true;
         birth.removeAttribute('aria-invalid');
     });
@@ -15547,7 +15592,7 @@ async function handleCandidateIntakeSubmit(event, vacancyId) {
                 name,
                 phone: String(formData.get('phone') || '').trim() || null,
                 telegram_username: String(formData.get('telegram_username') || '').trim() || null,
-                birth_date: formData.get('birth_date') || null,
+                birth_date: candidateBirthValue(formData.get('birth_date')),
                 address: String(formData.get('address') || '').trim() || null,
                 availability: String(formData.get('availability') || '').trim() || null,
                 experience: String(formData.get('experience') || '').trim() || null,

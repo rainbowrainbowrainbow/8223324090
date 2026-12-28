@@ -122,6 +122,123 @@ describe('Health & Stats', () => {
 // LINES
 // ==========================================
 
+// Direct fixtures must only run against the disposable database verified by our runner.
+let fixtureDb;
+const rosterKeys = new Map();
+const createdIds = new Set();
+
+async function localFixtureDb() {
+    if (fixtureDb) return fixtureDb;
+    assert.equal(process.env.NODE_ENV, 'test');
+    assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
+    const { assertSafeTestDatabaseUrl, assertSafeIsolatedTestUrl } = require('../scripts/test-db-safety');
+    assertSafeIsolatedTestUrl(BASE_URL);
+    const db = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL, process.env);
+    assert.ok(db.isLocal);
+    assert.equal(process.env.PGDATABASE, db.databaseName);
+    assert.equal(process.env.PGHOST, db.hostname);
+    assert.equal(process.env.PGPORT, db.url.port);
+    const client = new (require('pg').Client)({ connectionString: db.url.href, ssl: false });
+    await client.connect();
+    fixtureDb = client;
+    return client;
+}
+
+after(async () => {
+    if (!fixtureDb) return;
+    try {
+        // Delete only IDs returned to this fixture, including soft-deleted rows.
+        for (const id of createdIds) {
+            const found = await fixtureDb.query("SELECT 1 FROM bookings WHERE business_context='event_genix' AND id=$1", [id]);
+            if (found.rowCount) {
+                const removed = await authRequest('DELETE', `/api/bookings/${id}?permanent=true`);
+                assert.equal(removed.status, 200);
+            }
+        }
+        const leftovers = await fixtureDb.query(
+            "SELECT id FROM bookings WHERE business_context='event_genix' AND id=ANY($1::text[])", [[...createdIds]]);
+        assert.equal(leftovers.rowCount, 0);
+        for (const [date, ids] of rosterKeys) {
+            await fixtureDb.query("DELETE FROM lines_by_date WHERE business_context='event_genix' AND date=$1 AND line_id=ANY($2::text[])", [date, [...ids]]);
+        }
+    } finally {
+        await fixtureDb.end();
+    }
+});
+
+async function seedRoster(date, lines) {
+    const db = await localFixtureDb();
+    if (!rosterKeys.has(date)) rosterKeys.set(date, new Set());
+    const ids = rosterKeys.get(date);
+    for (const { id, name, color } of lines) {
+        if (ids.has(id)) continue;
+        await db.query(`INSERT INTO lines_by_date (business_context, date, line_id, name, color, from_sheet)
+            VALUES ('event_genix', $1, $2, $3, $4, false)`, [date, id, name, color]);
+        ids.add(id);
+    }
+    const roster = await authRequest('GET', `/api/lines/${date}`);
+    assert.equal(roster.status, 200);
+    for (const { id } of lines) {
+        const line = roster.data.find(item => item.id === id);
+        assert.equal(line?.assignmentAllowed, true, `Not assignable: ${id}`);
+        assert.notEqual(line.virtual, true);
+    }
+}
+
+async function availableRoom(date, time, duration, name) {
+    const availability = await authRequest('GET', `/api/rooms/free/${date}/${time}/${duration}`);
+    assert.equal(availability.status, 200);
+    const room = availability.data.rooms.find(item => item.name === name);
+    assert.ok(room?.resourceId, `Unknown room: ${name}`);
+    assert.equal(room.free, true, `Room unavailable: ${name}`);
+    return room;
+}
+
+async function createBooking(path, body) {
+    const main = body.main || body;
+    const room = await availableRoom(main.date, main.time, main.duration, main.room);
+    const res = await authRequest('POST', path, body);
+    assert.equal(res.status, 200, `Booking rejected: ${res.status} ${res.data?.code || ''}`);
+    const booking = body.main ? res.data.mainBooking : res.data.booking;
+    assert.ok(booking?.id);
+    createdIds.add(booking.id);
+    assert.equal(booking.lineId, main.lineId);
+    assert.equal(booking.room, main.room);
+    assert.equal(booking.roomResourceId, room.resourceId);
+    if (body.main) {
+        assert.equal(res.data.linkedBookings.length, body.linked?.length || 0);
+        for (const linked of res.data.linkedBookings) {
+            assert.ok(linked.id);
+            createdIds.add(linked.id);
+            assert.equal(linked.linkedTo, booking.id);
+        }
+    }
+    return res;
+}
+
+async function checkBookingGuards(date, lineId) {
+    const db = await localFixtureDb();
+    const valid = { date, time: '14:00', lineId, room: 'Марвел', duration: 60,
+        category: 'quest', programCode: 'КВ1', label: 'КВ1(60)', price: 2200, status: 'confirmed' };
+    async function reject(changes, status, code) {
+        const reply = await authRequest('POST', '/api/bookings', { ...valid, ...changes });
+        assert.equal(reply.status, status, code);
+        assert.equal(reply.data.code, code);
+        assert.equal(reply.data.booking, undefined);
+    }
+    await reject({ lineId: 'missing_fixture_line' }, 400, 'booking_line_not_visible');
+    await reject({ room: 'Rock' }, 400, 'ROOM_RESOURCE_UNRESOLVED');
+    await reject({ time: '10:00' }, 400, 'BOOKING_OUTSIDE_WORKING_HOURS');
+    const id = 'qa_' + require('node:crypto').randomUUID();
+    await db.query(`INSERT INTO timeline_resources (business_context, resource_id, type, name, color, is_active)
+        VALUES ('event_genix', $1, 'room', $1, '#112233', false)`, [id]);
+    try {
+        await reject({ room: id, roomResourceId: id }, 409, 'ROOM_RESOURCE_INACTIVE');
+    } finally {
+        await db.query("DELETE FROM timeline_resources WHERE business_context='event_genix' AND resource_id=$1", [id]);
+    }
+}
+
 describe('Lines', () => {
     const date = testDate();
 
@@ -136,12 +253,19 @@ describe('Lines', () => {
             { id: 'test_line_1', name: 'Test Animator 1', color: '#FF0000' },
             { id: 'test_line_2', name: 'Test Animator 2', color: '#00FF00' }
         ];
+        await localFixtureDb();
+        const denied = await authRequest('POST', `/api/lines/${date}`, lines);
+        assert.equal(denied.status, 409);
+        assert.equal(denied.data.code, 'animator_approval_required');
+        await seedRoster(date, lines.map(line => ({ ...line, name: 'Before ' + line.id })));
+        await checkBookingGuards(date, lines[0].id);
         const res = await authRequest('POST', `/api/lines/${date}`, lines);
         assert.equal(res.status, 200);
         assert.ok(res.data.success, 'Should return success');
 
         // Verify saved
         const check = await authRequest('GET', `/api/lines/${date}`);
+        assert.equal(check.status, 200);
         assert.equal(check.data.length, 2);
         assert.equal(check.data[0].name, 'Test Animator 1');
     });
@@ -157,13 +281,13 @@ describe('Bookings CRUD', () => {
 
     before(async () => {
         // Ensure test lines exist
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'test_line_1', name: 'Test Animator 1', color: '#FF0000' }
         ]);
     });
 
     it('POST /api/bookings — create booking', async () => {
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date,
             time: '14:00',
             lineId: 'test_line_1',
@@ -194,11 +318,13 @@ describe('Bookings CRUD', () => {
 
     it('PUT /api/bookings/:id — update booking', async () => {
         assert.ok(createdBookingId, 'Need booking ID from create step');
+        const target = await availableRoom(date, '15:00', 60, 'Ніндзя');
         const res = await authRequest('PUT', `/api/bookings/${createdBookingId}`, {
             date,
             time: '15:00',
             lineId: 'test_line_1',
             room: 'Ніндзя',
+            roomResourceId: target.resourceId,
             programCode: 'КВ1',
             label: 'КВ1(60)',
             duration: 60,
@@ -208,17 +334,27 @@ describe('Bookings CRUD', () => {
             notes: 'updated by smoke test'
         });
         assert.equal(res.status, 200, `Expected 200, got ${res.status}: ${JSON.stringify(res.data)}`);
+        const updated = await authRequest('GET', `/api/bookings/${date}`);
+        assert.equal(updated.status, 200);
+        const row = updated.data.find(item => item.id === createdBookingId);
+        assert.equal(row?.roomResourceId, target.resourceId);
+        assert.equal(row.room, target.name);
+        assert.equal(row.time, '15:00');
         assert.ok(res.data.success);
     });
 
     it('DELETE /api/bookings/:id — delete booking', async () => {
         assert.ok(createdBookingId, 'Need booking ID from create step');
+        const active = await authRequest('GET', `/api/bookings/${date}`);
+        assert.equal(active.status, 200);
+        assert.ok(active.data.some(item => item.id === createdBookingId && item.room === 'Ніндзя'));
         const res = await authRequest('DELETE', `/api/bookings/${createdBookingId}`);
         assert.equal(res.status, 200, `Expected 200, got ${res.status}: ${JSON.stringify(res.data)}`);
         assert.ok(res.data.success);
     });
 
     it('GET /api/bookings/:date — should not contain deleted booking', async () => {
+        assert.ok(createdBookingId);
         const res = await authRequest('GET', `/api/bookings/${date}`);
         assert.equal(res.status, 200);
         const found = res.data.find(b => b.id === createdBookingId);
@@ -249,12 +385,12 @@ describe('Validation', () => {
     it('POST /api/bookings — time conflict returns 409', async () => {
         const date = '2099-02-01';
         // Ensure line exists
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'conflict_line', name: 'Conflict Test', color: '#0000FF' }
         ]);
 
         // Create first booking
-        const first = await authRequest('POST', '/api/bookings', {
+        const first = await createBooking('/api/bookings', {
             date,
             time: '14:00',
             lineId: 'conflict_line',
@@ -298,14 +434,14 @@ describe('Bookings Full endpoint', () => {
     const date = '2099-03-01';
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'full_line_1', name: 'Full Test 1', color: '#FF0000' },
             { id: 'full_line_2', name: 'Full Test 2', color: '#00FF00' }
         ]);
     });
 
     it('POST /api/bookings/full — main only (no linked)', async () => {
-        const res = await authRequest('POST', '/api/bookings/full', {
+        const res = await createBooking('/api/bookings/full', {
             main: {
                 date,
                 time: '16:00',
@@ -331,7 +467,7 @@ describe('Bookings Full endpoint', () => {
     });
 
     it('POST /api/bookings/full — main + linked', async () => {
-        const res = await authRequest('POST', '/api/bookings/full', {
+        const res = await createBooking('/api/bookings/full', {
             main: {
                 date,
                 time: '17:00',
@@ -381,13 +517,13 @@ describe('Soft Delete', () => {
     let softDeletedId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'soft_line', name: 'Soft Delete Test', color: '#FF00FF' }
         ]);
     });
 
     it('DELETE /api/bookings/:id — soft delete (default)', async () => {
-        const create = await authRequest('POST', '/api/bookings', {
+        const create = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'soft_line', room: 'Марвел',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
@@ -395,12 +531,16 @@ describe('Soft Delete', () => {
         assert.equal(create.status, 200);
         softDeletedId = create.data.booking.id;
 
+        const active = await authRequest('GET', `/api/bookings/${date}`);
+        assert.equal(active.status, 200);
+        assert.ok(active.data.some(item => item.id === softDeletedId && item.status === 'confirmed'));
         const del = await authRequest('DELETE', `/api/bookings/${softDeletedId}`);
         assert.equal(del.status, 200);
         assert.ok(del.data.success);
     });
 
     it('GET /api/bookings/:date — soft deleted booking should not appear', async () => {
+        assert.ok(softDeletedId);
         const res = await authRequest('GET', `/api/bookings/${date}`);
         assert.equal(res.status, 200);
         const found = res.data.find(b => b.id === softDeletedId);
@@ -408,7 +548,7 @@ describe('Soft Delete', () => {
     });
 
     it('POST /api/bookings — can book same time slot after soft delete', async () => {
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'soft_line', room: 'Ніндзя',
             programCode: 'АН', label: 'АН(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
@@ -418,7 +558,7 @@ describe('Soft Delete', () => {
     });
 
     it('DELETE /api/bookings/:id?permanent=true — hard delete', async () => {
-        const create = await authRequest('POST', '/api/bookings', {
+        const create = await createBooking('/api/bookings', {
             date, time: '16:00', lineId: 'soft_line', room: 'Марвел',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
@@ -497,10 +637,10 @@ describe('Status Change', () => {
     let bookingId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'status_line', name: 'Status Test', color: '#00FFFF' }
         ]);
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'status_line', room: 'Марвел',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
@@ -719,10 +859,10 @@ describe('Free Rooms', () => {
 
     before(async () => {
         // Create a line and a booking to occupy a room
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'rooms_line_ua', name: 'Rooms Test UA', color: '#AABB00' }
         ]);
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'rooms_line_ua', room: 'Марвел',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
@@ -781,13 +921,13 @@ describe('Booking Response Contract', () => {
     let bookingId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'contract_line', name: 'Contract Test', color: '#112233' }
         ]);
     });
 
     it('POST /api/bookings — response should contain full booking object', async () => {
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'contract_line', room: 'Ніндзя',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed', notes: 'contract test'
@@ -812,11 +952,11 @@ describe('Booking Response Contract', () => {
     });
 
     it('POST /api/bookings/full — response should contain full mainBooking and linkedBookings', async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'contract_line', name: 'Contract Test', color: '#112233' },
             { id: 'contract_line_2', name: 'Contract Test 2', color: '#445566' }
         ]);
-        const res = await authRequest('POST', '/api/bookings/full', {
+        const res = await createBooking('/api/bookings/full', {
             main: {
                 date, time: '16:00', lineId: 'contract_line', room: 'Марвел',
                 programCode: 'КВ4', label: 'КВ4(60)', duration: 60, price: 2800,
@@ -896,11 +1036,11 @@ describe('Room Conflict', () => {
     let firstBookingId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'room_line_1', name: 'Room Test 1', color: '#FF0000' },
             { id: 'room_line_2', name: 'Room Test 2', color: '#00FF00' }
         ]);
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'room_line_1', room: 'Марвел',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
@@ -919,7 +1059,7 @@ describe('Room Conflict', () => {
     });
 
     it('POST /api/bookings — same room non-overlapping time succeeds', async () => {
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date, time: '16:00', lineId: 'room_line_2', room: 'Марвел',
             programCode: 'АН', label: 'АН(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
@@ -934,7 +1074,7 @@ describe('Room Conflict', () => {
     });
 
     it('POST /api/bookings — different room same time succeeds', async () => {
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'room_line_2', room: 'Ніндзя',
             programCode: 'АН', label: 'АН(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
@@ -957,14 +1097,14 @@ describe('Linked Booking Cascade', () => {
     let mainId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'cascade_line_1', name: 'Cascade 1', color: '#FF0000' },
             { id: 'cascade_line_2', name: 'Cascade 2', color: '#00FF00' }
         ]);
     });
 
     it('soft delete main should cascade to linked bookings', async () => {
-        const res = await authRequest('POST', '/api/bookings/full', {
+        const res = await createBooking('/api/bookings/full', {
             main: {
                 date, time: '14:00', lineId: 'cascade_line_1', room: 'Майнкрафт',
                 programCode: 'КВ4', label: 'КВ4(60)', duration: 60, price: 2800,
@@ -1004,19 +1144,21 @@ describe('Linked Booking Sync', () => {
     let mainId, linkedId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'sync_line_1', name: 'Sync 1', color: '#AA0000' },
             { id: 'sync_line_2', name: 'Sync 2', color: '#00AA00' }
         ]);
-        const res = await authRequest('POST', '/api/bookings/full', {
+        const res = await createBooking('/api/bookings/full', {
             main: {
-                date, time: '14:00', lineId: 'sync_line_1', room: 'Elsa',
+                date, time: '14:00', lineId: 'sync_line_1', room: 'Ельза',
                 programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
+                hosts: 2, secondAnimator: 'Sync 2', secondAnimatorLineId: 'sync_line_2',
                 category: 'quest', status: 'confirmed'
             },
             linked: [{
-                date, time: '14:00', lineId: 'sync_line_2', room: 'Elsa',
+                date, time: '14:00', lineId: 'sync_line_2', room: 'Ельза',
                 programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 0,
+                hosts: 2, secondAnimator: 'Sync 2', secondAnimatorLineId: 'sync_line_2',
                 category: 'quest', status: 'confirmed'
             }]
         });
@@ -1026,21 +1168,26 @@ describe('Linked Booking Sync', () => {
 
     it('editing main should sync time, date, duration, status to linked', async () => {
         const newDate = '2099-09-04';
-        await authRequest('POST', `/api/lines/${newDate}`, [
+        await seedRoster(newDate, [
             { id: 'sync_line_1', name: 'Sync 1', color: '#AA0000' },
             { id: 'sync_line_2', name: 'Sync 2', color: '#00AA00' }
         ]);
 
         const res = await authRequest('PUT', `/api/bookings/${mainId}`, {
-            date: newDate, time: '16:00', lineId: 'sync_line_1', room: 'Elsa',
+            date: newDate, time: '16:00', lineId: 'sync_line_1', room: 'Ельза',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 90, price: 2200,
+            hosts: 2, secondAnimator: 'Sync 2', secondAnimatorLineId: 'sync_line_2',
             category: 'quest', status: 'preliminary'
         });
         assert.equal(res.status, 200);
 
         const check = await authRequest('GET', `/api/bookings/${newDate}`);
+        assert.equal(check.status, 200);
+        assert.ok(check.data.some(item => item.id === mainId && item.status === 'preliminary'));
         const linked = check.data.find(b => b.id === linkedId);
         assert.ok(linked, 'Linked booking should be on new date');
+        assert.equal(linked.linkedTo, mainId);
+        assert.equal(linked.lineId, 'sync_line_2');
         assert.equal(linked.time, '16:00', 'Linked time should sync');
         assert.equal(linked.duration, 90, 'Linked duration should sync');
         assert.equal(linked.status, 'preliminary', 'Linked status should sync');
@@ -1059,14 +1206,14 @@ describe('Booking Number Format', () => {
     const date = '2099-09-05';
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'bknum_line', name: 'BK Num Test', color: '#AABBCC' }
         ]);
     });
 
     it('auto-generated booking ID matches BK-YYYY-NNNN format', async () => {
-        const res = await authRequest('POST', '/api/bookings', {
-            date, time: '10:00', lineId: 'bknum_line', room: 'Rock',
+        const res = await createBooking('/api/bookings', {
+            date, time: '14:00', lineId: 'bknum_line', room: 'Рок',
             programCode: 'АН', label: 'АН(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
         });
@@ -1078,13 +1225,13 @@ describe('Booking Number Format', () => {
     });
 
     it('sequential bookings get incrementing IDs', async () => {
-        const res1 = await authRequest('POST', '/api/bookings', {
-            date, time: '10:00', lineId: 'bknum_line', room: 'Rock',
+        const res1 = await createBooking('/api/bookings', {
+            date, time: '14:00', lineId: 'bknum_line', room: 'Рок',
             programCode: 'АН', label: 'АН(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
         });
-        const res2 = await authRequest('POST', '/api/bookings', {
-            date, time: '12:00', lineId: 'bknum_line', room: 'Minion',
+        const res2 = await createBooking('/api/bookings', {
+            date, time: '16:00', lineId: 'bknum_line', room: 'Міньйон',
             programCode: 'АН2', label: 'АН2(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
         });
@@ -1311,11 +1458,11 @@ describe('Duplicate Program Detection', () => {
     let firstId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'dup_line_1', name: 'Dup 1', color: '#CC0000' },
             { id: 'dup_line_2', name: 'Dup 2', color: '#00CC00' }
         ]);
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'dup_line_1', room: 'Марвел',
             programId: 'party_pack_1', programCode: 'КВ1', label: 'КВ1(60)',
             duration: 60, price: 2200, category: 'quest', status: 'confirmed'
@@ -1330,15 +1477,32 @@ describe('Duplicate Program Detection', () => {
             duration: 60, price: 2200, category: 'quest', status: 'confirmed'
         });
         assert.equal(res.status, 409, `Expected 409, got ${res.status}: ${JSON.stringify(res.data)}`);
+        assert.equal(res.data.error, 'Ця програма вже є в цей час');
     });
 
     it('animation category bypasses duplicate check', async () => {
-        const res = await authRequest('POST', '/api/bookings', {
+        // Matching an existing quest is still a conflict, even with a new animation.
+        const mixed = await authRequest('POST', '/api/bookings', {
             date, time: '14:30', lineId: 'dup_line_2', room: 'Ніндзя',
             programId: 'party_pack_1', programCode: 'АН', label: 'АН(60)',
             duration: 60, price: 1500, category: 'animation', status: 'confirmed'
         });
-        assert.ok([200, 409].includes(res.status));
+        assert.equal(mixed.status, 409);
+        assert.equal(mixed.data.error, 'Ця програма вже є в цей час');
+
+        // Exercise the exemption with two overlapping animations of the same program.
+        const first = await createBooking('/api/bookings', {
+            date, time: '16:00', lineId: 'dup_line_1', room: 'Марвел',
+            programId: 'animation_fixture', programCode: 'АН', label: 'АН(60)',
+            duration: 60, price: 1500, category: 'animation', status: 'confirmed'
+        });
+        const res = await createBooking('/api/bookings', {
+            date, time: '16:30', lineId: 'dup_line_2', room: 'Ніндзя',
+            programId: 'animation_fixture', programCode: 'АН', label: 'АН(60)',
+            duration: 60, price: 1500, category: 'animation', status: 'confirmed'
+        });
+        assert.equal(res.status, 200);
+        assert.notEqual(res.data.booking.id, first.data.booking.id);
         if (res.data.booking) await authRequest('DELETE', `/api/bookings/${res.data.booking.id}?permanent=true`);
     });
 
@@ -1438,11 +1602,12 @@ describe('Booking PUT Validation', () => {
     let bookingId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
-            { id: 'put_val_line', name: 'Put Val Test', color: '#112233' }
+        await seedRoster(date, [
+            { id: 'put_val_line', name: 'Put Val Test', color: '#112233' },
+            { id: 'put_val_line2', name: 'Put Val Test 2', color: '#445566' }
         ]);
-        const res = await authRequest('POST', '/api/bookings', {
-            date, time: '14:00', lineId: 'put_val_line', room: 'Rock',
+        const res = await createBooking('/api/bookings', {
+            date, time: '14:00', lineId: 'put_val_line', room: 'Рок',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
         });
@@ -1451,7 +1616,7 @@ describe('Booking PUT Validation', () => {
 
     it('PUT /api/bookings/:id — invalid date returns 400', async () => {
         const res = await authRequest('PUT', `/api/bookings/${bookingId}`, {
-            date: 'bad-date', time: '14:00', lineId: 'put_val_line', room: 'Rock',
+            date: 'bad-date', time: '14:00', lineId: 'put_val_line', room: 'Рок',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
         });
@@ -1460,7 +1625,7 @@ describe('Booking PUT Validation', () => {
 
     it('PUT /api/bookings/:id — invalid time returns 400', async () => {
         const res = await authRequest('PUT', `/api/bookings/${bookingId}`, {
-            date, time: 'bad-time', lineId: 'put_val_line', room: 'Rock',
+            date, time: 'bad-time', lineId: 'put_val_line', room: 'Рок',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
         });
@@ -1468,29 +1633,28 @@ describe('Booking PUT Validation', () => {
     });
 
     it('PUT /api/bookings/:id — room conflict on update returns 409', async () => {
-        const other = await authRequest('POST', '/api/bookings', {
-            date, time: '16:00', lineId: 'put_val_line', room: 'Марвел',
+        const other = await createBooking('/api/bookings', {
+            date, time: '16:00', lineId: 'put_val_line2', room: 'Марвел',
             programCode: 'АН', label: 'АН(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
         });
         assert.equal(other.status, 200);
 
+        assert.ok(other.data.booking.roomResourceId);
         const res = await authRequest('PUT', `/api/bookings/${bookingId}`, {
             date, time: '16:00', lineId: 'put_val_line', room: 'Марвел',
+            roomResourceId: other.data.booking.roomResourceId,
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
         });
         assert.equal(res.status, 409, `Expected 409 room conflict, got ${res.status}`);
+        assert.match(res.data.error, /^Кімната "Марвел" зайнята/);
 
         if (other.data.booking) await authRequest('DELETE', `/api/bookings/${other.data.booking.id}?permanent=true`);
     });
 
     it('PUT /api/bookings/:id — time conflict on update returns 409', async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
-            { id: 'put_val_line', name: 'Put Val Test', color: '#112233' },
-            { id: 'put_val_line2', name: 'Put Val Test 2', color: '#445566' }
-        ]);
-        const other = await authRequest('POST', '/api/bookings', {
+        const other = await createBooking('/api/bookings', {
             date, time: '18:00', lineId: 'put_val_line', room: 'Ніндзя',
             programCode: 'АН', label: 'АН(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
@@ -1498,11 +1662,12 @@ describe('Booking PUT Validation', () => {
         assert.equal(other.status, 200);
 
         const res = await authRequest('PUT', `/api/bookings/${bookingId}`, {
-            date, time: '18:30', lineId: 'put_val_line', room: 'Rock',
+            date, time: '18:30', lineId: 'put_val_line', room: 'Рок',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
         });
         assert.equal(res.status, 409, `Expected 409 time conflict, got ${res.status}`);
+        assert.match(res.data.error, /^Час зайнятий/);
 
         if (other.data.booking) await authRequest('DELETE', `/api/bookings/${other.data.booking.id}?permanent=true`);
     });
@@ -1531,7 +1696,7 @@ describe('Booking Full Validation', () => {
     const date = '2099-10-02';
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'full_val_1', name: 'Full Val 1', color: '#AA0000' },
             { id: 'full_val_2', name: 'Full Val 2', color: '#00AA00' },
             { id: 'full_val_3', name: 'Full Val 3', color: '#0000AA' }
@@ -1570,15 +1735,15 @@ describe('Booking Full Validation', () => {
     });
 
     it('POST /api/bookings/full — room conflict returns 409', async () => {
-        const blocker = await authRequest('POST', '/api/bookings', {
-            date, time: '14:00', lineId: 'full_val_1', room: 'Elsa',
+        const blocker = await createBooking('/api/bookings', {
+            date, time: '14:00', lineId: 'full_val_1', room: 'Ельза',
             programCode: 'АН', label: 'АН(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
         });
         assert.equal(blocker.status, 200);
 
         const res = await authRequest('POST', '/api/bookings/full', {
-            main: { date, time: '14:00', lineId: 'full_val_2', room: 'Elsa',
+            main: { date, time: '14:00', lineId: 'full_val_2', room: 'Ельза',
                 programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
                 category: 'quest', status: 'confirmed' },
             linked: []
@@ -1589,7 +1754,7 @@ describe('Booking Full Validation', () => {
     });
 
     it('POST /api/bookings/full — linked booking line conflict returns 409', async () => {
-        const blocker = await authRequest('POST', '/api/bookings', {
+        const blocker = await createBooking('/api/bookings', {
             date, time: '16:00', lineId: 'full_val_2', room: 'Ніндзя',
             programCode: 'АН', label: 'АН(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
@@ -1597,11 +1762,11 @@ describe('Booking Full Validation', () => {
         assert.equal(blocker.status, 200);
 
         const res = await authRequest('POST', '/api/bookings/full', {
-            main: { date, time: '16:00', lineId: 'full_val_1', room: 'Rock',
+            main: { date, time: '16:00', lineId: 'full_val_1', room: 'Рок',
                 programCode: 'КВ4', label: 'КВ4(60)', duration: 60, price: 2800,
                 category: 'quest', status: 'confirmed' },
             linked: [{
-                date, time: '16:00', lineId: 'full_val_2', room: 'Rock',
+                date, time: '16:00', lineId: 'full_val_2', room: 'Рок',
                 programCode: 'КВ4', label: 'КВ4(60)', duration: 60, price: 0,
                 category: 'quest', status: 'confirmed'
             }]
@@ -1612,7 +1777,7 @@ describe('Booking Full Validation', () => {
     });
 
     it('POST /api/bookings/full — multiple linked bookings', async () => {
-        const res = await authRequest('POST', '/api/bookings/full', {
+        const res = await createBooking('/api/bookings/full', {
             main: { date, time: '19:00', lineId: 'full_val_1', room: 'Майнкрафт',
                 programCode: 'КВ4', label: 'КВ4(60)', duration: 60, price: 2800,
                 category: 'quest', status: 'confirmed' },
@@ -1644,13 +1809,13 @@ describe('Booking Scalar Optional Fields', () => {
     let bookingId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'opt_line', name: 'Optional Fields Test', color: '#AABB00' }
         ]);
     });
 
     it('POST /api/bookings — all optional fields are preserved', async () => {
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'opt_line', room: 'Марвел',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 90, price: 3500,
             category: 'quest', status: 'confirmed',
@@ -1700,13 +1865,13 @@ describe('Booking Status Transitions', () => {
     let bookingId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'trans_line', name: 'Transition Test', color: '#FF9900' }
         ]);
     });
 
     it('create preliminary then confirm via PUT', async () => {
-        const create = await authRequest('POST', '/api/bookings', {
+        const create = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'trans_line', room: 'Марвел',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'preliminary'
@@ -1728,7 +1893,7 @@ describe('Booking Status Transitions', () => {
     });
 
     it('preliminary booking included in stats (not cancelled)', async () => {
-        const prelim = await authRequest('POST', '/api/bookings', {
+        const prelim = await createBooking('/api/bookings', {
             date, time: '16:00', lineId: 'trans_line', room: 'Ніндзя',
             programCode: 'АН', label: 'АН(60)', duration: 60, price: 1500,
             category: 'animation', status: 'preliminary'
@@ -1841,10 +2006,76 @@ describe('Telegram Ask Animator', () => {
 // ==========================================
 
 describe('Backup Create', () => {
-    it('POST /api/backup/create — returns result', async () => {
-        const res = await authRequest('POST', '/api/backup/create', {});
+    it('POST /api/backup/create — reject missing key and deliver an encrypted bundle locally', async t => {
+        await localFixtureDb();
+        assert.ok(!process.env.BACKUP_ENCRYPTION_KEY && !process.env.TELEGRAM_BOT_TOKEN);
+        const denied = await authRequest('POST', '/api/backup/create', {});
+        assert.equal(denied.status, 503);
+        assert.equal(denied.data.success, false);
+        assert.equal(denied.data.error, 'BACKUP_ENCRYPTION_KEY_REQUIRED');
+
+        // The runner disables Telegram in the separate app process. Mount the same
+        // authenticated router here so interception happens before any socket opens.
+        const express = require('express');
+        const { EventEmitter, once } = require('node:events');
+        const { Readable } = require('node:stream');
+        const { decryptRecoveryBundle } = require('../services/backupArtifact');
+        const telegram = require('../services/telegram');
+        const originalToken = telegram.TELEGRAM_BOT_TOKEN;
+        const backupPath = require.resolve('../services/backup');
+        const routerPath = require.resolve('../routes/backup');
+        assert.ok(!require.cache[backupPath] && !require.cache[routerPath]);
+        t.after(() => {
+            delete require.cache[routerPath];
+            delete require.cache[backupPath];
+        });
+        const key = require('node:crypto').randomBytes(32).toString('hex');
+        let captured;
+        const transport = t.mock.method(require('node:https'), 'request', (options, respond) => {
+            const req = new EventEmitter();
+            const chunks = [];
+            req.write = chunk => chunks.push(chunk);
+            req.end = () => {
+                captured = { options, body: Buffer.concat(chunks) };
+                respond(Readable.from(['{"ok":true}']));
+            };
+            return req;
+        });
+        t.mock.method(telegram, 'getConfiguredChatId', async () => 'local-fixture');
+        t.mock.method(telegram, 'getConfiguredThreadId', async () => null);
+        const app = express();
+        try {
+            telegram.TELEGRAM_BOT_TOKEN = 'synthetic-local-only';
+            app.use('/api/backup', express.json(), require('../middleware/auth').authenticateToken,
+                require('../routes/backup'));
+        } finally {
+            telegram.TELEGRAM_BOT_TOKEN = originalToken;
+        }
+        const server = app.listen(0, '127.0.0.1');
+        t.after(() => new Promise(resolve => server.close(resolve)));
+        await once(server, 'listening');
+        const res = await fetch(`http://127.0.0.1:${server.address().port}/api/backup/create`, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + await getToken(), 'Content-Type': 'application/json',
+                'X-Backup-Encryption-Key': key },
+            body: '{}'
+        });
         assert.equal(res.status, 200);
-        assert.ok('success' in res.data, 'Should have success field');
+        const result = await res.json();
+        assert.equal(result.success, true);
+        assert.equal(result.encrypted, true);
+        assert.equal(result.formatVersion, 2);
+        assert.equal(transport.mock.callCount(), 1);
+        assert.equal(captured.options.method, 'POST');
+        assert.ok(captured.options.path.endsWith('/sendDocument'));
+        const multipart = captured.body.toString('utf8');
+        assert.ok(multipart.includes('application/vnd.eventgenix.backup.encrypted+json'));
+        const part = multipart.split('\r\n').find(line => line.startsWith('{'));
+        assert.ok(part);
+        assert.equal(Buffer.byteLength(part), result.size);
+        const bundle = decryptRecoveryBundle(JSON.parse(part), key);
+        assert.equal(bundle.format, 'eventgenix.backup');
+        assert.equal(bundle.version, 2);
     });
 
     it('POST /api/backup/create — without token returns 401', async () => {
@@ -1895,20 +2126,29 @@ describe('Lines Overwrite', () => {
 
     it('POST /api/lines/:date — overwrites existing lines', async () => {
         // Save 3 lines
-        await authRequest('POST', `/api/lines/${date}`, [
+        const initial = [
             { id: 'ow1', name: 'Line 1', color: '#FF0000' },
             { id: 'ow2', name: 'Line 2', color: '#00FF00' },
             { id: 'ow3', name: 'Line 3', color: '#0000FF' }
-        ]);
+        ];
+        await seedRoster(date, initial);
+        const saved = await authRequest('POST', `/api/lines/${date}`, initial);
+        assert.equal(saved.status, 200);
+        assert.equal(saved.data.success, true);
         let check = await authRequest('GET', `/api/lines/${date}`);
+        assert.equal(check.status, 200);
         assert.equal(check.data.length, 3);
 
-        // Overwrite with 2 new lines (>= 2 avoids ensureDefaultLines padding)
-        await authRequest('POST', `/api/lines/${date}`, [
-            { id: 'ow_new_a', name: 'Replaced A', color: '#AABBCC' },
-            { id: 'ow_new_b', name: 'Replaced B', color: '#DDEEFF' }
+        // Rename existing rows and remove one without adding unapproved IDs.
+        const replaced = await authRequest('POST', `/api/lines/${date}`, [
+            { id: 'ow2', name: 'Replaced A', color: '#AABBCC' },
+            { id: 'ow3', name: 'Replaced B', color: '#DDEEFF' }
         ]);
+        assert.equal(replaced.status, 200);
+        assert.equal(replaced.data.success, true);
         check = await authRequest('GET', `/api/lines/${date}`);
+        assert.equal(check.status, 200);
+        assert.deepEqual(check.data.map(line => line.id), ['ow2', 'ow3']);
         assert.equal(check.data.length, 2, 'Should have 2 lines after overwrite');
         const names = check.data.map(l => l.name);
         assert.ok(names.includes('Replaced A'), 'Should contain Replaced A');
@@ -1924,13 +2164,22 @@ describe('Lines Overwrite', () => {
 
     it('POST /api/lines/:date — accepts legacy line source metadata', async () => {
         const lineDate = '2099-10-09';
-        await authRequest('POST', `/api/lines/${lineDate}`, [
+        const lines = [
             { id: 'fs1', name: 'From Sheet', color: '#FF0000', fromSheet: true },
             { id: 'fs2', name: 'Manual', color: '#00FF00', fromSheet: false }
-        ]);
+        ];
+        await seedRoster(lineDate, lines);
+        const saved = await authRequest('POST', `/api/lines/${lineDate}`, lines);
+        assert.equal(saved.status, 200);
+        assert.equal(saved.data.success, true);
+        const db = await localFixtureDb();
+        const stored = await db.query(`SELECT line_id, from_sheet FROM lines_by_date
+            WHERE business_context='event_genix' AND date=$1 ORDER BY line_id`, [lineDate]);
+        assert.deepEqual(stored.rows, lines.map(line => ({ line_id: line.id, from_sheet: line.fromSheet })));
         const check = await authRequest('GET', `/api/lines/${lineDate}`);
         assert.equal(check.status, 200);
         assert.ok(Array.isArray(check.data));
+        assert.deepEqual(check.data.map(line => [line.id, line.name, line.fromSheet]), [['fs2', 'Manual', false]]);
     });
 });
 
@@ -2049,24 +2298,24 @@ describe('Free Rooms Advanced', () => {
     const bookingIds = [];
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'fr_line_ua_1', name: 'FreeRoom UA 1', color: '#FF0000' },
             { id: 'fr_line_ua_2', name: 'FreeRoom UA 2', color: '#00FF00' },
             { id: 'fr_line_ua_3', name: 'FreeRoom UA 3', color: '#0000FF' }
         ]);
-        const b1 = await authRequest('POST', '/api/bookings', {
+        const b1 = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'fr_line_ua_1', room: 'Марвел',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
         });
         if (b1.data?.booking?.id) bookingIds.push(b1.data.booking.id);
-        const b2 = await authRequest('POST', '/api/bookings', {
+        const b2 = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'fr_line_ua_2', room: 'Ніндзя',
             programCode: 'АН', label: 'АН(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
         });
         if (b2.data?.booking?.id) bookingIds.push(b2.data.booking.id);
-        const b3 = await authRequest('POST', '/api/bookings', {
+        const b3 = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'fr_line_ua_3', room: 'Майнкрафт',
             programCode: 'АН2', label: 'АН2(60)', duration: 60, price: 1500,
             category: 'animation', status: 'confirmed'
@@ -2135,10 +2384,10 @@ describe('Ukrainian Room Names (v18.0.1)', () => {
 
     it('booking with Ukrainian room name shows in occupied', async () => {
         const date = '2099-12-26';
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'ua_room_line', name: 'UA Room Test', color: '#FFAA00' }
         ]);
-        const booking = await authRequest('POST', '/api/bookings', {
+        const booking = await createBooking('/api/bookings', {
             date, time: '14:00', lineId: 'ua_room_line', room: 'Марвел',
             programCode: 'КВ1', label: 'КВ1(60)', duration: 60, price: 2200,
             category: 'quest', status: 'confirmed'
@@ -2209,9 +2458,10 @@ describe('Booking Special Characters', () => {
     let bookingId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'special_line', name: 'Special Chars', color: '#ABCDEF' }
         ]);
+        await availableRoom(date, '14:00', 60, 'Марвел');
     });
 
     it('notes with Ukrainian text and special characters', async () => {
@@ -2224,14 +2474,17 @@ describe('Booking Special Characters', () => {
         });
         assert.equal(res.status, 200);
         bookingId = res.data.booking.id;
+        assert.ok(bookingId);
+        createdIds.add(bookingId);
 
         const check = await authRequest('GET', `/api/bookings/${date}`);
+        assert.equal(check.status, 200);
         const booking = check.data.find(b => b.id === bookingId);
         assert.equal(booking.notes, notes, 'Notes should preserve special characters');
     });
 
     it('program name with Ukrainian characters', async () => {
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date, time: '16:00', lineId: 'special_line', room: 'Ніндзя',
             programCode: 'СП', label: 'Спец(60)',
             programName: 'Супер-герої: Повернення Месників!',
@@ -2375,13 +2628,26 @@ describe('Afisha Event Types (v7.4)', () => {
         regularId = res.data.item.id;
     });
 
-    it('POST /api/afisha — invalid type defaults to event', async () => {
-        const res = await authRequest('POST', '/api/afisha', {
-            date: '2099-07-02', time: '10:00', title: 'Bad Type', type: 'unknown'
-        });
+    it('POST /api/afisha — reject unsupported type and default omitted type to event', async t => {
+        const db = await localFixtureDb();
+        const body = { date: '2099-07-02', time: '10:00', title: 'QA Default Type' };
+        const read = async () => (await db.query(
+            'SELECT id, type FROM afisha WHERE date=$1 AND title=$2', [body.date, body.title])).rows;
+        assert.deepEqual(await read(), []);
+        const bad = await authRequest('POST', '/api/afisha', { ...body, type: 'unknown' });
+        assert.equal(bad.status, 400);
+        assert.equal(bad.data.error, 'Некоректний тип заходу');
+        assert.deepEqual(await read(), []);
+        const res = await authRequest('POST', '/api/afisha', body);
         assert.equal(res.status, 200);
+        const id = res.data.item.id;
+        assert.ok(id);
+        t.after(async () => {
+            const removed = await authRequest('DELETE', `/api/afisha/${id}`);
+            assert.equal(removed.status, 200);
+        });
         assert.equal(res.data.item.type, 'event');
-        await authRequest('DELETE', `/api/afisha/${res.data.item.id}`);
+        assert.deepEqual(await read(), [{ id, type: 'event' }]);
     });
 
     it('GET /api/afisha?type=birthday — filter by type', async () => {
@@ -2486,25 +2752,26 @@ describe('Afisha Telegram Templates (v7.3)', () => {
 describe('Digest with linked bookings (second animator)', () => {
     const date = '2099-11-15';
     let mainBookingId;
+    let linkedBookingId;
 
     before(async () => {
-        await authRequest('POST', `/api/lines/${date}`, [
+        await seedRoster(date, [
             { id: 'line_main_' + date, name: 'Аніматор Головний', color: '#4CAF50' },
             { id: 'line_second_' + date, name: 'Аніматор Другий', color: '#2196F3' }
         ]);
     });
 
     it('POST /api/bookings/full — creates main + linked booking', async () => {
-        const res = await authRequest('POST', '/api/bookings/full', {
+        const res = await createBooking('/api/bookings/full', {
             main: {
-                date, time: '10:00', lineId: 'line_main_' + date, room: 'Марвел',
+                date, time: '14:00', lineId: 'line_main_' + date, room: 'Марвел',
                 programCode: 'КВ4', label: 'КВ4(60)', programName: 'Шпигунська історія',
                 category: 'quest', duration: 60, price: 2800, hosts: 2,
                 secondAnimator: 'Аніматор Другий', status: 'confirmed',
                 createdBy: 'admin'
             },
             linked: [{
-                date, time: '10:00', lineId: 'line_second_' + date, room: 'Марвел',
+                date, time: '14:00', lineId: 'line_second_' + date, room: 'Марвел',
                 programCode: 'КВ4', label: 'КВ4(60)', programName: 'Шпигунська історія',
                 category: 'quest', duration: 60, price: 2800, hosts: 2,
                 secondAnimator: 'Аніматор Другий', status: 'confirmed',
@@ -2514,12 +2781,43 @@ describe('Digest with linked bookings (second animator)', () => {
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
         mainBookingId = res.data.mainBooking.id;
+        linkedBookingId = res.data.linkedBookings[0].id;
     });
 
-    it('GET /api/telegram/digest/:date — includes second animator bookings', async () => {
+    it('GET /api/telegram/digest/:date — includes second animator bookings', async t => {
+        assert.ok(mainBookingId && linkedBookingId);
+        const list = await authRequest('GET', `/api/bookings/${date}`);
+        assert.equal(list.status, 200);
+        const child = list.data.find(item => item.id === linkedBookingId);
+        assert.equal(child?.linkedTo, mainBookingId);
+        assert.equal(child.lineId, 'line_second_' + date);
         const res = await authRequest('GET', `/api/telegram/digest/${date}`);
         assert.equal(res.status, 200);
-        assert.ok(res.data.success !== undefined || res.data.count !== undefined);
+        assert.equal(res.data.success, false);
+        assert.ok(['NO_CHAT_ID', 'NO_BOT_TOKEN'].includes(res.data.code));
+
+        // Exercise the actual formatter with the disposable DB and a local transport spy.
+        await localFixtureDb();
+        const telegram = require('../services/telegram');
+        const directory = require('../services/telegramDirectory');
+        const schedulerPath = require.resolve('../services/scheduler');
+        assert.equal(require.cache[schedulerPath], undefined);
+        t.mock.method(directory, 'getTelegramRoute', async () => ({ chatId: 'fixture' }));
+        const send = t.mock.method(telegram, 'sendTelegramMessage', async () => ({ ok: true }));
+        const { pool } = require('../db');
+        t.after(async () => {
+            delete require.cache[schedulerPath];
+            await pool.end();
+        });
+        const { buildAndSendDigest } = require('../services/scheduler');
+        const digest = await buildAndSendDigest(date, await getVerifiedTestUser());
+        assert.equal(digest.success, true);
+        assert.equal(digest.count, 2);
+        assert.equal(send.mock.callCount(), 1);
+        const [chat, text] = send.mock.calls[0].arguments;
+        assert.equal(chat, 'fixture');
+        assert.match(text, /Бронювань: <b>1<\/b>/);
+        assert.match(text, /Аніматор Другий[\s\S]*14:00[\s\S]*КВ4[\s\S]*2й з Аніматор Головний/);
     });
 
     after(async () => {
@@ -2584,15 +2882,41 @@ describe('Tasks CRUD (v7.5)', () => {
         assert.ok(res.data.task.completed_at, 'Should have completed_at timestamp');
     });
 
-    it('PUT /api/tasks/:id — full update', async () => {
-        const res = await authRequest('PUT', `/api/tasks/${taskId}`, {
-            title: 'Updated Task', date: '2099-09-02', status: 'todo', priority: 'low', assigned_to: 'Sergey'
-        });
+    it('PUT /api/tasks/:id — update fields and reassign through the dedicated route', async () => {
+        const path = `/api/tasks/${taskId}`;
+        const actor = await getVerifiedTestUser();
+        const read = async () => {
+            const current = await authRequest('GET', path);
+            assert.equal(current.status, 200);
+            const row = current.data.task || current.data;
+            assert.equal(row.id, taskId);
+            return row;
+        };
+        const before = await read();
+        assert.equal(before.status, 'done');
+        const fields = { title: 'Updated Task', date: '2099-09-02', status: 'todo', priority: 'low' };
+        const denied = await authRequest('PUT', path, { ...fields, assigned_to: 'Other Fixture' });
+        assert.equal(denied.status, 400);
+        assert.equal(denied.data.code, 'TASK_REASSIGN_USE_CANONICAL_ENDPOINT');
+        const unchanged = await read();
+        for (const key of [...Object.keys(fields), 'assigned_to', 'owner_user_id']) {
+            assert.equal(unchanged[key], before[key]);
+        }
+        const res = await authRequest('PUT', path, fields);
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
         assert.equal(res.data.task.title, 'Updated Task');
         assert.equal(res.data.task.priority, 'low');
-        assert.equal(res.data.task.assigned_to, 'Sergey');
+        const updated = await read();
+        for (const [key, value] of Object.entries(fields)) assert.equal(updated[key], value);
+        assert.equal(updated.owner_user_id, before.owner_user_id);
+        assert.notEqual(Number(updated.owner_user_id), Number(actor.id));
+        const assigned = await authRequest('POST', path + '/reassign', { ownerUserId: actor.id });
+        assert.equal(assigned.status, 200);
+        assert.equal(assigned.data.success, true);
+        const saved = await read();
+        assert.equal(Number(saved.owner_user_id), Number(actor.id));
+        assert.equal(saved.title, fields.title);
     });
 
     it('DELETE /api/tasks/:id — delete task', async () => {
@@ -3322,14 +3646,31 @@ describe('CRM Customers (v15.1)', () => {
         assert.equal(res.status, 404);
     });
 
-    it('DELETE /api/customers/:id — delete customer', async () => {
-        const res = await authRequest('DELETE', `/api/customers/${customerId}`);
+    it('DELETE /api/customers/:id — archive, read archived detail and restore', async () => {
+        const path = `/api/customers/${customerId}`;
+        const check = async archived => {
+            const detail = await authRequest('GET', path);
+            assert.equal(detail.status, 200);
+            assert.equal(detail.data.id, customerId);
+            assert.equal(Boolean(detail.data.archivedAt), archived);
+            for (const [query, visible] of [['', !archived], ['?archived=only', archived]]) {
+                const list = await authRequest('GET', '/api/customers' + query);
+                assert.equal(list.status, 200);
+                assert.equal(list.data.customers.some(item => item.id === customerId), visible);
+            }
+        };
+        await check(false);
+        const res = await authRequest('DELETE', path);
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
-
-        // Verify deleted
-        const check = await authRequest('GET', `/api/customers/${customerId}`);
-        assert.equal(check.status, 404);
+        await check(true);
+        const restored = await authRequest('POST', path + '/restore', {});
+        assert.equal(restored.status, 200);
+        assert.ok(restored.data.success);
+        await check(false);
+        const cleanup = await authRequest('DELETE', path);
+        assert.equal(cleanup.status, 200);
+        await check(true);
     });
 });
 
@@ -3349,13 +3690,13 @@ describe('CRM Booking Integration (v15.1)', () => {
     it('POST /api/bookings — create with customerId', async () => {
         const date = testDate();
         // Ensure lines exist
-        await authRequest('POST', '/api/lines/' + date, [
+        await seedRoster(date, [
             { id: 'crm_line1', name: 'CRM Тест 1', color: '#FF0000' }
         ]);
 
-        const res = await authRequest('POST', '/api/bookings', {
+        const res = await createBooking('/api/bookings', {
             date: date,
-            time: '10:00',
+            time: '14:00',
             lineId: 'crm_line1',
             programId: 'kv1',
             programCode: 'КВ1',
@@ -3378,10 +3719,12 @@ describe('CRM Booking Integration (v15.1)', () => {
     });
 
     it('GET /api/customers/:id — aggregates updated after booking', async () => {
+        assert.ok(bookingId);
         const res = await authRequest('GET', `/api/customers/${customerId}`);
         assert.equal(res.status, 200);
         assert.equal(res.data.totalBookings, 1);
         assert.equal(res.data.totalSpent, 2200);
+        assert.ok(res.data.bookings.some(item => item.id === bookingId));
         assert.ok(res.data.bookings.length >= 1);
     });
 
@@ -3499,17 +3842,41 @@ describe('CRM Phase 2 — RFM Analytics (v15.1)', () => {
         assert.ok(typeof res.data.total === 'number');
     });
 
-    it('GET /api/customers/rfm — customers have RFM scores', async () => {
-        const res = await authRequest('GET', '/api/customers/rfm');
-        assert.equal(res.status, 200);
-        if (res.data.customers.length > 0) {
-            const c = res.data.customers[0];
-            assert.ok(typeof c.rScore === 'number', 'Should have R score');
-            assert.ok(typeof c.fScore === 'number', 'Should have F score');
-            assert.ok(typeof c.mScore === 'number', 'Should have M score');
-            assert.ok(typeof c.rfmScore === 'number', 'Should have total RFM score');
-            assert.ok(c.rfmSegment, 'Should have RFM segment');
+    it('GET /api/customers/rfm — score confirmed past visits only', async () => {
+        assert.ok(customerId);
+        const db = await localFixtureDb();
+        const read = async () => {
+            const res = await authRequest('GET', '/api/customers/rfm');
+            assert.equal(res.status, 200);
+            const row = res.data.customers.find(item => item.id === customerId);
+            assert.ok(row);
+            return row;
+        };
+        const noHistory = row => {
+            assert.equal(row.rfmSegment, 'no_history');
+            for (const field of ['rScore', 'fScore', 'mScore', 'rfmScore']) assert.equal(row[field], null);
+        };
+        noHistory(await read());
+        const date = '2099-03-11';
+        const lineId = 'rfm_visit_fixture';
+        await seedRoster(date, [{ id: lineId, name: 'RFM visit', color: '#112233' }]);
+        const created = await createBooking('/api/bookings', {
+            date, time: '14:00', duration: 60, lineId, customerId, room: 'Марвел',
+            category: 'quest', programCode: 'КВ1', label: 'КВ1(60)', price: 2200, status: 'confirmed'
+        });
+        noHistory(await read());
+        // The API rejects creating a booking in the past. Age only this synthetic visit.
+        const aged = await db.query(`UPDATE bookings SET date='2025-03-11'
+            WHERE business_context='event_genix' AND id=$1 AND customer_id=$2
+              AND date=$3 AND status='confirmed' RETURNING date`, [created.data.booking.id, customerId, date]);
+        assert.equal(aged.rowCount, 1);
+        assert.equal(aged.rows[0].date, '2025-03-11');
+        const c = await read();
+        for (const field of ['rScore', 'fScore', 'mScore']) {
+            assert.ok(Number.isInteger(c[field]) && c[field] >= 1 && c[field] <= 5);
         }
+        assert.equal(c.rfmScore, c.rScore + c.fScore + c.mScore);
+        assert.ok(c.rfmSegment && c.rfmSegment !== 'no_history');
     });
 
     it('GET /api/customers/rfm — segments have correct keys', async () => {
@@ -4158,7 +4525,38 @@ describe('HR — Onboarding (v30.7)', () => {
     let onboardingTemplateId;
     let onboardingItemId;
 
-    it('GET /api/hr/onboarding/templates — list templates', async () => {
+    let organizationId, businessId;
+    after(async () => {
+        const db = await localFixtureDb();
+        if (progressId) await db.query('DELETE FROM onboarding_progress WHERE id=$1 AND staff_id=$2', [progressId, onboardingStaffId]);
+        if (businessId) await db.query('DELETE FROM businesses WHERE id=$1 AND organization_id=$2', [businessId, organizationId]);
+        if (organizationId) await db.query('DELETE FROM organizations WHERE id=$1', [organizationId]);
+        resetToken();
+    });
+
+    it('GET /api/hr/onboarding/templates — require current Park membership', async () => {
+        const db = await localFixtureDb();
+        const actor = await getVerifiedTestUser();
+        const denied = await authRequest('GET', '/api/hr/onboarding/templates');
+        assert.equal(denied.status, 403);
+        assert.equal(denied.data.code, 'staff_not_migrated');
+
+        // Register a synthetic Park for this suite only. Preserve the bootstrap user's role.
+        const org = await db.query(`INSERT INTO organizations (slug, name, status)
+            VALUES ('onboarding-fixture', 'Onboarding fixture', 'active') RETURNING id`);
+        organizationId = org.rows[0].id;
+        const park = await db.query(`INSERT INTO businesses
+            (organization_id, context_key, label, short_label, access_mode, modules, status)
+            VALUES ($1, 'event_genix', 'Fixture Park', 'Park', 'membership', '["hr","staff"]'::jsonb, 'active')
+            RETURNING id`, [organizationId]);
+        businessId = park.rows[0].id;
+        await db.query(`INSERT INTO organization_memberships (organization_id, user_id, role, is_active)
+            VALUES ($1,$2,'member',true)`, [organizationId, actor.id]);
+        const member = await db.query(`INSERT INTO business_memberships
+            (business_id, organization_id, user_id, role, is_default, is_active)
+            SELECT $1,$2,id,role,true,true FROM users WHERE id=$3`, [businessId, organizationId, actor.id]);
+        assert.equal(member.rowCount, 1);
+        resetToken();
         const res = await authRequest('GET', '/api/hr/onboarding/templates');
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
@@ -4169,11 +4567,12 @@ describe('HR — Onboarding (v30.7)', () => {
 
     it('POST /api/hr/onboarding/start — start onboarding', async () => {
         const actor = await getVerifiedTestUser();
+        assert.ok(onboardingTemplateId);
         onboardingStaffId = await getActiveStaffId();
-        if (!onboardingTemplateId) {
-            const templates = await authRequest('GET', '/api/hr/onboarding/templates');
-            onboardingTemplateId = templates.data.data[0].id;
-        }
+        const db = await localFixtureDb();
+        const before = await db.query('SELECT id FROM onboarding_progress WHERE staff_id=$1 AND template_id=$2',
+            [onboardingStaffId, onboardingTemplateId]);
+        assert.equal(before.rowCount, 0);
         const res = await authRequest('POST', '/api/hr/onboarding/start', {
             staff_id: onboardingStaffId,
             template_id: onboardingTemplateId,
@@ -4182,26 +4581,45 @@ describe('HR — Onboarding (v30.7)', () => {
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
         progressId = res.data.data.id;
+        assert.ok(progressId);
         assert.ok(res.data.data.total_items >= 1);
+        assert.equal(res.data.data.completed_items, 0);
 
         const progress = await authRequest('GET', `/api/hr/onboarding?staff_id=${onboardingStaffId}&status=${encodeURIComponent(res.data.data.status || 'in_progress')}`);
         assert.equal(progress.status, 200);
         assert.ok(progress.data.success);
         const row = progress.data.data.find(item => Number(item.id) === Number(progressId));
         assert.ok(row, 'Started onboarding progress should be visible in list endpoint');
+        assert.equal(Number(row.staff_id), Number(onboardingStaffId));
+        assert.equal(Number(row.template_id), Number(onboardingTemplateId));
         const items = Array.isArray(row.items) ? row.items : [];
         assert.ok(items.length >= 1, 'Started onboarding progress should expose checklist items');
         onboardingItemId = items[0].id;
         assert.ok(onboardingItemId);
+        assert.notEqual(items[0].done, true);
     });
 
     it('PUT /api/hr/onboarding/:id/check — toggle item', async () => {
         assert.ok(progressId, 'Need onboarding progress ID from start step');
         assert.ok(onboardingItemId, 'Need onboarding checklist item ID from progress payload');
-        const res = await authRequest('PUT', `/api/hr/onboarding/${progressId}/check`, { item_id: onboardingItemId, done: true });
+        const db = await localFixtureDb();
+        const path = `/api/hr/onboarding/${progressId}/check`;
+        const checkStored = async (count, done) => {
+            const saved = await db.query('SELECT completed_items, items FROM onboarding_progress WHERE id=$1', [progressId]);
+            assert.equal(saved.rowCount, 1);
+            assert.equal(saved.rows[0].completed_items, count);
+            const item = saved.rows[0].items.find(entry => entry.id === onboardingItemId);
+            assert.ok(item);
+            assert.equal(Boolean(item.done), done);
+        };
+        const bad = await authRequest('PUT', path, { item_id: onboardingItemId, done: 'true' });
+        assert.equal(bad.status, 400);
+        await checkStored(0, false);
+        const res = await authRequest('PUT', path, { item_id: onboardingItemId, done: true });
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
-        assert.ok(res.data.data.completed_items >= 1);
+        assert.equal(res.data.data.completed_items, 1);
+        await checkStored(1, true);
     });
 });
 

@@ -1774,12 +1774,18 @@ function renderProcDetailItems(items) {
     container.innerHTML = items.map(item => {
         const received = Number(item.receivedQuantity ?? 0);
         const linked = item.warehouseStockId != null || item.stockId != null || received > 0;
+        const manual = !linked && (item.triggerSource || 'manual') === 'manual';
         const priceFmt = canViewProcurementRevenue() && item.estimatedPrice > 0
             ? `<span class="proc-item-price">${(item.quantity * item.estimatedPrice).toLocaleString('uk-UA')} ₴</span>` : '';
         const pending = linked && received < Number(item.quantity);
         const nameClass = item.isPurchased && !pending ? 'proc-item-purchased' : '';
 
-        return `<div class="proc-item-row">
+        const choice = manual && canViewProcurementRevenue() ? `
+            <div style="flex-basis:100%;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <small>Без складу</small>
+                <button type="button" class="btn-page-secondary" onclick="chooseProcStock(${item.id}, this)">Обрати товар</button>
+            </div>` : '';
+        return `<div class="proc-item-row" ${choice ? 'style="flex-wrap:wrap"' : ''}>
             <input type="checkbox" class="proc-item-check" ${item.isPurchased ? 'checked' : ''}
                    onchange="toggleProcItem(${currentProcListId}, ${item.id}, this.checked)">
             <span class="proc-item-name">
@@ -1791,8 +1797,9 @@ function renderProcDetailItems(items) {
             ${item.contractorName ? `<span class="wh-owner-badge">${escapeHtml(item.contractorName)}</span>` : ''}
             ${priceFmt ? `<span>План ${priceFmt}</span>` : ''}
             ${item.contractorId || currentProcDetail?.contractorId ? `<button class="wh-btn" onclick="openProcItemContractorCard(${item.id})" title="Контакт підрядника" style="width:28px;height:28px;font-size:12px;">🤝</button>` : ''}
-            <button class="wh-btn restock" onclick="receiveProcItem(${item.id})" title="Оприбуткувати" style="width:28px;height:28px;font-size:12px;">↧</button>
+            ${manual ? '' : `<button class="wh-btn restock" onclick="receiveProcItem(${item.id})" title="Оприбуткувати" style="width:28px;height:28px;font-size:12px;">↧</button>`}
             <button class="wh-btn danger" onclick="removeProcItem(${currentProcListId}, ${item.id})" title="Видалити" style="width:28px;height:28px;font-size:12px;">✕</button>
+            ${choice}
         </div>`;
     }).join('');
     syncProcurementRevenueMutationUi(container);
@@ -1864,12 +1871,72 @@ async function removeProcItem(listId, itemId) {
 const receiptRequests = new Set();
 const pendingReceipts = new Map();
 
+function hasPendingStockChoice(except) {
+    return [...document.querySelectorAll('#procDetailItems [data-proc-stock]')]
+        .some(picker => picker !== except && picker.value);
+}
+
+async function chooseProcStock(itemId, button) {
+    if (!guardProcurementRevenueMutation()) return;
+    const detail = currentProcDetail;
+    const item = detail?.items?.find(row => row.id === itemId);
+    if (!item) return;
+    const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
+    const locationId = detail.targetLocationId || item.targetLocationId;
+    button.disabled = true;
+    const data = await apiGetWarehouse({ locationId });
+    button.disabled = false;
+    if (!button.isConnected || detail !== currentProcDetail
+        || context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
+    const options = (data?.items || []).filter(row => row.isActive && row.unit === item.unit
+        && row.locationId && (!locationId || String(row.locationId) === String(locationId)));
+    if (!options.length) {
+        return showNotification('Немає доступних товарів з такою одиницею виміру. Перевірте склад і локацію.', 'error');
+    }
+    const picker = document.createElement('select');
+    picker.setAttribute('aria-label', 'Товар для позиції ' + item.name);
+    picker.id = 'proc-stock-' + itemId;
+    picker.style.cssText = 'max-width:100%;min-height:40px;padding:6px;border-radius:6px;';
+    picker.add(new Option('Без складу', ''));
+    for (const row of options) {
+        const option = new Option(`${row.name} · ${row.locationName || row.locationId} · ${row.unit} (#${row.id})`, row.id);
+        option.dataset.locationId = row.locationId;
+        picker.add(option);
+    }
+    const receive = document.createElement('button');
+    receive.type = 'button';
+    receive.className = 'btn-page-secondary';
+    receive.textContent = 'Оприбуткувати';
+    receive.disabled = true;
+    picker.onchange = () => {
+        if (picker.value && hasPendingStockChoice(picker)) {
+            picker.value = '';
+            showNotification('Спочатку завершіть вибір товару в попередній позиції.', 'error');
+        }
+        receive.disabled = !picker.value;
+    };
+    receive.onclick = () => {
+        if (picker.value && detail === currentProcDetail
+            && context === window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) {
+            receiveProcItem(itemId);
+        }
+    };
+    picker.dataset.procStock = 'true';
+    button.parentElement.replaceChildren(picker, receive);
+    picker.focus();
+}
+
 async function receiveProcItem(itemId) {
     if (!guardProcurementRevenueMutation()) return;
     const listId = currentProcListId;
     const item = currentProcDetail?.items?.find(x => String(x.id) === String(itemId));
     if (!listId || !item) return;
     const received = Number(item.receivedQuantity ?? 0);
+    const picker = document.getElementById('proc-stock-' + itemId);
+    if (!picker?.value && !received && !item.warehouseStockId && !item.stockId
+        && (item.triggerSource || 'manual') === 'manual') {
+        return showNotification('Спочатку оберіть товар на складі.', 'error');
+    }
     const remaining = Number(item.quantity) - received;
     if (!Number.isInteger(remaining) || remaining <= 0) {
         return showNotification('Немає кількості для оприбуткування. Оновіть закупівлю.', 'error');
@@ -1886,6 +1953,11 @@ async function receiveProcItem(itemId) {
             contractorId: item.contractorId || currentProcDetail?.contractorId || null,
             warehouseStockId: item.warehouseStockId || item.stockId || null
         };
+        if (picker?.value) {
+            payload.warehouseStockId = Number(picker.value);
+            payload.locationId = Number(picker.selectedOptions[0].dataset.locationId);
+            payload.selectExistingStock = true;
+        }
         if (canViewProcurementRevenue()) payload.finalPrice = item.estimatedPrice ?? 0;
         const signature = JSON.stringify(payload);
         const previous = pendingReceipts.get(key);
@@ -1908,7 +1980,11 @@ async function receiveProcItem(itemId) {
 async function completeProcList() {
     if (!guardProcurementRevenueMutation()) return;
     if (!currentProcListId) return;
-    if (!await confirmModal('Закупити все? Позиції, пов\'язані зі складом, будуть поповнені автоматично.', { type: 'warning', okText: 'Закупити' })) return;
+    if (hasPendingStockChoice()) {
+        return showNotification('Натисніть «Оприбуткувати» для обраного товару або оберіть «Без складу».', 'error');
+    }
+    const message = 'Закупити все? Пов’язані товари поповняться автоматично. Ручні позиції без зв’язку врахуємо лише в сумі закупівлі.';
+    if (!await confirmModal(message, { type: 'warning', okText: 'Закупити' })) return;
 
     const result = await apiCompleteProcurement(currentProcListId);
     if (result && result.success) {

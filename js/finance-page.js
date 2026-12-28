@@ -849,6 +849,14 @@ function renderTransactionTable() {
     tbody.innerHTML = FinState.transactions.map(t => {
         // A booking payment follows the booking's debt, so it is removed whole, never edited.
         const isPayment = t.type === 'payment';
+        const amount = typeof t.amount === 'string' && t.amount.trim() ? Number(t.amount) : t.amount;
+        let displayAmount = '—';
+        if (Number.isFinite(amount)) {
+            // Negative expenses reverse the usual outflow. Apply the direction only once.
+            const signed = t.type === 'expense' ? -amount : amount;
+            const sign = signed < 0 ? '-' : signed > 0 ? '+' : '';
+            displayAmount = sign + formatMoney(Math.abs(signed));
+        }
         const typeLabel = isPayment ? 'Оплата' : (t.type === 'income' ? 'Дохід' : 'Витрата');
         const action = isPayment
             ? `<button type="button" class="btn-page-secondary fin-transaction-edit" onclick="confirmDeleteTransaction(${t.id})">Видалити</button>`
@@ -859,7 +867,7 @@ function renderTransactionTable() {
             <td data-label="Тип"><span class="fin-type-badge ${t.type}">${typeLabel}</span></td>
             <td data-label="Категорія">${escapeHtml(t.categoryIcon) || ''} ${escapeHtml(t.categoryName) || '—'}</td>
             <td data-label="Опис" class="fin-cell-description">${escapeHtml(t.description) || '—'}${t.payrollHistoricalClassification ? `<br><small>${escapeHtml(SALARY_STATUS_LABELS[t.payrollHistoricalClassification] || t.payrollHistoricalClassification)} · ${escapeHtml(t.payrollHistoricalMessage || '')}</small>` : ''}</td>
-            <td data-label="Сума" class="fin-amount-${t.type}">${t.type === 'expense' ? '-' : '+'}${formatMoney(t.amount)}</td>
+            <td data-label="Сума" class="fin-amount-${t.type}">${displayAmount}</td>
             <td data-label="Оплата">${t.paymentMethod ? `<span class="fin-payment-badge">${PAYMENT_LABELS[t.paymentMethod] || escapeHtml(t.paymentMethod)}</span>` : '—'}</td>
             <td data-label="Створив">${escapeHtml(t.createdBy) || '—'}</td>
             ${canManageTransactions ? `<td class="fin-cell-action">${action}</td>` : ''}

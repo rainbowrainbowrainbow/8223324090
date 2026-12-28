@@ -685,7 +685,13 @@ router.post('/:id/complete', requireProcurementRevenue, async (req, res) => {
             return res.status(404).json({ error: 'Procurement list not found' });
         }
 
-        // Get all items
+        // A manual purchase without a stock link counts towards the purchase total only.
+        await client.query(
+            `UPDATE procurement_items SET is_purchased = true
+             WHERE list_id = $1 AND NOT COALESCE(is_purchased, false)
+               AND COALESCE(NULLIF(trigger_source, ''), 'manual') = 'manual'
+               AND NOT ${STOCK_LINE}`, [id]
+        );
         const items = await client.query(
             `SELECT id, quantity, received_quantity, is_purchased, ${PENDING_RECEIPT} AS pending_receipt
              FROM procurement_items WHERE list_id = $1 ORDER BY id FOR UPDATE`, [id]
@@ -982,6 +988,11 @@ async function ensureReceiptStock(client, item, locationId, username) {
     if (!stock.rowCount) throw httpError(404, 'Linked stock item not found');
     const row = stock.rows[0];
 
+    if (item.selectedExistingStock && (!row.is_active || (row.business_context || DEFAULT_BUSINESS_CONTEXT) !== DEFAULT_BUSINESS_CONTEXT
+        || row.unit !== item.unit
+        || !row.location_id || String(row.location_id) !== String(locationId))) {
+        throw httpError(409, 'Товар або локацію змінено. Оберіть товар повторно.');
+    }
     if (!row.location_id && locationId) {
         const updated = await client.query(
             `UPDATE warehouse_stock SET location_id = $1, updated_at = NOW(), updated_by = $2 WHERE id = $3 RETURNING *`,
@@ -1054,8 +1065,16 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
 
     const requestedLocationId = toOptionalInt(body.locationId) || item.target_location_id || null;
     const locationId = requestedLocationId || await resolveDefaultLocationId(client);
+    // The picker must never fall back to creating a new SKU or a location sibling.
+    const selectedExistingStock = body.selectExistingStock === true;
+    if (selectedExistingStock && (!toOptionalInt(body.warehouseStockId)
+        || item.warehouse_stock_id || item.stock_id || received > 0
+        || (item.target_location_id && String(item.target_location_id) !== String(locationId)))) {
+        throw httpError(409, 'Позицію змінено. Оновіть закупівлю та оберіть товар повторно.');
+    }
     const stock = await ensureReceiptStock(client, {
         ...item,
+        selectedExistingStock,
         warehouse_stock_id: body.warehouseStockId || item.warehouse_stock_id,
         stock_id: body.stockId || item.stock_id
     }, locationId, username);

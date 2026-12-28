@@ -2809,9 +2809,53 @@ function showRequiredLeadField(field) {
     field.focus();
 }
 
+function revealLeadEditorField() {
+    const field = document.activeElement;
+    if (!field?.closest('#leadWorkspace.is-compact #leadEditorForm') || field.closest('.lead-editor-actions')) return;
+    const body = document.getElementById('leadWorkspaceBody');
+    const actions = body.querySelector('.lead-editor-actions');
+    const scroller = body.closest('.is-shallow') || body;
+    const viewport = scroller.getBoundingClientRect();
+    const rect = field.getBoundingClientRect();
+    const bottom = actions && getComputedStyle(actions).position === 'sticky'
+        ? actions.getBoundingClientRect().top : viewport.bottom;
+    // Leave room for the label when tabbing past the sticky actions.
+    if (rect.bottom > bottom - 6 || rect.top < viewport.top + 6) {
+        const gap = Math.max(0, bottom - viewport.top - rect.height);
+        scroller.scrollTop += rect.top - viewport.top - Math.min(30, gap / 2);
+    }
+}
+
+function syncLeadWorkspaceViewport() {
+    if (!workspaceLeadId) return;
+    const panel = document.getElementById('leadWorkspace');
+    const view = window.visualViewport;
+    if (view && view.scale !== 1) return;
+    const height = view?.height ?? window.innerHeight;
+    const compact = window.innerWidth <= 768 || height <= 500;
+    panel.classList.toggle('is-compact', compact);
+    panel.classList.toggle('is-shallow', height < 280);
+    panel.style.setProperty('--lead-visible-height', height + 'px');
+    panel.style.setProperty('--lead-visible-top', (view?.offsetTop || 0) + 'px');
+    if (!compact) document.getElementById('leadTitleToggle').setAttribute('aria-expanded', 'false');
+    requestAnimationFrame(revealLeadEditorField);
+}
+
 function bindWorkspaceEvents() {
     if (workspaceEventsBound) return;
     workspaceEventsBound = true;
+
+    const titleToggle = document.getElementById('leadTitleToggle');
+    titleToggle.addEventListener('click', () => {
+        titleToggle.setAttribute('aria-expanded', String(titleToggle.getAttribute('aria-expanded') !== 'true'));
+    });
+    document.getElementById('leadWorkspaceBody').addEventListener('focusin', () => {
+        titleToggle.setAttribute('aria-expanded', 'false');
+        requestAnimationFrame(revealLeadEditorField);
+    });
+    window.addEventListener('resize', syncLeadWorkspaceViewport);
+    window.visualViewport?.addEventListener('resize', syncLeadWorkspaceViewport);
+    window.visualViewport?.addEventListener('scroll', syncLeadWorkspaceViewport);
 
     document.getElementById('leadWorkspaceClose')?.addEventListener('click', () => closeLeadWorkspace());
     document.getElementById('leadWorkspaceBackdrop')?.addEventListener('click', () => closeLeadWorkspace());
@@ -2832,6 +2876,11 @@ function bindWorkspaceEvents() {
         if (!workspaceLeadId || e.defaultPrevented || document.querySelector('.lead-modal-overlay.active, .modal-overlay.active, .confirm-overlay')) return;
         if (e.key === 'Escape') {
             e.preventDefault();
+            if (titleToggle.getAttribute('aria-expanded') === 'true') {
+                titleToggle.setAttribute('aria-expanded', 'false');
+                titleToggle.focus({ preventScroll: true });
+                return;
+            }
             closeLeadWorkspace();
         }
         if (e.key === 'Tab') {
@@ -2936,6 +2985,8 @@ async function openLeadWorkspace(leadId, options = {}) {
     const requestSeq = workspaceRequestSeq;
 
     if (pushState) setWorkspaceUrl(id);
+    document.getElementById('leadTitleToggle').setAttribute('aria-expanded', 'false');
+    syncLeadWorkspaceViewport();
     showWorkspaceShell(!wasOpen);
     setLeadWorkspaceTab(currentWorkspaceTab, { pushState: false });
     syncWorkspaceHighlight();
@@ -6690,7 +6741,8 @@ async function editLead(leadId) {
         modalInitialState = getModalState();
         rememberLeadEditor();
         document.getElementById('leadName')?.focus({ preventScroll: true });
-        host.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        const compact = host.closest('.lead-workspace.is-compact');
+        host.scrollIntoView({ block: 'start', behavior: compact ? 'instant' : 'smooth' });
     } catch (err) {
         if (!leadEditorIsCurrent(session)) return;
         leadEditorSession = null;

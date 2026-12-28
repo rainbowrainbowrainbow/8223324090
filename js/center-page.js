@@ -2300,33 +2300,49 @@ function renderReconciliation(data) {
     }
 
     const r = data.reconciliation;
-    const b = r.bookings;
-    const p = r.payments;
-    const gapClass = r.gap === 0 ? 'ok' : Math.abs(r.gapPercent) <= 20 ? 'warn' : 'danger';
-    const gapIcon = gapClass === 'ok' ? '&#10004;' : gapClass === 'warn' ? '&#9888;' : '&#10060;';
+    const b = r.bookings || {};
+    const p = r.payments || {};
+    const visibleNumber = value => {
+        if (!canViewCenterRevenue) return null;
+        const number = typeof value === 'string' && value.trim() ? Number(value) : value;
+        return Number.isFinite(number) ? number : null;
+    };
+    const price = value => value === null ? '—' : formatPrice(value);
+    const revenue = visibleNumber(b.confirmed_revenue);
+    const received = visibleNumber(p.total_income);
+    const gap = revenue === null || received === null ? null : visibleNumber(r.gap);
+    const percent = visibleNumber(r.gapPercent);
+    let gapClass = '';
+    let gapText = '<span>Різниця: <strong>—</strong></span>';
+    if (gap !== null) {
+        if (gap === 0) gapClass = 'ok';
+        else if (percent !== null) gapClass = Math.abs(percent) <= 20 ? 'warn' : 'danger';
+        const icon = { ok: '&#10004;', warn: '&#9888;', danger: '&#10060;' }[gapClass] || '';
+        const ratio = revenue > 0 && percent !== null ? ` (${percent}%)` : '';
+        const direction = gap > 0 ? 'Вартість бронювань вища' : gap < 0 ? 'Надходження вищі' : 'Збігається';
+        gapText = `<span>${icon} Різниця: <strong>${formatPrice(Math.abs(gap))}</strong>${ratio}</span>
+            <span style="font-size:11px">${direction}</span>`;
+    }
 
     el.innerHTML = `
     <div class="recon-grid">
         <div class="recon-card">
             <div class="recon-card-label">Бронювання (підтверджені)</div>
-            <div class="recon-card-value positive">${formatPrice(b.confirmed_revenue)}</div>
+            <div class="recon-card-value positive">${price(revenue)}</div>
             <div class="recon-card-sub">підтверджено ${b.confirmed} з ${b.total_bookings}</div>
         </div>
         <div class="recon-card">
             <div class="recon-card-label">Фактичні надходження</div>
-            <div class="recon-card-value positive">${formatPrice(p.total_income)}</div>
+            <div class="recon-card-value positive">${price(received)}</div>
             <div class="recon-card-sub">${centerCount(p.income_count, 'операція', 'операції', 'операцій')}</div>
         </div>
         <div class="recon-card">
             <div class="recon-card-label">Витрати</div>
-            <div class="recon-card-value negative">${formatPrice(p.total_expense)}</div>
+            <div class="recon-card-value negative">${price(visibleNumber(p.total_expense))}</div>
             <div class="recon-card-sub">${centerCount(p.expense_count, 'операція', 'операції', 'операцій')}</div>
         </div>
     </div>
-    <div class="recon-gap-bar ${gapClass}">
-        <span>${gapIcon} Різниця: <strong>${formatPrice(Math.abs(r.gap))}</strong> ${b.confirmed_revenue > 0 ? '(' + r.gapPercent + '%)' : ''}</span>
-        <span style="font-size:11px">${r.gap > 0 ? 'Вартість бронювань вища' : r.gap < 0 ? 'Надходження вищі' : 'Збігається'}</span>
-    </div>
+    <div class="recon-gap-bar ${gapClass}">${gapText}</div>
     <p class="recon-card-sub">Бронювання враховано за датою події, кошти — за датою надходження або повернення. Різниця може включати передоплати й інші доходи.</p>`;
 }
 

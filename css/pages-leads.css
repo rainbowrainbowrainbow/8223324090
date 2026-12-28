@@ -1197,6 +1197,77 @@ body.dark-mode .lead-workspace-tab:focus-visible { outline-color: #93C5FD; }
     .workspace-lead-data-grid { grid-template-columns: 1fr; }
 }
 
+/* The visible height can shrink independently of the layout viewport on phones. */
+#leadTitleToggle { display: none; }
+#leadWorkspace.is-compact {
+    top: var(--lead-visible-top, 0px);
+    height: var(--lead-visible-height, 100%);
+    bottom: auto;
+    width: 100vw;
+}
+#leadWorkspace.is-compact .lead-workspace-header { padding: 4px 14px; gap: 8px; }
+#leadWorkspace.is-compact .lead-workspace-close { flex: 0 0 44px; height: 44px; }
+#leadWorkspace.is-compact .lead-workspace-title-wrap {
+    position: relative;
+    padding-right: 44px;
+    min-height: 44px;
+}
+#leadWorkspace.is-compact .lead-workspace-title {
+    font-size: 16px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#leadWorkspace.is-compact .lead-workspace-subtitle {
+    margin: 0;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#leadWorkspace.is-compact #leadTitleToggle {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    padding: 0 18px;
+    background: transparent;
+    border: none;
+    color: #475569;
+    cursor: pointer;
+}
+body.dark-mode #leadWorkspace.is-compact #leadTitleToggle { color: #CBD5E1; }
+#leadTitleToggle:focus-visible { outline: 2px solid #3B82F6; }
+#leadTitleToggle::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+#leadTitleToggle[aria-expanded="true"]::after { transform: rotate(225deg); }
+#leadWorkspace.is-compact #leadTitleToggle[aria-expanded="true"] { left: auto; width: 44px; }
+#leadWorkspace.is-compact .lead-workspace-title-wrap:has([aria-expanded="true"]) .lead-workspace-title {
+    white-space: normal;
+    max-height: calc(var(--lead-visible-height, 100vh) * .35);
+    overflow-y: auto;
+}
+#leadWorkspace.is-compact .lead-workspace-tabs { padding: 4px 12px; }
+#leadWorkspace.is-compact .lead-workspace-body { padding: 8px 12px; }
+#leadWorkspace.is-compact .lead-editor-form .form-row { grid-template-columns: minmax(0, 1fr); }
+#leadWorkspace.is-compact .lead-editor-actions {
+    bottom: -8px;
+    padding-block: 6px calc(16px + env(safe-area-inset-bottom, 0px));
+}
+/* Let the whole sheet scroll when even a single input cannot fit between the bars. */
+#leadWorkspace.is-shallow { overflow-y: auto; overscroll-behavior: contain; }
+#leadWorkspace.is-shallow .lead-workspace-body { flex: none; overflow: visible; }
+#leadWorkspace.is-shallow .lead-editor-actions { position: static; }
+
 /* One editor keeps the same controls in the create dialog and the lead workspace. */
 #leadPractice {
     margin-block: 12px;

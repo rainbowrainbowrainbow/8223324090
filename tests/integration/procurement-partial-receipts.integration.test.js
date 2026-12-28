@@ -64,6 +64,53 @@ test('procurement receipts, item edits and delivery agree on stock and actual to
     const complete = (parent, status) => call('POST', parent + '/complete', {}, status);
     const check = item => call('PUT', item, { isPurchased: true });
 
+    await t.test('buy all records manual purchases only once without creating stock', async () => {
+        const parent = await list();
+        const unlinked = await add(parent);
+        const checked = await add(parent, 2);
+        await check(checked);
+        const before = await state(unlinked);
+        const results = await Promise.all([complete(parent), complete(parent)]);
+        assert.deepEqual(results.map(r => r.restockedCount), [0, 0]);
+        assert.deepEqual(await state(unlinked), {
+            ...before, status: 'delivered', amount: 70, checked: true
+        });
+        assert.deepEqual(await state(checked), await state(unlinked));
+    });
+
+    await t.test('explicit selection posts once to the chosen SKU, never to a different location', async () => {
+        const seed = await add(await list(), 1);
+        await receive(seed, 1);
+        const id = (await state(seed)).id;
+        const { rows: [stock] } = await pool.query('SELECT location_id FROM warehouse_stock WHERE id = $1', [id]);
+        const parent = await list();
+        const item = await add(parent);
+        const manual = await add(parent, 2);
+        const before = await state(item);
+        const payload = {
+            selectExistingStock: true, warehouseStockId: id, locationId: stock.location_id,
+            expectedReceivedQuantity: 0, receivedQty: 5, operationId: randomUUID()
+        };
+        const path = item + '/receive';
+        await call('POST', path, { ...payload, warehouseStockId: null }, 409);
+        await call('POST', path, { ...payload, locationId: 2147483647 }, 409);
+        await pool.query('UPDATE warehouse_stock SET is_active = false WHERE id = $1', [id]);
+        await call('POST', path, payload, 409);
+        await pool.query("UPDATE warehouse_stock SET is_active = true, unit = 'kg' WHERE id = $1", [id]);
+        await call('POST', path, payload, 409);
+        await pool.query("UPDATE warehouse_stock SET unit = 'шт', business_context = 'maysternya_doli' WHERE id = $1", [id]);
+        await call('POST', path, payload, 409);
+        await pool.query("UPDATE warehouse_stock SET business_context = 'event_genix' WHERE id = $1", [id]);
+        assert.deepEqual(await state(item), before);
+        await call('POST', path, payload);
+        assert.equal((await call('POST', path, payload)).replayed, true);
+        assert.equal((await complete(parent)).restockedCount, 0);
+        assert.deepEqual(await state(item), {
+            status: 'delivered', amount: 70, id, stock: 6, received: 5, checked: true, history: 6, moves: 1
+        });
+        assert.equal((await state(manual)).id, null);
+    });
+
     await t.test('a partial receipt and a checkbox do not hide missing stock', async () => {
         const parent = await list();
         const item = await add(parent);

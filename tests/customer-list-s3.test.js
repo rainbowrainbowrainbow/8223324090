@@ -329,3 +329,33 @@ test('customer visit API checks the full calendar day without a past-only constr
     for (const day of ['2000-02-29', '2024-02-29', '2099-01-01', '']) assert.equal(parse(day), day);
     assert.equal(parse(undefined), '');
 });
+
+test('new customer channel stays below the title on focus and clears the keyboard without moving existing records', t => {
+    const { context, doc, dom, state } = page(t);
+    const win = dom.window;
+    win.requestAnimationFrame = fn => fn();
+    const view = Object.assign(new win.EventTarget(), { height: 390, offsetTop: 0 });
+    Object.defineProperty(win, 'visualViewport', { value: view });
+    context.bindCustomerChannelTools();
+    const panel = doc.querySelector('#customerEditModal .customer-edit-dialog');
+    panel.getBoundingClientRect = () => ({ bottom: 371 });
+    doc.getElementById('customerEditTitle').getBoundingClientRect = () => ({ bottom: 94 });
+    context.addCustomerEditChannel();
+    const input = doc.querySelector('#editChannelsList .customer-channel-value');
+    input.value = 'qa_channel';
+    input.blur();
+    input.getBoundingClientRect = () => ({ top: 332 - panel.scrollTop, bottom: 376 - panel.scrollTop, height: 44 });
+    panel.scrollTop = 275;
+    input.focus();
+    assert.equal(panel.scrollTop, 230);
+    view.height = 145;
+    view.dispatchEvent(new win.Event('resize'));
+    assert.equal(panel.scrollTop, 235);
+    assert.equal(input.value, 'qa_channel');
+    assert.equal(doc.activeElement, input);
+    input.blur();
+    state.editingId = 901;
+    panel.scrollTop = 275;
+    input.focus();
+    assert.equal(panel.scrollTop, 275);
+});

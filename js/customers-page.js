@@ -1590,10 +1590,55 @@ function validateCustomerContacts({ focus = false, checkPhone = true } = {}) {
     return !invalid && !issue;
 }
 
+function bindNewCustomerChannelScroll(list) {
+    const panel = list.closest('#customerEditModal .customer-edit-dialog');
+    const title = panel?.querySelector('#customerEditTitle');
+    if (!title) return;
+
+    const viewport = window.visualViewport;
+    let settleTimer;
+    let correctedEdge;
+    function reveal(partialOnly = false) {
+        const field = document.activeElement;
+        if (CrmState.editingId != null || !list.contains(field) || !field.matches('.customer-channel-value')) return;
+        const bounds = panel.getBoundingClientRect();
+        const rect = field.getBoundingClientRect();
+        const top = Math.max(title.getBoundingClientRect().bottom, viewport?.offsetTop || 0);
+        const bottom = Math.min(bounds.bottom, viewport ? viewport.offsetTop + viewport.height : window.innerHeight);
+        const room = bottom - top - rect.height;
+        if (room < 0) return;
+        const gap = Math.min(8, room / 2);
+        // Never pin the user to this row when they keep scrolling toward another control.
+        const outside = rect.bottom <= top || rect.top >= bottom;
+        if (!partialOnly || outside || (rect.top > top + 9 && rect.bottom < bottom - 9)) correctedEdge = null;
+        if (partialOnly && outside) return;
+        if (rect.top < top && correctedEdge !== 'top') {
+            panel.scrollTop += Math.floor(rect.top - top - gap);
+            correctedEdge = 'top';
+        } else if (rect.bottom > bottom && correctedEdge !== 'bottom') {
+            panel.scrollTop += Math.ceil(rect.bottom - bottom + gap);
+            correctedEdge = 'bottom';
+        }
+    }
+
+    function onFocusOrResize() {
+        if (list.contains(document.activeElement)) window.requestAnimationFrame?.(() => reveal());
+    }
+    list.addEventListener('focusin', onFocusOrResize);
+    panel.addEventListener('scroll', () => {
+        clearTimeout(settleTimer);
+        if (list.contains(document.activeElement)) settleTimer = setTimeout(() => reveal(true), 120);
+    });
+    window.addEventListener('resize', onFocusOrResize);
+    viewport?.addEventListener('resize', onFocusOrResize);
+    viewport?.addEventListener('scroll', onFocusOrResize);
+}
+
 function bindCustomerChannelTools() {
     const list = document.getElementById('editChannelsList');
     if (list && !list.dataset.channelToolsBound) {
         list.dataset.channelToolsBound = 'true';
+        bindNewCustomerChannelScroll(list);
         const update = event => {
             const field = event.target?.dataset?.channelField;
             const row = event.target?.closest?.('[data-channel-index]');

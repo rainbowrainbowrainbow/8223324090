@@ -298,6 +298,9 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.deepEqual(keptPrimary.deadline, mergePrimary.deadline);
     assert.equal(keptPrimary.control_meta.bookingAction.objectId, 'rule-merge-open-group');
 
+    // The seeded booking_create rules also run on confirm and would create the print
+    // task first; this part checks the notifications of the fixture rule only.
+    await db.query('UPDATE automation_rules SET is_active = false');
     await booking('rule-legacy-print', { mode: 'park' });
     await db.query(
         `INSERT INTO automation_rules(name, trigger_type, trigger_condition, actions)

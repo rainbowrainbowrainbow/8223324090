@@ -234,6 +234,14 @@ async function verifyLocales(browser, origin, session) {
                 await period.press('Enter');
                 assert.equal(await page.getByLabel('Місяць', { exact: true }).inputValue(), '2025-12');
             }
+            // A refused session still leads to the login page, whichever request finds out first.
+            for (const pattern of ['**/api/auth/verify*', '**/api/auth/business-profile?*']) {
+                await page.route(pattern, route => route.fulfill({ status: 401, json: { error: 'QA ended session', code: 'auth_session_revoked' } }));
+                await page.goto(origin + '/profile?tab=salary&month=2025-12', { waitUntil: 'commit' });
+                await page.locator('#loginForm').waitFor();
+                assert.equal(new URL(page.url()).pathname, '/');
+                await page.unroute(pattern);
+            }
         } finally {
             await context.close();
         }

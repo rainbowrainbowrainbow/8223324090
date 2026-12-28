@@ -49,6 +49,12 @@ function parkHrPayrollCapabilities(req, routerId) {
         || /^\/staff\/[1-9]\d*\/payroll-rules\/(?:qualification|vacancy)$/.test(path))) return RULES;
     if (method === 'PUT' && (/^\/staff\/[1-9]\d*\/payroll-rules\/component-input$/.test(path)
         || /^\/vacancies\/[1-9]\d*\/payroll-template$/.test(path))) return RULES;
+    // Depremium only: every other salary adjustment stays closed for membership accounts.
+    if (method === 'GET' && ['/salary/depremium', '/salary/depremium-settings', '/depremium-templates'].includes(path)) return VIEW;
+    if (method === 'POST' && path === '/salary/adjustment' && req.body?.type === 'penalty') return [...VIEW, 'hr.payroll.manage'];
+    if (method === 'PUT' && path === '/salary/depremium-settings') return RULES;
+    if (method === 'PUT' && (/^\/salary\/adjustment\/[1-9]\d*\/(?:approve|reject)$/.test(path)
+        || /^\/salary\/depremium\/[1-9]\d*\/void$/.test(path))) return [...VIEW, 'payroll.adjustments.approve'];
     // Exact OCR operations reuse attendance management; all membership,
     // context, writable-scope and ownership guards below remain in force.
     if ((method === 'GET' && (path === '/attendance/ocr/status'

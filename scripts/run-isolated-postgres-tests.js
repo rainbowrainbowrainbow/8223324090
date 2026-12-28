@@ -46,6 +46,8 @@ const MODES = {
     'training-scope-audit': ['tests/integration/training-scope-migrated.test.js'],
     'staff-professions': ['tests/integration/park-hr-staff-professions.test.js'],
     'staff-professions-browser': ['tests/browser/staff-professions-actual-app-smoke.js'],
+    'depremium': ['tests/integration/depremium.integration.test.js'],
+    'depremium-browser': ['tests/browser/depremium-actual-app.js'],
     'payroll-configurable-rules': ['tests/integration/payroll-profiles-configurable-rules.integration.test.js'],
     'payroll-configurable-rules-browser': ['tests/browser/payroll-profiles-configurable-rules-actual-browser.js'],
     'payroll-compensation-browser': ['tests/browser/hr-pay-actual-app-browser-smoke.js', 'tests/browser/payroll-profiles-configurable-rules-actual-browser.js'],
@@ -112,7 +114,8 @@ const MODES = {
         'tests/integration/finance-money-qa.integration.test.js',
         'tests/finance-qa-report-scope.test.js',
         'tests/integration/costing-management-postgres.test.js',
-        'tests/integration/payroll-profiles-configurable-rules.integration.test.js'
+        'tests/integration/payroll-profiles-configurable-rules.integration.test.js',
+        'tests/integration/depremium.integration.test.js'
     ],
     'payroll-fullstack': [
         'tests/integration/payroll-fullstack-settlement.integration.test.js'
@@ -856,6 +859,7 @@ async function runSuite(testDb, testFile, suiteMode) {
         RUN_PAYROLL_PROFILES_INTEGRATION: testFile.includes('payroll-profiles') ? 'true' : 'false',
         RUN_PAYROLL_SIMULTANEOUS_ADDITIONAL_INTEGRATION: testFile.includes('payroll-simultaneous-additional') ? 'true' : 'false',
         RUN_ZRS_PAYROLL_PERIOD_LOCK_INTEGRATION: testFile.includes('zrs-payroll-period-lock') ? 'true' : 'false',
+        RUN_DEPREMIUM_INTEGRATION: testFile.includes('depremium') ? 'true' : 'false',
         RUN_PAYROLL_INSTALLMENTS_INTEGRATION: testFile.includes('payroll-installments') ? 'true' : 'false',
         RUN_PAYROLL_FULLSTACK_SETTLEMENT_INTEGRATION: testFile.includes('payroll-fullstack-settlement') ? 'true' : 'false',
         COSTING_TEST_PG_REQUIRED: testFile.includes('costing-management-postgres.test') ? 'true' : 'false',

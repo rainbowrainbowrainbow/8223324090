@@ -422,14 +422,17 @@
         const asideHtml = options.asideHtml || (options.aside ? `<span class="dw-row__aside">${escapeHtml(options.aside)}</span>` : '');
         const className = ['dw-row', options.className || '', options.muted ? 'is-muted' : ''].filter(Boolean).join(' ');
         const common = { class: className, 'data-tone': tone(options.tone) || null, ...(options.attrs || {}) };
+        // `besideHtml` is a second action of the row; it stands next to the link, never inside it.
+        const item = options.besideHtml ? '<li class="dw-with-write">' : '<li>';
+        const end = `${options.besideHtml || ''}</li>`;
         const inner = `${leading}<span class="dw-row__main">${titleHtml}${metaHtml}${options.extraHtml || ''}</span>${asideHtml}`;
         if (options.href) {
-            return `<li><a${attrs({ ...common, href: safeHref(options.href, options.fallbackHref || '/'), 'aria-label': options.label || null })}>${inner}<span class="dw-row__chevron">${icon('chevron')}</span></a></li>`;
+            return `${item}<a${attrs({ ...common, href: safeHref(options.href, options.fallbackHref || '/'), 'aria-label': options.label || null })}>${inner}<span class="dw-row__chevron">${icon('chevron')}</span></a>${end}`;
         }
         if (options.onclick) {
-            return `<li><button type="button"${attrs({ ...common, onclick: options.onclick, 'aria-label': options.label || null })}>${inner}</button></li>`;
+            return `${item}<button type="button"${attrs({ ...common, onclick: options.onclick, 'aria-label': options.label || null })}>${inner}</button>${end}`;
         }
-        return `<li><div${attrs(common)}>${inner}</div></li>`;
+        return `${item}<div${attrs(common)}>${inner}</div>${end}`;
     }
 
     function uiList(rows = [], options = {}) {

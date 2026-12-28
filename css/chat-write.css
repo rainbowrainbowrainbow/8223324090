@@ -1,0 +1,71 @@
+/* «Написати» beside a person in the schedule, tasks and on the dashboard (js/chat-write.js). */
+
+.chat-write {
+    display: inline-flex;
+    flex: none;
+    vertical-align: middle;
+}
+
+.chat-write:empty {
+    display: none;
+}
+
+.chat-write-btn,
+.chat-write-none {
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--primary-700, #047857);
+    cursor: pointer;
+}
+
+.chat-write-none {
+    color: var(--gray-500, #64748b);
+    cursor: help;
+}
+
+.chat-write-btn:hover {
+    background: rgba(16, 185, 129, 0.14);
+}
+
+.chat-write-btn:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 1px;
+}
+
+.chat-write-btn:disabled {
+    opacity: 0.5;
+    cursor: progress;
+}
+
+body.dark-mode .chat-write-btn {
+    color: #6ee7b7;
+}
+
+body.dark-mode .chat-write-none {
+    color: #9ca3af;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+    .chat-write-btn,
+    .chat-write-none {
+        width: 44px;
+        height: 44px;
+    }
+}
+
+/* Dashboard rows are links: the button stands beside the link, not inside it. */
+.dw .dw-list > li.dw-with-write {
+    display: flex;
+    align-items: center;
+}
+
+.dw .dw-list > li.dw-with-write > .dw-row {
+    flex: 1;
+    min-width: 0;
+}

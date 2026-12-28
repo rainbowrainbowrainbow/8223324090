@@ -1155,6 +1155,24 @@ router.get('/users', async (req, res) => {
     }
 });
 
+// GET /api/chat/contacts — ids behind the «Написати» button on other pages (js/chat-write.js)
+router.get('/contacts', async (req, res) => {
+    try {
+        const { rows } = await require('../db').pool.query(
+            `SELECT user_id, staff_id FROM employee_profiles WHERE is_active IS NOT FALSE AND user_id IS NOT NULL AND staff_id IS NOT NULL`);
+        const staffIds = userId => rows.filter(row => Number(row.user_id) === userId).map(row => Number(row.staff_id));
+        const me = Number(req.user.id);
+        const eligible = await loadParkWorkParticipants(require('../db').pool, 'chat');
+        res.json({
+            me: { userId: me, staffIds: staffIds(me) },
+            people: [...eligible.keys()].filter(id => id !== me).map(userId => ({ userId, staffIds: staffIds(userId) }))
+        });
+    } catch (err) {
+        log.error('Error fetching chat contacts', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
 // GET /api/chat/departments — schedule departments with their chat users, for member selection
 router.get('/departments', async (req, res) => {
     try {

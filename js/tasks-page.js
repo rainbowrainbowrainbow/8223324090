@@ -1143,6 +1143,11 @@ function getTaskOwnerLabel(task = {}) {
     return taskTextValue(task.ownerLabel || task.owner_label || task.assigned_to || task.owner);
 }
 
+// «Написати» beside the person who does the task (js/chat-write.js).
+function taskOwnerWriteHtml(task = {}) {
+    return window.ChatWrite?.slotHtml({ userId: taskOwnerUserId(task), name: getTaskOwnerLabel(task) }) || '';
+}
+
 function getTaskAssignmentView(task = {}) {
     const ownerLabel = getTaskOwnerLabel(task);
     const createdBy = getTaskCreatedByLabel(task);
@@ -2950,7 +2955,7 @@ function renderCompactTeamRow(task) {
     const assignedShift = (task.controlMeta || task.control_meta)?.shiftAssignment;
     return `<article class="task-team-row" data-task-id="${id}" data-task-status="${escapeHtml(task.status)}">
         <button type="button" class="task-team-title" data-task-action="open-detail" data-task-id="${id}">${escapeHtml(task.title)}</button>
-        <span class="task-team-owner">${escapeHtml(owner || 'Без відповідального')}${extraAssignees ? ' · +' + extraAssignees : ''}
+        <span class="task-team-owner">${escapeHtml(owner || 'Без відповідального')}${extraAssignees ? ' · +' + extraAssignees : ''}${taskOwnerWriteHtml(task)}
             ${authorIsCoAssignee ? '<small>Я поставив · Співвиконавець</small>' : isTaskDelegatedByCurrentUser(task) ? '<small>Я доручив</small>' : ''}
             ${assignedShift?.label && assignedShift?.date ? `<small>${escapeHtml(assignedShift.label)} · ${escapeHtml(formatDateShort(assignedShift.date))}</small>` : ''}</span>
         <span class="task-team-due">${due ? `<time datetime="${due}">${escapeHtml(formatDateShort(due))}${time ? ` · ${escapeHtml(time)}` : ''}</time>` : 'Без дати'}
@@ -3550,7 +3555,7 @@ function renderTaskCard(task) {
     const escHtml = escLevel > 0 ? `<span class="escalation-dot escalation-${escLevel}" title="Ескалація: рівень ${escLevel}"></span>` : '';
 
     const assignment = getTaskAssignmentView(t);
-    const ownerHtml = `<span class="task-assignment-badge task-assignment-${escapeHtml(assignment.tone)}" title="${escapeHtml(assignment.title)}"><span class="task-assignment-dot" aria-hidden="true"></span>${escapeHtml(assignment.label)}</span>`;
+    const ownerHtml = `<span class="task-assignment-badge task-assignment-${escapeHtml(assignment.tone)}" title="${escapeHtml(assignment.title)}"><span class="task-assignment-dot" aria-hidden="true"></span>${escapeHtml(assignment.label)}</span>${taskOwnerWriteHtml(t)}`;
     const selfPersonal = isSelfCreatedPersonalTask(t);
     const selfPersonalAttrs = selfPersonal ? ' data-self-personal="true"' : '';
     const intelHtml = renderTaskIntelligence(t);

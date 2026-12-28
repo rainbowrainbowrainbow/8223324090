@@ -6,6 +6,7 @@
     const list = document.getElementById('queueList');
     let requestNumber = 0;
     let canEdit = false;
+    let canMarkReady = false;
     let previous = null;
 
     // Use only the rooms, times and menu lines already visible to this kitchen.
@@ -79,6 +80,43 @@
         return form;
     }
 
+    function today() {
+        return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    }
+
+    // «Готово» is one state for this page and the event cards in the chat.
+    function readyMark(serving) {
+        const box = element('div', undefined, 'queue-ready');
+        if (serving.readyAt) {
+            box.append(element('span', '✓ Готово о ' + new Date(serving.readyAt).toLocaleTimeString('uk-UA', {
+                timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit'
+            }), 'queue-ready-at'));
+        }
+        if (canMarkReady) {
+            const button = element('button', serving.readyAt ? 'Ще не готово' : 'Готово', serving.readyAt ? '' : 'is-primary');
+            button.type = 'button';
+            button.dataset.ready = serving.key;
+            button.setAttribute('aria-label', button.textContent + ': видача ' + serving.time + ', ' + (serving.room || 'кімнату не вказано'));
+            button.addEventListener('click', async () => {
+                button.disabled = true;
+                button.textContent = 'Зберігаю…';
+                try {
+                    await request('/ready?businessContext=event_genix', {
+                        method: 'PUT', body: JSON.stringify({ date: date.value, key: serving.key, ready: !serving.readyAt })
+                    });
+                    await load();
+                    list.querySelector('[data-ready="' + serving.key + '"]')?.focus({ preventScroll: true });
+                } catch (error) {
+                    status.textContent = error.message === 'Failed to fetch' ? 'Не збереглось. Спробуйте ще раз.' : error.message;
+                    button.disabled = false;
+                    button.textContent = serving.readyAt ? 'Ще не готово' : 'Готово';
+                }
+            });
+            box.append(button);
+        }
+        return box;
+    }
+
     function servingRow(serving) {
         const row = element('li', undefined, 'queue-serving');
         const time = element('time', serving.time, 'queue-time');
@@ -88,6 +126,7 @@
             items.append(element('li', [item.title, '×', item.quantity, item.servingUnit].filter(Boolean).join(' ')));
         }
         row.append(time, element('strong', serving.room || 'Кімнату не вказано'), items);
+        if (serving.readyAt || canMarkReady) row.append(readyMark(serving));
         if (canEdit) row.append(editor(serving));
         return row;
     }
@@ -99,6 +138,7 @@
             const data = await request('?businessContext=event_genix&date=' + encodeURIComponent(date.value));
             if (sequence !== requestNumber) return;
             canEdit = data.canEdit;
+            canMarkReady = data.canMarkReady === true && date.value === today();
             announceChanges(data.servings);
             list.replaceChildren(...data.servings.map(servingRow));
             status.textContent = data.servings.length ? '' : 'На цю дату видач немає.';
@@ -136,9 +176,7 @@
         }
         date.value = new URLSearchParams(window.location.search).get('date') || '';
         if (!date.value) {
-            date.value = new Intl.DateTimeFormat('sv-SE', {
-                timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit'
-            }).format(new Date());
+            date.value = today();
         }
         date.addEventListener('change', () => {
             const url = new URL(window.location.href);

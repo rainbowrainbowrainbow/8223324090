@@ -5384,6 +5384,7 @@
         '</div>';
 
         if (window.ChatTaskOutcomes) html += window.ChatTaskOutcomes.rowHtml(infoChannel);
+        if (_eventCards) html += _eventCards.rulesHtml(infoChannel);
 
         // ─── Members ───
         var count = _channelMembers.length;
@@ -5467,6 +5468,7 @@
             });
         }
 
+        if (_eventCards) _eventCards.bindRules(body);
         if (window.ChatTaskOutcomes) window.ChatTaskOutcomes.bind(body, infoChannel, {
             api: _api,
             notify: function (text, type) { if (typeof showNotification === 'function') showNotification(text, type); }
@@ -5799,6 +5801,16 @@
     document.getElementById('chatPollBtn')?.addEventListener('click', function () {
         if (_polls && _currentChannel) _polls.openForm(_currentChannel.id);
     });
+
+    // The event behind a chat: header, sheet and live cards, see js/chat-event-cards.js.
+    var _eventCards = window.ChatEventCards ? window.ChatEventCards.create({
+        api: _api,
+        notify: _notifyChat,
+        grow: _followGrownMessage,
+        header: document.getElementById('chatEventHeader'),
+        messages: _messagesEl,
+        canSetRules: function () { return typeof canAccess === 'function' && canAccess('manage_settings') === true; }
+    }) : null;
 
     // Guests of an event chat: a separate conversation, see js/chat-guests.js.
     var _guests = window.ChatGuests ? window.ChatGuests.create({ api: _api }) : null;
@@ -6619,6 +6631,7 @@
                 (hideContent ? '' : '<div class="chat-bubble-content">' + content + '</div>') +
                 bookingPreviewHtml +
                 taskReminderHtml +
+                (_eventCards ? _eventCards.messageHtml(msg) : '') +
                 _renderLinkPreview(msg) +
                 _renderGuardianActions(msg) +
                 (msg.threadReplyCount > 0 ? _threadBadgeHtml(msg.id, Number(msg.threadReplyCount)) : '') +
@@ -6638,6 +6651,7 @@
         if (isOwn && !isBot && !emojiOnly && !voiceTime && (!hideContent || mediaKind === 'file')) {
             _packOwnContent(el, hideContent);
         }
+        if (_eventCards) _eventCards.mount(el);
         if (hasPoll) _polls.mount(el.querySelector('.chat-poll'), msg.poll);
         if (msg.metadata && msg.metadata.keepExpanded === true) el.dataset.keepExpanded = '1';
         _paintLongMessage(el, msg.deletedAt ? '' : String(msg.content || ''));
@@ -11351,6 +11365,11 @@
                     name: 'chatForwardOverlay',
                     isOpen: function () { return _isElementVisible(document.getElementById('chatForwardOverlay')); },
                     close: function () { _closeForward(); _focusContextMessage(); }
+                },
+                {
+                    name: 'event-sheet',
+                    isOpen: function () { return Boolean(_eventCards && _eventCards.sheetIsOpen()); },
+                    close: function () { _eventCards.closeSheet(); }
                 },
                 {
                     name: 'photo',

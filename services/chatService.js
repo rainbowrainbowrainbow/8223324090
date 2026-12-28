@@ -1427,7 +1427,7 @@ async function searchMessages(userId, query, channelId, filters = {}) {
 /**
  * Send a system/bot message (no user auth needed).
  */
-async function sendBotMessage(channelId, content, { contentType = 'system', metadata = null, clientMessageId = null } = {}) {
+async function sendBotMessage(channelId, content, { contentType = 'system', metadata = null, clientMessageId = null, beforeInsert } = {}) {
     const messageKey = normalizeClientMessageId(clientMessageId);
     const client = await pool.connect();
     try {
@@ -1441,6 +1441,10 @@ async function sendBotMessage(channelId, content, { contentType = 'system', meta
         if (existingId) {
             await client.query('COMMIT');
             return { ...await loadFullMessage(pool, existingId), duplicate: true };
+        }
+        if (beforeInsert && await beforeInsert(client) !== true) {
+            await client.query('ROLLBACK');
+            return null;
         }
         const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
         const seq = seqResult.rows[0].seq;

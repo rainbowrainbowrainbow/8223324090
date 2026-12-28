@@ -62,7 +62,7 @@ Defaults set without the owner, easy to change:
 
 | Need | Existing code |
 | --- | --- |
-| Upcoming birthdays, 29 February | `queryUpcomingBirthdayRows` in `routes/customers.js`, `services/birthdayDates.js` |
+| Upcoming birthdays, 29 February | `birthdayChildrenSql` in `services/customerBirthdaySegments.js`, `services/birthdayDates.js` |
 | Children | `services/customerChildren.js` |
 | Daily task and duplicate guard | `createTask` in `services/taskEngine.js` |
 | Duty manager | `services/shiftTaskOwner.js` (in `claude/wave-20261228`, not in production yet) |
@@ -83,15 +83,26 @@ backfill of guessed links.
 Traps found in the current code:
 
 - Fixed in step 1: lead sync used to delete and re-insert children, changing their ids. Now a
-  child keeps its id when the name or the birthday still matches one row unambiguously. It gets
-  a new id when both changed at once, or when siblings cannot be told apart. Such a child, or one
-  removed from the lead, is deleted as before, unless it belongs to an education group or has
-  attendance. New tables that reference a child must be added to that check.
+  child keeps its id when the name or the birthday still matches one row unambiguously. An equal
+  birthday counts only when the names look like a typo or a shortened form: otherwise it may be a
+  twin, who must not inherit an allergy or a group. In doubt a new row is created. A child removed
+  from the lead is deleted as before, unless it belongs to an education group or has attendance.
+  New tables that reference a child must be added to that check.
 - Fixed in step 1: a synced child edited on the customer card was added again by the next lead
-  save. Now the row is recognised. Fields changed on the card win; the lead can still update the
-  others. A child deleted on the card but still present in the lead comes back, as before.
-- Duplicates created earlier stay in the data and need a separate, approved cleanup. The queue must
-  not call twice for them. Read-only query to count them (candidates, to be reviewed by hand):
+  save. Fields changed on the card win; the lead can still update the others but not erase them.
+- Fixed in step 1: a child removed on the card came back with the next lead save. The removal is
+  kept in `customer_child_removals` (migration 519) until the lead stops listing the child, so
+  removing it from the lead, saving and adding it again brings it back, as does adding it on the
+  card. Removing a child in an education group on the card answers 409 with an explanation.
+- One child can still have several rows: the same child in two leads of a family, a lead changed
+  after a manual review, or a row created in doubt. The queue must make one call: group children of
+  a customer by birthday and name, and treat a refusal for one row as a refusal for the group.
+- `queryUpcomingBirthdayRows` and `queryCustomersByChildBirthday` return rows that a manual review
+  already replaced. Use `birthdayChildrenSql` from `services/customerBirthdaySegments.js`, which
+  leaves them out.
+- Duplicates created earlier stay in the data. This read-only query gives a list for manual review,
+  not a count and not a basis for automatic cleanup: it includes twins, and misses the same child in
+  two leads or next to a manually reviewed row.
 
 ```sql
 SELECT e.business_context, e.customer_id, e.id AS edited_child_id, s.id AS duplicate_child_id,
@@ -109,6 +120,7 @@ WHERE e.source_kind = 'customer_api'
     OR s.source_payload->>'input_index' = e.source_payload #>> '{previous_source_payload,input_index}')
 ORDER BY 1, 2, 3, 4;
 ```
+
 - `services/customerMerge.js` lists every table that references a customer. New
   tables must be added there, including the case where both cards have a record.
 - `customer_children.booking_id` is the origin of the child record, not the
@@ -143,6 +155,7 @@ Ship behind a switch that is off by default.
 - A child 30 days away appears once; closing the task and re-running the job
   creates nothing new.
 - An existing party for that child prevents the call.
+- The same child in two leads of a family gives one call.
 - For two siblings, refusing one and booking the other leaves both results right.
 - After a refusal, neither the queue nor the 7-day reminder shows the child, also
   after a lead sync and after merging customer cards.

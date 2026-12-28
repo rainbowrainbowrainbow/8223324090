@@ -161,6 +161,8 @@ function createPoolFixture({
                     rowCount: 1
                 };
             }
+            if (/SELECT id FROM customers[\s\S]*FOR NO KEY UPDATE/i.test(sql)) return { rows: [{ id: params[0] }], rowCount: 1 };
+            if (/FROM customer_child_removals/i.test(sql)) return { rows: [], rowCount: 0 };
             if (/DELETE FROM customer_children[\s\S]*AND source_kind = \$3[\s\S]*AND lead_id = \$4/i.test(sql)) {
                 if (customerChildrenStorageMissing) {
                     const err = new Error('relation "customer_children" does not exist');

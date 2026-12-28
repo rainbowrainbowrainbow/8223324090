@@ -3566,6 +3566,8 @@ function createFakePool() {
                     rowCount: 1
                 };
             }
+            if (/SELECT id FROM customers[\s\S]*FOR NO KEY UPDATE/i.test(text)) return { rows: [{ id: params[0] }], rowCount: 1 };
+            if (/FROM customer_child_removals/i.test(text)) return { rows: [], rowCount: 0 };
             if (/DELETE FROM customer_children[\s\S]*AND source_kind = \$3[\s\S]*AND lead_id = \$4/i.test(text)) {
                 hrState.customerChildren = hrState.customerChildren.filter(row =>
                     !(Number(row.customer_id) === Number(params[0])

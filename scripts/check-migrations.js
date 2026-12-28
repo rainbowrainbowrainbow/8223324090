@@ -38,6 +38,10 @@ const RESERVED_MIGRATIONS = new Map([
     [514, '514_promotion_rules.sql'],
     [515, '515_booking_birthday.sql'],
     [516, '516_booking_chat_rules.sql'],
+    // claude/task-outcomes-chat owns 517; the depremium test mode took 518; repeat sales own 519.
+    [517, '517_chat_task_outcomes.sql'],
+    [518, '518_depremium_test_records.sql'],
+    [519, '519_customer_child_removals.sql'],
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
     [430, '430_task_cancellation_delivery.sql'],

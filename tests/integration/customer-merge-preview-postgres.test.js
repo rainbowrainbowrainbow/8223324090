@@ -281,7 +281,7 @@ async function createChildrenDatabase(t) {
         INSERT INTO lead_customer_links VALUES (10, 2, 10, 'event_genix', 'customer_card', '{}');
     `);
     // Rows start exactly as the original backfill wrote them.
-    await applyMigrations(pool, ['270_', '282_', '372_', '373_']);
+    await applyMigrations(pool, ['270_', '282_', '372_', '373_', '519_']);
     return pool;
 }
 
@@ -291,6 +291,10 @@ const syncLeadChildren = (pool, customerId, children, context = 'event_genix', l
 const childIds = async (pool, customerId, context = 'event_genix') => Object.fromEntries(
     (await listCustomerChildren(customerId, context, { pool })).map(child => [child.name, String(child.id)])
 );
+
+const editCardChildren = (options, customerId, children) => replaceCustomerChildren(customerId, children, 'event_genix', {
+    sourceKind: 'customer_api', source: 'customers.update', requireName: true, replaceAllForCustomer: true
+}, options);
 
 test('a child keeps its id through lead syncs, a customer merge and a foreign business (real table)', { timeout: 60000 }, async t => {
     const pool = await createChildrenDatabase(t);
@@ -357,4 +361,55 @@ test('a child in an education group or attendance stays when the lead drops it (
     assert.equal((await pool.query('SELECT 1 FROM education_group_members')).rowCount, 1);
     await sync([a, b]);
     assert.deepEqual(await childIds(pool, 2), kept, 'a returned child gets the same row back');
+});
+
+test('removing children on the card: education is explained, a removal survives lead saves and a merge (real tables)', { timeout: 60000 }, async t => {
+    const pool = await createChildrenDatabase(t);
+    const [a, b] = ['A', 'B'].map(letter => ({ name: 'Fixture ' + letter }));
+    await syncLeadChildren(pool, 2, [a, b]);
+    const before = await childIds(pool, 2);
+    await pool.query(`INSERT INTO education_groups (id, business_context, name, capacity) VALUES (1, 'event_genix', 'Fixture group', 10)`);
+    await pool.query("INSERT INTO education_group_members (business_context, group_id, child_id, start_date) VALUES ('event_genix', 1, $1, '2026-01-01')", [before['Fixture B']]);
+
+    await assert.rejects(editCardChildren({ pool }, 2, [{ ...a, note: 'edited' }]), error => error.status === 409
+        && error.code === 'CUSTOMER_CHILD_IN_USE' && error.details.childId === Number(before['Fixture B']) && /«Fixture B»/.test(error.message));
+    assert.deepEqual(await childIds(pool, 2), before);
+    assert.equal((await pool.query('SELECT 1 FROM customer_child_removals')).rowCount, 0);
+
+    await editCardChildren({ pool }, 2, [b]);
+    await syncLeadChildren(pool, 2, [a, b]);
+    const { 'Fixture B': kept } = before;
+    assert.deepEqual(await childIds(pool, 2), { 'Fixture B': kept });
+    await mergeCustomers(pool, 1, 2, 'event_genix');
+    await syncLeadChildren(pool, 1, [a, b]);
+    assert.deepEqual(await childIds(pool, 1), { 'Fixture B': kept });
+});
+
+test('parallel saves neither duplicate a child nor block each other (real tables)', { timeout: 60000 }, async t => {
+    const pool = await createChildrenDatabase(t);
+    const child = { name: 'Fixture A', birthday: '2018-01-02' };
+    await Promise.all(Array.from({ length: 6 }, () => syncLeadChildren(pool, 1, [child])));
+    assert.equal((await listCustomerChildren(1, 'event_genix', { pool })).length, 1);
+
+    // The card holds the customer first; the lead save updates the customer last.
+    await syncLeadChildren(pool, 2, [child]);
+    const [card, lead] = [await pool.connect(), await pool.connect()];
+    try {
+        await card.query('BEGIN');
+        await lead.query('BEGIN');
+        await card.query('SELECT phone FROM customers WHERE id = 2 FOR UPDATE');
+        const leadSave = replaceCustomerChildren(2, [child], 'event_genix', { sourceKind: 'lead_celebrant', sourceLeadId: 10 }, { client: lead })
+            .then(() => lead.query("UPDATE customers SET child_name = 'Fixture A' WHERE id = 2"))
+            .then(() => lead.query('COMMIT'));
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const cardSave = editCardChildren({ client: card }, 2, [{ ...child, note: 'card' }]).then(() => card.query('COMMIT'));
+        const results = await Promise.allSettled([leadSave, cardSave]);
+        assert.deepEqual(results.map(result => result.reason?.code || result.status), ['fulfilled', 'fulfilled']);
+    } finally {
+        await Promise.all([card, lead].map(client => client.query('ROLLBACK').catch(() => {})));
+        card.release();
+        lead.release();
+    }
+    const saved = await listCustomerChildren(2, 'event_genix', { pool });
+    assert.deepEqual(saved.map(row => [row.name, row.note]), [['Fixture A', 'card']]);
 });

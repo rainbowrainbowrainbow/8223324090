@@ -397,6 +397,108 @@ Object.assign(CHECKS, {
     }
 });
 
+const STORY = 'Приїдемо о 14.30. Торт забере Леся, свічки вже в залі! Чи потрібен другий аніматор?\nАдреса: вул. Садова, 5';
+Object.assign(CHECKS, {
+    async 'a sentence can be quoted by itself'(run) {
+        for (const [device, dark] of [['phone', false], ['phone', true], ['small', false]]) {
+            const page = await run({ messages: { 1: [...LONG.slice(0, 20), message(21, STORY), message(22, STORY, { userId: ME }), message(23, 'Одне речення')] }, device, dark });
+            for (const id of [1021, 1022]) {
+                await place(page, id);
+                await longPress(page, await textPoint(page, id));
+                await page.locator('#chatContextMenu [data-action="quote-part"]').click();
+                assert.equal(await page.locator('.chat-quote-part').count(), 4);
+                await page.waitForTimeout(500);
+                const fit = await page.locator('.chat-quote-picker').evaluate((el) => {
+                    const list = document.getElementById('chatMessages').getBoundingClientRect();
+                    const r = el.getBoundingClientRect();
+                    return r.top >= list.top - 1 && r.bottom <= list.bottom + 1 && el.scrollWidth <= el.clientWidth &&
+                        [...el.querySelectorAll('button')].every((b) => b.getBoundingClientRect().height >= 44);
+                });
+                assert.ok(fit, `${device}: the list of sentences is on screen`);
+                await shot(page, `quote-pick-${id}-${device}${dark ? '-dark' : ''}`);
+                await page.locator('.chat-quote-part').nth(1).tap();
+                assert.equal(await page.locator('.is-picking-quote').count(), 0);
+                assert.equal(await page.textContent('#chatReplyContent'), 'Торт забере Леся, свічки вже в залі!');
+            }
+            await page.fill('#chatInput', 'Добре');
+            await shot(page, `quote-reply-${device}${dark ? '-dark' : ''}`);
+            await page.locator('#chatSendBtn').click();
+            await page.waitForTimeout(400);
+            const sent = JSON.parse(page.log.find((r) => /channels\/1\/messages$/.test(r.path)).body);
+            assert.deepEqual([sent.replyTo, sent.replyQuote], ['1022', 'Торт забере Леся, свічки вже в залі!']);
+            await live(page, 'chat:message', { channelId: 1, message: message(24, 'Чекаємо', { ...quoteOf(message(21, STORY)), userId: 3, metadata: { quote: { text: 'Чи потрібен другий аніматор?' } } }) });
+            await place(page, 1024);
+            assert.equal(await page.textContent(bubble(1024) + ' .chat-reply-block-text'), 'Чи потрібен другий аніматор?');
+            await shot(page, `quote-shown-${device}${dark ? '-dark' : ''}`);
+            await place(page, 1023);
+            await longPress(page, await textPoint(page, 1023));
+            await page.waitForSelector('#chatContextMenu [data-action="reply"]:visible');
+            assert.equal(await page.locator('#chatContextMenu [data-action="quote-part"]').isVisible(), false, 'one sentence is quoted whole');
+        }
+        const page = await run({ messages: { 1: [message(1, STORY)] }, device: 'computer' });
+        const at = await page.locator(bubble(1001) + ' .chat-bubble-content').evaluate((el) => {
+            const range = document.createRange();
+            const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+            range.setStart(node, node.data.indexOf('свічки'));
+            range.setEnd(node, node.data.indexOf(' в залі'));
+            getSelection().removeAllRanges();
+            getSelection().addRange(range);
+            const r = range.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        });
+        await page.mouse.click(at.x, at.y, { button: 'right' });
+        const item = page.locator('#chatContextMenu [data-action="quote-part"]');
+        assert.equal((await item.innerText()).trim(), 'Цитувати виділене');
+        await shot(page, 'quote-selection-computer');
+        await item.click();
+        assert.equal(await page.textContent('#chatReplyContent'), 'свічки вже');
+        // Escape leaves the list of sentences and keeps the message.
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => getSelection().removeAllRanges());
+        await page.mouse.click(at.x, at.y, { button: 'right' });
+        await item.click();
+        await page.waitForSelector('.chat-quote-picker');
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('.chat-quote-picker').count(), 0);
+        assert.equal(await page.locator(bubble(1001) + ' .chat-bubble-content').isVisible(), true);
+    },
+
+    async 'the arrows edit the last message and walk through the chats'(run) {
+        const page = await run({ messages: { 1: LONG, 2: [message(50, 'На кухні', { channelId: 2 })] }, device: 'computer' });
+        const current = () => page.locator('.chat-channel-item.active').getAttribute('data-channel-id');
+        const order = await page.locator('.chat-channel-item:visible').evaluateAll((rows) => rows.map((row) => row.dataset.channelId));
+        const start = order.indexOf(await current());
+        await page.focus('#chatInput');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await page.inputValue('#chatInput'), 'Повідомлення 25');
+        await page.keyboard.press('End');
+        await page.keyboard.type(' і ще');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(200);
+        assert.deepEqual(page.log.filter((r) => r.method === 'PUT').map((r) => r.path), ['/api/chat/messages/1025']);
+        await page.fill('#chatInput', 'перший\nдругий');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await page.locator('#chatEditPreview').isVisible(), false, 'inside a text the arrow moves the cursor');
+        for (let i = start + 1; i < order.length; i++) {
+            await page.keyboard.press('Alt+ArrowDown');
+            await page.waitForTimeout(250);
+            assert.equal(await current(), order[i]);
+            assert.equal(await page.evaluate(() => document.activeElement.id), 'chatInput');
+        }
+        await page.keyboard.press('Alt+ArrowDown');
+        await page.waitForTimeout(200);
+        assert.equal(await current(), order[order.length - 1], 'the list ends');
+        for (let i = order.length - 2; i >= start; i--) { await page.keyboard.press('Alt+ArrowUp'); await page.waitForTimeout(250); }
+        assert.equal(await current(), order[start]);
+        assert.equal(await page.inputValue('#chatInput'), 'перший\nдругий', 'the draft waited');
+        await page.fill('#chatInput', '');
+        await page.locator('#chatInput').pressSequentially('@');
+        await page.keyboard.press('Alt+ArrowDown');
+        await page.waitForTimeout(200);
+        assert.equal(await current(), order[start], 'an open list keeps its arrows');
+    }
+});
+
 async function main() {
     const browser = await T.requirePlaywright().chromium.launch();
     const { server, url } = await serve();

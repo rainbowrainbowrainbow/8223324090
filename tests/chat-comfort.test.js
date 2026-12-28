@@ -209,3 +209,97 @@ describe('mentions nobody looked at', () => {
         assert.deepEqual(marks(), ['8']);
     });
 });
+
+describe('a quoted part', () => {
+    const TEXT = 'Приїду на вул. Садову о 14.30. Торт уже везуть! Свічки?\nДякую @maria.k';
+
+    it('is one sentence or line, never half of an address', () => {
+        assert.deepEqual(H.textParts(TEXT), ['Приїду на вул. Садову о 14.30.', 'Торт уже везуть!', 'Свічки?', 'Дякую @maria.k']);
+        assert.deepEqual(H.textParts('Одне слово'), ['Одне слово']);
+        assert.deepEqual(H.textParts('...\n\n!'), []);
+        for (const part of H.textParts(TEXT)) assert.equal(H.quotedPart(TEXT, part), part);
+    });
+
+    it('is stored only when the message has it', () => {
+        assert.equal(H.quotedPart(TEXT, 'Торта не буде'), '');
+        assert.equal(H.quotedPart(TEXT, { text: 'Торт' }), '');
+        assert.equal(H.quotedPart(TEXT, 'Свічки?  Дякую'), 'Свічки? Дякую');
+        const long = 'а'.repeat(299) + '😀 кінець';
+        assert.equal(H.quotedPart(long, long), 'а'.repeat(299), 'half of an emoji is cut off');
+    });
+
+    const reply = (extra = {}) => message(12, 2, {
+        replyTo: 11, replyContent: TEXT, replyUserId: OTHER, replyUsername: 'other', metadata: { quote: { text: 'Торт уже везуть!' } }, ...extra
+    });
+    const quote = (chat, id = 12) => chat.bubble(id).querySelector('.chat-reply-block-text').textContent;
+
+    it('is shown, follows an edit of the original and goes with it', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        await chat.open(channel(7), [message(11, 1, { userId: OTHER, content: TEXT }), reply()]);
+        assert.equal(quote(chat), 'Торт уже везуть!');
+        const edit = (content) => chat.receive.handleChatEvent({ eventType: 'chat:edit', payload: { channelId: 7, messageId: 11, content } });
+        edit('Торта не буде');
+        assert.equal(quote(chat), 'Торта не буде', 'a part that is gone is not put into somebody\'s mouth');
+        edit(TEXT);
+        assert.equal(quote(chat), 'Торт уже везуть!');
+        chat.receive.handleChatEvent({ eventType: 'chat:delete', payload: { channelId: 7, messageId: 11 } });
+        assert.equal(quote(chat), 'Повідомлення видалено');
+        assert.doesNotMatch(chat.bubble(12).outerHTML, /везуть/);
+    });
+
+    it('is picked from the menu and travels with the message and the draft', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        const [one, two] = [channel(7), channel(8)];
+        chat.receive.setChannels([one, two]);
+        chat.serve(two, []);
+        await chat.open(one, [message(11, 1, { userId: OTHER, content: TEXT })]);
+        chat.bubble(11).dispatchEvent(new chat.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
+        chat.doc.querySelector('#chatContextMenu [data-action="quote-part"]').click();
+        const parts = [...chat.bubble(11).querySelectorAll('.chat-quote-part')];
+        assert.equal(parts.length, 4);
+        parts[1].click();
+        assert.equal(chat.doc.querySelector('.chat-quote-picker'), null);
+        const preview = () => chat.doc.getElementById('chatReplyContent').textContent;
+        assert.equal(preview(), 'Торт уже везуть!');
+        await chat.receive.selectChannel(two);
+        chat.serve(one, [message(11, 1, { userId: OTHER, content: TEXT })]);
+        await chat.receive.selectChannel(one);
+        assert.equal(preview(), 'Торт уже везуть!');
+        type(chat, 'Чудово');
+        chat.doc.getElementById('chatSendBtn').click();
+        await chat.flush();
+        const [sent] = chat.sent('POST', /\/channels\/7\/messages$/);
+        const body = typeof sent.body === 'string' ? JSON.parse(sent.body) : sent.body;
+        assert.deepEqual([body.replyTo, body.replyQuote], ['11', 'Торт уже везуть!']);
+    });
+});
+
+describe('the keyboard', () => {
+    const press = (chat, key, extra = {}) => {
+        const event = new chat.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra });
+        chat.doc.getElementById('chatInput').dispatchEvent(event);
+        return event.defaultPrevented;
+    };
+    const editing = (chat) => chat.doc.getElementById('chatEditPreview').style.display === 'flex';
+
+    it('arrow up in an empty field edits the last own message that can be edited', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        await chat.open(channel(7), [
+            message(11, 1, { userId: ME, content: 'перше' }), message(12, 2, { userId: ME, content: 'моє останнє' }),
+            message(13, 3, { userId: ME, content: 'чуже', metadata: { forwarded: { fromMessageId: 1 } } }), message(14, 4, { userId: OTHER })
+        ]);
+        type(chat, 'х');
+        assert.equal(press(chat, 'ArrowUp'), false, 'in a text it stays an arrow');
+        type(chat, '');
+        assert.equal(press(chat, 'ArrowUp', { shiftKey: true }), false);
+        assert.equal(editing(chat), false);
+        assert.equal(press(chat, 'ArrowUp'), true);
+        assert.equal(chat.doc.getElementById('chatInput').value, 'моє останнє');
+        assert.equal(editing(chat), true);
+        press(chat, 'Escape');
+        assert.deepEqual([editing(chat), chat.doc.getElementById('chatInput').value], [false, '']);
+    });
+});

@@ -68,6 +68,7 @@
                 username: reply.username || '',
                 content: String(reply.content || '').slice(0, MAX_QUOTE)
             };
+            if (reply.quote) entry.reply.quote = reply.quote;
         }
         return entry;
     }
@@ -75,7 +76,7 @@
     // Same content, same signature: the time of saving does not make a draft different.
     function signature(entry) {
         if (!entry) return '';
-        return JSON.stringify([entry.text || '', entry.fileName || '', entry.reply ? String(entry.reply.id) : '']);
+        return JSON.stringify([entry.text || '', entry.fileName || '', entry.reply ? String(entry.reply.id) + (entry.reply.quote ? ' ' + entry.reply.quote : '') : '']);
     }
 
     // Short name of a draft version for the "line" of an entry.

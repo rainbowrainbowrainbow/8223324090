@@ -115,6 +115,7 @@
         if (copy.replyDeleted || (deletedIds && copy.replyTo && deletedIds[copy.replyTo])) {
             copy.replyDeleted = true;
             copy.replyContent = null;
+            if (copy.metadata && copy.metadata.quote) copy.metadata = Object.assign({}, copy.metadata, { quote: null });
             copy.replyUsername = null;
             copy.replyUserId = null;
             copy.replyShortName = null;

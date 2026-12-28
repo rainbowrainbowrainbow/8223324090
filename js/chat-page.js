@@ -383,7 +383,7 @@
     }
 
     function _sameReply(a, b) {
-        return !!a && !!b && String(a.id) === String(b.id);
+        return !!a && !!b && String(a.id) === String(b.id) && (a.quote || '') === (b.quote || '');
     }
 
     // The text, its quote and its file are now in the outbox: drop exactly these from the draft of
@@ -2144,7 +2144,11 @@
                     e.stopPropagation();
                 }
             }
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing && _editLastMessage()) {
+                e.preventDefault();
+                return;
+            }
+            if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey) {
                 var popup = document.getElementById('chatMentionPopup');
                 if (popup && popup.classList.contains('visible')) {
                     e.preventDefault();
@@ -2347,6 +2351,7 @@
         if (caption) fields.caption = caption;
         if (opts.duration != null) fields.duration = String(opts.duration);
         if (reply) fields.replyTo = String(reply.id);
+        if (reply && reply.quote) fields.replyQuote = reply.quote;
         var clientMessageId = _newClientMessageId(opts.prefix || 'file');
 
         _queueingFiles.push(file);
@@ -3912,6 +3917,12 @@
             var trigger = current.el.querySelector('.chat-msg-actions [data-action="more"]');
             if (trigger) trigger.setAttribute('aria-expanded', 'false');
         } else if (current.node.classList.contains('chat-emoji-picker')) current.node.remove();
+        else if (current.node.classList.contains('chat-quote-picker')) {
+            _growMessage(current.el, function () {
+                current.node.remove();
+                current.el.classList.remove('is-picking-quote');
+            });
+        }
         if (!current.hover && current.node.classList.contains('chat-msg-actions') && _chatLayers) {
             setTimeout(_chatLayers.sync, 0);
         }
@@ -4092,6 +4103,16 @@
         };
     }
 
+    function _messageActions(msgEl) {
+        return ChatUiHelpers.messageMenuActions({
+            kind: msgEl.classList.contains('media-sticker') ? 'sticker' : msgEl.classList.contains('media-gif') ? 'gif' : msgEl.classList.contains('has-poll') ? 'poll' : '',
+            isOwn: msgEl.classList.contains('own'),
+            isDeleted: msgEl.classList.contains('is-deleted'),
+            isForwarded: msgEl.dataset.forwarded === '1',
+            hasThread: !!msgEl.querySelector('.chat-thread-badge')
+        }, _messageMenuChat());
+    }
+
     function _openMessageContextMenu(msgEl, e) {
         if (!msgEl || !_currentChannel || !_contextMenu) return;
         var msgId = msgEl.dataset.messageId;
@@ -4099,13 +4120,7 @@
         var msgUserId = msgEl.dataset.userId;
         var isOwn = msgEl.classList.contains('own');
         var hasThread = !!msgEl.querySelector('.chat-thread-badge');
-        var actions = ChatUiHelpers.messageMenuActions({
-            kind: msgEl.classList.contains('media-sticker') ? 'sticker' : msgEl.classList.contains('media-gif') ? 'gif' : msgEl.classList.contains('has-poll') ? 'poll' : '',
-            isOwn: isOwn,
-            isDeleted: msgEl.classList.contains('is-deleted'),
-            isForwarded: msgEl.dataset.forwarded === '1',
-            hasThread: hasThread
-        }, _messageMenuChat());
+        var actions = _messageActions(msgEl);
         if (!actions.length || !_validMessage(msgEl)) { _dismissMessage(); return; }
         var canReact = actions.indexOf('react') !== -1;
         // Direct entry (right-click / long press) has no quick bar. Keep fallbacks there.
@@ -4124,6 +4139,7 @@
         _contextMenu.querySelectorAll('[data-action]').forEach(function (item) {
             item.style.display = actions.indexOf(item.dataset.action) === -1 ? 'none' : 'flex';
         });
+        _paintQuoteAction(msgEl, actions.indexOf('reply') !== -1);
         // A divider belongs to the item below it.
         _contextMenu.querySelectorAll('.chat-context-divider').forEach(function (divider) {
             var next = divider.nextElementSibling;
@@ -4227,6 +4243,9 @@
                 case 'reply':
                     _startReplyFromContext();
                     break;
+                case 'quote-part':
+                    _quotePartFromContext();
+                    break;
                 case 'edit':
                     _startEdit();
                     break;
@@ -4287,7 +4306,74 @@
     }
 
     // The menu and the swipe answer a message through here. A deleted message has nothing to answer.
-    function _replyToBubble(el) {
+    // ==========================================
+    // QUOTE A PART OF A MESSAGE
+    // ==========================================
+
+    function _messageRawText(el) {
+        var contentEl = el.querySelector('.chat-bubble-content');
+        return contentEl ? _plainMessageText(el, contentEl) : '';
+    }
+
+    // Text marked with the mouse inside this very message.
+    function _selectedPart(el) {
+        var selection = window.getSelection && window.getSelection();
+        var contentEl = el.querySelector('.chat-bubble-content');
+        if (!selection || !contentEl || !contentEl.contains(selection.anchorNode) || !contentEl.contains(selection.focusNode)) return '';
+        return ChatUiHelpers.quotedPart(_messageRawText(el), selection.toString());
+    }
+
+    function _paintQuoteAction(el, canReply) {
+        var item = _contextMenu.querySelector('[data-action="quote-part"]');
+        _contextMsg.quote = canReply ? _selectedPart(el) : '';
+        item.style.display = _contextMsg.quote || (canReply && ChatUiHelpers.textParts(_messageRawText(el)).length > 1) ? 'flex' : 'none';
+        item.querySelector('span').textContent = _contextMsg.quote ? 'Цитувати виділене' : 'Цитувати частину';
+    }
+
+    function _quotePartFromContext() {
+        if (!_contextMsg) return;
+        if (_contextMsg.quote) _replyToBubble(_contextMsg.el, _contextMsg.quote);
+        else _pickQuotePart(_contextMsg.el);
+    }
+
+    // The message turns into its sentences: a tap on one quotes it.
+    function _pickQuotePart(el) {
+        var contentEl = _validMessage(el) && el.querySelector('.chat-bubble-content');
+        if (!contentEl) return;
+        var picker = document.createElement('div');
+        picker.className = 'chat-quote-picker';
+        picker.setAttribute('role', 'group');
+        picker.setAttribute('aria-label', 'Вибери речення для цитати');
+        picker.innerHTML = '<div class="chat-quote-title" aria-hidden="true">Вибери речення</div>';
+        ChatUiHelpers.textParts(_messageRawText(el)).forEach(function (part) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'chat-quote-part';
+            btn.textContent = ChatUiHelpers.nameMentions(_clean(part), _mentionName);
+            btn.addEventListener('click', function () {
+                _closeMessageSurface(false);
+                _replyToBubble(el, ChatUiHelpers.quotedPart(_messageRawText(el), part));
+            });
+            picker.appendChild(btn);
+        });
+        var cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'chat-quote-cancel';
+        cancel.textContent = 'Скасувати';
+        cancel.addEventListener('click', function () { _closeMessageSurface(true); });
+        picker.appendChild(cancel);
+
+        _closeMessageSurface(false);
+        _growMessage(el, function () {
+            el.classList.add('is-picking-quote');
+            _textBlock(contentEl).before(picker);
+        });
+        picker.scrollIntoView({ block: 'nearest' });
+        _claimMessage(el, picker, false); // after the scroll: a later one closes the list
+        picker.querySelector('button').focus({ preventScroll: true });
+    }
+
+    function _replyToBubble(el, quote) {
         if (!el.dataset.messageId || el.classList.contains('is-deleted')) return;
         var contentEl = el.querySelector('.chat-bubble-content');
         var usernameEl = el.querySelector('.chat-bubble-username');
@@ -4297,6 +4383,7 @@
             userId: el.dataset.userId,
             // A photo or a sticker has no text block: the stored stand-in («📷 Фото») names it.
             content: contentEl ? contentEl.textContent : (el._rawText || el.dataset.fileName || ''),
+            quote: quote || '',
             displayName: name,
             username: name
         });
@@ -5065,6 +5152,20 @@
         }
     }
 
+    // Arrow up in an empty field: the person's last message that can be edited. False leaves the key alone.
+    function _editLastMessage() {
+        var input = document.getElementById('chatInput');
+        if (!input || input.value || _editingMsg || _replyTo || _pendingFile || _missingFile || _selfDestructMode || _slashOpen()) return false;
+        var own = Array.from(document.querySelectorAll('#chatMessages .chat-message.own')).reverse().find(function (el) {
+            return _validMessage(el) && el.querySelector('.chat-bubble-content') && _messageActions(el).indexOf('edit') !== -1;
+        });
+        if (!own) return false;
+        _contextMsg = { id: own.dataset.messageId, isOwn: true, el: own, userId: own.dataset.userId };
+        _startEdit();
+        own.scrollIntoView({ block: 'nearest' });
+        return true;
+    }
+
     // Leaves edit mode. The textarea gets back the draft from before the edit;
     // outside edit mode it is never touched (Escape must not erase typed text).
     function _cancelEdit() {
@@ -5161,6 +5262,7 @@
             if (msg.replyTo != null && String(msg.replyTo) === id) {
                 msg.replyDeleted = true;
                 msg.replyContent = null;
+                if (msg.metadata && msg.metadata.quote) msg.metadata = Object.assign({}, msg.metadata, { quote: null });
                 msg.replyUsername = null;
             }
         });
@@ -5183,6 +5285,26 @@
         return _truncate(ChatUiHelpers.nameMentions(_clean(text), _mentionName), max);
     }
 
+    // The quoted piece while the original still has it, otherwise the original as it reads now.
+    function _paintQuoteText(block, content) {
+        var part = ChatUiHelpers.quotedPart(content, block.dataset.part);
+        var snippet = _quoteText(part || content, part ? 300 : 60);
+        block.classList.toggle('is-part', Boolean(part));
+        block.querySelector('.chat-reply-block-text').textContent = snippet;
+        block.setAttribute('aria-label', 'Перейти до повідомлення. ' + block.title + '. ' + snippet);
+    }
+
+    // The original was edited: every quote of it on the screen and in the saved history follows.
+    function _repaintQuotes(id, content) {
+        _historyMessages.forEach(function (msg) {
+            if (String(msg.replyTo) === id && !msg.replyDeleted) msg.replyContent = content;
+        });
+        document.querySelectorAll('#chatMessages button.chat-reply-block').forEach(function (block) {
+            if (block.dataset.replyTo !== id) return;
+            _growMessage(block.closest('.chat-message'), function () { _paintQuoteText(block, content); });
+        });
+    }
+
     // The quoted message above a reply. Works for every kind of message, files included.
     function _quoteHtml(msg) {
         if (msg.deletedAt || !msg.replyTo || !(msg.replyContent || msg.replyDeleted)) return '';
@@ -5196,8 +5318,11 @@
                 '<div class="chat-reply-block-text">Повідомлення видалено</div></div>';
         }
         var who = author.name + (author.job ? ', ' + author.job : '');
-        var snippet = _quoteText(msg.replyContent, 60);
-        return '<button type="button" class="chat-reply-block" data-reply-to="' + target +
+        var quoted = msg.metadata && msg.metadata.quote && msg.metadata.quote.text || '';
+        var part = ChatUiHelpers.quotedPart(msg.replyContent, quoted);
+        var snippet = _quoteText(part || msg.replyContent, part ? 300 : 60);
+        return '<button type="button" class="chat-reply-block' + (part ? ' is-part' : '') + '" data-reply-to="' + target +
+            (quoted ? '" data-part="' + _esc(quoted) : '') +
             '" title="' + _esc(who) + '" aria-label="Перейти до повідомлення. ' + _esc(who + '. ' + snippet) + '">' +
             '<span aria-hidden="true" class="chat-reply-block-avatar chat-avatar-color-' + _colorIdx(author.id || 0) + '">' + renderPersonAvatar(author.avatarUrl, author.name) + '</span>' +
             '<span class="chat-reply-block-body"><span class="chat-reply-block-user">' + _personNameHtml(author, 'chat-reply-job') + '</span>' +
@@ -7406,6 +7531,7 @@
         var msgData = {
             content: content,
             replyTo: sendReply ? sendReply.id : null,
+            replyQuote: sendReply && sendReply.quote || undefined,
             clientMessageId: _newClientMessageId('msg')
         };
         if (_isAssistantDialogChannel(sendChannel)) {
@@ -7434,7 +7560,7 @@
                 clientMessageId: msgData.clientMessageId,
                 path: '/channels/' + sendChannel.id + '/messages',
                 body: msgData,
-                preview: Object.assign({ content: content, metadata: msgData.metadata || null }, _replyPreview(sendReply))
+                preview: Object.assign({ content: content }, _replyPreview(sendReply, msgData.metadata))
             });
         } finally {
             _sendInFlight = false;
@@ -7682,10 +7808,13 @@
     // ==========================================
 
     // What an outbox bubble needs to show the quote before the server answers.
-    function _replyPreview(reply) {
-        return reply
-            ? { replyTo: reply.id, replyContent: reply.content || '', replyUserId: reply.userId, replyUsername: reply.displayName || reply.username || '' }
-            : {};
+    function _replyPreview(reply, metadata) {
+        if (!reply) return { metadata: metadata || null };
+        return {
+            replyTo: reply.id, replyContent: reply.quote || reply.content || '',
+            replyUserId: reply.userId, replyUsername: reply.displayName || reply.username || '',
+            metadata: reply.quote ? Object.assign({}, metadata, { quote: { text: reply.quote } }) : metadata || null
+        };
     }
 
     function _startReply(msg) {
@@ -7707,7 +7836,7 @@
             replyAvatar.innerHTML = renderPersonAvatar(author.avatarUrl, author.name);
         }
         var replyContent = document.getElementById('chatReplyContent');
-        if (replyContent) replyContent.textContent = _quoteText(msg.content, 100);
+        if (replyContent) replyContent.textContent = _quoteText(msg.quote || msg.content, 100);
     }
 
     function _cancelReply() {
@@ -8048,6 +8177,7 @@
         var stored = await _apiTimed('POST', '/channels/' + channel.id + '/schedule', {
             content: content,
             replyTo: reply ? reply.id : null,
+            replyQuote: reply && reply.quote || undefined,
             scheduledAt: date.toISOString(),
             clientMessageId: key
         });
@@ -9667,10 +9797,12 @@
         _updateHistoryMessage(messageId, { content: content, editedAt: editedAt || new Date().toISOString() });
         if (_replyTo && String(_replyTo.id) === String(messageId)) {
             _replyTo.content = content;
+            _replyTo.quote = ChatUiHelpers.quotedPart(content, _replyTo.quote);
             var quote = document.getElementById('chatReplyContent');
-            if (quote) quote.textContent = _quoteText(content, 100);
+            if (quote) quote.textContent = _quoteText(_replyTo.quote || content, 100);
             _composerSaveSoon();
         }
+        _repaintQuotes(String(messageId), content);
         var msgEl = document.querySelector('.chat-message[data-message-id="' + String(messageId).replace(/"/g, '') + '"]');
         if (!msgEl || msgEl.classList.contains('is-deleted')) return;
         msgEl._rawText = content;
@@ -10824,8 +10956,9 @@
         if (entry.kind === 'upload') {
             patch.fields = Object.assign({}, entry.fields);
             delete patch.fields.replyTo;
+            delete patch.fields.replyQuote;
         } else {
-            patch.body = Object.assign({}, entry.body, { replyTo: null });
+            patch.body = Object.assign({}, entry.body, { replyTo: null, replyQuote: undefined });
         }
         store.update(clientMessageId, patch).then(function () {
             var el = _findOutboxEl(clientMessageId);
@@ -11499,6 +11632,24 @@
             }
         });
     }
+
+    var SIDE_PANELS = ['search', 'thread', 'panel', 'chat-list']; // everything else covers the chat
+    // Alt+Up and Alt+Down open the neighbour in the list as it is shown, and typing goes on there.
+    document.addEventListener('keydown', function (e) {
+        if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+        var input = document.getElementById('chatInput');
+        if (e.target !== input && e.target.closest('input,textarea,select,[contenteditable="true"],[role="dialog"]')) return;
+        if (!channelsList || !_currentChannel || _chatLayers.openNames().some(function (name) { return SIDE_PANELS.indexOf(name) === -1; })) return;
+        var rows = Array.from(channelsList.querySelectorAll('.chat-channel-item')).filter(function (row) { return row.getClientRects().length; });
+        var at = rows.findIndex(function (row) { return row.dataset.channelId === String(_currentChannel.id); });
+        var next = rows[at + (e.key === 'ArrowUp' ? -1 : 1)];
+        if (at === -1) return;
+        e.preventDefault(); // also at the end of the list: the text cursor must not jump instead
+        if (!next) return;
+        next.scrollIntoView({ block: 'nearest' });
+        next.click();
+        if (input) input.focus();
+    });
 
     // Escape and Back close the panel opened last and give the focus back to what opened it.
     // The unfinished message is never touched here.

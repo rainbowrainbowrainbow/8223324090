@@ -12,7 +12,7 @@ const {
 const { isListedChatChannel } = require('./chatListing');
 const { attachPolls } = require('./chatPolls');
 const { departmentLabel, staffPositionSql } = require('./staffPosition');
-const { mentionedLogins, shortPersonName } = require('../js/chat-ui-helpers');
+const { mentionedLogins, quotedPart, shortPersonName } = require('../js/chat-ui-helpers');
 
 const log = createLogger('Chat');
 
@@ -64,6 +64,14 @@ const REPLY_JOIN = `LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.cha
         LEFT JOIN users ru ON ru.id = rm.user_id
         ${staffCardJoin('ru', 'rs')}`;
 
+function messageMetadata(row, quoteHidden) {
+    const metadata = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
+    if (!metadata || !metadata.quote) return metadata || null;
+    if (!quoteHidden && (row.reply_content === undefined || quotedPart(row.reply_content, metadata.quote.text))) return metadata;
+    const { quote, ...rest } = metadata; // words taken out of the original leave its quotes too
+    return Object.keys(rest).length ? rest : null;
+}
+
 // snake_case → camelCase for API responses. A deleted message keeps its place, not its content.
 function mapMessageRow(row) {
     const deleted = Boolean(row.deleted_at);
@@ -92,7 +100,7 @@ function mapMessageRow(row) {
         username: row.username,
         displayName: row.display_name || row.username,
         avatarUrl: row.avatar_url || null,
-        metadata: row.metadata && !deleted ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) : null,
+        metadata: deleted ? null : messageMetadata(row, quoteHidden),
         threadRootId: row.thread_root_id || null,
         threadReplyCount: row.thread_reply_count || 0,
         expiresAt: row.expires_at || null,
@@ -458,15 +466,20 @@ async function getActiveChatBlock(channelId, userId, db = pool) {
     }
 }
 
-/** A quote must point at a live message of the same channel, checked inside the send transaction. */
-async function requireLiveReply(client, channelId, replyTo) {
-    if (replyTo == null) return;
-    const parent = await client.query(`SELECT id FROM chat_messages
+/**
+ * A quote must point at a live message of the same channel, checked inside the send transaction.
+ * Returns the metadata to store: a quoted piece stays only when the message really contains it.
+ */
+async function requireLiveReply(client, channelId, replyTo, { metadata = null, replyQuote = null } = {}) {
+    if (replyTo == null) return metadata;
+    const parent = await client.query(`SELECT id, content FROM chat_messages
         WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL AND is_scheduled IS DISTINCT FROM TRUE
           AND (expires_at IS NULL OR expires_at > NOW())`, [replyTo, channelId]);
     if (parent.rows.length !== 1) {
         throw Object.assign(new Error('Invalid channel reply'), { statusCode: 400, code: 'reply_unavailable' });
     }
+    const text = quotedPart(parent.rows[0].content, replyQuote);
+    return text ? { ...metadata, quote: { text } } : metadata;
 }
 
 /**
@@ -515,7 +528,7 @@ async function sendMessage(channelId, userId, options) {
             return { message: await loadFullMessage(pool, existingId), mentionedUserIds: [], duplicate: true };
         }
 
-        await requireLiveReply(client, channelId, replyTo);
+        const storedMetadata = await requireLiveReply(client, channelId, replyTo, { metadata, replyQuote: options?.replyQuote });
 
         // Get next seq (within transaction, UNIQUE constraint prevents dupes)
         const seqResult = await client.query(
@@ -528,7 +541,7 @@ async function sendMessage(channelId, userId, options) {
             INSERT INTO chat_messages (channel_id, user_id, seq, content, reply_to, client_message_id, metadata, content_type)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING *
-        `, [channelId, userId, seq, content, replyTo || null, clientMessageId, metadata ? JSON.stringify(metadata) : null, storedContentType]);
+        `, [channelId, userId, seq, content, replyTo || null, clientMessageId, storedMetadata ? JSON.stringify(storedMetadata) : null, storedContentType]);
         const msg = msgResult.rows[0];
 
         const mentionedUserIds = await storeMentions(client, {
@@ -583,7 +596,7 @@ async function sendFileMessage(channelId, userId, content, contentType, metadata
             return { message: await loadFullMessage(pool, existingId), mentionedUserIds: [], duplicate: true };
         }
 
-        await requireLiveReply(client, channelId, replyTo);
+        metadata = await requireLiveReply(client, channelId, replyTo, { metadata, replyQuote: options?.replyQuote });
 
         const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
         const seq = seqResult.rows[0].seq;
@@ -640,7 +653,7 @@ async function sendFileMessageWithUpload(channelId, userId, content, contentType
             return { message: await loadFullMessage(client, existingId), mentionedUserIds: [], storage: null, duplicate: true };
         }
 
-        await requireLiveReply(client, channelId, replyTo);
+        metadata = await requireLiveReply(client, channelId, replyTo, { metadata, replyQuote: upload?.replyQuote });
 
         const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
         const seq = seqResult.rows[0].seq;

@@ -17,6 +17,7 @@
     }
     var _chatBoundScope = _chatScopeKey();
     function _invalidateChatWorkspace(reload) {
+        _resetChatMenus();
         _chatContextEpoch++;
         clearTimeout(_channelListRefreshTimer);
         _channelListRefreshTimer = 0;
@@ -1296,6 +1297,7 @@
         var emptyHeader = document.querySelector('.chat-header');
         if (emptyHeader) emptyHeader.removeAttribute('data-chat-kind');
         if (_currentChannel) _leaveChannelUnlessListed(_currentChannel.id);
+        _resetChatMenus();
         _currentChannel = null;
         _setChatComposerEnabled(false);
     }
@@ -2013,6 +2015,7 @@
         });
     }
 
+    var _closeChatMoreMenu = function () { return false; };
     _initChatWorkspaceUI();
 
     // Input handlers
@@ -3171,7 +3174,6 @@
     }
 
     var _chatPanelState = { active: null };
-    var _closeChatMoreMenu = function () { return false; };
     var _panelOpener = null;
     // Safari does not focus a clicked button, so document.activeElement alone does not name the opener.
     var _lastPressed = null;
@@ -3792,11 +3794,138 @@
 
     // Context menu (right-click on messages)
     var _contextMenu = document.getElementById('chatContextMenu');
+    // One owner for the quick bar, message menu and reaction picker. A hover
+    // never takes a history entry. A tap or keyboard opening participates in ChatLayers.
+    var _messageSurface = null;
+    var _cancelMessagePress = function () {};
+    var _returningToMessage = false;
+    var _extra = document.getElementById('chatContextExtra');
+    var _moreActions = document.getElementById('chatContextMore');
+
+    function _validMessage(el) {
+        return el && el.isConnected && _currentChannel && el.dataset.messageId && el.dataset.messageId !== 'null' &&
+            !el.matches('.is-pending,.is-failed,.is-deleted') &&
+            (!el.dataset.messageChannel || el.dataset.messageChannel === String(_currentChannel.id));
+    }
+
+    function _closeMessageSurface(restore) {
+        _cancelMessagePress();
+        if (!_messageSurface && !_reactionDetailTimeout && !_activeReactionDetail) return;
+        clearTimeout(_reactionDetailTimeout);
+        _reactionDetailTimeout = null;
+        if (_activeReactionDetail) _activeReactionDetail.remove();
+        _activeReactionDetail = null;
+        var current = _messageSurface;
+        if (!current) return;
+        _messageSurface = null;
+        current.el.classList.remove('show-actions');
+        if (current.node === _contextMenu) {
+            _contextMenu.style.display = 'none';
+            _extra.hidden = true;
+            _moreActions.setAttribute('aria-expanded', 'false');
+            var trigger = current.el.querySelector('.chat-msg-actions [data-action="more"]');
+            if (trigger) trigger.setAttribute('aria-expanded', 'false');
+        } else if (current.node.classList.contains('chat-emoji-picker')) current.node.remove();
+        if (!current.hover && current.node.classList.contains('chat-msg-actions') && _chatLayers) {
+            setTimeout(_chatLayers.sync, 0);
+        }
+        if (restore && _validMessage(current.el)) {
+            _returningToMessage = true;
+            current.el.focus({ preventScroll: true });
+            _returningToMessage = false;
+        }
+    }
+
+    // A queued scroll can arrive after opening, even before the first paint.
+    // Ignore it only for a known source with unchanged offsets and anchor.
+    function _menuScrollGuard(anchor) {
+        var rect = anchor.getBoundingClientRect();
+        var offsets = new Map();
+        [anchor, _messagesEl, channelsList].forEach(function (el) {
+            for (; el && !offsets.has(el); el = el.parentElement) {
+                offsets.set(el, { x: el.scrollLeft, y: el.scrollTop });
+            }
+        });
+        return function (target) {
+            var source = target === document ? document.scrollingElement || document.documentElement : target;
+            var start = offsets.get(source);
+            if (!start || !anchor.isConnected || start.x !== source.scrollLeft || start.y !== source.scrollTop) return false;
+            var now = anchor.getBoundingClientRect();
+            return now.left === rect.left && now.top === rect.top;
+        };
+    }
+
+    function _claimMessage(el, node, hover) {
+        _closeMessageSurface(false);
+        if (!hover) {
+            _closeChatMoreMenu(false);
+            _closeStatusPicker(false);
+            _closeWallpaperPicker();
+            _closeSchedulePopup(false);
+            _closeComposerPickers();
+            _closeMentionPopup();
+            _closeSlashPopup();
+        }
+        _messageSurface = { el: el, node: node, hover: hover, id: el.dataset.messageId, sameScroll: _menuScrollGuard(el) };
+    }
+
+    function _messageOutside(e) {
+        var current = _messageSurface;
+        if (!current || current.node.contains(e.target)) return;
+        if (current.node.classList.contains('chat-msg-actions') && current.el === e.target) return;
+        _closeMessageSurface(false);
+    }
+    ['pointerdown', 'click', 'focusin'].forEach(function (name) {
+        document.addEventListener(name, _messageOutside, true);
+    });
+    function _dismissMessage() { _closeMessageSurface(false); }
+    function _resetChatMenus() {
+        _dismissMessage();
+        _closeChatMoreMenu(false);
+        _closeStatusPicker(false);
+        _closeWallpaperPicker();
+        _closePlusMenu(false);
+    }
+    window.addEventListener('scroll', function (e) {
+        if (_messageSurface && _messageSurface.node.contains(e.target)) return;
+        if (e.target !== document && e.target !== document.body && e.target !== document.documentElement &&
+            !(e.target.closest && e.target.closest('#chatMessages,#chatChannelsList,.chat-layout'))) return;
+        if (e.target.closest && e.target.closest('#chatMoreMenu,#chatStatusPicker,.chat-wallpaper-popup,#chatPlusMenu')) return;
+        if (_messageSurface && _messageSurface.sameScroll(e.target)) return;
+        if (_plusScrollGuard && _plusScrollGuard(e.target)) return;
+        _resetChatMenus();
+    }, true);
+    ['resize', 'orientationchange', 'pagehide', 'chat:channel-selected'].forEach(function (name) {
+        window.addEventListener(name, _resetChatMenus);
+    });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) _resetChatMenus(); });
+    document.addEventListener('pointerdown', function (e) {
+        if (!e.target.closest('.chat-more-wrapper')) _closeChatMoreMenu(false);
+        if (!e.target.closest('#chatStatusPicker,#chatStatusBtn')) _closeStatusPicker(false);
+        if (!e.target.closest('.chat-wallpaper-popup,#chatWallpaperBtn')) _closeWallpaperPicker();
+        if (!e.target.closest('#chatPlusMenu,#chatPlusBtn')) _closePlusMenu(false);
+    }, true);
+
+    function _showQuickActions(el, hover) {
+        if (!_validMessage(el) || _returningToMessage) return;
+        if (_messageSurface && (_messageSurface.el === el || (hover && !_messageSurface.hover))) return;
+        if (hover && (_plusMenuIsOpen() || !document.getElementById('chatMoreMenu').hidden ||
+            _isElementVisible(_statusPicker) || _wallpaperPopup || _emojiPanelOpen || _stickerPanelOpen || _gifPanelOpen ||
+            document.querySelector('.chat-schedule-popup,.chat-scheduled-popup,.chat-mention-popup.visible') || _slashOpen())) return;
+        var bar = el.querySelector('.chat-msg-actions');
+        if (!bar) return;
+        _claimMessage(el, bar, hover);
+        el.classList.add('show-actions');
+        _keepPopupInView(bar, { maxDrop: 30, avoid: _scrollBottomBtn });
+        if (!hover && _chatLayers) _chatLayers.sync();
+    }
+
+
     document.addEventListener('contextmenu', function (e) {
         var msgEl = e.target && e.target.closest ? e.target.closest('.chat-message') : null;
         if (!msgEl || !_currentChannel || !_contextMenu) return;
         // A deleted message has no actions: the browser's own menu may open instead.
-        if (msgEl.classList.contains('is-deleted')) { _contextMenu.style.display = 'none'; return; }
+        if (!_validMessage(msgEl)) { _dismissMessage(); return; }
         e.preventDefault();
         _openMessageContextMenu(msgEl, e);
     });
@@ -3808,7 +3937,9 @@
         if (!container) return;
         var timer = null, startX = 0, startY = 0, suppressClick = false;
         function cancel() { if (timer) { clearTimeout(timer); timer = null; } }
+        _cancelMessagePress = cancel;
         container.addEventListener('touchstart', function (e) {
+            suppressClick = false;
             if (!e.touches || e.touches.length !== 1) return cancel();
             var target = e.target && e.target.closest ? e.target : null;
             var msgEl = target ? target.closest('.chat-message') : null;
@@ -3820,6 +3951,7 @@
             cancel();
             timer = setTimeout(function () {
                 timer = null;
+                if (!_validMessage(msgEl)) return;
                 suppressClick = true;
                 if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
                 _openMessageContextMenu(msgEl, { clientX: startX, clientY: startY });
@@ -3829,11 +3961,14 @@
             if (!timer || !e.touches || !e.touches[0]) return;
             if (Math.abs(e.touches[0].clientX - startX) > 10 || Math.abs(e.touches[0].clientY - startY) > 10) cancel();
         }, { passive: true });
-        container.addEventListener('touchend', function () {
+        container.addEventListener('touchend', function (e) {
             cancel();
-            // Some browsers fire no click after a long press: do not swallow the next real tap.
-            if (suppressClick) setTimeout(function () { suppressClick = false; }, 350);
-        }, { passive: true });
+            // A synthetic click can land on the newly opened menu instead of the bubble.
+            // Consume only the release of this completed long press, never the next tap.
+            if (!suppressClick) return;
+            if (e.cancelable) e.preventDefault();
+            setTimeout(function () { suppressClick = false; }, 350);
+        }, { passive: false });
         container.addEventListener('touchcancel', cancel, { passive: true });
         // The click that ends a long press must not close the menu or open a photo.
         container.addEventListener('click', function (e) {
@@ -3868,7 +4003,19 @@
             isForwarded: msgEl.dataset.forwarded === '1',
             hasThread: hasThread
         }, _messageMenuChat());
-        if (!actions.length) { _contextMenu.style.display = 'none'; return; }
+        if (!actions.length || !_validMessage(msgEl)) { _dismissMessage(); return; }
+        // Direct entry (right-click / long press) has no quick bar. Keep fallbacks there.
+        if (e.fromQuick) {
+            var quick = { reply: 'reply', react: 'react', forward: 'forward', 'create-task': 'ai-task' };
+            actions = actions.filter(function (name) {
+                if (!quick[name]) return true;
+                var button = msgEl.querySelector('.chat-msg-actions [data-action="' + quick[name] + '"]');
+                return !button || button.disabled || !button.getClientRects().length;
+            });
+        }
+        _claimMessage(msgEl, _contextMenu, false);
+        var opener = msgEl.querySelector('.chat-msg-actions [data-action="more"]');
+        if (opener) opener.setAttribute('aria-expanded', 'true');
         _contextMsg = { id: msgId, isOwn: isOwn, el: msgEl, userId: msgUserId };
         _contextMenu.querySelectorAll('[data-action]').forEach(function (item) {
             item.style.display = actions.indexOf(item.dataset.action) === -1 ? 'none' : 'flex';
@@ -3882,19 +4029,37 @@
         if (threadLabel) threadLabel.textContent = hasThread ? 'Відкрити тред' : 'Почати тред';
 
         _setContextPinActionState(msgId);
+        _extra.hidden = true;
+        _moreActions.style.display = Array.from(_extra.children).some(function (item) {
+            return item.style.display !== 'none';
+        }) ? 'flex' : 'none';
+        _messageSurface.point = { clientX: e.clientX, clientY: e.clientY };
         _positionChatContextMenu(e, msgEl);
+        _contextMenu.scrollTop = 0;
+        _contextItems()[0].focus({ preventScroll: true });
     }
 
-    document.addEventListener('click', function () {
-        if (_contextMenu) _contextMenu.style.display = 'none';
-    });
+    function _contextItems() {
+        return Array.from(_contextMenu.querySelectorAll('button')).filter(function (item) {
+            return item.style.display !== 'none' && !item.closest('[hidden]');
+        });
+    }
 
     // Context menu action handlers
     if (_contextMenu) {
         _contextMenu.addEventListener('click', function (e) {
             var btn = e.target.closest('.chat-context-item');
-            if (!btn || !_contextMsg) return;
+            if (!btn || !_contextMsg || !_messageSurface || _messageSurface.node !== _contextMenu) return;
+            if (!_validMessage(_contextMsg.el) || _contextMsg.id !== _contextMsg.el.dataset.messageId) return _dismissMessage();
+            if (btn === _moreActions) {
+                _extra.hidden = !_extra.hidden;
+                btn.setAttribute('aria-expanded', String(!_extra.hidden));
+                _positionChatContextMenu(_messageSurface.point, _contextMsg.el);
+                if (!_extra.hidden) _contextItems()[_contextItems().indexOf(btn) + 1].focus();
+                return;
+            }
             var action = btn.dataset.action;
+            _closeMessageSurface(true);
 
             switch (action) {
                 case 'copy':
@@ -3962,7 +4127,17 @@
                     _markImportant();
                     break;
             }
-            _contextMenu.style.display = 'none';
+        });
+        _contextMenu.addEventListener('keydown', function (e) {
+            var items = _contextItems();
+            var i = items.indexOf(document.activeElement);
+            if (e.key === 'ArrowDown') i = (i + 1) % items.length;
+            else if (e.key === 'ArrowUp') i = (i + items.length - 1) % items.length;
+            else if (e.key === 'Home') i = 0;
+            else if (e.key === 'End') i = items.length - 1;
+            else return;
+            e.preventDefault();
+            items[i].focus();
         });
     }
 
@@ -4079,6 +4254,7 @@
     // Resolves to true once the replies are on screen.
     async function _openThread(messageId, msgEl) {
         if (!_threadPanel) return false;
+        _resetChatMenus();
         _closeInfoPanel();
         // Each thread keeps its own unfinished reply.
         _composerSaveThread();
@@ -4622,10 +4798,11 @@
     // v33.7.0: Mark message as important
     async function _markImportant() {
         if (!_contextMsg) return;
-        var isCurrentlyImportant = _contextMsg.el.classList.contains('important');
+        var target = _contextMsg;
+        var isCurrentlyImportant = target.el.classList.contains('important');
         try {
-            await _api('PATCH', '/messages/' + _contextMsg.id + '/important', { important: !isCurrentlyImportant });
-            _contextMsg.el.classList.toggle('important', !isCurrentlyImportant);
+            await _api('PATCH', '/messages/' + target.id + '/important', { important: !isCurrentlyImportant });
+            target.el.classList.toggle('important', !isCurrentlyImportant);
         } catch (e) {
             if (typeof showNotification === 'function') showNotification('Помилка', 'error');
         }
@@ -4789,8 +4966,9 @@
 
     async function _deleteFromContext() {
         if (!_contextMsg) return;
-        if (!await confirmModal('Видалити повідомлення?', { type: 'danger', okText: 'Видалити' })) return;
         var target = _contextMsg;
+        if (!await confirmModal('Видалити повідомлення?', { type: 'danger', okText: 'Видалити' })) return;
+        if (!_validMessage(target.el) || target.el.dataset.messageId !== target.id) return;
         try {
             await _api('DELETE', '/messages/' + target.id);
             _applyMessageDeleted(target.id, new Date().toISOString());
@@ -6284,6 +6462,8 @@
             el.dataset.authorColor = _colorIdx(msg.userId);
         }
         el.dataset.messageId = msg.id;
+        if (msg.channelId != null) el.dataset.messageChannel = msg.channelId;
+        if (msg.id != null && !msg.deletedAt) el.tabIndex = 0;
         el.dataset.seq = msg.seq;
         el.dataset.userId = msg.userId;
         el.dataset.createdAt = msg.createdAt || '';
@@ -6402,7 +6582,7 @@
                     (isOwn && !msg.deletedAt && msg.id != null
                         ? '<button class="chat-msg-action-btn chat-msg-action-btn--danger" data-action="delete" title="Видалити" aria-label="Видалити повідомлення"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>'
                         : '') +
-                    '<button class="chat-msg-action-btn" data-action="more" title="Ще дії" aria-label="Ще дії" aria-haspopup="menu"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>' +
+                    '<button class="chat-msg-action-btn" data-action="more" title="Ще дії" aria-label="Ще дії" aria-controls="chatContextMenu" aria-expanded="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>' +
                 '</div>') +
             '</div>' +
             '<span class="chat-swipe-reply-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></span>';
@@ -6428,9 +6608,9 @@
         var moreBtn = el.querySelector('[data-action="more"]');
         if (moreBtn) {
             moreBtn.addEventListener('click', function (e) {
-                e.stopPropagation(); // the document click handler would close the menu at once
+                e.stopPropagation();
                 var r = moreBtn.getBoundingClientRect();
-                _openMessageContextMenu(el, { clientX: r.left, clientY: r.bottom + 4 });
+                _openMessageContextMenu(el, { clientX: r.left, clientY: r.bottom + 4, fromQuick: true });
             });
         }
 
@@ -6439,6 +6619,7 @@
             deleteBtn.addEventListener('click', function (e) {
                 e.stopPropagation();
                 if (!el.dataset.messageId || el.dataset.messageId === 'null') return;
+                _closeMessageSurface(true);
                 _contextMsg = { id: el.dataset.messageId, isOwn: true, el: el, userId: el.dataset.userId };
                 _deleteFromContext();
             });
@@ -7287,7 +7468,8 @@
     // ==========================================
 
     function _showEmojiPicker(msg, target) {
-        document.querySelectorAll('.chat-emoji-picker').forEach(function (el) { el.remove(); });
+        var message = target.closest('.chat-message');
+        if (!_validMessage(message)) return;
 
         var picker = document.createElement('div');
         picker.className = 'chat-emoji-picker';
@@ -7299,26 +7481,20 @@
             _emojiButton(btn, emoji);
             btn.addEventListener('click', function () {
                 _toggleReaction(msg.id, emoji);
-                picker.remove();
+                _closeMessageSurface(true);
             });
             picker.appendChild(btn);
         });
 
         var bubble = target.closest('.chat-bubble');
         if (bubble) {
+            _claimMessage(message, picker, false);
+            _contextMsg = { el: message, id: message.dataset.messageId };
             bubble.appendChild(picker);
             _keepPopupInView(picker, { flip: bubble, shrink: true, avoid: document.getElementById('chatScrollBottom') });
             picker.querySelector('button').focus({ preventScroll: true });
         }
 
-        // Wait for the opening click to finish: from the message menu it would close the picker at once.
-        setTimeout(function () {
-            document.addEventListener('click', function handler(e) {
-                if (picker.parentNode && (picker.contains(e.target) || e.target === target)) return;
-                picker.remove();
-                document.removeEventListener('click', handler);
-            });
-        }, 0);
     }
 
     async function _toggleReaction(messageId, emoji) {
@@ -8190,6 +8366,7 @@
 
     // «+» menu in the composer: stickers, GIF, delayed send, poll; on a narrow phone also file and emoji. Keyboard: Enter/Space/ArrowDown
     // opens it, arrows/Home/End move, Escape closes and returns focus to the «+» button.
+    var _plusScrollGuard = null;
     var _plusBtn = document.getElementById('chatPlusBtn');
     var _plusMenu = document.getElementById('chatPlusMenu');
 
@@ -8207,6 +8384,7 @@
     function _closePlusMenu(returnFocus) {
         if (!_plusMenuIsOpen()) return false;
         _plusMenu.hidden = true;
+        _plusScrollGuard = null;
         if (_plusBtn) _plusBtn.setAttribute('aria-expanded', 'false');
         if (returnFocus && _plusBtn) _plusBtn.focus();
         return true;
@@ -8221,6 +8399,7 @@
         var items = _plusItems();
         var target = focusIndex === -1 ? items[items.length - 1] : items[focusIndex || 0];
         if (target) target.focus();
+        _plusScrollGuard = _menuScrollGuard(_plusBtn);
     }
 
     if (_plusBtn && _plusMenu) {
@@ -10508,7 +10687,7 @@
         container.addEventListener('touchstart', function (e) {
             var msgEl = e.target.closest('.chat-message');
             // A finger on the progress line of a voice note moves the sound, not the message.
-            if (!msgEl || e.target.closest('.chat-voice-seek')) return;
+            if (!msgEl || e.target.closest('.chat-voice-seek,.chat-msg-actions,.chat-emoji-picker')) return;
             startX = e.touches[0].clientX;
             currentEl = msgEl;
             swiping = false;
@@ -10769,15 +10948,59 @@
         else if (typeof showNotification === 'function') showNotification('Цей діалог недоступний', 'error');
     }
 
-    // The hover buttons are wider than a one-word bubble: keep them inside the conversation
-    // and clear of the round "scroll down" button.
     if (_messagesEl) {
-        _messagesEl.addEventListener('mouseover', function (e) {
-            var message = e.target && e.target.closest ? e.target.closest('.chat-message') : null;
-            if (!message || message.contains(e.relatedTarget)) return;
-            _keepPopupInView(message.querySelector('.chat-msg-actions'), { maxDrop: 30, avoid: _scrollBottomBtn });
+        // WebKit can replay a mouse move at the last tap when content scrolls
+        // under it. Keep this point across chat switches, including taps on menus.
+        var lastChatTap = null;
+        document.addEventListener('pointerup', function (e) {
+            if (e.pointerType === 'touch') lastChatTap = { x: e.clientX, y: e.clientY };
+        }, true);
+        document.addEventListener('pointerdown', function (e) {
+            if (e.pointerType === 'mouse') lastChatTap = null;
+        }, true);
+        _messagesEl.addEventListener('pointermove', function (e) {
+            if (e.pointerType === 'mouse' && lastChatTap) {
+                // Touch coordinates can be fractional while mouse events round to CSS pixels.
+                if (!e.buttons && Math.abs(e.clientX - lastChatTap.x) < 1 &&
+                    Math.abs(e.clientY - lastChatTap.y) < 1) return;
+                lastChatTap = null;
+            }
+            if (e.pointerType === 'mouse' && !e.buttons && !e.target.closest('.chat-reaction-chip')) {
+                _showQuickActions(e.target.closest('.chat-message'), true);
+            }
+        });
+        _messagesEl.addEventListener('pointerout', function (e) {
+            var current = _messageSurface;
+            if (current && current.hover && !current.el.contains(e.relatedTarget) &&
+                !current.node.contains(document.activeElement)) _dismissMessage();
+        });
+        _messagesEl.addEventListener('focusin', function (e) {
+            if (e.target.matches('.chat-message:focus-visible')) _showQuickActions(e.target, false);
+        });
+        _messagesEl.addEventListener('click', function (e) {
+            if (e.target.closest('.chat-msg-actions')) {
+                if (_messageSurface && _messageSurface.node.classList.contains('chat-msg-actions')) _closeMessageSurface(true);
+                return;
+            }
+            if (!e.target.closest('button,a,input,textarea,video,audio,.chat-avatar,.chat-bubble-username,.chat-voice-player,.chat-emoji-picker')) {
+                _showQuickActions(e.target.closest('.chat-message'), false);
+            }
+        });
+        _messagesEl.addEventListener('keydown', function (e) {
+            if (!e.target.matches('.chat-message') || !_validMessage(e.target)) return;
+            if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                e.preventDefault();
+                var rect = e.target.getBoundingClientRect();
+                _openMessageContextMenu(e.target, { clientX: rect.left, clientY: rect.bottom });
+            } else if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                _showQuickActions(e.target, false);
+                var first = e.target.querySelector('.chat-msg-actions button');
+                if (first) first.focus({ preventScroll: true });
+            }
         });
     }
+
 
     // Reaching the bottom reads what the "new messages" pill counted.
     if (_messagesEl) {
@@ -10816,12 +11039,15 @@
     // v22.1: REACTION DETAIL POPUP
     // ==========================================
     var _reactionDetailTimeout = null;
+    var _activeReactionDetail = null;
     document.addEventListener('mouseenter', function (e) {
         // Capture-phase mouseenter also fires for document/text targets without closest().
         var chip = e.target && typeof e.target.closest === 'function' ? e.target.closest('.chat-reaction-chip') : null;
         if (!chip) return;
         clearTimeout(_reactionDetailTimeout);
         _reactionDetailTimeout = setTimeout(function () {
+            if (!chip.isConnected || (_messageSurface && !_messageSurface.hover)) return;
+            if (_messageSurface) _dismissMessage();
             var existing = document.querySelector('.chat-reaction-detail');
             if (existing) existing.remove();
             var emoji = chip.dataset.emoji;
@@ -10833,6 +11059,7 @@
             popup.innerHTML = '<div class="chat-reaction-detail-emoji">' + _emojiHtml(emoji) + '</div>' +
                 namesList.map(function (n) { return '<div class="chat-reaction-detail-user">' + _esc(n) + '</div>'; }).join('');
             chip.style.position = 'relative';
+            _activeReactionDetail = popup;
             chip.appendChild(popup);
             _keepPopupInView(popup, { flip: chip, shrink: true });
         }, 400);
@@ -10841,8 +11068,10 @@
         var chip = e.target && typeof e.target.closest === 'function' ? e.target.closest('.chat-reaction-chip') : null;
         if (!chip) return;
         clearTimeout(_reactionDetailTimeout);
+        _reactionDetailTimeout = null;
         var popup = chip.querySelector('.chat-reaction-detail');
         if (popup) popup.remove();
+        if (_activeReactionDetail === popup) _activeReactionDetail = null;
     }, true);
 
     // ==========================================
@@ -10978,8 +11207,11 @@
                     isOpen: function () { return Boolean(moreMenu && !moreMenu.hidden); },
                     close: function () { _closeChatMoreMenu(true); }
                 },
-                _overlayLayer('chatContextMenu', _focusContextMessage),
-                _removableLayer('reactions', '.chat-emoji-picker', _focusContextMessage),
+                {
+                    name: 'message-actions',
+                    isOpen: function () { return Boolean(_messageSurface && !_messageSurface.hover); },
+                    close: function () { _closeMessageSurface(true); }
+                },
                 _removableLayer('reminder', '#chatRemindPicker', _focusContextMessage),
                 _overlayLayer('chatNewChannelOverlay', _toOpener('chatNewChannel')),
                 _overlayLayer('chatDmOverlay', _toOpener('chatNewDm')),
@@ -11012,6 +11244,70 @@
         });
     }
 
+    // Only defer a NEW install card. The slot still owns it (one offer, original
+    // dismissal). A card already on screen keeps its space via chat.css.
+    var _hintSlot = document.getElementById('pwaHintSlot');
+    var _seenHint = _hintSlot && _hintSlot.firstElementChild;
+    var _pendingInstall = null, _hintFrame = 0, _pressTarget = null, _hintClickTimer = 0;
+
+    function _hintBlocked() {
+        return _hintClickTimer || (_pressTarget && _pressTarget.isConnected) || _messageSurface || _plusMenuIsOpen() ||
+            _emojiPanelOpen || _stickerPanelOpen || _gifPanelOpen || (_mediaPicker && _mediaPicker.isOpen()) ||
+            _wallpaperPopup || _isElementVisible(_statusPicker) || _slashOpen() ||
+            document.querySelector('#chatMoreMenu:not([hidden]),.chat-schedule-popup,.chat-scheduled-popup,.chat-mention-popup.visible');
+    }
+
+    function _syncInstallHint() {
+        if (!_hintSlot) return;
+        var card = _hintSlot.firstElementChild;
+        if (card !== _seenHint) {
+            _seenHint = card;
+            _pendingInstall = null;
+            if (card && card.dataset.hint === 'install' && _hintBlocked()) {
+                _pendingInstall = card;
+                card.style.display = 'none';
+            }
+        }
+        // Let a tap or a menu-to-menu handoff finish before changing feed height.
+        if (!_pendingInstall || _hintFrame) return;
+        _hintFrame = requestAnimationFrame(function () {
+            _hintFrame = 0;
+            if (!_pendingInstall || _pendingInstall !== _hintSlot.firstElementChild || _hintBlocked()) return;
+            _pendingInstall.style.removeProperty('display');
+            _pendingInstall = null;
+        });
+    }
+
+    function _endHintPress() {
+        clearTimeout(_hintClickTimer);
+        _hintClickTimer = 0;
+        _pressTarget = null;
+        if (_pendingInstall) _syncInstallHint();
+    }
+    function _trackHintPress(e) {
+        if (!_hintSlot) return;
+        clearTimeout(_hintClickTimer);
+        _hintClickTimer = 0;
+        if (e.type === 'pointerdown' || e.type === 'touchstart') {
+            _pressTarget = e.target;
+            return;
+        }
+        // A frame can run between touchend and click. Wait for the next menu
+        // to open, with a bounded fallback for gestures without a click.
+        _pressTarget = e.touches && e.touches.length ? e.touches[0].target : null;
+        if (!_pressTarget) _hintClickTimer = setTimeout(_endHintPress, 350);
+    }
+    ['pointerdown', 'touchstart', 'pointerup', 'touchend'].forEach(function (name) {
+        document.addEventListener(name, _trackHintPress, { capture: true, passive: true });
+    });
+    ['click', 'pointercancel', 'touchcancel'].forEach(function (name) {
+        document.addEventListener(name, _endHintPress, true);
+    });
+    ['blur', 'pagehide', 'chat:channel-selected'].forEach(function (name) {
+        window.addEventListener(name, _endHintPress);
+    });
+    document.addEventListener('visibilitychange', _endHintPress);
+
     if (window.ChatLayers) {
         var _chatLayers = _createChatLayers();
         var _layersCheckPending = false;
@@ -11026,6 +11322,10 @@
                 });
         };
         new MutationObserver(function (records) {
+            if (_messageSurface && (!_validMessage(_messageSurface.el) || !_messageSurface.node.isConnected ||
+                _messageSurface.id !== _messageSurface.el.dataset.messageId ||
+                document.querySelector('.confirm-overlay:not(.confirm-exit),.chat-lightbox-overlay,.chat-modal-overlay[style*="display: flex"]'))) _dismissMessage();
+            _syncInstallHint();
             if (_layersCheckPending || !records.some(_touchesLayers)) return;
             _layersCheckPending = true;
             // A panel replaced by another one in the same step is one change, not two.
@@ -11036,6 +11336,7 @@
         document.addEventListener('keydown', function (e) {
             if (e.key !== 'Escape' || e.defaultPrevented) return;
             if (document.querySelector('.confirm-overlay')) return;
+            if (_messageSurface && _messageSurface.hover) { _dismissMessage(); e.preventDefault(); return; }
             if (_chatLayers.closeTop()) e.preventDefault();
         });
     }

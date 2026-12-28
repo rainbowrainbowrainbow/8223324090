@@ -739,6 +739,12 @@ function initTimelineListeners() {
     // v5.15: Today button
     const todayBtn = document.getElementById('todayBtn');
     if (todayBtn) {
+        // The phone shortcut uses the same unsaved-form guard and scroll reset.
+        document.getElementById('timelineNowBtn')?.addEventListener('click', () => {
+            setTimelineViewPanelOpen(false, { returnFocus: true });
+            todayBtn.click();
+        });
+
         todayBtn.addEventListener('click', async () => {
             if (!await closeBookingPanel(false)) return;
             if (typeof markTimelineNavigationScrollReset === 'function') {

@@ -3247,6 +3247,10 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
             viewPanelCoversTimelineLines: overlaps(panelRect, timelineLinesRect),
             closedDateToTimelineGap,
             dateInteractiveIds: dateInteractive.map(el => el.id).join('|'),
+            dateTouchTargets: dateInteractive.filter((el, i) => {
+                const rect = dateInteractiveRects[i];
+                return rect.width >= 44 && rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth;
+            }).map(el => el.id),
             dateInteractiveNonzeroCount: dateInteractiveRects.filter(rect => rect.width > 0 && rect.height > 0).length,
             filterOverflowX,
             filtersHeight: filtersRect ? Math.round(filtersRect.height * 100) / 100 : 0,
@@ -3422,7 +3426,11 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
         assert.equal(metrics.viewToggleLabel, 'Фільтри', `view trigger is renamed to filters at narrow ${label}`);
         assert.equal(metrics.visibleTimelineViewLabels.includes('Вигляд'), false, `old view label is not visible at narrow ${label}`);
         assert.equal(metrics.dateInteractiveIds, 'prevDay|timelineDate|nextDay|todayBtn|timelineViewPanelToggle', `date row contains date navigation and the view trigger at narrow ${label}`);
-        assert.equal(metrics.dateInteractiveNonzeroCount, 5, `date row controls keep visible hit targets at narrow ${label}`);
+        const targets = ['prevDay', 'timelineDate', 'nextDay', 'timelineViewPanelToggle'];
+        if (viewport.width > 600) targets.splice(3, 0, 'todayBtn');
+        assert.deepEqual(metrics.dateTouchTargets, targets, `complete 44px date and filter targets at ${label}`);
+        assert.equal(metrics.dateInteractiveNonzeroCount, targets.length, `only intended date controls visible at ${label}`);
+        assert.ok(metrics.dateControlsHeight <= 48 && metrics.dateControlsOverflowX <= 1, `one date row at ${label}`);
         assert.ok(metrics.utilityRowHeight <= 144, `date utility row wraps compactly at narrow ${label}: ${metrics.utilityRowHeight}px`);
         assert.ok(metrics.dateControlsHeight <= 104, `date controls wrap compactly at narrow ${label}: ${metrics.dateControlsHeight}px`);
         assert.ok(metrics.commandCenterHeight <= 156, `command center avoids a large empty band at narrow ${label}: ${metrics.commandCenterHeight}px`);
@@ -3444,6 +3452,8 @@ async function assertTimelineHeaderAnd15MinuteGeometry(page, date, bookingId) {
         await waitForTimelineLayoutSettle(page, `open narrow layout ${viewport.width}x${viewport.height}`);
         const openMetrics = await readMetrics();
         assert.equal(openMetrics.viewPanelHidden, false, `timeline view panel opens at narrow ${label}`);
+        const nowAction = page.getByRole('button', { name: 'До поточного часу', exact: true });
+        assert.equal(await nowAction.isVisible(), viewport.width <= 600, `phone shortcut replaces Today at ${label}`);
         assert.equal(openMetrics.viewPanelLayoutVisible, true, `open timeline view panel is layout-visible at narrow ${label}`);
         assert.equal(openMetrics.viewToggleExpanded, 'true', `timeline view toggle expands at narrow ${label}`);
         assert.equal(openMetrics.viewPanelInCommandCenter, true, `view panel is mounted inside the command center at narrow ${label}`);

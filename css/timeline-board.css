@@ -88,7 +88,7 @@ body.timeline-board #mainApp .control-panel.schedule-command-center {
     flex-flow: row wrap !important;
     align-items: center !important;
     justify-content: flex-start !important;
-    gap: 10px !important;
+    gap: 8px !important;
     width: 100% !important;
     max-width: none !important;
     height: auto !important;
@@ -193,7 +193,7 @@ body.timeline-board #mainApp .control-panel :is(.tboard-btn, #timelineViewPanelT
     height: 40px !important;
     min-height: 40px !important;
     margin: 0 !important;
-    padding: 0 14px !important;
+    padding: 0 10px !important;
     border: 1px solid var(--tb-btn-border) !important;
     border-radius: 10px !important;
     background: var(--tb-btn) !important;
@@ -222,11 +222,11 @@ body.timeline-board #mainApp .control-panel #timelineCreateBookingBtn.tboard-btn
 body.timeline-board #mainApp #timelineViewPanelToggle > * { display: none !important; }
 body.timeline-board #mainApp #timelineViewPanelToggle::before { content: "Ще ▾"; position: static; display: inline; }
 body.timeline-board #mainApp #timelineViewPanelToggle::after { content: none; }
-body.timeline-board #mainApp #timelineViewPanelToggle.is-view-panel-open {
+body.timeline-board #mainApp #timelineViewPanelToggle[aria-expanded="true"] {
     background: var(--tb-active) !important;
     color: var(--tb-active-text) !important;
 }
-body.timeline-board #mainApp #timelineViewPanelToggle.is-view-panel-open::before { content: "Ще ▴"; }
+body.timeline-board #mainApp #timelineViewPanelToggle[aria-expanded="true"]::before { content: "Ще ▴"; }
 
 body.timeline-board #mainApp .date-button-shell {
     position: relative;
@@ -239,7 +239,7 @@ body.timeline-board #mainApp .date-button-shell {
     height: 40px !important;
     min-height: 40px !important;
     margin: 0 !important;
-    padding: 0 14px !important;
+    padding: 0 10px !important;
     border: 1px solid var(--tb-btn-border) !important;
     border-radius: 10px !important;
     background: var(--tb-btn) !important;
@@ -257,7 +257,8 @@ body.timeline-board .tboard-date-text {
 }
 body.timeline-board .tboard-date-text::after { content: " ▾"; font-size: 13px; }
 /* The real date field covers the readable date, so a click or a key still reaches it. */
-body.timeline-board #mainApp .date-button-shell #timelineDate {
+body.timeline-board #mainApp .control-panel .date-button-shell #timelineDate {
+    box-sizing: border-box;
     position: absolute !important;
     inset: 0 !important;
     width: 100% !important;

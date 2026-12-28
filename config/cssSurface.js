@@ -688,6 +688,13 @@ const CSS_SURFACE = [
         reason: 'Desktop presentation of the park animator timeline: heading, toolbar, grid frame, event cards and legend.'
     },
     {
+        file: 'css/roadmap.css',
+        owner: 'shared-sidebar',
+        category: 'shared',
+        status: 'active',
+        reason: 'Internal product roadmap overlay, loaded on demand from the profile menu.'
+    },
+    {
         file: 'css/timeline.css',
         owner: 'timeline',
         category: 'shell',

@@ -100,6 +100,7 @@ focused route tests in the same pack.
 | `/api/recurring` | `routes/recurring.js` | recurring |
 | `/api/report-bot` | `routes/report-bot.js` | report-bot |
 | `/api/reports` | `routes/reports.js` | reports |
+| `/api/roadmap` | `routes/roadmap.js` | internal product roadmap: `GET /` (`roadmap.view`), `PUT /` and `POST /restore` (`roadmap.manage`); the text is stored in the database only |
 | `/api/room` | `routes/room.js` | room |
 | `/api/sales` | `routes/sales.js` | sales |
 | `/api/scripts` | `routes/scripts.js` | scripts |

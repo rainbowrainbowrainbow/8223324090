@@ -1572,8 +1572,24 @@ const ACTION_PERMISSIONS = Object.freeze([
             [['routes/leads.js', 'GET /api/leads/product-requests']]],
         ['products.menu_image.reconcile', 'Звіряти операцію зображення меню', 'product', ['creator'], 'high',
             [['routes/products.js', 'POST /api/products/:id/menu-image/operation/reconcile']]]
-    ])
+    ]),
     // access-fix:legacy-roles — end
+    // Internal product roadmap. To show it to someone else, add the role to defaultRoles of roadmap.view.
+    action({
+        key: 'roadmap.view', label: 'Бачити дорожню карту CRM', group: 'system',
+        defaultRoles: ['creator'], risk: 'high', delegable: false, configurable: false, explicitAllow: false,
+        frontendConsumers: [source('js/components/sidebar.js', "'roadmap.view'", { enforces: true })],
+        backendConsumers: [source('routes/roadmap.js', "requireAction('roadmap.view')", { enforces: true })],
+        apiConsumers: [api('routes/roadmap.js', 'GET /api/roadmap', 'roadmap.view')],
+        notes: 'Internal plans of the platform owner. Non-delegable, so only the creator preset holds it.'
+    }),
+    action({
+        key: 'roadmap.manage', label: 'Оновлювати дорожню карту CRM', group: 'system',
+        defaultRoles: ['creator'], risk: 'high', delegable: false, configurable: false, explicitAllow: false, dependsOn: ['roadmap.view'],
+        backendConsumers: [source('routes/roadmap.js', "requireAction('roadmap.manage')", { enforces: true })],
+        apiConsumers: [api('routes/roadmap.js', 'PUT /api/roadmap, POST /api/roadmap/restore', 'roadmap.manage')],
+        notes: 'Separate from roadmap.view, so a wider audience would still only read.'
+    })
 ]);
 
 function hrTab(definition) {

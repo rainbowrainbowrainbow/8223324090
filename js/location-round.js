@@ -33,7 +33,8 @@
         }
         const data = await response.json().catch(() => ({}));
         if (response.ok && data.success) return data;
-        const error = new Error(data.error || 'Не вдалося виконати дію. Спробуй ще раз.');
+        const error = new Error(response.status === 403 && !data.code
+            ? 'Цей розділ тобі недоступний.' : data.error || 'Не вдалося виконати дію. Спробуй ще раз.');
         error.code = data.code;
         error.status = response.status;
         throw error;

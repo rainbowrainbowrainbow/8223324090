@@ -2,6 +2,7 @@
 
 // While the rounds are tested, one person has the section and one closed chat has the messages.
 // Real app, disposable database: this file proves that nobody else can open, see or receive anything.
+// The 403 for another creator follows docs/access-decisions/ACCESS-2026-12-28-location-rounds-test.md.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');

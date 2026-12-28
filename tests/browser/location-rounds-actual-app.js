@@ -100,7 +100,7 @@ async function run() {
             await page.waitForFunction(() => window.printed > 0);
             assert.equal(await page.evaluate(() => window.printed), places.length);
             await page.emulateMedia({ media: 'print' });
-            if (!index) await page.locator('#roundSheets article').first().screenshot({ path: path.join(OUTPUT, 'print-qr.png') });
+            if (!index) await page.pdf({ path: path.join(OUTPUT, 'print-qr.pdf'), format: 'A4', printBackground: true });
             await page.emulateMedia({ media: null });
 
             // 2. The worker of the site makes the round.
@@ -180,7 +180,7 @@ async function run() {
         await other.goto(f.origin + '/tasks', { waitUntil: 'networkidle' });
         assert.equal(await other.locator('#taskCenterRoundSettings').isVisible(), false);
         await other.goto(f.origin + '/round-settings');
-        await other.getByRole('alert').waitFor();
+        await other.getByText('Цей розділ тобі недоступний.').waitFor();
         await other.screenshot({ path: path.join(OUTPUT, 'other-role-settings.png') });
         const scans = (await one('SELECT count(*)::int AS n FROM location_round_scans')).n;
         await other.goto(`${f.origin}/round#${places[5].code}`);

@@ -559,7 +559,9 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     )).rows[0].n;
     assert.equal(await assignmentCount(), 1);
     const pilotTaskBeforeRollback = (await db.query('SELECT * FROM tasks WHERE id = $1', [pilotTask.id])).rows[0];
-    const trackedMessagesBeforeRollback = groupDeliveries.filter(message => message === 'Замовити друк піньяти').length;
+    // Since 0.86.55 the built-in booking_create rule also runs on confirmation and may order the print first.
+    const printOrders = () => groupDeliveries.filter(message => /замовити друк/iu.test(message)).length;
+    const trackedMessagesBeforeRollback = printOrders();
     await setPilot('enabled', rehearsalWindow);
     await replayLegacy('rule-pilot-table-kitchen');
     const tableDuringPilot = await db.query("SELECT id FROM tasks WHERE source_id IN ('rule-pilot-table-primary','rule-pilot-table-kitchen')");
@@ -578,13 +580,13 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     await replayLegacy('rule-pilot-in');
     assert.deepEqual((await db.query("SELECT * FROM tasks WHERE source_id = 'rule-pilot-in'")).rows, [pilotTaskBeforeRollback]);
     assert.equal(await assignmentCount(), 1);
-    assert.equal(groupDeliveries.filter(message => message === 'Замовити друк піньяти').length, trackedMessagesBeforeRollback);
+    assert.equal(printOrders(), trackedMessagesBeforeRollback);
     await replayLegacy('rule-pilot-pause');
     await replayLegacy('rule-pilot-pause');
     const afterLegacy = await db.query("SELECT control_meta FROM tasks WHERE source_id = 'rule-pilot-pause'");
     assert.equal(afterLegacy.rows.length, 1);
     assert.equal(afterLegacy.rows[0].control_meta.automationProvenance.source, 'booking_automation');
-    assert.equal(groupDeliveries.filter(message => message === 'Замовити друк піньяти').length, trackedMessagesBeforeRollback + 1);
+    assert.equal(printOrders(), trackedMessagesBeforeRollback + 1);
     await replayLegacy('rule-table-overlap-example');
     const legacyTableTask = await db.query("SELECT control_meta FROM tasks WHERE source_id = 'rule-table-overlap-example'");
     assert.equal(legacyTableTask.rows.length, 1);

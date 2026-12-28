@@ -5079,7 +5079,7 @@
         return '<button type="button" class="chat-reply-block" data-reply-to="' + target +
             '" title="' + _esc(who) + '" aria-label="Перейти до повідомлення. ' + _esc(who + '. ' + snippet) + '">' +
             '<span aria-hidden="true" class="chat-reply-block-avatar chat-avatar-color-' + _colorIdx(author.id || 0) + '">' + renderPersonAvatar(author.avatarUrl, author.name) + '</span>' +
-            '<span class="chat-reply-block-body"><span class="chat-reply-block-user">' + _esc(author.name) + '</span>' +
+            '<span class="chat-reply-block-body"><span class="chat-reply-block-user">' + _personNameHtml(author, 'chat-reply-job') + '</span>' +
             '<span class="chat-reply-block-text">' + _esc(snippet) + '</span></span></button>';
     }
 

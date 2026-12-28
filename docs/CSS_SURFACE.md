@@ -37,6 +37,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/base.css` | shared-ui | `shared` | active | Global variables, reset, typography, and shared primitives. |
 | `css/booking-summary.css` | bookings | `page-scoped` | active | Printable banquet summary preview and browser print/PDF styles. |
 | `css/catalog.css` | catalogs | `feature-shared` | active | Catalog viewer and print/public catalog styles used by designs and catalog routes. |
+| `css/auto-catalog.css` | catalogs | `page-scoped` | active | Auto catalog preview dialog and A4 print layouts with live CRM prices. |
 | `css/certificate-image-export.css` | certificates | `feature-shared` | active | Shared in-page certificate PNG preview and save/share controls for standalone and legacy CRM flows. |
 | `css/chat-wallpapers.css` | chat | `page-scoped` | active | Eight selectable chat wallpaper themes (inline SVG, light and dark), linked directly by `chat.html`. |
 | `css/chat.css` | chat | `page-scoped-large` | active-large | Team messenger (/chat) styles in one file: chat tokens, layout, messages, attachments, panels, popups, dark mode, and responsive rules. |

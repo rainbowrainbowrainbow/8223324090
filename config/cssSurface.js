@@ -143,6 +143,8 @@ const CSS_SURFACE = [
         status: 'active',
         reason: 'Catalog viewer and print/public catalog styles used by designs and catalog routes.'
     },
+    { file: 'css/auto-catalog.css', owner: 'catalogs', category: 'page-scoped', status: 'active',
+        reason: 'Auto catalog preview dialog and A4 print layouts with live CRM prices.' },
     {
         file: 'css/certificate-image-export.css',
         owner: 'certificates',

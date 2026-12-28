@@ -779,18 +779,29 @@
         clearTimeout(timer);
         timer = null;
         if (stopped) return;
+        const notice = el('soundLocationUnavailable');
+        if (notice && !state && !failures) {
+            notice.hidden = false;
+            notice.textContent = 'Завантажуємо стан колонок…';
+        }
         try {
             const response = await request('state');
             if ([401, 403, 404].includes(response.status)) {
                 stopped = true;
                 el('soundLocationStatus').hidden = true;
                 // 404 means the location pilot is switched off: say so instead of showing nothing.
-                const unavailable = el('soundLocationUnavailable');
-                if (unavailable) unavailable.hidden = response.status !== 404;
+                const unavailable = notice;
+                if (unavailable) {
+                    unavailable.hidden = false;
+                    unavailable.textContent = response.status === 404
+                        ? 'Керування колонками локації вимкнено.'
+                        : 'Керування колонками локації тут зараз недоступне.';
+                }
                 return;
             }
             if (!response.ok) throw new Error('HTTP ' + response.status);
             render(await response.json());
+            if (notice) notice.hidden = true;
             if (ticks % LIBRARY_EVERY === 0) loadLibrary();
             else publishLibrary();
             ticks += 1;
@@ -799,7 +810,17 @@
         } catch (_error) {
             failures += 1;
             const stale = el('soundLocationStale');
-            if (stale && !el('soundLocationStatus').hidden) stale.hidden = false;
+            if (stale && state) stale.hidden = false;
+            if (notice && !state) {
+                notice.hidden = false;
+                notice.textContent = 'Тимчасово не вдалося отримати стан колонок. ';
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.className = 'btn-outline';
+                retry.textContent = 'Повторити';
+                retry.onclick = () => { retry.disabled = true; refresh(); };
+                notice.append(retry);
+            }
         }
         schedule();
     }

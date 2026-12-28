@@ -4997,23 +4997,28 @@ async function pollProductIconGeneration(productId, attempt = 0) {
         renderProducts();
         renderProductFormIconGeneration(latest, 'program');
 
-        if (result?.done || result?.status === 'succeeded') {
+        const productStatus = result?.product?.iconGenerationStatus;
+        const status = result?.status || productStatus;
+        if (status === 'failed' || productStatus === 'failed' || (result?.done === true && result.success === false)) {
+            productIconGenerationInFlight.delete(productId);
+            showNotification('Генерація AI-іконки завершилась помилкою', 'error');
+            renderProducts();
+            renderProductFormIconGeneration(allProducts.find(item => item.id === productId), 'program');
+            return;
+        }
+        if (result?.success === true && status === 'succeeded') {
             productIconGenerationInFlight.delete(productId);
             showNotification('AI-іконку збережено у програмі', 'success');
             renderProducts();
             renderProductFormIconGeneration(allProducts.find(item => item.id === productId), 'program');
             return;
         }
-        if (result && result.success === false && result.status === 'failed') {
+        if (attempt >= maxAttempts || result?.done === true) {
             productIconGenerationInFlight.delete(productId);
-            showNotification(result.error || 'Генерація AI-іконки завершилась помилкою', 'error');
-            renderProducts();
-            renderProductFormIconGeneration(allProducts.find(item => item.id === productId), 'program');
-            return;
-        }
-        if (attempt >= maxAttempts) {
-            productIconGenerationInFlight.delete(productId);
-            showNotification('AI-іконка ще генерується. Статус збережено, можна оновити пізніше.', 'warning');
+            const message = result?.success === true && status === 'pending'
+                ? 'AI-іконка ще генерується.'
+                : 'Не вдалося перевірити статус AI-іконки. Результат невідомий.';
+            showNotification(message, 'warning');
             renderProducts();
             renderProductFormIconGeneration(allProducts.find(item => item.id === productId), 'program');
             return;

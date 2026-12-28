@@ -41,7 +41,7 @@ pg_ctlcluster 16 main start
 PGUSER=postgres PGDATABASE=park_booking PGHOST=/var/run/postgresql RATE_LIMIT_MAX=5000 node server.js &
 node --test tests/api.test.js
 ```
-Test user: admin / admin123
+Test user: admin, password from TEST_PASS (start the server on an empty database with the same SEED_USERS_PASSWORD)
 
 ## File Structure
 ```

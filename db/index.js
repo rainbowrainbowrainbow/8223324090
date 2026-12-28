@@ -3,6 +3,7 @@
  */
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('DB');
@@ -28,6 +29,11 @@ async function safeQuery(sql) {
         }
         throw err;
     }
+}
+
+// Initial login password for seeded users; without the env value nobody can log in with it.
+function seedPassword() {
+    return process.env.SEED_USERS_PASSWORD || crypto.randomBytes(24).toString('hex');
 }
 
 async function initDatabase() {
@@ -199,25 +205,25 @@ async function initDatabase() {
         await safeQuery('CREATE INDEX IF NOT EXISTS idx_users_is_active ON users(is_active)');
 
         // Seed default users if table is empty
-        // LLM HINT: Test user is admin/admin123. Real users have Ukrainian names.
+        // Passwords come from SEED_USERS_PASSWORD, otherwise they are random and unusable. Real users have Ukrainian names.
         // Roles: admin (full access), user (standard), viewer (read-only timeline).
         const userCount = await pool.query('SELECT COUNT(*) FROM users');
         if (parseInt(userCount.rows[0].count) === 0) {
             const defaultUsers = [
-                { username: 'admin', password: 'admin123', role: 'creator', name: 'Адмін' },
-                { username: 'Vitalina', password: 'Vitalina109', role: 'director', name: 'Віталіна' },
-                { username: 'Dasha', password: 'Dasha743', role: 'manager', name: 'Даша' },
-                { username: 'Natalia', password: 'Natalia875', role: 'director', name: 'Наталія' },
-                { username: 'Sergey', password: 'Sergey232', role: 'creator', name: 'Сергій' },
-                { username: 'Animator', password: 'Animator612', role: 'animator', name: 'Аніматор' },
-                { username: 'Anli', password: 'Anli384', role: 'manager', name: 'Анлі' },
-                { username: 'Zhenya', password: 'Zhenya527', role: 'animator', name: 'Женя' },
-                { username: 'Lera', password: 'Lera691', role: 'animator', name: 'Лера' },
-                { username: 'Anna', password: 'Anna321', role: 'animator', name: 'Анна' },
-                { username: 'Artem', password: 'Arte529', role: 'admin', name: 'Артем' }
+                { username: 'admin', role: 'creator', name: 'Адмін' },
+                { username: 'Vitalina', role: 'director', name: 'Віталіна' },
+                { username: 'Dasha', role: 'manager', name: 'Даша' },
+                { username: 'Natalia', role: 'director', name: 'Наталія' },
+                { username: 'Sergey', role: 'creator', name: 'Сергій' },
+                { username: 'Animator', role: 'animator', name: 'Аніматор' },
+                { username: 'Anli', role: 'manager', name: 'Анлі' },
+                { username: 'Zhenya', role: 'animator', name: 'Женя' },
+                { username: 'Lera', role: 'animator', name: 'Лера' },
+                { username: 'Anna', role: 'animator', name: 'Анна' },
+                { username: 'Artem', role: 'admin', name: 'Артем' }
             ];
             for (const u of defaultUsers) {
-                const hash = await bcrypt.hash(u.password, 10);
+                const hash = await bcrypt.hash(seedPassword(), 10);
                 await pool.query(
                     'INSERT INTO users (username, password_hash, role, name) VALUES ($1, $2, $3, $4) ON CONFLICT (username) DO NOTHING',
                     [u.username, hash, u.role, u.name]
@@ -234,40 +240,40 @@ async function initDatabase() {
             )
         `);
 
-        // v12.5: UPSERT all default users (create if missing + reset passwords)
+        // v12.5: UPSERT all default users (create if missing, never reset passwords)
         const resetVersion = '007_upsert_users_v12_5';
         const resetCheck = await pool.query(
             'SELECT 1 FROM schema_migrations WHERE version = $1', [resetVersion]
         );
         if (resetCheck.rows.length === 0) {
             const defaultUsers = [
-                { username: 'admin', password: 'admin123', role: 'creator', name: 'Адмін' },
-                { username: 'Vitalina', password: 'Vitalina109', role: 'director', name: 'Віталіна' },
-                { username: 'Dasha', password: 'Dasha743', role: 'manager', name: 'Даша' },
-                { username: 'Natalia', password: 'Natalia875', role: 'director', name: 'Наталія' },
-                { username: 'Sergey', password: 'Sergey232', role: 'creator', name: 'Сергій' },
-                { username: 'Animator', password: 'Animator612', role: 'animator', name: 'Аніматор' },
-                { username: 'Anli', password: 'Anli384', role: 'manager', name: 'Анлі' },
-                { username: 'Zhenya', password: 'Zhenya527', role: 'animator', name: 'Женя' },
-                { username: 'Lera', password: 'Lera691', role: 'animator', name: 'Лера' }
+                { username: 'admin', role: 'creator', name: 'Адмін' },
+                { username: 'Vitalina', role: 'director', name: 'Віталіна' },
+                { username: 'Dasha', role: 'manager', name: 'Даша' },
+                { username: 'Natalia', role: 'director', name: 'Наталія' },
+                { username: 'Sergey', role: 'creator', name: 'Сергій' },
+                { username: 'Animator', role: 'animator', name: 'Аніматор' },
+                { username: 'Anli', role: 'manager', name: 'Анлі' },
+                { username: 'Zhenya', role: 'animator', name: 'Женя' },
+                { username: 'Lera', role: 'animator', name: 'Лера' }
             ];
-            let created = 0, updated = 0;
+            let created = 0, kept = 0;
             for (const u of defaultUsers) {
-                const hash = await bcrypt.hash(u.password, 10);
+                const hash = await bcrypt.hash(seedPassword(), 10);
                 const res = await pool.query(
                     `INSERT INTO users (username, password_hash, role, name)
                      VALUES ($1, $2, $3, $4)
-                     ON CONFLICT (username) DO UPDATE SET password_hash = $2
-                     RETURNING (xmax = 0) AS inserted`,
+                     ON CONFLICT (username) DO NOTHING
+                     RETURNING id`,
                     [u.username, hash, u.role, u.name]
                 );
-                if (res.rows[0].inserted) { created++; } else { updated++; }
-                log.info(`User upsert: ${u.username} → ${res.rows[0].inserted ? 'CREATED' : 'password UPDATED'}`);
+                if (res.rows.length) { created++; } else { kept++; }
+                log.info(`User upsert: ${u.username} → ${res.rows.length ? 'CREATED' : 'kept unchanged'}`);
             }
             await pool.query(
                 'INSERT INTO schema_migrations (version) VALUES ($1)', [resetVersion]
             );
-            log.info(`Users upsert complete: ${created} created, ${updated} updated (v12.5)`);
+            log.info(`Users upsert complete: ${created} created, ${kept} kept unchanged (v12.5)`);
         } else {
             log.info('Users upsert v12.5 already applied, skipping');
         }
@@ -279,15 +285,15 @@ async function initDatabase() {
         );
         if (newUsersCheck.rows.length === 0) {
             const newUsers = [
-                { username: 'Anna', password: 'Anna321', role: 'admin', name: 'Анна' },
-                { username: 'Artem', password: 'Arte529', role: 'admin', name: 'Артем' }
+                { username: 'Anna', role: 'admin', name: 'Анна' },
+                { username: 'Artem', role: 'admin', name: 'Артем' }
             ];
             for (const u of newUsers) {
-                const hash = await bcrypt.hash(u.password, 10);
+                const hash = await bcrypt.hash(seedPassword(), 10);
                 await pool.query(
                     `INSERT INTO users (username, password_hash, role, name)
                      VALUES ($1, $2, $3, $4)
-                     ON CONFLICT (username) DO UPDATE SET password_hash = $2`,
+                     ON CONFLICT (username) DO NOTHING`,
                     [u.username, hash, u.role, u.name]
                 );
                 log.info(`User added: ${u.username}`);
@@ -816,11 +822,11 @@ async function initDatabase() {
             'SELECT 1 FROM schema_migrations WHERE version = $1', [openclawSeedVersion]
         );
         if (openclawSeedCheck.rows.length === 0) {
-            const openclawHash = await bcrypt.hash('OpenClaw2026', 10);
+            const openclawHash = await bcrypt.hash(process.env.OPENCLAW_BOOTSTRAP_PASSWORD || crypto.randomBytes(24).toString('hex'), 10);
             await pool.query(
                 `INSERT INTO users (username, password_hash, role, name)
                  VALUES ($1, $2, $3, $4)
-                 ON CONFLICT (username) DO UPDATE SET password_hash = $2`,
+                 ON CONFLICT (username) DO NOTHING`,
                 ['openclaw', openclawHash, 'user', 'OpenClaw 🦞']
             );
             await pool.query(

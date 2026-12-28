@@ -453,16 +453,8 @@
         // Init
         async function init() {
             if (!token) {
-                // Try auto-login for kiosk mode
-                try {
-                    var resp = await fetch(API_BASE + '/auth/login', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ username: 'admin', password: 'admin123' })
-                    });
-                    var data = await resp.json();
-                    if (data.token) { token = data.token; localStorage.setItem('token', token); }
-                } catch(e) {}
+                window.location.href = '/';
+                return;
             }
 
             await loadModels();

@@ -219,14 +219,14 @@ pending_animators (id SERIAL PK, date, note, status DEFAULT 'pending', created_a
 ## 6. ДЕФОЛТНІ КОРИСТУВАЧІ
 
 ```
-Vitalina / Vitalina109  — role: user   — Віталіна
-Dasha    / Dasha743      — role: user   — Даша
-Natalia  / Natalia875    — role: admin  — Наталія
-Sergey   / Sergey232     — role: admin  — Сергій
-Animator / Animator612   — role: viewer — Аніматор
+Vitalina / <removed>  — role: user   — Віталіна
+Dasha    / <removed>      — role: user   — Даша
+Natalia  / <removed>    — role: admin  — Наталія
+Sergey   / <removed>     — role: admin  — Сергій
+Animator / <removed>   — role: viewer — Аніматор
 ```
 
-**Тестовий користувач** (для `tests/api.test.js`): `admin / admin123`
+**Тестовий користувач** (для `tests/api.test.js`): `admin / <removed>`
 
 ---
 
@@ -412,7 +412,7 @@ node --test tests/api.test.js
 
 ### Тестовий користувач
 - Створюється автоматично при першому seed, або:
-- `admin / admin123` — для тестів
+- `admin / <removed>` — для тестів
 
 ### Що тестується (157 тестів, 50 suites)
 - Auth: login, register, token validation

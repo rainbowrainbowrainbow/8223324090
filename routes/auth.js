@@ -3,7 +3,7 @@
  *
  * LLM HINT: This handles user authentication with bcrypt password verification.
  * Users are stored in the `users` table (seeded in db/index.js).
- * Test user: admin / admin123 (role: admin).
+ * Test user: admin (role: admin).
  * Seeded users: Vitalina, Dasha, Natalia (admin), Sergey (admin), Animator (viewer).
  * JWT token expires in 24h. Role is embedded in token payload.
  */

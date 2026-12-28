@@ -5,7 +5,7 @@
 
 const BASE_URL = process.env.TEST_URL || 'http://localhost:3000';
 const TEST_USER = process.env.TEST_USER || 'admin';
-const TEST_PASS = process.env.TEST_PASS || 'admin123';
+const TEST_PASS = process.env.TEST_PASS || process.env.SEED_USERS_PASSWORD;
 
 let cachedToken = null;
 

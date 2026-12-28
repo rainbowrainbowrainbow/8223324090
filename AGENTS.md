@@ -92,7 +92,7 @@ Red work includes:
 
 - mutation of real customer, booking, staff, finance, payroll, or operational records;
 - broad or unscoped delete/cleanup;
-- changing the role or access of real user or staff accounts by any means, including startup code;
+- editing the role, permission or access records of specific real user or staff accounts by any means, including startup code (changing what a role may do in code follows the access rule above);
 - authentication of any kind (login, passwords, tokens, account creation or linking, making a route public) or sessions;
 - payments, invoices, billing, or payroll, including who holds permissions that can change money or payroll
   (for example `payments.confirm_received`, `hr.payroll.manage`);
@@ -257,7 +257,7 @@ The normal delivery path is:
   - `js/auth.js` `PAGE_ACCESS`;
   - `js/components/sidebar.js` `NAV_ITEMS` and `SIDEBAR_ACCESS`.
 - Role/permission changes follow the access rule under Yellow: no separate approval, but independent review,
-  a rollback path and a "who can now see or do what" handoff line. Authentication, session, real-account and money or
+  a rollback path and a "who can now see or do what" handoff line. Authentication, session, real-account record and money or
   payroll permission changes are Red.
 - No hardcoded role lists in authorization (AC-37). Decide access only with `requireAction`/`resolveCapability`
   and scope resolvers declared in `config/permissionRegistry.js` (`narrowedBy`). Do not add `requireRole(`,

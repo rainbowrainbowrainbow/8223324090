@@ -26,6 +26,7 @@ function changes(before, after) {
 }
 
 async function queueChange(client, before, after, actor, related = []) {
+    await require('./chatCards/cards').queueBookingCardChange(client, before, after, actor);
     if (!visible(before) || !after || after.skip_notification || after.linked_to) return '';
     const reopened = after.status === 'preliminary';
     const summary = [changes(before, after), ...related].filter(Boolean).join(' | ');

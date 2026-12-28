@@ -89,7 +89,7 @@ describe('chat reliable receive service', () => {
         const result = await chat.getChannelChanges(10, { afterSeq: 5, since: '2026-12-17 09:00:00' });
         const lookup = queries.find((q) => q.text.includes('cm.seq <= $2'));
         assert.ok(lookup, 'the edit lookup runs with a valid cursor');
-        assert.deepEqual(lookup.params, [10, 5, '2026-12-17 09:00:00']);
+        assert.deepEqual(lookup.params, [10, 5, '2026-12-17 09:00:00', null]);
         assert.deepEqual(result.changed, [{ id: 9, channelId: 10, seq: 1, userId: 2, deletedAt: '2026-12-17T10:00:00Z' }]);
     });
 

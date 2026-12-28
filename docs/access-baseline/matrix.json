@@ -652,6 +652,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -718,6 +743,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -1005,6 +1035,26 @@
         },
         {
           "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.sum",
           "before": false,
           "after": true
         },
@@ -1676,6 +1726,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -1742,6 +1817,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -2680,6 +2760,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -2746,6 +2851,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -3684,6 +3794,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -3750,6 +3885,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -4017,6 +4157,11 @@
         },
         {
           "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
           "before": false,
           "after": true
         },
@@ -4688,6 +4833,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -4754,6 +4924,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -5692,6 +5867,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -5758,6 +5958,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -6696,6 +6901,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -6762,6 +6992,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -7715,6 +7950,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -7781,6 +8041,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -8063,6 +8328,16 @@
         },
         {
           "capability": "action:bookings.contacts.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.program",
           "before": false,
           "after": true
         },
@@ -8754,6 +9029,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -8820,6 +9120,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -9092,6 +9397,16 @@
         },
         {
           "capability": "action:bookings.details.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.program",
           "before": false,
           "after": true
         },
@@ -9768,6 +10083,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -9834,6 +10174,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -10772,6 +11117,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -10838,6 +11208,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -11796,6 +12171,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -11864,6 +12264,11 @@
           "action": "kitchen.queue.reschedule",
           "before": false,
           "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
+          "before": false,
+          "after": true
         },
         {
           "action": "dashboard.widget.personal_tasker",
@@ -12134,6 +12539,21 @@
         },
         {
           "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:kitchen.queue.mark_ready",
           "before": false,
           "after": true
         },
@@ -12805,6 +13225,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -12873,6 +13318,11 @@
           "action": "kitchen.queue.reschedule",
           "before": false,
           "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
+          "before": false,
+          "after": true
         },
         {
           "action": "dashboard.widget.personal_tasker",
@@ -13163,6 +13613,21 @@
         },
         {
           "capability": "action:hr.schedule.scope.profession",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:kitchen.queue.mark_ready",
           "before": false,
           "after": true
         },
@@ -13839,6 +14304,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -13905,6 +14395,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -14868,6 +15363,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -14934,6 +15454,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -15912,6 +16437,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -15978,6 +16528,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -16310,6 +16865,31 @@
         },
         {
           "capability": "action:chat.mentions.urgent",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.contacts",
           "before": false,
           "after": true
         },
@@ -17071,6 +17651,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -17137,6 +17742,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -18200,6 +18810,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -18266,6 +18901,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -19289,6 +19929,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -19355,6 +20020,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -20393,6 +21063,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -20459,6 +21154,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -20771,6 +21471,31 @@
         },
         {
           "capability": "action:hr.schedule.scope.profession",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.contacts",
           "before": false,
           "after": true
         },
@@ -21547,6 +22272,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -21613,6 +22363,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -21935,6 +22690,26 @@
         },
         {
           "capability": "action:finance.deposits.confirm",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.sum",
           "before": false,
           "after": true
         },
@@ -22686,6 +23461,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -22752,6 +23552,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": true
         },
@@ -23053,6 +23858,31 @@
           "after": false
         },
         {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:products.manage",
           "before": false,
           "after": true
@@ -23094,6 +23924,11 @@
         },
         {
           "capability": "action:kitchen.queue.reschedule",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:kitchen.queue.mark_ready",
           "before": false,
           "after": true
         },
@@ -23895,6 +24730,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -23961,6 +24821,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -24268,6 +25133,31 @@
         },
         {
           "capability": "action:chat.mentions.urgent",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.contacts",
           "before": false,
           "after": true
         },
@@ -25134,6 +26024,31 @@
           "after": false
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -25200,6 +26115,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -25522,6 +26442,31 @@
         },
         {
           "capability": "action:hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.contacts",
           "before": false,
           "after": true
         },
@@ -26413,6 +27358,31 @@
           "after": true
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -26479,6 +27449,11 @@
         },
         {
           "action": "kitchen.queue.reschedule",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
           "before": false,
           "after": false
         },
@@ -26846,6 +27821,31 @@
         },
         {
           "capability": "action:chat.summary.generate",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.contacts",
           "before": false,
           "after": true
         },
@@ -27797,6 +28797,31 @@
           "after": true
         },
         {
+          "action": "chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -27865,6 +28890,11 @@
           "action": "kitchen.queue.reschedule",
           "before": false,
           "after": false
+        },
+        {
+          "action": "kitchen.queue.mark_ready",
+          "before": false,
+          "after": true
         },
         {
           "action": "dashboard.widget.personal_tasker",
@@ -28249,6 +29279,31 @@
           "after": true
         },
         {
+          "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.program",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.menu",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:products.manage",
           "before": false,
           "after": true
@@ -28310,6 +29365,11 @@
         },
         {
           "capability": "action:guardian.emergency",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:kitchen.queue.mark_ready",
           "before": false,
           "after": true
         },

@@ -372,6 +372,8 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     'chat.announcements.post': actionContract('chat.announcements.post', { backendScenario: 'POST /api/chat/channels/:id/messages in announce channels', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js'] }),
     'chat.mentions.urgent': actionContract('chat.mentions.urgent', { backendScenario: 'POST /api/chat/channels/:id/messages with metadata.urgentMention', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-urgent-mention.test.js'] }),
     'chat.messages.moderate': actionContract('chat.messages.moderate', { backendScenario: "DELETE /api/chat/messages/:id (others' messages), PATCH /api/chat/messages/:id/important", sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-channel-manage-authz.test.js', 'tests/chat-touch-mute.test.js'] }),
+    ...Object.fromEntries(['place', 'program', 'menu', 'sum', 'contacts'].map(group => [`chat.event_card.${group}`,
+        actionContract(`chat.event_card.${group}`, { backendScenario: 'GET /api/chat-cards, GET /api/chat-cards/channel/:channelId: the fields are absent without the right', sensitive: ['program', 'sum', 'contacts'].includes(group), testFiles: ['tests/chat-event-cards.test.js', 'tests/integration/chat-event-cards.integration.test.js'] })])),
     'chat.summary.generate': actionContract('chat.summary.generate', { backendScenario: 'POST /api/summary/channel/:id, POST /api/summary/all, GET /api/summary/history, GET /api/summary/usage', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-summary-access.test.js'] }),
     // access-fix:S6a
     ...s6aActionContracts([
@@ -386,6 +388,7 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         ['guardian.moderation.manage', 'Guardian rules, actions, analytics', true],
         ['guardian.emergency', 'Guardian emergency stop (platform owner, non-delegable)', true],
         ['kitchen.queue.reschedule', 'kitchen queue serving-time change', true],
+        ['kitchen.queue.mark_ready', 'kitchen marks a serving as ready or takes it back', true],
         ...['personal_tasker', 'bookings_today', 'operations_overview', 'exceptions', 'team_online', 'team_overview',
             'staff_today', 'currency', 'finance_today', 'reports_today', 'director_pnl', 'content_pipeline', 'operations']
             .map(widget => [`dashboard.widget.${widget}`, `dashboard widget data and saved layout (${widget})`, false])

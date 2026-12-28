@@ -445,6 +445,7 @@ app.use('/api/sound-settings', require('./routes/soundSettings'));
 app.use('/api/sound-library', require('./routes/sound-library'));
 app.use('/api/scripts', require('./routes/scripts'));
 app.use('/api/chat', require('./routes/chat'));
+app.use('/api/chat-cards', require('./routes/chat-event-cards'));
 app.use('/api/event-guest-chat', require('./routes/event-guest-chat'));
 app.use('/api/guest-chat', require('./routes/guest-chat'));
 app.use('/api/guardian', require('./routes/guardian'));
@@ -946,6 +947,8 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkScheduledChatMessages', checkScheduledChatMessages, { dedup: null }), 30000));
         const { checkChatMentionLadder } = require('./services/chatMentionLadder');
         schedulerIntervals.push(setInterval(guardScheduler('checkChatMentionLadder', checkChatMentionLadder, { dedup: null }), 30000));
+        const { checkChatEventCards } = require('./services/chatCards/cards');
+        schedulerIntervals.push(setInterval(guardScheduler('checkChatEventCards', checkChatEventCards, { dedup: null }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkExpiredChatMessages', checkExpiredChatMessages, { dedup: null }), 60000));
         // v19.15: Telegram notification retry queue (every 30s)
         schedulerIntervals.push(setInterval(() => processRetryQueue().catch(err => log.error('Retry queue error', err)), 30000));

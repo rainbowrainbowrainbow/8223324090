@@ -9,6 +9,7 @@ const { resolveCapability } = require('../services/accountAccessPolicy');
 const { canEditBooking } = require('../services/bookingVisibility');
 const { insertHistory } = require('../services/historyLog');
 const { createLogger } = require('../utils/logger');
+const { canMarkReady, loadReadyMarks, moveReadyMark, servingKey, setServingReady } = require('../services/chatCards/kitchenReady');
 const { CONTEXT, TIME_PATTERN, canRescheduleKitchenServing,
     projectKitchenQueue, rescheduleKitchenServing } = require('../services/kitchenQueue');
 
@@ -40,12 +41,32 @@ router.get('/', async (req, res) => {
         const canEdit = canRescheduleKitchenServing(req.user)
             && resolveCapability(req.user, 'edit_booking', { type: 'action' }).allowed;
         // Kitchen users need serving information, not booking identifiers or versions.
-        const servings = projectKitchenQueue(rows).map(({ bookingId, version, ...serving }) =>
-            canEdit ? { ...serving, bookingId, version } : serving);
-        return res.json({ date, canEdit, servings });
+        const projected = projectKitchenQueue(rows);
+        const marks = projected.length ? await loadReadyMarks(pool, rows.map(row => row.id)) : new Map();
+        const servings = projected.map(({ bookingId, version, ...serving }) => {
+            const key = servingKey(bookingId, serving.time);
+            const shown = { ...serving, key, readyAt: marks.get(key) || null };
+            return canEdit ? { ...shown, bookingId, version } : shown;
+        });
+        return res.json({ date, canEdit, canMarkReady: canMarkReady(req.user), servings });
     } catch (error) {
         log.error('Queue read failed', error);
         return res.status(500).json({ error: 'Не вдалося завантажити чергу.' });
+    }
+});
+
+// «Готово»: the same state as in the chat. The kitchen names a serving by its key, not by the booking.
+router.put('/ready', async (req, res) => {
+    const { date, key, ready } = req.body || {};
+    if (typeof date !== 'string' || !validateDate(date) || typeof key !== 'string') return res.status(400).json({ error: 'Видачу не знайдено. Оновіть чергу.' });
+    try {
+        const { rows } = await pool.query(`SELECT * FROM bookings WHERE ${ACTIVE_PARK_BOOKING} AND date = $2 AND extra_data IS NOT NULL`, [CONTEXT, date]);
+        const bookings = req.frontlinePilot ? rows.filter(row => req.frontlinePilot.bookings.includes(row.id)) : rows;
+        const result = await setServingReady(pool, { user: req.user, bookings, key, ready });
+        return res.status(result.status).json(result.error ? { error: result.error } : { ready: result.ready });
+    } catch (error) {
+        log.error('Ready mark failed', error);
+        return res.status(500).json({ error: 'Не вдалося зберегти. Спробуйте ще раз.' });
     }
 });
 
@@ -80,6 +101,7 @@ router.patch('/:bookingId', async (req, res) => {
         }
         await client.query('UPDATE bookings SET extra_data = $1, updated_at = clock_timestamp() WHERE id = $2',
             [JSON.stringify(next), bookingId]);
+        await moveReadyMark(client, bookingId, from, to);
         await insertHistory(client, {
             businessContext: CONTEXT, action: 'kitchen_serving_rescheduled', username: req.user.username,
             data: { bookingId, from, to }

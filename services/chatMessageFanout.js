@@ -17,7 +17,8 @@ const SENDING_PATHS = Object.freeze({
     forward: { push: true },
     thread: { push: true, liveEvent: 'chat:thread-reply', storesMentions: true },
     ephemeral: { push: true, storesMentions: true },
-    poll: { push: true, skipsAuthor: true }
+    poll: { push: true, skipsAuthor: true },
+    card: { push: true }
 });
 
 // The message is already in the chat, so nothing here may make it look unsent.
@@ -44,19 +45,21 @@ async function storeMentions({ channelId, message, senderId }) {
  * @param {object} event.actor     the author's account with its access
  * @param {number[]} [event.mentionedUserIds] when the path has already stored them
  * @param {object} [event.live]    extra fields of the live event
+ * @param {number[]} [event.onlyUserIds] the whole audience of a limited message; nobody else is told
  */
-async function fanOutChatMessage({ via, channelId, message, senderId, actor, mentionedUserIds = [], live = {} }) {
+async function fanOutChatMessage({ via, channelId, message, senderId, actor, mentionedUserIds = [], live = {}, onlyUserIds = null }) {
     const path = SENDING_PATHS[via];
     if (!path) throw new Error(`Unknown chat sending path: ${via}`);
 
-    const { broadcastToChannel } = require('./websocket');
-    broadcastToChannel(channelId, path.liveEvent || 'chat:message', { channelId, ...live, message },
-        ...(path.skipsAuthor ? [String(senderId)] : []));
+    const { broadcastToChannel, sendToUser } = require('./websocket');
+    const payload = { channelId, ...live, message };
+    if (onlyUserIds) for (const userId of onlyUserIds) sendToUser(String(userId), path.liveEvent || 'chat:message', payload);
+    else broadcastToChannel(channelId, path.liveEvent || 'chat:message', payload, ...(path.skipsAuthor ? [String(senderId)] : []));
 
     const mentioned = path.storesMentions ? await storeMentions({ channelId, message, senderId }) : mentionedUserIds;
     if (path.push) {
         require('./chatPush').sendPushToChannel(channelId, senderId, message.displayName || message.username, message,
-            { mentionedUserIds: mentioned, urgent: message.metadata?.urgentMention === true });
+            { mentionedUserIds: mentioned, urgent: message.metadata?.urgentMention === true, ...(onlyUserIds ? { onlyUserIds } : {}) });
     }
     const { runChatMessageEffects, notifyMentioned } = require('./chatMessageEffects');
     if (path.followUp) runChatMessageEffects({ channelId, message, actor, mentionedUserIds: mentioned });

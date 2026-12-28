@@ -561,6 +561,8 @@ async function broadcastBookingEvent(eventType, booking, excludeUserId, options 
         log.error(`Blocked ${eventType}: booking audience has no id`);
         return 0;
     }
+    // The header and the cards of the event chat are read again by whoever has them open.
+    if (_wss) require('./chatCards/cards').announceBookingSoon(booking.linkedTo || booking.linked_to || id);
     const previousBookings = Array.isArray(options.previousBooking)
         ? options.previousBooking
         : (options.previousBooking ? [options.previousBooking] : []);

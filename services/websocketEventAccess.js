@@ -10,6 +10,7 @@ const { recordCompatibilityTelemetrySafe } = require('./businessCutover');
 const { createLogger } = require('../utils/logger');
 const { canUseParkWorkModule, loadParkWorkParticipantIds } = require('./parkWorkModuleAccess');
 const { canReadParkChatBooking, hasParkChatPrivateIdentity } = require('./parkChatAccess');
+const { canSeeCardMessage } = require('./chatCards/visibility');
 
 const TASK_EVENTS = new Set(['task:assigned', 'task:schedule_changed', 'task:slot_missed']);
 const CHAT_EVENTS = new Set([
@@ -18,7 +19,7 @@ const CHAT_EVENTS = new Set([
     'chat:edit', 'chat:delete', 'chat:pin', 'chat:member-added', 'chat:task', 'chat:thread-reply',
     'chat:poll-update', 'chat:poll-closed', 'chat:important', 'chat:super-reaction',
     'chat:message-edited', 'chat:user-muted', 'chat:user-unmuted', 'chat:scheduled-changed',
-    'chat:note', 'chat:channel-archived', 'chat:channel-restored'
+    'chat:note', 'chat:channel-archived', 'chat:channel-restored', 'chat:card-changed'
 ]);
 const PRESENCE_EVENTS = new Set(['user:online', 'user:offline', 'user:status']);
 const ACCOUNT_TRANSCRIPT_EVENTS = new Set(['kleshnya:thinking', 'kleshnya:reply', 'kleshnya:media']);
@@ -139,6 +140,7 @@ async function canReceiveChannel(freshUser, data, options, eventType) {
     for (const preview of previews) {
         if (!await canReceiveBooking(freshUser, preview?.id)) return false;
     }
+    if (metadata?.card && !await canSeeCardMessage(pool, freshUser.id, data.message.id)) return false;
     return true;
 }
 

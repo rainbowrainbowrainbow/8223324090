@@ -7,6 +7,7 @@
  * Messages stored earlier are not touched.
  */
 const { positiveId, canReadParkChatChannel } = require('./parkChatAccess');
+const { canSeeCardMessage } = require('./chatCards/visibility');
 
 const GIPHY_URL = /^https:\/\/media\d*\.giphy\.com\/[^\s"'<>]+$/i;
 // Labels of the CRM assistant dialog: [key, maximum length].
@@ -67,6 +68,7 @@ async function describeForwardedSource(db, source) {
 async function loadForwardedSource(db, user, messageId, getMessageById) {
     const source = messageId && await getMessageById(messageId);
     if (!isLiveMessage(source)) return null;
+    if (source.metadata?.card && !await canSeeCardMessage(db, user.id, source.id)) return null;
     return await canReadParkChatChannel(db, user, source.channel_id) ? source : null;
 }
 

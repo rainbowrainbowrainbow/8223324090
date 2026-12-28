@@ -47,6 +47,7 @@ const {
 } = require('../services/chatScheduledAccess');
 const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
+const { canSeeCardMessage, visibleCardSql } = require('../services/chatCards/visibility');
 const eventChatChoice = require('../services/eventChatChoice');
 const { loadChatShiftStatus } = require('../services/chatShiftStatus');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
@@ -413,6 +414,11 @@ async function getMessageForChannelMember(messageId, userId, res, { allowOwnSche
         return null;
     }
     if (!await requireChannelMemberOrRespond(msg.channel_id, userId, res)) return null;
+    // An event card of the general chat exists only for its audience.
+    if (msg.metadata?.card && !await canSeeCardMessage(require('../db').pool, userId, msg.id)) {
+        res.status(404).json({ error: 'Message not found' });
+        return null;
+    }
     return msg;
 }
 
@@ -1392,7 +1398,7 @@ router.get('/channels/:id/pinned', requireChannelMember, async (req, res) => {
     try {
         const channelId = req.chatChannelId;
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
-        const pinned = await chat.getPinnedMessages(channelId);
+        const pinned = await chat.getPinnedMessages(channelId, getCurrentUserId(req));
         res.json(pinned);
     } catch (err) {
         log.error('Error fetching pinned messages', err);
@@ -2033,7 +2039,7 @@ router.get('/bookmarks', async (req, res) => {
             JOIN chat_channel_members ccm ON ccm.channel_id = cm.channel_id AND ccm.user_id = b.user_id
             WHERE b.user_id = $1 AND cm.channel_id = ANY($2::integer[])
               AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE
-              AND (cm.expires_at IS NULL OR cm.expires_at > NOW())`;
+              AND (cm.expires_at IS NULL OR cm.expires_at > NOW()) AND ${visibleCardSql('cm', '$1')}`;
         const params = [userId, [...allowed]];
 
         if (category) {
@@ -2518,9 +2524,10 @@ router.get('/channels/:id/messages/after/:seq', async (req, res) => {
             JOIN users u ON u.id = cm.user_id
             ${chat.REPLY_JOIN}
             WHERE cm.channel_id = $1 AND cm.seq > $2 AND cm.is_scheduled IS DISTINCT FROM TRUE
+              AND ${visibleCardSql('cm', '$3::int')}
             ORDER BY cm.seq ASC
             LIMIT 200
-        `, [channelId, afterSeq]);
+        `, [channelId, afterSeq, userId]);
 
         const db = require('../db').pool;
         res.json(await chatPolls.attachPolls(db, result.rows.map(row => chat.mapMessageRow(row)), userId));

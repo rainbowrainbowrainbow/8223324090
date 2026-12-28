@@ -85,10 +85,30 @@ Traps found in the current code:
 - Fixed in step 1: lead sync used to delete and re-insert children, changing their ids. Now a
   child keeps its id when the name or the birthday still matches one row unambiguously. It gets
   a new id when both changed at once, or when siblings cannot be told apart. Such a child, or one
-  removed from the lead, is deleted as before. New tables must decide what happens to their rows
-  then (`ON DELETE RESTRICT` makes saving the lead fail).
-- Open: editing a synced child on the customer card turns the row into `customer_api`. The next
-  lead save adds the same child again under a second id. The queue must not call twice for it.
+  removed from the lead, is deleted as before, unless it belongs to an education group or has
+  attendance. New tables that reference a child must be added to that check.
+- Fixed in step 1: a synced child edited on the customer card was added again by the next lead
+  save. Now the row is recognised. Fields changed on the card win; the lead can still update the
+  others. A child deleted on the card but still present in the lead comes back, as before.
+- Duplicates created earlier stay in the data and need a separate, approved cleanup. The queue must
+  not call twice for them. Read-only query to count them (candidates, to be reviewed by hand):
+
+```sql
+SELECT e.business_context, e.customer_id, e.id AS edited_child_id, s.id AS duplicate_child_id,
+       (EXISTS (SELECT 1 FROM education_group_members m WHERE m.child_id = s.id)
+        OR EXISTS (SELECT 1 FROM education_attendance a WHERE a.child_id = s.id)) AS duplicate_in_education
+FROM customer_children e
+JOIN customer_children s ON s.business_context = e.business_context
+ AND s.customer_id = e.customer_id AND s.lead_id = e.lead_id AND s.source_kind = 'lead_celebrant'
+WHERE e.source_kind = 'customer_api'
+  AND e.source_payload->>'previous_source_kind' = 'lead_celebrant'
+  AND COALESCE(s.source_payload #>> '{manual_review,superseded}', 'false') <> 'true'
+  AND COALESCE(e.source_payload #>> '{manual_review,superseded}', 'false') <> 'true'
+  AND (LOWER(BTRIM(s.name)) = LOWER(BTRIM(e.name))
+    OR s.birthday = e.birthday
+    OR s.source_payload->>'input_index' = e.source_payload #>> '{previous_source_payload,input_index}')
+ORDER BY 1, 2, 3, 4;
+```
 - `services/customerMerge.js` lists every table that references a customer. New
   tables must be added there, including the case where both cards have a record.
 - `customer_children.booking_id` is the origin of the child record, not the

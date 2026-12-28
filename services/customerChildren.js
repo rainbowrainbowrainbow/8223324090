@@ -531,102 +531,195 @@ async function applyCustomerChildrenEdit(client, { id, ctx, children, sourceKind
     }
 }
 
+const SOURCE_FIELDS = Object.freeze(['name', 'birthday', 'ageSnapshot', 'note']);
+
+function sourceChildSnapshot(child = {}) {
+    return {
+        name: cleanText(child.name, CHILD_NAME_MAX) || null,
+        birthday: dateOnlyFromRow(child.birthday) || null,
+        ageSnapshot: positiveIntegerOrNull(child.ageSnapshot) ?? (child.ageSnapshot === 0 ? 0 : null),
+        note: cleanText(child.note, CHILD_NOTE_MAX) || null
+    };
+}
+
+/**
+ * What the source said about a child whose row was later edited on the customer
+ * card. Rows synced before `source_child` existed only have the raw lead payload.
+ */
+function editedRowSource(row) {
+    const payload = jsonObject(row.sourcePayload.previous_source_payload, {});
+    if (payload.source_child) return payload.source_child;
+    const celebrants = payload.celebrant ? [payload.celebrant] : (Array.isArray(payload.lead_celebrants) ? payload.lead_celebrants : []);
+    const known = celebrants
+        .filter(item => item && typeof item === 'object')
+        .map(item => sourceChildSnapshot({
+            name: item.name ?? item.childName ?? item.child_name,
+            birthday: item.birthday ?? item.birthDate ?? item.birth_date,
+            ageSnapshot: item.age ?? item.childAge ?? item.child_age,
+            note: item.notes ?? item.note
+        }))
+        .filter(item => SOURCE_FIELDS.some(field => item[field] !== null));
+    if (known.length) return known[payload.celebrant ? 0 : Number(payload.input_index) || 0] || null;
+    return payload.child_age ? sourceChildSnapshot({ ageSnapshot: payload.child_age }) : null;
+}
+
 /**
  * Pairs children of a source with the rows that already hold them, so a child
- * keeps its id. Anything ambiguous stays unpaired: a new id is safer than handing
- * one child the history of another.
+ * keeps its id. `edited` rows came from the same source but were changed on the
+ * customer card: they are recognised by what the source said or by what the card
+ * says now. Anything ambiguous stays unpaired: a new id is safer than handing one
+ * child the history of another.
  */
-function matchSourceChildren(rows, children) {
+function matchSourceChildren(rows, edited, children) {
     const matches = new Array(children.length).fill(null);
-    let free = rows.slice();
+    const sourceOf = new Map([...rows.map(row => [row, row]), ...edited.map(row => [row, editedRowSource(row) || row])]);
+    let free = [...rows, ...edited];
     let left = children.map((child, index) => index);
-    const pair = (keyOf, { unique }) => {
+    const pair = (keyOf, viewOf, { unique }) => {
         const keys = new Set(left.map(index => keyOf(children[index])).filter(Boolean));
         for (const key of keys) {
-            const candidates = free.filter(row => keyOf(row) === key);
+            const found = free.filter(row => keyOf(viewOf(row)) === key);
+            const synced = found.filter(row => !edited.includes(row));
             const indexes = left.filter(index => keyOf(children[index]) === key);
+            // An existing duplicate keeps using its synced row; both rows stay.
+            const candidates = unique && synced.length ? synced : found;
             if (unique && (candidates.length !== 1 || indexes.length !== 1)) continue;
             candidates.slice(0, indexes.length).forEach((row, position) => { matches[indexes[position]] = row; });
+            free = free.filter(row => !matches.includes(row) && !(found.includes(row) && edited.includes(row)));
         }
-        free = free.filter(row => !matches.includes(row));
         left = left.filter(index => !matches[index]);
     };
     const nameKey = customerChildNameKey;
     const birthdayKey = child => dateOnlyFromRow(child.birthday);
-    pair(child => (nameKey(child) && birthdayKey(child) ? `${birthdayKey(child)} ${nameKey(child)}` : null), { unique: false });
-    pair(nameKey, { unique: true });
-    pair(birthdayKey, { unique: true });
+    const isBlank = child => !nameKey(child) && !birthdayKey(child);
+    const bySource = row => sourceOf.get(row);
+    const byRow = row => row;
+    const passes = [
+        [child => (nameKey(child) && birthdayKey(child) ? `${birthdayKey(child)} ${nameKey(child)}` : null), false],
+        [nameKey, true],
+        [birthdayKey, true],
+        // Children known only by age are interchangeable, so their order decides.
+        [child => (isBlank(child) ? JSON.stringify([child.ageSnapshot ?? null, child.note || null]) : null), false]
+    ];
+    for (const [keyOf, unique] of passes) {
+        pair(keyOf, bySource, { unique });
+        pair(keyOf, byRow, { unique });
+    }
 
-    // A row without a name or birthday can only be the single child left over.
-    if (left.length === 1 && free.length === 1 && !nameKey(free[0]) && !birthdayKey(free[0])) {
-        matches[left[0]] = free[0];
+    // A row the source left without a name or birthday can only be the single
+    // child left over, unless the card has already named someone else there.
+    if (left.length === 1 && free.length === 1 && isBlank(bySource(free[0]))) {
+        const child = children[left[0]];
+        const conflicts = keyOf => Boolean(keyOf(free[0]) && keyOf(child) && keyOf(free[0]) !== keyOf(child));
+        if (!conflicts(nameKey) && !conflicts(birthdayKey)) matches[left[0]] = free[0];
     }
     return matches;
 }
 
 /**
  * Brings the rows of one source (one lead, or the legacy customer fields) in line
- * with that source. Known children are updated in place and keep their id; only
- * rows whose child is gone from the source are removed.
+ * with that source. Known children are updated in place and keep their id. A row
+ * edited on the customer card keeps the edited fields; the source may still change
+ * the others. Only synced rows whose child is gone from the source are removed,
+ * and never a child who belongs to an education group or its attendance history.
  */
 async function syncSourceChildren(client, { id, ctx, sourceKind, sourceLeadId, sourceBookingId, sortOrderBase, children, payloadFor }) {
     // Unlike listCustomerChildren this reports missing storage: callers recover with
     // a savepoint, because the failed query has already aborted the transaction.
-    const rows = (await selectCustomerChildren(client, id, ctx, { lock: true }))
-        .filter(row => row.sourceKind === sourceKind && (!sourceLeadId || Number(row.leadId) === sourceLeadId));
-    const matches = matchSourceChildren(rows, children);
-    const keptIds = matches.filter(Boolean).map(row => row.id);
+    const all = await selectCustomerChildren(client, id, ctx, { lock: true });
+    const rows = all.filter(row => row.sourceKind === sourceKind && (!sourceLeadId || Number(row.leadId) === sourceLeadId));
+    const edited = all.filter(row => isEditedSourceRow(row, sourceKind, sourceLeadId));
+    const matches = matchSourceChildren(rows, edited, children);
+    const keptIds = matches.filter(row => row && !edited.includes(row)).map(row => row.id);
 
     const params = [id, ctx, sourceKind];
     const leadFilter = sourceLeadId ? `AND lead_id = $${params.push(sourceLeadId)}` : '';
     const keptFilter = keptIds.length ? `AND id <> ALL($${params.push(keptIds)}::bigint[])` : '';
+    const historyFilter = keptIds.length < rows.length
+        ? `AND NOT EXISTS (SELECT 1 FROM education_group_members m WHERE m.child_id = customer_children.id)
+           AND NOT EXISTS (SELECT 1 FROM education_attendance a WHERE a.child_id = customer_children.id)`
+        : '';
     await client.query(
         `DELETE FROM customer_children
          WHERE customer_id = $1
            AND business_context = $2
            AND source_kind = $3
            ${leadFilter}
-           ${keptFilter}`,
+           ${keptFilter}
+           ${historyFilter}`,
         params
     );
 
     for (const [index, child] of children.entries()) {
         const row = matches[index];
-        const payload = child.birthdayRejected ? { ...payloadFor(index), birthday_rejected: true } : payloadFor(index);
+        const payload = { ...payloadFor(index), source_child: sourceChildSnapshot(child) };
+        if (child.birthdayRejected) payload.birthday_rejected = true;
         const sortOrder = sortOrderBase + index;
         if (!row) {
             await insertCustomerChild(client, {
                 id, ctx, leadId: sourceLeadId, bookingId: sourceBookingId, child, sourceKind, payload, sortOrder
             });
-            continue;
+        } else if (edited.includes(row)) {
+            await updateEditedChild(client, { id, ctx, row, child });
+        } else {
+            await updateSourceChild(client, { id, ctx, row, child, payload, sortOrder });
         }
-        // These sources carry no dietary data, so an empty value is not a request to clear it.
-        const next = {
-            ...child,
-            dietaryTags: child.dietaryTags.length ? child.dietaryTags : row.dietaryTags,
-            dietaryNote: child.dietaryNote || row.dietaryNote
-        };
-        if (row.manualReview) {
-            // A review covers the data it was made on; changed data is shown again.
-            const unchanged = customerChildContentKey(next) === customerChildContentKey(row);
-            payload[unchanged ? 'manual_review' : 'previous_manual_review'] = row.manualReview;
-        }
-        await client.query(
-            `UPDATE customer_children
-             SET name = $4, birthday = $5, age_snapshot = $6, note = $7,
-                 source_payload = $8::jsonb, sort_order = $9,
-                 dietary_tags = $10::text[], dietary_note = $11, updated_at = NOW()
-             WHERE id = $1
-               AND customer_id = $2
-               AND business_context = $3`,
-            [
-                row.id, id, ctx,
-                next.name, next.birthday, next.ageSnapshot, next.note,
-                JSON.stringify(payload), sortOrder,
-                next.dietaryTags, next.dietaryNote
-            ]
-        );
     }
+}
+
+function isEditedSourceRow(row, sourceKind, sourceLeadId) {
+    return Boolean(sourceLeadId) && Number(row.leadId) === sourceLeadId
+        && row.sourceKind !== sourceKind
+        && row.sourcePayload.previous_source_kind === sourceKind;
+}
+
+async function updateEditedChild(client, { id, ctx, row, child }) {
+    const before = editedRowSource(row) || {};
+    const after = sourceChildSnapshot(child);
+    const shown = sourceChildSnapshot(row);
+    if (SOURCE_FIELDS.every(field => before[field] === after[field])) return;
+
+    const next = { ...row };
+    for (const field of SOURCE_FIELDS) {
+        if (before[field] === shown[field]) next[field] = after[field];
+    }
+    const payload = {
+        ...row.sourcePayload,
+        previous_source_payload: { ...jsonObject(row.sourcePayload.previous_source_payload, {}), source_child: after }
+    };
+    await updateSourceChild(client, { id, ctx, row, child: next, payload, sortOrder: row.sortOrder });
+}
+
+async function updateSourceChild(client, { id, ctx, row, child, payload, sortOrder }) {
+    // These sources carry no dietary data, so an empty value is not a request to clear it.
+    const next = {
+        ...child,
+        dietaryTags: child.dietaryTags.length ? child.dietaryTags : row.dietaryTags,
+        dietaryNote: child.dietaryNote || row.dietaryNote
+    };
+    const sourcePayload = { ...payload };
+    if (row.manualReview) {
+        // A review covers the data it was made on; changed data is shown again.
+        const unchanged = customerChildContentKey(next) === customerChildContentKey(row);
+        delete sourcePayload.manual_review;
+        delete sourcePayload.manualReview;
+        sourcePayload[unchanged ? 'manual_review' : 'previous_manual_review'] = row.manualReview;
+    }
+    await client.query(
+        `UPDATE customer_children
+         SET name = $4, birthday = $5, age_snapshot = $6, note = $7,
+             source_payload = $8::jsonb, sort_order = $9,
+             dietary_tags = $10::text[], dietary_note = $11, updated_at = NOW()
+         WHERE id = $1
+           AND customer_id = $2
+           AND business_context = $3`,
+        [
+            row.id, id, ctx,
+            next.name, next.birthday, next.ageSnapshot, next.note,
+            JSON.stringify(sourcePayload), sortOrder,
+            next.dietaryTags, next.dietaryNote
+        ]
+    );
 }
 
 async function insertCustomerChild(client, { id, ctx, leadId = null, bookingId = null, child, sourceKind, payload, sortOrder }) {
@@ -702,7 +795,8 @@ async function replaceCustomerChildren(
                     [id, ctx]
                 );
                 const existing = await listCustomerChildren(id, ctx, { client });
-                if (existing.some(row => row.sourceKind === sourceKind && Number(row.leadId) === sourceLeadId)) {
+                if (existing.some(row => (row.sourceKind === sourceKind && Number(row.leadId) === sourceLeadId)
+                    || isEditedSourceRow(row, sourceKind, sourceLeadId))) {
                     return options.reportSkippedLeadSync ? null : existing;
                 }
             }

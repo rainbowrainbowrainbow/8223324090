@@ -831,9 +831,11 @@ function childIdTable(initial = []) {
                 const row = rows.find(item => item.id === Number(params[0])
                     && item.customer_id === params[1] && item.business_context === params[2]);
                 assert.ok(row, 'an update must target a row of the same customer and business');
+                const byCard = /source_kind = \$8/.test(text);
                 Object.assign(row, {
                     name: params[3], birthday: params[4], age_snapshot: params[5], note: params[6],
-                    source_payload: JSON.parse(params[7]), sort_order: params[8],
+                    ...(byCard ? { source_kind: params[7], source_payload: JSON.parse(params[8]) }
+                        : { source_payload: JSON.parse(params[7]), sort_order: params[8] }),
                     dietary_tags: params[9], dietary_note: params[10]
                 });
             } else if (/^\s*INSERT INTO customer_children/i.test(text)) {
@@ -947,4 +949,89 @@ test('lead sync reports missing storage before touching the transaction further'
     const db = { async query(text) { calls.push(text); throw missing; } };
     await assert.rejects(syncLead(db, [{ name: 'Anna' }]), error => error === missing);
     assert.equal(calls.length, 1);
+});
+
+const editCard = (db, children) => replaceCustomerChildren(12, children, 'event_genix', {
+    sourceKind: 'customer_api', source: 'customers.update', requireName: true, replaceAllForCustomer: true
+}, { db });
+const shown = db => db.rows().map(row => [row.id, row.name, row.birthday]);
+
+test('a child edited on the customer card is not added again by the next lead saves', async () => {
+    const db = childIdTable();
+    const lead = [{ name: 'Bodan', birthday: '2020-03-04' }, { name: 'Anna' }];
+    await syncLead(db, lead);
+    await editCard(db, [{ id: 1, name: 'Bohdan', birthday: '2020-03-05', note: 'QA note' }, { id: 2, name: 'Anna' }]);
+    const edited = structuredClone(db.rows());
+    await syncLead(db, lead);
+    await syncLead(db, lead);
+    assert.deepEqual(db.rows().map(row => [row.id, row.name, row.birthday, row.note, row.source_kind]), [
+        [1, 'Bohdan', '2020-03-05', 'QA note', 'customer_api'], [2, 'Anna', null, null, 'lead_celebrant']
+    ]);
+    assert.deepEqual(db.rows()[0], edited[0]);
+});
+
+test('the card wins for the fields it changed and the lead can still update the others', async () => {
+    const db = childIdTable();
+    await syncLead(db, [{ name: 'Anna', ageSnapshot: 7 }]);
+    await editCard(db, [{ id: 1, name: 'Hanna', ageSnapshot: 7, dietaryTags: ['nuts'] }]);
+    await syncLead(db, [{ name: 'Anna', ageSnapshot: 7, birthday: '2019-05-06' }]);
+    assert.deepEqual(shown(db), [[1, 'Hanna', '2019-05-06']]);
+    // The lead is renamed later: the child is recognised by its birthday, the card name stays.
+    await syncLead(db, [{ name: 'Anya', birthday: '2019-05-06' }]);
+    await syncLead(db, [{ name: 'Anya', birthday: '2019-06-06' }]);
+    assert.deepEqual(shown(db), [[1, 'Hanna', '2019-06-06']]);
+    assert.deepEqual(db.rows()[0].dietary_tags, ['nuts']);
+});
+
+test('children known only by age keep the names given on the card', async () => {
+    const db = childIdTable();
+    const lead = [{ ageSnapshot: 5 }, { ageSnapshot: 5 }];
+    await syncLead(db, lead);
+    // The card requires a name, so both children are named there.
+    await editCard(db, [{ id: 1, name: 'Anna', ageSnapshot: 5 }, { id: 2, name: 'Bohdan', ageSnapshot: 5 }]);
+    await syncLead(db, lead);
+    assert.deepEqual(shown(db), [[1, 'Anna', null], [2, 'Bohdan', null]]);
+    await syncLead(db, [{ name: 'Anna', ageSnapshot: 5 }, { name: 'Vira', ageSnapshot: 5 }]);
+    assert.deepEqual(shown(db), [[1, 'Anna', null], [2, 'Bohdan', null], [3, 'Vira', null]]);
+});
+
+test('rows edited on the card before this fix are recognised by the stored lead data', async () => {
+    const lead = [{ name: 'Bodan', birthday: '2020-03-04' }];
+    const old = payload => childIdTable([{
+        name: 'Bohdan', birthday: '2021-01-01', source_kind: 'customer_api',
+        source_payload: { previous_source_kind: 'lead_celebrant', previous_source_payload: payload }
+    }]);
+    for (const payload of [
+        { input_index: 1, lead_celebrants: [{ name: 'Anna' }, { name: 'Bodan', birthday: '2020-03-04' }] },
+        { celebrant_index: 1, celebrant: { childName: 'Bodan', birthDate: '2020-03-04' } }
+    ]) {
+        const db = old(payload);
+        await syncLead(db, lead);
+        assert.deepEqual(shown(db), [[1, 'Bohdan', '2021-01-01']]);
+    }
+});
+
+test('existing duplicates stay as they are and a new sibling gets a row of its own', async () => {
+    const lead = { name: 'Bohdan', birthday: '2020-03-04' };
+    const db = childIdTable([
+        { ...lead, note: 'card', source_kind: 'customer_api',
+            source_payload: { previous_source_kind: 'lead_celebrant', previous_source_payload: { source_child: { ...lead, ageSnapshot: null, note: null } } } },
+        { ...lead }
+    ]);
+    await syncLead(db, [lead]);
+    assert.deepEqual(db.rows().map(row => row.id), [1, 2]);
+    await syncLead(db, [lead, { name: 'Twin', birthday: '2020-03-04' }]);
+    assert.deepEqual(db.rows().map(row => [row.id, row.name]), [[1, 'Bohdan'], [2, 'Bohdan'], [3, 'Twin']]);
+});
+
+test('an edited child of another lead is never taken over, and a future lead date changes nothing', async () => {
+    const db = childIdTable();
+    await syncLead(db, [{ name: 'Anna', birthday: '2018-01-02' }]);
+    await editCard(db, [{ id: 1, name: 'Anna', birthday: '2018-01-02', note: 'card' }]);
+    const before = structuredClone(db.rows());
+    await syncLead(db, [{ name: 'Anna', birthday: '2999-01-02' }]);
+    assert.deepEqual(db.rows(), before);
+    await syncLead(db, [{ name: 'Anna', birthday: '2018-01-02' }], { sourceLeadId: 35 });
+    assert.deepEqual(db.rows()[0], before[0]);
+    assert.deepEqual([db.rows()[1].id, db.rows()[1].lead_id], [2, 35]);
 });

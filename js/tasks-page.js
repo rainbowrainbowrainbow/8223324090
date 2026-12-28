@@ -1813,6 +1813,7 @@ async function initPage() {
             document.getElementById('tplDays').style.display = e.target.value === 'custom' ? '' : 'none';
         });
         syncSubcategorySelect('tplCategory', 'tplSubcategory');
+        templateBaseline = taskTemplateFormState();
 
         // v20.9.16: Load permissions and apply UI restrictions
         const permsResult = await apiGetTaskPermissions();
@@ -4289,6 +4290,18 @@ async function deleteTask(eventOrTaskId, maybeTaskId) {
 
 let listedTemplates = [];
 let editingTemplate = null;
+let templateBaseline = '';
+
+function taskTemplateFormState() {
+    return JSON.stringify(['Title', 'Pattern', 'Days', 'Category', 'Subcategory', 'Priority', 'AssignedTo']
+        .map(key => document.getElementById('tpl' + key)?.value ?? ''));
+}
+
+// Expose only the dirty flag to navigation, never the contents of the draft.
+function hasUnsavedTaskTemplate() {
+    return Boolean(templateBaseline && document.getElementById('tplTitle')
+        && taskTemplateFormState() !== templateBaseline);
+}
 let templateLoadId = 0;
 
 async function loadTemplates() {
@@ -4360,6 +4373,7 @@ function setTemplateEdit(template, focus = true) {
     field('AssignedTo').value = template?.assignedTo || '';
     field('Category').value = template?.category || 'admin';
     syncSubcategorySelect('tplCategory', 'tplSubcategory', template?.subcategory);
+    templateBaseline = taskTemplateFormState();
     document.getElementById('addTemplateBtn').textContent = template ? 'Зберегти зміни' : '+ Шаблон';
     document.getElementById('cancelTemplateEditBtn').hidden = !template;
     if (focus) field('Title').focus();

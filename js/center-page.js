@@ -875,9 +875,20 @@ async function createPriceForProduct(productId) {
 }
 
 // v20.9.25: Price change with confirmation dialog
+function readCenterWhole(input, goal = false) {
+    const raw = input.value.trim();
+    const value = Number(raw);
+    if (!input.validity?.badInput && ((goal && !raw) || /^\d+$/.test(raw)) &&
+        Number.isSafeInteger(value) && (goal || value <= 2147483647)) return value;
+    input.focus();
+    showNotification(goal ? 'Ціль має бути цілим невід’ємним числом.' : 'Вкажіть цілу ціну від 0 до 2147483647 грн.', 'error');
+    return null;
+}
+
 function confirmPriceChange(input) {
     const code = input.dataset.code;
-    const newValue = parseInt(input.value);
+    const newValue = readCenterWhole(input);
+    if (newValue === null) return;
     const original = parseInt(input.dataset.original);
     const productId = input.dataset.productId;
 
@@ -1059,7 +1070,8 @@ async function linkPriceToProduct(code) {
 async function addNewPrice() {
     const code = document.getElementById('newPriceCode').value.trim();
     const name = document.getElementById('newPriceName').value.trim();
-    const value = parseInt(document.getElementById('newPriceValue').value);
+    const value = readCenterWhole(document.getElementById('newPriceValue'));
+    if (value === null) return;
     const unit = document.getElementById('newPriceUnit').value.trim();
     const category = document.getElementById('newPriceCategory').value.trim();
 
@@ -1683,11 +1695,12 @@ async function showGoalsForm() {
 
 async function saveGoals() {
     const data = {
-        weeklyRevenue: parseInt(document.getElementById('goalWeekRev').value) || 0,
-        weeklyBookings: parseInt(document.getElementById('goalWeekBook').value) || 0,
-        monthlyRevenue: parseInt(document.getElementById('goalMonthRev').value) || 0,
-        monthlyBookings: parseInt(document.getElementById('goalMonthBook').value) || 0
+        weeklyRevenue: readCenterWhole(document.getElementById('goalWeekRev'), true),
+        weeklyBookings: readCenterWhole(document.getElementById('goalWeekBook'), true),
+        monthlyRevenue: readCenterWhole(document.getElementById('goalMonthRev'), true),
+        monthlyBookings: readCenterWhole(document.getElementById('goalMonthBook'), true)
     };
+    if (Object.values(data).includes(null)) return;
     const result = await apiSaveGoals(data);
     if (result.success) {
         showNotification('Цілі збережено', 'success');

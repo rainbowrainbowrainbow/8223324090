@@ -1461,3 +1461,38 @@ body.dark-mode .crm-assistant-rail .assistant-rail-btn {
         margin: 6px 0 0 !important;
     }
 }
+
+/* The suggestions must stay below the field while it has focus. */
+body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantCommandPanel {
+    position: absolute !important;
+}
+
+/* The search icon is hidden here. Keep the remaining three items in their
+   own tracks, even when the status text is longer than the available space. */
+@media (max-width: 680px) {
+    body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantRail {
+        grid-template-columns: minmax(0, 1fr) repeat(3, 40px) !important;
+        gap: 4px !important;
+    }
+
+    body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantCommandPanel {
+        right: 0 !important;
+    }
+
+    body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantInlineForm {
+        grid-template-columns: 38px minmax(48px, 1fr) minmax(0, max-content) !important;
+        padding-inline: 5px !important;
+        gap: 5px !important;
+    }
+
+    body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantInlineInput {
+        padding-inline: 0 !important;
+        text-overflow: ellipsis;
+    }
+
+    body:not(.timeline-dashboard-page):not([data-crm-page="dashboard"]) #crmAssistantRailState {
+        padding-inline: 4px !important;
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+    }
+}

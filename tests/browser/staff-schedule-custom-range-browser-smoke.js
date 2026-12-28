@@ -5491,16 +5491,38 @@ async function runFreelanceEntryFlow(browser, base) {
             assert.ok(dismissBounds.x + dismissBounds.width < saveBounds.x);
             if (mobile) {
                 await page.screenshot({ path: path.join(OUTPUT_DIR, 'freelance-edit-24h-320.png'), animations: 'disabled' });
+                const timeError = quickEdit.locator('#scheduleQuickTimeError');
+                const isSchedulePut = request => request.method() === 'PUT'
+                    && new URL(request.url()).pathname === '/api/staff/schedule';
+                let editWrites = 0;
+                const countEditWrite = request => { if (isSchedulePut(request)) editWrites++; };
+                page.on('request', countEditWrite);
                 await end.fill('12:30 PM');
-                await saveEdit.tap();
-                assert.match(await end.evaluate(input => input.validationMessage), /24-годинному/);
+                assert.equal(await saveEdit.isDisabled(), true);
+                await end.blur();
+                assert.equal(await end.inputValue(), '12:30 PM');
+                assert.equal(await end.getAttribute('aria-invalid'), 'true');
+                assert.equal(await timeError.isVisible(), true);
+                assert.equal(await timeError.innerText(), 'Завершення — вкажіть час від 00:00 до 23:59.');
+                assert.equal(await saveEdit.isDisabled(), true);
+                assert.equal(editWrites, 0, 'Invalid time must not send a schedule PUT');
                 const scheduleWrite = '**/api/staff/schedule';
                 const refuseEdit = route => route.request().method() === 'PUT' ? route.fulfill({
                     status: 409, json: { success: false, code: 'FREELANCE_PLAN_IN_USE' }
                 }) : route.fallback();
                 await page.route(scheduleWrite, refuseEdit);
                 await end.fill('0045');
-                await saveEdit.tap();
+                assert.equal(await timeError.isHidden(), true);
+                assert.equal(await end.getAttribute('aria-invalid'), null);
+                assert.equal(await saveEdit.isEnabled(), true);
+                assert.equal(editWrites, 0, 'Correcting the time must not submit the form');
+                const [conflict] = await Promise.all([
+                    page.waitForResponse(response => isSchedulePut(response.request())),
+                    saveEdit.tap()
+                ]);
+                assert.equal(conflict.status(), 409);
+                assert.equal(editWrites, 1);
+                page.off('request', countEditWrite);
                 const error = quickEdit.getByRole('alert');
                 await quickEdit.getByText(/є фріланс.*відмітив прихід.*табелі HR/).waitFor();
                 assert.equal(await error.evaluate(element => element === document.activeElement), true);

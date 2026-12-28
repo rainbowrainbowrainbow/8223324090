@@ -39,6 +39,7 @@ const RESERVED_MIGRATIONS = new Map([
     [514, '514_promotion_rules.sql'],
     [515, '515_booking_birthday.sql'],
     [516, '516_booking_chat_rules.sql'],
+    [517, '517_chat_task_outcomes.sql'],
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
     [430, '430_task_cancellation_delivery.sql'],

@@ -26,7 +26,10 @@ const HR_TIME_CORRECTION_BROWSER = 'tests/browser/hr-time-correction-actual-app-
 const MODES = {
     'hr-time-correction-browser': [HR_TIME_CORRECTION_BROWSER],
     'booking-shift-owner': ['tests/integration/booking-shift-owner-postgres.integration.test.js'],
-    'task-outcomes': ['tests/integration/task-outcomes-postgres.integration.test.js'],
+    'task-outcomes': [
+        'tests/integration/task-outcomes-postgres.integration.test.js',
+        'tests/integration/task-outcome-chat-postgres.integration.test.js'
+    ],
     'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
     'lead-booking-browser': ['tests/browser/lead-booking-handoff.test.js'],
     'booking-day-task-browser': ['tests/browser/booking-day-task-actual-app.test.js'],
@@ -163,7 +166,8 @@ const MODES = {
         // Booking tasks share this CI step: the booking-task-rules mode is not run in CI.
         'tests/integration/booking-task-rules-postgres.integration.test.js',
         'tests/integration/booking-shift-owner-postgres.integration.test.js',
-        'tests/integration/task-outcomes-postgres.integration.test.js'
+        'tests/integration/task-outcomes-postgres.integration.test.js',
+        'tests/integration/task-outcome-chat-postgres.integration.test.js'
     ],
     'chat-mention-ladder': ['tests/integration/chat-mention-ladder.integration.test.js'],
     'chat-guests': ['tests/integration/event-guest-chat.integration.test.js'],

@@ -1669,7 +1669,10 @@ router.patch('/channels/:id', requireChannelMember, async (req, res) => {
     try {
         const channelId = req.chatChannelId;
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
-        const { name, description, isArchived } = req.body;
+        const { name, description, isArchived, taskOutcomesEnabled } = req.body;
+        if (taskOutcomesEnabled !== undefined && typeof taskOutcomesEnabled !== 'boolean') {
+            return res.status(400).json({ error: 'taskOutcomesEnabled must be true or false' });
+        }
         if (!canManageChatChannel(req.user, await chat.getChannelById(channelId))) {
             return res.status(403).json({ error: 'channel_manage_required' });
         }
@@ -1679,7 +1682,7 @@ router.patch('/channels/:id', requireChannelMember, async (req, res) => {
             notifyChannelArchiveChange(require('../db').pool, channelId, true);
             return res.json({ success: true });
         }
-        const updated = await chat.updateChannel(channelId, { name, description });
+        const updated = await chat.updateChannel(channelId, { name, description, taskOutcomesEnabled });
         if (!updated) return res.status(404).json({ error: 'Channel not found' });
         res.json(updated);
     } catch (err) {

@@ -20,13 +20,10 @@ const { logTaskActionEvent } = require('./taskActionHistory');
 const { TASK_ACTION_TYPES } = require('./taskActionConstants');
 const { pickShiftTaskOwner } = require('./shiftTaskOwner');
 const shiftConfig = require('../config/shiftTaskOwners');
-const log = require('../utils/logger').createLogger('task-outcome');
+const { publishTaskOutcome } = require('./taskOutcomeChat');
 
 const REASON_MAX = 1000;
 const EXCUSE_DECISIONS = Object.freeze(['excused', 'created_by_mistake', 'rejected']);
-const OUTCOME_LABELS = Object.freeze({
-    excused: 'Причину прийнято', created_by_mistake: 'Створено помилково', rejected: 'Причину не прийнято'
-});
 
 function fail(statusCode, code, message) {
     return Object.assign(new Error(message), { statusCode, code });
@@ -146,7 +143,7 @@ async function setTaskOutcome(taskId, { outcome, reason } = {}, actor, options =
         throw fail(400, 'INVALID_TASK_OUTCOME', 'Оберіть результат задачі');
     }
     const text = cleanReason(reason);
-    return withTaskExecutionTransaction(options, async query => {
+    const result = await withTaskExecutionTransaction(options, async query => {
         const task = await getVisibleTask(taskId, actor, { pool: query, businessScope: options.businessScope });
         if (outcome === 'missed') {
             if (!canChangeTaskStatus(actor, task)) throw fail(403, 'TASK_OUTCOME_FORBIDDEN', 'Недостатньо прав для цієї задачі');
@@ -166,6 +163,9 @@ async function setTaskOutcome(taskId, { outcome, reason } = {}, actor, options =
             before: task, after, actionType: TASK_ACTION_TYPES.OUTCOME_SET, actor, options, meta: { reason: text }
         });
     });
+    const event = result.task.outcome === 'excused' ? 'closed_excused' : outcome;
+    await publish(options, event, result.task, actor, text);
+    return result;
 }
 
 /** «Є причина»: the employee explains, the person on duty decides. */
@@ -204,7 +204,7 @@ async function requestTaskExcuse(taskId, { reason } = {}, actor, options = {}) {
             deciderUserId: blocked ? null : decider.id
         };
     });
-    await notify(options, result.deciderUserId, result.task, `Є причина щодо задачі «${result.task.title}»: ${text}`);
+    await publish(options, 'requested', result.task, actor, text);
     return result;
 }
 
@@ -227,28 +227,13 @@ async function decideTaskExcuse(taskId, { decision, reason } = {}, actor, option
             before: task, after, actionType: TASK_ACTION_TYPES.EXCUSE_DECIDED, actor, options, meta: { decision, reason: text }
         });
     });
-    await notify(options, result.task.excuse_requested_by_user_id, result.task,
-        `${OUTCOME_LABELS[decision]}: «${result.task.title}»${text ? `. ${text}` : ''}`);
+    await publish(options, decision, result.task, actor, text);
     return result;
 }
 
-/** The decision is already saved, so a failed notice is logged and never undoes it. */
-async function notify(options, userId, task, text) {
-    if (!userId) return;
-    try {
-        const { defaultDeliverers, reminderUrl } = require('./taskKpiReminder');
-        const deliver = options.deliver || defaultDeliverers().crm;
-        await deliver({
-            userId, text,
-            metadata: { taskReminder: {
-                taskId: task.id, department: null, title: task.title,
-                dueAt: task.deadline ? new Date(task.deadline).toISOString() : null,
-                kind: 'outcome', url: reminderUrl(task.id, task.business_context)
-            } }
-        });
-    } catch (error) {
-        log.warn(`Task outcome notice failed for task ${task.id}: ${error.message}`);
-    }
+/** After the commit: only the chats that switched task decisions on get a message, no person does. */
+async function publish(options, event, task, actor, reason) {
+    await (options.publish || publishTaskOutcome)({ event, task, reason, actorId: normalizeUserId(actor) });
 }
 
 module.exports = {

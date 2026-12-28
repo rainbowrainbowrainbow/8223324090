@@ -5350,6 +5350,8 @@
             '</label>' +
         '</div>';
 
+        if (window.ChatTaskOutcomes) html += window.ChatTaskOutcomes.rowHtml(infoChannel);
+
         // ─── Members ───
         var count = _channelMembers.length;
         html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px 8px">' +
@@ -5431,6 +5433,11 @@
                 }
             });
         }
+
+        if (window.ChatTaskOutcomes) window.ChatTaskOutcomes.bind(body, infoChannel, {
+            api: _api,
+            notify: function (text, type) { if (typeof showNotification === 'function') showNotification(text, type); }
+        });
 
         // Add member button
         var addBtn = body.querySelector('#chatAddMemberBtn');
@@ -6539,7 +6546,7 @@
             var trUrl = typeof tr.url === 'string' && tr.url.indexOf('/profile?') === 0 ? tr.url : '';
             taskReminderHtml =
                 '<div class="chat-task-reminder">' +
-                (trUrl ? '<a class="chat-task-reminder-open" href="' + _esc(trUrl) + '">Відкрити чек-лист</a>' : '') +
+                (trUrl ? '<a class="chat-task-reminder-open" href="' + _esc(trUrl) + '">' + (tr.kind === 'outcome' ? 'Відкрити задачу' : 'Відкрити чек-лист') + '</a>' : '') +
                 '</div>';
         }
 

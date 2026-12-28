@@ -45,7 +45,7 @@ test('task outcomes, excuses and overdue signals work on the real schema', { ski
     const director = await user('director', 'director');
     const stranger = await user('stranger', 'waiter');
     const notices = [];
-    const options = { sourceSurface: 'profile_my_cabinet', deliver: async message => { notices.push(message); } };
+    const options = { sourceSurface: 'profile_my_cabinet', publish: async notice => { notices.push(notice); } };
 
     async function task(title, deadline, extra = {}) {
         const created = await createTask({
@@ -78,7 +78,7 @@ test('task outcomes, excuses and overdue signals work on the real schema', { ski
     saved = await row(missed);
     assert.deepEqual([saved.outcome, saved.excuse_decision, saved.outcome_reason, saved.kpi_excluded],
         ['excused', 'excused', 'не було світла', true]);
-    assert.equal(notices.at(-1).userId, worker.id);
+    assert.deepEqual(notices.map(notice => notice.event), ['missed', 'requested', 'excused'], 'one notice per saved change');
     assert.deepEqual((await history(missed)).filter(type => /outcome|excuse/.test(type)),
         ['task_outcome_set', 'task_excuse_requested', 'task_excuse_decided']);
 

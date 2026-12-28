@@ -253,7 +253,8 @@ async function deliverCard(cardId, deps = {}) {
             }
         });
         if (!message.duplicate) {
-            await fanOut({ via: 'card', channelId, message, senderId: message.userId, ...(limited ? { onlyUserIds: generalIds } : {}) });
+            // Nobody is the sender: the account the bot writes with may belong to a person who needs the push.
+            await fanOut({ via: 'card', channelId, message, senderId: 0, ...(limited ? { onlyUserIds: generalIds } : {}) });
         }
     };
     if (eventChannelId && !known.includes(eventChannelId)) await post(eventChannelId, false);

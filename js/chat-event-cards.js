@@ -187,9 +187,13 @@
         function fill(box, state) {
             var bubble = box.closest('.chat-message');
             if (!state.view) return;
+            var html = cardHtml(state.view, state);
+            // A repaint between a finger down and up would lose the press, so the same card is left alone.
+            if (box.shownHtml === html) return;
+            box.shownHtml = html;
             var focused = box.contains(doc.activeElement) && doc.activeElement.dataset.eventAction;
             var list = box.querySelector('.chat-event-people');
-            box.innerHTML = cardHtml(state.view, state);
+            box.innerHTML = html;
             if (list && box.querySelector('.chat-event-people')) box.querySelector('.chat-event-people').open = list.open;
             if (bubble) bubble.classList.add('has-event-card');
             if (focused) {
@@ -269,8 +273,11 @@
         // ---- Header of the event chat ----
         function paintHeader() {
             if (!deps.header) return;
+            var html = headerHtml(header.event);
+            if (deps.header.shownHtml === html) return;
+            deps.header.shownHtml = html;
             var focused = deps.header.contains(doc.activeElement);
-            deps.header.innerHTML = headerHtml(header.event);
+            deps.header.innerHTML = html;
             deps.header.hidden = !header.event;
             if (focused && deps.header.firstElementChild) deps.header.firstElementChild.focus({ preventScroll: true });
         }
@@ -331,8 +338,11 @@
 
         function paintSheet() {
             var body = sheet.querySelector('.chat-event-sheet-body');
+            var html = sheetHtml(sheetState);
+            if (body.shownHtml === html) return;
+            body.shownHtml = html;
             var key = body.contains(doc.activeElement) && doc.activeElement.dataset.key;
-            body.innerHTML = sheetHtml(sheetState);
+            body.innerHTML = html;
             if (key) (body.querySelector('[data-key="' + key + '"]:not(:disabled)') || sheet.querySelector('.chat-event-close')).focus({ preventScroll: true });
         }
 
@@ -411,7 +421,7 @@
             var detail = event.detail || {};
             if (detail.eventType !== 'chat:card-changed' || !detail.payload) return;
             if (detail.payload.cardId) want([Number(detail.payload.cardId)]);
-            if (detail.payload.event && String(detail.payload.channelId) === String(header.channelId)) loadHeader();
+            if (String(detail.payload.channelId) === String(header.channelId)) loadHeader();
             if (sheet && sheet.open) loadSheet();
         });
         win.addEventListener('ws:reconnected', refresh);

@@ -62,5 +62,5 @@ Existing `booking.changed` rules, their texts and Telegram are not changed: the 
 
 ## How to check
 
-`npm run test:integration:chat-cards`, `node --test tests/chat-event-cards.test.js`, and by hand at 390, 320,
+`npm run test:integration:chat-cards`, `npm run test:browser:chat-cards` (real clicks), `node --test tests/chat-event-cards.test.js`, and by hand at 390, 320,
 tablet and desktop in both themes: each role of the table in the access record.

@@ -3,7 +3,8 @@
  *
  * A page puts ChatWrite.slotHtml({ staffId | userId, name }) into its markup. The slot becomes a button when the
  * person can open the Park chat, a short explanation when they have no CRM login, and nothing for yourself or
- * when you have no chat. The server decides who may write to whom; a page only shows what it answered.
+ * when you have no chat. `explained` means that the row itself already says there is no CRM login.
+ * The server decides who may write to whom; a page only shows what it answered.
  */
 (function (root) {
     'use strict';
@@ -27,7 +28,8 @@
         var staffId = Number(person && person.staffId) || 0;
         var userId = Number(person && person.userId) || 0;
         if (!staffId && !userId) return '';
-        return '<span class="chat-write" data-chat-write' + (userId ? ' data-user-id="' + userId + '"' : ' data-staff-id="' + staffId + '"') + ' data-name="' + esc(person.name) + '"></span>';
+        return '<span class="chat-write" data-chat-write' + (userId ? ' data-user-id="' + userId + '"' : ' data-staff-id="' + staffId + '"') +
+            (person.explained ? ' data-explained' : '') + ' data-name="' + esc(person.name) + '"></span>';
     }
 
     async function request(method, path, body) {
@@ -66,7 +68,7 @@
             if (userId === known.me.userId || (staffId && known.me.staffIds.includes(staffId))) return;
             if (known.users.has(userId)) {
                 slot.innerHTML = '<button type="button" class="chat-write-btn" data-chat-write-to="' + userId + '" title="Написати в чат" aria-label="Написати: ' + esc(slot.dataset.name) + '">' + icon() + '</button>';
-            } else {
+            } else if (!slot.hasAttribute('data-explained')) {
                 var why = 'Написати не можна: немає входу в чат CRM';
                 slot.innerHTML = '<span class="chat-write-none" role="img" title="' + why + '" aria-label="' + why + '">' + icon(true) + '</span>';
             }

@@ -52,8 +52,7 @@ body.dark-mode .chat-write-none {
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-    .chat-write-btn,
-    .chat-write-none {
+    .chat-write-btn {
         width: 44px;
         height: 44px;
     }
@@ -68,4 +67,21 @@ body.dark-mode .chat-write-none {
 .dw .dw-list > li.dw-with-write > .dw-row {
     flex: 1;
     min-width: 0;
+}
+
+/* A schedule row keeps its height: the press area reaches over the edges of the icon. */
+.emp-readiness .chat-write-btn,
+.emp-readiness .chat-write-none {
+    width: 28px;
+    height: 28px;
+}
+
+.emp-readiness .chat-write-btn {
+    position: relative;
+}
+
+.emp-readiness .chat-write-btn::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
 }

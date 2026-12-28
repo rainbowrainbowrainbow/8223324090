@@ -63,12 +63,13 @@
 
 .login-logo {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 14px;
-    text-align: left;
+    gap: 12px;
+    text-align: center;
 }
 
-.login-brand { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.login-brand { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 
 .login-gear-icon {
     width: 48px;
@@ -77,79 +78,10 @@
     flex: none;
 }
 
-/* Easter egg: hover, keyboard focus and touch reveal two speech bubbles. */
-.login-signal {
-    position: relative;
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 56px;
-    height: 56px;
-    margin: -4px;
-    padding: 0;
-    border: 0;
-    border-radius: 16px;
-    background: transparent;
-    color: var(--lg-gold);
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-}
-
-.login-signal .login-gear-icon { position: relative; z-index: 1; transition: filter .3s ease; }
-.login-signal .login-gear-wheel,
-.login-signal .login-gear-core { transform-box: view-box; transform-origin: center; }
-.login-signal:focus-visible { outline: 2px solid var(--lg-gold); outline-offset: 4px; }
-.login-signal::before {
-    content: '';
-    position: absolute;
-    inset: 2px;
-    border: 1px solid var(--lg-gold);
-    border-radius: 50%;
-    opacity: 0;
-    pointer-events: none;
-}
-.login-signal-message {
-    position: absolute;
-    z-index: 3;
-    padding: 6px 10px;
-    border: 1px solid rgba(255, 198, 64, .45);
-    border-radius: 12px 12px 12px 3px;
-    background: var(--lg-navy);
-    color: var(--lg-gold-soft);
-    font: 700 11px/1.25 var(--lg-sans);
-    white-space: nowrap;
-    opacity: 0;
-    transform: translateY(8px) scale(.85);
-    transition: opacity .25s ease, transform .4s cubic-bezier(.2, .9, .3, 1.3);
-    pointer-events: none;
-}
-.login-signal-hello { bottom: calc(100% + 6px); left: 0; }
-.login-signal-reply {
-    bottom: calc(100% + 6px);
-    left: 78px;
-    border-color: rgba(94, 211, 165, .5);
-    color: var(--lg-mint);
-    transition-delay: .15s;
-}
-.login-signal:is(:hover, :focus, :active) .login-gear-icon {
-    filter: drop-shadow(0 0 12px rgba(255, 198, 64, .45));
-}
-.login-signal:is(:hover, :focus, :active) .login-signal-message { opacity: 1; transform: translateY(0) scale(1); }
-
 @keyframes loginGearTurn {
     from { transform: rotate(-60deg); }
     78% { transform: rotate(7deg); }
     to { transform: rotate(0deg); }
-}
-@keyframes loginGearCore {
-    0%, 100% { transform: scale(1); }
-    40% { transform: scale(.78); }
-    74% { transform: scale(1.13); }
-}
-@keyframes loginSignalWave {
-    0%, 36% { opacity: 0; transform: scale(.94); }
-    58% { opacity: .65; }
-    to { opacity: 0; transform: scale(1.42); }
 }
 @media (prefers-reduced-motion: no-preference) {
     #loginScreen .login-gear-opening {
@@ -157,19 +89,6 @@
         transform-origin: center;
         animation: loginGearTurn .68s cubic-bezier(.22, .68, .24, 1) .18s backwards;
     }
-    .login-signal:is(:hover, :focus, :active) .login-gear-wheel {
-        animation: loginGearTurn .68s cubic-bezier(.22, .68, .24, 1);
-    }
-    .login-signal:is(:hover, :focus, :active) .login-gear-core {
-        animation: loginGearCore .68s ease-in-out;
-    }
-    .login-signal:is(:hover, :focus, :active)::before {
-        animation: loginSignalWave .8s ease-out;
-    }
-}
-@media (prefers-reduced-motion: reduce) {
-    .login-signal .login-gear-icon,
-    .login-signal-message { transition: none; }
 }
 
 .login-logo h1 {
@@ -194,7 +113,7 @@
 
 /* Changelog button: a quiet text action under the brand row. */
 .btn-changelog {
-    align-self: flex-start;
+    align-self: center;
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -395,49 +314,6 @@
     letter-spacing: 1px;
 }
 
-.ls-slot {
-    position: absolute;
-    width: 240px;
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    animation: lsIn .5s ease-out;
-}
-.ls-slot-a { right: calc(50% + 250px); top: calc(50% - 280px); }
-.ls-slot-b { left: calc(50% + 260px); top: calc(50% - 150px); }
-.ls-slot figcaption {
-    color: var(--lg-caption);
-    font: 500 12px var(--lg-mono);
-    letter-spacing: 1px;
-    text-align: center;
-}
-
-.ls-ink { fill: none; stroke: var(--lg-gold); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.ls-ink .ls-fill { fill: var(--lg-navy); }
-.ls-ink .ls-thin { stroke: var(--lg-muted); stroke-width: 1.4; }
-.ls-ink .ls-stroke-mint { stroke: var(--lg-mint); }
-.ls-ink .ls-rays { stroke: var(--lg-gold-soft); }
-.ls-ink .ls-dots { fill: var(--lg-muted); stroke: none; }
-.ls-ink .ls-bars { fill: var(--lg-mint); stroke: none; }
-.ls-ink .ls-ears { stroke: #FFFFFF; }
-.ls-num { stroke: none; font: 800 44px var(--lg-sans); }
-.ls-num.ls-gold { fill: var(--lg-gold); }
-.ls-num.ls-mint { fill: var(--lg-mint); }
-
-.ls-flip { transform-box: view-box; transform-origin: 100px 56px; animation: lsFlip 2.6s ease-in infinite; }
-.ls-scan { animation: lsScan 3s ease-in-out infinite; }
-.ls-blink { animation: lsBlink 1.6s infinite; }
-.ls-bars rect { transform-box: fill-box; transform-origin: center; animation: lsBar 1s ease-in-out infinite; }
-.ls-bars rect:nth-child(2) { animation-delay: .2s; }
-.ls-bars rect:nth-child(3) { animation-delay: .4s; }
-.ls-bars rect:nth-child(4) { animation-delay: .6s; }
-.ls-msg { animation: lsMsg 4.5s ease-out infinite; }
-.ls-msg-2 { animation-delay: 1.5s; }
-.ls-msg-3 { animation-delay: 3s; }
-.ls-ears { animation: lsEars 3s ease-in-out infinite; }
-.ls-star { transform-box: fill-box; transform-origin: center; animation: lsTwinkle 1.4s infinite; }
-
 .ls-garland { position: absolute; left: 0; top: 0; width: 100%; height: 90px; animation: lsIn .5s ease-out; }
 .ls-garland-wire { fill: none; stroke: var(--lg-muted); stroke-width: 1.4; }
 .ls-bulb { animation: lsBlink 1.6s infinite; }
@@ -452,14 +328,46 @@
 .ls-piece { position: absolute; top: 0; display: block; border-radius: 2px; animation: lsFall 9s linear infinite; }
 .ls-piece.ls-round { border-radius: 50%; }
 
+/* Constellation layer (drawSky in js/login-scene.js) */
+.ls-sky { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ls-sky-line { stroke: var(--lg-muted); stroke-opacity: .45; stroke-width: 1; stroke-dasharray: 1; }
+.ls-sky-intro .ls-sky-line { animation: lsSkyDraw .6s ease-out backwards; }
+.ls-sky-intro .ls-sky-stars { animation: lsSkyStars 1.2s ease-out backwards; }
+@keyframes lsSkyDraw { from { stroke-dashoffset: 1; } }
+@keyframes lsSkyStars { from { opacity: 0; } }
+/* Variant "a": quieter grid and thinner lines. */
+.login-screen.ls-calm { --lg-grid: #182E57; }
+.ls-calm .ls-sky-line { stroke-opacity: .34; stroke-width: .8; }
+.ls-preview.ls-preview-sky { bottom: 72px; }
+.ls-sky-star { fill: var(--lg-gold-soft); }
+.ls-sky-dust { fill: var(--lg-caption); }
+.ls-sky-moon { fill: none; stroke: var(--lg-gold-soft); stroke-width: 1.5; stroke-linejoin: round; }
+.ls-sky-planet circle { fill: var(--lg-navy); stroke: var(--lg-mint); stroke-width: 1.5; }
+.ls-sky-planet .ls-sky-ring { fill: none; stroke: var(--lg-muted); stroke-width: 1.2; }
+.ls-sky-spark { fill: var(--lg-gold-soft); }
+.ls-sky-planet .ls-sky-orbit { fill: none; stroke: var(--lg-muted); stroke-width: 1; stroke-opacity: .6; stroke-dasharray: 2 5; }
+.ls-sky-planet .ls-sky-satellite { fill: var(--lg-gold-soft); stroke: none; }
+.ls-sky-comet { fill: var(--lg-gold-soft); stroke: var(--lg-gold-soft); stroke-width: 1.5; stroke-linecap: round; }
+.ls-sky-comet circle { stroke: none; }
+.ls-sky-comet .ls-sky-glint { fill: #FFFBEA; }
+.ls-sky-comet .ls-sky-comet-side { fill: none; stroke-width: 1; stroke-opacity: .55; }
+.ls-sky-twinkle { animation: lsTwinkle 5s ease-in-out infinite; }
+@keyframes lsTwinkle { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+
+/* Idle gags (pencil doodle, balloon, shooting star) - driven by js/login-scene.js */
+.ls-gag-layer { position: absolute; inset: 0; }
+.ls-doodle { position: absolute; overflow: visible; fill: none; stroke: var(--lg-gold); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ls-pencil { fill: var(--lg-navy); stroke: var(--lg-text); stroke-width: 1.5; }
+.ls-pencil .ls-pencil-tip { fill: var(--lg-text); }
+.ls-eraser { fill: var(--lg-pink); stroke: none; }
+.ls-balloon { position: absolute; overflow: visible; fill: var(--lg-navy); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform-origin: 20px 20px; }
+.ls-balloon .ls-balloon-string { fill: none; stroke: var(--lg-muted); stroke-width: 1.2; }
+.ls-pop { position: absolute; display: block; width: 8px; height: 5px; margin: -3px 0 0 -4px; border-radius: 2px; }
+.ls-shoot { position: absolute; left: 0; top: 0; display: block; width: 120px; height: 2px; border-radius: 2px; background: var(--lg-gold-soft); transform-origin: 100% 50%; }
+.ls-shoot::after { content: ''; position: absolute; right: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--lg-gold-soft); }
+
 @keyframes lsSpin { to { transform: rotate(360deg); } }
 @keyframes lsBlink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
-@keyframes lsFlip { 0%, 40% { transform: scaleY(1); } 60%, 100% { transform: scaleY(0); } }
-@keyframes lsScan { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(56px); } }
-@keyframes lsBar { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
-@keyframes lsMsg { 0% { opacity: 0; transform: translateY(8px); } 15%, 80% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; } }
-@keyframes lsEars { 0%, 40%, 100% { transform: translateY(48px); } 55%, 85% { transform: translateY(0); } }
-@keyframes lsTwinkle { 0%, 100% { transform: scale(.4); opacity: .3; } 50% { transform: scale(1.1); opacity: 1; } }
 @keyframes lsFall {
     0% { transform: translateY(-30px) rotate(0); opacity: 0; }
     8% { opacity: 1; }
@@ -495,11 +403,6 @@
 }
 .ls-preview-day[aria-pressed="true"] { background: var(--lg-gold); border-color: var(--lg-gold); color: var(--lg-navy); }
 .ls-preview-day:focus-visible { outline: 2px solid var(--lg-gold); outline-offset: 2px; }
-
-/* Drawings need room beside the card; on narrow screens only gears stay. */
-@media (max-width: 1180px) {
-    .ls-slot { display: none; }
-}
 
 @media (max-width: 720px) {
     .ls-gear-1 { width: 300px; height: 300px; left: -120px; }

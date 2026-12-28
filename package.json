@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.86.61",
+  "version": "0.86.62",
   "eventGenix": {
-    "releaseLabel": "Закупівлі, продажі, клієнти та відображення сум"
+    "releaseLabel": "Захист доходу під час зміни способу оплати"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

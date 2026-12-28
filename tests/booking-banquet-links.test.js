@@ -820,7 +820,7 @@ function makeDb(rows, links = [], options = {}) {
             return { rows: row ? [{ id: row.id }] : [], rowCount: row ? 1 : 0 };
         }
         if (/^SELECT id, amount, description, date, payment_method\s+FROM finance_transactions/i.test(sql)) {
-            return { rows: [{ id: 9001 }], rowCount: 1 };
+            return { rows: [{ id: 9001, amount: 2400 }], rowCount: 1 };
         }
         if (/^UPDATE finance_transactions/i.test(sql)) {
             return { rows: [{ id: params[4] || 9001 }], rowCount: 1 };

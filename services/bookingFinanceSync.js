@@ -63,7 +63,6 @@ function bookingFinanceEligibility(booking = {}, options = {}) {
     const bookingId = firstCleanText(booking, ['id', 'bookingId', 'booking_id'], 50);
     const linkedTo = firstCleanText(booking, ['linkedTo', 'linked_to'], 50);
     const status = firstCleanText(booking, ['status'], 50)?.toLowerCase() || null;
-    const amount = Number(firstValue(booking, 'price', 'amount') || 0);
 
     if (
         businessContext !== DEFAULT_BUSINESS_CONTEXT
@@ -93,7 +92,13 @@ function bookingFinanceEligibility(booking = {}, options = {}) {
             removeExisting: true
         };
     }
-    if (!Number.isFinite(amount) || amount < 0) {
+    // Only an explicit numeric zero authorizes removal. A present but invalid price
+    // must not fall through to a secondary amount (including a stale zero).
+    const raw = Object.hasOwn(booking ?? {}, 'price') ? booking.price
+        : Object.hasOwn(booking ?? {}, 'amount') ? booking.amount : undefined;
+    const decimal = typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '';
+    const amount = /^\d+(?:\.\d{1,2})?$/.test(decimal) ? Number(decimal) : NaN;
+    if (!Number.isFinite(amount)) {
         return {
             eligible: false,
             reason: 'invalid_amount',
@@ -137,9 +142,10 @@ function buildBookingFinanceRecord(booking = {}, options = {}, eligibility = boo
             'BOOKING_FINANCE_BOOKING_ID_REQUIRED'
         );
     }
-    if (!Number.isSafeInteger(eligibility.amount)) {
+    // This adapter writes whole UAH to int4.
+    if (!Number.isSafeInteger(eligibility.amount) || eligibility.amount <= 0 || eligibility.amount > 2147483647) {
         throw new BookingFinanceSyncError(
-            'Booking finance amount must be a positive integer',
+            'Booking finance amount must be a positive int4 in whole UAH',
             'BOOKING_FINANCE_AMOUNT_INVALID',
             { bookingId: eligibility.bookingId, amount: eligibility.amount }
         );
@@ -275,11 +281,25 @@ async function removeBookingFinanceInTransaction(client, eligibility) {
 function keepManualFinanceFields(existing, record, previousBooking) {
     if (!previousBooking) return record;
     const text = value => String(value ?? '').trim();
-    const previousAmount = Number(firstValue(previousBooking, 'price', 'amount') || 0);
+    const { uahDecimalToMinorUnits } = require('./payments/money');
+    const minor = value => {
+        if (typeof value !== 'string' && typeof value !== 'number') return null;
+        const decimal = String(value);
+        return /^-?\d+(?:\.\d{1,2})?$/.test(decimal) ? uahDecimalToMinorUnits(decimal) : null;
+    };
+    const previous = Object.hasOwn(previousBooking, 'price') ? previousBooking.price
+        : Object.hasOwn(previousBooking, 'amount') ? previousBooking.amount : undefined;
+    const storedMinor = minor(existing.amount);
+    if (storedMinor === null) {
+        throw new BookingFinanceSyncError('Invalid stored finance amount', 'BOOKING_FINANCE_AMOUNT_INVALID');
+    }
+    // If there is no valid prior price, there is no evidence that the stored value was automatic.
+    const previousMinor = minor(previous);
+    const followsPrice = previousMinor !== null && previousMinor >= 0n && previousMinor === storedMinor;
     const isManual = (stored, automatic) => text(stored) !== text(automatic);
     return {
         ...record,
-        amount: Number(existing.amount) !== previousAmount ? Number(existing.amount) : record.amount,
+        amount: followsPrice ? record.amount : existing.amount,
         date: isManual(existing.date, firstCleanText(previousBooking, ['date'], 20)) ? existing.date : record.date,
         paymentMethod: isManual(existing.payment_method, firstCleanText(previousBooking, ['paymentMethod', 'payment_method'], 30))
             ? existing.payment_method : record.paymentMethod,

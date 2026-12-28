@@ -115,4 +115,52 @@ test('task outcomes, excuses and overdue signals work on the real schema', { ski
         { task_id: soon, recipient_user_id: worker.id, kind: 'owner_30', status: 'logged' },
         { task_id: event, recipient_user_id: director.id, kind: 'duty_deadline', status: 'logged' }
     ]);
+
+    // The hourly graduation check repairs its own tasks but never overrules a person's decision.
+    const { syncGraduationOpsForQuote } = require('../../services/graduationOpsAutomation');
+    const services = ['Fixture диплом', 'Fixture капсула часу'].map(name => ({ name }));
+    const graduation = async number => {
+        await db.query(
+            `INSERT INTO bookings (id, date, time, line_id, label, program_name, duration, price, room, room_resource_id)
+             VALUES ($1, '2099-06-10', '12:00', 'fixture-line', 'Fixture', 'Fixture', 60, 0, 'Жовтий стіл', 'room-yellow-table')`, [number]
+        );
+        return (await db.query(
+            `INSERT INTO graduation_quotes (quote_number, booking_id, selected_services, status, created_by)
+             VALUES ($1, $1, $2::jsonb, 'draft', $3) RETURNING id`, [number, JSON.stringify(services), worker.username]
+        )).rows[0].id;
+    };
+    const sync = async quoteId => (await syncGraduationOpsForQuote(quoteId, { query: db, skipHermesOutbox: true })).tasks;
+    const judged = await graduation('OUTCOME-FIXTURE-1');
+    const { missingRoster: roster, capsulePrep: capsule, printReminder: print } = await sync(judged);
+
+    await setTaskOutcome(roster.id, { outcome: 'missed', reason: 'не встигли' }, worker, options);
+    await setTaskOutcome(print.id, { outcome: 'created_by_mistake' }, director, options);
+    await requestTaskExcuse(capsule.id, { reason: 'немає реквізиту' }, worker, options);
+    const closed = await Promise.all([row(roster.id), row(print.id)]);
+    await sync(judged);
+    await sync(judged);
+    assert.deepEqual(await Promise.all([row(roster.id), row(print.id)]), closed, 'closed tasks stay exactly as people left them');
+    saved = await row(capsule.id);
+    assert.ok(saved.excuse_requested_at, 'the submitted reason survives the check');
+    await decideTaskExcuse(capsule.id, { decision: 'excused' }, director, options);
+    await sync(judged);
+    saved = await row(capsule.id);
+    assert.deepEqual([saved.status, saved.outcome, saved.excuse_decision], ['todo', 'excused', 'excused']);
+    const { rows: [{ count }] } = await db.query(
+        'SELECT COUNT(*)::int AS count FROM tasks WHERE source_id = $1 AND source_module = $2', [String(judged), 'graduation']
+    );
+    assert.equal(count, 3, 'no replacement task appears');
+
+    // A task the check closed itself still comes back when it is needed again, with or without an accepted reason.
+    const reused = await graduation('OUTCOME-FIXTURE-2');
+    const { missingRoster: reopened } = await sync(reused);
+    await requestTaskExcuse(reopened.id, { reason: 'список ще готують' }, worker, options);
+    await decideTaskExcuse(reopened.id, { decision: 'excused' }, director, options);
+    await db.query("INSERT INTO graduation_children (graduation_quote_id, full_name) VALUES ($1, 'Fixture child')", [reused]);
+    await sync(reused);
+    assert.equal((await row(reopened.id)).status, 'done');
+    await db.query('DELETE FROM graduation_children WHERE graduation_quote_id = $1', [reused]);
+    await sync(reused);
+    saved = await row(reopened.id);
+    assert.deepEqual([saved.status, saved.archived_at, saved.outcome], ['todo', null, 'excused']);
 });

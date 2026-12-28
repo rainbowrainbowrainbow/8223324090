@@ -31,12 +31,13 @@ function text(value) {
 // Old descriptions carry prices as plain words («Гарячі напої. 50 грн.»). They do not follow
 // the CRM price, so the catalog drops them and keeps every other number: weight, volume, count.
 const AMOUNT = String.raw`(?:\d{1,3}(?: \d{3})+|\d+)(?:[.,]\d+)?`;
-const AMOUNTS = String.raw`${AMOUNT}(?:\s*[/–—-]\s*${AMOUNT})*`;
+const AMOUNTS = String.raw`${AMOUNT}(?:(?:\s*[/–—-]\s*|\s+до\s+)${AMOUNT})*`;
 const CURRENCY = String.raw`(?:₴|(?:грн|гривень|гривня|гривні|гривню|uah)(?!\p{L}))`;
 const PRICE_IN_TEXT = new RegExp(
-    String.raw`(?<![\p{L}\d.,/])(?:(?:ціна|вартість)\s*[:—–-]?\s*)?(?:(?:від|до|за|по)\s+)?[+≈~]?\s*`
+    // A separator before the price goes with it: «250г/40грн», «0,2 л - 50 грн».
+    String.raw`(?:(?<=\S)\s*[/–—-]\s*|(?<![\p{L}\d.,/]))(?:(?:ціна|вартість)\s*[:—–-]?\s*)?(?:(?:від|до|за|по)\s+)?[+≈~]?\s*`
     + String.raw`(?:${AMOUNTS}\s*${CURRENCY}|₴\s*${AMOUNTS})`
-    + String.raw`(?:\s*(?:/|за(?=\s))\s*(?:\d+\s*)?(?:кг|г|л|мл|шт|порці[яїю]|дитин[ауи]|особ[ауи]|год|хв)(?!\p{L})\.?)?`,
+    + String.raw`(?:\s*(?:/|за(?=\s))\s*(?:\d+\s*)?(?:кг|г|л|мл|шт|порці[яїю]|дитин[ауи]|особ[ауи]|год|хв)(?!\p{L})\.?(?!\s*[/:–—-]\s*${AMOUNTS}\s*${CURRENCY}))?`,
     'giu'
 );
 

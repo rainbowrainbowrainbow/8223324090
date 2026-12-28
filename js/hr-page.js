@@ -10569,7 +10569,7 @@ function salaryAccessContext() {
 function renderSalaryLoadState(status, message) {
     salaryLoadState = { status, context: salaryAccessContext() };
     payrollViewState.salary.allRows = [];
-    for (const id of ['salaryTotals', 'salaryPeriodStatus', 'salaryReconciliation', 'salaryPeriodEvents', 'salaryDepartmentFilters']) {
+    for (const id of ['salaryTotals', 'salaryPeriodStatus', 'salaryReconciliation', 'salaryPeriodEvents', 'depremiumTestPanel', 'salaryDepartmentFilters']) {
         const element = document.getElementById(id);
         if (element) element.innerHTML = '';
     }
@@ -10624,6 +10624,7 @@ async function loadSalary() {
         normalizeSalaryPayrollActivation(data);
         if (!currentSalaryPeriod()?.isCustom) zrsSalaryContextCache.set(zrsSalaryCacheKey(month), data);
         renderSalary(data);
+        void window.HrDepremiumTest?.load({ month, isCurrent: () => request === salaryLoadRequest && context === salaryAccessContext() });
     } catch (error) {
         if (request !== salaryLoadRequest || context !== salaryAccessContext()) return;
         zrsSalaryContextCache.delete(zrsSalaryCacheKey(month));

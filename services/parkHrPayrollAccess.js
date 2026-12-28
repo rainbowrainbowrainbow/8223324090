@@ -49,6 +49,15 @@ function parkHrPayrollCapabilities(req, routerId) {
         || /^\/staff\/[1-9]\d*\/payroll-rules\/(?:qualification|vacancy)$/.test(path))) return RULES;
     if (method === 'PUT' && (/^\/staff\/[1-9]\d*\/payroll-rules\/component-input$/.test(path)
         || /^\/vacancies\/[1-9]\d*\/payroll-template$/.test(path))) return RULES;
+    // Depremium test mode writes only its own trial table; every other salary write stays closed.
+    if (path === '/salary/depremium-test') {
+        if (method === 'GET') return VIEW;
+        if (method === 'POST') return [...VIEW, 'hr.payroll.manage'];
+    }
+    if (method === 'PUT' && path === '/salary/depremium-test/settings') return RULES;
+    if (method === 'PUT' && /^\/salary\/depremium-test\/[1-9]\d*\/(?:approve|reject|void)$/.test(path)) {
+        return [...VIEW, 'hr.payroll.manage', 'payroll.adjustments.approve'];
+    }
     // Exact OCR operations reuse attendance management; all membership,
     // context, writable-scope and ownership guards below remain in force.
     if ((method === 'GET' && (path === '/attendance/ocr/status'

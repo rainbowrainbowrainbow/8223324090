@@ -192,6 +192,7 @@ const {
     listVacancyPlatformTemplates,
     formatVacancyForPlatform
 } = require('../services/hrVacancyPlatformFormatter');
+const depremiumTest = require('../services/depremiumTest');
 const {
     acquirePayrollPeriodMutationLock,
     assertPayrollPeriodOpen,
@@ -10913,6 +10914,41 @@ router.get('/depremium-summary', requireAction('hr.discipline.view'), async (req
         res.status(500).json({ success: false, error: 'Помилка сервера' });
     }
 });
+
+// Depremium in test mode: records and calculations that never reach payroll tables or messages.
+async function handleDepremiumTest(req, res, run) {
+    try {
+        const data = await run({
+            businessContext: hrBusinessContextFromRequest(req),
+            actor: { id: req.user?.id, username: payrollActor(req.user) }
+        });
+        return res.json({ success: true, data });
+    } catch (err) {
+        if (err.statusCode && err.statusCode < 500) {
+            return res.status(err.statusCode).json({ success: false, code: payrollLockCode(err), error: err.message });
+        }
+        log.error(`${req.method} /salary/depremium-test error`, err);
+        return res.status(500).json({ success: false, error: 'Помилка сервера' });
+    }
+}
+
+router.get('/salary/depremium-test', requirePayrollView, (req, res) => handleDepremiumTest(req, res, async context => ({
+    ...await depremiumTest.loadWorkspace(pool, { ...context, month: req.query.month }),
+    access: {
+        create: canUseAction(req.user, 'manage_payroll_accrual'),
+        decide: canUseAction(req.user, 'hr.payroll.manage') && canUseAction(req.user, 'payroll.adjustments.approve'),
+        configure: canUseAction(req.user, 'hr.payroll.manage') && canUseAction(req.user, 'manage_payroll_rules')
+    }
+})));
+
+router.post('/salary/depremium-test', requirePayrollAccrual, (req, res) => handleDepremiumTest(req, res, context =>
+    depremiumTest.createRecord(pool, { ...context, input: req.body || {} })));
+
+router.put('/salary/depremium-test/settings', requirePayrollRules, (req, res) => handleDepremiumTest(req, res, context =>
+    depremiumTest.saveSettings(pool, { ...context, input: req.body || {} })));
+
+router.put('/salary/depremium-test/:id/:decision', requireAction('payroll.adjustments.approve'), (req, res) => handleDepremiumTest(req, res, context =>
+    depremiumTest.decideRecord(pool, { ...context, id: req.params.id, decision: req.params.decision, reason: req.body?.reason })));
 
 // PUT /api/hr/salary/adjustment/:id/approve — approve pending review
 router.put('/salary/adjustment/:id/approve', requireAction('payroll.adjustments.approve'), async (req, res) => {

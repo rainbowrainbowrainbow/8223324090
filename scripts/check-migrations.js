@@ -34,6 +34,9 @@ const RESERVED_MIGRATIONS = new Map([
     [510, '510_location_round_reminders.sql'],
     [511, '511_repair_reports.sql'],
     [512, '512_repair_chat_channel.sql'],
+    // claude/task-outcomes-chat owns 517; the depremium test mode took 518 (507 stays with the live depremium).
+    [517, '517_chat_task_outcomes.sql'],
+    [518, '518_depremium_test_records.sql'],
     [513, '513_booking_stock_allocation.sql'],
     [514, '514_promotion_rules.sql'],
     [515, '515_booking_birthday.sql'],

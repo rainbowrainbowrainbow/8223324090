@@ -286,6 +286,8 @@
     "test:browser:chat-loading": "npx --yes --package playwright node tests/browser/chat-loading-browser-smoke.js",
     "test:browser:chat-feed": "npx --yes --package playwright node tests/browser/chat-feed-layout-browser-smoke.js",
     "test:browser:chat-threads": "npx --yes --package playwright node tests/browser/chat-threads-layout-browser-smoke.js",
+    "test:integration:task-outcomes:isolated": "node scripts/run-isolated-postgres-tests.js task-outcomes",
+    "test:browser:task-outcome-chat:isolated": "npx --yes --package playwright node scripts/run-isolated-postgres-tests.js task-outcome-chat-browser",
     "test:browser:chat-recipient:isolated": "npx --yes --package playwright node scripts/run-isolated-postgres-tests.js chat-recipient-browser",
     "test:browser:chat-guests:isolated": "npx --yes --package playwright node scripts/run-isolated-postgres-tests.js chat-guests-browser",
     "test:browser:chat-sending": "npx --yes --package playwright node tests/browser/chat-sending-browser-smoke.js",

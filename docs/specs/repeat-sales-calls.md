@@ -1,6 +1,7 @@
 # Repeat sales: birthday call queue
 
-Status: concept chosen by the owner on 2026-12-28 ("Черга дзвінків"). No code yet.
+Status: concept chosen by the owner on 2026-12-28 ("Черга дзвінків"). Step 1 is done; the queue
+has no code yet.
 
 ## Goal
 
@@ -104,8 +105,10 @@ Traps found in the current code:
   409 with an explanation, and the form puts the row back with all its data.
 - One child can still have several rows: the same child in two leads of a family, a lead changed
   after a manual review, or a renamed child whose old row waits for review. The queue must make
-  one call: group children of a customer by birthday and name, and treat a refusal for one row as
-  a refusal for the group.
+  one call: group children by family and birthday, never by name, and show the manager every
+  name in the group. Rows with the same name, and a `missing_in_source` row next to the others,
+  may be one child: ask which one it is and give them one result, so a refusal covers them all.
+  Unmarked rows with different names may be twins: still one call, but a result for each child.
 - `queryUpcomingBirthdayRows` and `queryCustomersByChildBirthday` return rows that a manual review
   already replaced. Use `birthdayChildrenSql` from `services/customerBirthdaySegments.js`, which
   leaves them out.
@@ -135,6 +138,20 @@ ORDER BY 1, 2, 3, 4;
 - `customer_children.booking_id` is the origin of the child record, not the
   party. Do not reuse it.
 
+## Fix first, before the queue
+
+Found by the third review of step 1 (not blocking it). Each starts with a failing test.
+
+1. A manual review that answers with a new name creates a duplicate. Example: Dana (allergy) waits
+   for review, the lead already added Diana; reviewing Dana as "Diana, nuts" leaves two Dianas.
+   The review must update the child already on the card, or at least warn about them.
+2. A manual review detaches the child from the education group: the card shows a new row while
+   the group and attendance stay on the old id. The reviewed child must keep the old id, or the
+   membership and its history must follow in the same transaction.
+3. The review mark returns: saving the card clears it, the next lead save sets it again. A person's
+   decision must hold until the lead's list of children changes. The comment on `markForReview`
+   in `services/customerChildren.js` promises this already and is wrong today.
+
 ## Protected booking contract
 
 Keep the child link in its own table and out of `services/booking.js` row
@@ -150,7 +167,8 @@ other businesses, telephony.
 
 ## Order of work
 
-1. Stable child ids on lead sync, with a failing test first.
+1. Stable child ids on lead sync, with a failing test first. Done, accepted in `e24d8b4e3`.
+   Next: "Fix first, before the queue", and show the review mark on the customer card.
 2. Migration, call service, merge support.
 3. "Чиє свято?" in the booking form.
 4. Queue screen, daily task, results, Telegram filter. Starts only after
@@ -164,7 +182,8 @@ Ship behind a switch that is off by default.
 - A child 30 days away appears once; closing the task and re-running the job
   creates nothing new.
 - An existing party for that child prevents the call.
-- The same child in two leads of a family gives one call.
+- The same child in two leads of a family gives one call. So does a renamed child with two rows,
+  and the manager sees both names.
 - For two siblings, refusing one and booking the other leaves both results right.
 - After a refusal, neither the queue nor the 7-day reminder shows the child, also
   after a lead sync and after merging customer cards.

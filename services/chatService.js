@@ -12,7 +12,10 @@ const {
 const { isListedChatChannel } = require('./chatListing');
 const { attachPolls } = require('./chatPolls');
 const { departmentLabel, staffPositionSql } = require('./staffPosition');
-const { mentionedLogins, quotedPart, shortPersonName } = require('../js/chat-ui-helpers');
+const { mutedSql } = require('./chatMute');
+const { loadChatShiftStatus } = require('./chatShiftStatus');
+const { loadParkWorkParticipants } = require('./parkWorkModuleAccess');
+const { mentionedLogins, mentionsShift, quotedPart, shortPersonName } = require('../js/chat-ui-helpers');
 
 const log = createLogger('Chat');
 
@@ -141,7 +144,7 @@ async function getChannels(userId, allowedChannelIds = null) {
     // Channel membership is checked on every read; revoked ACLs cannot use a cached list.
 
     const result = await pool.query(`
-        SELECT c.*, m.last_read_seq, m.muted, m.pinned_at,
+        SELECT c.*, m.last_read_seq, ${mutedSql('m')} AS muted, m.muted AS muted_forever, m.muted_until, m.pinned_at,
             ${unreadCountSql('m', '$1')} AS unread_count,
             COALESCE(lm.created_at, (SELECT created_at FROM chat_messages WHERE channel_id = c.id AND is_scheduled IS DISTINCT FROM TRUE ORDER BY seq DESC LIMIT 1)) AS last_message_at,
             lm.content AS last_message_content,
@@ -172,6 +175,7 @@ async function getChannels(userId, allowedChannelIds = null) {
         ch.isDm = row.is_dm || false;
         ch.dmUserIds = row.dm_user_ids || null;
         ch.muted = row.muted || false;
+        ch.mutedUntil = row.muted && !row.muted_forever ? row.muted_until : null;
         ch.pinned = Boolean(row.pinned_at);
         if (ch.isDm && ch.dmUserIds) {
             const otherId = ch.dmUserIds.find(id => id !== userId);
@@ -482,17 +486,26 @@ async function requireLiveReply(client, channelId, replyTo, { metadata = null, r
     return text ? { ...metadata, quote: { text } } : metadata;
 }
 
+/** «@зміна»: the members of this chat who are on shift right now, by the staff schedule. */
+async function loadMembersOnShift(db, channelId) {
+    const { rows } = await db.query('SELECT user_id FROM chat_channel_members WHERE channel_id = $1 LIMIT 1000', [channelId]);
+    const participants = await loadParkWorkParticipants(db, 'chat', rows.map(row => Number(row.user_id)));
+    const status = await loadChatShiftStatus(db, participants);
+    return Object.keys(status).filter(id => status[id]).map(Number);
+}
+
 /**
  * Saves the @mentions of active channel members other than the author; returns their ids.
  * Only an urgent mention enters the reminder ladder (chatMentionLadder): a NULL step never does.
  */
 async function storeMentions(db, { messageId, channelId, userId, content, urgent = false }) {
     const logins = mentionedLogins(content);
-    if (!logins.length) return [];
+    const onShift = mentionsShift(content) ? await loadMembersOnShift(db, channelId) : [];
+    if (!logins.length && !onShift.length) return [];
     const usersResult = await db.query(
         `SELECT u.id, u.username FROM users u JOIN chat_channel_members member ON member.user_id = u.id
-         WHERE u.username = ANY($1) AND member.channel_id = $2 AND u.is_active IS TRUE`,
-        [logins, channelId]
+         WHERE (u.username = ANY($1) OR u.id = ANY($3::int[])) AND member.channel_id = $2 AND u.is_active IS TRUE`,
+        [logins, channelId, onShift]
     );
     const mentionedUserIds = [];
     for (const user of usersResult.rows) {
@@ -863,7 +876,8 @@ async function getMessageReactions(messageId) {
  */
 async function getUnreadCounts(userId, allowedChannelIds = null) {
     const result = await pool.query(`
-        SELECT m.channel_id, COALESCE(c.is_dm, false) AS is_dm, COALESCE(m.muted, false) AS muted,
+        SELECT m.channel_id, COALESCE(c.is_dm, false) AS is_dm, ${mutedSql('m')} AS muted,
+            CASE WHEN m.muted IS NOT TRUE AND m.muted_until > NOW() THEN m.muted_until END AS muted_until,
             c.type, c.linked_entity_type, c.slug, c.name,
             ${unreadCountSql('m', '$1')} AS unread_count
         FROM chat_channel_members m
@@ -875,14 +889,16 @@ async function getUnreadCounts(userId, allowedChannelIds = null) {
     // Per-channel flags let callers split the badge into direct and group chats.
     const kinds = {};
     let total = 0;
+    let nextUnmuteAt = null;
     for (const r of result.rows) {
         if (!isListedChatChannel(r)) continue;
+        if (r.muted_until && !(nextUnmuteAt <= r.muted_until && nextUnmuteAt)) nextUnmuteAt = r.muted_until;
         const count = parseInt(r.unread_count, 10);
         counts[r.channel_id] = count;
         kinds[r.channel_id] = { dm: Boolean(r.is_dm), muted: Boolean(r.muted) };
         total += count;
     }
-    return { channels: counts, kinds, total };
+    return { channels: counts, kinds, total, nextUnmuteAt };
 }
 
 /**
@@ -1212,21 +1228,16 @@ async function getPinnedMessages(channelId) {
 }
 
 /**
- * Toggle mute for a channel member.
+ * Toggle mute for a channel member. Without `muted` it flips the state; with a boolean it sets
+ * exactly that, so a stale UI cannot invert the user's choice. `until` makes the silence end by itself.
  */
-// Without `muted` it flips the flag; with a boolean it sets that exact state,
-// so a stale UI cannot invert the user's choice.
-async function toggleMute(channelId, userId, muted) {
-    const result = typeof muted === 'boolean'
-        ? await pool.query(
-            'UPDATE chat_channel_members SET muted = $3 WHERE channel_id = $1 AND user_id = $2 RETURNING muted',
-            [channelId, userId, muted]
-        )
-        : await pool.query(
-            'UPDATE chat_channel_members SET muted = NOT muted WHERE channel_id = $1 AND user_id = $2 RETURNING muted',
-            [channelId, userId]
-        );
-    return result.rows[0] ? result.rows[0].muted : false;
+async function toggleMute(channelId, userId, muted, until = null) {
+    const result = await pool.query(`
+        UPDATE chat_channel_members m SET muted = COALESCE($3::boolean, NOT ${mutedSql('m')}) AND $4::timestamptz IS NULL, muted_until = $4::timestamptz
+        WHERE m.channel_id = $1 AND m.user_id = $2 RETURNING ${mutedSql('m')} AS muted, m.muted_until`,
+    [channelId, userId, typeof muted === 'boolean' ? muted : null, until]);
+    const row = result.rows[0];
+    return { muted: Boolean(row?.muted), mutedUntil: row?.muted_until || null };
 }
 
 /**
@@ -1248,7 +1259,7 @@ async function setChannelPinned(channelId, userId, pinned) {
  */
 async function getChannelMembers(channelId) {
     const result = await pool.query(`
-        SELECT u.id, u.username, u.name AS display_name, u.role, m.joined_at, m.muted, p.avatar_url, card.position
+        SELECT u.id, u.username, u.name AS display_name, u.role, m.joined_at, ${mutedSql('m')} AS muted, p.avatar_url, card.position
         FROM chat_channel_members m
         JOIN users u ON u.id = m.user_id
         LEFT JOIN user_profiles_ext p ON p.username = u.username

@@ -1,6 +1,6 @@
 'use strict';
 
-// Mentions nobody read yet and a quoted part, on a real database and the real signed-in app.
+// Mentions, a quoted part, a silence for a time and «@зміна», on a real database and the real signed-in app.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
@@ -73,6 +73,53 @@ test('unread mentions and a quoted part', async t => {
             const after = await read(uploaded.id);
             assert.deepEqual([after.replyDeleted, after.replyContent, after.metadata.quote], [true, null, undefined]);
             assert.equal(after.metadata.file.name, 'synthetic.txt');
+        });
+
+        const now = Date.now();
+        const { kyivClock, addCalendarDays } = require('../../services/dashboardPeople');
+        const { today } = kyivClock(new Date(now));
+        const shift = (person, date, from, to) => db.query(
+            "INSERT INTO staff_schedule(staff_id,date,shift_start,shift_end,status) VALUES($1,$2,$3,$4,'working')", [person.staffId, date, from, to]);
+        const listed = async actor => (await api(actor, 'GET', chat + '/channels')).data.find(row => row.id === channelId);
+        const mute = (actor, body) => api(actor, 'PUT', `${chat}/channels/${channelId}/mute`, body);
+
+        await t.test('a silence for a time ends by itself, a silence without an end stays', async () => {
+            const none = await mute(a, { muted: true, period: 'shift' });
+            assert.deepEqual([none.status, none.data.code], [409, 'no_next_shift']);
+            assert.equal((await listed(a)).muted, false, 'a refusal changes nothing');
+            assert.equal((await mute(a, { muted: true, period: 'year' })).status, 400);
+            await shift(a, addCalendarDays(today, 2), '10:00', '18:00');
+            const times = (await api(a, 'GET', chat + '/mute-times')).data;
+            assert.equal(kyivClock(new Date(times.shift)).today, addCalendarDays(today, 2));
+            assert.equal(kyivClock(new Date(times.shift)).nowMinutes, 600);
+            const timed = await mute(a, { muted: true, period: 'shift' });
+            assert.deepEqual(timed.data, { muted: true, mutedUntil: times.shift });
+            const room = await listed(a);
+            assert.deepEqual([room.muted, room.mutedUntil], [true, times.shift]);
+            assert.equal((await api(a, 'GET', chat + '/unread')).data.nextUnmuteAt, times.shift);
+            await db.query("UPDATE chat_channel_members SET muted_until = NOW() - interval '1 second' WHERE channel_id = $1 AND user_id = $2", [channelId, a.id]);
+            assert.deepEqual([(await listed(a)).muted, (await listed(a)).mutedUntil], [false, null]);
+            assert.deepEqual((await mute(a, { muted: true, period: 'hour' })).data.muted, true);
+            assert.deepEqual((await mute(a, { muted: true })).data, { muted: true, mutedUntil: null });
+            assert.deepEqual((await mute(a, {})).data, { muted: false, mutedUntil: null }, 'an old page still flips');
+        });
+
+        await t.test('«@зміна» reaches the members on shift, nobody else', async () => {
+            const { rows: [outside] } = await db.query('SELECT 1 FROM chat_channel_members WHERE channel_id = $1 AND user_id = $2', [channelId, f.actors[2].id]);
+            assert.equal(outside, undefined);
+            const mentioned = async id => (await db.query('SELECT user_id FROM chat_mentions WHERE message_id = $1', [id])).rows.map(row => Number(row.user_id));
+            const nobody = await post(root, channelId, { content: 'Synthetic @зміна nobody' });
+            assert.deepEqual(await mentioned(nobody.id), []);
+            // Around the clock in two parts, so the test does not depend on the hour it runs at.
+            for (const person of [b, f.actors[2]]) {
+                await shift(person, today, '00:00', '23:59');
+                await shift(person, addCalendarDays(today, 1), '00:00', '23:59');
+            }
+            const called = await post(root, channelId, { content: 'Synthetic @зміна', metadata: { silent: true } });
+            assert.deepEqual(await mentioned(called.id), [b.id]);
+            assert.deepEqual(called.metadata, { silent: true });
+            const plain = await post(root, channelId, { content: 'Synthetic змінам' });
+            assert.deepEqual(await mentioned(plain.id), []);
         });
     } finally {
         await db.end();

@@ -176,7 +176,7 @@ const CHECKS = {
     async 'the mention list shows everyone and follows the arrow'(run) {
         const page = await run({ messages: { 1: LONG }, device: 'computer' });
         await page.locator('#chatInput').pressSequentially('@тест');
-        assert.equal(await page.locator('.chat-mention-item').count(), 13);
+        assert.equal(await page.locator('.chat-mention-item:not(.is-shift)').count(), 13);
         for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowDown');
         const inside = await page.evaluate(() => {
             const list = document.getElementById('chatMentionPopup').getBoundingClientRect();
@@ -496,6 +496,101 @@ Object.assign(CHECKS, {
         await page.keyboard.press('Alt+ArrowDown');
         await page.waitForTimeout(200);
         assert.equal(await current(), order[start], 'an open list keeps its arrows');
+    }
+});
+
+const soon = (hours) => new Date(Date.now() + hours * 3600000).toISOString();
+const onScreen = (page, selector) => page.locator(selector).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { fits: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && el.scrollWidth <= el.clientWidth,
+        low: [...el.querySelectorAll('button')].map((b) => b.getBoundingClientRect().height).filter((h) => h < 44) };
+});
+Object.assign(CHECKS, {
+    async 'a chat is silent for a chosen time'(run) {
+        for (const [device, dark] of [['phone', false], ['phone', true], ['small', false], ['computer', false], ['computer', true]]) {
+            const name = `${device}${dark ? '-dark' : ''}`;
+            const page = await run({
+                messages: { 1: LONG }, device, dark,
+                api: {
+                    'GET /api/chat/mute-times': (route, json) => json(route, { hour: soon(1), tomorrow: soon(9), shift: device === 'small' ? null : soon(40) }),
+                    'PUT /api/chat/channels/1/mute': (route, json, request) => {
+                        const body = JSON.parse(request.postData());
+                        return json(route, { muted: body.muted, mutedUntil: body.period ? soon(1) : null });
+                    }
+                }
+            });
+            await page.locator('#chatMoreBtn').click();
+            await page.locator('#chatMoreMenu button:has-text("сповіщення"), #chatMoreMenu button:has-text("Сповіщення")').first().click();
+            await page.waitForFunction(() => /до /.test(document.querySelector('.chat-mute-popup [data-period="hour"] .chat-schedule-time')?.textContent || ''));
+            assert.deepEqual(await onScreen(page, '.chat-mute-popup'), { fits: true, low: [] }, name);
+            await shot(page, 'mute-' + name);
+            if (device === 'small') {
+                await page.locator('.chat-mute-popup [data-period="shift"]').click({ force: true });
+                assert.equal(page.log.length, 0);
+                assert.equal(await page.locator('.chat-mute-popup').count(), 1);
+            }
+            await page.locator('.chat-mute-popup [data-period="hour"]').click();
+            await page.waitForSelector('.chat-mute-popup', { state: 'detached' });
+            assert.deepEqual(page.log.map((r) => JSON.parse(r.body)), [{ muted: true, period: 'hour' }]);
+            await page.locator('#chatMoreBtn').click();
+            await page.locator('#chatMoreMenu [data-action="info"], #chatInfoBtn:visible, #chatMoreMenu button:has-text("Інформація")').first().click();
+            await page.waitForSelector('#_infoPanelMuteNote:not(:empty)');
+            await page.locator('#_infoPanelMuteNote').scrollIntoViewIfNeeded();
+            assert.match(await page.textContent('#_infoPanelMuteNote'), /Без звуку до/);
+            await shot(page, 'mute-info-' + name);
+        }
+    },
+
+    async 'holding the send button sends without a sound'(run) {
+        for (const [device, dark] of [['phone', false], ['phone', true], ['small', false], ['computer', false]]) {
+            const page = await run({ messages: { 1: LONG }, device, dark });
+            const name = `${device}${dark ? '-dark' : ''}`;
+            const hold = async () => {
+                if (device === 'computer') return page.locator('#chatSendBtn').click({ button: 'right' });
+                const b = await box(page, '#chatSendBtn');
+                await longPress(page, { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
+            };
+            await page.fill('#chatInput', 'Торт уже тут');
+            await hold();
+            await page.waitForSelector('.chat-send-menu');
+            await page.waitForTimeout(400);
+            assert.equal(page.log.filter((r) => /messages$/.test(r.path)).length, 0, name + ': holding sends nothing');
+            assert.deepEqual(await onScreen(page, '.chat-send-menu'), { fits: true, low: [] }, name);
+            await shot(page, 'silent-' + name);
+            await page.locator('.chat-send-menu button').first().click();
+            await page.waitForTimeout(300);
+            await page.fill('#chatInput', 'Звичайне');
+            await page.locator('#chatSendBtn').click();
+            await page.waitForTimeout(300);
+            const sent = page.log.filter((r) => /channels\/1\/messages$/.test(r.path)).map((r) => JSON.parse(r.body));
+            assert.deepEqual(sent.map((b) => [b.content, Boolean(b.metadata && b.metadata.silent)]), [['Торт уже тут', true], ['Звичайне', false]], name);
+            await page.fill('#chatInput', 'Потім');
+            await hold();
+            await page.locator('.chat-send-menu button').nth(1).click();
+            await page.waitForSelector('.chat-schedule-popup:not(.chat-send-menu)');
+        }
+    },
+
+    async '«@зміна» says how many people it reaches'(run) {
+        for (const [device, dark, onShift, text] of [
+            ['phone', false, { 2: true, 3: true, 20: true, 999: true }, /3 людини зараз на зміні/], ['phone', true, { 2: true }, /1 людина/],
+            ['small', false, {}, /Зараз на зміні нікого/], ['computer', false, { 2: true, 3: true }, /2 людини/]
+        ]) {
+            const page = await run({ messages: { 1: LONG }, device, dark, api: { 'GET /api/chat/on-shift': (route, json) => json(route, { onShift }) } });
+            const name = `${device}${dark ? '-dark' : ''}`;
+            await page.locator('#chatInput').pressSequentially('Агов @зм');
+            const item = page.locator('.chat-mention-item.is-shift');
+            await item.waitFor();
+            await shot(page, 'shift-list-' + name);
+            await item.click();
+            assert.equal(await page.inputValue('#chatInput'), 'Агов @зміна ');
+            await page.waitForTimeout(200);
+            assert.match(await page.textContent('#chatShiftHint'), text);
+            const hint = await box(page, '#chatShiftHint');
+            const input = await box(page, '#chatInput');
+            assert.ok(hint.bottom <= input.top + 1 && hint.left >= 0, name + ': the hint is above the text');
+            await shot(page, 'shift-hint-' + name);
+        }
     }
 });
 

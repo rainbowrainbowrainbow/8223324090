@@ -49,6 +49,7 @@ const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
 const eventChatChoice = require('../services/eventChatChoice');
 const { loadChatShiftStatus } = require('../services/chatShiftStatus');
+const { MUTE_PERIODS, loadMuteTimes } = require('../services/chatMute');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
 const { listOpenChatReminders } = require('../services/chatReminders');
 const { loadCompanyWorkingHours, weekReminderAt } = require('../services/companyWorkingHours');
@@ -825,7 +826,8 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
                 storagePath: stored.path,
                 storageUrl: stored.publicUrl
             },
-            duration: parseInt(req.body.duration) || 0
+            duration: parseInt(req.body.duration) || 0,
+            ...(req.body.silent === '1' ? { silent: true } : {})
         };
 
         // Send as message with file metadata
@@ -1128,7 +1130,8 @@ router.get('/unread', async (req, res) => {
             direct,
             groups,
             dmChannelIds,
-            mutedChannelIds
+            mutedChannelIds,
+            nextUnmuteAt: counts.nextUnmuteAt || null
         });
     } catch (err) {
         log.error('Error fetching unread counts', err);
@@ -1466,15 +1469,29 @@ router.delete('/channels/:id/pinned/:messageId', requireChannelMember, async (re
     }
 });
 
-// PUT /api/chat/channels/:id/mute — toggle mute
+// GET /api/chat/mute-times — when each offered silence would end for me
+router.get('/mute-times', async (req, res) => {
+    try {
+        res.json(await loadMuteTimes(require('../db').pool, getCurrentUserId(req)));
+    } catch (err) {
+        log.error('Error loading mute times', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// PUT /api/chat/channels/:id/mute — mute or unmute; `period` (hour, tomorrow, shift) ends by itself
 router.put('/channels/:id/mute', requireChannelMember, async (req, res) => {
     try {
         const userId = getCurrentUserId(req);
         const channelId = req.chatChannelId;
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
         const requested = req.body && typeof req.body.muted === 'boolean' ? req.body.muted : undefined;
-        const muted = await chat.toggleMute(channelId, userId, requested);
-        res.json({ muted });
+        const period = req.body && req.body.period;
+        if (period === undefined || period === null) return res.json(await chat.toggleMute(channelId, userId, requested));
+        if (!MUTE_PERIODS.includes(period)) return res.status(400).json({ error: 'Невідомий строк' });
+        const until = (await loadMuteTimes(require('../db').pool, userId))[period];
+        if (!until) return res.status(409).json({ error: 'У графіку немає твоєї наступної зміни. Вибери інший строк.', code: 'no_next_shift' });
+        res.json(await chat.toggleMute(channelId, userId, true, until));
     } catch (err) {
         log.error('Error toggling mute', err);
         res.status(500).json({ error: 'Internal server error' });

@@ -839,7 +839,9 @@ function pushNotificationContent(data) {
                 : (id ? `${kind === 'chat' && payload.mention === true ? 'mention' : kind}-${id}` : kind),
             renotify: true,
             vibrate: [100, 50, 100, 50, 200],
-            data: routing
+            data: routing,
+            // «Без звуку»: the sender chose that this one only shows up.
+            ...(trusted && payload.silent === true ? { silent: true } : {})
         }
     };
 }

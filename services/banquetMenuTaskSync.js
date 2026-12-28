@@ -196,6 +196,7 @@ async function updateActiveTask(queryable, task, booking, businessContext, actor
             MENU_ACTUAL_TASK_SOURCE_MODULE,
             JSON.stringify({
                 bookingId: String(booking.id),
+                eventDate: cleanText(booking.date, 20),
                 sourceModule: MENU_ACTUAL_TASK_SOURCE_MODULE,
                 deadlineBasis: 'booking_event_end_europe_kyiv',
                 syncedBy: cleanText(actor?.username || actor?.name, 120) || 'system'

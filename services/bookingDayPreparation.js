@@ -106,7 +106,7 @@ async function ensureDayOfBookingPreparation(pool, { businessContext, bookingId,
                 created = await createTask({
                     ...taskFields,
                     businessContext, date: booking.date, source_type: 'booking', source_id: booking.id,
-                    control_meta: { ...taskFields.control_meta, bookingAction: bookingActionIdentity(remainingOperation, booking) }
+                    control_meta: { ...taskFields.control_meta, eventDate: booking.date, bookingAction: bookingActionIdentity(remainingOperation, booking) }
                 }, { pool: client, afterCommit });
             }
         }

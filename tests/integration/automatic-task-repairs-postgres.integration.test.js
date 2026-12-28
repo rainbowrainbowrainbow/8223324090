@@ -2,6 +2,7 @@
 
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl, assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
 
@@ -152,6 +153,15 @@ dbTest('the diploma print message is sent once and only for an open task', async
     await sync(open);
     await dispatch();
     assert.equal(about(await number(open)), 1);
+
+    // The event of today still needs its diplomas, the one of yesterday does not.
+    const today = await quote([DIPLOMA], { eventDate: kyivDay() });
+    const over = await quote([DIPLOMA], { eventDate: kyivDay(-1) });
+    const moved = await booking('REPAIR-PRINT-OVER', { date: kyivDay(-1) });
+    const overByBooking = await quote([DIPLOMA], { eventDate, bookingId: moved.id });
+    for (const id of [today, over, overByBooking]) await sync(id);
+    await dispatch();
+    assert.deepEqual([about(await number(today)), about(await number(over)), about(await number(overByBooking))], [1, 0, 0]);
 });
 
 dbTest('a graduation task without a named person goes to the manager on shift', async () => {
@@ -339,6 +349,38 @@ dbTest('closing the preparation of the day with a result does not bring a copy',
     assert.equal((await tasks(event.id)).length, 2);
 });
 
+dbTest('a task moved to another day and then closed does not bring a copy', async () => {
+    const { syncBanquetActualMenuTask } = require('../../services/banquetMenuTaskSync');
+    const extra = { bookingPackage: { menuWorkflow: { mode: 'actual', status: 'awaiting_actual' } } };
+    const event = await booking('REPAIR-MENU-MOVED', { extra });
+    const run = changes => syncBanquetActualMenuTask(db, { ...event, ...changes }, { businessContext: context, actor: { username: manager.username } });
+    const menuTasks = () => rows('tasks', "source_module = 'banquet_menu_actual' AND source_id", event.id);
+    const { task } = await run();
+    assert.equal((await api('POST', `/api/tasks/${task.id}/reschedule`, { deadline: '2099-06-11T12:00:00.000Z' })).status, 200);
+    assert.equal((await row(task.id)).date, '2099-06-11');
+    await judge(task.id, 'missed');
+    await run();
+    assert.equal((await menuTasks()).length, 1);
+    // The day of the event decides, even when the closed task had been moved to that very day.
+    await run({ date: '2099-06-11' });
+    assert.equal((await menuTasks()).length, 2);
+
+    const { ensureDayOfBookingPreparation } = require('../../services/bookingDayPreparation');
+    const { createTask } = require('../../services/taskEngine');
+    const today = kyivDay();
+    const dayEvent = await booking('REPAIR-DAY-MOVED', { date: today, time: '23:59' });
+    const prepare = () => ensureDayOfBookingPreparation(db, {
+        businessContext: context, bookingId: dayEvent.id, bookingDate: today, operation: 'day_of_preparation',
+        fields: () => ({ title: 'Підготовка REPAIR-DAY-MOVED', created_by: 'rule_engine', owner_user_id: manager.id, assigned_to: manager.name })
+    }, createTask);
+    const created = await prepare();
+    assert.equal((await api('PUT', `/api/tasks/${created.id}`, { date: kyivDay(1) })).status, 200);
+    assert.equal((await row(created.id)).date, kyivDay(1));
+    await judge(created.id, 'missed');
+    await prepare();
+    assert.equal((await rows('tasks', "source_type = 'booking' AND source_id", dayEvent.id)).length, 1);
+});
+
 async function api(method, path, body) {
     const base = assertSafeIsolatedTestUrl(process.env.TEST_URL).origin;
     return fetch(base + path, { method, headers, body: JSON.stringify(body) });
@@ -371,11 +413,95 @@ dbTest('a new person starts without the reason and the decision of the previous 
         assert.deepEqual([moved.owner_user_id, left(moved)], [onShift.id, []], name);
         await decide('requestTaskExcuse', open.id, { reason: 'Своя причина' }, 'manager', onShift);
 
-        // A closed task keeps its recorded result: a handover must not erase it from the indicators.
-        const closed = await task();
-        await decide('setTaskOutcome', closed.id, { outcome: 'missed', reason: 'не встигли' }, 'manager', manager);
-        assert.equal((await move(closed.id, onShift.id)).status, 200, name);
-        const kept = await row(closed.id);
-        assert.deepEqual([kept.owner_user_id, kept.outcome, kept.outcome_reason], [onShift.id, 'missed', 'не встигли'], name);
+        // Nobody receives a closed task together with its result.
+        const missed = await task();
+        await decide('setTaskOutcome', missed.id, { outcome: 'missed', reason: 'не встигли' }, 'manager', manager);
+        const done = await task();
+        assert.equal((await api('PATCH', `/api/tasks/${done.id}/status`, { status: 'done' })).status, 200);
+        for (const { id } of [missed, done]) {
+            const closed = await row(id);
+            const refused = await move(id, onShift.id);
+            const { error, code } = await refused.json();
+            assert.deepEqual([refused.status, code, error], [409, 'TASK_CLOSED_HANDOVER', 'Спершу відкрий задачу знову'], name);
+            assert.deepEqual(await row(id), closed, name);
+        }
+        assert.equal((await api('PATCH', `/api/tasks/${done.id}/status`, { status: 'todo' })).status, 200);
+        assert.equal((await move(done.id, onShift.id)).status, 200, name);
+        assert.equal((await row(done.id)).owner_user_id, onShift.id);
     }
+});
+
+dbTest('a bulk handover moves the open tasks and explains the closed ones', async () => {
+    const { createTask } = require('../../services/taskEngine');
+    const [open, closed] = await Promise.all(['open', 'closed'].map(name => createTask({
+        title: `Fixture bulk ${name}`, deadline: '2099-12-01T10:00:00.000Z', businessContext: context, created_by: 'isolated_test', owner_user_id: manager.id, assigned_to: manager.name
+    }, { pool: db, skipNotifications: true })));
+    await judge(closed.id, 'missed');
+    const response = await api('POST', '/api/tasks/bulk', { ids: [open.id, closed.id], action: 'assign', assignTo: onShift.id });
+    const body = await response.json();
+    assert.deepEqual([response.status, body.affected], [200, 1]);
+    const refused = body.results.find(item => item.id === closed.id);
+    assert.deepEqual([refused.ok, refused.code, refused.error], [false, 'TASK_CLOSED_HANDOVER', 'Спершу відкрий задачу знову']);
+    assert.deepEqual([(await row(open.id)).owner_user_id, (await row(closed.id)).owner_user_id], [onShift.id, manager.id]);
+});
+
+dbTest('cancelling a substitution returns an open task and leaves a closed one alone', async () => {
+    const { createTask } = require('../../services/taskEngine');
+    const service = require('../../services/staffSubstitutions').createSubstitutionService({ pool: db });
+    const person = async name => {
+        const account = await user(name, 'manager');
+        const { rows: [staff] } = await db.query(
+            `INSERT INTO staff(name, role_type, department, position, is_active, hourly_rate, rate_unit, hr_pool_status, is_freelance)
+             VALUES ($1, 'manager', 'admin', 'Fixture manager', true, 100, 'hour', 'core', false) RETURNING id`, [account.name]
+        );
+        await db.query('INSERT INTO employee_profiles(user_id, staff_id, full_name, is_active) VALUES ($1, $2, $3, true)', [account.id, staff.id, account.name]);
+        return { ...account, staffId: staff.id };
+    };
+    const [original, replacement] = [await person('sub_original'), await person('sub_replacement')];
+    const actor = { ...director, role: 'creator' };
+    for (const [workDate, closes] of [['2099-03-10', false], ['2099-03-11', true]]) {
+        const task = await createTask({
+            title: `Fixture substitution ${workDate}`, date: workDate, businessContext: context, created_by: 'isolated_test',
+            owner_user_id: original.id, assigned_to: original.name
+        }, { pool: db, skipNotifications: true });
+        const input = {
+            sourceType: 'task', sourceId: String(task.id), workDate, originalStaffId: original.staffId, staffId: replacement.staffId,
+            originalTreatment: 'retain', professionKey: 'reception', payUnit: 'fixed', payMode: 'additional', rateMode: 'individual',
+            rate: '100', rateReason: 'Fixture rate', workload: 'Fixture work', reason: 'Fixture reason',
+            temporaryAdmission: true, admissionReason: 'Fixture admission'
+        };
+        const quoted = await service.preview(context, actor, input);
+        assert.deepEqual(quoted.blockers, []);
+        const agreed = await service.mutate(context, actor, 'create', {
+            input, previewFingerprint: quoted.fingerprint, effectsAcknowledged: true, requestKey: randomUUID()
+        });
+        assert.equal((await row(task.id)).owner_user_id, replacement.id);
+        if (closes) await db.query("UPDATE tasks SET status = 'done', workflow_state = 'done', completed_at = NOW() WHERE id = $1", [task.id]);
+        const cancelled = await service.mutate(context, actor, 'cancel', { expectedVersion: 1, reason: 'Fixture cancel', requestKey: randomUUID() }, agreed.id);
+        assert.equal(cancelled.state, 'cancelled');
+        assert.equal((await row(task.id)).owner_user_id, closes ? replacement.id : original.id);
+    }
+});
+
+dbTest('a change made while the check is running is not overwritten', async () => {
+    const id = await quote([CAPSULE], { startTime: '12:00' });
+    const { capsulePrep } = (await sync(id)).tasks;
+    const chosen = await user('chosen_meanwhile', 'admin');
+    await db.query("UPDATE graduation_quotes SET event_start_time = '15:00', event_date = '2099-06-20' WHERE id = $1", [id]);
+    let interrupted = false;
+    // The person clicks right after the check has read the task.
+    const query = { query: async (...args) => {
+        const result = await db.query(...args);
+        if (!interrupted && result.command === 'SELECT' && result.rows[0]?.id === capsulePrep.id) {
+            interrupted = true;
+            assert.equal((await api('POST', `/api/tasks/${capsulePrep.id}/reassign`, { ownerUserId: chosen.id })).status, 200);
+        }
+        return result;
+    } };
+    await ops().syncGraduationOpsForQuote(id, { query, skipHermesOutbox: true, businessContext: context });
+    assert.equal(interrupted, true);
+    assert.equal((await row(capsulePrep.id)).owner_user_id, chosen.id);
+    await sync(id);
+    const settled = await row(capsulePrep.id);
+    assert.deepEqual([settled.owner_user_id, settled.date], [chosen.id, '2099-06-17']);
 });

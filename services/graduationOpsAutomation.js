@@ -402,7 +402,7 @@ async function ensureTaskObservers(query, taskId, observerIds = [], actorUserId 
 async function findAutomationTask(query, sourceType, quoteId, businessContext = DEFAULT_BUSINESS_CONTEXT) {
     const scopedContext = graduationAutomationBusinessContext(businessContext);
     const result = await query.query(
-        `SELECT *
+        `SELECT *, xmin::text AS row_revision
          FROM tasks
          WHERE source_type = $1 AND source_id = $2
            AND COALESCE(business_context, 'event_genix') = $3
@@ -592,12 +592,14 @@ async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
                  archived_at = NULL,
                  archive_reason = NULL
              WHERE id = $24
+               -- Somebody changed the task after it was read: their change stays, the next check sees it.
+               AND xmin::text = $26
                AND (NOT ${taskActiveWorkSql('tasks')}
                     OR COALESCE(workflow_state, 'done') = 'done'
                     OR (visibility, task_mode, task_type) IS DISTINCT FROM ('team', 'work', 'human')
                     OR ${SYNCED_TASK_COLUMNS.map(entry => `${entry[0]} IS DISTINCT FROM ${syncedTaskValue(entry)}`).join(' OR ')})
              RETURNING *`,
-            [...params, businessContext, existing.id, manualDeadline]
+            [...params, businessContext, existing.id, manualDeadline, existing.row_revision]
         );
         return result.rows[0] || existing;
     }
@@ -1034,12 +1036,16 @@ async function dispatchDuePrintReminders(options = {}) {
          JOIN graduation_quotes q
            ON q.id = s.graduation_quote_id
           AND COALESCE(q.business_context, 'event_genix') = COALESCE(s.business_context, 'event_genix')
+         LEFT JOIN bookings b
+           ON b.id = q.booking_id
+          AND COALESCE(b.business_context, 'event_genix') = COALESCE(q.business_context, 'event_genix')
          LEFT JOIN tasks t ON t.id = s.task_id
          WHERE s.automation_key = $1
            AND (t.id IS NULL OR ${taskActiveWorkSql('t')})
            AND s.state IN ('scheduled','blocked')
            AND s.scheduled_for IS NOT NULL
            AND DATE(s.scheduled_for AT TIME ZONE 'Europe/Kyiv') <= $2::date
+           AND COALESCE(COALESCE(NULLIF(b.date, ''), q.event_date::text) >= $2::date::text, true)
            AND s.last_notified_at IS NULL
            ${businessContextSql}
          ORDER BY s.scheduled_for ASC

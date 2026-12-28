@@ -5,7 +5,7 @@
 // with the registry action tasks.bulk (creator, admin, manager). Everyone else
 // works on one task at a time. Bulk actors get a per-task result list, not all-or-nothing.
 
-const { taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
+const { CLOSED_TASK_HANDOVER, isTerminalOrArchived, taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { canBulkManageTasks } = require('./taskPolicy');
 
 const MANAGER_ONLY_CODE = 'TASK_BULK_MANAGER_ONLY';
@@ -22,6 +22,7 @@ const MESSAGES = {
     TASK_NOT_ACTIVE: 'Задача вже не активна',
     TASK_NOT_ARCHIVED: 'Задача не в архіві',
     TASK_CHECKLIST_INCOMPLETE: 'Не заповнено обов’язковий чекліст задачі',
+    [CLOSED_TASK_HANDOVER.code]: CLOSED_TASK_HANDOVER.message,
     [BANQUET_DEPOSIT_CODE]: 'Завдаток банкету закривається лише через підтвердження оплати в самій задачі'
 };
 
@@ -180,7 +181,7 @@ function updateSql(action, ctx) {
     }
     if (action === 'assign') {
         return { sql: `UPDATE tasks t SET owner_user_id = $@1, assigned_to = $@2,
-                 ${taskOutcomeOwnerChangeSql('$@1', { openTaskAlias: 't' })}, updated_at = NOW()
+                 ${taskOutcomeOwnerChangeSql('$@1')}, updated_at = NOW()
              WHERE ${where} AND t.status IS DISTINCT FROM 'cancelled'
                AND (t.owner_user_id IS DISTINCT FROM $@1
                     OR COALESCE(t.assigned_to, '') IS DISTINCT FROM COALESCE($@2, ''))
@@ -204,7 +205,7 @@ function updateSql(action, ctx) {
     return { sql: `UPDATE tasks t SET priority = $@1, updated_at = NOW() WHERE ${where} RETURNING t.*`, extra: [priority] };
 }
 
-function classify(action, task, user, deps) {
+function classify(action, task, user, deps, assignTo) {
     const id = Number(task.id);
     if (!deps.canMutateTask(user, task)) return failure(id, 'TASK_BULK_MUTATION_FORBIDDEN', null, 403);
     if (action === 'assign' && !deps.canReassignTask(user, task)) return failure(id, 'TASK_BULK_REASSIGN_FORBIDDEN', null, 403);
@@ -217,7 +218,10 @@ function classify(action, task, user, deps) {
         if (status !== 'archived') return failure(id, 'TASK_NOT_ARCHIVED');
         if (task.archive_reason === 'booking_rule_merged') return failure(id, 'TASK_NOT_ARCHIVED', 'Цю задачу не можна відновити: її об’єднано правилом бронювання');
     }
-    if (action === 'assign' && status === 'cancelled') return failure(id, 'TASK_NOT_ACTIVE');
+    if (action === 'assign') {
+        if (status === 'cancelled') return failure(id, 'TASK_NOT_ACTIVE');
+        if (isTerminalOrArchived(task) && Number(task.owner_user_id || 0) !== Number(assignTo)) return failure(id, CLOSED_TASK_HANDOVER.code);
+    }
     return null;
 }
 
@@ -233,7 +237,7 @@ async function runBulkMutation(requestedIds, action, extra, user, scope, deps) {
         const eligible = [];
         for (const id of requestedIds) {
             const task = byId.get(id);
-            const verdict = task ? classify(action, task, user, deps) : failure(id, 'TASK_BULK_TARGET_NOT_FOUND', null, 404);
+            const verdict = task ? classify(action, task, user, deps, extra.assignTo) : failure(id, 'TASK_BULK_TARGET_NOT_FOUND', null, 404);
             if (verdict) verdicts.set(id, verdict); else eligible.push(id);
         }
         let typedOwner = null;

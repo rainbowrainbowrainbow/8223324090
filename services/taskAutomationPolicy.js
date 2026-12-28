@@ -527,31 +527,36 @@ const TASK_OUTCOME_COLUMNS = Object.freeze([
     'excuse_decision', 'excuse_decided_at', 'excuse_decided_by_user_id'
 ]);
 
-/**
- * SET list for a new owner: an excuse or its outcome belongs to the person who had the task.
- * People may also hand over closed tasks. With `openTaskAlias` a closed task keeps its recorded result,
- * so a handover cannot take it out of the indicators.
- */
-function taskOutcomeOwnerChangeSql(nextOwnerParam, { openTaskAlias = null } = {}) {
-    const onlyOpen = openTaskAlias ? ` AND ${taskActiveWorkSql(openTaskAlias)}` : '';
+/** SET list for a new owner: an excuse or its outcome belongs to the person who had the task. */
+function taskOutcomeOwnerChangeSql(nextOwnerParam) {
     return TASK_OUTCOME_COLUMNS
-        .map(column => `${column} = CASE WHEN owner_user_id IS DISTINCT FROM ${nextOwnerParam}::integer${onlyOpen} THEN NULL ELSE ${column} END`)
+        .map(column => `${column} = CASE WHEN owner_user_id IS DISTINCT FROM ${nextOwnerParam}::integer THEN NULL ELSE ${column} END`)
         .join(', ');
+}
+
+const CLOSED_TASK_HANDOVER = Object.freeze({ code: 'TASK_CLOSED_HANDOVER', message: 'Спершу відкрий задачу знову', statusCode: 409 });
+
+/** The result of a closed task belongs to the person who had it, so nobody else may receive that task. */
+function assertTaskOpenForHandover(task) {
+    if (isTerminalOrArchived(task)) throw Object.assign(new Error(CLOSED_TASK_HANDOVER.message), CLOSED_TASK_HANDOVER);
 }
 
 /**
  * A person closed this automatic task with a recorded result, so automation must not make a copy of it.
- * Another day is new work, unless the task itself was a mistake.
+ * Another day of the event is new work, unless the task itself was a mistake. The task's own date may have been
+ * moved by hand, so the day of the event is kept in control_meta.eventDate; older tasks have only their date.
  * Automation that archives a task writes its own archive reason, and such a task may be replaced.
  */
 function isDecidedTaskForDate(task, date) {
     const decided = Boolean(task.outcome) && isTerminalOrArchived(task)
         && /^task_(missed|excused|created_by_mistake)$/.test(task.archive_reason || '');
-    return decided && (task.outcome === 'created_by_mistake' || task.date === date);
+    return decided && (task.outcome === 'created_by_mistake' || (task.control_meta?.eventDate || task.date) === date);
 }
 
 module.exports = {
+    CLOSED_TASK_HANDOVER,
     TASK_OUTCOME_COLUMNS,
+    assertTaskOpenForHandover,
     historicalTaskWorkSql,
     BOOKING_TERMINAL_STATUSES,
     MACHINE_CREATORS,

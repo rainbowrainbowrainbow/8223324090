@@ -458,8 +458,8 @@ test('task content edits and all bulk operations write history before committing
         const actions = [
             ['archive', {}, 'task_status_changed', 'status', 'todo', 'archived'],
             ['restore', {}, 'task_status_changed', 'status', 'archived', 'todo'],
-            ['done', {}, 'task_completed', 'status', 'todo', 'done'],
             ['assign', { assignTo: 19 }, 'task_owner_reassigned', 'assignedTo', 'Віра', 'Іван'],
+            ['done', {}, 'task_completed', 'status', 'todo', 'done'],
             ['priority', { priority: 'high' }, 'task_priority_changed', 'priority', 'normal', 'high']
         ];
         for (const [action, input, type, field, before, after] of actions) {
@@ -469,7 +469,7 @@ test('task content edits and all bulk operations write history before committing
             const events = history.slice(-2);
             assert.deepEqual(events.map(event => event.task_id), [7, 8]);
             assert.ok(events.every(event => event.action_type === type && event.old_value[field] === before && event.new_value[field] === after), action);
-            if (action === 'done') assert.ok(events.every(event => event.new_value.ownerUserId === 7));
+            if (action === 'done') assert.ok(events.every(event => event.new_value.ownerUserId === 19));
             assert.deepEqual(transactions.at(-1), ['BEGIN', 'HISTORY', 'COMMIT', 'RELEASE']);
         }
         assert.equal((await request('POST', 'bulk', { ids: [7, 8], action: 'priority', priority: 'high' })).status, 200);

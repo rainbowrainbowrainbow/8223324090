@@ -78,9 +78,10 @@ ordinary release may include them. Each such change requires:
 - a line in the release handoff saying who can now see or do what.
 
 For these changes, this rule supersedes Red wording in other repository docs.
-It does not cover other Red items, role or access edits to real user or staff
-records, or migrations, and the release controller's protected-path checks
-still apply.
+It does not cover other Red items or migrations. Recorded decisions in
+`docs/access-decisions/` stay in force: changing one, or deliberately narrowing
+access, needs an owner decision. The release controller's protected-path checks
+are unchanged and still stop changes to `middleware/auth.js` and `routes/auth.js`.
 
 Once authorization is supplied, continue while all envelope boundaries match.
 Managed policy or tool approval may still require platform-level review.
@@ -91,8 +92,10 @@ Red work includes:
 
 - mutation of real customer, booking, staff, finance, payroll, or operational records;
 - broad or unscoped delete/cleanup;
-- authentication (login, passwords) or sessions;
-- payments, invoices, billing, or payroll;
+- changing the role or access of real user or staff accounts by any means, including startup code;
+- authentication of any kind (login, passwords, tokens, account creation or linking, making a route public) or sessions;
+- payments, invoices, billing, or payroll, including who holds permissions that can change money or payroll
+  (for example `payments.confirm_received`, `hr.payroll.manage`);
 - production secrets or environment variables;
 - Railway/GitHub project, service, environment, or deployment settings, and
   changes to GitHub workflows;
@@ -254,7 +257,8 @@ The normal delivery path is:
   - `js/auth.js` `PAGE_ACCESS`;
   - `js/components/sidebar.js` `NAV_ITEMS` and `SIDEBAR_ACCESS`.
 - Role/permission changes follow the access rule under Yellow: no separate approval, but independent review,
-  a rollback path and a "who can now see or do what" handoff line. Login, password and session changes are Red.
+  a rollback path and a "who can now see or do what" handoff line. Authentication, session, real-account and money or
+  payroll permission changes are Red.
 - No hardcoded role lists in authorization (AC-37). Decide access only with `requireAction`/`resolveCapability`
   and scope resolvers declared in `config/permissionRegistry.js` (`narrowedBy`). Do not add `requireRole(`,
   `requireMinRole(`, `role === '…'`, `.includes(req.user.role)` or `new Set([...roles])` checks;

@@ -14,18 +14,27 @@ sees how many parties were booked after those calls.
 2. UI is the call queue: one task per day in "Мій день" opens families one by one.
 3. A call is credited automatically with a party the family books within 60 days
    after it. Nobody marks this by hand.
+4. Both warm and cold families are called.
 
-Working defaults, still to be confirmed by the owner:
+Defaults set without the owner, easy to change:
 
-- Audience: only families with at least one past confirmed party.
-- Offer: reminder and help with choosing a date; no discount or gift.
+- Warm: at least one past confirmed party. Cold: a customer card with a child's
+  birthday and no past confirmed party; a cancelled party does not make it warm.
+- No discount or gift at launch.
 
 ## Rules
 
 - Lead time is a setting, default 30 days. A child whose birthday is added late
   enters the queue immediately if 7-30 days remain; under 7 days only the
   existing Telegram reminder applies.
-- Queue order: nearest birthday first.
+- Queue order: warm families first, then cold; nearest birthday first in each.
+- Cold families carry a visible "Ще не святкували" label and a different opening
+  hint: introduce the park, never mention a previous party.
+- Results are reported separately for warm and cold. Save the group on the call
+  record when it is created; a cold family that books must not turn warm in past
+  results.
+- When the switch is first turned on, everyone with 7-30 days left enters at once.
+  Show the owner the warm and cold counts before enabling it.
 - One attempt record per child and birthday year. Closing the daily task must
   never recreate the call.
 - Siblings with birthdays less than 14 days apart share one call; each child has
@@ -65,7 +74,7 @@ Working defaults, still to be confirmed by the owner:
 Migration number is assigned by the project coordinator. Additive only, no
 backfill of guessed links.
 
-- Call record: business, customer id, child id, birthday year, status, attempts,
+- Call record: business, customer id, child id, birthday year, warm or cold, status, attempts,
   callback date, refusal reason, conversation time, actor. Unique by business,
   child and birthday year.
 - Booking-to-child link: booking id and child id, many to many.
@@ -113,6 +122,8 @@ Ship behind a switch that is off by default.
 - For two siblings, refusing one and booking the other leaves both results right.
 - After a refusal, neither the queue nor the 7-day reminder shows the child, also
   after a lead sync and after merging customer cards.
+- A warm family with a later birthday is still shown before a cold one, and a cold
+  family that books stays cold in the results.
 - A party booked 60 days after a conversation is credited; day 61, a cancelled
   party and a call with no answer are not.
 - Another business cannot read or change these records.

@@ -69,6 +69,19 @@ disposable production writes and cleanup need exact bounded approval. Red scope
 and protected release workflows require their own exact approval. See the
 runbook for binding the owner authorization to the controller manifest.
 
+Role, permission, and authorization changes made in code need no separate owner
+approval, in development or in a release (owner decision, 2026-12-28). An
+ordinary release may include them. Each such change requires:
+
+- an independent review by an agent that did not write it;
+- a stated rollback path;
+- a line in the release handoff saying who can now see or do what.
+
+For these changes, this rule supersedes Red wording in other repository docs.
+It does not cover other Red items, role or access edits to real user or staff
+records, or migrations, and the release controller's protected-path checks
+still apply.
+
 Once authorization is supplied, continue while all envelope boundaries match.
 Managed policy or tool approval may still require platform-level review.
 
@@ -78,7 +91,7 @@ Red work includes:
 
 - mutation of real customer, booking, staff, finance, payroll, or operational records;
 - broad or unscoped delete/cleanup;
-- authentication, authorization, roles, permissions, or sessions;
+- authentication (login, passwords) or sessions;
 - payments, invoices, billing, or payroll;
 - production secrets or environment variables;
 - Railway/GitHub project, service, environment, or deployment settings, and
@@ -240,7 +253,8 @@ The normal delivery path is:
   - `middleware/auth.js` `PAGE_ACCESS`;
   - `js/auth.js` `PAGE_ACCESS`;
   - `js/components/sidebar.js` `NAV_ITEMS` and `SIDEBAR_ACCESS`.
-- Auth/role/permission changes are Red unless the current request gives exact approval for that change.
+- Role/permission changes follow the access rule under Yellow: no separate approval, but independent review,
+  a rollback path and a "who can now see or do what" handoff line. Login, password and session changes are Red.
 - No hardcoded role lists in authorization (AC-37). Decide access only with `requireAction`/`resolveCapability`
   and scope resolvers declared in `config/permissionRegistry.js` (`narrowedBy`). Do not add `requireRole(`,
   `requireMinRole(`, `role === '…'`, `.includes(req.user.role)` or `new Set([...roles])` checks;

@@ -723,7 +723,8 @@ async function processOutbox() {
 
         let published = 0;
         const eventsToProcess = [];
-        const bookingRows = result.rows.filter(row => row.event_type === 'booking.created' && row.aggregate_type === 'booking'
+        const { DAY_TASK_EVENTS, enqueueBookingDayTaskRuns } = require('./bookingDayTaskRuns');
+        const bookingRows = result.rows.filter(row => DAY_TASK_EVENTS.includes(row.event_type) && row.aggregate_type === 'booking'
             && row.payload?.booking_id && /^[a-z0-9_-]{1,64}$/.test(row.payload?.business_context || ''));
         if (bookingRows.length) {
             const { storeKey } = require('./bookingTaskRuleStore');
@@ -740,7 +741,6 @@ async function processOutbox() {
             await client.query('SAVEPOINT outbox_row');
             try {
                 if (schedulesBookingDayTask) {
-                    const { enqueueBookingDayTaskRuns } = require('./bookingDayTaskRuns');
                     await enqueueBookingDayTaskRuns(client, row);
                 }
                 // Publish to event_queue (the actual event store)

@@ -20,6 +20,7 @@ const {
 } = require('./booking');
 const { processBookingAutomation } = require('./bookingAutomation');
 const { insertHistory } = require('./historyLog');
+const { announceSeriesItem } = require('./bookingFirstConfirmation');
 const { syncBookingFinanceInTransaction } = require('./bookingFinanceSync');
 const { createLogger } = require('../utils/logger');
 const { DEFAULT_TIMELINE_CONTEXT } = require('./timelineContext');
@@ -508,6 +509,9 @@ async function generateBookingsForTemplate(template, fromDate, toDate) {
                     program: template.product_label || template.product_name
                 }
             });
+
+            // A preliminary one is announced when it is confirmed.
+            await announceSeriesItem(client, { id: mainId, business_context: DEFAULT_TIMELINE_CONTEXT, status: bookingStatus });
 
             await client.query('COMMIT');
             result.created++;

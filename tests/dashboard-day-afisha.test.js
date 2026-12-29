@@ -214,5 +214,5 @@ test('the widgets never render booking details or touch protected timeline code'
         assert.doesNotMatch(source, /method:\s*['"](POST|PUT|PATCH|DELETE)/i, `${file} is read-only`);
         assert.doesNotMatch(source, /\brole\s*===|includes\([^)]*\.role\)/, `${file} has no hard-coded role checks`);
     }
-    assert.match(read('css/dashboard.css'), /@import url\("\.\/dashboard-day\.css"\)/);
+    assert.match(read('dashboard.html'), /href="css\/dashboard-day\.css\?v=/);
 });

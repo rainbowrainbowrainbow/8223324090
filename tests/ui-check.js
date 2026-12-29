@@ -4398,7 +4398,7 @@ const minigameCode = fs.readFileSync(path.join(ROOT, 'js', 'minigame-match3.js')
 const minigameCss = fs.readFileSync(path.join(ROOT, 'css', 'minigame.css'), 'utf8');
 const dashboardHtml = fs.readFileSync(path.join(ROOT, 'dashboard.html'), 'utf8');
 const dashboardPageCode = require('./helpers/dashboard-widget-scripts').dashboardPageSourceWithWidgets();
-const dashboardCss = cssTextWithImports('css/dashboard.css');
+const dashboardCss = ['css/dashboard-shell.css', 'css/dashboard-widgets.css', 'css/dashboard-widgets-primitives.css', 'css/dashboard-day.css', 'css/dashboard-settings.css', 'css/dashboard-legacy.css'].map(file => cssTextWithImports(file)).join('\n');
 check('Shared action history renderer owns timeline and task detail histories',
     uiCode.includes('window.ActionHistoryView')
     && settingsCode.includes('ActionHistoryView.renderList(items')

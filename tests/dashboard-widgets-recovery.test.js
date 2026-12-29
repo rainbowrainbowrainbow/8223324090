@@ -49,7 +49,7 @@ test('dashboard keeps the widget manager and live registry; retired widgets are 
     const dashboardHtml = read('dashboard.html');
     const routes = read('routes/dashboard.js');
     const roles = read('config/roles.js');
-    const css = readCssWithImports('css/dashboard.css');
+    const css = ['css/dashboard-shell.css', 'css/dashboard-widgets.css', 'css/dashboard-widgets-primitives.css', 'css/dashboard-day.css', 'css/dashboard-settings.css', 'css/dashboard-legacy.css'].map(file => readCssWithImports(file)).join('\n');
     const widgetJs = dashboardWidgetSourceText();
     const registered = [...widgetJs.matchAll(/DW\.registry\.register\('([a-z_]+)'/g)].map(match => match[1]);
 

@@ -6224,7 +6224,7 @@ function getAccountBusinessCatalog() {
     if (accountBusinessContexts.length) return accountBusinessContexts;
     if (window.CrmBusinessContext?.contexts) return Object.values(window.CrmBusinessContext.contexts);
     return [
-        { key: 'event_genix', label: 'Парк Закревського', shortLabel: 'Парк' },
+        { key: 'event_genix', label: window.CrmCompany?.name || 'Компанія', shortLabel: window.CrmCompany?.shortName || 'Компанія' },
         { key: 'dar', label: 'Дар', shortLabel: 'Дар' },
         { key: 'maysternya_doli', label: 'Майстерня долі', shortLabel: 'МД' },
         { key: 'crm', label: 'CRM продажі', shortLabel: 'CRM' }

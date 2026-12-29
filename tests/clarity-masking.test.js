@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { renderVersionedHtml } = require('../middleware/versionedHtml');
 
 const root = path.join(__dirname, '..');
 const CLARITY_TAG = 'https://www.clarity.ms/tag/';
@@ -14,7 +15,7 @@ const MASK_SETTER = 'e.setAttribute("data-clarity-mask","True")';
 function rootPagesWithClarity() {
     return fs.readdirSync(root)
         .filter(name => name.endsWith('.html'))
-        .map(name => ({ name, html: fs.readFileSync(path.join(root, name), 'utf8') }))
+        .map(name => ({ name, html: renderVersionedHtml(fs.readFileSync(path.join(root, name), 'utf8')) }))
         .filter(page => page.html.includes(CLARITY_TAG));
 }
 

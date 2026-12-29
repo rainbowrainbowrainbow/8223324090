@@ -6,17 +6,17 @@
  * smaller role-aware action surface.
  */
 (function () {
-    const PARK_BRAND_NAME = 'Парк Закревського Періоду';
+    const TIMELINE_NAME = window.CrmCompany?.timelineName || 'Таймлайн';
     const CONTEXTS = {
         event_genix: {
             key: 'event_genix',
             path: '/',
             pageAccessPath: '/',
-            title: 'Таймлайн ПАРК | Бронювання',
+            title: `${TIMELINE_NAME} | Бронювання`,
             navLabel: 'Таймлайн',
-            switchLabel: 'Таймлайн ПАРК',
-            productName: 'Таймлайн ПАРК',
-            brandName: PARK_BRAND_NAME,
+            switchLabel: TIMELINE_NAME,
+            productName: TIMELINE_NAME,
+            brandName: window.CrmCompany?.brand || 'Компанія',
             subtitle: 'AI First CRM',
             storagePrefix: 'pzp',
             apiValue: 'event_genix',

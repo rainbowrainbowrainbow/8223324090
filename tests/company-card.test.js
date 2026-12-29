@@ -1,0 +1,171 @@
+'use strict';
+
+// Company card (docs/specs/company-card.md): one settings record feeds every page, print and message.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+const express = require('express');
+const { JSDOM } = require('jsdom');
+const card = require('../services/companyCard');
+const FIRST = require('../config/firstCompanyTexts');
+const { businessContextCatalog } = require('../services/businessContext');
+const { buildBanquetSummary } = require('../services/banquetSummary');
+const { companyPageData } = require('../services/companyPage');
+const { renderPublicCatalogPages } = require('../services/publicCatalogPage');
+const { createVersionedHtml, renderVersionedHtml } = require('../middleware/versionedHtml');
+
+const ROOT = path.join(__dirname, '..');
+const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+const PAGES = fs.readdirSync(ROOT).filter(name => name.endsWith('.html'));
+const PNG = `data:image/png;base64,${Buffer.from('89504e470d0a1a0a00', 'hex').toString('base64')}`;
+const FIRST_COMPANY = /Закревськ|ПАРК\b|Парк Розваг|w841e2emn0|nattussi|753.?553|75.35.53|EGen_Park|banquet-logo|logo_element/;
+const OTHER = { name: 'Агенція <Веселка>', address: 'вул. Прикладна 1', phone: '000 111', website: 'veselka.example', email: 'a@veselka.example', clarityId: 'abc123xyz' };
+
+function settings(initial = {}) {
+    const rows = new Map(Object.entries(initial));
+    return {
+        rows,
+        async query(sql, params) {
+            if (/^SELECT key, value/.test(sql)) {
+                return { rows: params[0].filter(key => rows.has(key)).map(key => ({ key, value: rows.get(key) })) };
+            }
+            if (/^SELECT value/.test(sql)) return { rows: rows.has(params[0]) ? [{ value: rows.get(params[0]) }] : [] };
+            assert.match(sql, /^INSERT INTO settings/);
+            for (let i = 0; i < params.length; i += 2) rows.set(params[i], params[i + 1]);
+            return { rows: [] };
+        }
+    };
+}
+
+test.beforeEach(() => card.loadCompanyCard(settings()));
+
+const venue = () => buildBanquetSummary({ mainBooking: { id: 'BK-1', date: '2026-12-30', time: '12:00', status: 'confirmed' }, businessContext: 'event_genix' }).venue;
+const catalogPages = () => renderPublicCatalogPages([{ page_number: 0, title: 'Т' }, { page_number: 1, title: 'П' }]);
+function inviteConfig() {
+    const root = { CrmCompany: companyPageData() };
+    vm.runInNewContext(read('js/invite-config.js'), { window: root });
+    return JSON.parse(JSON.stringify(root.InviteConfig));
+}
+
+test('without a saved card everything keeps the present wording', () => {
+    const [park] = businessContextCatalog();
+    assert.deepEqual([park.label, park.shortLabel], ['Парк Закревського', 'Парк']);
+    assert.deepEqual(venue(), {
+        name: 'Розважальний центр "Парк Закревського Періоду"', addressLine1: 'м.Київ вул. Закревського 61/2',
+        addressLine2: 'ТРЦ "Закревський", 3й поверх', phone: '0 800 753 553'
+    });
+    assert.match(catalogPages(), /<p>📞 0800 75 35 53<\/p><p>📍 вул\. Закревського 61\/2, Київ<\/p>/);
+    assert.match(catalogPages(), /<span>📍 Парк Закревського · Київ<\/span><span>📞 0800 75 35 53<\/span>/);
+    const invite = inviteConfig();
+    assert.equal(invite.shareTitle, 'Парк Закревського Періоду');
+    assert.deepEqual(invite.location.rows.map(row => row.value), ['вул. Закревського 61/2, 3 поверх', 'м. Лісова / м. Чернігівська']);
+    assert.equal(invite.location.mapUrl, 'https://maps.google.com/?q=вул.+Закревського+61/2+Київ');
+    assert.deepEqual(invite.contact.rows.map(row => row.value), ["Зв'яжіться з нами"]);
+    const pages = PAGES.map(name => renderVersionedHtml(read(name)));
+    assert.equal(pages.filter(html => html.includes('"clarity","script","w841e2emn0"')).length, 34);
+    assert.match(renderVersionedHtml(read('terms-of-service.html')), /«Парк Розваг» \/ «Парк Закревського Періоду»/);
+});
+
+test('an older catalog record still changes only the auto catalogs', async () => {
+    const db = settings({ [card.COMPANY_KEY]: JSON.stringify({ name: 'Інша назва', address: '', phone: '1' }) });
+    await card.loadCompanyCard(db);
+    assert.equal(card.companyCardSaved(), false);
+    assert.equal(card.companyTexts().name, FIRST.CARD.name);
+    assert.deepEqual(await card.readCatalogCompany(db), { name: 'Інша назва', address: '', phone: '1' });
+    const form = await card.readCompanyCardForm(db);
+    assert.deepEqual([form.name, form.phone, form.saved], ['Інша назва', '1', false], 'the form starts from what is printed');
+});
+
+test('another company sees nothing of the first one on pages, prints and messages', async () => {
+    const db = settings();
+    await card.saveCompanyCard(db, { ...OTHER, logo: PNG });
+    for (const name of PAGES) {
+        const html = renderVersionedHtml(read(name));
+        assert.doesNotMatch(html, FIRST_COMPANY, name);
+        assert.doesNotMatch(html, /<!-- company:/, name);
+    }
+    assert.doesNotMatch(JSON.stringify([businessContextCatalog(), venue(), catalogPages(), inviteConfig(), card.companyTexts()]), FIRST_COMPANY);
+    assert.match(catalogPages(), /Агенція &lt;Веселка&gt;/);
+    assert.deepEqual(inviteConfig().contact.rows.map(row => row.value), ['000 111', 'https://veselka.example']);
+
+    const dom = new JSDOM(renderVersionedHtml(read('programs.html')).replace(/<script[^>]+src=[^>]+><\/script>/g, ''));
+    assert.equal(dom.window.document.getElementById('productsPageTitle').textContent, 'Продукти «Агенція <Веселка>»');
+    const [, json] = /window\.CrmCompany=(.*?);<\/script>/.exec(renderVersionedHtml(read('designs.html')));
+    assert.ok(!json.includes('<'), 'the card cannot close the script');
+    assert.equal(JSON.parse(json).logoSrc, PNG);
+    assert.ok(!renderVersionedHtml(read('index.html')).includes(PNG), 'only printed pages carry the sign');
+});
+
+test('empty fields are left out and Clarity needs an own code', async () => {
+    await card.loadCompanyCard(settings({ [card.COMPANY_KEY]: card.newCompanyCardValue('  Свято   Поруч ') }));
+    assert.equal(card.companyCardSaved(), true);
+    assert.equal(card.companyTexts().name, 'Свято Поруч');
+    for (const name of PAGES) {
+        const html = renderVersionedHtml(read(name));
+        assert.ok(!html.includes('clarity.ms'), name);
+        assert.doesNotMatch(html, FIRST_COMPANY, name);
+    }
+    assert.doesNotMatch(catalogPages(), /📞/);
+    assert.deepEqual(inviteConfig().location.rows, []);
+    assert.equal(inviteConfig().location.mapUrl, '');
+    assert.equal(companyPageData(true).logo, 'none');
+});
+
+test('a changed phone changes only the wording made of the phone', async () => {
+    const db = settings();
+    const { logo, logoData, saved, ...form } = await card.readCompanyCardForm(db);
+    await card.saveCompanyCard(db, form);
+    assert.equal(venue().phone, '0 800 753 553', 'saving the same data changes nothing');
+    assert.equal(companyPageData(true).logo, 'first');
+    await card.saveCompanyCard(db, { ...form, phone: '000' });
+    assert.deepEqual([venue().name, venue().phone], ['Розважальний центр "Парк Закревського Періоду"', '000']);
+});
+
+test('the form rejects bad values, keeps the sign unless told and the catalog panel keeps the rest', async () => {
+    const db = settings();
+    for (const bad of [undefined, {}, { ...OTHER, name: ' ' }, { ...OTHER, name: 'А'.repeat(61) }, { ...OTHER, phone: 5 },
+        { ...OTHER, website: 'javascript:alert(1)' }, { ...OTHER, website: 'ftp://a.example' }, { ...OTHER, email: 'a@b' },
+        { ...OTHER, clarityId: 'x");alert(1);("' }, { ...OTHER, logo: 'data:image/svg+xml;base64,PHN2Zz4=' },
+        { ...OTHER, logo: PNG.replace('png', 'jpeg') }, { ...OTHER, logo: 7 }]) {
+        await assert.rejects(card.saveCompanyCard(db, bad), { statusCode: 400 });
+    }
+    assert.equal(db.rows.size, 0);
+
+    assert.equal((await card.saveCompanyCard(db, { ...OTHER, logo: PNG })).logoData, PNG);
+    assert.equal((await card.saveCompanyCard(db, OTHER)).logoData, PNG);
+    await card.saveCatalogCompany(db, { name: 'Нова', address: '', phone: '2' });
+    assert.deepEqual([card.companyTexts().name, card.companyCard().clarityId, card.companyCard().logo], ['Нова', 'abc123xyz', 'custom']);
+    assert.equal((await card.saveCompanyCard(db, { ...OTHER, logo: '' })).logo, 'none');
+    assert.equal(card.companyLogoBytes(), null);
+});
+
+test('a page already served is rendered again after the card changes', async t => {
+    const app = express();
+    app.use(createVersionedHtml().serveVersionedHtml(ROOT));
+    const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+    t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+    const get = async () => (await fetch(`http://127.0.0.1:${server.address().port}/warehouse.html`)).text();
+    assert.match(await get(), /<option value="park">Парк Закревського<\/option>/);
+    await card.saveCompanyCard(settings(), OTHER);
+    assert.match(await get(), /<option value="park">Агенція &lt;Веселка&gt;<\/option>/);
+});
+
+test('company data lives only in the settings and in one server file', () => {
+    // Named in docs/specs/company-card.md: chat is the next step, the rest needs the owner's approval.
+    const later = new Set(['js/chat-page.js', 'js/graduation.js', 'routes/graduation.js', 'services/graduationDiplomas.js', 'routes/finance.js']);
+    const files = [...PAGES, ...['js', 'js/components', 'services', 'routes', 'lib', 'middleware'].flatMap(dir =>
+        fs.readdirSync(path.join(ROOT, dir)).filter(name => name.endsWith('.js')).map(name => `${dir}/${name}`)), 'server.js'];
+    const found = files.filter(file => !later.has(file) && /Закревськ|w841e2emn0|nattussi|0800 75 35 53|EGen_Park/.test(read(file)));
+    assert.deepEqual(found, []);
+    const readers = files.filter(file => read(file).includes('firstCompanyTexts'));
+    assert.deepEqual(readers, ['services/companyCard.js']);
+});
+
+test('only holders of the settings right manage the card', () => {
+    const routes = read('routes/settings.js');
+    assert.match(routes, /'\/settings\/company-card',[\s\S]{0,120}requireParkSettings\);/);
+    assert.match(routes, /router\.get\('\/settings\/company-card', requireSettingsManagement,/);
+    assert.match(routes, /router\.put\('\/settings\/company-card', requireSettingsManagement,/);
+});

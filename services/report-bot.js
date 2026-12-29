@@ -18,6 +18,7 @@
 
 const https = require('https');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { companyTexts } = require('./companyCard');
 const crypto = require('crypto');
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
@@ -307,7 +308,7 @@ async function createReport({ type, amount, description, category, submittedBy, 
 // ==========================================
 
 async function handleStart(chatId) {
-    const text = `📊 <b>Бот Звітів — Парк Закревського Періоду</b>\n\n`
+    const text = `📊 <b>Бот Звітів — ${escapeHtml(companyTexts().brand)}</b>\n\n`
         + `Я допомагаю вести облік доходів та витрат.\n\n`
         + `<b>Швидкі команди:</b>\n`
         + `/income 5000 Оплата за свято — дохід\n`

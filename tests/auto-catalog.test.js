@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { JSDOM } = require('jsdom');
-const { buildAutoCatalog, formatPrice, saveCatalogCompany } = require('../services/autoCatalog');
+const { buildAutoCatalog, formatPrice } = require('../services/autoCatalog');
+const { saveCatalogCompany } = require('../services/companyCard');
 
 const ROOT = path.join(__dirname, '..');
 const script = fs.readFileSync(path.join(ROOT, 'js/auto-catalog.js'), 'utf8');

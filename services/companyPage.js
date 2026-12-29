@@ -1,0 +1,75 @@
+'use strict';
+
+/**
+ * Company data in HTML pages. A page marks a place as `<!-- company:NAME -->`; the server fills it
+ * when the page is served (middleware/versionedHtml.js), so browser code holds no company data.
+ */
+const { companyCard, companyTexts, LOGO_CUSTOM } = require('./companyCard');
+
+const PLACE = /<!-- company:([a-z-]+) -->/g;
+
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
+
+// Masking comes first: Clarity must never record the text of the CRM (tests/clarity-masking.test.js).
+function analytics(id) {
+    if (!id) return '';
+    return `<script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","${id}");</script>`;
+}
+
+function companyPageData(withLogo) {
+    const card = companyCard();
+    const company = { ...companyTexts(), logo: card.logo };
+    // Only pages that print the sign carry it.
+    if (withLogo && card.logo === LOGO_CUSTOM) company.logoSrc = card.logoData;
+    return company;
+}
+
+function data(withLogo) {
+    const json = JSON.stringify(companyPageData(withLogo)).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, '');
+    return `<script>window.CrmCompany=${json};</script>`;
+}
+
+function mailLink(query = '') {
+    const { email, phone, website } = companyTexts();
+    if (!email) return escapeHtml(phone || website);
+    return `<a href="mailto:${escapeHtml(email)}${query}">${escapeHtml(email)}</a>`;
+}
+
+function contactSentence(prefix) {
+    const contact = mailLink();
+    return contact ? `${prefix} надсилайте на ${contact}.` : `${prefix} надсилайте компанії ${escapeHtml(companyTexts().legalName)}.`;
+}
+
+const PLACES = {
+    analytics: () => analytics(companyCard().clarityId),
+    data: () => data(false),
+    'data-logo': () => data(true),
+    name: () => escapeHtml(companyTexts().name),
+    'legal-name': () => escapeHtml(companyTexts().legalName),
+    'products-title': () => escapeHtml(companyTexts().productsTitle),
+    hashtag: () => escapeHtml(companyTexts().hashtag),
+    'privacy-contact': () => contactSentence('Питання щодо конфіденційності та запити стосовно даних'),
+    'terms-contact': () => contactSentence('Запитання щодо цих умов'),
+    'deletion-contact': () => {
+        const contact = mailLink('?subject=Запит%20на%20видалення%20даних%20EventGenix');
+        const { email, legalName } = companyTexts();
+        if (email) return `Надішліть лист на ${contact} із темою «Запит на видалення даних EventGenix».`;
+        return `Надішліть запит «Видалення даних EventGenix» компанії ${escapeHtml(legalName)}${contact ? `: ${contact}` : ''}.`;
+    },
+    'receipt-bot': () => {
+        const { receiptBot } = companyTexts();
+        return receiptBot ? `<a class="rpt-bot-link" href="https://t.me/${receiptBot}" target="_blank">@${receiptBot} — надсилай чеки боту!</a>` : '';
+    }
+};
+
+function renderCompanyPlaces(html) {
+    return String(html).replace(PLACE, (_marker, place) => {
+        if (!Object.hasOwn(PLACES, place)) throw new Error(`Unknown company place: ${place}`);
+        return PLACES[place]();
+    });
+}
+
+module.exports = { companyPageData, renderCompanyPlaces };

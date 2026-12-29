@@ -14,7 +14,8 @@ const { callUnifiedChatCompletion } = require('../services/ai-config');
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { resolveCapability } = require('../services/accountAccessPolicy');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
-const { buildAutoCatalog, isAutoCatalogType, saveCatalogCompany } = require('../services/autoCatalog');
+const { buildAutoCatalog, isAutoCatalogType } = require('../services/autoCatalog');
+const { companyCardSaved, saveCatalogCompany } = require('../services/companyCard');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Catalogs');
 function getTaskEngine() { return require('../services/taskEngine'); }
@@ -73,6 +74,13 @@ function getKieJobRecord(taskId) {
 }
 
 // ─── Auto catalogs (live prices, nothing stored) ─────────────
+// Once the whole company card is saved, these three fields change every page and print of the CRM,
+// so they need the right that manages the card (docs/specs/company-card.md).
+function canEditCatalogCompany(user) {
+    return resolveCapability(user, 'catalogs.manage', { type: 'action' }).allowed
+        && (!companyCardSaved() || resolveCapability(user, 'manage_settings', { type: 'action' }).allowed);
+}
+
 router.get('/auto/:type', async (req, res) => {
     if (!isAutoCatalogType(req.params.type)) {
         return res.status(404).json({ success: false, error: 'Такого каталогу немає' });
@@ -81,7 +89,7 @@ router.get('/auto/:type', async (req, res) => {
         const catalog = await buildAutoCatalog(pool, req.params.type);
         res.set('Cache-Control', 'no-store');
         // The browser does not receive this action with the session, so the answer carries it.
-        const canEditCompany = resolveCapability(req.user, 'catalogs.manage', { type: 'action' }).allowed;
+        const canEditCompany = canEditCatalogCompany(req.user);
         res.json({ success: true, catalog, canEditCompany });
     } catch (err) {
         log.error('GET /auto/:type error', err);
@@ -90,6 +98,9 @@ router.get('/auto/:type', async (req, res) => {
 });
 
 router.put('/auto/company', requireAction('catalogs.manage'), async (req, res) => {
+    if (!canEditCatalogCompany(req.user)) {
+        return res.status(403).json({ success: false, error: 'Дані компанії змінює той, хто керує налаштуваннями.' });
+    }
     try {
         const company = await saveCatalogCompany(pool, req.body);
         if (!company) {

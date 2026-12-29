@@ -25,6 +25,7 @@ function botTaskOnDaySql(param) {
 const { sendTelegramMessage, telegramRequest } = require('./telegram');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { businessRecipientSql } = require('./businessUserAccess');
+const { companyTexts } = require('./companyCard');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('./bookingVisibility');
 const { buildCertificateCheckUrl, getCertificateEffectiveStatus } = require('./certificates');
@@ -112,7 +113,7 @@ function fmtPrice(amount) {
 
 // /menu — show available commands
 async function handleMenu(chatId, threadId) {
-    const text = `🐾 <b>Clawd Bot — Парк Закревського Періоду</b>\n\n`
+    const text = `🐾 <b>Clawd Bot — ${escapeHtml(companyTexts().brand)}</b>\n\n`
         + `Доступні команди:\n\n`
         + `📅 <b>Бронювання</b>\n`
         + `/today — бронювання на сьогодні\n`
@@ -625,7 +626,7 @@ async function handleStart(chatId, threadId, fromUsername) {
 
     const name = fromUsername ? `@${fromUsername}` : 'друже';
     const text = `🤖 <b>Привіт, ${escapeHtml(name)}!</b>\n\n`
-        + `Я Помічник — бот Парку Закревського Періоду.\n`
+        + `Я Помічник — бот ${escapeHtml(companyTexts().brandOf)}.\n`
         + `Тепер ти будеш отримувати персональні сповіщення прямо сюди.\n\n`
         + `✅ Акаунт з'єднано\n\n`
         + `Напиши /menu щоб побачити всі команди.`;

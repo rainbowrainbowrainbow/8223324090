@@ -481,7 +481,7 @@ test('banquet PDF buffer is a clean server PDF without browser print footer arti
     assert.match(pdfRendererSource, /const PDF_TABLE_LAYOUT = Object\.freeze/);
     assert.match(pdfRendererSource, /const PDF_SPACING_LAYOUT = Object\.freeze/);
     assert.match(pdfRendererSource, /BANQUET_LOGO_PATH/);
-    assert.match(pdfRendererSource, /doc\.image\(BANQUET_LOGO_PATH/);
+    assert.match(pdfRendererSource, /doc\.image\(logo,/);
     assert.doesNotMatch(pdfRendererSource, /drawFinalBrand/);
     assert.doesNotMatch(pdfRendererSource, /banquet-final-brand/);
     assert.doesNotMatch(pdfRendererSource, /displayHeaderFooter/);

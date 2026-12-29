@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { companyCard, companyLogoBytes, LOGO_FIRST } = require('./companyCard');
 const {
     BANQUET_SUMMARY_MODE_LABELS: MODE_LABELS,
     normalizeBanquetSummaryMode,
@@ -100,6 +101,11 @@ function cleanText(value, fallback = '') {
 
 function pdfText(value, fallback = '—') {
     return cleanText(value, fallback);
+}
+
+// An empty string is a field the company left out of its card; a missing one keeps the dash.
+function venueText(value) {
+    return value === '' ? '' : pdfText(value);
 }
 
 function summaryArrival(summary = {}) {
@@ -1096,9 +1102,12 @@ function drawHeroLogo(doc, x, y, size) {
     doc.save();
     doc.roundedRect(x, y, size, size, 8)
         .fillAndStroke('#ffffff', PDF_COLORS.border);
-    if (fs.existsSync(BANQUET_LOGO_PATH)) {
+    const logo = companyCard().logo === LOGO_FIRST
+        ? fs.existsSync(BANQUET_LOGO_PATH) && BANQUET_LOGO_PATH
+        : companyLogoBytes();
+    if (logo) {
         try {
-            doc.image(BANQUET_LOGO_PATH, x + 5, y + 5, {
+            doc.image(logo, x + 5, y + 5, {
                 fit: [size - 10, size - 10],
                 align: 'center',
                 valign: 'center'
@@ -1232,12 +1241,12 @@ function drawHeader(doc, summary, view) {
     doc.font('SummaryRegular')
         .fontSize(PDF_TYPE_SCALE.heroVenueMeta)
         .fillColor(PDF_COLORS.muted)
-        .text(pdfText(venue.addressLine1), brandX, addressY, { width: brandWidth, lineGap: 0.1 })
-        .text(pdfText(venue.addressLine2), brandX, addressY + 8.5, { width: brandWidth, lineGap: 0.1 });
+        .text(venueText(venue.addressLine1), brandX, addressY, { width: brandWidth, lineGap: 0.1 })
+        .text(venueText(venue.addressLine2), brandX, addressY + 8.5, { width: brandWidth, lineGap: 0.1 });
     doc.font('SummaryBold')
         .fontSize(PDF_TYPE_SCALE.heroVenuePhone)
         .fillColor(PDF_COLORS.teal)
-        .text(pdfText(venue.phone), brandX, addressY + 17.5, { width: brandWidth, lineGap: 0 });
+        .text(venueText(venue.phone), brandX, addressY + 17.5, { width: brandWidth, lineGap: 0 });
 
     drawHeroBookingCard(doc, summary, cardX, cardY, cardWidth, cardHeight, renderedAt, manager);
 

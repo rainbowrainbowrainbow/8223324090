@@ -105,7 +105,7 @@
         node.innerHTML = `
             <article class="cert-preview-static-card" style="--cert-preview-bg: url('${escapeHtml(background)}')">
                 <div class="cert-preview-static-panel">
-                    <span class="cert-preview-static-kicker">Парк Закревського</span>
+                    <span class="cert-preview-static-kicker">${escapeHtml(window.CrmCompany?.name || '')}</span>
                     <h3>Сертифікат</h3>
                     ${displayValue ? `<strong>${escapeHtml(displayValue)}</strong>` : '<strong>Без отримувача</strong>'}
                     <p>${escapeHtml(typeText)}</p>
@@ -195,7 +195,7 @@
         ctx.textAlign = 'center';
         ctx.fillStyle = '#5A9ECF';
         ctx.font = '700 14px Nunito, Inter, sans-serif';
-        ctx.fillText('Парк Закревського Періоду', centerX, y);
+        ctx.fillText(window.CrmCompany?.brand || '', centerX, y);
         y += 52;
 
         ctx.fillStyle = '#19468B';
@@ -252,7 +252,7 @@
 
         ctx.fillStyle = '#6A8FBF';
         ctx.font = '600 13px Nunito, Inter, sans-serif';
-        ctx.fillText('+38 (0800) 75-35-53', centerX, cardY + cardH - 24);
+        ctx.fillText(window.CrmCompany?.certificatePhone || '', centerX, cardY + cardH - 24);
         ctx.textAlign = 'left';
 
         return { y, centerX };

@@ -19,6 +19,7 @@ const { broadcastToChannel, sendToUser, broadcast } = require('./websocket');
 const { provisionGuardianDirectorDm } = require('./guardianDmProvisioning');
 const { callUnifiedChatCompletion, hasAnySharedAIKey, getAvailableProviders } = require('./ai-config');
 const { guardianRecipientQuery } = require('./guardianDelivery');
+const { companyTexts } = require('./companyCard');
 const { visibleCardSql } = require('./chatCards/visibility');
 const { nextChatSeq } = require('./chatSeq');
 
@@ -314,7 +315,7 @@ async function generateDailyReport(channelId, dateStr) {
         const leastActive = sortedUsers.length > 1 ? `@${sortedUsers[sortedUsers.length - 1][0]} (${sortedUsers[sortedUsers.length - 1][1]} msg)` : 'н/д';
 
         const summary = await callLLM(
-            `Ти — Guardian, AI-модератор корпоративного чату розважального парку "Парк Закревського Періоду".
+            `Ти — Guardian, AI-модератор корпоративного чату ${companyTexts().brandWithKind}.
 Створи щоденний звіт з чату для директора. Формат:
 
 📊 <b>Звіт по командному чату — ${dateStr}</b>

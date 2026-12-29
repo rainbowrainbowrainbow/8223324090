@@ -89,6 +89,7 @@ const {
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { ruleWritesToPark } = require('../services/outgoingCompany');
+const { COMPANY_KEY, readCompanyCardForm, saveCompanyCard } = require('../services/companyCard');
 const { isSafeSettingReadKey } = require('../services/settingsAccessPolicy');
 const log = createLogger('Settings');
 const parkDarProductionAttestationLimiter = createWriteRateLimiter('park-dar-production-attestation', {
@@ -308,7 +309,7 @@ const requireSettingsManagement = requireAction('manage_settings');
 // Settings without a business in their key are the ones of Park. The timeline, the cabinet
 // and the booking task rules keep their own settings per business below.
 const requireParkSettings = requireParkRecords();
-router.use(['/settings/chat', '/settings/ai', '/settings/chat-mention-ladder', '/settings/company-working-hours',
+router.use(['/settings/chat', '/settings/ai', '/settings/chat-mention-ladder', '/settings/company-working-hours', '/settings/company-card',
     '/settings/schedule-unlock-approvers', '/system-status'], requireParkSettings);
 router.use(['/settings/schedule-day-lock', '/settings/language'], requireParkRecords({ sharedRead: true }));
 function requireSettingReadAccess(req, res, next) {
@@ -727,6 +728,36 @@ router.put('/settings/company-working-hours', requireSettingsManagement, async (
         res.json(payload);
     } catch (err) {
         log.error('PUT /settings/company-working-hours error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// «Компанія»: what the whole CRM shows and prints about the company (docs/specs/company-card.md).
+router.get('/settings/company-card', requireSettingsManagement, async (req, res) => {
+    try {
+        res.json(await readCompanyCardForm(pool));
+    } catch (err) {
+        log.error('GET /settings/company-card error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+router.put('/settings/company-card', requireSettingsManagement, async (req, res) => {
+    try {
+        const { logoData: _before, ...previous } = await readCompanyCardForm(pool);
+        const saved = await saveCompanyCard(pool, req.body);
+        const { logoData: _after, ...details } = saved;
+        logAdminAction('company_card_update', 'settings', {
+            username: req.user?.username,
+            target: COMPANY_KEY,
+            details: { ...details, logoReplaced: Boolean(req.body?.logo), previous },
+            ip: req.ip,
+            requestId: req.headers['x-request-id']
+        });
+        res.json(saved);
+    } catch (err) {
+        if (err.statusCode === 400) return res.status(400).json({ error: err.message });
+        log.error('PUT /settings/company-card error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

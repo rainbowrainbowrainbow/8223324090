@@ -449,6 +449,18 @@ function renderDesignGrid() {
     hydrateDesignThumbnails(grid);
 }
 
+// Sign, name, address and phone at the bottom of a printed catalog page.
+function catalogCompanyFooter() {
+    const { name = '', address = '', phone = '', logo, logoSrc } = window.CrmCompany || {};
+    const src = logo === 'first' ? '/images/logo_element.png?v=0.86.68' : logoSrc;
+    const place = [name, address].filter(Boolean).join(' • ');
+    return `${src ? `<img src="${esc(src)}" alt="${esc(name)}" class="cat-footer-logo">` : ''}
+                <div class="cat-footer-info">
+                    ${place ? `<span>📍 ${esc(place)}</span>` : ''}
+                    ${phone ? `<span>📞 ${esc(phone)}</span>` : ''}
+                </div>`;
+}
+
 function esc(str) {
     if (!str) return '';
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -2144,11 +2156,7 @@ function buildCatalogPageHtml(pkg) {
             </div>
             <!-- FOOTER -->
             <div class="cat-footer">
-                <img src="/images/logo_element.png?v=0.86.68" alt="Парк Закревського" class="cat-footer-logo">
-                <div class="cat-footer-info">
-                    <span>📍 Парк Закревського • вул. Закревського 61/2, Київ</span>
-                    <span>📞 0800 75 35 53</span>
-                </div>
+                ${catalogCompanyFooter()}
             </div>
             <!-- ACTIONS (hidden in print) -->
             <div class="cat-actions">
@@ -2204,6 +2212,7 @@ function buildAutoPageHtml(page) {
     // Cover page (page_number === 0)
     if (page.page_number === 0) {
         const bgUrl = page.background_url || page.image_url || '';
+        const company = window.CrmCompany || {};
         return `
         <div class="cat-page" style="--cat-bg1:${theme.bg1};--cat-bg2:${theme.bg2};--cat-bg3:${theme.bg3};--cat-accent:${theme.accent};--cat-price:${theme.priceColor}">
             <div class="cat-page-cover">
@@ -2213,8 +2222,8 @@ function buildAutoPageHtml(page) {
                     <h1>${esc(title)}</h1>
                     ${subtitle ? `<p>${esc(subtitle)}</p>` : ''}
                     <div class="catalog-cover-contacts" style="margin-top:24px;opacity:0.7;font-size:14px">
-                        <p>📞 0800 75 35 53</p>
-                        <p>📍 вул. Закревського 61/2, Київ</p>
+                        ${company.phone ? `<p>📞 ${esc(company.phone)}</p>` : ''}
+                        ${company.address ? `<p>📍 ${esc(company.address)}</p>` : ''}
                     </div>
                 </div>
             </div>
@@ -2238,11 +2247,7 @@ function buildAutoPageHtml(page) {
                 ${page.description && itemsHtml ? `<div class="cat-desc" style="margin-top:12px">${esc(page.description)}</div>` : ''}
             </div>
             <div class="cat-footer">
-                <img src="/images/logo_element.png?v=0.86.68" alt="Парк Закревського" class="cat-footer-logo">
-                <div class="cat-footer-info">
-                    <span>📍 Парк Закревського • вул. Закревського 61/2, Київ</span>
-                    <span>📞 0800 75 35 53</span>
-                </div>
+                ${catalogCompanyFooter()}
             </div>
             <div class="cat-actions">
                 <button class="cat-btn cat-btn-print" onclick="printCatalogPage('${_viewerCatalogType}', '${page.page_number}')">🖨️ Друк / PDF</button>

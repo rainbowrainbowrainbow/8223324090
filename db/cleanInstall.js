@@ -8,6 +8,7 @@
  */
 const { KEEP, ADJUST, CLEAR } = require('../config/cleanInstallTables');
 const { DEFAULT_BUSINESS_CONTEXT, businessContextCatalog } = require('../services/businessContext');
+const { COMPANY_KEY, newCompanyCardValue } = require('../services/companyCard');
 
 const SETTING_KEY = 'installation_profile';
 const PREPARING = 'clean:preparing';
@@ -158,6 +159,9 @@ async function finishCleanInstall(client, { owner, company }) {
              VALUES ($1, $2, 'creator', $3, ARRAY[$4::text], $4) RETURNING id`,
             [owner.username, owner.passwordHash, owner.name, DEFAULT_BUSINESS_CONTEXT]);
         await createCompany(client, company, created.id);
+        // Without this record the copy would show the details of the business the CRM was made for.
+        await client.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
+            [COMPANY_KEY, newCompanyCardValue(company)]);
         await client.query(
             `INSERT INTO chat_channel_members (channel_id, user_id)
              SELECT channel.id, member.id FROM chat_channels channel

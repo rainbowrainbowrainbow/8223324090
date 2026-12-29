@@ -95,7 +95,8 @@
     })();
     </script>
 
-    <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
+    <!-- company:analytics -->
+    <!-- company:data -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Event Genix | Бронювання</title>
     <meta name="description" content="Event Genix — AI First CRM для дитячих розважальних центрів">
@@ -1730,6 +1731,26 @@
                     </div>
                     <button type="button" class="btn btn-secondary btn-sm" id="settingsWorkingHoursSave">Зберегти робочий час</button>
                     <p class="digest-hint" id="settingsWorkingHoursStatus" role="status" aria-live="polite"></p>
+                </section>
+                <section class="settings-section" id="settingsCompanyCardSection" hidden>
+                    <h4>🏢 Компанія</h4>
+                    <p class="digest-hint">Ці дані показуються на сторінках, у друкованих аркушах, запрошеннях гостям і повідомленнях. Порожнє поле ніде не друкується.</p>
+                    <form class="settings-company-card" id="settingsCompanyCardForm" novalidate>
+                        <label>Назва<input type="text" name="name" maxlength="60" autocomplete="organization" required></label>
+                        <label>Адреса<input type="text" name="address" maxlength="90" autocomplete="street-address"></label>
+                        <label>Телефон<input type="tel" name="phone" maxlength="40" autocomplete="tel"></label>
+                        <label>Сайт<input type="url" name="website" maxlength="120" autocomplete="url" placeholder="example.com"></label>
+                        <label>Електронна пошта<input type="email" name="email" maxlength="120" autocomplete="email"></label>
+                        <div class="settings-company-logo">
+                            <img id="settingsCompanyLogoPreview" alt="Знак компанії" hidden>
+                            <label>Знак, PNG або JPG до 300 КБ<input type="file" id="settingsCompanyLogoFile" accept="image/png,image/jpeg"></label>
+                            <button type="button" class="btn btn-secondary btn-sm" id="settingsCompanyLogoRemove">Прибрати знак</button>
+                        </div>
+                        <label>Код Microsoft Clarity<input type="text" name="clarityId" maxlength="20" autocomplete="off" spellcheck="false" aria-describedby="settingsCompanyClarityHint"></label>
+                        <p class="digest-hint" id="settingsCompanyClarityHint">Статистика відвідувань вмикається лише з вашим кодом. Без коду вона вимкнена.</p>
+                        <button type="submit" class="btn btn-secondary btn-sm" id="settingsCompanyCardSave">Зберегти дані компанії</button>
+                        <p class="digest-hint" id="settingsCompanyCardStatus" role="status" aria-live="polite"></p>
+                    </form>
                 </section>
                 <!-- v12.6: Contractors Management -->
                 <div class="settings-section" id="settingsContractorsSection">

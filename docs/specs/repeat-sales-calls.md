@@ -109,9 +109,9 @@ Traps found in the current code:
   name in the group. Rows with the same name, and a `missing_in_source` row next to the others,
   may be one child: ask which one it is and give them one result, so a refusal covers them all.
   Unmarked rows with different names may be twins: still one call, but a result for each child.
-- `queryUpcomingBirthdayRows` and `queryCustomersByChildBirthday` return rows that a manual review
-  already replaced. Use `birthdayChildrenSql` from `services/customerBirthdaySegments.js`, which
-  leaves them out.
+- Rows that a manual review already replaced must stay out. Use `birthdayChildrenSql` from
+  `services/customerBirthdaySegments.js`; `queryUpcomingBirthdayRows` and
+  `queryCustomersByChildBirthday` skip them too.
 - Duplicates created earlier stay in the data. The certain ones have a prepared cleanup with an undo,
   see `child-duplicates-cleanup.md`. This read-only query gives a list for manual review,
   not a count and not a basis for automatic cleanup: it includes twins, and misses the same child in

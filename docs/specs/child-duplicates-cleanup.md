@@ -124,11 +124,11 @@ Not built. No new page is needed: the customers page already has the tab "Уто
 - Fix the three review defects in `repeat-sales-calls.md` ("Fix first, before the queue") first: today a
   review detaches a child from its group.
 
-## Found nearby, not changed here
+## Birthday lists
 
-`queryCustomersByChildBirthday` (`services/scheduler.js`, Telegram birthday messages) and
-`queryUpcomingBirthdayRows` (`routes/customers.js`) ignore the `superseded` mark. After the cleanup they
-would still list a hidden copy, as they do today. Add `activeBirthdayChildSql('cc')` to both.
+The Telegram birthday messages (`queryCustomersByChildBirthday`) and the upcoming birthdays list
+(`queryUpcomingBirthdayRows`) skip hidden rows since `claude/birthday-hidden-children`. Release it
+together with the cleanup code or before the cleanup runs.
 
 ## Checks
 

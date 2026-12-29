@@ -425,6 +425,58 @@ test('customer and lead domains enforce business membership and related-record o
             assert.equal((await request('GET', '/api/leads/102/workspace')).status, 404);
         });
 
+        await t.test('birthday list and Telegram reminders skip hidden child rows', async () => {
+            const hidden = JSON.stringify({ manual_review: { superseded: true, status: 'superseded' } });
+            // Customer 12 has only a hidden row: the old card fields must not bring that child back.
+            await pool.query(`INSERT INTO customers(id,business_context,name,child_name,child_birthday) VALUES
+                (12,'event_genix','Fixture hidden family','Hidden legacy','2018-06-29')`);
+            const addChild = (id, context, customerId, name, birthday, payload = '{}') => pool.query(
+                `INSERT INTO customer_children(id,business_context,customer_id,name,birthday,source_kind,source_payload)
+                 VALUES ($1,$2,$3,$4,$5,'lead_celebrant',$6)`, [id, context, customerId, name, birthday, payload]);
+            const soon = (await pool.query("SELECT (NOW() + INTERVAL '10 days' - INTERVAL '6 years')::date::text AS day")).rows[0].day;
+            await addChild(311, 'dar', 10, 'Visible soon', soon);
+            await addChild(312, 'dar', 10, 'Hidden soon', soon, hidden);
+            await addChild(313, 'event_genix', 10, 'Foreign soon', soon);
+            for (const [offset, day] of [[0, '2018-06-29'], [1, '2018-07-06']]) {
+                await addChild(321 + offset, 'event_genix', 11, 'Visible child', day);
+                await addChild(331 + offset, 'event_genix', 11, 'Hidden child', day, hidden);
+                await addChild(341 + offset, 'event_genix', 12, 'Hidden only', day, hidden);
+            }
+            const telegram = require('../../services/telegram');
+            const booking = require('../../services/booking');
+            const schedulerId = require.resolve('../../services/scheduler');
+            const original = { scheduler: require.cache[schedulerId], telegram: { ...telegram }, booking: { ...booking } };
+            const sent = [];
+            let time = '09:00';
+            try {
+                // Nothing leaves this process: the scheduler gets a recording sender.
+                Object.assign(telegram, { getConfiguredChatId: async () => 'fixture-chat', sendTelegramMessage: async (chat, text) => { sent.push(text); } });
+                Object.assign(booking, { getKyivDate: () => new Date(2026, 5, 29, 12), getKyivDateStr: () => '2026-06-29', getKyivTimeStr: () => time });
+                delete require.cache[schedulerId];
+                const scheduler = require('../../services/scheduler');
+                await scheduler.checkBirthdayGreetings();
+                time = '09:30';
+                await scheduler.checkBirthdayReminders();
+            } finally {
+                Object.assign(telegram, original.telegram);
+                Object.assign(booking, original.booking);
+                if (original.scheduler) require.cache[schedulerId] = original.scheduler;
+                else delete require.cache[schedulerId];
+            }
+            const list = await request('GET', '/api/customers/birthdays?days=30');
+            assert.equal(list.status, 200, JSON.stringify(list.body));
+            try {
+                assert.deepEqual(list.body.birthdays.map(item => item.childName), ['Visible soon']);
+                assert.equal(list.body.total, 1);
+                assert.deepEqual(sent.map(text => [...text.matchAll(/<b>((?:Visible|Hidden)[^<]*)<\/b>/g)].map(match => match[1])),
+                    [['Visible child'], ['Visible child']]);
+            } finally {
+                await pool.query('DELETE FROM customer_children WHERE id BETWEEN 311 AND 342');
+                await pool.query('DELETE FROM customers WHERE id = 12');
+                await pool.query("DELETE FROM settings WHERE key LIKE 'last_birthday%'");
+            }
+        });
+
         await t.test('X-04/X-05 customer list and card expose only same-business linked leads', async () => {
             const links = await pool.query(`
                 INSERT INTO lead_customer_links(business_context, lead_id, customer_id, link_type, source) VALUES

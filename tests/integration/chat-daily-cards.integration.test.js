@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { WebSocket } = require('ws');
 const { createEventCardFixture, SECRET, until } = require('../helpers/chat-event-cards-fixture');
+const { recordBreakage } = require('../helpers/checklist-breakage');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true';
 const ROLES = ['manager', 'admin', 'waiter', 'hr', 'director'];
@@ -111,12 +112,16 @@ test('cards of the day', { skip: !enabled }, async t => {
 
     const next = addCalendarDays(day, 1);
     await t.test('the summary tells about yesterday without sums, and each reader gets only their own', async () => {
-        const reported = at(15 * 60).toISOString().slice(0, 19).replace('T', ' ');
         await addBooking({ date: day, room: 'Зал 1' });
         await addBooking({ date: day });
         const cancelled = await addBooking({ date: day });
         await db.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [cancelled]);
-        await addTask('SYNTHETIC_REPAIR', { source_type: 'checklist_repair', created_at: reported, date: next });
+        await recordBreakage(f, { title: 'SYNTHETIC_REPAIR', owner: people.waiter, recordedAt: at(15 * 60) });
+        // «ai» inside a word is not the mark of the assistant; the marks themselves still count.
+        await addTask('SYNTHETIC_MAINTENANCE', { date: day, source_module: 'maintenance' });
+        await addTask('SYNTHETIC_AI_DRAFT', { date: day, source_module: 'tasks_ai_draft_commit' });
+        await addTask('SYNTHETIC_ATTENDANCE', { date: day, source_module: 'attendance_review' });
+        await addTask('SYNTHETIC_HERMES', { date: day, source_type: 'hermes' });
         await addTask('SYNTHETIC_UNDONE', { date: day });
         await addTask('SYNTHETIC_OF_MANAGER', { date: day, owner_user_id: people.manager.id, assigned_to: people.manager.username });
         await addTask('SYNTHETIC_DONE', { date: day, status: 'done', workflow_state: 'done' });
@@ -129,14 +134,14 @@ test('cards of the day', { skip: !enabled }, async t => {
         const boss = await view(root, card.id);
         assert.equal(boss.about, day);
         assert.equal(boss.events, 2);
-        assert.deepEqual(titles(boss.repairs), ['SYNTHETIC_REPAIR']);
-        assert.deepEqual(titles(boss.tasks).sort().filter(title => title !== 'SYNTHETIC_ROUND_TEST'), ['SYNTHETIC_OF_MANAGER', 'SYNTHETIC_UNDONE']);
+        assert.deepEqual(titles(boss.repairs), ['Поломка · SYNTHETIC_REPAIR']);
+        assert.deepEqual(titles(boss.tasks).sort().filter(title => title !== 'SYNTHETIC_ROUND_TEST'), ['SYNTHETIC_MAINTENANCE', 'SYNTHETIC_OF_MANAGER', 'SYNTHETIC_UNDONE']);
         const waiter = await view(people.waiter, card.id);
         const own = JSON.stringify(waiter);
         assert.ok(!own.includes('SYNTHETIC_OF_MANAGER') && !own.includes('SYNTHETIC_PRIVATE'), own);
         assert.equal(waiter.tasks === null || waiter.tasks.hidden, true, 'the card says that there is more');
         const manager = await view(people.manager, card.id);
-        assert.deepEqual(manager.repairs.items, [{ title: 'SYNTHETIC_REPAIR', state: 'open' }], 'everybody in the chat reads a breakage; the executor and the link need the right to the task');
+        assert.deepEqual(manager.repairs.items, [{ title: 'Поломка · SYNTHETIC_REPAIR', state: 'open' }], 'everybody in the chat reads a breakage; the executor and the link need the right to the task');
         for (const person of [root, people.manager, people.admin, people.waiter]) {
             const said = JSON.stringify(await view(person, card.id));
             for (const secret of [SECRET.customer, SECRET.phone, SECRET.sum, SECRET.child, '12500', '₴', 'SYNTHETIC_PRIVATE', 'SYNTHETIC_FOREIGN', 'SYNTHETIC_DONE']) assert.ok(!said.includes(secret), `${person.role}: ${secret}`);
@@ -168,12 +173,12 @@ test('cards of the day', { skip: !enabled }, async t => {
         shift = (await cards('shift_handover'))[0];
         assert.equal((await messages(leaders)).filter(item => item.metadata.dailyCard.kind === 'shift_handover').length, 1);
         const seen = await view(root, shift.id);
-        assert.deepEqual(titles(seen.repairs), ['SYNTHETIC_REPAIR']);
+        assert.deepEqual(titles(seen.repairs), ['Поломка · SYNTHETIC_REPAIR']);
         assert.ok(titles(seen.tasks).includes('SYNTHETIC_UNDONE'));
         assert.equal(seen.events.total, 1);
         assert.equal(seen.events.items[0].room, 'Зал 2');
         assert.ok(seen.canHandOver && !seen.canAccept);
-        await db.query("UPDATE tasks SET status = 'done', workflow_state = 'done' WHERE title = 'SYNTHETIC_REPAIR'");
+        await db.query("UPDATE tasks SET status = 'done', workflow_state = 'done' WHERE title = 'Поломка · SYNTHETIC_REPAIR'");
         assert.equal((await view(root, shift.id)).repairs.items[0].state, 'done', 'the card is alive');
     });
 

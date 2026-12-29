@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createEventCardFixture, until } = require('../helpers/chat-event-cards-fixture');
+const { recordBreakage } = require('../helpers/checklist-breakage');
 const { declineNotifications, requirePlaywright } = require('./chat-threads-layout-browser-smoke');
 
 const OUTPUT = process.env.CHAT_DAILY_SHOT_DIR || path.resolve(__dirname, '../../output/chat-daily');
@@ -117,9 +118,9 @@ async function run() {
         const booking = await f.addBooking({ date: next, time: '11:00', room: 'Зал 1' });
         await f.addBooking({ date: next, time: '15:30', room: 'Зал 2' });
         for (const time of ['12:00', '14:00', '17:00']) await f.addBooking({ date: day, time, room: 'Зал 3' });
-        const noon = kyivWallTimeToUtc(day, 12 * 60).toISOString().slice(0, 19).replace('T', ' ');
-        await addTask('Не змиває кран у жіночій вбиральні', { source_type: 'checklist_repair', created_at: noon, date: next });
-        await addTask('Порвана сітка на батуті', { source_type: 'checklist_repair', created_at: noon, date: next, owner_user_id: people.manager.id, assigned_to: people.manager.username });
+        const recordedAt = kyivWallTimeToUtc(day, 12 * 60);
+        await recordBreakage(f, { title: 'Не змиває кран у жіночій вбиральні', owner: people.admin, recordedAt });
+        await recordBreakage(f, { title: 'Порвана сітка на батуті', owner: people.manager, recordedAt });
         for (const title of ['Замовити гелій', 'Передзвонити постачальнику серветок', 'Перевірити аптечку', 'Оновити цінник у кафе', 'Зібрати костюми з хімчистки', 'Порахувати призи', 'Поміняти батарейки в мікрофонах']) {
             await addTask(title, { date: today });
         }

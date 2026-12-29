@@ -474,6 +474,7 @@ describe('chat sending without a connection', () => {
         const chat = loadChat('<div id="chatForwardOverlay"><div id="chatForwardPreview"></div><div id="chatForwardChannelList"></div><input id="chatForwardSearch"><button id="chatForwardCancel"></button><button id="chatForwardSend"></button></div>');
         await chat.hooks.setSession(5, CHANNEL);
         chat.hooks.appendMessage(serverMessage({ content: 'Перешли мене' }, 61));
+        const forwarded = () => jsonResponse(201, { sent: [{ messageId: 61, message: {} }], failed: [] });
         const forward = async (answer) => {
             chat.respond(() => jsonResponse(200, [CHANNEL, { id: 8, name: 'Інший', type: 'public' }]));
             await chat.hooks.forward({ id: 61, el: chat.bubbles()[0], isOwn: true });
@@ -483,8 +484,8 @@ describe('chat sending without a connection', () => {
             await flush(chat);
         };
         await forward(lost);
-        await forward(accept(62));
-        await forward(accept(63));
+        await forward(forwarded);
+        await forward(forwarded);
         const keys = posts(chat).map((request) => request.body.clientMessageId);
         assert.match(keys[0], /^fwd-/);
         assert.equal(keys[1], keys[0]);

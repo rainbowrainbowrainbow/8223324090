@@ -20,9 +20,12 @@ async function opened(messages) {
     return { chat, $, targets, pick };
 }
 
+const FORWARD = /\/messages\/forward$/;
+
 describe('forward dialog', () => {
-    it('sends only after «Надіслати», with the text as typed and the source message id', async () => {
+    it('sends only after «Надіслати», with nothing but the number of the message', async () => {
         const { chat, $, pick } = await opened([message(10, 10, { content: 'Перший рядок\n*Другий*' })]);
+        chat.route('POST', FORWARD, () => jsonResponse(201, { sent: [{ messageId: 10, message: {} }], failed: [] }));
         await chat.feed.forwardMessage(10);
         assert.equal($('chatForwardOverlay').style.display, 'flex');
         assert.equal($('chatForwardSend').disabled, true);
@@ -35,17 +38,16 @@ describe('forward dialog', () => {
         $('chatForwardSend').click();
         $('chatForwardSend').click();
         await chat.flush();
-        const [request, ...rest] = chat.sent('POST', /\/channels\/3\/messages$/);
+        const [request, ...rest] = chat.sent('POST', FORWARD);
         assert.equal(rest.length, 0, 'a double click sends one copy');
-        assert.equal(request.body.content, 'Перший рядок\n*Другий*');
-        assert.equal(request.body.metadata.forwarded.fromMessageId, 10);
+        assert.deepEqual([request.body.channelId, request.body.messageIds, Object.keys(request.body).length], [3, [10], 3], 'the server reads the text itself');
         assert.equal($('chatForwardOverlay').style.display, 'none');
         assert.match(chat.notices.at(-1).text, /Переслано в Кухня/);
     });
 
     it('repeats a failed send with the same key, so a lost answer makes no second copy', async () => {
         const { chat, $, pick } = await opened([message(10, 10)]);
-        chat.route('POST', /\/channels\/3\/messages$/, () => jsonResponse(500, { error: 'x' }));
+        chat.route('POST', FORWARD, () => jsonResponse(500, { error: 'x' }));
         await chat.feed.forwardMessage(10);
         pick('Кухня');
         $('chatForwardSend').click();
@@ -53,10 +55,28 @@ describe('forward dialog', () => {
         assert.equal($('chatForwardOverlay').style.display, 'flex', 'the dialog stays open after a failure');
         $('chatForwardSend').click();
         await chat.flush();
-        const keys = chat.sent('POST', /\/channels\/3\/messages$/).map((r) => r.body.clientMessageId);
+        const keys = chat.sent('POST', FORWARD).map((r) => r.body.clientMessageId);
         assert.equal(keys.length, 2);
         assert.ok(keys[0]);
         assert.equal(keys[0], keys[1]);
+    });
+
+    it('keeps the window when the server had to stop halfway, and says why nothing was sent', async () => {
+        const { chat, $, pick } = await opened([message(10, 10)]);
+        let answer = { sent: [], failed: [{ messageId: 10, code: 'rate_limited' }] };
+        chat.route('POST', FORWARD, () => jsonResponse(200, answer));
+        await chat.feed.forwardMessage(10);
+        pick('Кухня');
+        $('chatForwardSend').click();
+        await chat.flush();
+        assert.equal($('chatForwardOverlay').style.display, 'flex');
+        assert.match(chat.notices.at(-1).text, /Забагато повідомлень за хвилину/);
+        answer = { sent: [], failed: [{ messageId: 10, code: 'not_found' }] };
+        $('chatForwardSend').click();
+        await chat.flush();
+        assert.match(chat.notices.at(-1).text, /вже видалено/);
+        const [first, second] = chat.sent('POST', FORWARD);
+        assert.equal(first.body.clientMessageId, second.body.clientMessageId, 'the rest belongs to the same press');
     });
 
     it('lists recent chats first and filters by name', async () => {

@@ -45,9 +45,10 @@ async function storeMentions({ channelId, message, senderId }) {
  * @param {object} event.actor     the author's account with its access
  * @param {number[]} [event.mentionedUserIds] when the path has already stored them
  * @param {object} [event.live]    extra fields of the live event
+ * @param {boolean} [event.pushOnlyMentioned] one of several messages sent by one press: only the mentioned get a push
  * @param {number[]} [event.onlyUserIds] the whole audience of a limited message; nobody else is told
  */
-async function fanOutChatMessage({ via, channelId, message, senderId, actor, mentionedUserIds = [], live = {}, onlyUserIds = null }) {
+async function fanOutChatMessage({ via, channelId, message, senderId, actor, mentionedUserIds = [], live = {}, onlyUserIds = null, pushOnlyMentioned = false }) {
     const path = SENDING_PATHS[via];
     if (!path) throw new Error(`Unknown chat sending path: ${via}`);
 
@@ -57,9 +58,10 @@ async function fanOutChatMessage({ via, channelId, message, senderId, actor, men
     else broadcastToChannel(channelId, path.liveEvent || 'chat:message', payload, ...(path.skipsAuthor ? [String(senderId)] : []));
 
     const mentioned = path.storesMentions ? await storeMentions({ channelId, message, senderId }) : mentionedUserIds;
-    if (path.push) {
+    const pushTo = pushOnlyMentioned ? mentioned : onlyUserIds;
+    if (path.push && !(pushOnlyMentioned && !mentioned.length)) {
         require('./chatPush').sendPushToChannel(channelId, senderId, message.displayName || message.username, message,
-            { mentionedUserIds: mentioned, urgent: message.metadata?.urgentMention === true, ...(onlyUserIds ? { onlyUserIds } : {}) });
+            { mentionedUserIds: mentioned, urgent: message.metadata?.urgentMention === true, ...(pushTo ? { onlyUserIds: pushTo } : {}) });
     }
     const { runChatMessageEffects, notifyMentioned } = require('./chatMessageEffects');
     if (path.followUp) runChatMessageEffects({ channelId, message, actor, mentionedUserIds: mentioned });

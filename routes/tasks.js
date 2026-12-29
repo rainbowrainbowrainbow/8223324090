@@ -4,6 +4,7 @@
 const router = require('express').Router();
 const crypto = require('crypto');
 const { isChatMessageSource, lockChatMessageTask } = require('../services/chatMessageTask');
+const { isRequestMessage } = require('../services/chatCards/requests');
 const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { taskUrl } = require('../js/task-links');
 const { TASK_MODES: VALID_TASK_MODES, DEFAULT_TASK_MODE, normalizeExplicitTaskMode, effectiveTaskMode } = require('../js/task-mode-policy');
@@ -3951,6 +3952,9 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
             if (transactionStarted) await query.query('RELEASE SAVEPOINT task_create_optional');
         };
         let directCreateHistoryEvent = null, observerNotification = null;
+        if (isChatMessageSource(srcType, source_id) && await isRequestMessage(pool, Number(source_id))) {
+            return res.status(409).json({ error: 'Це прохання. Задача з\'явиться, коли хтось натисне «Беру» під ним.', code: 'CHAT_REQUEST_TASK' });
+        }
         try {
             // A task from a chat message is one record per message and creator.
             const chatMessageOnce = !force && isChatMessageSource(srcType, source_id);

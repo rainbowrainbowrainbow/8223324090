@@ -1,0 +1,193 @@
+/* Choosing several messages: the checkbox over each message and the bar in place of the composer. The window «Прохання». */
+
+body.is-selecting-messages .chat-input-area,
+body.is-selecting-messages .chat-mention-jump {
+    display: none;
+}
+
+.chat-selection-bar[hidden] {
+    display: none;
+}
+
+.chat-selection-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 20px calc(8px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--chat-border);
+    background: var(--chat-surface);
+    color: var(--chat-text);
+}
+
+.chat-selection-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    font-size: 15px;
+}
+
+.chat-selection-actions {
+    display: flex;
+    gap: 4px;
+}
+
+.chat-selection-bar button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.chat-selection-bar [data-selection-close] {
+    padding: 0;
+}
+
+.chat-selection-bar [data-selection-action="delete"] {
+    color: #dc2626;
+}
+
+.chat-selection-bar button:disabled {
+    color: var(--chat-text-muted);
+    opacity: 0.5;
+    cursor: default;
+}
+
+@media (hover: hover) {
+    .chat-selection-bar button:not(:disabled):hover {
+        background: var(--chat-surface-muted);
+    }
+}
+
+.chat-selection-bar button:focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: -2px;
+}
+
+@media (max-width: 768px) {
+    .chat-selection-bar {
+        display: block;
+        padding: 4px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .chat-selection-actions {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .chat-selection-actions button {
+        flex-direction: column;
+        gap: 2px;
+        padding: 6px 2px;
+        font-size: 12px;
+    }
+}
+
+/* The checkbox lies over the whole message and a strip beside it, where its circle stands. */
+body.is-selecting-messages .chat-message {
+    position: relative;
+}
+
+.chat-select-mark {
+    position: absolute;
+    z-index: 7;
+    inset: 0 -44px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    cursor: pointer;
+}
+
+.chat-message.own > .chat-select-mark {
+    inset: 0 0 0 -44px;
+    justify-content: flex-start;
+}
+
+.chat-select-dot {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 2px solid var(--chat-text-muted);
+    border-radius: 50%;
+    background: var(--chat-surface);
+    color: transparent;
+}
+
+.chat-select-mark[aria-checked="true"] .chat-select-dot {
+    border-color: var(--primary-700);
+    background: var(--primary-700);
+    color: #fff;
+}
+
+.chat-message.is-selected .chat-bubble {
+    box-shadow: 0 0 0 2px var(--chat-accent);
+}
+
+.chat-select-mark:focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: -2px;
+}
+
+/* ---- «Прохання» ---- */
+
+#chatRequestOverlay .chat-modal-field textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 96px;
+    padding: 10px 12px;
+    border: 1.5px solid var(--chat-border);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.4;
+    resize: vertical;
+}
+
+#chatRequestOverlay .chat-modal-field textarea:focus {
+    border-color: var(--chat-accent);
+    outline: none;
+}
+
+.chat-request-hint {
+    margin: 8px 0 0;
+    color: var(--chat-text-muted);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.chat-request-error {
+    min-height: 18px;
+    margin: 0;
+    color: #dc2626;
+    font-size: 13px;
+}
+
+body.dark-mode .chat-request-error,
+body.dark-mode .chat-selection-bar [data-selection-action="delete"] {
+    color: #f87171;
+}
+
+#chatRequestOverlay .chat-modal-btn {
+    min-height: 44px;
+}

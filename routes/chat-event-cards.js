@@ -15,6 +15,7 @@ const cards = require('../services/chatCards/cards');
 const { loadRecordBooking, viewRecords } = require('../services/chatCards/records');
 const { markCleaned } = require('../services/chatCards/cleaning');
 const { listFeedback, saveFeedback } = require('../services/chatCards/eventFeedback');
+const { finishRequest, releaseRequest, takeRequest } = require('../services/chatCards/requests');
 const { setServingReady } = require('../services/chatCards/kitchenReady');
 
 const log = createLogger('ChatEventCardsAPI');
@@ -75,6 +76,15 @@ router.post('/records/:messageId/cleaned', wrap(async (req, res) => {
     if (result.status === 404) return notFound(res);
     return res.status(result.status).json({ card: result.card, ...(result.status === 409 ? { error: 'Не вдалося закрити задачу. Спробуйте ще раз.' } : {}) });
 }));
+
+// «Прохання»: the first press creates the task, «Готово» closes it, «Не зможу» gives the request back.
+for (const [action, change] of [['take', takeRequest], ['done', finishRequest], ['release', releaseRequest]]) {
+    router.post('/records/:messageId/' + action, wrap(async (req, res) => {
+        const result = await change(pool, req.user, req.params.messageId);
+        if (result.status === 404) return notFound(res);
+        return res.status(result.status).json({ card: result.card, ...(result.error ? { error: result.error } : {}) });
+    }));
+}
 
 router.post('/records/:messageId/feedback', wrap(async (req, res) => {
     const result = await saveFeedback(pool, req.user, req.params.messageId, req.body);

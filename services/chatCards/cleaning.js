@@ -143,4 +143,4 @@ async function markCleaned(db, user, messageId) {
     return { status: 409, card: view };
 }
 
-module.exports = { CLEANING_RULE, checkCleaningCards, markCleaned, viewCleaning };
+module.exports = { CLEANING_RULE, TASK_STATE, checkCleaningCards, markCleaned, viewCleaning };

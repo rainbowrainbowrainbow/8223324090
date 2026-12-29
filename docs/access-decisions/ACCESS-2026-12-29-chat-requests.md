@@ -25,7 +25,8 @@ the own task of the person.
 ## Notes
 
 - Strangers get 404 for the card and for every action; forwarding never says why a message was not found.
-- Rollback: restore the previous application. Requests stay as ordinary messages, the tasks stay in «Задачі».
+- Rollback: restore the previous application. Requests stay as messages with their text, but the old version shows
+  «Цей запис вам недоступний.» under them. The tasks stay in «Задачі» and are closed there.
 
 ## How to use this record
 

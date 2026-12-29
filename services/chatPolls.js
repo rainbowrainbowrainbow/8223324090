@@ -1,5 +1,7 @@
 // Polls in the chat: a poll is a chat message (content_type 'poll', content = the question)
 // plus a chat_polls row. Everything the client draws comes from mapPollView().
+const { nextChatSeq } = require('./chatSeq');
+
 const SEQ_CONSTRAINT = 'chat_messages_channel_id_seq_key';
 const SEQ_ATTEMPTS = 3;
 
@@ -75,7 +77,7 @@ async function insertPoll(pool, { channelId, userId, question, options, pollType
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
-        const seq = (await client.query('SELECT next_chat_seq($1) AS seq', [channelId])).rows[0].seq;
+        const seq = await nextChatSeq(client, channelId);
         const message = (await client.query(
             `INSERT INTO chat_messages (channel_id, user_id, seq, content, content_type)
              VALUES ($1, $2, $3, $4, 'poll') RETURNING *`,

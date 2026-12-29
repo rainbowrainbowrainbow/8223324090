@@ -54,6 +54,7 @@ function makeDirectorPool({ existingDeliveryKey = null, failInsert = false } = {
                 const existing = findDelivery(params);
                 return { rows: existing ? [{ id: existing.id }] : [], rowCount: existing ? 1 : 0 };
             }
+            if (text.startsWith('SELECT pg_advisory_xact_lock')) return { rows: [], rowCount: 1 };
             if (text.startsWith('SELECT next_chat_seq')) {
                 return { rows: [{ seq: state.messages.length + 1 }], rowCount: 1 };
             }

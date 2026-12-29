@@ -3,6 +3,7 @@ const { pool: defaultPool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { DEFAULT_BUSINESS_CONTEXT: GUARDIAN_BUSINESS_CONTEXT } = require('./businessContext');
 const { businessRecipientSql } = require('./businessUserAccess');
+const { lockChatQueue, nextChatSeq } = require('./chatSeq');
 const { broadcastToChannel: defaultBroadcastToChannel } = require('./websocket');
 const { provisionGuardianDirectorDm: defaultProvisionGuardianDirectorDm } = require('./guardianDmProvisioning');
 
@@ -184,6 +185,7 @@ async function deliverDirectorDm(payload, event, deps = {}) {
     const client = await dbPool.connect();
     try {
         await client.query('BEGIN');
+        await lockChatQueue(client, channelId);
         const duplicate = await client.query(
             `SELECT id
              FROM chat_messages
@@ -197,8 +199,7 @@ async function deliverDirectorDm(payload, event, deps = {}) {
             return { handled: true, outcome: 'duplicate_noop', delivered: false, duplicate: true, messageId: duplicate.rows[0].id };
         }
 
-        const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
-        const seq = seqResult.rows[0].seq;
+        const seq = await nextChatSeq(client, channelId);
         const result = await client.query(
             `INSERT INTO chat_messages (channel_id, user_id, seq, content, is_bot, content_type, metadata)
              VALUES ($1, $2, $3, $4, true, 'bot', $5)

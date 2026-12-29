@@ -96,6 +96,7 @@ const {
     disposableQaMarkerFrom
 } = require('../services/disposableQa');
 const { broadcastBookingEvent } = require('../services/websocket');
+const { inChatTransaction, nextChatSeq } = require('../services/chatSeq');
 const { publish: publishEvent, publishInTransaction } = require('../services/eventBus');
 const {
     DEFAULT_TIMELINE_CONTEXT,
@@ -4338,14 +4339,13 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
                     if (!roomChan.rowCount) return;
                     const sysUser = await pool.query("SELECT id FROM users WHERE username = 'system' LIMIT 1");
                     if (!sysUser.rowCount) return;
-                    const seqRes = await pool.query('SELECT next_chat_seq($1) AS seq', [roomChan.rows[0].id]);
-                    await pool.query(
+                    await inChatTransaction(pool, async client => client.query(
                         `INSERT INTO chat_messages (channel_id, user_id, seq, content, is_bot, created_at, trusted_qa_run_public_id)
                          VALUES ($1, $2, $3, $4, true, NOW(), $5)`,
-                        [roomChan.rows[0].id, sysUser.rows[0].id, seqRes.rows[0].seq,
+                        [roomChan.rows[0].id, sysUser.rows[0].id, await nextChatSeq(client, roomChan.rows[0].id),
                          `📅 ${b.date} ${b.time} — ${b.programName || b.label}${b.kidsCount ? ' | 👶' + b.kidsCount : ''}`,
                          trustedQaRunPublicId]
-                    );
+                    ));
                 } catch (e) { /* silent */ }
             });
         }

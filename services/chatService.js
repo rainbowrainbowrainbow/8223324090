@@ -14,6 +14,7 @@ const { attachPolls } = require('./chatPolls');
 const { canSeeCardMessage, visibleCardSql } = require('./chatCards/visibility');
 const { departmentLabel, staffPositionSql } = require('./staffPosition');
 const { mutedSql } = require('./chatMute');
+const { lockChatQueue, nextChatSeq } = require('./chatSeq');
 const { loadChatShiftStatus } = require('./chatShiftStatus');
 const { loadParkWorkParticipants } = require('./parkWorkModuleAccess');
 const { mentionedLogins, mentionsShift, quotedPart, shortPersonName } = require('../js/chat-ui-helpers');
@@ -551,16 +552,12 @@ async function sendMessage(channelId, userId, options) {
         const existingId = await findClientMessageRowId(client, channelId, userId, clientMessageId);
         if (existingId) {
             await client.query('COMMIT');
-            return { message: await loadFullMessage(pool, existingId), mentionedUserIds: [], duplicate: true };
+            return { message: await loadFullMessage(client, existingId), mentionedUserIds: [], duplicate: true };
         }
 
         const storedMetadata = await requireLiveReply(client, channelId, replyTo, { metadata, replyQuote: options?.replyQuote });
 
-        // Get next seq (within transaction, UNIQUE constraint prevents dupes)
-        const seqResult = await client.query(
-            'SELECT next_chat_seq($1) AS seq', [channelId]
-        );
-        const seq = seqResult.rows[0].seq;
+        const seq = await nextChatSeq(client, channelId);
 
         // Insert message
         const msgResult = await client.query(`
@@ -582,8 +579,8 @@ async function sendMessage(channelId, userId, options) {
 
         await client.query('COMMIT');
 
-        // Fetch full message with user info for broadcast
-        const message = await loadFullMessage(pool, msg.id);
+        // Read with the connection we hold: many sends at once would otherwise wait for each other's connections.
+        const message = await loadFullMessage(client, msg.id);
 
         // Invalidate channel cache for all members
         invalidateChannelsCache();
@@ -619,13 +616,12 @@ async function sendFileMessage(channelId, userId, content, contentType, metadata
         const existingId = await findClientMessageRowId(client, channelId, userId, clientMessageId);
         if (existingId) {
             await client.query('COMMIT');
-            return { message: await loadFullMessage(pool, existingId), mentionedUserIds: [], duplicate: true };
+            return { message: await loadFullMessage(client, existingId), mentionedUserIds: [], duplicate: true };
         }
 
         metadata = await requireLiveReply(client, channelId, replyTo, { metadata, replyQuote: options?.replyQuote });
 
-        const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
-        const seq = seqResult.rows[0].seq;
+        const seq = await nextChatSeq(client, channelId);
 
         const msgResult = await client.query(`
             INSERT INTO chat_messages (channel_id, user_id, seq, content, content_type, metadata, client_message_id, reply_to)
@@ -642,7 +638,7 @@ async function sendFileMessage(channelId, userId, content, contentType, metadata
 
         await client.query('COMMIT');
 
-        const fullMsg = await pool.query(FULL_MESSAGE_SQL, [msg.id]);
+        const fullMsg = await client.query(FULL_MESSAGE_SQL, [msg.id]);
 
         return {
             message: mapMessageRow(fullMsg.rows[0]),
@@ -681,8 +677,7 @@ async function sendFileMessageWithUpload(channelId, userId, content, contentType
 
         metadata = await requireLiveReply(client, channelId, replyTo, { metadata, replyQuote: upload?.replyQuote });
 
-        const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
-        const seq = seqResult.rows[0].seq;
+        const seq = await nextChatSeq(client, channelId);
 
         const msgResult = await client.query(`
             INSERT INTO chat_messages (channel_id, user_id, seq, content, content_type, metadata, client_message_id, reply_to)
@@ -1068,6 +1063,8 @@ async function importAssistantTranscript(userId, payload = {}) {
         await client.query('BEGIN');
         const botUser = await client.query("SELECT id FROM users WHERE username = 'openclaw' OR role = 'admin' ORDER BY (username = 'openclaw') DESC, id LIMIT 1");
         const botUserId = botUser.rows[0]?.id || userId;
+        // Before the check for repeats below: the same transcript may arrive from two tabs.
+        await lockChatQueue(client, channel.id);
         let lastSeq = null;
 
         for (let i = 0; i < messages.length; i++) {
@@ -1082,8 +1079,7 @@ async function importAssistantTranscript(userId, payload = {}) {
                 continue;
             }
 
-            const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channel.id]);
-            const seq = seqResult.rows[0].seq;
+            const seq = await nextChatSeq(client, channel.id);
             lastSeq = seq;
             const isAssistant = item.role !== 'user';
             const metadata = {
@@ -1541,14 +1537,13 @@ async function sendBotMessage(channelId, content, { contentType = 'system', meta
         const existingId = await findClientMessageRowId(client, channelId, botUserId, messageKey);
         if (existingId) {
             await client.query('COMMIT');
-            return { ...await loadFullMessage(pool, existingId), duplicate: true };
+            return { ...await loadFullMessage(client, existingId), duplicate: true };
         }
         if (beforeInsert && await beforeInsert(client) !== true) {
             await client.query('ROLLBACK');
             return null;
         }
-        const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
-        const seq = seqResult.rows[0].seq;
+        const seq = await nextChatSeq(client, channelId);
         const result = await client.query(`
             INSERT INTO chat_messages (channel_id, user_id, seq, content, is_bot, content_type, metadata, client_message_id)
             VALUES ($1, $2, $3, $4, true, $5, $6, $7)
@@ -1557,7 +1552,7 @@ async function sendBotMessage(channelId, content, { contentType = 'system', meta
         if (withStored) await withStored(client, result.rows[0]);
         await client.query('COMMIT');
         const msg = result.rows[0];
-        const full = await pool.query(`
+        const full = await client.query(`
             SELECT cm.*, u.username, u.name AS display_name,
                    (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url
             FROM chat_messages cm JOIN users u ON u.id = cm.user_id

@@ -27,6 +27,7 @@
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { isTrustedDisposableQaSource } = require('./disposableQa');
+const { nextChatSeq } = require('./chatSeq');
 const { assertFinanceIncomeNotificationScope } = require('./financeIncomeNotification');
 const { recordCompatibilityTelemetrySafe } = require('./businessCutover');
 const { createBookingActionOnce } = require('./bookingTaskOccurrence');
@@ -497,9 +498,7 @@ async function executeAction(action, payload, event, rule) {
             const client = await pool.connect();
             try {
                 await client.query('BEGIN');
-                await client.query('SELECT id FROM chat_channels WHERE id = $1 FOR UPDATE', [channelId]);
-                const seqRes = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
-                const seq    = seqRes.rows[0].seq;
+                const seq = await nextChatSeq(client, channelId);
                 await client.query(
                     `INSERT INTO chat_messages (channel_id, user_id, seq, content, created_at, trusted_qa_run_public_id)
                      VALUES ($1, $2, $3, $4, NOW(), $5)`,

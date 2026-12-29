@@ -17,7 +17,8 @@ const { addCalendarDays, kyivClock } = require('../dashboardPeople');
 const { notRoundTestSql } = require('../locationRoundTestMode');
 const { canReadParkChatBooking, canReadParkChatChannel, positiveId } = require('../parkChatAccess');
 const { repairTaskSql } = require('../repairs');
-const { taskActiveWorkSql, taskProtectedKpiSignalSql, taskWorkloadDateSql } = require('../taskAutomationPolicy');
+const { taskActiveWorkSql, taskWorkloadDateSql } = require('../taskAutomationPolicy');
+const { taskIsPersonalSql } = require('../taskModeSql');
 const { buildTaskVisibilityScope } = require('../taskPolicy');
 const { kyivWallTimeToUtc } = require('../taskScheduling');
 const { taskUrl } = require('../../js/task-links');
@@ -69,9 +70,16 @@ const isEligibleChannel = async (db, channelId) => (await db.query(
 
 // ---- What happened ----
 
+/**
+ * Drafts of the assistant, attendance and integrations are not work of the team. A mark counts only as a whole word
+ * between separators («tasks_ai_draft_commit»): inside a word it is something else, like «ai» in «task_checklist_repair».
+ */
+const MACHINE_MARK_SQL = `(${['source_type', 'type', 'source_module', 'source_entity_type', 'related_entity_type']
+        .map(column => `LOWER(COALESCE(t.${column}, '')) ~ '(^|[^a-z])(attendance|hermes|integration|ai)([^a-z]|$)'`).join(' OR ')})`;
+
 /** Work of the team. Private tasks and the closed test of the rounds are left out here and once more for each reader. */
 const TEAM_TASK_SQL = `COALESCE(t.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = '${DEFAULT_BUSINESS_CONTEXT}'
-    AND COALESCE(t.visibility, 'team') = 'team' AND NOT ${taskProtectedKpiSignalSql('t')} AND ${notRoundTestSql('t')}`;
+    AND COALESCE(t.visibility, 'team') = 'team' AND NOT ${taskIsPersonalSql('t')} AND NOT ${MACHINE_MARK_SQL} AND ${notRoundTestSql('t')}`;
 const AWAKE_SQL = `NOT COALESCE(t.snoozed_until > NOW() AT TIME ZONE 'UTC', false)`;
 
 const taskIds = async (db, where, params) => (await db.query(

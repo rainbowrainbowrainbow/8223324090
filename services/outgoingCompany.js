@@ -6,8 +6,8 @@
 // tests/outgoing-company-surface.test.js fails when a new place sends without naming the company.
 
 const { pool } = require('../db');
-const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
-const { parseTelegramAddress } = require('./telegramDirectory');
+const { BUSINESS_CONTEXTS, DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { listTelegramDirectory, parseTelegramAddress, telegramAddressKey } = require('./telegramDirectory');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('OutgoingCompany');
@@ -15,7 +15,8 @@ const log = createLogger('OutgoingCompany');
 const PARK_GROUP_SETTINGS = ['telegram_chat_id', 'telegram_animator_chat_id', 'cert_director_chat_id', 'auto_report_chat_id',
     'backup_chat_id', 'telegram_directory_approval', 'telegram_directory_digest', 'telegram_directory_reminder',
     'telegram_directory_certificate_batch'];
-// TEMPORARY, until the owner decides where these notices go: remove a line and the company falls under the common rule.
+// Companies whose standard notices went to the group of Park before they could have an own one. Once the group of a company
+// is chosen in the settings (companyGroup), its notices go there and its line no longer applies.
 // Only notices the CRM writes itself (bookings, tasks, deposits, common events) use it, with `standardNotice`.
 // Texts, own rules, manual events and designs never do, and a new company is not added here.
 const STANDARD_NOTICE_PAIRS = Object.freeze([
@@ -39,9 +40,78 @@ async function isParkGroup(chatId) {
     return rows.some(({ value }) => (parseTelegramAddress(value)?.chatId || String(value)) === wanted);
 }
 
-// The bot of Park is added only to groups of Park. A company with an own bot owns the other groups of that bot.
+const companyGroupKey = company => `telegram_directory_company_${company}`;
+
+// The groups chosen for the companies of the list. A group of Park never counts as a group of another company.
+async function companyGroups() {
+    try {
+        const { rows } = await pool.query('SELECT key, value FROM settings WHERE key = ANY($1)',
+            [STANDARD_NOTICE_PAIRS.map(pair => companyGroupKey(pair.company))]);
+        const groups = [];
+        for (const { company } of STANDARD_NOTICE_PAIRS) {
+            const target = parseTelegramAddress(rows.find(row => row.key === companyGroupKey(company))?.value);
+            if (target && !(await isParkGroup(target.chatId))) groups.push({ company, ...target });
+        }
+        return groups;
+    } catch (err) {
+        log.warn('Groups of the companies are not available', { code: err.code });
+        return [];
+    }
+}
+
+async function companyGroup(company) {
+    if (!STANDARD_NOTICE_PAIRS.some(pair => pair.company === company)) return null;
+    return (await companyGroups()).find(group => group.company === company) || null;
+}
+
+// A standard notice meant for a group goes to the own group of the company, when there is one.
+async function ownNoticeGroup({ company, chatId, method, standardNotice }) {
+    if (standardNotice !== true || !/^send/.test(method) || isPersonalChat(chatId)) return null;
+    return companyGroup(company);
+}
+
+function groupError(message) {
+    return Object.assign(new Error(message), { statusCode: 400 });
+}
+
+/** Saves the group of a company, or forgets it when `value` is null. The bot has to be able to write there. */
+async function setCompanyGroup(db, company, value) {
+    if (!STANDARD_NOTICE_PAIRS.some(pair => pair.company === company)) throw groupError('Невідома компанія');
+    const target = value === null ? null : parseTelegramAddress(value);
+    if (value !== null) {
+        if (!target || !(await listTelegramDirectory(db)).some(item => item.key === value)) {
+            throw groupError('Оберіть групу та тему зі списку Telegram');
+        }
+        const { rowCount } = await db.query("SELECT 1 FROM afisha_announcement_recipients WHERE config->>'platform' = 'telegram' AND config->>'chatId' = $1 LIMIT 1", [target.chatId]);
+        if (rowCount || await isParkGroup(target.chatId)) throw groupError('Це група Парку. Оберіть окрему групу компанії.');
+        if ((await companyGroups()).some(group => group.company !== company && group.chatId === target.chatId)) {
+            throw groupError('Цю групу вже вибрано для іншої компанії.');
+        }
+        const result = await require('./telegram').telegramRequest('sendMessage', {
+            chat_id: target.chatId, ...(target.threadId ? { message_thread_id: target.threadId } : {}),
+            text: `Сюди приходитимуть сповіщення CRM: ${BUSINESS_CONTEXTS[company].label}.`
+        }, { company: await chatOwner(target.chatId, null) }).catch(() => null);
+        if (!result?.ok) throw groupError('Бот не може писати в цю групу. Перевірте, чи його додано, і спробуйте ще раз.');
+    }
+    await db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
+        [companyGroupKey(company), value || '']);
+    return target;
+}
+
+async function listCompanyGroups() {
+    const groups = await companyGroups();
+    return STANDARD_NOTICE_PAIRS.map(({ company }) => {
+        const group = groups.find(item => item.company === company);
+        return { company, label: BUSINESS_CONTEXTS[company].label, target: group ? telegramAddressKey(group.chatId, group.threadId) : null };
+    });
+}
+
+// The bot of Park is added to groups of Park and to the chosen groups of the companies.
+// A company with an own bot owns the other groups of that bot.
 async function chatOwner(chatId, botCompany) {
     if (isPersonalChat(chatId)) return null;
+    const own = (await companyGroups()).find(group => group.chatId === String(chatId).trim());
+    if (own) return own.company;
     if (!botCompany || botCompany === DEFAULT_BUSINESS_CONTEXT) return DEFAULT_BUSINESS_CONTEXT;
     return await isParkGroup(chatId) ? DEFAULT_BUSINESS_CONTEXT : botCompany;
 }
@@ -64,7 +134,8 @@ async function refuseOtherCompany({ company, chatId, method = 'sendMessage', bot
     if (!TEXT_METHODS.test(method)) return null;
     const owner = recipientCompany || await chatOwner(chatId, botCompany);
     if (!owner || owner === company) return null;
-    return standardNotice === true && !recipientCompany && sendsStandardNotices(company, owner) ? null : refusal(company);
+    const allowed = standardNotice === true && !recipientCompany && sendsStandardNotices(company, owner) && !(await companyGroup(company));
+    return allowed ? null : refusal(company);
 }
 
 // The chat, the common Telegram group, the print queue and the contractors are records of Park.
@@ -88,6 +159,6 @@ function ruleWritesToPark(company, actions) {
 }
 
 module.exports = {
-    DEFAULT_BUSINESS_CONTEXT, STANDARD_NOTICE_PAIRS, isParkGroup, isParkRule, isPersonalChat, refuseOtherCompany,
+    DEFAULT_BUSINESS_CONTEXT, STANDARD_NOTICE_PAIRS, companyGroup, listCompanyGroups, ownNoticeGroup, setCompanyGroup, isParkGroup, isParkRule, isPersonalChat, refuseOtherCompany,
     ruleActionWritesToPark, ruleWritesToPark, sendsStandardNotices
 };

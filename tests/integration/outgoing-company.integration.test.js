@@ -15,6 +15,7 @@ const PARK_GROUP = '-100800001';
 const SECOND_GROUP = '-100800002';
 const OWN_GROUP = '-100800003';
 const sent = [];
+const blocked = new Set(); // groups where the bot may not write
 let f, telegram, request;
 
 // Everything the services write to api.telegram.org, whatever sender they use.
@@ -33,7 +34,8 @@ function answerTelegram(options, done) {
         }
         const response = new EventEmitter();
         done(response);
-        response.emit('data', JSON.stringify({ ok: true, result: { message_id: sent.length } }));
+        const ok = !blocked.has(sent.at(-1)?.chat);
+        response.emit('data', JSON.stringify(ok ? { ok, result: { message_id: sent.length } } : { ok, error_code: 403, description: 'bot was kicked' }));
         response.emit('end');
     };
     return call;
@@ -209,4 +211,107 @@ test('a company with an own bot writes to its own groups, not to those of Park',
     assert.equal(await refused(OWN_GROUP, 'dar'), false);
     assert.equal(await refused(OWN_GROUP, 'event_genix'), true);
     for (const chat of [PARK_GROUP, SECOND_GROUP, ` ${SECOND_GROUP} `]) assert.equal(await refused(chat, 'dar'), true, chat);
+});
+
+test('the own group of a company takes its standard notices', async t => {
+    const { api, db, parkDirector, parkManager, foreignDirector, bothDirector } = f;
+    const DAR_GROUP = '-100800011';
+    const TOPIC_GROUP = '-100800012';
+    const NOT_WRITABLE = '-100800013';
+    for (const chat of [PARK_GROUP, SECOND_GROUP, DAR_GROUP, TOPIC_GROUP, NOT_WRITABLE]) {
+        await db.query("INSERT INTO telegram_known_chats (chat_id, title, type) VALUES ($1, 'Synthetic', 'supergroup') ON CONFLICT DO NOTHING", [chat]);
+    }
+    await db.query("INSERT INTO telegram_known_threads (chat_id, thread_id, title) VALUES ($1, 9, 'Synthetic topic')", [TOPIC_GROUP]);
+    await db.query("INSERT INTO settings (key, value) VALUES ('telegram_thread_id', '77') ON CONFLICT (key) DO UPDATE SET value = '77'");
+    blocked.add(NOT_WRITABLE);
+    const url = '/api/afisha/announcements/company-groups/';
+    const refused = (company, target, actor = parkDirector, scope = 'event_genix') => api(actor, 'PUT', url + company, { target }, scope);
+    // The app of the test runs in another process without a bot, so a group is chosen by the function behind the route.
+    const { setCompanyGroup } = require('../../services/outgoingCompany');
+    const choose = (company, target) => setCompanyGroup(require('../../db').pool, company, target)
+        .then(() => ({ status: 200 }), error => ({ status: error.statusCode, message: error.message }));
+    const stored = async company => (await db.query('SELECT value FROM settings WHERE key = $1', [`telegram_directory_company_${company}`])).rows[0]?.value || '';
+    const notify = (company, type = 'create') => chatsOf(() => telegram.notifyTelegram(type, booking(company), { username: 'synthetic', businessContext: company }));
+    const messageId = async () => (await db.query("SELECT telegram_message_id FROM bookings WHERE id = 'BK-OUT-dar'")).rows[0].telegram_message_id;
+
+    await t.test('only the settings of Park choose it, and only a free group where the bot may write', async () => {
+        for (const [actor, scope] of [[foreignDirector, 'dar'], [bothDirector, 'dar'], [foreignDirector, 'event_genix'], [parkManager, 'event_genix']]) {
+            assert.equal((await refused('dar', `${DAR_GROUP}:`, actor, scope)).status, 403, `${actor.role} ${scope}`);
+        }
+        for (const target of [`${PARK_GROUP}:`, `${SECOND_GROUP}:`, '-100899999:', `${DAR_GROUP}:5`, 'text', `${NOT_WRITABLE}:`]) {
+            assert.equal((await choose('dar', target)).status, 400, target);
+            assert.equal((await refused('dar', target)).status, 400, target);
+        }
+        for (const company of ['event_genix', 'synthetic_new', 'constructor']) assert.equal((await refused(company, `${DAR_GROUP}:`)).status, 400, company);
+        assert.equal(await stored('dar'), '');
+        assert.deepEqual((await notify('dar')).chats, [PARK_GROUP], 'nothing is lost before a group is chosen');
+    });
+
+    await t.test('every standard notice goes there, those of the others stay', async () => {
+        assert.ok(await messageId());
+        const { chats, result } = await chatsOf(() => choose('dar', `${DAR_GROUP}:`));
+        assert.equal(result.status, 200, result.message);
+        assert.deepEqual(chats, [DAR_GROUP], 'a first message shows that the group works');
+        for (const type of ['create', 'edit', 'status_change', 'delete']) {
+            assert.deepEqual((await notify('dar', type)).chats, [DAR_GROUP], type);
+            assert.equal(JSON.parse(sent[0].body).message_thread_id, undefined, 'the topic of Park is not used');
+            assert.equal(await messageId(), null);
+        }
+        const standard = { company: 'dar', standardNotice: true };
+        assert.deepEqual((await chatsOf(() => telegram.sendTelegramMessage(PARK_GROUP, 'Synthetic', standard))).chats, [DAR_GROUP]);
+        assert.deepEqual((await chatsOf(() => telegram.sendTelegramMessage(930001, 'Synthetic', standard))).chats, ['930001'], 'a personal chat stays');
+        for (const company of ['event_genix', 'maysternya_doli', 'crm']) assert.deepEqual((await notify(company)).chats, [PARK_GROUP], company);
+        await db.query("INSERT INTO settings (key, value) VALUES ('notification_digest_mode', '1hour')");
+        assert.deepEqual((await notify('dar')).chats, [DAR_GROUP], 'not in the digest of Park');
+        await db.query("DELETE FROM settings WHERE key = 'notification_digest_mode'");
+    });
+
+    await t.test('events: the own group instead of the group, the chat and the print queue of Park', async () => {
+        const { processEventRules } = require('../../services/eventBus');
+        await db.query("INSERT INTO print_templates (code, name, is_active) VALUES ('synthetic-group', 'Synthetic', true)");
+        await db.query("INSERT INTO rule_definitions (code, name, trigger_event, actions) VALUES ('synthetic-own', 'Synthetic', 'synthetic.own', $1)",
+            [JSON.stringify([{ type: 'send_telegram', template: 'Synthetic' }, { type: 'create_print_job', template_code: 'synthetic-group' }])]);
+        const jobs = async () => (await db.query("SELECT count(*)::int AS total FROM print_jobs WHERE printed_by = 'rule_engine'")).rows[0].total;
+        for (const [company, chat, added] of [['dar', DAR_GROUP, 0], ['crm', PARK_GROUP, 1]]) {
+            const before = await jobs();
+            const { chats } = await chatsOf(async () => {
+                const { rows: [event] } = await db.query(`INSERT INTO event_queue (event_type, payload, idempotency_key)
+                    VALUES ('synthetic.own', $1, $2) RETURNING *`, [JSON.stringify({ business_context: company }), `synthetic-own-${company}`]);
+                await processEventRules(event);
+            });
+            assert.deepEqual(chats, [chat], company);
+            assert.equal(await jobs(), before + added, company);
+        }
+        await db.query("DELETE FROM rule_definitions WHERE code = 'synthetic-own'");
+    });
+
+    await t.test('the group belongs to the company: Park and the others do not write there', async () => {
+        for (const company of ['event_genix', 'crm']) {
+            const { chats, result } = await chatsOf(() => telegram.sendTelegramMessage(DAR_GROUP, 'Synthetic', { company }));
+            assert.deepEqual([chats, result.reason], [[], 'other_company'], company);
+        }
+        assert.deepEqual((await chatsOf(() => telegram.sendTelegramMessage(PARK_GROUP, 'Synthetic', { company: 'dar' }))).chats, []);
+        assert.equal((await choose('crm', `${DAR_GROUP}:`)).status, 400);
+        const route = await api(parkDirector, 'PUT', '/api/afisha/announcements/telegram-routes/digest', { target: `${DAR_GROUP}:` }, 'event_genix');
+        assert.equal(route.status, 400);
+    });
+
+    await t.test('a topic, the list for the settings and the way back', async () => {
+        assert.equal((await choose('crm', `${TOPIC_GROUP}:9`)).status, 200);
+        assert.deepEqual((await notify('crm')).chats, [TOPIC_GROUP]);
+        assert.equal(JSON.parse(sent[0].body).message_thread_id, 9);
+        const groups = async (actor, scope) => (await api(actor, 'GET', '/api/afisha/announcements/recipients', undefined, scope)).data.companyGroups;
+        assert.deepEqual((await groups(parkDirector, 'event_genix')).map(item => [item.company, item.target]),
+            [['dar', `${DAR_GROUP}:`], ['maysternya_doli', null], ['crm', `${TOPIC_GROUP}:9`]]);
+        assert.deepEqual(await groups(foreignDirector, 'dar'), []);
+        for (const company of ['dar', 'crm']) {
+            assert.equal((await choose(company, null)).status, 200);
+            assert.deepEqual((await notify(company)).chats, [PARK_GROUP], company);
+        }
+    });
+
+    await t.test('a group that became a group of Park is not used for a company', async () => {
+        await db.query("UPDATE settings SET value = $1 WHERE key = 'telegram_directory_company_dar'", [`${SECOND_GROUP}:`]);
+        assert.deepEqual((await notify('dar')).chats, [PARK_GROUP]);
+    });
 });

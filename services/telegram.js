@@ -13,7 +13,7 @@ const {
     timelineBusinessContextSql
 } = require('./timelineBusinessScope');
 
-const { DEFAULT_BUSINESS_CONTEXT, refuseOtherCompany, sendsStandardNotices } = require('./outgoingCompany');
+const { DEFAULT_BUSINESS_CONTEXT, companyGroup, ownNoticeGroup, refuseOtherCompany, sendsStandardNotices } = require('./outgoingCompany');
 
 const log = createLogger('Telegram');
 
@@ -87,6 +87,8 @@ let cachedBotUsername = null;
 async function telegramRequest(method, body, options = {}) {
     const runtime = (options.ownedToken || options.operationalOnly) ? {} : await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
     if (body?.chat_id !== undefined) {
+        const own = await ownNoticeGroup({ company: options.company, chatId: body.chat_id, method, standardNotice: options.standardNotice });
+        if (own) body = { ...body, chat_id: own.chatId, message_thread_id: own.threadId || undefined };
         const refused = await refuseOtherCompany({
             company: options.company, recipientCompany: options.recipientCompany, standardNotice: options.standardNotice,
             chatId: body.chat_id, method,
@@ -332,6 +334,22 @@ function bookingTelegramBusinessContext(booking = {}, extra = {}) {
     );
 }
 
+// The number of the message is stored only for the group of Park, so here every notice is a new message.
+async function notifyCompanyGroup(chatId, text, bookingId, businessContext) {
+    const parkChat = await getConfiguredChatId();
+    if (bookingId && parkChat) {
+        const { rows: [stored] } = await pool.query(
+            `SELECT telegram_message_id FROM bookings WHERE id = $1 AND ${timelineBusinessContextSql('', '$2')}`, [bookingId, businessContext]);
+        if (stored?.telegram_message_id) {
+            // The message sent before the group was chosen would stay out of date.
+            await deleteTelegramMessage(parkChat, stored.telegram_message_id);
+            await pool.query(`UPDATE bookings SET telegram_message_id = NULL WHERE id = $1 AND ${timelineBusinessContextSql('', '$2')}`, [bookingId, businessContext]);
+        }
+    }
+    const result = await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true });
+    if (!result?.ok) enqueueRetry(chatId, text, null, businessContext);
+}
+
 async function notifyTelegram(type, booking, extra = {}) {
     try {
         const businessContext = bookingTelegramBusinessContext(booking, extra);
@@ -342,6 +360,10 @@ async function notifyTelegram(type, booking, extra = {}) {
             log.warn(`Notification skipped: formatBookingNotification returned empty for type="${type}"`);
             return;
         }
+
+        const bookingId = booking.id || extra.bookingId;
+        const own = await companyGroup(businessContext);
+        if (own) return await notifyCompanyGroup(own.chatId, text, bookingId, businessContext);
 
         // v22.18: Check digest mode — queue instead of sending instantly
         try {
@@ -355,7 +377,6 @@ async function notifyTelegram(type, booking, extra = {}) {
             log.warn(`Notification skipped: no chat ID configured (type="${type}")`);
             return;
         }
-        const bookingId = booking.id || extra.bookingId;
 
         if ((type === 'edit' || type === 'status_change') && bookingId) {
             const existing = await pool.query(
@@ -449,7 +470,8 @@ async function processRetryQueue(deps = {}) {
                 if (item.messageId == null) {
                     const result = await sendMessage(item.chatId, item.text, { company: item.businessContext, standardNotice: true, retries: 1 });
                     if (!result?.ok) throw new Error('Retry send failed');
-                    if (item.bookingId && result.result?.message_id != null) {
+                    const moved = result.result?.chat && String(result.result.chat.id) !== String(item.chatId);
+                    if (item.bookingId && !moved && result.result?.message_id != null) {
                         // Delivery is final. From here on only retry the local write.
                         item.messageId = result.result.message_id;
                         item.attempt = 0;

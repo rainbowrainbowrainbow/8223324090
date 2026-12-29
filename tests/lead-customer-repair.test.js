@@ -59,7 +59,6 @@ function createFakeRepairDb({ leads = [], customers = [], children = [] } = {}) 
         queries,
         async query(sql, params = []) {
             queries.push({ sql, params });
-            if (/SELECT id FROM customers WHERE id = .*FOR UPDATE/i.test(sql)) return { rows: [{ id: params[0] }] };
             if (/^\s*SELECT \*/i.test(sql) && /FROM leads/i.test(sql)) {
                 return {
                     rows: state.leads.filter(row =>
@@ -123,6 +122,9 @@ function createFakeRepairDb({ leads = [], customers = [], children = [] } = {}) 
                 state.links.push(row);
                 return { rows: [row], rowCount: 1 };
             }
+            if (/SELECT id FROM customers[\s\S]*FOR NO KEY UPDATE/i.test(sql)) return { rows: [{ id: params[0] }], rowCount: 1 };
+            if (/FROM customer_child_removals/i.test(sql)) return { rows: [], rowCount: 0 };
+            if (/SET source_kind = \$4, source_payload/i.test(sql)) return { rows: [], rowCount: 0 };
             if (/DELETE FROM customer_children/i.test(sql)) {
                 state.children = state.children.filter(row =>
                     !(Number(row.customer_id) === Number(params[0])

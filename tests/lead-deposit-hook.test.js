@@ -52,6 +52,7 @@ function createPoolFixture({
     depositTaskId = null,
     foreignCustomerCandidate = null,
     initialCustomerChildren = [],
+    customerChildRemovals = [],
     customerChildrenStorageMissing = false,
     customerChildrenCustomerFkMissing = false,
     customerSyncLockTimeout = false,
@@ -161,6 +162,8 @@ function createPoolFixture({
                     rowCount: 1
                 };
             }
+            if (/SELECT id FROM customers[\s\S]*FOR NO KEY UPDATE/i.test(sql)) return { rows: [{ id: params[0] }], rowCount: 1 };
+            if (/FROM customer_child_removals/i.test(sql)) return { rows: customerChildRemovals, rowCount: customerChildRemovals.length };
             if (/DELETE FROM customer_children[\s\S]*AND source_kind = \$3[\s\S]*AND lead_id = \$4/i.test(sql)) {
                 if (customerChildrenStorageMissing) {
                     const err = new Error('relation "customer_children" does not exist');
@@ -446,6 +449,24 @@ test('customer card auto-link ignores same-phone customer from another business 
         const linkInsert = queries.find(query => /INSERT INTO lead_customer_links/i.test(query.text));
         assert.equal(linkInsert.params[2], 8701);
         assert.notEqual(linkInsert.params[2], 7600);
+    });
+});
+
+test('the only child removed on the card does not come back through the old child name field', async () => {
+    const removed = { name: 'Lead Child', birthday: '2019-01-02', ageSnapshot: null, note: null };
+    await withLeadApp({
+        oldStage: 'deal',
+        leadOverrides: { celebrants: [{ name: 'Lead Child', birthday: '2019-01-02' }] },
+        customerChildRemovals: [{ id: 1, source_child: removed, card_child: removed }]
+    }, async ({ request, state, queries, waitForHook }) => {
+        const res = await request({ pipeline_stage: 'deposit_received' });
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        await waitForHook();
+        assert.deepEqual(state.customerChildren, []);
+        const snapshot = queries.find(query => /UPDATE customers\s+SET child_name = CASE/i.test(query.text));
+        assert.equal(snapshot.params[0], null);
+        assert.equal(snapshot.params[4], 'Lead Child');
+        assert.deepEqual(res.data.customer.children, []);
     });
 });
 

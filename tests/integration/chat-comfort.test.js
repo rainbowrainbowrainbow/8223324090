@@ -66,10 +66,30 @@ test('unread mentions and a quoted part', async t => {
             assert.equal(uploaded.metadata.quote.text, 'Synthetic one.');
             assert.equal(uploaded.metadata.file.name, 'synthetic.txt');
 
+            // Every address that returns the reply: the feed, the pinned messages and the search.
+            await pause();
+            const found = await api(a, 'POST', `${chat}/channels/${channelId}/messages`, { content: `Findme ${f.suffix}`, replyTo: original.id, replyQuote: 'Synthetic SECRET two!' });
+            assert.equal(found.status, 201, JSON.stringify(found.data));
+            assert.equal((await api(root, 'POST', `${chat}/channels/${channelId}/pinned`, { messageId: found.data.id })).status, 200);
+            const everywhere = async () => {
+                const lists = [
+                    await api(b, 'GET', `${chat}/channels/${channelId}/messages`),
+                    await api(b, 'GET', `${chat}/channels/${channelId}/pinned`),
+                    await api(b, 'GET', `${chat}/search?q=${encodeURIComponent('Findme ' + f.suffix)}`)
+                ].map(answer => { assert.equal(answer.status, 200); return Array.isArray(answer.data) ? answer.data : answer.data.messages || answer.data.results; });
+                return lists.map(list => { const row = list.find(item => item.id === found.data.id); return [row.metadata?.quote?.text, row.replyContent, row.replyDeleted]; });
+            };
+            const whole = ['Synthetic SECRET two!', 'Synthetic one. Synthetic SECRET two!', false];
+            assert.deepEqual(await everywhere(), [whole, whole, whole]);
+
             assert.equal((await api(root, 'PUT', `${chat}/messages/${original.id}`, { content: 'Synthetic one.' })).status, 200);
             const edited = await read(quoted.id);
             assert.deepEqual([edited.replyContent, edited.metadata], ['Synthetic one.', null], 'words edited out leave the quote');
+            const shorter = [undefined, 'Synthetic one.', false];
+            assert.deepEqual(await everywhere(), [shorter, shorter, shorter]);
             assert.equal((await api(root, 'DELETE', `${chat}/messages/${original.id}`)).status, 200);
+            const nothing = [undefined, null, true];
+            assert.deepEqual(await everywhere(), [nothing, nothing, nothing]);
             const after = await read(uploaded.id);
             assert.deepEqual([after.replyDeleted, after.replyContent, after.metadata.quote], [true, null, undefined]);
             assert.equal(after.metadata.file.name, 'synthetic.txt');

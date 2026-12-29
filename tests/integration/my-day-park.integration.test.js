@@ -204,8 +204,8 @@ test('stores task text revisions and all per-task bulk events in PostgreSQL', {
         assert.equal(user.status, 200, JSON.stringify(user.data));
         nextOwnerId = user.data.user.id;
         for (const [action, extra] of [
-            ['archive', {}], ['restore', {}], ['done', {}],
-            ['assign', { assignTo: nextOwnerId }], ['priority', { priority: 'urgent' }]
+            ['archive', {}], ['restore', {}], ['assign', { assignTo: nextOwnerId }],
+            ['done', {}], ['priority', { priority: 'urgent' }]
         ]) {
             const bulk = await request('POST', '/api/tasks/bulk', { ids: [...ids, ids[0]], action, ...extra }, token);
             assert.equal(bulk.status, 200, `${action}: ${JSON.stringify(bulk.data)}`);
@@ -219,11 +219,11 @@ test('stores task text revisions and all per-task bulk events in PostgreSQL', {
             const events = response.data.history;
             const bulk = events.filter(event => event.meta?.bulk).reverse();
             assert.deepEqual(bulk.map(event => event.actionType), [
-                'task_status_changed', 'task_status_changed', 'task_completed', 'task_owner_reassigned', 'task_priority_changed'
+                'task_status_changed', 'task_status_changed', 'task_owner_reassigned', 'task_completed', 'task_priority_changed'
             ]);
-            assert.deepEqual(bulk.slice(0, 3).map(event => [event.oldValue.status, event.newValue.status]),
+            assert.deepEqual([bulk[0], bulk[1], bulk[3]].map(event => [event.oldValue.status, event.newValue.status]),
                 [['todo', 'archived'], ['archived', 'todo'], ['todo', 'done']]);
-            assert.equal(bulk[2].newValue.ownerUserId, owner.id);
+            assert.equal(bulk[2].newValue.ownerUserId, nextOwnerId);
             assert.equal(bulk[3].newValue.ownerUserId, nextOwnerId);
             assert.deepEqual(bulk[4].oldValue, { priority: 'normal' });
             assert.deepEqual(bulk[4].newValue, { priority: 'urgent' });

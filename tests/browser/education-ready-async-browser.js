@@ -406,7 +406,11 @@ async function main() {
             const actual=await page.locator('[data-education-booking-id]').evaluateAll(cards=>cards.map(card=>card.dataset.educationBookingId).sort());
             const expected=(await pool.query("SELECT id FROM bookings WHERE business_context='dar' AND date='2026-10-02' ORDER BY id")).rows.map(row=>row.id);assert.deepEqual(actual,expected);
             evidence.proofs[`todayABA${lateError?'Error':'Success'}`]={actual,expected,heldOld:rows.filter(row=>row.stage==='old').length,heldCurrent:rows.filter(row=>row.stage==='new').length};
-        }finally{phaseGates.old.resolve();phaseGates.new.resolve();}
+        }finally{
+            phaseGates.old.resolve();phaseGates.new.resolve();
+            // The page may re-read the day at any moment; closing it under a running route.fetch() crashes the process.
+            await page.unrouteAll({behavior:'wait'});
+        }
     }));
     await check('today-current-error-retry-empty',()=>pageFor(async page=>{
         let fail=true;await page.route('**/api/bookings/2026-10-01?*',route=>fail?route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Controlled current date failure'})}):route.continue());

@@ -37,6 +37,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/base.css` | shared-ui | `shared` | active | Global variables, reset, typography, and shared primitives. |
 | `css/booking-summary.css` | bookings | `page-scoped` | active | Printable banquet summary preview and browser print/PDF styles. |
 | `css/catalog.css` | catalogs | `feature-shared` | active | Catalog viewer and print/public catalog styles used by designs and catalog routes. |
+| `css/auto-catalog.css` | catalogs | `page-scoped` | active | Auto catalog preview dialog and A4 print layouts with live CRM prices. |
 | `css/certificate-image-export.css` | certificates | `feature-shared` | active | Shared in-page certificate PNG preview and save/share controls for standalone and legacy CRM flows. |
 | `css/chat-wallpapers.css` | chat | `page-scoped` | active | Eight selectable chat wallpaper themes (inline SVG, light and dark), linked directly by `chat.html`. |
 | `css/chat.css` | chat | `page-scoped-large` | active-large | Team messenger (/chat) styles in one file: chat tokens, layout, messages, attachments, panels, popups, dark mode, and responsive rules. |
@@ -124,6 +125,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/education-schedule.css` | timeline | `shell` | active | Education schedule entry, Today list, filters, and responsive/dark presentation in the shared timeline shell. |
 | `css/category-look.css` | timeline | `shell` | active | Shared colours and icon chip of a product category, by its chosen or default colour. |
 | `css/timeline-board.css` | timeline | `shell` | active | Desktop presentation of the park animator timeline: heading, toolbar, grid frame, event cards and legend. |
+| `css/roadmap.css` | shared-sidebar | `shared` | active | Internal product roadmap overlay, loaded on demand from the profile menu. |
 | `css/timeline.css` | timeline | `shell` | active | Root booking timeline styles. |
 | `css/job-instructions.css` | job-instructions | `page-scoped` | active | Job instructions page styles. |
 | `css/training.css` | training | `page-scoped` | active | Training workspace styles for materials, tests, progress, leaderboard, and onboarding. |

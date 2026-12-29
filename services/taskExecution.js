@@ -23,7 +23,7 @@ const {
 } = require('./taskActionHistory');
 const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
 const { buildTaskAuthorMatch } = require('./taskPersonalScope');
-const { isTerminalOrArchived } = require('./taskAutomationPolicy');
+const { assertTaskOpenForHandover, isTerminalOrArchived, taskActiveWorkSql, taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { assertParkScheduleTaskComplete } = require('./parkScheduleTaskProgress');
 const { businessUserAccessSql } = require('./businessUserAccess');
 const { DEPARTMENT_LABELS, staffPositionSql } = require('./staffPosition');
@@ -625,6 +625,7 @@ async function reassignTaskOwner(taskId, ownerUserId, actor, options = {}) {
         if (task.status === 'cancelled') {
             throw Object.assign(new Error('Задачу скасовано'), { code: 'TASK_NOT_ACTIVE', statusCode: 409 });
         }
+        assertTaskOpenForHandover(task);
         const owner = await getAssignableTaskOwner(ownerUserId, {
             pool: query, actor, businessContext: task.business_context,
             telegramCrmPeerAssignment: options.telegramCrmPeerAssignment === true
@@ -640,10 +641,12 @@ async function reassignTaskOwner(taskId, ownerUserId, actor, options = {}) {
             `UPDATE tasks
              SET owner_user_id = $2,
                  assigned_to = $3,
+                 ${taskOutcomeOwnerChangeSql('$2')},
                  updated_at = NOW(),
                  version = COALESCE(version, 1) + 1
              WHERE id = $1
                AND COALESCE(version, 1) = $4
+               AND ${taskActiveWorkSql('tasks')}
                AND COALESCE(business_context, 'event_genix') = $5
                AND (SELECT set_config('eventgenix.task_assigner_id', COALESCE($6::text, ''), true)) IS NOT NULL
              RETURNING *`,

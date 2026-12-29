@@ -2,9 +2,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { randomBytes } = require('node:crypto');
 const { describe, it, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { Pool } = require('pg');
+const bcrypt = require('bcryptjs');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { pool: appPool, initDatabase } = require('../../db');
 const { runMigrations } = require('../../db/migrate');
@@ -350,6 +352,58 @@ describe('fresh PostgreSQL startup contract', { skip: !enabled }, () => {
             ]);
             await assertWave1SentinelDataPreserved(pool, sentinel);
         } finally {
+            await pool.end();
+        }
+    });
+
+    it('creates no login with a repository password and never changes existing account passwords', async () => {
+        const testDb = requireIsolatedDatabase();
+        const pool = new Pool({
+            connectionString: testDb.url.toString(),
+            ssl: testDb.isLocal ? false : { rejectUnauthorized: false },
+            max: 2
+        });
+        const readAccounts = async () => (await pool.query(
+            'SELECT id, username, password_hash, role, is_active FROM users ORDER BY id'
+        )).rows;
+        const overrides = {
+            BOOTSTRAP_CREATOR_USERNAME: 'admin',
+            BOOTSTRAP_CREATOR_PASSWORD: randomBytes(18).toString('hex'),
+            OPENCLAW_BOOTSTRAP_PASSWORD: randomBytes(18).toString('hex'),
+            ALLOW_LEGACY_USER_PASSWORD_RESET: 'true'
+        };
+        const previousEnv = Object.fromEntries(Object.keys(overrides).map(key => [key, process.env[key]]));
+        const legacyLogins = ['admin', 'Animator', 'openclaw'];
+        const credentialMigrations = ['007_upsert_users_v12_5', '008_add_anna_artem', '009_seed_user_openclaw'];
+        try {
+            // Sentinel rows from the previous test use a non-bcrypt marker, so they are not usable logins.
+            const usableLogins = (await readAccounts()).filter(account => /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(account.password_hash));
+            assert.deepEqual(usableLogins.map(account => account.username), [process.env.TEST_USER],
+                'a fresh database has only the login supplied through the environment');
+
+            for (const username of legacyLogins) {
+                await pool.query(
+                    `INSERT INTO users (username, password_hash, role, name) VALUES ($1, $2, 'viewer', $1)
+                     ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash`,
+                    [username, await bcrypt.hash(randomBytes(18).toString('hex'), 4)]
+                );
+            }
+            const before = await readAccounts();
+
+            // Replay the historical credential steps as if this database had never recorded them.
+            const removed = await pool.query('DELETE FROM schema_migrations WHERE version = ANY($1)', [credentialMigrations]);
+            assert.equal(removed.rowCount, credentialMigrations.length);
+            Object.assign(process.env, overrides);
+            await runSchemaFencedStartup();
+
+            assert.deepEqual(await readAccounts(), before);
+            const replayed = await pool.query('SELECT version FROM schema_migrations WHERE version = ANY($1)', [credentialMigrations]);
+            assert.equal(replayed.rowCount, credentialMigrations.length);
+        } finally {
+            for (const [key, value] of Object.entries(previousEnv)) {
+                if (value === undefined) delete process.env[key];
+                else process.env[key] = value;
+            }
             await pool.end();
         }
     });

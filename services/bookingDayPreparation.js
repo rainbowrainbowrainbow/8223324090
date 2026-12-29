@@ -4,7 +4,7 @@ const { bookingInstant } = require('./bookingTaskRuleDecision');
 const { bookingActionIdentity, listBookingActionTasks, lockBookingTaskBusiness, taskBookingOperation } = require('./bookingTaskOccurrence');
 const { loadRuleBooking } = require('./bookingTaskRulePreview');
 const { taskControlMeta } = require('./taskDetailContract');
-const { isTerminalOrArchived } = require('./taskAutomationPolicy');
+const { isDecidedTaskForDate, isTerminalOrArchived } = require('./taskAutomationPolicy');
 const { SHIFT_TASK_OWNERS_ENABLED } = require('../config/shiftTaskOwners');
 const { assignBookingPreparation } = require('./bookingShiftAssignment');
 const { namesActiveUser, shiftOwnerFields } = require('./shiftTaskOwner');
@@ -91,7 +91,7 @@ async function ensureDayOfBookingPreparation(pool, { businessContext, bookingId,
             for (const task of tasks) {
                 const completedToday = task.status === 'done' && task.completed_at
                     && kyivDay.format(new Date(task.completed_at)) === booking.date;
-                if (!isTerminalOrArchived(task) || completedToday) {
+                if (!isTerminalOrArchived(task) || completedToday || isDecidedTaskForDate(task, booking.date)) {
                     for (const part of parts.get(existingPreparationOperation(task)) || []) covered.add(part);
                 }
             }
@@ -106,7 +106,7 @@ async function ensureDayOfBookingPreparation(pool, { businessContext, bookingId,
                 created = await createTask({
                     ...taskFields,
                     businessContext, date: booking.date, source_type: 'booking', source_id: booking.id,
-                    control_meta: { ...taskFields.control_meta, bookingAction: bookingActionIdentity(remainingOperation, booking) }
+                    control_meta: { ...taskFields.control_meta, eventDate: booking.date, bookingAction: bookingActionIdentity(remainingOperation, booking) }
                 }, { pool: client, afterCommit });
             }
         }

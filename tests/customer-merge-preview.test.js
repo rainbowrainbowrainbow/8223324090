@@ -1,7 +1,9 @@
 'use strict';
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { CustomerMergeError, validateMergeInput, mergeIdentities, customerProfileConflicts,
+const fs = require('node:fs');
+const path = require('node:path');
+const { CUSTOMER_MERGE_RELATIONS, CustomerMergeError, validateMergeInput, mergeIdentities, customerProfileConflicts,
     readMergeSchema, publicCustomerMergePlan, previewCustomerMerge } = require('../services/customerMerge');
 
 test('merge preview rejects malformed pairs and business contexts before acquiring a client', async () => {
@@ -152,4 +154,26 @@ test('merge apply validates the pair before a client and refuses a blocked revie
     assert.equal(queries.at(-1), 'ROLLBACK');
     assert.ok(!queries.some(sql => /^\s*(UPDATE|DELETE|INSERT)\b/.test(sql)));
     assert.equal(released, 1);
+});
+
+test('every table that refers to a customer is known to the merge', () => {
+    // One unknown table blocks every merge, so a new migration must also decide
+    // in CUSTOMER_MERGE_RELATIONS what happens to its rows.
+    const dbRoot = path.join(__dirname, '../db');
+    const migrations = path.join(dbRoot, 'migrations');
+    const sql = [path.join(dbRoot, 'index.js'), ...fs.readdirSync(migrations).filter(name => name.endsWith('.sql')).sort()
+        .map(name => path.join(migrations, name))].map(file => fs.readFileSync(file, 'utf8')).join('\n;\n')
+        .replace(/--[^\n]*/g, '');
+    const refersToCustomer = body => /\bcustomer_id\b\s+(?:int|bigint|text|varchar)/i.test(body)
+        || /REFERENCES\s+(?:public\.)?customers\b/i.test(body)
+        || (/\bsource_entity_type\b/i.test(body) && /\bsource_entity_id\b/i.test(body));
+    const found = new Set();
+    const pattern = /\b(CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:ONLY\s+)?(?:public\.)?"?(\w+)"?([^;]*)/gi;
+    for (const [, action, table, body] of sql.matchAll(pattern)) {
+        if (/^DROP/i.test(action)) found.delete(table);
+        else if (refersToCustomer(body)) found.add(table);
+    }
+    const known = new Set(CUSTOMER_MERGE_RELATIONS.map(relation => relation.table));
+    assert.ok(found.size >= 15, 'the scan must still see the existing tables: ' + [...found].sort().join(', '));
+    assert.deepEqual([...found].filter(table => !known.has(table)).sort(), []);
 });

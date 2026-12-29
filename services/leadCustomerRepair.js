@@ -15,6 +15,7 @@ const {
     replaceCustomerChildren,
     buildCustomerChildrenProjection,
     buildLegacyChildSnapshot,
+    savedChildName,
     validateChildBirthday
 } = require('./customerChildren');
 
@@ -568,6 +569,8 @@ async function syncLeadCelebrantsToCustomerChildren(queryable, lead = {}, custom
          SET child_name = CASE
                  WHEN lead_id = $4 THEN $1
                  WHEN NULLIF(child_name, '') IS NULL THEN $1
+                 -- The name came from this lead and may have been removed on the card.
+                 WHEN LOWER(BTRIM(child_name)) = LOWER(BTRIM($5::text)) THEN $1
                  ELSE child_name
              END,
              updated_at = CASE
@@ -577,7 +580,7 @@ async function syncLeadCelebrantsToCustomerChildren(queryable, lead = {}, custom
          WHERE id = $2
            AND ${normalizedBusinessContextSql('business_context')} = $3
          RETURNING *`,
-        [legacyChildSnapshot.childName || null, customerId, context, leadId]
+        [savedChildName(savedChildren, legacyChildSnapshot.childName, context), customerId, context, leadId, legacyChildSnapshot.childName]
     );
     const nextCustomer = updated.rows[0] || customer;
     nextCustomer.children = buildCustomerChildrenProjection(nextCustomer, savedChildren);

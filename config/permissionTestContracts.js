@@ -403,8 +403,18 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     }),
     // access-fix:dashboard — end
     // access-fix:legacy-roles — begin
-    ...legacyRoleActionContracts()
+    ...legacyRoleActionContracts(),
     // access-fix:legacy-roles — end
+    'roadmap.view': actionContract('roadmap.view', {
+        frontendScenario: '«Дорожня карта» appears in the profile menu for the platform owner only',
+        backendScenario: 'GET /api/roadmap answers the creator; other roles get 403, a signed-out person 401',
+        sensitive: true, testFiles: ['tests/product-roadmap.test.js']
+    }),
+    'roadmap.manage': actionContract('roadmap.manage', {
+        frontendScenario: 'upload and restore buttons inside the roadmap follow canManage of the answer',
+        backendScenario: 'PUT /api/roadmap and POST /api/roadmap/restore: creator only, other roles get 403',
+        mutation: true, sensitive: true, testFiles: ['tests/product-roadmap.test.js']
+    })
 });
 
 // Former requireRole/requireMinRole gates (AC-21/AC-37). Each key guards the routes

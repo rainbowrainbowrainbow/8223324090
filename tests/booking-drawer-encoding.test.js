@@ -749,7 +749,7 @@ test('booking drawer controls keep reliable hit targets and footer spacing', () 
     assert.match(kitchenMenuImagesJs, /"menu_2026_021_item":\s*"products\/menu-998\.png"/);
     assert.match(kitchenMenuImagesJs, /"menu_2026_026_item":\s*"products\/menu-999\.png"/);
     assert.match(kitchenMenuImagesJs, /"menu_2026_064_item":\s*"products\/menu-997\.png"/);
-    assert.match(kitchenMenuImagesJs, /"menu_2026_073_item":\s*"products\/menu-999\.png"/);
+    assert.match(kitchenMenuImagesJs, /"menu_2026_073_item":\s*"products\/menu-073\.jpg"/);
     assert.match(kitchenMenuImagesJs, /"MENU-026":\s*"products\/menu-026\.jpg"/);
     assert.match(kitchenMenuImagesJs, /"CAKE-06":\s*"products\/cake-06\.jpg"/);
     assert.doesNotMatch(kitchenMenuImagesJs, /"menu_2026_031_item"\s*:/);

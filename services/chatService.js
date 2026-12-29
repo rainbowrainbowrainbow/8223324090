@@ -69,7 +69,8 @@ const REPLY_JOIN = `LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.cha
 function messageMetadata(row, quoteHidden) {
     const metadata = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
     if (!metadata || !metadata.quote) return metadata || null;
-    if (!quoteHidden && (row.reply_content === undefined || quotedPart(row.reply_content, metadata.quote.text))) return metadata;
+    // A query that did not read the original (REPLY_FIELDS) cannot vouch for the quote either.
+    if (!quoteHidden && quotedPart(row.reply_content, metadata.quote.text)) return metadata;
     const { quote, ...rest } = metadata; // words taken out of the original leave its quotes too
     return Object.keys(rest).length ? rest : null;
 }
@@ -1202,11 +1203,13 @@ async function unpinMessage(channelId, messageId) {
 async function getPinnedMessages(channelId, userId = null) {
     const result = await pool.query(`
         SELECT cm.*, u.username, u.name AS display_name,
-                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, cp.pinned_at, pu.username AS pinned_by_username
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, cp.pinned_at, pu.username AS pinned_by_username,
+            ${REPLY_FIELDS}
         FROM chat_pinned cp
         JOIN chat_messages cm ON cm.id = cp.message_id
         JOIN users u ON u.id = cm.user_id
         JOIN users pu ON pu.id = cp.pinned_by
+        ${REPLY_JOIN}
         WHERE cp.channel_id = $1 AND cm.channel_id = cp.channel_id AND cm.deleted_at IS NULL
           AND cm.is_scheduled IS DISTINCT FROM TRUE AND ${visibleCardSql('cm', '$2::int')}
         ORDER BY cp.pinned_at DESC
@@ -1455,11 +1458,13 @@ async function searchMessages(userId, query, channelId, filters = {}) {
 
     const result = await pool.query(`
         SELECT cm.*, u.username, u.name AS display_name,
-                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, c.name AS channel_name, c.slug AS channel_slug
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, c.name AS channel_name, c.slug AS channel_slug,
+            ${REPLY_FIELDS}
         FROM chat_messages cm
         JOIN users u ON u.id = cm.user_id
         JOIN chat_channels c ON c.id = cm.channel_id
         JOIN chat_channel_members ccm ON ccm.channel_id = cm.channel_id AND ccm.user_id = $1
+        ${REPLY_JOIN}
         WHERE cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE AND cm.content ILIKE $2${extraFilters}
           AND ${visibleCardSql('cm', '$1')}
         ORDER BY cm.created_at DESC

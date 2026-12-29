@@ -368,3 +368,28 @@ test('a failed phone check says so instead of looking like "no duplicates" (Т7-
     assert.equal(hint.hidden, false);
     assert.match(hint.textContent, /Не вдалося перевірити/);
 });
+
+test('a child that may not be removed returns to the form with all its data', async t => {
+    const { context, state, doc, notices } = page(t);
+    const children = [
+        { id: 1, name: 'QA Child 1', birthday: '2018-01-02', dietaryTags: ['nuts'], dietaryNote: 'QA note' },
+        { id: 2, name: 'QA Child 2', birthday: '2019-01-02' }
+    ];
+    context.openEditModal({ id: 4, name: 'QA Client', source: 'instagram', children, tags: [] });
+    context.bindCustomerEditChildrenTools();
+    context.updateCustomerEditingChild(1, 'note', 'typed before saving');
+    doc.querySelector('[data-child-remove="0"]').click();
+    assert.equal(state.editingChildren.length, 1);
+    Object.assign(context, {
+        validateCustomerContacts: () => true,
+        fetch: async () => ({ ok: false, status: 409, json: async () => ({ error: 'QA reason.', code: 'CUSTOMER_CHILD_IN_USE', details: { childId: 1 } }) })
+    });
+    await context.handleSave();
+    const rows = JSON.parse(JSON.stringify(state.editingChildren));
+    assert.deepEqual(rows.map(row => [row.id, row.name, row.birthday, row.dietaryTags, row.dietaryNote, row.note]), [
+        [1, 'QA Child 1', '2018-01-02', ['nuts'], 'QA note', ''],
+        [2, 'QA Child 2', '2019-01-02', [], '', 'typed before saving']
+    ]);
+    assert.equal(doc.getElementById('editChildName0').value, 'QA Child 1');
+    assert.match(notices.at(-1)[0], /QA reason\. .*повернуто/);
+});

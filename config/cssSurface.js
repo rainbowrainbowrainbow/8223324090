@@ -143,6 +143,8 @@ const CSS_SURFACE = [
         status: 'active',
         reason: 'Catalog viewer and print/public catalog styles used by designs and catalog routes.'
     },
+    { file: 'css/auto-catalog.css', owner: 'catalogs', category: 'page-scoped', status: 'active',
+        reason: 'Auto catalog preview dialog and A4 print layouts with live CRM prices.' },
     {
         file: 'css/certificate-image-export.css',
         owner: 'certificates',
@@ -691,6 +693,13 @@ const CSS_SURFACE = [
         category: 'shell',
         status: 'active',
         reason: 'Desktop presentation of the park animator timeline: heading, toolbar, grid frame, event cards and legend.'
+    },
+    {
+        file: 'css/roadmap.css',
+        owner: 'shared-sidebar',
+        category: 'shared',
+        status: 'active',
+        reason: 'Internal product roadmap overlay, loaded on demand from the profile menu.'
     },
     {
         file: 'css/timeline.css',

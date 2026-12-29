@@ -5886,7 +5886,7 @@ test('kitchen menu image manifest uses deploy-stable ASCII paths that exist', ()
     assert.equal(manifest.byId['menu_2026_021_item'], 'products/menu-998.png');
     assert.equal(manifest.byId['menu_2026_026_item'], 'products/menu-999.png');
     assert.equal(manifest.byId['menu_2026_064_item'], 'products/menu-997.png');
-    assert.equal(manifest.byId['menu_2026_073_item'], 'products/menu-999.png');
+    assert.equal(manifest.byId['menu_2026_073_item'], 'products/menu-073.jpg');
     assert.equal(manifest.byCode['MENU-026'], 'products/menu-026.jpg');
     assert.equal(manifest.byCode['CAKE-06'], 'products/cake-06.jpg');
     assert.equal(manifest.byId['menu_2026_031_item'], undefined);

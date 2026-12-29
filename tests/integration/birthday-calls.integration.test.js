@@ -266,6 +266,35 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         assert.equal((await blank[1].due()).length, 1);
     });
 
+    await t.test('a number on more than three cards belongs to nobody: every card is a family of its own', async () => {
+        const first = await family([kid('Alpha', 20)]);
+        const others = [];
+        for (const name of ['Beta', 'Gamma']) others.push(await family([kid(name, 20)], { phone: first.phone }));
+        assert.equal((await first.queue()).cards[0].otherCards.length, 2, 'three cards are still one family');
+        others.push(await family([kid('Delta', 20)], { phone: first.phone }));
+        assert.deepEqual([(await first.queue()).cards[0].otherCards, await first.due()], [[], [['Alpha']]]);
+        await first.say('refused', refuse, { neverCall: true });
+        const { rows: [{ count }] } = await db.query('SELECT COUNT(*)::int AS count FROM customer_call_optouts WHERE customer_id = ANY($1::int[])', [[first, ...others].map(f => f.id)]);
+        assert.equal(count, 1);
+        assert.deepEqual(await first.due(), []);
+        for (const f of others) assert.equal((await f.due()).length, 1);
+        await calls.recordQueueEntries(db, { today: real, leadDays: 30 });
+        assert.deepEqual([(await first.saved()).length, (await others[2].saved()).length], [1, 1]);
+        await others[0].say('no_answer');
+        const party = await first.booking(addDays(real, 100));
+        await assert.rejects(tx(client => saveBookingChildren(client, {
+            bookingId: party, businessContext: PARK, customerId: first.id, choice: { childIds: [1, 2], notBirthday: false }
+        })), { status: 409 });
+        const stranger = Number((await others[0].rows())[0].id);
+        await assert.rejects(tx(client => saveBookingChildren(client, {
+            bookingId: party, businessContext: PARK, customerId: first.id, choice: { childIds: [stranger], notBirthday: false }
+        })), { status: 409 });
+        await calls.allowBirthdayCalls(db, { customerId: others[0].id });
+        assert.deepEqual(await first.due(addDays(real, 1)), [], 'a stranger with the same number lifts nothing');
+        const stub = [await family([kid('Alpha', 20)], { phone: '+380000000000' }), await family([kid('Beta', 20)], { phone: '0000000000' })];
+        assert.deepEqual((await stub[0].queue()).cards[0].otherCards, [], 'a stub of equal digits');
+    });
+
     await t.test('a party on one card answers for the child on the other', async () => {
         const [one, two] = await twoCards([kid('Alpha', 20)], [kid('Alpha', 20), kid('Beta', 22)]);
         const party = await one.booking(addDays(real, 21));
@@ -287,8 +316,17 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         assert.deepEqual([...await one.saved(), ...await two.saved()].map(row => row.attempts), [1, 1]);
     });
 
+    await t.test('a visit is only the game zone and its duration, in any database locale', async () => {
+        const visit = ['Ігрова зона', 'ІГРОВА ЗОНА', ' ігрова кімната ', 'Iгрова зона', 'Ігрова зона 2 год', 'Ігрова зона (1,5 години)', 'Ігрова зона — 120 хв.', '2 години ігрової зони'];
+        const party = ['День народження в ігровій зоні', 'Квест + ігрова зона', 'Ігрова зона + квест', 'Ігрова програма', 'Ігрова зона, день народження', 'Ігрова зона Марко', ''];
+        for (const collation of ['C', 'default']) {
+            const { rows } = await db.query(`SELECT name FROM UNNEST($1::text[]) AS name WHERE name COLLATE "${collation}" ~ $2`, [[...visit, ...party], calls.GAME_ZONE_NAME]);
+            assert.deepEqual(rows.map(row => row.name), visit, collation);
+        }
+    });
+
     await t.test('a game zone visit is not a party: not for the queue, not for the results, not for "warm"', async () => {
-        for (const program of ['Ігрова зона', 'ІГРОВА ЗОНА, 2 години', 'Візит в ігрову кімнату']) {
+        for (const program of ['Ігрова зона', 'ІГРОВА ЗОНА, 2 години']) {
             const f = await family([kid('Alpha', 20)]);
             await f.booking(addDays(real, -50), { program });
             await f.booking(addDays(real, 21), { program });
@@ -300,6 +338,11 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
             const root = await f.booking(addDays(real, 22), { program });
             await f.booking(addDays(real, 22), { linkedTo: root, program: 'QA Quest' });
             assert.equal(await items(), 1, 'a visit with a quest attached is a party');
+        }
+        for (const program of ['День народження в ігровій зоні', 'Квест + ігрова зона', 'Ігрова зона + квест', 'Ігрова програма']) {
+            const f = await family([kid('Alpha', 20)]);
+            await f.booking(addDays(real, 21), { program });
+            assert.deepEqual(await f.due(), [], program);
         }
         const kitchen = await family([kid('Alpha', 20)]);
         const id = await kitchen.booking(addDays(real, 21), { program: 'Ігрова зона' });
@@ -448,8 +491,12 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
             await make(), await make(f => f.say('refused', refuse)), await make(f => f.booking(addDays(real, 7))),
             await make(f => f.say('no_answer', {}, { neverCall: true }))
         ];
+        const elsewhere = await family([kid('Alpha', 7)], { ctx: 'maysternya_doli' });
         const rows = list.map(f => ({ id: f.id, child_name: 'Alpha', child_birthday: born(7) }));
         assert.deepEqual((await calls.filterBirthdayReminder(db, rows, { today: real, leadDays: 30 })).map(row => row.id), [list[0].id]);
+        assert.deepEqual((await calls.dropNeverCall(db, rows)).map(row => row.id), list.slice(0, 3).map(f => f.id), 'also while the calls are off');
+        const foreign = [{ id: elsewhere.id, child_name: 'Alpha', child_birthday: born(7) }];
+        assert.equal((await calls.filterBirthdayReminder(db, foreign, { today: real, leadDays: 30 })).length, 1, 'other businesses keep their reminder');
     });
 
     await t.test('the day has one task; closing it does not bring another', async () => {

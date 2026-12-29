@@ -303,8 +303,10 @@ describe('static-only scheduler job behavior coverage', () => {
                 child_birthday: '2020-06-29',
                 total_bookings: 3,
                 total_spent: 1200
-            }
+            },
+            { id: 8, name: 'Never Call Parent', phone: '+380000000008', child_name: 'Other Child', child_birthday: '2020-06-29' }
         ]));
+        onQuery('families that asked never to call', queryIncludes('customer_call_optouts'), () => rows([{ id: 8 }]));
         const scheduler = loadScheduler();
 
         await scheduler.checkBirthdayGreetings();
@@ -312,6 +314,8 @@ describe('static-only scheduler job behavior coverage', () => {
 
         assert.equal(state.sends.length, 1);
         assert.match(state.sends[0].text, /ДНІ НАРОДЖЕННЯ СЬОГОДНІ/);
+        assert.match(state.sends[0].text, /Test Parent/);
+        assert.doesNotMatch(state.sends[0].text, /Never Call Parent/);
         assert.equal(state.queries.filter(query => query.text.includes('WITH birthday_sources AS')).length, 1);
     });
 

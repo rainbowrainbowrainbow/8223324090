@@ -13,7 +13,7 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { birthdayChildrenSql, activeBirthdayChildSql } = require('./customerBirthdaySegments');
 const { ageOnDate, birthdayInYear, daysUntilBirthday, daysUntilBirthdaySql, kyivDate } = require('./birthdayDates');
 const { childIdentityName } = require('./customerChildren');
-const { familyKeySql, sameBusinessSql, familyCustomerIds } = require('./customerFamily');
+const { familyPhoneSql, familyCardsSql, sameBusinessSql, findFamily } = require('./customerFamily');
 
 const BIRTHDAY_CALLS_CONTEXT = DEFAULT_BUSINESS_CONTEXT;
 const ENABLED_KEY = 'birthday_calls_enabled';
@@ -29,8 +29,14 @@ const PARTY_WINDOW_DAYS = 30;
 const CREDIT_DAYS = 60;
 const MAX_ATTEMPTS = 3;
 const LIST_LIMIT = 100;
-// "Ігрова зона", "ігрову кімнату". Every letter in both cases: the database may not know Cyrillic case.
-const GAME_ZONE_NAME = '[ІіIi][Гг][Рр][Оо][Вв][[:alpha:]]*[[:space:]]+([Зз][Оо][Нн]|[Кк][Іі][Мм][Нн])';
+// Every letter in both cases: the database may not know Cyrillic case.
+const anyCase = word => [...word].map(char => `[${char === 'і' ? 'іiІI' : char + char.toUpperCase()}]`).join('');
+const oneOf = words => `(${words.map(anyCase).join('|')})`;
+const NOT_WORDS = '[0-9[:space:]\u00a0.,:;()+–—/\\\\-]';
+const DURATION = oneOf(['годинами', 'година', 'години', 'годину', 'годин', 'год', 'г', 'хвилина', 'хвилини', 'хвилину', 'хвилин', 'хв']);
+// The whole name is the game zone and, at most, how long: "Ігрова зона", "Ігрова кімната, 2 години".
+const GAME_ZONE_NAME = `^${NOT_WORDS}*(${DURATION}${NOT_WORDS}+)?${anyCase('ігров')}${oneOf(['а', 'у', 'ої', 'ій'])}[[:space:]\u00a0]+`
+    + `(${anyCase('зон')}${oneOf(['а', 'у', 'и', 'і'])}|${anyCase('кімнат')}${oneOf(['а', 'у', 'и', 'і'])})(${NOT_WORDS}+${DURATION})*${NOT_WORDS}*$`;
 
 const RESULTS = Object.freeze(['booked', 'thinking', 'no_answer', 'refused', 'wrong_number']);
 const TALK_RESULTS = Object.freeze(['booked', 'thinking', 'refused']);
@@ -90,13 +96,15 @@ async function saveBirthdayCallSettings(query, { enabled, leadDays }) {
 
 // ---------------------------------------------------------------- reading
 
-async function loadRows(query, { businessContext, today, leadDays, cardIds }) {
+async function loadRows(query, { businessContext, today, leadDays, family }) {
     const params = [businessContext, today, leadDays + SHARED_CALL_DAYS];
-    const only = cardIds ? `AND c.id = ANY($${params.push(cardIds)}::int[])` : '';
+    // One family that is already known needs only its own cards.
+    const cards = family ? `SELECT id, name, phone, instagram, $${params.push(family.key)}::text AS family FROM customers c
+            WHERE ${sameBusinessSql('c', '$1')} AND archived_at IS NULL AND id = ANY($${params.push(family.customerIds)}::int[])`
+        : `SELECT * FROM (${familyCardsSql('$1')}) every WHERE archived_at IS NULL`;
     const { rows } = await query.query(
         `WITH cards AS MATERIALIZED (
-            SELECT c.id, c.name, c.phone, c.instagram, ${familyKeySql('c')} AS family
-            FROM customers c WHERE ${sameBusinessSql('c', '$1')} AND c.archived_at IS NULL ${only}
+            ${cards}
          ), kids AS MATERIALIZED (
             SELECT cards.family, c.id AS customer_id, bd.id AS child_id, bd.name, bd.birthday, bd.sort_order,
                    ${daysUntilBirthdaySql('bd.birthday', '$2::date')} AS days_left
@@ -143,7 +151,7 @@ async function loadRows(query, { businessContext, today, leadDays, cardIds }) {
              ORDER BY b.date, b.id`, [...scope, today]),
         await query.query(
             // An archived card of the family still says "never call".
-            `SELECT DISTINCT o.customer_id, ${familyKeySql('c')} AS family
+            `SELECT DISTINCT o.customer_id, ${familyPhoneSql('c')} AS family
              FROM customer_call_optouts o JOIN customers c ON c.id = o.customer_id WHERE o.business_context = $1`, [businessContext]),
         await query.query(
             `SELECT b.customer_id, COUNT(DISTINCT b.date)::int AS count, MAX(NULLIF(BTRIM(b.date), '')::date)::text AS last_date,
@@ -241,7 +249,7 @@ function strictestCall(calls) {
 function buildFamilies(data, { today, leadDays }) {
     const byCard = Object.fromEntries(['undated', 'calls', 'events', 'bookings', 'visits']
         .map(name => [name, Map.groupBy(data[name], row => Number(row.customer_id))]));
-    const optouts = new Set(data.optouts.flatMap(row => [Number(row.customer_id), row.family]));
+    const optouts = new Set(data.optouts.flatMap(row => [Number(row.customer_id), row.family]).filter(Boolean));
     const children = Map.groupBy(data.children, row => row.family);
     return [...Map.groupBy(data.rows, row => row.family)].map(([key, rows]) => {
         const cards = [...new Map(rows.map(row => [Number(row.customer_id), {
@@ -283,7 +291,7 @@ function buildFamilies(data, { today, leadDays }) {
             entry.open = !entry.final && !entry.askParty && !(entry.nextCallOn > today);
         }
         return {
-            ...main, customerIds: cards.map(card => card.customerId),
+            ...main, key, customerIds: cards.map(card => card.customerId),
             otherCards: cards.filter(card => card !== main).map(({ customerId, name }) => ({ customerId, name })),
             temperature: visits ? 'warm' : 'cold', lastParty: visits ? { date: visits.last_date, program: visits.last_program } : null,
             pastParties: of('visits').reduce((sum, row) => sum + row.count, 0),
@@ -303,8 +311,8 @@ function splitCalls(family) {
     return groups;
 }
 
-async function loadFamilies(query, { businessContext = BIRTHDAY_CALLS_CONTEXT, today = kyivDate(), leadDays, cardIds = null }) {
-    const options = { businessContext, today, leadDays, cardIds };
+async function loadFamilies(query, { businessContext = BIRTHDAY_CALLS_CONTEXT, today = kyivDate(), leadDays, family = null }) {
+    const options = { businessContext, today, leadDays, family };
     return buildFamilies(await loadRows(query, options), options);
 }
 
@@ -349,14 +357,14 @@ const byTurn = (a, b) => Number(b.temperature === 'warm') - Number(a.temperature
 
 async function listMissingBirthdays(query, { businessContext }) {
     const { rows } = await query.query(
-        `SELECT cc.id AS child_id, cc.name, c.id AS customer_id, c.name AS customer_name, COUNT(*) OVER ()::int AS total
+        `WITH cards AS MATERIALIZED (${familyCardsSql('$1')})
+         SELECT cc.id AS child_id, cc.name, c.id AS customer_id, c.name AS customer_name, COUNT(*) OVER ()::int AS total
          FROM customer_children cc JOIN customers c ON c.id = cc.customer_id AND c.archived_at IS NULL
           AND COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = cc.business_context
          WHERE cc.business_context = $1 AND cc.birthday IS NULL AND NULLIF(BTRIM(cc.name), '') IS NOT NULL
            AND ${activeBirthdayChildSql('cc')}
-           AND c.id NOT IN (SELECT customer_id FROM customer_call_optouts WHERE business_context = $1)
-           AND ${familyKeySql('c')} NOT IN (SELECT ${familyKeySql('oc')} FROM customer_call_optouts o JOIN customers oc ON oc.id = o.customer_id
-                                            WHERE o.business_context = $1)
+           AND c.id NOT IN (SELECT id FROM cards WHERE family IN (
+               SELECT cards.family FROM cards JOIN customer_call_optouts o ON o.customer_id = cards.id AND o.business_context = $1))
          ORDER BY c.updated_at DESC NULLS LAST, cc.id LIMIT 20`, [businessContext]
     );
     return {
@@ -367,9 +375,10 @@ async function listMissingBirthdays(query, { businessContext }) {
 
 async function listNeverCall(query, { businessContext }) {
     const { rows } = await query.query(
-        `SELECT MIN(c.id) AS customer_id, (ARRAY_AGG(c.name ORDER BY c.id))[1] AS name FROM customer_call_optouts o
-         JOIN customers c ON c.id = o.customer_id AND ${sameBusinessSql('c', '$1')}
-         WHERE o.business_context = $1 GROUP BY ${familyKeySql('c')} ORDER BY MIN(o.created_at) DESC LIMIT ${LIST_LIMIT}`, [businessContext]
+        `WITH cards AS MATERIALIZED (${familyCardsSql('$1')})
+         SELECT MIN(c.id) AS customer_id, (ARRAY_AGG(c.name ORDER BY c.id))[1] AS name
+         FROM customer_call_optouts o JOIN cards c ON c.id = o.customer_id
+         WHERE o.business_context = $1 GROUP BY c.family ORDER BY MIN(o.created_at) DESC LIMIT ${LIST_LIMIT}`, [businessContext]
     );
     return rows.map(row => ({ customerId: Number(row.customer_id), name: row.name }));
 }
@@ -448,12 +457,14 @@ async function ensureCalls(client, { businessContext, entry }) {
 const callChanged = () => new BirthdayCallError('Список уже змінився. Оновіть сторінку й перевірте ще раз.', 409, 'BIRTHDAY_CALL_CHANGED');
 
 /** Locks the cards of the family, always in the same order, and reads the family again. */
-async function loadLockedFamily(client, { businessContext, today, leadDays, cardIds }) {
-    await client.query('SELECT id FROM customers WHERE id = ANY($1::int[]) ORDER BY id FOR NO KEY UPDATE', [cardIds]);
-    const families = await loadFamilies(client, { businessContext, today, leadDays, cardIds });
-    // Nobody to call, or a phone changed meanwhile.
-    if (families.length !== 1 || families[0].customerIds.length !== cardIds.length) throw callChanged();
-    return families[0];
+async function loadLockedFamily(client, { businessContext, today, leadDays, family }) {
+    const { rows } = await client.query(
+        `SELECT id FROM customers c WHERE id = ANY($1::int[]) AND archived_at IS NULL
+           AND $2 IN ('card:' || id, ${familyPhoneSql('c')}) ORDER BY id FOR NO KEY UPDATE`, [family.customerIds, family.key]);
+    const [current] = await loadFamilies(client, { businessContext, today, leadDays, family });
+    // Nobody to call, or a card changed meanwhile.
+    if (!current || rows.length !== family.customerIds.length) throw callChanged();
+    return current;
 }
 
 function normalizeAnswer(input, { today, entry }) {
@@ -503,9 +514,9 @@ async function saveAnswer(client, { records, answer, today, actor }) {
  */
 async function recordBirthdayCall(client, { businessContext = BIRTHDAY_CALLS_CONTEXT, today = kyivDate(), leadDays, customerId, answers, neverCall = false, actor }) {
     if (!Array.isArray(answers) || !answers.length) throw new BirthdayCallError('Оберіть, як пройшов дзвінок.');
-    const cardIds = await familyCustomerIds(client, { businessContext, customerId });
-    if (!cardIds.includes(Number(customerId))) throw new BirthdayCallError('Клієнта не знайдено.', 404, 'CUSTOMER_NOT_FOUND');
-    const family = await loadLockedFamily(client, { businessContext, today, leadDays, cardIds });
+    const known = await findFamily(client, { businessContext, customerId });
+    if (!known?.customerIds.includes(Number(customerId))) throw new BirthdayCallError('Клієнта не знайдено.', 404, 'CUSTOMER_NOT_FOUND');
+    const family = await loadLockedFamily(client, { businessContext, today, leadDays, family: known });
     const callDue = splitCalls(family).filter(entries => entries.some(entry => entry.due || entry.answeredToday)).flat();
     const seen = new Set();
     for (const input of answers) {
@@ -528,8 +539,8 @@ async function recordBirthdayCall(client, { businessContext = BIRTHDAY_CALLS_CON
 
 /** "Дозволити дзвінки": the one deliberate action that lifts "never call", for every card of the family. */
 async function allowBirthdayCalls(client, { businessContext = BIRTHDAY_CALLS_CONTEXT, customerId }) {
-    const ids = await familyCustomerIds(client, { businessContext, customerId, archived: true });
-    await client.query('DELETE FROM customer_call_optouts WHERE business_context = $1 AND customer_id = ANY($2::int[])', [businessContext, ids]);
+    const family = await findFamily(client, { businessContext, customerId });
+    await client.query('DELETE FROM customer_call_optouts WHERE business_context = $1 AND customer_id = ANY($2::int[])', [businessContext, family?.allIds || []]);
 }
 
 /** Children whose time has come get a record, so the group and the entry day are fixed. */
@@ -538,11 +549,11 @@ async function recordQueueEntries(db, { businessContext = BIRTHDAY_CALLS_CONTEXT
     const families = (await loadFamilies(db, { businessContext, today, leadDays }))
         .filter(family => !family.neverCall && family.entries.some(needsRecord));
     let created = 0;
-    for (const { customerIds: cardIds } of families) {
+    for (const { key, customerIds } of families) {
         const client = await db.connect();
         try {
             await client.query('BEGIN');
-            const family = await loadLockedFamily(client, { businessContext, today, leadDays, cardIds });
+            const family = await loadLockedFamily(client, { businessContext, today, leadDays, family: { key, customerIds } });
             for (const entry of family.neverCall ? [] : family.entries.filter(needsRecord)) {
                 await ensureCalls(client, { businessContext, entry });
                 created += 1;
@@ -561,11 +572,27 @@ async function recordQueueEntries(db, { businessContext = BIRTHDAY_CALLS_CONTEXT
 
 // ---------------------------------------------------------------- 7-day reminder
 
+/** Rows with a customer id, without the families that asked never to call. Works also while the calls are off. */
+async function dropNeverCall(query, rows, { businessContext = BIRTHDAY_CALLS_CONTEXT } = {}) {
+    if (!rows.length) return rows;
+    const { rows: found } = await query.query(
+        `WITH cards AS MATERIALIZED (${familyCardsSql('$1')})
+         SELECT id FROM cards WHERE family IN (
+             SELECT cards.family FROM cards JOIN customer_call_optouts o ON o.customer_id = cards.id AND o.business_context = $1)`, [businessContext]
+    );
+    const never = new Set(found.map(row => Number(row.id)));
+    return rows.filter(row => !never.has(Number(row.id)));
+}
+
 /** Drops children who are booked, refused or must never be called from the team reminder. */
 async function filterBirthdayReminder(query, rows, { businessContext = BIRTHDAY_CALLS_CONTEXT, today = kyivDate(), leadDays }) {
     if (!rows.length) return rows;
     const families = new Map((await loadFamilies(query, { businessContext, today, leadDays })).flatMap(family => family.customerIds.map(id => [id, family])));
+    const { rows: ours } = await query.query(
+        `SELECT id FROM customers c WHERE id = ANY($2::int[]) AND ${sameBusinessSql('c', '$1')}`, [businessContext, rows.map(row => Number(row.id))]);
+    const known = new Set(ours.map(row => Number(row.id)));
     return rows.filter(row => {
+        if (!known.has(Number(row.id))) return true;
         const family = families.get(Number(row.id));
         if (!family || family.neverCall) return false;
         const name = childIdentityName({ name: row.child_name });
@@ -584,40 +611,49 @@ async function filterBirthdayReminder(query, rows, { businessContext = BIRTHDAY_
  */
 async function getBirthdayCallResults(query, { businessContext = BIRTHDAY_CALLS_CONTEXT, from, to }) {
     if (!isDate(from) || !isDate(to) || from > to) throw new BirthdayCallError('Оберіть період.');
-    const answers = `SELECT DISTINCT ON (e.call_id, e.call_day) e.call_id, e.call_day, e.result, e.refusal_reason, k.temperature,
-            ${familyKeySql('c')} AS family
-        FROM birthday_call_events e JOIN birthday_calls k ON k.id = e.call_id JOIN customers c ON c.id = k.customer_id
-        WHERE k.business_context = $1 AND e.result <> 'wrong_number' ORDER BY e.call_id, e.call_day, e.id DESC`;
-    const talks = `SELECT family, call_day, MAX(temperature) AS temperature FROM (${answers}) a
-        WHERE result = ANY($2::text[]) GROUP BY family, call_day`;
-    const parties = `SELECT ${familyKeySql('c')} AS family, MIN(c.id) AS customer_id, NULLIF(BTRIM(b.date), '')::date AS party_on,
-            MIN((b.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Kyiv')::date) AS booked_on
-        FROM bookings b JOIN customers c ON c.id = b.customer_id WHERE ${partySql('b', '$1')} AND NULLIF(BTRIM(b.date), '') IS NOT NULL
-        GROUP BY ${familyKeySql('c')}, NULLIF(BTRIM(b.date), '')::date`;
-    const params = [businessContext, TALK_RESULTS, from, to];
-    const { rows: conversations } = await query.query(
-        `SELECT temperature, COUNT(*)::int AS count FROM (${talks}) t WHERE call_day BETWEEN $3 AND $4 GROUP BY temperature`, params);
-    const { rows: credited } = await query.query(
-        `WITH talks AS (${talks}), parties AS (${parties})
-         SELECT p.customer_id, c.name, t.temperature, t.call_day::text AS talk_on, p.booked_on::text AS booked_on, p.party_on::text AS party_on
-         FROM parties p
-         JOIN LATERAL (SELECT * FROM talks WHERE talks.family = p.family AND talks.call_day <= p.booked_on
-                       ORDER BY talks.call_day DESC LIMIT 1) t ON p.booked_on - t.call_day <= ${CREDIT_DAYS} AND p.party_on >= t.call_day
-         JOIN customers c ON c.id = p.customer_id
-         WHERE t.call_day BETWEEN $3 AND $4
-         ORDER BY t.call_day DESC, p.booked_on DESC, p.customer_id`, params);
-    const { rows: refusals } = await query.query(
-        `SELECT refusal_reason AS reason, COUNT(DISTINCT (family, call_day))::int AS count FROM (${answers}) a
-         WHERE result = 'refused' AND $2::text[] IS NOT NULL AND call_day BETWEEN $3 AND $4
-         GROUP BY refusal_reason ORDER BY count DESC, reason`, params);
-    const { rows: [{ count: bookedBeforeCall }] } = await query.query(
-        `WITH talks AS (${talks}), parties AS (${parties})
-         SELECT COUNT(DISTINCT p.family)::int AS count FROM birthday_calls k JOIN customers c ON c.id = k.customer_id
-         JOIN parties p ON p.family = ${familyKeySql('c')} AND ABS(p.party_on - k.birthday_on) <= ${PARTY_WINDOW_DAYS}
-          AND p.booked_on >= (k.created_at AT TIME ZONE 'Europe/Kyiv')::date
-         WHERE k.business_context = $1 AND (k.created_at AT TIME ZONE 'Europe/Kyiv')::date BETWEEN $3 AND $4
-           AND NOT EXISTS (SELECT 1 FROM talks WHERE talks.family = p.family AND talks.call_day <= p.booked_on
-                             AND p.booked_on - talks.call_day <= ${CREDIT_DAYS})`, params);
+    // Families and answers first: bookings are read only for the families that were in the queue.
+    const base = `WITH cards AS MATERIALIZED (${familyCardsSql('$1')}),
+        queued AS MATERIALIZED (
+            SELECT k.id, k.temperature, k.birthday_on, (k.created_at AT TIME ZONE 'Europe/Kyiv')::date AS queued_on, cards.family
+            FROM birthday_calls k JOIN cards ON cards.id = k.customer_id WHERE k.business_context = $1),
+        answers AS MATERIALIZED (
+            SELECT DISTINCT ON (e.call_id, e.call_day) e.call_day, e.result, e.refusal_reason, queued.temperature, queued.family
+            FROM birthday_call_events e JOIN queued ON queued.id = e.call_id
+            WHERE e.result <> 'wrong_number' ORDER BY e.call_id, e.call_day, e.id DESC),
+        talks AS MATERIALIZED (
+            SELECT family, call_day, MAX(temperature) AS temperature FROM answers
+            WHERE result = ANY($2::text[]) GROUP BY family, call_day),
+        parties AS MATERIALIZED (
+            SELECT cards.family, MIN(cards.id) AS customer_id, NULLIF(BTRIM(b.date), '')::date AS party_on,
+                MIN((b.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Kyiv')::date) AS booked_on
+            FROM cards JOIN bookings b ON b.customer_id = cards.id
+            WHERE cards.family IN (SELECT family FROM queued) AND ${partySql('b', '$1')} AND NULLIF(BTRIM(b.date), '') IS NOT NULL
+            GROUP BY cards.family, NULLIF(BTRIM(b.date), '')::date),
+        credited AS MATERIALIZED (
+            SELECT DISTINCT ON (p.family, p.party_on) p.family, p.customer_id, t.temperature, t.call_day AS talk_on, p.booked_on, p.party_on
+            FROM parties p JOIN talks t ON t.family = p.family AND t.call_day <= p.booked_on
+            ORDER BY p.family, p.party_on, t.call_day DESC)`;
+    const { rows: [report] } = await query.query(
+        `${base}
+         SELECT
+            (SELECT JSON_AGG(r) FROM (SELECT temperature, COUNT(*)::int AS count FROM talks WHERE call_day BETWEEN $3 AND $4 GROUP BY temperature) r) AS conversations,
+            (SELECT JSON_AGG(r) FROM (
+                SELECT credited.*, cards.name FROM credited JOIN cards ON cards.id = credited.customer_id
+                WHERE booked_on - talk_on <= ${CREDIT_DAYS} AND party_on >= talk_on AND talk_on BETWEEN $3 AND $4
+                ORDER BY talk_on DESC, booked_on DESC, customer_id) r) AS credited,
+            (SELECT JSON_AGG(r) FROM (
+                SELECT refusal_reason AS reason, COUNT(DISTINCT (family, call_day))::int AS count FROM answers
+                WHERE result = 'refused' AND call_day BETWEEN $3 AND $4 GROUP BY refusal_reason ORDER BY count DESC, reason) r) AS refusals,
+            (SELECT COUNT(DISTINCT p.family)::int FROM queued
+             JOIN parties p ON p.family = queued.family AND ABS(p.party_on - queued.birthday_on) <= ${PARTY_WINDOW_DAYS} AND p.booked_on >= queued.queued_on
+             WHERE queued.queued_on BETWEEN $3 AND $4
+               AND NOT EXISTS (SELECT 1 FROM talks WHERE talks.family = p.family AND talks.call_day <= p.booked_on
+                                 AND p.booked_on - talks.call_day <= ${CREDIT_DAYS})) AS booked_before_call`,
+        [businessContext, TALK_RESULTS, from, to]);
+    const conversations = report.conversations || [];
+    const credited = report.credited || [];
+    const refusals = report.refusals || [];
+    const bookedBeforeCall = report.booked_before_call;
     const group = temperature => ({
         conversations: conversations.find(row => row.temperature === temperature)?.count || 0,
         parties: credited.filter(row => row.temperature === temperature).length
@@ -634,9 +670,9 @@ async function getBirthdayCallResults(query, { businessContext = BIRTHDAY_CALLS_
 }
 
 module.exports = {
-    BIRTHDAY_CALLS_CONTEXT, BirthdayCallError, REFUSAL_REASONS, LEAD_DAYS_RANGE,
+    BIRTHDAY_CALLS_CONTEXT, GAME_ZONE_NAME, BirthdayCallError, REFUSAL_REASONS, LEAD_DAYS_RANGE,
     loadBirthdayCallSettings, saveBirthdayCallSettings,
     loadFamilies, getBirthdayCallQueue, previewBirthdayCalls,
     recordBirthdayCall, allowBirthdayCalls, recordQueueEntries,
-    filterBirthdayReminder, getBirthdayCallResults, addDays
+    dropNeverCall, filterBirthdayReminder, getBirthdayCallResults, addDays
 };

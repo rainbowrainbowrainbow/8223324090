@@ -8,7 +8,7 @@
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { activeBirthdayChildSql } = require('./customerBirthdaySegments');
 const { childIdentityName } = require('./customerChildren');
-const { familyCustomerIds } = require('./customerFamily');
+const { findFamily } = require('./customerFamily');
 
 const MAX_CHILDREN = 20;
 
@@ -42,7 +42,7 @@ async function saveBookingChildren(client, { bookingId, businessContext, custome
             `SELECT cc.id, cc.name, cc.birthday::text AS birthday FROM customer_children cc
              WHERE cc.id = ANY($1::bigint[]) AND cc.customer_id = ANY($2::int[]) AND cc.business_context = $3
                AND ${activeBirthdayChildSql('cc')}`,
-            [choice.childIds, await familyCustomerIds(client, { businessContext, customerId }), businessContext]
+            [choice.childIds, (await findFamily(client, { businessContext, customerId }))?.customerIds || [], businessContext]
         );
         if (rows.length !== choice.childIds.length) {
             throw new BookingChildrenError('Список дітей на картці змінився. Виберіть клієнта ще раз і вкажіть, чиє свято.',

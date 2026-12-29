@@ -8,24 +8,43 @@
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { normalizedPhoneSql, validPhoneSql } = require('./phone');
 
-/** Same value = same family. A card without a usable phone is a family of its own. */
-function familyKeySql(alias) {
-    return `(CASE WHEN ${validPhoneSql(`${alias}.phone`)} THEN ${normalizedPhoneSql(`${alias}.phone`)} ELSE 'card:' || ${alias}.id END)`;
-}
+// A number on more cards is the park's own or a stub: those cards are strangers to each other.
+const MAX_FAMILY_CARDS = 3;
 
 function sameBusinessSql(alias, contextParam) {
     return `COALESCE(${alias}.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = ${contextParam}`;
 }
 
-/** Ids of the family's cards, the given one included; empty when it is not in this business. */
-async function familyCustomerIds(query, { businessContext, customerId, archived = false }) {
-    const { rows } = await query.query(
-        `SELECT c.id FROM customers c
-         WHERE ${sameBusinessSql('c', '$2')} ${archived ? '' : 'AND c.archived_at IS NULL'}
-           AND ${familyKeySql('c')} = (SELECT ${familyKeySql('own')} FROM customers own WHERE own.id = $1 AND ${sameBusinessSql('own', '$2')})
-         ORDER BY c.id`, [customerId, businessContext]
-    );
-    return rows.map(row => Number(row.id));
+/** The number to compare cards by, or NULL. Nine equal digits are a stub, not a phone. */
+function familyPhoneSql(alias) {
+    const phone = normalizedPhoneSql(`${alias}.phone`);
+    return `(CASE WHEN ${validPhoneSql(`${alias}.phone`)} AND ${phone} !~ '^380([0-9])\\1{8}$' THEN ${phone} END)`;
 }
 
-module.exports = { familyKeySql, sameBusinessSql, familyCustomerIds };
+/**
+ * All cards of the business with their family: the shared phone, or the card itself.
+ * Needs the whole business to count the cards, so read it once per query, as a CTE.
+ */
+function familyCardsSql(contextParam) {
+    return `SELECT id, name, phone, instagram, archived_at,
+            CASE WHEN COUNT(*) FILTER (WHERE archived_at IS NULL) OVER (PARTITION BY family_phone) <= ${MAX_FAMILY_CARDS}
+                THEN COALESCE(family_phone, 'card:' || id) ELSE 'card:' || id END AS family
+        FROM (SELECT c.id, c.name, c.phone, c.instagram, c.archived_at, ${familyPhoneSql('c')} AS family_phone
+              FROM customers c WHERE ${sameBusinessSql('c', contextParam)}) numbered`;
+}
+
+/** The family of one card: its key and card ids; null when the card is not in this business. */
+async function findFamily(query, { businessContext, customerId }) {
+    const { rows } = await query.query(
+        `WITH cards AS MATERIALIZED (${familyCardsSql('$2')})
+         SELECT id, family, archived_at IS NOT NULL AS archived FROM cards
+         WHERE family = (SELECT family FROM cards WHERE id = $1) ORDER BY id`, [customerId, businessContext]
+    );
+    if (!rows.length) return null;
+    return {
+        key: rows[0].family, allIds: rows.map(row => Number(row.id)),
+        customerIds: rows.filter(row => !row.archived).map(row => Number(row.id))
+    };
+}
+
+module.exports = { familyPhoneSql, familyCardsSql, sameBusinessSql, findFamily };

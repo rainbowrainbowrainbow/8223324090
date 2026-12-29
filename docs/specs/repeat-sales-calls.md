@@ -215,12 +215,15 @@ independent reviewer.
 - A game zone visit is not a party (decided by the coordinator, easy to change): it does not take a
   child out of the queue, is not credited to a call and does not make a family warm. The one place
   for this rule is `partySql` in `services/birthdayCalls.js`. Bookings have no code for a visit, so
-  it is recognised by the program name ("Ігрова зона", "ігрова кімната" in any form). The same
-  booking with a menu, or with another program attached, is a party.
+  it is recognised by the program name, only when the name is nothing but the game zone (or room)
+  and a duration: "Ігрова зона, 2 години". Any other word makes it a party ("День народження в
+  ігровій зоні"), and so does a menu or another program attached to the booking.
 - Several cards with the same valid phone inside the Park are one family for the calls
   (`services/customerFamily.js`): one card in the queue with a hint about the other one, one answer
   for the same child, one conversation in the results. Links and records stay on card and child
   ids, the cards are neither merged nor changed. The phone is only a safeguard.
+- A number on more than three active cards (the park's own number) or a stub of equal digits joins
+  nobody: each card is its own family and a refusal stays on it.
 - "Never call" belongs to the family. It is written on each of its current cards, also counts from
   an archived card, and only "Дозволити дзвінки" lifts it. No answer does.
 - A failed "Чиє свято?" save never undoes the booking: the manager gets a message and can choose
@@ -228,4 +231,6 @@ independent reviewer.
 - Any party the family books within 60 days is credited, including one marked "not a birthday".
   A party that took place before the conversation is not, even when entered later.
 - Merging customer cards moves calls, attempts, opt-outs and links. An opt-out on either card wins.
+- Both Telegram messages to the team (7 days before and on the day) leave out "never call"
+  families, also while the calls are off.
 - Rollback: turn the switch off. If the code is reverted, keep the tables: nothing older reads them.

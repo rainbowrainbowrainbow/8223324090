@@ -111,3 +111,11 @@ test('"Чиє свято?" keeps the choice when the customer card is drawn agai
     card.querySelector('[data-party-child="none"]').click();
     assert.deepEqual(JSON.parse(JSON.stringify(party.answer(5))), { childIds: [], notBirthday: true });
 });
+
+test('both birthday messages to the team leave out families that asked never to call', () => {
+    const source = read('services/scheduler.js').replace(/\r\n/g, '\n');
+    for (const name of ['checkBirthdayGreetings', 'checkBirthdayReminders']) {
+        const body = source.slice(source.indexOf(`async function ${name}()`)).split('\n}\n')[0];
+        assert.match(body, /dropNeverCall\(pool, /, name);
+    }
+});

@@ -1010,6 +1010,7 @@ async function checkBirthdayGreetings() {
         const day = kyiv.getDate();
 
         const result = await queryCustomersByChildBirthday(month, day, { includeSpent: true });
+        result.rows = await require('./birthdayCalls').dropNeverCall(pool, result.rows);
 
         if (result.rows.length === 0) return;
 
@@ -1075,6 +1076,7 @@ async function checkBirthdayReminders() {
         const result = await queryCustomersByChildBirthday(month, day, { includeSpent: false, targetYear });
         const birthdayCalls = require('./birthdayCalls');
         const callSettings = await birthdayCalls.loadBirthdayCallSettings(pool);
+        result.rows = await birthdayCalls.dropNeverCall(pool, result.rows);
         // With the calls on, the team already knows who booked, refused or must not be called.
         if (callSettings.enabled) result.rows = await birthdayCalls.filterBirthdayReminder(pool, result.rows, { today: todayStr, leadDays: callSettings.leadDays });
 

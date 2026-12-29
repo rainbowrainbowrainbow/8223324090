@@ -105,34 +105,71 @@ test('a rule stored before writes only for its own company', async () => {
     await f.db.query("DELETE FROM automation_rules WHERE name = 'Synthetic stored'");
 });
 
-test('notices of bookings and their digest stay in the company', async () => {
+// Until the owner decides where they go, the standard notices of the CRM about the older company stay in the common group.
+test('standard notices of bookings and their digest go where they went, a new company gets nothing', async () => {
     const notify = company => chatsOf(() => telegram.notifyTelegram('create', booking(company), { username: 'synthetic', businessContext: company }));
-    assert.deepEqual((await notify('dar')).chats, []);
-    assert.deepEqual((await notify('event_genix')).chats, [PARK_GROUP]);
+    for (const company of ['event_genix', 'dar']) assert.deepEqual((await notify(company)).chats, [PARK_GROUP], company);
+    for (const company of ['maysternya_doli', 'synthetic_new']) {
+        const { chats } = await chatsOf(() => telegram.sendTelegramMessage(PARK_GROUP, 'Synthetic', { company, standardNotice: true }));
+        assert.deepEqual(chats, [], company);
+    }
+    assert.deepEqual((await notify('maysternya_doli')).chats, []);
+
     await f.db.query("INSERT INTO settings (key, value) VALUES ('notification_digest_mode', '1hour') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
     const { queueNotification } = require('../../services/notificationDigest');
-    assert.equal(await queueNotification('Synthetic', 'BK-OUT-dar', 'create', 'dar'), null);
-    await notify('dar');
-    assert.equal((await f.db.query('SELECT count(*)::int AS total FROM notification_queue')).rows[0].total, 0);
+    assert.equal(await queueNotification('Synthetic', 'BK-OUT-dar', 'create', 'synthetic_new'), null);
+    const interval = global.setInterval;
+    global.setInterval = (...args) => interval(...args).unref(); // the digest timer must not keep the test alive
+    try {
+        assert.deepEqual((await notify('dar')).chats, []);
+    } finally {
+        global.setInterval = interval;
+    }
+    assert.deepEqual((await f.db.query('SELECT booking_id FROM notification_queue')).rows, [{ booking_id: 'BK-OUT-dar' }]);
+    await f.db.query('DELETE FROM notification_queue');
     await f.db.query("DELETE FROM settings WHERE key = 'notification_digest_mode'");
 });
 
-test('rules of events write to Park only for events of Park', async () => {
+test('a common rule keeps its notices, an own rule and a new company do not reach Park', async t => {
     const { processEventRules } = require('../../services/eventBus');
     const actions = [{ type: 'send_telegram', template: 'Synthetic event' }, { type: 'send_telegram', chat_id: ` ${PARK_GROUP}`, template: 'Synthetic event' },
         { type: 'send_telegram', chat_id: SECOND_GROUP, template: 'Synthetic event' }, { type: 'escalate', message: 'Synthetic event' }];
-    await f.db.query("INSERT INTO rule_definitions (code, name, trigger_event, actions) VALUES ('synthetic-out', 'Synthetic', 'synthetic.out', $1)", [JSON.stringify(actions)]);
     const run = payload => chatsOf(async () => {
         const { rows: [event] } = await f.db.query(`INSERT INTO event_queue (event_type, payload, idempotency_key)
             VALUES ('synthetic.out', $1, 'synthetic-out-' || random()) RETURNING *`, [JSON.stringify(payload)]);
         await processEventRules(event);
     });
-    assert.deepEqual((await run({ business_context: 'dar' })).chats, []);
-    const { rows: [customer] } = await f.db.query("INSERT INTO customers (name, business_context) VALUES ('Synthetic', 'dar') RETURNING id");
-    assert.deepEqual((await run({ customer_id: customer.id, business_context: 'event_genix' })).chats, [], 'the record decides, not the mark');
-    assert.equal((await run({ business_context: 'event_genix' })).chats.length, 4);
-    assert.equal((await run({})).chats.length, 4, 'events of the CRM itself belong to Park');
-    await f.db.query("DELETE FROM rule_definitions WHERE code = 'synthetic-out'");
+    const { rows: [customer] } = await f.db.query("INSERT INTO customers (name, business_context) VALUES ('Synthetic', 'synthetic_new') RETURNING id");
+    const store = (owner, conditions = {}, list = actions) => f.db.query(`INSERT INTO rule_definitions (code, name, trigger_event, actions, conditions, business_context)
+        VALUES ('synthetic-out', 'Synthetic', 'synthetic.out', $1, $2, $3)`, [JSON.stringify(list), JSON.stringify(conditions), owner]);
+    const clear = () => f.db.query("DELETE FROM rule_definitions WHERE code = 'synthetic-out'");
+    await t.test('common rule', async () => {
+        await store(null);
+        for (const payload of [{ business_context: 'event_genix' }, {}, { business_context: 'dar' }]) {
+            assert.equal((await run(payload)).chats.length, 4, JSON.stringify(payload));
+        }
+        assert.deepEqual((await run({ business_context: 'synthetic_new' })).chats, []);
+        assert.deepEqual((await run({ customer_id: customer.id, business_context: 'dar' })).chats, [], 'the record decides, not the mark');
+        await clear();
+    });
+    await t.test('own rule', async () => {
+        for (const args of [['dar'], [null, { business_context: 'dar' }], [null, {}, actions.map(action => ({ ...action, businessContext: 'dar' }))]]) {
+            await store(...args);
+            assert.deepEqual((await run({ business_context: 'dar' })).chats, []);
+            await clear();
+        }
+    });
+    await t.test('own rule of bookings', async () => {
+        await f.db.query(`INSERT INTO rule_definitions (code, name, trigger_event, actions, business_context)
+            VALUES ('synthetic-out', 'Synthetic', 'booking.synthetic', $1, 'dar')`, [JSON.stringify(actions)]);
+        const { chats } = await chatsOf(async () => {
+            const { rows: [event] } = await f.db.query(`INSERT INTO event_queue (event_type, payload, idempotency_key)
+                VALUES ('booking.synthetic', '{"booking_id":"BK-OUT-dar"}', 'synthetic-own') RETURNING *`);
+            assert.equal(await processEventRules(event), 1);
+        });
+        assert.deepEqual(chats, []);
+        await clear();
+    });
 });
 
 test('every common sender refuses a group of another company', async t => {

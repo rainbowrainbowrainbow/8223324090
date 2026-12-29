@@ -338,7 +338,7 @@ async function handleContractorCallback(action, bookingId, contractorId, callbac
             const notifText = action === 'ctr_accept'
                 ? `✅ <b>Підрядник ${contractorName}</b> прийняв замовлення для бронювання ${bookingId}`
                 : `❌ <b>Підрядник ${contractorName}</b> відхилив замовлення для бронювання ${bookingId}`;
-            await sendTelegramMessage(groupChatId, notifText, { company: await businessContextForBookingId(bookingId), parse_mode: 'HTML' });
+            await sendTelegramMessage(groupChatId, notifText, { company: await businessContextForBookingId(bookingId), standardNotice: true, parse_mode: 'HTML' });
         }
 
         // Log to history

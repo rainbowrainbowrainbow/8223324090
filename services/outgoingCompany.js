@@ -15,6 +15,12 @@ const log = createLogger('OutgoingCompany');
 const PARK_GROUP_SETTINGS = ['telegram_chat_id', 'telegram_animator_chat_id', 'cert_director_chat_id', 'auto_report_chat_id',
     'backup_chat_id', 'telegram_directory_approval', 'telegram_directory_digest', 'telegram_directory_reminder',
     'telegram_directory_certificate_batch'];
+// TEMPORARY, until the owner decides where these notices go: remove a line and the company falls under the common rule.
+// Only notices the CRM writes itself (bookings, tasks, deposits, common events) use it, with `standardNotice`.
+// Texts, own rules, manual events and designs never do, and a new company is not added here.
+const STANDARD_NOTICE_PAIRS = Object.freeze([
+    { company: 'dar', groupOf: DEFAULT_BUSINESS_CONTEXT }
+]);
 const TEXT_METHODS = /^(send|copy|forward|editMessage(Text|Caption|Media)$)/;
 
 // Personal chats have a plain positive number. Anything else is a group or a channel.
@@ -38,6 +44,10 @@ async function chatOwner(chatId, botCompany) {
     return await isParkGroup(chatId) ? DEFAULT_BUSINESS_CONTEXT : botCompany;
 }
 
+function sendsStandardNotices(company, groupOf = DEFAULT_BUSINESS_CONTEXT) {
+    return company === groupOf || STANDARD_NOTICE_PAIRS.some(pair => pair.company === company && pair.groupOf === groupOf);
+}
+
 function refusal(company) {
     log.warn('Message to another company was not sent', { company: company || 'not named' });
     return { ok: false, error_code: 403, reason: 'other_company', description: 'The recipient belongs to another company' };
@@ -46,11 +56,13 @@ function refusal(company) {
 /**
  * Null when the message may go, otherwise the answer for the sender.
  * `recipientCompany` names the owner of a personal recipient, for example of a contractor.
+ * `standardNotice` marks a notice of the CRM itself, see STANDARD_NOTICE_PAIRS.
  */
-async function refuseOtherCompany({ company, chatId, method = 'sendMessage', botCompany = null, recipientCompany = null }) {
+async function refuseOtherCompany({ company, chatId, method = 'sendMessage', botCompany = null, recipientCompany = null, standardNotice = false }) {
     if (!TEXT_METHODS.test(method)) return null;
     const owner = recipientCompany || await chatOwner(chatId, botCompany);
-    return !owner || owner === company ? null : refusal(company);
+    if (!owner || owner === company) return null;
+    return standardNotice === true && !recipientCompany && sendsStandardNotices(company, owner) ? null : refusal(company);
 }
 
 // The chat, the common Telegram group, the print queue and the contractors are records of Park.
@@ -59,11 +71,21 @@ function ruleActionWritesToPark(action) {
     return action?.type === 'send_telegram' && action.use_customer_chat !== true && !isPersonalChat(action.chat_id);
 }
 
+// A common rule belongs to Park; a rule with any mark of another company is a rule of that company.
+function isParkRule(rule) {
+    const parse = value => { try { return typeof value === 'string' ? JSON.parse(value) : value; } catch { return null; } };
+    const actions = parse(rule?.actions);
+    const holders = [rule, parse(rule?.conditions), ...(Array.isArray(actions) ? actions : [])];
+    return Boolean(rule) && holders.flatMap(item => [item?.business_context, item?.businessContext])
+        .every(mark => mark === null || mark === undefined || mark === DEFAULT_BUSINESS_CONTEXT);
+}
+
 // Whether a rule of this company would send something to Park. The send itself is checked again.
 function ruleWritesToPark(company, actions) {
     return company !== DEFAULT_BUSINESS_CONTEXT && Array.isArray(actions) && actions.some(ruleActionWritesToPark);
 }
 
 module.exports = {
-    DEFAULT_BUSINESS_CONTEXT, isParkGroup, isPersonalChat, refuseOtherCompany, ruleActionWritesToPark, ruleWritesToPark
+    DEFAULT_BUSINESS_CONTEXT, STANDARD_NOTICE_PAIRS, isParkGroup, isParkRule, isPersonalChat, refuseOtherCompany,
+    ruleActionWritesToPark, ruleWritesToPark, sendsStandardNotices
 };

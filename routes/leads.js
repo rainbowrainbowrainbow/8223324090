@@ -5318,7 +5318,7 @@ async function onDepositReceived(lead, user, options = {}) {
                 `💰 ${prefix}Завдаток отримано!\n` +
                 `Клієнт: ${lead.client_name}\n` +
                 `Подія: ${lead.quality_category || 'не вказано'} ${lead.event_date || ''}\n` +
-                `📋 Створено ${tasks.length} задач(і)`, { company: businessContext }
+                `📋 Створено ${tasks.length} задач(і)`, { company: businessContext, standardNotice: true }
             );
         }
     } catch (e) { /* non-blocking */ }

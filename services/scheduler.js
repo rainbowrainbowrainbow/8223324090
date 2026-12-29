@@ -40,6 +40,7 @@ const {
     DEFAULT_BUSINESS_CONTEXT,
     pushBusinessContextCondition
 } = require('./businessContext');
+const { STANDARD_NOTICE_PAIRS } = require('./outgoingCompany');
 const { isCustomerChildrenStorageMissing } = require('./customerChildren');
 const {
     DEFAULT_TASK_BUSINESS_CONTEXT,
@@ -2384,10 +2385,10 @@ async function checkCertExpiryReminders() {
             WHERE sc.expires_at IS NOT NULL
               AND sc.status = 'active'
               AND sc.category IS DISTINCT FROM 'medical_book'
-              AND COALESCE(sc.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = '${DEFAULT_BUSINESS_CONTEXT}'
+              AND COALESCE(sc.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = ANY($2)
               AND sc.expires_at BETWEEN $1::date AND $1::date + 14
             ORDER BY sc.expires_at ASC
-        `, [todayStr]);
+        `, [todayStr, [DEFAULT_BUSINESS_CONTEXT, ...STANDARD_NOTICE_PAIRS.map(pair => pair.company)]]);
 
         if (result.rows.length === 0) return;
 

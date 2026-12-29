@@ -33,6 +33,15 @@ test('the stored text is neutral, both switches come off, and tables and data ar
     assert.doesNotMatch(read('532_chat_daily_cards.sql'), /INSERT INTO|UPDATE /);
 });
 
+test('the release controller accepts both migrations', () => {
+    const { classifyMigration } = require('../scripts/production-block-policy');
+    for (const [name, kind] of [['532_chat_daily_cards.sql', 'schema'], ['533_chat_daily_card_rules.sql', 'seed']]) {
+        const file = 'db/migrations/' + name;
+        const result = classifyMigration(file, fs.readFileSync(path.join(__dirname, '..', file), 'utf8'));
+        assert.deepEqual([result.kind, result.red, Boolean(result.safety && result.rollback)], [kind, false, true], name);
+    }
+});
+
 test('a person cannot put a card of the day into their own message', () => {
     assert.equal(pickClientMetadata({ dailyCard: { id: 1, kind: 'shift_handover' } })?.dailyCard, undefined);
 });

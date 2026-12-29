@@ -34,6 +34,7 @@ async function run() {
     }
     const { rows: [chat] } = await db.query("INSERT INTO chat_channels (slug, name, is_default, type) VALUES ($1, 'Керівники', false, 'general') RETURNING id", ['leaders-' + f.suffix]);
     for (const person of [root, ...f.actors]) await db.query('INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2)', [chat.id, person.id]);
+    await db.query(`UPDATE businesses SET modules = modules || '["center"]' WHERE id = $1`, [f.park.id]);
     // Tomorrow, so that the job of the running app never sends the same card by the real clock.
     const { today } = kyivClock();
     const day = addCalendarDays(today, 1);
@@ -51,12 +52,11 @@ async function run() {
     const open = async (actor, route, size, { dark = false } = {}) => {
         const context = await browser.newContext({ locale: 'uk-UA', timezoneId: 'Europe/Kyiv', viewport: size.viewport, hasTouch: size.mobile, isMobile: size.mobile, serviceWorkers: 'block', deviceScaleFactor: 2 });
         await context.addInitScript(({ token, user, dark: isDark }) => {
-            localStorage.setItem('pzp_token', token);
-            localStorage.setItem('pzp_access_token', token);
-            localStorage.setItem('pzp_current_user', JSON.stringify(user));
-            localStorage.setItem('pzp_crm_business_context', 'event_genix');
-            localStorage.setItem('pzp_crm_business_context_user', String(user.id));
-            localStorage.setItem('pzp_dark_mode', String(isDark));
+            // Only what is missing: the next page needs the rights the first one stored, as after a real login.
+            for (const [key, value] of Object.entries({
+                pzp_token: token, pzp_access_token: token, pzp_current_user: JSON.stringify(user), pzp_crm_business_context: 'event_genix',
+                pzp_crm_business_context_user: String(user.id), pzp_dark_mode: String(isDark)
+            })) if (!localStorage.getItem(key)) localStorage.setItem(key, value);
         }, { token: actor.token, user: actor.user, dark });
         const page = await context.newPage();
         pages.push([actor.role, page]);
@@ -69,6 +69,7 @@ async function run() {
         }
         return page;
     };
+    root.user = (await f.api(root, 'GET', '/api/auth/verify')).data.user;
     const leaders = (actor, size, options) => open(actor, '/chat.html?channelId=' + chat.id, size, options);
     const shot = (page, name) => page.screenshot({ path: path.join(OUTPUT, name + '.png') });
     const fits = async (page, name) => {
@@ -132,6 +133,7 @@ async function run() {
         assert.doesNotMatch(await phone.locator('#chatMessages').innerText(), /₴|грн|12 ?500|Вигадана|\+380/);
         await fits(phone, 'handover 390');
         await card.evaluate(el => el.scrollIntoView({ block: 'start' }));
+        await phone.waitForTimeout(300);
         await shot(phone, '03-handover-top-390');
         const small = await leaders(root, SMALL, { dark: true });
         await small.locator('.chat-personal-card').last().getByLabel('Що ще передати').scrollIntoViewIfNeeded();
@@ -192,10 +194,12 @@ async function run() {
         pass('an event opens its booking');
 
         // ---- One place for the notes ----
-        const center = await open(root, '/center', DESKTOP);
+        const center = again;
+        await center.goto(f.origin + '/center?businessContext=event_genix', { waitUntil: 'domcontentloaded' });
+        await center.getByRole('tab', { name: 'Зміна', exact: true }).click();
         const notes = center.locator('.center-ops-notes');
-        await notes.getByText('Ключ від комори в касі').waitFor({ state: 'attached' });
-        if (await notes.isVisible()) await notes.scrollIntoViewIfNeeded();
+        await notes.getByText('Ключ від комори в касі').waitFor();
+        await notes.scrollIntoViewIfNeeded();
         await shot(center, '11-center-1280');
         pass('the operations center shows the same note');
         assert.deepEqual(errors, [], 'no errors on the pages');

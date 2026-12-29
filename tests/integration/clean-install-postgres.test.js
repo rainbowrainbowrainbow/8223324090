@@ -10,6 +10,7 @@ const { spawnSync } = require('node:child_process');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { CLEAR } = require('../../config/cleanInstallTables');
+const { dropTestDatabase } = require('../helpers/drop-test-database');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'prepare-clean-install.js');
@@ -106,7 +107,7 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
         await clean?.end();
         if (!ordinary) return;
         for (const name of [cleanName, brokenName]) {
-            await ordinary.query(`DROP DATABASE IF EXISTS ${quote(name)} WITH (FORCE)`);
+            await dropTestDatabase(ordinary, name);
         }
         await ordinary.end();
     });

@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 const { Pool } = require('pg');
+const { dropTestDatabase } = require('../helpers/drop-test-database');
 
 test('costing version selection, immutable plan and business scope in disposable PostgreSQL', {
     skip: !process.env.COSTING_TEST_PG_PORT, timeout: 120000
@@ -141,7 +142,7 @@ test('costing version selection, immutable plan and business scope in disposable
         if (pool) await pool.end();
         if (priorDb) require.cache[dbPath] = priorDb; else delete require.cache[dbPath];
         if (priorRoute) require.cache[routePath] = priorRoute; else delete require.cache[routePath];
-        if (created) await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);
+        if (created) await dropTestDatabase(admin, name);
         await admin.end();
     }
 });

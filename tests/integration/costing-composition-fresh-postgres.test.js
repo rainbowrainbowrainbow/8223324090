@@ -8,6 +8,7 @@ const path = require('node:path');
 const { Pool } = require('pg');
 const { classifyMigration } = require('../../scripts/production-block-policy');
 const { assertCostingCompositionReady } = require('../../services/costingCompositionStartupGuard');
+const { dropTestDatabase } = require('../helpers/drop-test-database');
 
 const migrationDir = path.join(__dirname, '../../db/migrations');
 const migrations = [
@@ -40,7 +41,7 @@ async function withDatabase(admin, connection, label, run) {
         await run(pool);
     } finally {
         await pool.end();
-        await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);
+        await dropTestDatabase(admin, name);
     }
 }
 

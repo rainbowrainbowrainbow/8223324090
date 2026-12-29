@@ -8,6 +8,7 @@ const path = require('node:path');
 const express = require('express');
 const { Pool } = require('pg');
 const { assertCostingCompositionReady } = require('../../services/costingCompositionStartupGuard');
+const { dropTestDatabase } = require('../helpers/drop-test-database');
 
 test('actual provenance, correction, completion, business scope and group aggregate in disposable PostgreSQL', {
     skip: !process.env.COSTING_TEST_PG_PORT, timeout: 120000
@@ -367,7 +368,7 @@ test('actual provenance, correction, completion, business scope and group aggreg
         if (server) await new Promise(resolve => server.close(resolve));
         if (pool) await pool.end();
         cachePaths.forEach((key, index) => { if (savedCache[index]) require.cache[key] = savedCache[index]; else delete require.cache[key]; });
-        if (created) await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);
+        if (created) await dropTestDatabase(admin, name);
         await admin.end();
     }
 });

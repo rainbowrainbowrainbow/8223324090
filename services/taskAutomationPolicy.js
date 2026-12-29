@@ -3,6 +3,7 @@
 const { isPersonalTask } = require('../js/task-mode-policy');
 const { taskIsPersonalSql } = require('./taskModeSql');
 const { TASK_ACTION_TYPES } = require('./taskActionConstants');
+const { isRoundTestTask } = require('./locationRoundTestMode');
 
 const TASK_AUTOMATION_POLICY_VERSION = 'task_automation_policy_v1';
 const PARK_SCHEDULE_DEADLINE_SOURCE = 'park_schedule_deadline';
@@ -172,7 +173,26 @@ function classifyTaskAutomation(row = {}) {
     return { classification: 'human_created', protected: true, reason: 'manual_or_human' };
 }
 
+const BLAMELESS_OUTCOMES = Object.freeze(['excused', 'created_by_mistake']);
+
+// «Не виконано» closes a task but keeps it in the indicators as an overdue one; an accepted reason and a
+// task created by mistake leave them. See services/taskOutcome.js.
+function isMissedOutcome(row = {}) {
+    return normalize(row.outcome) === 'missed' && Boolean(row.archived_at);
+}
+
+function taskMissedOutcomeSql(taskAlias = 't') {
+    return `(${taskAlias}.archived_at IS NOT NULL AND COALESCE(${taskAlias}.outcome, '') = 'missed')`;
+}
+
+// Status as the indicators see it: a missed task counts exactly like the open overdue task it was.
+function taskKpiStatusSql(taskAlias = 't') {
+    return `CASE WHEN ${taskMissedOutcomeSql(taskAlias)} THEN 'todo' ELSE COALESCE(${taskAlias}.status, 'todo') END`;
+}
+
 function isKpiExcluded(row = {}) {
+    if (BLAMELESS_OUTCOMES.includes(normalize(row.outcome))) return true;
+    if (isMissedOutcome(row)) return false;
     return Boolean(row.archived_at)
         || bool(row.archived)
         || KPI_EXCLUDED_STATUSES.includes(normalize(row.task_status || row.status));
@@ -264,8 +284,11 @@ function classifyTaskKpiEligibility(row = {}, now = Date.now()) {
 
 function taskTerminalExclusionSql(taskAlias = 't') {
     return `(
-        ${taskAlias}.archived_at IS NOT NULL
-        OR LOWER(COALESCE(${taskAlias}.status, 'todo')) IN (${listToSql(KPI_EXCLUDED_STATUSES)})
+        COALESCE(${taskAlias}.outcome, '') IN (${listToSql(BLAMELESS_OUTCOMES)})
+        OR (NOT ${taskMissedOutcomeSql(taskAlias)} AND (
+            ${taskAlias}.archived_at IS NOT NULL
+            OR LOWER(COALESCE(${taskAlias}.status, 'todo')) IN (${listToSql(KPI_EXCLUDED_STATUSES)})
+        ))
     )`;
 }
 
@@ -499,7 +522,46 @@ function historicalTaskWorkSql(taskAlias = 't') {
     return `EXISTS (SELECT 1 FROM task_subtasks history WHERE history.task_id = ${taskAlias}.id)`;
 }
 
+const TASK_OUTCOME_COLUMNS = Object.freeze([
+    'outcome', 'outcome_at', 'outcome_by_user_id', 'outcome_reason',
+    'excuse_requested_at', 'excuse_requested_by_user_id', 'excuse_reason',
+    'excuse_decision', 'excuse_decided_at', 'excuse_decided_by_user_id'
+]);
+
+/** SET list for a new owner: an excuse or its outcome belongs to the person who had the task. */
+function taskOutcomeOwnerChangeSql(nextOwnerParam) {
+    return TASK_OUTCOME_COLUMNS
+        .map(column => `${column} = CASE WHEN owner_user_id IS DISTINCT FROM ${nextOwnerParam}::integer THEN NULL ELSE ${column} END`)
+        .join(', ');
+}
+
+const CLOSED_TASK_HANDOVER = Object.freeze({ code: 'TASK_CLOSED_HANDOVER', message: 'Спершу відкрий задачу знову', statusCode: 409 });
+
+/** The result of a closed task belongs to the person who had it, so nobody else may receive that task. */
+function assertTaskOpenForHandover(task) {
+    if (isRoundTestTask(task)) {
+        throw Object.assign(new Error('Це тестова задача обходу: передати її іншій людині не можна'),
+            { code: 'ROUND_TEST_TASK', statusCode: 409 });
+    }
+    if (isTerminalOrArchived(task)) throw Object.assign(new Error(CLOSED_TASK_HANDOVER.message), CLOSED_TASK_HANDOVER);
+}
+
+/**
+ * A person closed this automatic task with a recorded result, so automation must not make a copy of it.
+ * Another day of the event is new work, unless the task itself was a mistake. The task's own date may have been
+ * moved by hand, so the day of the event is kept in control_meta.eventDate; older tasks have only their date.
+ * Automation that archives a task writes its own archive reason, and such a task may be replaced.
+ */
+function isDecidedTaskForDate(task, date) {
+    const decided = Boolean(task.outcome) && isTerminalOrArchived(task)
+        && /^task_(missed|excused|created_by_mistake)$/.test(task.archive_reason || '');
+    return decided && (task.outcome === 'created_by_mistake' || (task.control_meta?.eventDate || task.date) === date);
+}
+
 module.exports = {
+    CLOSED_TASK_HANDOVER,
+    TASK_OUTCOME_COLUMNS,
+    assertTaskOpenForHandover,
     historicalTaskWorkSql,
     BOOKING_TERMINAL_STATUSES,
     MACHINE_CREATORS,
@@ -524,6 +586,7 @@ module.exports = {
     hasStrictMachineProvenance,
     isAiAssisted,
     isAttendance,
+    isDecidedTaskForDate,
     isIntegration,
     isPrivateOrPersonal,
     isTerminalOrArchived,
@@ -539,7 +602,9 @@ module.exports = {
     taskHumanCreatedSql,
     taskHumanTouchSql,
     taskKpiEligibleSql,
+    taskKpiStatusSql,
     taskMachineSignalSql,
+    taskOutcomeOwnerChangeSql,
     taskOwnerAcceptedSql,
     taskProtectedKpiSignalSql,
     taskTerminalExclusionSql,

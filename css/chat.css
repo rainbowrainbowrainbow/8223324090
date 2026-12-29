@@ -1328,6 +1328,14 @@ body.dark-mode .chat-bubble-username.role-cashier {
         padding-left: 10px;
         padding-right: 10px;
     }
+
+    /* The usual hint must stay on one line, or the empty box grows and the feed jumps at the first letter.
+       A longer text (why sending is blocked) still wraps. */
+    .chat-input-row .chat-input[placeholder="Написати повідомлення..."]::placeholder {
+        font-size: 14px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
 }
 
 @supports (padding-bottom:env(safe-area-inset-bottom)) {
@@ -1715,6 +1723,27 @@ body.dark-mode .chat-message[data-author-color] { --author-ink: var(--author-dar
     flex-direction: row-reverse;
     align-items: baseline;
     gap: 12px;
+}
+
+/* With reactions the text and its time keep that same line; the chips take the next one. */
+#chatMessages .grouped[data-author-color] > .chat-bubble:has(> .chat-bubble-content:nth-child(2) + .chat-reactions) {
+    display: grid;
+    grid-template-columns: minmax(0, auto) auto;
+    justify-content: start;
+    align-items: baseline;
+    column-gap: 12px;
+}
+
+#chatMessages .grouped[data-author-color] > .chat-bubble:has(> .chat-bubble-content:nth-child(2) + .chat-reactions) > .chat-bubble-header {
+    grid-area: 1 / 2;
+}
+
+#chatMessages .grouped[data-author-color] > .chat-bubble:has(> .chat-bubble-content:nth-child(2) + .chat-reactions) > .chat-bubble-content {
+    grid-area: 1 / 1;
+}
+
+#chatMessages .grouped[data-author-color] > .chat-bubble:has(> .chat-bubble-content:nth-child(2) + .chat-reactions) > .chat-reactions {
+    grid-area: 2 / 1 / auto / -1;
 }
 
 #chatMessages .grouped[data-author-color] .chat-bubble-content {
@@ -2230,6 +2259,18 @@ body.dark-mode #chatMessages [data-author-color] .chat-bubble-time {
     overflow-y: auto;
 }
 
+.chat-mute-popup { width: 320px; }
+.chat-schedule-option[aria-disabled="true"] { opacity: .6; }
+.chat-mute-choices { border-bottom: 1px solid var(--chat-border); }
+.chat-mute-popup .chat-mute-choices { border-bottom: 0; }
+.chat-mute-note { display: block; color: var(--chat-text-muted); }
+.chat-mute-note:empty { display: none; }
+.chat-shift-hint { padding: 2px 12px 6px; color: var(--chat-text-muted); font-size: 13px; }
+.chat-shift-hint.is-empty { color: var(--chat-text); font-weight: 700; }
+.chat-mention-item.is-shift { border-top: 1px solid var(--chat-border); }
+.chat-mention-item.is-shift .chat-mention-item-avatar { background: var(--primary); }
+.chat-send-btn { -webkit-touch-callout: none; user-select: none; }
+
 .chat-schedule-popup:focus,
 .chat-scheduled-popup:focus {
     outline: none;
@@ -2639,6 +2680,43 @@ body.dark-mode {
     background-color: color-mix(in srgb, currentColor 20%, transparent);
 }
 
+/* At the end of the progress line: the row below is full while the note plays. */
+.chat-voice-speed {
+    position: absolute;
+    top: -10px;
+    right: 0;
+    z-index: 0;
+    box-sizing: border-box;
+    width: 48px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--voice-action);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.chat-voice-body:has(> .chat-voice-speed) > .chat-voice-track {
+    margin-inline-end: 50px;
+}
+
+.chat-voice-player[data-voice-state="failed"] .chat-voice-speed {
+    display: none;
+}
+
+.chat-voice-speed::before {
+    position: absolute;
+    inset: 9px 4px;
+    z-index: -1;
+    border-radius: 9px;
+    background-color: color-mix(in srgb, currentColor 11%, transparent);
+    content: "";
+}
+
+.chat-voice-speed:focus-visible,
 .chat-voice-transcribe:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: -3px;
@@ -2721,6 +2799,7 @@ body.dark-mode {
 }
 
 .chat-voice-body {
+    position: relative;
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -2796,6 +2875,12 @@ body.dark-mode {
     font-variant-numeric: tabular-nums;
 }
 
+/* A text that was started here and not sent yet. */
+.chat-channel-preview.is-draft b {
+    color: var(--voice-danger);
+    font-weight: 700;
+}
+
 /* The recording waits in this chat while another one is open. */
 .chat-channel-item .chat-channel-preview.is-unsent-voice {
     color: var(--voice-danger);
@@ -2868,6 +2953,25 @@ body.dark-mode {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.chat-slash-delete {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: -6px -6px -6px auto;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--gray-500);
+    cursor: pointer;
+}
+
+.chat-slash-delete:hover {
+    color: var(--danger);
 }
 
 .chat-thread-panel {
@@ -3218,11 +3322,15 @@ body.dark-mode {
     margin-top: 4px;
 }
 
+/* A low chip pushes the conversation less; ::after keeps the place to tap 44px high. */
 .chat-reaction-chip {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 3px;
-    padding: 3px 8px;
+    height: 26px;
+    min-height: 26px;
+    padding: 0 8px;
     border-radius: 12px;
     background: rgba(0,0,0,0.04);
     font-size: 17px;
@@ -3230,6 +3338,12 @@ body.dark-mode {
     border: 1.5px solid rgba(0,0,0,0.06);
     transition: background-color 0.15s ease, border-color 0.15s ease;
     box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+}
+
+.chat-reaction-chip::after {
+    content: "";
+    position: absolute;
+    inset: -5px -2px -13px;
 }
 
 .chat-reaction-chip:hover {
@@ -3261,7 +3375,8 @@ body.dark-mode {
 .chat-msg-actions {
     display: none;
     position: absolute;
-    top: -14px;
+    /* Above the message: over it the buttons hid the whole text of a short one. */
+    bottom: calc(100% - 4px);
     right: 8px;
     gap: 2px;
     background: var(--white);
@@ -3274,6 +3389,17 @@ body.dark-mode {
 
 .chat-message.show-actions .chat-msg-actions {
     display: flex;
+}
+
+/* No room above (the first message in view): under it; a message taller than the screen keeps them on it. */
+.chat-msg-actions.is-below {
+    top: calc(100% - 4px);
+    bottom: auto;
+}
+
+.chat-msg-actions.is-over {
+    top: -14px;
+    bottom: auto;
 }
 
 /* Touch browsers can keep :hover after tapping play. A second tap restores the actions. */
@@ -3936,6 +4062,62 @@ body.dark-mode .chat-channel-item .chat-channel-preview.is-typing {
     color: var(--chat-accent, var(--primary));
 }
 
+.chat-channel-mention {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--chat-accent-soft);
+    color: var(--chat-accent-strong);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.chat-mention-jump {
+    position: absolute;
+    bottom: 128px;
+    right: 17px;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border: none;
+    border-radius: 50%;
+    background: var(--white);
+    box-shadow: 0 2px 12px rgba(0,0,0,0.1);
+    color: var(--chat-accent-strong);
+    font-family: inherit;
+    font-size: 19px;
+    font-weight: 700;
+    cursor: pointer;
+    z-index: 5;
+}
+
+/* At the end of the chat the arrow is away and the sign takes its place. */
+.chat-mention-jump:has(+ .chat-scroll-bottom:not(.visible)) {
+    bottom: 77px;
+}
+
+.chat-mention-jump[hidden] {
+    display: none;
+}
+
+.chat-mention-jump-count:not(:empty) {
+    position: absolute;
+    top: -5px;
+    right: -3px;
+    min-width: 20px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: var(--primary-dark);
+    color: #fff;
+    font-size: 12px;
+    line-height: 20px;
+}
+
 .chat-scroll-bottom {
     position: absolute;
     bottom: 80px;
@@ -4114,6 +4296,52 @@ body.dark-mode .chat-shift-mark.on-shift {
     overflow-y: auto;
     overscroll-behavior: contain;
     animation: chatPop 0.2s cubic-bezier(0.22,1,0.36,1);
+}
+
+.chat-context-reactions {
+    position: fixed;
+    z-index: 201;
+    display: flex;
+    max-width: calc(100vw - 20px);
+    padding: 4px 6px;
+    border-radius: 26px;
+    background: var(--white);
+    box-shadow: 0 8px 30px rgba(0,0,0,0.12),0 0 0 0.5px rgba(0,0,0,0.04);
+    animation: chatPop 0.2s cubic-bezier(0.22,1,0.36,1);
+}
+
+.chat-context-reactions[hidden] {
+    display: none;
+}
+
+.chat-context-reactions > button {
+    flex: 0 1 44px;
+    min-width: 0;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: none;
+    color: var(--gray-600);
+    font-size: 27px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+}
+
+.chat-context-reactions > button[aria-pressed="true"] {
+    background: var(--chat-accent-soft);
+}
+
+/* The pressed message stays clear while its menu is open. */
+#chatMessages.has-message-menu > .chat-message:not(.has-menu) {
+    opacity: 0.45;
+}
+
+#chatContextMenu [data-action="reply"] {
+    font-weight: 700;
+    color: var(--chat-accent-strong, var(--primary-dark));
 }
 
 .chat-context-menu[data-placement-x="left"],
@@ -5040,6 +5268,47 @@ button.chat-reply-block {
 .chat-reply-block.is-deleted { cursor: default; }
 .chat-reply-block:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 .chat-reply-block .chat-reply-block-text { color: inherit; opacity: .9; }
+/* A quoted sentence is read whole, up to three lines. */
+.chat-reply-block.is-part { align-items: flex-start; padding-block: 5px; }
+.chat-reply-block.is-part .chat-reply-block-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.is-picking-quote .chat-quote-picker ~ .chat-own-line,
+.is-picking-quote .chat-quote-picker ~ .chat-bubble-content,
+.is-picking-quote .chat-long-toggle { display: none; }
+.chat-quote-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: min(56vh, 420px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    font-size: 14px;
+}
+.chat-quote-title { font-size: 12px; font-weight: 700; opacity: .85; }
+.chat-quote-part,
+.chat-quote-cancel {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 6px 10px;
+    border: 0;
+    border-left: 3px solid currentColor;
+    border-radius: 6px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.chat-quote-cancel { border-left: 0; background: none; font-weight: 700; text-align: center; }
+.chat-quote-part:focus-visible,
+.chat-quote-cancel:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 
 .chat-link-preview {
     border: 1px solid rgba(0,0,0,0.08);
@@ -5992,6 +6261,7 @@ body.dark-mode .chat-msg-actions {
     box-shadow: 0 4px 16px rgba(0,0,0,0.35),0 0 0 0.5px rgba(255,255,255,0.06);
 }
 
+body.dark-mode .chat-context-reactions,
 body.dark-mode .chat-context-menu {
     background: #2a2a3e;
     box-shadow: 0 8px 30px rgba(0,0,0,0.4),0 0 0 0.5px rgba(255,255,255,0.06);
@@ -6000,6 +6270,10 @@ body.dark-mode .chat-context-menu {
 body.dark-mode .chat-channel-item.active {
     background: var(--chat-accent-soft);
     box-shadow: 0 0 0 1px var(--chat-accent-soft);
+}
+
+body.dark-mode .chat-mention-jump {
+    background: #2a2a3e;
 }
 
 body.dark-mode .chat-scroll-bottom {

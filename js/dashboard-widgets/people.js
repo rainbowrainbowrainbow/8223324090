@@ -133,6 +133,7 @@
                 avatar: ui.initials(name),
                 titleHtml: `<span class="dw-row__title">${escapeHtml(name)}</span>`,
                 metaHtml: `<span class="dw-row__meta">${escapeHtml(statusText)}</span>`,
+                besideHtml: global.ChatWrite?.slotHtml({ userId: profileArg, name }),
                 asideHtml: `<span class="dw-dot${isOnline ? ' is-online' : ''}" role="img" aria-label="${isOnline ? 'онлайн зараз' : 'офлайн'}"></span>`
             };
             return profileArg > 0 && typeof global.openStaffProfile === 'function'
@@ -150,6 +151,7 @@
             fallbackHref: '/staff',
             avatar: ui.initials(person.name),
             title: person.name || 'Без імені',
+            besideHtml: global.ChatWrite?.slotHtml({ staffId: person.id || person.staffId, name: person.name }),
             muted: later,
             meta: [person.professionLabel || person.position, later && person.shift_start ? `з ${person.shift_start}` : time],
             asideHtml: person.is_online ? '<span class="dw-dot is-online" role="img" aria-label="онлайн зараз"></span>' : ''

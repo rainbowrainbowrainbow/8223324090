@@ -352,8 +352,12 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.equal((await db.query('SELECT status FROM tasks WHERE id = $1', [repeatSizes.task.id])).rows[0].status, 'done');
     assert.equal((await db.query('SELECT status FROM tasks WHERE id = $1', [tshirtOrder.id])).rows[0].status, 'todo');
 
+    // The alert covers bookings of yesterday and today, so the fixtures use yesterday in Kyiv.
+    const { getKyivDateStr } = require('../../services/booking');
+    const previousDay = new Date(Date.parse(`${getKyivDateStr()}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const { bookingInstant } = require('../../services/bookingTaskRuleDecision');
     await booking('rule-cleaning');
-    await db.query("UPDATE bookings SET date = '2020-01-01' WHERE id = 'rule-cleaning'");
+    await db.query("UPDATE bookings SET date = $1 WHERE id = 'rule-cleaning'", [previousDay]);
     const { ensureBookingCleaningTask } = require('../../services/bookingCleaningTask');
     const cleaning = await Promise.all(['Черга', 'Планувальник'].map(source => ensureBookingCleaningTask(db, {
         bookingId: 'rule-cleaning', businessContext: context, fields: { title: `Прибирання: ${source}` }
@@ -363,38 +367,44 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.equal(cleaning[0].task.sla_minutes, 15);
     const cleaningId = cleaning[0].task.id;
     await db.query(`INSERT INTO cleaning_tasks(booking_id, room, scheduled_at)
-        VALUES ('rule-cleaning', 'rule-cleaning', '2020-01-01 18:00:00')`);
+        VALUES ('rule-cleaning', 'rule-cleaning', $1)`, [`${previousDay} 18:00:00`]);
     const cleaningAlerts = async () => {
         const response = await fetch(base + '/api/dashboard/widgets/exceptions?businessContext=event_genix', { headers: { authorization } });
         assert.equal(response.status, 200);
         return (await response.json()).data.exceptions.filter(alert => alert.type === 'cleaning_sla');
+    };
+    // The endpoint caches its answer for a minute, so reads after a change skip that cache.
+    const { buildExceptions } = require('../../services/dashboardSignals');
+    const freshCleaningAlerts = async () => {
+        const { exceptions } = await buildExceptions(creator, { activeContext: context, selectedContexts: [context] }, { cache: false });
+        return exceptions.filter(alert => alert.type === 'cleaning_sla');
     };
     const cleaningBefore = await cleaningAlerts();
     assert.deepEqual(cleaningBefore.map(alert => alert.taskId), [cleaningId]);
     assert.match(cleaningBefore[0].link, new RegExp(`[?&]open=${cleaningId}(?:&|$)`));
     const cleaned = await completeTask(cleaningId, creator, { pool: db, businessContext: context });
     assert.equal(cleaned.task.status, 'done');
-    assert.deepEqual(await cleaningAlerts(), []);
+    assert.deepEqual(await freshCleaningAlerts(), []);
 
     const cleaningGroupIds = ['rule-cleaning-primary', 'rule-cleaning-kitchen', 'rule-cleaning-other-room'];
     await booking(cleaningGroupIds[0]);
     await booking(cleaningGroupIds[1], { time: '18:30' });
     await booking(cleaningGroupIds[2]);
     await db.query(`
-        UPDATE bookings SET date = '2020-01-01', room = 'Shared label',
+        UPDATE bookings SET date = $3, room = 'Shared label',
             room_resource_id = CASE WHEN id = $2 THEN 'other-cleaning-room' ELSE 'shared-cleaning-room' END
-        WHERE id = ANY($1::text[])`, [cleaningGroupIds, cleaningGroupIds[2]]);
+        WHERE id = ANY($1::text[])`, [cleaningGroupIds, cleaningGroupIds[2], previousDay]);
     await db.query(`
         WITH group_fixture AS (
             INSERT INTO banquet_groups(id,business_context,primary_booking_id,date,guest_arrival_time,room,room_resource_id)
-            VALUES ('rule-cleaning-group',$1,$2,'2020-01-01','17:00','Shared label','shared-cleaning-room') RETURNING id
+            VALUES ('rule-cleaning-group',$1,$2,$5,'17:00','Shared label','shared-cleaning-room') RETURNING id
         )
         INSERT INTO banquet_group_bookings(group_id,business_context,booking_id,role)
         SELECT group_fixture.id,$1,m.booking_id,m.role FROM group_fixture
         CROSS JOIN (VALUES ($2::text,'primary'),($3::text,'kitchen'),($4::text,'activity')) m(booking_id,role)`,
-    [context, ...cleaningGroupIds]);
+    [context, ...cleaningGroupIds, previousDay]);
     const cleanRoom = (bookingId, time) => ensureBookingCleaningTask(db, {
-        bookingId, businessContext: context, now: Date.parse(`2020-01-01T${time}:00+02:00`),
+        bookingId, businessContext: context, now: bookingInstant(previousDay, time),
         fields: { title: 'Прибирання: Shared label' }
     }, createTask);
     assert.equal((await cleanRoom(cleaningGroupIds[0], '18:05')).task, undefined);
@@ -406,21 +416,19 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.notEqual(firstRoom.task.id, otherRoom.task.id);
     const sharedRoomDeadline = await db.query("SELECT deadline AT TIME ZONE 'UTC' AS deadline FROM tasks WHERE id = $1",
         [firstRoom.task.id]);
-    assert.equal(sharedRoomDeadline.rows[0].deadline.toISOString(), '2020-01-01T17:45:00.000Z');
+    assert.equal(sharedRoomDeadline.rows[0].deadline.getTime(), bookingInstant(previousDay, '19:45'));
 
     await db.query(`INSERT INTO cleaning_tasks(booking_id, room, scheduled_at)
-        VALUES ($1, 'Shared label', '2020-01-01 19:30:00')`, [cleaningGroupIds[1]]);
-    assert.deepEqual(new Set((await cleaningAlerts()).map(alert => alert.taskId)), new Set([firstRoom.task.id, otherRoom.task.id]));
-    assert.equal((await cleaningAlerts()).length, 2);
+        VALUES ($1, 'Shared label', $2)`, [cleaningGroupIds[1], `${previousDay} 19:30:00`]);
+    assert.deepEqual(new Set((await freshCleaningAlerts()).map(alert => alert.taskId)), new Set([firstRoom.task.id, otherRoom.task.id]));
+    assert.equal((await freshCleaningAlerts()).length, 2);
     await db.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [cleaningGroupIds[0]]);
     assert.equal((await cleanRoom(cleaningGroupIds[1], '19:35')).task.id, firstRoom.task.id);
-    assert.equal((await cleaningAlerts()).filter(alert => alert.taskId === firstRoom.task.id).length, 1);
+    assert.equal((await freshCleaningAlerts()).filter(alert => alert.taskId === firstRoom.task.id).length, 1);
     await completeTask(firstRoom.task.id, creator, { pool: db, businessContext: context });
-    assert.deepEqual((await cleaningAlerts()).map(alert => alert.taskId), [otherRoom.task.id]);
+    assert.deepEqual((await freshCleaningAlerts()).map(alert => alert.taskId), [otherRoom.task.id]);
 
     const { checkCleaningTasks } = require('../../services/scheduler');
-    const { getKyivDateStr } = require('../../services/booking');
-    const previousDay = new Date(Date.parse(`${getKyivDateStr()}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
     await booking('rule-cleaning-scheduler-previous-day');
     await db.query("UPDATE bookings SET date = $1 WHERE id = 'rule-cleaning-scheduler-previous-day'", [previousDay]);
     await checkCleaningTasks();
@@ -551,7 +559,9 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     )).rows[0].n;
     assert.equal(await assignmentCount(), 1);
     const pilotTaskBeforeRollback = (await db.query('SELECT * FROM tasks WHERE id = $1', [pilotTask.id])).rows[0];
-    const trackedMessagesBeforeRollback = groupDeliveries.filter(message => message === 'Замовити друк піньяти').length;
+    // Since 0.86.55 the built-in booking_create rule also runs on confirmation and may order the print first.
+    const printOrders = () => groupDeliveries.filter(message => /замовити друк/iu.test(message)).length;
+    const trackedMessagesBeforeRollback = printOrders();
     await setPilot('enabled', rehearsalWindow);
     await replayLegacy('rule-pilot-table-kitchen');
     const tableDuringPilot = await db.query("SELECT id FROM tasks WHERE source_id IN ('rule-pilot-table-primary','rule-pilot-table-kitchen')");
@@ -570,13 +580,13 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     await replayLegacy('rule-pilot-in');
     assert.deepEqual((await db.query("SELECT * FROM tasks WHERE source_id = 'rule-pilot-in'")).rows, [pilotTaskBeforeRollback]);
     assert.equal(await assignmentCount(), 1);
-    assert.equal(groupDeliveries.filter(message => message === 'Замовити друк піньяти').length, trackedMessagesBeforeRollback);
+    assert.equal(printOrders(), trackedMessagesBeforeRollback);
     await replayLegacy('rule-pilot-pause');
     await replayLegacy('rule-pilot-pause');
     const afterLegacy = await db.query("SELECT control_meta FROM tasks WHERE source_id = 'rule-pilot-pause'");
     assert.equal(afterLegacy.rows.length, 1);
     assert.equal(afterLegacy.rows[0].control_meta.automationProvenance.source, 'booking_automation');
-    assert.equal(groupDeliveries.filter(message => message === 'Замовити друк піньяти').length, trackedMessagesBeforeRollback + 1);
+    assert.equal(printOrders(), trackedMessagesBeforeRollback + 1);
     await replayLegacy('rule-table-overlap-example');
     const legacyTableTask = await db.query("SELECT control_meta FROM tasks WHERE source_id = 'rule-table-overlap-example'");
     assert.equal(legacyTableTask.rows.length, 1);

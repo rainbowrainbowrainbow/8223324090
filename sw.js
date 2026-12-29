@@ -8,8 +8,8 @@
  * Registration is owned by the authenticated runtime in js/auth.js.
  */
 
-const CACHE_NAME = 'event-genix-v0.86.66';
-const API_CACHE_NAME = 'event-genix-api-v0.86.66';
+const CACHE_NAME = 'event-genix-v0.86.67';
+const API_CACHE_NAME = 'event-genix-api-v0.86.67';
 
 // Minimal offline shell. Large CRM modules and images use runtime cache only
 // after a client actually requests them.
@@ -839,7 +839,9 @@ function pushNotificationContent(data) {
                 : (id ? `${kind === 'chat' && payload.mention === true ? 'mention' : kind}-${id}` : kind),
             renotify: true,
             vibrate: [100, 50, 100, 50, 200],
-            data: routing
+            data: routing,
+            // «Без звуку»: the sender chose that this one only shows up.
+            ...(trusted && payload.silent === true ? { silent: true } : {})
         }
     };
 }

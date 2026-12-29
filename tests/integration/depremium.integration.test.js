@@ -256,29 +256,43 @@ describe('depremium path on PostgreSQL', { skip: !enabled, concurrency: 1 }, () 
         await assert.rejects(cancel(applied.record.id, 'Помилка'), closed);
     });
 
-    test('the migration names the owner only for the exact active account and keeps saved settings', async () => {
-        const sql = fs.readFileSync(path.join(__dirname, '../../db/migrations/507_depremium_source.sql'), 'utf8');
+    test('the migration chooses nobody; the operator script names only the exact active account', async () => {
+        const read = file => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8');
+        const script = read('scripts/provision-depremium-approver.sql');
         const key = 'depremium_settings:event_genix';
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
-            const run = async (username, active) => {
-                await client.query('DELETE FROM settings WHERE key = $1', [key]);
-                await client.query(
-                    `INSERT INTO users (id, username, password_hash, role, name, is_active) VALUES (4, $1, 'x', 'creator', 'Owner', $2)
-                     ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username, is_active = EXCLUDED.is_active`, [username, active]);
-                await client.query(sql);
-                return (await loadDepremiumSettings(client, 'event_genix')).approverUserIds;
-            };
             await client.query(`UPDATE users SET username = username || '_other' WHERE username = 'Sergey' AND id <> 4`);
-            assert.deepEqual(await run('someone_else', true), []);
-            assert.deepEqual(await run('Sergey', false), []);
-            assert.deepEqual(await run('Sergey', true), [4]);
-            const seeded = await loadDepremiumSettings(client, 'event_genix');
-            assert.deepEqual([seeded.defaultSource, seeded.repeatWindowDays, seeded.notifyEmployee], ['salary', 90, false]);
-            await client.query('UPDATE settings SET value = $1 WHERE key = $2', ['{"approverUserIds":[5]}', key]);
-            await client.query(sql);
-            assert.deepEqual((await loadDepremiumSettings(client, 'event_genix')).approverUserIds, [5]);
+            const account = (username, active) => client.query(
+                `INSERT INTO users (id, username, password_hash, role, name, is_active) VALUES (4, $1, 'x', 'creator', 'Owner', $2)
+                 ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username, is_active = EXCLUDED.is_active`, [username, active]);
+            const provision = async () => (await client.query(script, [4, 'Sergey'])).rows.length;
+            const settings = () => loadDepremiumSettings(client, 'event_genix');
+            await client.query('DELETE FROM settings WHERE key = $1', [key]);
+            await account('Sergey', true);
+            await client.query(read('db/migrations/507_depremium_source.sql'));
+            assert.deepEqual((await settings()).approverUserIds, []);
+
+            await account('someone_else', true);
+            assert.equal(await provision(), 0);
+            await account('Sergey', false);
+            assert.equal(await provision(), 0);
+            await account('Sergey', true);
+            assert.equal(await provision(), 1);
+            assert.deepEqual(await settings(), {
+                defaultSource: 'salary', repeatWindowDays: 90, approverUserIds: [4], copyUserIds: [], notifyEmployee: false
+            });
+            assert.equal(await provision(), 0);
+
+            const save = value => client.query('UPDATE settings SET value = $1 WHERE key = $2', [JSON.stringify(value), key]);
+            await save({ defaultSource: 'premium', repeatWindowDays: 30, approverUserIds: [] });
+            assert.equal(await provision(), 1);
+            const kept = await settings();
+            assert.deepEqual([kept.defaultSource, kept.repeatWindowDays, kept.approverUserIds], ['premium', 30, [4]]);
+            await save({ approverUserIds: [5] });
+            assert.equal(await provision(), 0);
+            assert.deepEqual((await settings()).approverUserIds, [5]);
         } finally {
             await client.query('ROLLBACK');
             client.release();

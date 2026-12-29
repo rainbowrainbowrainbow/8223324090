@@ -56,6 +56,7 @@ function createWindow(id, pathAndQuery, overrides = {}) {
 function startWorker({ caches = createCacheStorage(), windows = [], now = Date.now() } = {}) {
     const listeners = {};
     const opened = [];
+    const shown = [];
     class FakeDate extends Date { static now() { return now; } }
     const context = {
         console: { log() {}, warn() {}, error() {} },
@@ -73,7 +74,7 @@ function startWorker({ caches = createCacheStorage(), windows = [], now = Date.n
             location: { origin: ORIGIN },
             addEventListener(type, handler) { (listeners[type] ||= []).push(handler); },
             skipWaiting() {},
-            registration: { showNotification: async () => {} },
+            registration: { showNotification: async (title, options) => { shown.push({ title, ...options }); } },
             clients: {
                 claim: async () => {},
                 matchAll: async () => windows,
@@ -91,6 +92,8 @@ function startWorker({ caches = createCacheStorage(), windows = [], now = Date.n
     return {
         caches,
         opened,
+        shown,
+        push: (payload) => fire('push', { data: { json: () => payload } }),
         announce: (client) => fire('message', { data: { type: 'crm:chat-app-window' }, source: client }),
         message: (data) => fire('message', { data }),
         activate: () => fire('activate', {}),
@@ -305,5 +308,18 @@ describe('opening a tapped conversation on the page', () => {
         const page = openPage({ url: '/profile?tab=myday' });
         page.client.handlePushTarget(CHAT_TAP);
         assert.deepEqual(page.assigned, ['/chat?channelId=3']);
+    });
+});
+
+describe('a message sent without a sound', () => {
+    const payload = { v: 1, kind: 'chat', channelId: 3, title: 'Кухня', body: 'Тихо' };
+    it('is shown quietly, an ordinary one keeps the sound', async () => {
+        const worker = startWorker();
+        await worker.push({ ...payload, silent: true });
+        await worker.push(payload);
+        await worker.push({ ...payload, silent: 'yes' });
+        assert.deepEqual(worker.shown.map(({ title, silent }) => [title, silent === true]), [['Кухня', true], ['Кухня', false], ['Кухня', false]]);
+        // Browsers refuse a silent notification that also asks to vibrate.
+        assert.equal('vibrate' in worker.shown[0], false);
     });
 });

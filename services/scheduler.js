@@ -8,6 +8,7 @@
  */
 const { pool } = require('../db');
 const { checkRecurringTasks } = require('./recurringTaskWorker');
+const { notRoundTestSql } = require('./locationRoundTestMode');
 const { runAttendanceReviewTasks } = require('./attendanceReviewTasks');
 const { hasConfirmedTshirtSizes } = require('./bookingTshirtTaskSync');
 const { createBookingActionOnce } = require('./bookingTaskOccurrence');
@@ -1335,6 +1336,7 @@ async function checkTaskOverdue() {
              WHERE t.archived_at IS NULL
                AND COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'cancelled', 'archived')
                AND (t.snoozed_until IS NULL OR t.snoozed_until <= NOW())
+               AND ${notRoundTestSql('t')}
                AND ${taskWorkloadOverdueSql('t', '$1::date')}
              ORDER BY t.id
              LIMIT 500`,
@@ -1484,7 +1486,7 @@ async function checkAutoReport() {
         const tasksResult = await pool.query(
             "SELECT COUNT(*)::int AS total, SUM(CASE WHEN status='done' THEN 1 ELSE 0 END)::int AS done " +
             `FROM tasks WHERE (date = $1::text OR ($1::text)::date BETWEEN (${taskPeriodStartSql('tasks')}) AND (${taskPeriodEndSql('tasks')}))
-               AND ${reportTaskBusinessScope}`,
+               AND ${reportTaskBusinessScope} AND ${notRoundTestSql('tasks')}`,
             reportTaskParams
         );
         const taskStats = tasksResult.rows[0];
@@ -1529,6 +1531,21 @@ async function checkAutoReport() {
 }
 
 // v20.7.0: Hot leads checker — create follow-up tasks for leads without response 24h+
+/** The manager who has the lead calls first; a lead nobody took goes to the manager on shift. */
+async function hotLeadOwnerFields(lead) {
+    const { SHIFT_TASK_OWNERS_ENABLED } = require('../config/shiftTaskOwners');
+    if (!SHIFT_TASK_OWNERS_ENABLED) return {};
+    const { assignableOwnerById, pickShiftTaskOwner, shiftOwnerFields, workdayMoments } = require('./shiftTaskOwner');
+    const businessContext = lead.business_context || DEFAULT_BUSINESS_CONTEXT;
+    const assigned = await assignableOwnerById(pool, { businessContext, userId: lead.assigned_to });
+    if (assigned) return shiftOwnerFields(assigned);
+    const now = Date.now();
+    const { owner } = await pickShiftTaskOwner(pool, {
+        businessContext, professions: ['manager', 'admin'], at: workdayMoments(getKyivDateStr(), now), now
+    });
+    return shiftOwnerFields(owner);
+}
+
 async function checkHotLeads() {
     try {
         const timeStr = getKyivTimeStr();
@@ -1541,7 +1558,7 @@ async function checkHotLeads() {
         const hotLeadBusiness = pushBusinessContextCondition(hotLeadParams, DEFAULT_BUSINESS_CONTEXT, 'l');
         const hotLeads = await pool.query(`
             SELECT l.id, l.client_name, l.phone, p.label AS program_name,
-                   l.children_count, l.event_date,
+                   l.children_count, l.event_date, l.assigned_to,
                    COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') AS business_context
             FROM leads l
             LEFT JOIN products p ON l.program_id = p.id
@@ -1577,6 +1594,7 @@ async function checkHotLeads() {
             ].filter(Boolean).join('\n');
 
             await getTaskEngine().createTask({
+                ...await hotLeadOwnerFields(lead),
                 title,
                 description: desc,
                 priority: 'high',

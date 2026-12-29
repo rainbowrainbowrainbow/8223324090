@@ -29,6 +29,8 @@ and focused tests in the same pack.
 | `chat-settings.html` | `/chat-settings` | chat | canonical-page | Dedicated Chat AI, Guardian, and integrations settings page. |
 | `timeline-settings.html` | `/timeline-settings` | timeline | canonical-page | Dedicated timeline settings center for visibility, visual presets, and display modes. |
 | `checkin.html` | `/checkin` | checkin | canonical-page | Staff check-in page. |
+| `round.html` | `/round` | tasks | canonical-page | Location round scan page opened from a printed QR code. |
+| `round-settings.html` | `/round-settings` | tasks | canonical-page | Location round schedule, checklist, QR code and presence settings. |
 | `content.html` | `/content` | content | canonical-page | Content matrix page. |
 | `customers.html` | `/customers` | customers | canonical-page | Customer CRM page. |
 | `data-deletion.html` | `/data-deletion.html` | legal | public-page | User-data deletion instructions for Meta integrations. |
@@ -68,6 +70,7 @@ and focused tests in the same pack.
 | `status.html` | `/status` | status | canonical-page | Status page. |
 | `tasks.html` | `/tasks` | tasks | canonical-page | Task management page. |
 | `terms-of-service.html` | `/terms-of-service.html` | legal | public-page | Terms for EventGenix CRM communication channels. |
+| `job-instructions.html` | `/job-instructions` | job-instructions | canonical-page | Job instructions with versions and acknowledgements. |
 | `training.html` | `/training` | training | canonical-page | Training page. |
 | `warehouse.html` | `/warehouse` | warehouse | canonical-page | Warehouse operations page. |
 

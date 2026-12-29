@@ -4,6 +4,7 @@
 const router = require('express').Router();
 const crypto = require('crypto');
 const { isChatMessageSource, lockChatMessageTask } = require('../services/chatMessageTask');
+const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { taskUrl } = require('../js/task-links');
 const { TASK_MODES: VALID_TASK_MODES, DEFAULT_TASK_MODE, normalizeExplicitTaskMode, effectiveTaskMode } = require('../js/task-mode-policy');
 const { effectiveTaskModeSql, taskIsPersonalSql } = require('../services/taskModeSql');
@@ -87,11 +88,12 @@ const {
     resolveDeadline,
     rescheduleTask
 } = require('../services/taskExecution');
+const { setTaskOutcome, requestTaskExcuse, decideTaskExcuse } = require('../services/taskOutcome');
 const { undoQuickTodayReschedule } = require('../services/taskReschedule');
 const { parseMyDayTaskOperation, isMyDayTaskOperationApplied, assertMyDayTaskOperationVersion } = require('../services/myDayTaskOperation');
 const { listTaskActionHistory, logBulkTaskActionEvents, logTaskActionEvent, TASK_ACTION_TYPES } = require('../services/taskActionHistory');
 const { validateTaskActiveUntil } = require('../services/taskPeriod');
-const { historicalTaskWorkSql, isCalendarDateText, isTerminalStatus, taskActiveWorkSql, taskAutomaticOriginSql, taskPeriodEndSql, taskWorkloadDateSql } = require('../services/taskAutomationPolicy');
+const { assertTaskOpenForHandover, historicalTaskWorkSql, isCalendarDateText, isTerminalStatus, taskActiveWorkSql, taskAutomaticOriginSql, taskOutcomeOwnerChangeSql, taskPeriodEndSql, taskWorkloadDateSql } = require('../services/taskAutomationPolicy');
 const { normalizeTaskPayload: normalizeTaskContractPayload } = require('../services/taskContract');
 const { withTaskDrawerContract } = require('../services/taskDetailContract');
 const { listScheduleTaskOwners, createManualScheduleTask, eligibleOwnersSql } = require('../services/parkScheduleDeadlineTasks');
@@ -2118,7 +2120,7 @@ router.post('/dedup-cleanup', requireTaskRouteCapability('delete'), async (req, 
                     SELECT t.*, ${signature} AS duplicate_signature
                     FROM tasks t
                     WHERE COALESCE(t.status, 'todo') NOT IN ('done','archived','cancelled')
-                      AND COALESCE(trim(t.title), '') <> ''
+                      AND COALESCE(trim(t.title), '') <> '' AND ${notRoundTestSql('t')}
                       AND ${businessCondition}
                  ),
                  ranked AS (
@@ -2142,7 +2144,7 @@ router.post('/dedup-cleanup', requireTaskRouteCapability('delete'), async (req, 
                 SELECT t.*, ${signature} AS duplicate_signature
                 FROM tasks t
                 WHERE COALESCE(t.status, 'todo') NOT IN ('done','archived','cancelled')
-                  AND COALESCE(trim(t.title), '') <> ''
+                  AND COALESCE(trim(t.title), '') <> '' AND ${notRoundTestSql('t')}
                   AND ${businessCondition}
              ),
              ranked AS (
@@ -3492,6 +3494,24 @@ router.post('/:id/booking-outcome', async (req, res) => {
     }
 });
 
+// «Не виконано» / «Створено помилково», «Є причина» and its decision (services/taskOutcome.js).
+for (const [path, action] of [
+    ['outcome', setTaskOutcome], ['excuse', requestTaskExcuse], ['excuse-decision', decideTaskExcuse]
+]) {
+    router.post(`/:id/${path}`, async (req, res) => {
+        try {
+            const businessScope = requireTaskWriteScope(req, res);
+            if (!businessScope) return;
+            const result = await action(req.params.id, req.body || {}, req.user, {
+                businessScope, sourceSurface: sourceSurface(req.body)
+            });
+            res.json({ success: true, task: normalizeTaskPayload(result.task), historyEvent: result.historyEvent });
+        } catch (err) {
+            sendTaskActionError(res, err);
+        }
+    });
+}
+
 router.post('/:id/pinata-ordered', async (req, res) => {
     try {
         const businessScope = requireTaskWriteScope(req, res);
@@ -4294,6 +4314,7 @@ router.put('/:id', requireTaskMutationActor, async (req, res) => {
                 err.code = 'TASK_REASSIGN_FORBIDDEN';
                 throw err;
             }
+            assertTaskOpenForHandover(old);
             await assertPrivateTaskHandoffConfirmed(old, typedOwner.owner, req.user, {
                 pool: query,
                 confirmPrivateHandoff: b.confirmPrivateHandoff === true
@@ -4353,7 +4374,7 @@ router.put('/:id', requireTaskMutationActor, async (req, res) => {
         const setClauses = ['title=COALESCE($1, title)',
             b.description === undefined ? 'description=COALESCE($2, description)' : 'description=$2',
             'date=$3', 'status=$4', 'priority=$5',
-            'assigned_to=$6', 'owner=$7', 'owner_user_id=$8', `updated_at=NOW()`, `completed_at=CASE WHEN $9<>'done' THEN NULL WHEN status='done' AND completed_at IS NOT NULL THEN completed_at ELSE NOW() AT TIME ZONE 'UTC' END`,
+            'assigned_to=$6', 'owner=$7', 'owner_user_id=$8', taskOutcomeOwnerChangeSql('$8'), `updated_at=NOW()`, `completed_at=CASE WHEN $9<>'done' THEN NULL WHEN status='done' AND completed_at IS NOT NULL THEN completed_at ELSE NOW() AT TIME ZONE 'UTC' END`,
             'version=COALESCE(version,1)+1'];
         const values = [b.title === undefined ? null : title.trim(),
                         b.description === undefined ? null : description || null, old.date || null, taskStatus, taskPriority,
@@ -4402,7 +4423,8 @@ router.put('/:id', requireTaskMutationActor, async (req, res) => {
         values.push(id);
         let whereClause = `WHERE id=$${paramIdx}`;
         values.push(activeTaskBusinessContext(old.business_context));
-        whereClause += ` AND COALESCE(business_context, 'event_genix')=$${++paramIdx} AND status IS DISTINCT FROM 'cancelled'`;
+        whereClause += ` AND COALESCE(business_context, 'event_genix')=$${++paramIdx} AND status IS DISTINCT FROM 'cancelled'
+             AND (owner_user_id IS NOT DISTINCT FROM $8::integer OR ${taskActiveWorkSql('tasks')})`;
 
         // Optimistic locking: check version if client provides it
         if (clientVersion !== null) {
@@ -4668,7 +4690,10 @@ router.delete('/:id', requireTaskRouteCapability('delete'), async (req, res) => 
         const { id } = req.params;
         const params = [id];
         const businessCondition = appendTaskBusinessScopeSql(params, businessScope, 'tasks');
-        const result = await pool.query(`DELETE FROM tasks WHERE id = $1 ${businessCondition} RETURNING id`, params);
+        params.push(normalizeUserId(req.user) || 0);
+        const result = await pool.query(
+            `DELETE FROM tasks WHERE id = $1 ${businessCondition}
+             AND (${notRoundTestSql('tasks')} OR owner_user_id = $${params.length}) RETURNING id`, params);
         if (result.rows.length === 0) return res.status(404).json({ error: 'Task not found' });
 
         // Log deletion

@@ -3,6 +3,8 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { businessRecipientSql } = require('./businessUserAccess');
 const { createLogger } = require('../utils/logger');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
+const { isTerminalOrArchived, taskActiveWorkSql, taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
+const { pickShiftTaskOwner, shiftOwnerFields, workdayMoments } = require('./shiftTaskOwner');
 
 const log = createLogger('GraduationOpsAutomation');
 
@@ -290,7 +292,7 @@ async function loadQuoteContext(query, quoteId, businessContext = null) {
         ? ` AND COALESCE(q.business_context, 'event_genix') = $${params.push(scopedContext)}`
         : '';
     const quoteResult = await query.query(
-        `SELECT q.*, p.name AS child_pack_name, p.diploma_context_text, p.wording_mode,
+        `SELECT q.*, q.event_date::text AS event_date_text, p.name AS child_pack_name, p.diploma_context_text, p.wording_mode,
                 b.date AS booking_date, b.time AS booking_time, b.created_by AS booking_created_by,
                 COUNT(c.id)::int AS children_count
          FROM graduation_quotes q
@@ -316,8 +318,8 @@ async function loadQuoteContext(query, quoteId, businessContext = null) {
         businessContext: quoteBusinessContext,
         services,
         childrenCount: Number(quote.children_count || 0),
-        eventDate: quote.booking_date || (quote.event_date ? String(quote.event_date).slice(0, 10) : null),
-        eventTime: quote.booking_time || quote.event_start_time || '10:00',
+        eventDate: quote.booking_date || quote.event_date_text || null,
+        eventTime: quote.booking_time || quote.event_start_time || null,
         bookingId: quote.booking_id || null,
         managerUsername: quote.created_by || quote.booking_created_by || null
     };
@@ -400,7 +402,7 @@ async function ensureTaskObservers(query, taskId, observerIds = [], actorUserId 
 async function findAutomationTask(query, sourceType, quoteId, businessContext = DEFAULT_BUSINESS_CONTEXT) {
     const scopedContext = graduationAutomationBusinessContext(businessContext);
     const result = await query.query(
-        `SELECT *
+        `SELECT *, xmin::text AS row_revision
          FROM tasks
          WHERE source_type = $1 AND source_id = $2
            AND COALESCE(business_context, 'event_genix') = $3
@@ -413,6 +415,8 @@ async function findAutomationTask(query, sourceType, quoteId, businessContext = 
 
 async function upsertAutomationState(query, quoteId, key, patch = {}) {
     const payload = patch.payload || {};
+    const current = table => ['business_context', 'booking_id', 'state', 'task_id', 'scheduled_for', 'artifact_url', 'not_ready_reason', 'payload']
+        .map(column => `${table}.${column}`).join(', ');
     const businessContext = graduationAutomationBusinessContext(patch.businessContext || patch.business_context);
     const result = await query.query(
         `INSERT INTO graduation_automation_state (
@@ -437,6 +441,8 @@ async function upsertAutomationState(query, quoteId, key, patch = {}) {
                 ELSE graduation_automation_state.last_notified_at
              END,
              updated_at = NOW()
+         WHERE EXCLUDED.last_notified_at IS NOT NULL
+            OR (${current('graduation_automation_state')}) IS DISTINCT FROM (${current('EXCLUDED')})
          RETURNING *`,
         [
             quoteId,
@@ -452,22 +458,100 @@ async function upsertAutomationState(query, quoteId, key, patch = {}) {
             patch.lastNotifiedAt || null
         ]
     );
-    return result.rows[0];
+    return result.rows[0] || null;
 }
+
+async function isActiveUser(query, userId) {
+    const { rows } = await query.query('SELECT 1 FROM users WHERE id = $1 AND COALESCE(is_active, true) = true', [userId]);
+    return rows.length > 0;
+}
+
+/** When nobody is named: keep the person the task already has, otherwise the manager or admin on shift. */
+async function fallbackTaskOwner(query, existing, businessContext) {
+    if (existing?.owner_user_id && await isActiveUser(query, existing.owner_user_id)) return existing;
+    const now = Date.now();
+    const { owner } = await pickShiftTaskOwner(query, {
+        businessContext, professions: ['manager', 'admin'], at: workdayMoments(null, now), now
+    });
+    return owner ? shiftOwnerFields(owner) : existing;
+}
+
+/**
+ * A person closed this task, so the automation must not reopen it.
+ * Closing by the automation itself leaves its own mark in control_meta and stays reversible.
+ */
+function closedByPerson(task) {
+    const closedByAutomation = task.control_meta?.resolvedReason || task.control_meta?.cancelReason;
+    return isTerminalOrArchived(task) && !closedByAutomation;
+}
+
+/** What the check itself last put on the task. A different value on the task means a person changed it. */
+function automaticAssignment(task) {
+    return task?.control_meta?.automaticAssignment || null;
+}
+
+/** A person chosen by hand wins over everybody the check would choose, for as long as that account is active. */
+async function hasManualOwner(query, existing) {
+    const automatic = automaticAssignment(existing);
+    return Boolean(automatic && existing.owner_user_id) && existing.owner_user_id !== automatic.ownerUserId
+        && isActiveUser(query, existing.owner_user_id);
+}
+
+/** A deadline moved by hand stays until the graduation itself moves to another day. */
+async function hasManualDeadline(query, existing, eventDate) {
+    const automatic = automaticAssignment(existing);
+    if (!automatic || automatic.eventDate !== eventDate) return false;
+    const { rows } = await query.query(
+        `SELECT 1 FROM tasks WHERE id = $1
+           AND (date IS DISTINCT FROM $2 OR deadline IS DISTINCT FROM $3::timestamp)`,
+        [existing.id, automatic.date, automatic.deadline]
+    );
+    return rows.length > 0;
+}
+
+// Columns the check keeps in step with the graduation, in the order of the query parameters.
+const SYNCED_TASK_COLUMNS = Object.freeze([
+    ['title', 1], ['description', 2], ['date', 3], ['priority', 4], ['assigned_to', 5], ['owner', 6], ['owner_user_id', 7],
+    ['deadline', 8], ['source_entity_type', 9], ['source_entity_id', 10], ['owner_role', 11], ['task_kind', 12],
+    ['remind_at', 14], ['next_notification_at', 15], ['related_entity_type', 16], ['related_entity_id', 17],
+    ['source_module', 18], ['control_mode', 19], ['critical_reason', 20], ['control_meta', 21], ['pack_status', 22],
+    ['business_context', 23]
+]);
+const DEADLINE_COLUMNS = new Set(['date', 'deadline', 'remind_at', 'next_notification_at']);
+// $25 is true when a person moved the deadline.
+const syncedTaskValue = ([column, param]) => (DEADLINE_COLUMNS.has(column)
+    ? `CASE WHEN $25::boolean THEN ${column} ELSE $${param} END` : `$${param}`);
 
 async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
     const businessContext = graduationAutomationBusinessContext(data.businessContext || data.business_context);
     const existing = await findAutomationTask(query, sourceType, quoteId, businessContext);
+    if (existing && closedByPerson(existing)) return existing;
+    const manualOwner = await hasManualOwner(query, existing);
+    const manualDeadline = await hasManualDeadline(query, existing, data.eventDate || null);
+    let named = existing;
+    if (!manualOwner) {
+        named = data.owner?.id
+            ? { owner_user_id: data.owner.id, assigned_to: data.owner.name || data.owner.username }
+            : await fallbackTaskOwner(query, existing, businessContext);
+    }
+    const ownerUserId = named?.owner_user_id || null;
+    // Without a person the task still says who is expected to take it.
+    const assignedTo = (ownerUserId && named.assigned_to) || data.ownerLabel || null;
+    const previous = automaticAssignment(existing);
     const controlMeta = {
         ...(data.controlMeta || {}),
+        automaticAssignment: {
+            ownerUserId: manualOwner ? previous.ownerUserId : ownerUserId,
+            eventDate: data.eventDate || null,
+            date: manualDeadline ? previous.date : data.date || null,
+            deadline: manualDeadline ? previous.deadline : data.deadline || null
+        },
         automationSource: sourceType,
         businessContext,
         graduationQuoteId: quoteId,
         bookingId: data.bookingId || null,
         lifecycle: data.lifecycle || 'active'
     };
-    const assignedTo = data.assignedTo || data.owner?.name || data.owner?.username || null;
-    const ownerUserId = data.ownerUserId || data.owner?.id || null;
     const params = [
         data.title,
         data.description || null,
@@ -496,31 +580,11 @@ async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
     if (existing) {
         const result = await query.query(
             `UPDATE tasks
-             SET title = $1,
-                 description = $2,
-                 date = $3,
-                 priority = $4,
-                 assigned_to = $5,
-                 owner = $6,
-                 owner_user_id = $7,
-                 deadline = $8,
-                 source_entity_type = $9,
-                 source_entity_id = $10,
-                 owner_role = $11,
-                 task_kind = $12,
+             SET ${SYNCED_TASK_COLUMNS.map(entry => `${entry[0]} = ${syncedTaskValue(entry)}`).join(', ')},
+                 ${taskOutcomeOwnerChangeSql('$7')},
                  workflow_state = CASE WHEN status IN ('done','archived','cancelled') THEN $13 ELSE COALESCE(NULLIF(workflow_state, 'done'), $13) END,
                  status = CASE WHEN status IN ('done','archived','cancelled') THEN 'todo' ELSE status END,
                  completed_at = CASE WHEN status IN ('done','archived','cancelled') THEN NULL ELSE completed_at END,
-                 remind_at = $14,
-                 next_notification_at = $15,
-                 related_entity_type = $16,
-                 related_entity_id = $17,
-                 source_module = $18,
-                 control_mode = $19,
-                 critical_reason = $20,
-                 control_meta = $21::jsonb,
-                 pack_status = $22,
-                 business_context = $23,
                  visibility = 'team',
                  task_mode = 'work',
                  task_type = 'human',
@@ -528,10 +592,16 @@ async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
                  archived_at = NULL,
                  archive_reason = NULL
              WHERE id = $24
+               -- Somebody changed the task after it was read: their change stays, the next check sees it.
+               AND xmin::text = $26
+               AND (NOT ${taskActiveWorkSql('tasks')}
+                    OR COALESCE(workflow_state, 'done') = 'done'
+                    OR (visibility, task_mode, task_type) IS DISTINCT FROM ('team', 'work', 'human')
+                    OR ${SYNCED_TASK_COLUMNS.map(entry => `${entry[0]} IS DISTINCT FROM ${syncedTaskValue(entry)}`).join(' OR ')})
              RETURNING *`,
-            [...params, businessContext, existing.id]
+            [...params, businessContext, existing.id, manualDeadline, existing.row_revision]
         );
-        return result.rows[0];
+        return result.rows[0] || existing;
     }
 
     const result = await query.query(
@@ -621,7 +691,7 @@ async function cancelAutomationTask(query, sourceType, quoteId, reason, business
              workflow_state = 'archived',
              completed_at = COALESCE(completed_at, NOW()),
              archived_at = COALESCE(archived_at, NOW()),
-             archive_reason = $3,
+             archive_reason = $3::text,
              control_meta = COALESCE(control_meta, '{}'::jsonb) || jsonb_build_object('cancelReason', $3::text, 'cancelledAt', NOW()),
              updated_at = NOW()
          WHERE source_type = $1
@@ -631,7 +701,7 @@ async function cancelAutomationTask(query, sourceType, quoteId, reason, business
          RETURNING *`,
         [sourceType, String(quoteId), reason || 'automation no longer applies', scopedContext]
     );
-    return result.rows[0] || null;
+    return result.rows[0] || findAutomationTask(query, sourceType, quoteId, scopedContext);
 }
 
 function quoteLabel(context) {
@@ -670,8 +740,8 @@ async function ensureMissingRosterTask(query, context, actor = {}, outboxOptions
         deadline: context.eventDate ? makeKyivTimestamp(context.eventDate, context.eventTime || '10:00') : null,
         priority: 'high',
         owner: manager,
-        ownerUserId: manager?.id || null,
-        assignedTo: manager?.name || manager?.username || context.managerUsername || 'Менеджер',
+        eventDate: context.eventDate,
+        ownerLabel: context.managerUsername || 'Менеджер',
         ownerRole: 'manager',
         taskKind: 'checklist',
         workflowState: 'todo',
@@ -724,8 +794,8 @@ async function ensurePrintReminderTask(query, context, rosterReady, actor = {}, 
         nextNotificationAt: reminderAt,
         priority: rosterReady ? 'normal' : 'high',
         owner: artDirector,
-        ownerUserId: artDirector?.id || null,
-        assignedTo: artDirector?.name || artDirector?.username || 'Арт-директор',
+        eventDate: context.eventDate,
+        ownerLabel: 'Арт-директор',
         ownerRole: 'art_director',
         taskKind: 'reminder',
         workflowState: reminderDate ? 'scheduled' : 'todo',
@@ -777,8 +847,8 @@ async function ensureCapsulePrepTask(query, context, actor = {}, outboxOptions =
         deadline: deadlineAt,
         priority: 'high',
         owner: manager,
-        ownerUserId: manager?.id || null,
-        assignedTo: manager?.name || manager?.username || context.managerUsername || 'Менеджер',
+        eventDate: context.eventDate,
+        ownerLabel: context.managerUsername || 'Менеджер',
         ownerRole: 'manager',
         taskKind: 'action',
         workflowState: deadlineDate ? 'scheduled' : 'todo',
@@ -914,20 +984,19 @@ async function syncGraduationOpsForUpcoming(options = {}) {
     const scopedContext = requestedBusinessContext ? graduationAutomationBusinessContext(requestedBusinessContext) : null;
     const params = [];
     const businessContextSql = scopedContext
-        ? ` AND COALESCE(business_context, 'event_genix') = $${params.push(scopedContext)}`
+        ? ` AND COALESCE(q.business_context, 'event_genix') = $${params.push(scopedContext)}`
         : '';
     const limitParam = params.push(limit);
     const result = await query.query(
-        `SELECT id, COALESCE(business_context, 'event_genix') AS business_context
-         FROM graduation_quotes
-         WHERE COALESCE(status, 'draft') NOT IN ('cancelled')
+        `SELECT q.id, COALESCE(q.business_context, 'event_genix') AS business_context
+         FROM graduation_quotes q
+         LEFT JOIN bookings b
+           ON b.id = q.booking_id
+          AND COALESCE(b.business_context, 'event_genix') = COALESCE(q.business_context, 'event_genix')
+         WHERE COALESCE(q.status, 'draft') NOT IN ('cancelled')
            ${businessContextSql}
-           AND (
-                event_date IS NULL
-                OR event_date >= CURRENT_DATE - INTERVAL '2 days'
-                OR booking_id IS NOT NULL
-           )
-         ORDER BY updated_at DESC, id DESC
+           AND COALESCE(COALESCE(NULLIF(b.date, ''), q.event_date::text) >= (CURRENT_DATE - 2)::text, true)
+         ORDER BY q.updated_at DESC, q.id DESC
          LIMIT $${limitParam}`,
         params
     );
@@ -967,10 +1036,16 @@ async function dispatchDuePrintReminders(options = {}) {
          JOIN graduation_quotes q
            ON q.id = s.graduation_quote_id
           AND COALESCE(q.business_context, 'event_genix') = COALESCE(s.business_context, 'event_genix')
+         LEFT JOIN bookings b
+           ON b.id = q.booking_id
+          AND COALESCE(b.business_context, 'event_genix') = COALESCE(q.business_context, 'event_genix')
+         LEFT JOIN tasks t ON t.id = s.task_id
          WHERE s.automation_key = $1
+           AND (t.id IS NULL OR ${taskActiveWorkSql('t')})
            AND s.state IN ('scheduled','blocked')
            AND s.scheduled_for IS NOT NULL
            AND DATE(s.scheduled_for AT TIME ZONE 'Europe/Kyiv') <= $2::date
+           AND COALESCE(COALESCE(NULLIF(b.date, ''), q.event_date::text) >= $2::date::text, true)
            AND s.last_notified_at IS NULL
            ${businessContextSql}
          ORDER BY s.scheduled_for ASC
@@ -1041,6 +1116,7 @@ async function dispatchDuePrintReminders(options = {}) {
 }
 
 module.exports = {
+    resolveFirstUserByRoles,
     AUTOMATION_CAPSULE,
     AUTOMATION_PRINT,
     AUTOMATION_ROSTER,

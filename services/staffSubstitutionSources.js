@@ -3,6 +3,7 @@ const c = require('./staffSubstitutionContract');
 const { loadHrShiftDayPlan } = require('./hrShiftSegments');
 const { addScheduleCalendarDays, upsertScheduleMirrorFromPlan, reconcileAnimatorRosterDates } = require('./staffScheduleMutations');
 const taskExecution = require('./taskExecution');
+const { isTerminalOrArchived } = require('./taskAutomationPolicy');
 const { resolveCapability } = require('./accountAccessPolicy');
 const partialShift = require('./staffSubstitutionShift');
 const { localInstant } = require('./staffSubstitutionContext');
@@ -373,6 +374,9 @@ async function restoreAssignment(db, business, actor, row) {
         return;
     }
     if (row.source_type === 'task') {
+        // A task closed during the substitution stays with the person who had it.
+        const task = (await db.query('SELECT * FROM tasks WHERE id=$1',[row.source_id])).rows[0];
+        if (isTerminalOrArchived(task)) return;
         await taskExecution.reassignTaskOwner(row.source_id, row.source_snapshot.originalUserId, actor, { pool: db, businessContext: business, sourceSurface: 'staff_substitution' });
         return;
     }

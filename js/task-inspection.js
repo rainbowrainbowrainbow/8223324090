@@ -124,6 +124,7 @@
     }
 
     function render(task, editable) {
+        if (global.LocationRound?.isRound(task)) return global.LocationRound.render();
         const items = (task.checklist || []).filter(item => item.inspection_status);
         const checked = items.filter(item => item.inspection_status !== 'pending').length;
         if (!items.length) return '<section data-inspection-root hidden><ul data-inspection-origins></ul></section>';
@@ -220,6 +221,7 @@
 
     function bind(root, task, api, reload, signal) {
         if (!root) return;
+        if (global.LocationRound?.isRound(task)) return global.LocationRound.bind(root, task, api, reload, signal);
         let busy = false;
         const request = async call => {
             const result = await call;

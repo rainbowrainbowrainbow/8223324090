@@ -19,9 +19,11 @@ const LEGACY_DUPLICATES = new Map([
 ]);
 
 const LEGACY_GAPS = new Set([55, 56, 57, 58, 59, 69, 70, 84, 85]);
-// Chat + PWA package 2: 473-474 are schedule wave 2 and streams A/E, 475-477 belong to other branches (e.g. the schedule red branch), stream G keeps 478, stream D uses 479-481, 482-483 belong to other package 2 streams and stream F (Prism sounds) uses 484. Package 3: stream F (scheduled messages) keeps 485-486, stream H (channel notes) uses 487. A gap here is
+// Chat + PWA package 2: 473-474 are schedule wave 2 and streams A/E, 475-477 belong to other branches (e.g. the schedule red branch), stream G keeps 478, stream D uses 479-481, 482-483 belong to other package 2 streams and stream F (Prism sounds) uses 484. Package 3: stream F (scheduled messages) keeps 485-486, stream H (channel notes) uses 487.
+// 503-508 belong to the December 2026 branches (HR reminders, location rounds, deductions source, job checklists). A gap here is
 // allowed while those branches are not merged yet; a file with this number is fine too.
-const PACKAGE2_RESERVED_GAPS = new Set([473, 474, 475, 476, 477, 478, 482, 483, 485, 486]);
+// 518-521 belong to parallel December branches (chat packs, repeat sales); see the coordinator's list.
+const PACKAGE2_RESERVED_GAPS = new Set([473, 474, 475, 476, 477, 478, 482, 483, 485, 486, 503, 504, 505, 506, 507, 508, 518, 519, 520, 521]);
 const RESERVED_MIGRATIONS = new Map([
     // Parallel work on location rounds, depremium source, job instructions and task outcomes.
     // Check exact filenames even after the branches converge.
@@ -38,6 +40,14 @@ const RESERVED_MIGRATIONS = new Map([
     [514, '514_promotion_rules.sql'],
     [515, '515_booking_birthday.sql'],
     [516, '516_booking_chat_rules.sql'],
+    [517, '517_chat_task_outcomes.sql'],
+    [522, '522_chat_event_cards.sql'],
+    [523, '523_kitchen_ready_marks.sql'],
+    [524, '524_chat_member_muted_until.sql'],
+    [525, '525_chat_event_card_rules.sql'],
+    // 518 was reserved by the depremium test mode, which will not be released.
+    [518, '518_depremium_test_records.sql'],
+    [519, '519_customer_child_removals.sql'],
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
     [430, '430_task_cancellation_delivery.sql'],
@@ -56,7 +66,13 @@ const RESERVED_MIGRATIONS = new Map([
     // claude/break-limits owns 499; event guest chats (claude/chat-guests) took 500.
     [499, '499_profession_break_limits.sql'],
     [500, '500_event_guest_chat.sql'],
-    [501, '501_chat_push_hide_text.sql']
+    [501, '501_chat_push_hide_text.sql'],
+    // Branch with HR reminders hidden-until owns 503; location rounds own 504-506; depremium source owns 507; job instructions took 508.
+    [503, '503_hr_reminders_hidden_until.sql'],
+    [504, '504_location_rounds.sql'],
+    [505, '505_work_zones.sql'],
+    [506, '506_repair_tasks.sql'],
+    [507, '507_depremium_source.sql']
 ]);
 const VERBOSE = process.argv.includes('--verbose');
 

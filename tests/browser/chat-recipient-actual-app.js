@@ -1,7 +1,8 @@
 'use strict';
 
 // Two people in two clean browser contexts against the real app and a disposable database:
-// unread and reading, deleted messages and their quotes, forwarded files, threads on every size.
+// unread and reading, deleted messages and their quotes, forwarded files, threads on every size,
+// typing, read marks, edits, reactions, mentions, the archive and work without the live connection.
 // Run: npm run test:browser:chat-recipient:isolated
 
 const assert = require('node:assert/strict');
@@ -13,10 +14,13 @@ const { SIZES, checkThread, declineNotifications, requirePlaywright } = require(
 const OUTPUT = process.env.CHAT_RECIPIENT_SHOT_DIR || path.resolve(__dirname, '../../output/chat-recipient-browser');
 const SECRET = 'Таємний текст для видалення';
 const DELETED = 'Повідомлення видалено';
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=', 'base64');
+// A whole 1x1 picture: the site decodes an upload and refuses a damaged one.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC', 'base64');
 
-async function openAs(browser, f, actor, channelId, viewport, mobile = false) {
+async function openAs(browser, f, actor, channelId, viewport, mobile = false, link = null) {
     const context = await browser.newContext({ locale: 'uk-UA', viewport, hasTouch: mobile, isMobile: mobile, serviceWorkers: 'block' });
+    // `link.down` plays a network that lets pages through but not the live connection.
+    if (link) await context.routeWebSocket(/\/ws/, (ws) => (link.down ? ws.close() : ws.connectToServer()));
     await context.addInitScript(({ token, user, id }) => {
         localStorage.setItem('pzp_token', token);
         localStorage.setItem('pzp_access_token', token);
@@ -64,9 +68,10 @@ async function poll(check, label) {
 
 async function run() {
     fs.mkdirSync(OUTPUT, { recursive: true });
-    const f = await createParkWorkFixture(['waiter']);
+    const f = await createParkWorkFixture(['waiter', 'hr']);
     const sender = f.root;
     const reader = f.actors[0];
+    const outsider = f.actors[1];
     const shot = (page, name) => page.screenshot({ path: path.join(OUTPUT, name + '.png') });
     const api = async (actor, method, route, body) => {
         const response = await f.api(actor, method, '/api/chat' + route, body);
@@ -122,7 +127,7 @@ async function run() {
             await item(a, second).click();
             await a.fill('#chatInput', 'Новина');
             await a.click('#chatSendBtn');
-            await poll(async () => /Новина/.test(await item(b, second).locator('.chat-channel-preview').innerText()), 'preview of the other chat');
+            await poll(async () => /Новина/.test(await item(b, second).locator('.chat-channel-preview:not([hidden])').innerText()), 'preview of the other chat');
             assert.equal(await item(b, second).locator('.chat-channel-badge').innerText(), '1');
             assert.equal(await serverUnread(second), 1);
             await shot(b, '09-other-chat-unread');
@@ -259,6 +264,112 @@ async function run() {
             await page.context().close();
             passed('16: ' + name);
         }
+
+        await b.click('.chat-thread-close');
+        const typingIn = (page, id) => item(page, id).locator('.chat-channel-preview.is-typing');
+        await section('typing: header and list of the other person, gone with the message', async () => {
+            await a.locator('#chatInput').pressSequentially('Пишу', { delay: 60 });
+            await b.locator('#chatHeaderDesc.is-typing', { hasText: 'друкує' }).waitFor();
+            assert.equal(await a.locator('#chatHeaderDesc.is-typing').count(), 0, 'nobody sees own typing');
+            await shot(b, 'typing-header');
+            await a.click('#chatSendBtn');
+            await b.locator('#chatHeaderDesc.is-typing').waitFor({ state: 'detached', timeout: 3000 });
+            await item(a, second).click();
+            // The client reports typing once in 3 seconds for all chats, so a person has to type a little longer here.
+            await a.locator('#chatInput').pressSequentially('Ще одне повідомлення', { delay: 180 });
+            await typingIn(b, second).filter({ hasText: 'друкує' }).waitFor();
+            await shot(b, 'typing-list');
+            await a.fill('#chatInput', '');
+            await typingIn(b, second).waitFor({ state: 'detached', timeout: 8000 });
+            await item(a, first).click();
+        });
+
+        await section('read mark: one tick until the other person reads', async () => {
+            await item(b, second).click();
+            await a.fill('#chatInput', 'Хто прочитає?');
+            await a.click('#chatSendBtn');
+            const mark = a.locator('#chatMessages .chat-message.own', { hasText: 'Хто прочитає?' }).locator('.chat-read-check');
+            await a.waitForTimeout(1500);
+            assert.equal(await mark.innerText(), '✓');
+            await item(b, first).click();
+            await poll(async () => await mark.innerText() === '✓✓', 'two ticks after reading');
+            await shot(a, 'read-mark');
+        });
+
+        await section('7: an edit changes the bubble and the list of both', async () => {
+            const last = await say(sender, first, 'Зустріч о 15:00');
+            await bubble(b, last.id).waitFor();
+            await item(b, second).click();
+            await menu(a, last.id, 'edit');
+            await a.fill('#chatInput', 'Зустріч о 16:00');
+            await a.click('#chatSendBtn');
+            for (const page of [a, b]) {
+                await item(page, first).locator('.chat-channel-preview', { hasText: 'Зустріч о 16:00' }).waitFor();
+            }
+            await item(b, first).click();
+            await bubble(b, last.id).locator('.chat-bubble-edited').waitFor();
+            await shot(b, '07-edited');
+        });
+
+        await section('3: a reaction on a pinned message with a reminder', async () => {
+            const msg = await say(sender, first, 'Не забути торт');
+            await api(sender, 'POST', `/channels/${first}/pinned`, { messageId: msg.id });
+            await api(sender, 'POST', `/messages/${msg.id}/remind`, { remindAt: new Date(Date.now() + 86400000).toISOString() });
+            await a.reload();
+            await declineNotifications(a);
+            await bubble(a, msg.id).waitFor();
+            await api(reader, 'POST', `/messages/${msg.id}/reactions`, { emoji: '👍' });
+            for (const page of [a, b]) await bubble(page, msg.id).locator('.chat-reaction-chip').waitFor();
+            await a.waitForTimeout(300);
+            assert.ok(await a.locator('#chatMessages').evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight) < 2, 'the reaction on the last message is whole');
+            await shot(a, '03-reaction');
+            await bubble(a, msg.id).locator('.chat-reaction-chip').click();
+            await poll(async () => /2/.test(await bubble(b, msg.id).locator('.chat-reaction-count').innerText()), 'second reaction');
+        });
+
+        await section('4: a mention outside the channel offers to add the person', async () => {
+            const canSee = async () => (await f.api(outsider, 'GET', `/api/chat/channels/${first}/messages`)).status;
+            await a.fill('#chatInput', '');
+            await a.locator('#chatInput').pressSequentially('@' + outsider.username);
+            await a.locator('.chat-mention-item.outside').waitFor();
+            await shot(a, '04-outside');
+            await a.locator('.chat-mention-item.outside').first().click();
+            const dialog = a.getByRole('button', { name: 'Додати в канал', exact: true }).last();
+            await dialog.waitFor();
+            await shot(a, '04-dialog');
+            assert.ok(await canSee() >= 400, 'nobody is added before the answer');
+            await dialog.click();
+            await poll(async () => await a.inputValue('#chatInput') === `@${outsider.username} `, 'mention inserted');
+            assert.equal(await canSee(), 200);
+            await a.fill('#chatInput', '');
+        });
+
+        await section('2: messages arrive without the live connection and after it is back', async () => {
+            const link = { down: true };
+            const c = await openAs(browser, f, reader, first, { width: 390, height: 844 }, true, link);
+            try {
+                await c.waitForTimeout(1000);
+                assert.equal(await c.evaluate(() => ParkWS.isConnected()), false);
+                await say(sender, first, 'Без живого звʼязку');
+                await c.locator('#chatMessages').getByText('Без живого звʼязку').waitFor({ timeout: 40000 });
+                await shot(c, '02-polled');
+                link.down = false;
+                await c.waitForFunction(() => ParkWS.isConnected(), null, { timeout: 60000 });
+                await say(sender, first, 'Звʼязок повернувся');
+                await c.locator('#chatMessages').getByText('Звʼязок повернувся').waitFor({ timeout: 5000 });
+                assert.equal(await c.locator('#chatMessages').getByText('Без живого звʼязку').count(), 1);
+                assert.deepEqual(c.errors, []);
+            } finally {
+                await c.context().close();
+            }
+        });
+
+        await section('1: the archive removes the channel from both lists, restoring returns it', async () => {
+            await api(sender, 'DELETE', `/channels/${second}`);
+            for (const page of [a, b]) await poll(async () => await item(page, second).count() === 0, 'gone from the list');
+            await api(sender, 'POST', `/channels/${second}/restore`);
+            for (const page of [a, b]) await poll(async () => await item(page, second).count() === 1, 'back in the list');
+        });
         assert.deepEqual([...a.errors, ...b.errors], []);
         assert.deepEqual(failures, []);
     } catch (error) {

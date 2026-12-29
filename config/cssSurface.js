@@ -143,6 +143,8 @@ const CSS_SURFACE = [
         status: 'active',
         reason: 'Catalog viewer and print/public catalog styles used by designs and catalog routes.'
     },
+    { file: 'css/auto-catalog.css', owner: 'catalogs', category: 'page-scoped', status: 'active',
+        reason: 'Auto catalog preview dialog and A4 print layouts with live CRM prices.' },
     {
         file: 'css/certificate-image-export.css',
         owner: 'certificates',
@@ -198,6 +200,20 @@ const CSS_SURFACE = [
         category: 'page-scoped',
         status: 'active',
         reason: 'Poll card and new-poll window styles, linked directly by chat.html.'
+    },
+    {
+        file: 'css/chat-event-cards.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Event header, sheet and live event cards, linked directly by chat.html.'
+    },
+    {
+        file: 'css/chat-write.css',
+        owner: 'chat',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'The «Написати» button beside a person, linked directly by staff.html, dashboard.html, tasks.html and profile.html.'
     },
     {
         file: 'css/chat-settings.css',
@@ -546,6 +562,13 @@ const CSS_SURFACE = [
         reason: 'Park profile navigation, task cards and responsive disclosures.'
     },
     {
+        file: 'css/location-round.css',
+        owner: 'tasks',
+        category: 'shared',
+        status: 'active',
+        reason: 'Location round card, QR scan page and round settings.'
+    },
+    {
         file: 'css/global-task-timer.css',
         owner: 'tasks-my-day-time',
         category: 'feature-shared',
@@ -679,11 +702,25 @@ const CSS_SURFACE = [
         reason: 'Desktop presentation of the park animator timeline: heading, toolbar, grid frame, event cards and legend.'
     },
     {
+        file: 'css/roadmap.css',
+        owner: 'shared-sidebar',
+        category: 'shared',
+        status: 'active',
+        reason: 'Internal product roadmap overlay, loaded on demand from the profile menu.'
+    },
+    {
         file: 'css/timeline.css',
         owner: 'timeline',
         category: 'shell',
         status: 'active',
         reason: 'Root booking timeline styles.'
+    },
+    {
+        file: 'css/job-instructions.css',
+        owner: 'job-instructions',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Job instructions page styles.'
     },
     {
         file: 'css/training.css',

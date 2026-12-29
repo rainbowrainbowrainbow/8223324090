@@ -11,6 +11,7 @@ const multer = require('multer');
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { getKyivDate, getKyivDateStr, getKyivTimeStr, reconcileScheduledAnimatorLines } = require('../services/booking');
+const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { broadcastLineEvent } = require('../services/websocket');
 const costumeInventory = require('../services/costumeInventory');
 const {
@@ -119,7 +120,8 @@ const {
     taskKpiMachineSignalSql,
     taskKpiMissedDeadlineSql, taskKpiParticipantSql,
     taskKpiPrimaryOwnerSql,
-    taskKpiPeriodSql
+    taskKpiPeriodSql,
+    taskKpiStatusSql
 } = require('../services/taskPerformancePolicy');
 const {
     ONBOARDING_TASK_SOURCE_TYPE,
@@ -3280,7 +3282,7 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
             FROM tasks t
             ${taskKpiCompletionJoinSql('t')}
             CROSS JOIN params p
-            WHERE ${taskBusiness} AND ${taskKpiPeriodSql('t', 'p.date_from', 'p.date_to')}
+            WHERE ${taskBusiness} AND ${notRoundTestSql('t')} AND ${taskKpiPeriodSql('t', 'p.date_from', 'p.date_to')}
         ),
         actual_task_stats AS (
             SELECT ep.staff_id, COUNT(*)::int AS tasks_actually_completed
@@ -3300,7 +3302,7 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
                    )::int AS tasks_done,
                    COUNT(t.id) FILTER (
                        WHERE ${taskKpiEligibleSql('t')}
-                         AND ${taskKpiMissedDeadlineSql('t', `COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'archived', 'cancelled')
+                         AND ${taskKpiMissedDeadlineSql('t', `${taskKpiStatusSql('t')} NOT IN ('done', 'completed', 'archived', 'cancelled')
                          AND t.deadline IS NOT NULL
                          AND t.deadline::date <= p.date_to`)}
                    )::int AS tasks_overdue,
@@ -8308,7 +8310,7 @@ async function loadEventGenixMonthlyReport({ dateFrom, dateTo, today = reportTod
     const completedInPeriod = `${taskKpiDaySql('t.completed_at')} BETWEEN $1::date AND $2::date`;
     const creditInPeriod = `${creditEligible} AND ${taskKpiCreditInPeriodSql('t', '$1::date', '$2::date')}`;
     const taskOverdueSql = `${creditEligible}
-        AND ${taskKpiMissedDeadlineSql('t', `COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
+        AND ${taskKpiMissedDeadlineSql('t', `${taskKpiStatusSql('t')} NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
         AND t.deadline IS NOT NULL AND t.deadline < NOW()`)}`;
     let taskKpiUnavailable = false;
     const taskKpiRows = await pool.query(
@@ -8343,7 +8345,7 @@ async function loadEventGenixMonthlyReport({ dateFrom, dateTo, today = reportTod
          FROM tasks t ${taskKpiCompletionJoinSql()}
          JOIN employee_profiles ep ON ep.is_active = true AND
             (${credited} OR ep.user_id = completion.actor_user_id)
-         WHERE t.business_context = 'event_genix'
+         WHERE t.business_context = 'event_genix' AND ${notRoundTestSql('t')}
            AND ${taskKpiPeriodSql('t', '$1::date', '$2::date')}
          GROUP BY ep.staff_id`,
         [dateFrom, dateTo]

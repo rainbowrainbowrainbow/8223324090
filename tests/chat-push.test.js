@@ -195,6 +195,13 @@ describe('sendPushToChannel', () => {
         assert.ok(!JSON.stringify(hidden).includes('4815'));
     });
 
+    it('tells only the audience of a limited message', async () => {
+        const { push, webpush } = setup(twoPeople);
+        assert.equal((await push.sendPushToChannel(5, 1, 'CRM', { content: 'Зміна у святі' }, { onlyUserIds: [3] })).sent, 1);
+        assert.match(webpush.sent[0].sub.endpoint, /3$/);
+        assert.equal((await push.sendPushToChannel(5, 1, 'CRM', { content: 'Зміна у святі' }, { onlyUserIds: [] })).sent, 0);
+    });
+
     it('names the author as the chat does, also when the card cannot be read', async () => {
         const named = async (name, options) => {
             const { push, webpush } = setup({ ...twoPeople, ...options });
@@ -262,8 +269,17 @@ describe('sendPushToChannel', () => {
             ['Олена в Кухня', 'Глянь', 'chat-5']
         ]);
         const { sql, params } = pool.queries.find((query) => /FROM push_subscriptions ps/.test(query.sql));
-        assert.match(sql, /muted IS NOT TRUE OR ps\.user_id = ANY\(\$3/);
+        assert.match(sql, /\(NOT \(COALESCE\(ccm\.muted, false\) OR COALESCE\(ccm\.muted_until > NOW\(\), false\)\) OR ps\.user_id = ANY\(\$3/);
         assert.deepEqual(params, [5, 1, [2]]);
+    });
+
+    it('carries «Без звуку», but an urgent mention is heard', async () => {
+        const quiet = async (metadata) => {
+            const { push, webpush } = setup({ subs: [{ endpoint: 'https://fcm.googleapis.com/fcm/send/2', p256dh: 'k', auth: 'a', user_id: 2 }], channel: { id: 5, name: 'Кухня', is_dm: false, linked_entity_type: null } });
+            await push.sendPushToChannel(5, 1, 'Олена', { content: 'Глянь', metadata });
+            return webpush.sent[0].payload.silent === true;
+        };
+        assert.deepEqual([await quiet({ silent: true }), await quiet(null), await quiet({ silent: true, urgentMention: true })], [true, false, false]);
     });
 
     it('repeats an urgent mention to one person', async () => {

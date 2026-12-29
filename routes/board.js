@@ -6,6 +6,7 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { canUseAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
+const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { getKyivDate, getKyivDateStr } = require('../services/booking');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { businessBookingSql } = require('../services/financeQaReadScope');
@@ -86,7 +87,7 @@ router.get('/stats', async (req, res) => {
                     COUNT(*)::int as total
                  FROM tasks t
                  WHERE (t.date = $1 OR (t.deadline IS NOT NULL AND t.deadline::date = CURRENT_DATE) OR t.date IS NULL)
-                   AND ${taskBusinessCondition}`, taskParams
+                   AND ${taskBusinessCondition} AND ${notRoundTestSql('t')}`, taskParams
             ),
             // 3: Revenue today (only with view_revenue capability)
             canViewRevenue ?

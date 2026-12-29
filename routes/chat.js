@@ -47,8 +47,10 @@ const {
 } = require('../services/chatScheduledAccess');
 const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
+const { canSeeCardMessage, mayBeLimited, visibleCardSql } = require('../services/chatCards/visibility');
 const eventChatChoice = require('../services/eventChatChoice');
 const { loadChatShiftStatus } = require('../services/chatShiftStatus');
+const { MUTE_PERIODS, loadMuteTimes } = require('../services/chatMute');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
 const { listOpenChatReminders } = require('../services/chatReminders');
 const { loadCompanyWorkingHours, weekReminderAt } = require('../services/companyWorkingHours');
@@ -413,6 +415,11 @@ async function getMessageForChannelMember(messageId, userId, res, { allowOwnSche
         return null;
     }
     if (!await requireChannelMemberOrRespond(msg.channel_id, userId, res)) return null;
+    // An event card of the general chat exists only for its audience.
+    if (mayBeLimited(msg) && !await canSeeCardMessage(require('../db').pool, userId, msg.id)) {
+        res.status(404).json({ error: 'Message not found' });
+        return null;
+    }
     return msg;
 }
 
@@ -629,7 +636,7 @@ router.post('/channels/:id/messages', async (req, res) => {
         const channelId = parseInt(req.params.id, 10);
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
 
-        const { replyTo, clientMessageId } = req.body;
+        const { replyTo, replyQuote, clientMessageId } = req.body;
         let { content, metadata } = req.body;
         if (metadata !== undefined && metadata !== null && (typeof metadata !== 'object' || Array.isArray(metadata)
             || Object.hasOwn(metadata, 'file') || Object.hasOwn(metadata, 'bookingPreview')
@@ -711,6 +718,7 @@ router.post('/channels/:id/messages', async (req, res) => {
         const { message, mentionedUserIds, duplicate } = await chat.sendMessage(channelId, userId, {
             content: content.trim(),
             replyTo: replyTo || null,
+            replyQuote,
             clientMessageId: clientKey,
             metadata: metadata || null,
             contentType
@@ -824,7 +832,8 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
                 storagePath: stored.path,
                 storageUrl: stored.publicUrl
             },
-            duration: parseInt(req.body.duration) || 0
+            duration: parseInt(req.body.duration) || 0,
+            ...(req.body.silent === '1' ? { silent: true } : {})
         };
 
         // Send as message with file metadata
@@ -833,7 +842,7 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
             ? chat.sendFileMessageWithUpload.bind(chat)
             : chat.sendFileMessage.bind(chat);
         const result = await sendFile(channelId, userId, content, contentType, metadata, {
-            file, storage: stored, clientMessageId: clientKey, replyTo
+            file, storage: stored, clientMessageId: clientKey, replyTo, replyQuote: req.body.replyQuote
         });
         const { message, mentionedUserIds } = result;
         if (result.duplicate) return await respondToUploadReplay(res, message, channelId, file);
@@ -1127,7 +1136,8 @@ router.get('/unread', async (req, res) => {
             direct,
             groups,
             dmChannelIds,
-            mutedChannelIds
+            mutedChannelIds,
+            nextUnmuteAt: counts.nextUnmuteAt || null
         });
     } catch (err) {
         log.error('Error fetching unread counts', err);
@@ -1145,6 +1155,24 @@ router.get('/users', async (req, res) => {
         })));
     } catch (err) {
         log.error('Error fetching chat users', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/contacts — ids behind the «Написати» button on other pages (js/chat-write.js)
+router.get('/contacts', async (req, res) => {
+    try {
+        const { rows } = await require('../db').pool.query(
+            `SELECT user_id, staff_id FROM employee_profiles WHERE is_active IS NOT FALSE AND user_id IS NOT NULL AND staff_id IS NOT NULL`);
+        const staffIds = userId => rows.filter(row => Number(row.user_id) === userId).map(row => Number(row.staff_id));
+        const me = Number(req.user.id);
+        const eligible = await loadParkWorkParticipants(require('../db').pool, 'chat');
+        res.json({
+            me: { userId: me, staffIds: staffIds(me) },
+            people: [...eligible.keys()].filter(id => id !== me).map(userId => ({ userId, staffIds: staffIds(userId) }))
+        });
+    } catch (err) {
+        log.error('Error fetching chat contacts', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
@@ -1392,7 +1420,7 @@ router.get('/channels/:id/pinned', requireChannelMember, async (req, res) => {
     try {
         const channelId = req.chatChannelId;
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
-        const pinned = await chat.getPinnedMessages(channelId);
+        const pinned = await chat.getPinnedMessages(channelId, getCurrentUserId(req));
         res.json(pinned);
     } catch (err) {
         log.error('Error fetching pinned messages', err);
@@ -1465,15 +1493,29 @@ router.delete('/channels/:id/pinned/:messageId', requireChannelMember, async (re
     }
 });
 
-// PUT /api/chat/channels/:id/mute — toggle mute
+// GET /api/chat/mute-times — when each offered silence would end for me
+router.get('/mute-times', async (req, res) => {
+    try {
+        res.json(await loadMuteTimes(require('../db').pool, getCurrentUserId(req)));
+    } catch (err) {
+        log.error('Error loading mute times', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// PUT /api/chat/channels/:id/mute — mute or unmute; `period` (hour, tomorrow, shift) ends by itself
 router.put('/channels/:id/mute', requireChannelMember, async (req, res) => {
     try {
         const userId = getCurrentUserId(req);
         const channelId = req.chatChannelId;
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
         const requested = req.body && typeof req.body.muted === 'boolean' ? req.body.muted : undefined;
-        const muted = await chat.toggleMute(channelId, userId, requested);
-        res.json({ muted });
+        const period = req.body && req.body.period;
+        if (period === undefined || period === null) return res.json(await chat.toggleMute(channelId, userId, requested));
+        if (!MUTE_PERIODS.includes(period)) return res.status(400).json({ error: 'Невідомий строк' });
+        const until = (await loadMuteTimes(require('../db').pool, userId))[period];
+        if (!until) return res.status(409).json({ error: 'У графіку немає твоєї наступної зміни. Вибери інший строк.', code: 'no_next_shift' });
+        res.json(await chat.toggleMute(channelId, userId, true, until));
     } catch (err) {
         log.error('Error toggling mute', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -1560,6 +1602,7 @@ router.post('/channels/:id/members', requireChannelMember, async (req, res) => {
         }
         const channel = await chat.getChannelById(channelId);
         if (channel?.is_dm === true || channel?.type === 'assistant') return res.status(403).json({ error: 'Private conversation membership is fixed' });
+        if (channel?.slug === 'task-outcomes-test') return res.status(403).json({ error: 'Owner-only channel' });
         // Checked before any user lookup so non-managers learn nothing about other accounts.
         if (!canManageChatChannel(req.user, channel)) {
             return res.status(403).json({ error: 'channel_manage_required' });
@@ -1669,9 +1712,18 @@ router.patch('/channels/:id', requireChannelMember, async (req, res) => {
     try {
         const channelId = req.chatChannelId;
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
-        const { name, description, isArchived } = req.body;
-        if (!canManageChatChannel(req.user, await chat.getChannelById(channelId))) {
+        const { name, description, isArchived, taskOutcomesEnabled } = req.body;
+        if (taskOutcomesEnabled !== undefined && typeof taskOutcomesEnabled !== 'boolean') {
+            return res.status(400).json({ error: 'taskOutcomesEnabled must be true or false' });
+        }
+        const channel = await chat.getChannelById(channelId);
+        if (!canManageChatChannel(req.user, channel)) {
             return res.status(403).json({ error: 'channel_manage_required' });
+        }
+        // An existing slug is not proof of ownership. Only the separately verified
+        // provisioning action may activate this reserved channel. Switching off stays available.
+        if (channel?.slug === 'task-outcomes-test' && taskOutcomesEnabled === true) {
+            return res.status(403).json({ error: 'owner_verification_required' });
         }
         // Archive via dedicated method if requested
         if (isArchived === true) {
@@ -1679,7 +1731,7 @@ router.patch('/channels/:id', requireChannelMember, async (req, res) => {
             notifyChannelArchiveChange(require('../db').pool, channelId, true);
             return res.json({ success: true });
         }
-        const updated = await chat.updateChannel(channelId, { name, description });
+        const updated = await chat.updateChannel(channelId, { name, description, taskOutcomesEnabled });
         if (!updated) return res.status(404).json({ error: 'Channel not found' });
         res.json(updated);
     } catch (err) {
@@ -1901,7 +1953,7 @@ router.get('/messages/:id/thread', async (req, res) => {
 router.post('/messages/:id/thread', async (req, res) => {
     try {
         const userId = getCurrentUserId(req);
-        const rootMessageId = parseInt(req.params.id, 10);
+        let rootMessageId = parseInt(req.params.id, 10);
         if (isNaN(rootMessageId)) return res.status(400).json({ error: 'Invalid parameters' });
         const content = readMessageText(req.body.content, res);
         if (content === null) return;
@@ -1911,6 +1963,8 @@ router.post('/messages/:id/thread', async (req, res) => {
         const pool = require('../db').pool;
         const rootMsg = await getMessageForChannelMember(rootMessageId, userId, res);
         if (!rootMsg) return;
+        // Threads have one level. A reply to a reply joins the thread and keeps its audience.
+        rootMessageId = rootMsg.thread_root_id || rootMessageId;
         const channelId = rootMsg.channel_id;
         const existing = await findDuplicateClientMessage(channelId, userId, clientKey);
         if (existing) return res.status(200).json(existing);
@@ -2030,7 +2084,7 @@ router.get('/bookmarks', async (req, res) => {
             JOIN chat_channel_members ccm ON ccm.channel_id = cm.channel_id AND ccm.user_id = b.user_id
             WHERE b.user_id = $1 AND cm.channel_id = ANY($2::integer[])
               AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE
-              AND (cm.expires_at IS NULL OR cm.expires_at > NOW())`;
+              AND (cm.expires_at IS NULL OR cm.expires_at > NOW()) AND ${visibleCardSql('cm', '$1')}`;
         const params = [userId, [...allowed]];
 
         if (category) {
@@ -2178,7 +2232,7 @@ function notifyScheduledChanged(userId, channelId) {
     sendToUser(String(userId), 'chat:scheduled-changed', { channelId });
 }
 
-async function storeScheduledMessage({ channelId, userId, content, replyTo, scheduledAt, clientKey }) {
+async function storeScheduledMessage({ channelId, userId, content, replyTo, replyQuote, scheduledAt, clientKey }) {
     const client = await require('../db').pool.connect();
     try {
         await client.query('BEGIN');
@@ -2190,12 +2244,12 @@ async function storeScheduledMessage({ channelId, userId, content, replyTo, sche
                 return { existingId };
             }
         }
-        if (replyTo) await chat.requireLiveReply(client, channelId, replyTo);
+        const metadata = replyTo ? await chat.requireLiveReply(client, channelId, replyTo, { replyQuote }) : null;
         const result = await client.query(`
-            INSERT INTO chat_messages (channel_id, user_id, seq, content, is_scheduled, scheduled_at, client_message_id, reply_to)
-            VALUES ($1, $2, next_chat_seq($1), $3, true, $4, $5, $6)
+            INSERT INTO chat_messages (channel_id, user_id, seq, content, is_scheduled, scheduled_at, client_message_id, reply_to, metadata)
+            VALUES ($1, $2, next_chat_seq($1), $3, true, $4, $5, $6, $7)
             RETURNING id, channel_id, content, scheduled_at
-        `, [channelId, userId, content, scheduledAt, clientKey, replyTo]);
+        `, [channelId, userId, content, scheduledAt, clientKey, replyTo, metadata && JSON.stringify(metadata)]);
         await client.query('COMMIT');
         return { row: result.rows[0] };
     } catch (err) {
@@ -2244,7 +2298,9 @@ router.post('/channels/:id/schedule', requireChannelMember, async (req, res) => 
         let stored;
         for (let attempt = 1; !stored; attempt++) {
             try {
-                stored = await storeScheduledMessage({ channelId, userId, content, replyTo, scheduledAt, clientKey });
+                stored = await storeScheduledMessage({
+                    channelId, userId, content, replyTo, replyQuote: req.body.replyQuote, scheduledAt, clientKey
+                });
             } catch (err) {
                 // A concurrent send may take the same number; nothing was stored, so try again.
                 if (attempt >= SCHEDULED_CREATE_ATTEMPTS || err.code !== '23505') throw err;
@@ -2515,9 +2571,10 @@ router.get('/channels/:id/messages/after/:seq', async (req, res) => {
             JOIN users u ON u.id = cm.user_id
             ${chat.REPLY_JOIN}
             WHERE cm.channel_id = $1 AND cm.seq > $2 AND cm.is_scheduled IS DISTINCT FROM TRUE
+              AND ${visibleCardSql('cm', '$3::int')}
             ORDER BY cm.seq ASC
             LIMIT 200
-        `, [channelId, afterSeq]);
+        `, [channelId, afterSeq, userId]);
 
         const db = require('../db').pool;
         res.json(await chatPolls.attachPolls(db, result.rows.map(row => chat.mapMessageRow(row)), userId));
@@ -2546,7 +2603,7 @@ router.get('/on-shift', async (req, res) => {
         res.json({ onShift: await loadChatShiftStatus(pool, participants) });
     } catch (err) {
         log.error('Error loading the shift status for the chat', err);
-        res.json({ onShift: {} });
+        res.json({ onShift: {}, unavailable: true });
     }
 });
 

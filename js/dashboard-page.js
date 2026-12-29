@@ -750,8 +750,7 @@ const DashboardPage = (() => {
 
 
     function roleDisplayName(role) {
-        const labels = { creator: 'Творець', director: 'Керівник', vice_director: 'Заступник керівника', senior_manager: 'Старший менеджер', manager: 'Менеджер', admin: 'Адміністратор', hr: 'HR', art_director: 'Артдиректор', animator: 'Аніматор', employee: 'Співробітник' };
-        return (typeof ROLE_NAMES !== 'undefined' && ROLE_NAMES[role]) || labels[role] || role;
+        return (typeof ROLE_NAMES !== 'undefined' && ROLE_NAMES[role]) || (role === 'employee' ? 'Співробітник' : role);
     }
 
     // ── Page layout (D-22) ─────────────────────────────────────────────────

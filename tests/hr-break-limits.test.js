@@ -167,7 +167,9 @@ test('worked time, lateness and pay facts are the same with and without exceeded
 
 test('no service or route outside the break display knows about the limits', () => {
     const allowed = new Set(['services/hrBreakLimits.js', 'services/hrAttendanceBreaks.js', 'services/professions.js',
-        'services/profileEmployeeMonths.js', 'services/parkStaffScheduleProjection.js', 'routes/hr.js']);
+        'services/profileEmployeeMonths.js', 'services/parkStaffScheduleProjection.js', 'routes/hr.js',
+        // Shows the break norm next to the job instruction and stores it with the signature; pay never reads it.
+        'services/jobInstructions.js']);
     const found = ['services', 'routes'].flatMap(dir => fs.readdirSync(path.join(root, dir), { recursive: true })
         .filter(file => file.endsWith('.js')).map(file => `${dir}/${file.replace(/\\/g, '/')}`))
         .filter(file => /break_rules|break_max_|break_warnings|breakMax|hrBreakLimits/.test(code(file)));

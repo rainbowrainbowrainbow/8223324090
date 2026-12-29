@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
-const page = fs.readFileSync(path.join(root, 'js', 'tasks-page.js'), 'utf8');
+const page = fs.readFileSync(path.join(root, 'js', 'tasks-page.js'), 'utf8').replace(/\r\n/g, '\n');
 const filters = require('../services/taskListFilters');
 
 function functionSource(name) {

@@ -27,7 +27,8 @@ const { scheduleableStaffWhere } = require('./staffOperationalFilters');
 const {
     TASK_PERFORMANCE_POLICY_VERSION,
     taskKpiEligibleSql,
-    taskKpiMachineSignalSql
+    taskKpiMachineSignalSql,
+    taskKpiStatusSql
 } = require('./taskPerformancePolicy');
 
 const log = createLogger('Payroll');
@@ -3789,7 +3790,7 @@ async function fetchPayrollKpiAuditSnapshots(month, staffIds = [], db = pool) {
                        )::int AS tasks_done,
                        COUNT(t.id) FILTER (
                            WHERE ${taskKpiEligibleSql('t')}
-                             AND COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'archived', 'cancelled')
+                             AND ${taskKpiStatusSql('t')} NOT IN ('done', 'completed', 'archived', 'cancelled')
                              AND t.deadline IS NOT NULL
                              AND t.deadline::date <= p.date_to
                        )::int AS tasks_overdue,

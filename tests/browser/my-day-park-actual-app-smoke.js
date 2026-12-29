@@ -982,8 +982,16 @@ async function run() {
         await favorites.locator('a[href="/tasks?view=today"]').waitFor();
         await verifySettings(page, origin, evidence);
         const salaryPage = await context.newPage();
+        const failedRequests = [];
+        salaryPage.on('requestfailed', request => {
+            const { pathname } = new URL(request.url());
+            if (pathname.startsWith('/api/')) failedRequests.push(`${pathname}: ${request.failure()?.errorText}`);
+        });
         try {
             await verifySalary(salaryPage, origin, evidence);
+        } catch (error) {
+            console.error('Salary check failed; dropped API requests:', JSON.stringify(failedRequests));
+            throw error;
         } finally {
             await salaryPage.close();
         }

@@ -29,14 +29,15 @@ describe('own messages reach the author\'s other devices', () => {
 
 describe('channel mute', () => {
     it('sets an explicit state when the client sends one', () => {
-        assert.match(chatService, /async function toggleMute\(channelId, userId, muted\)/);
-        assert.match(chatService, /SET muted = \$3/);
+        assert.match(chatService, /async function toggleMute\(channelId, userId, muted, until/);
+        assert.match(chatService, /SET muted = COALESCE\(\$3::boolean, /);
         assert.match(chatRoute, /typeof req\.body\.muted === 'boolean'/);
     });
 
     it('silences sounds and push for muted channels', () => {
         assert.match(chatPage, /if \(target && target\.muted\) return false;/);
-        assert.match(chatPush, /ccm\.muted IS NOT TRUE/);
+        assert.match(chatPush, /NOT \$\{mutedSql\('ccm'\)\}/);
+        assert.equal(require('../services/chatMute').mutedSql('ccm'), '(COALESCE(ccm.muted, false) OR COALESCE(ccm.muted_until > NOW(), false))');
         assert.match(chatRoute, /require\('\.\.\/services\/chatPush'\)/);
     });
 });

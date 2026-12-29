@@ -25,6 +25,12 @@ const EDUCATION_SERIES_ACCEPTANCE = 'tests/integration/education-series.integrat
 const HR_TIME_CORRECTION_BROWSER = 'tests/browser/hr-time-correction-actual-app-browser-smoke.js';
 const MODES = {
     'hr-time-correction-browser': [HR_TIME_CORRECTION_BROWSER],
+    'booking-shift-owner': ['tests/integration/booking-shift-owner-postgres.integration.test.js'],
+    'task-outcomes': [
+        'tests/integration/task-outcomes-postgres.integration.test.js',
+        'tests/integration/task-outcome-chat-postgres.integration.test.js'
+    ],
+    'automatic-task-repairs': ['tests/integration/automatic-task-repairs-postgres.integration.test.js'],
     'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
     'lead-booking-browser': ['tests/browser/lead-booking-handoff.test.js'],
     'booking-day-task-browser': ['tests/browser/booking-day-task-actual-app.test.js'],
@@ -39,6 +45,8 @@ const MODES = {
     'frontline-pilot-qa': ['tests/integration/frontline-pilot-qa.integration.test.js'],
     'frontline-pilot-isolation': ['tests/integration/frontline-pilot-isolation.integration.test.js'],
     'park-chat-browser': ['tests/browser/park-chat-private-uploads.js'],
+    'task-outcome-chat-browser': ['tests/browser/task-outcome-chat-actual-app.js'],
+    'roadmap-browser': ['tests/browser/roadmap-profile-menu-actual-app.js'],
     'chat-recipient-browser': ['tests/browser/chat-recipient-actual-app.js'],
     'work-readiness': ['tests/integration/work-readiness-workflow.test.js'],
     'park-chat': ['tests/integration/park-chat-workflow.test.js'],
@@ -86,12 +94,15 @@ const MODES = {
     'banquet-recovery': ['tests/integration/banquet-production-recovery.integration.test.js'],
     hr: ['tests/integration/hr-disposable.integration.test.js', 'tests/integration/staff-substitution-actual-db.integration.test.js'],
     'staff-deletion': ['tests/integration/park-hr-staff-deletion-migrated.test.js'],
+    'job-instructions': ['tests/integration/job-instructions.test.js'],
     permissions: [
         'tests/integration/permission-capabilities.integration.test.js',
         'tests/integration/timeline-membership-postgres.test.js',
         'tests/integration/park-training-workflow.test.js',
+        'tests/integration/job-instructions.test.js',
         'tests/integration/park-chat-workflow.test.js',
         'tests/integration/chat-foreign-ids.test.js',
+        'tests/integration/chat-comfort.test.js',
         'tests/integration/chat-notes-archive.test.js',
         'tests/integration/chat-thread-saved.test.js',
         'tests/integration/event-guest-chat.integration.test.js',
@@ -160,9 +171,26 @@ const MODES = {
         'tests/integration/telegram-crm-fullstack.integration.test.js',
         'tests/integration/task-reminder-sound.integration.test.js',
         'tests/integration/event-chat-backfill.integration.test.js',
-        'tests/integration/chat-mention-ladder.integration.test.js'
+        'tests/integration/chat-mention-ladder.integration.test.js',
+        'tests/integration/chat-event-cards.integration.test.js',
+        // Booking tasks share this CI step: the booking-task-rules mode is not run in CI.
+        'tests/integration/location-rounds.integration.test.js',
+        'tests/integration/location-rounds-test-mode.integration.test.js',
+        'tests/integration/booking-task-rules-postgres.integration.test.js',
+        'tests/integration/booking-shift-owner-postgres.integration.test.js',
+        'tests/integration/task-outcomes-postgres.integration.test.js',
+        'tests/integration/task-outcome-chat-postgres.integration.test.js',
+        'tests/integration/automatic-task-repairs-postgres.integration.test.js',
+        'tests/integration/recurring-task-recovery.integration.test.js'
     ],
+    'location-rounds': [
+        'tests/integration/location-rounds.integration.test.js',
+        'tests/integration/location-rounds-test-mode.integration.test.js'
+    ],
+    'location-rounds-browser': ['tests/browser/location-rounds-actual-app.js'],
     'chat-mention-ladder': ['tests/integration/chat-mention-ladder.integration.test.js'],
+    'chat-cards': ['tests/integration/chat-event-cards.integration.test.js'],
+    'chat-cards-browser': ['tests/browser/chat-event-cards-actual-app.js'],
     'chat-guests': ['tests/integration/event-guest-chat.integration.test.js'],
     'chat-guests-browser': ['tests/browser/event-guest-chat-actual-app.js'],
     'event-chat': ['tests/integration/event-chat-backfill.integration.test.js'],
@@ -871,6 +899,7 @@ async function runSuite(testDb, testFile, suiteMode) {
         RUN_MY_DAY_PARK_INTEGRATION: testFile.includes('my-day-park.integration') ? 'true' : 'false',
         RUN_MY_DAY_POSTGRES_INTEGRATION: testFile.includes('my-day-postgres.integration') ? 'true' : 'false',
         RUN_TASK_REMINDER_SOUND_INTEGRATION: testFile.includes('task-reminder-sound.integration') ? 'true' : 'false',
+        RUN_LOCATION_ROUNDS_INTEGRATION: testFile.includes('integration/location-rounds') ? 'true' : 'false',
         RUN_CHAT_MENTION_LADDER_INTEGRATION: testFile.includes('chat-mention-ladder.integration') ? 'true' : 'false',
         RUN_EVENT_CHAT_BACKFILL_INTEGRATION: testFile.includes('event-chat-backfill.integration') ? 'true' : 'false',
         RUN_TELEGRAM_CRM_FULLSTACK: testFile.includes('telegram-crm-fullstack.integration') ? 'true' : 'false',

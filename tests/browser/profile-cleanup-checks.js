@@ -117,12 +117,14 @@ async function verifySettings(page, origin, evidence) {
         assert.equal(await page.locator('#profileAvatarZoom, #profileAvatarPositionX, #profileAvatarPositionY').count(), 0);
         const save = page.locator('#profileAvatarUploadBtn:enabled');
         await save.scrollIntoViewIfNeeded();
+        const prepared = await page.locator('#profileAvatarFileMeta').innerText();
         const [uploaded] = await Promise.all([
             page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/profile/avatar/upload'
                 && response.request().method() === 'POST'),
             save.click()
         ]);
-        assert.ok(uploaded.ok());
+        // WebKit once delivered an empty file here (CI run 52420155579) although the preview was drawn: say what was prepared.
+        assert.ok(uploaded.ok(), uploaded.ok() ? '' : `avatar upload ${uploaded.status()}: ${await uploaded.text().catch(() => '')}; prepared: ${prepared}; sent: ${JSON.stringify(await uploaded.request().allHeaders().then(headers => headers['content-length'] || null).catch(() => null))}`);
         await headerAvatar.locator('img').waitFor();
         await page.reload();
         for (const avatar of [preview, headerAvatar]) {
@@ -202,6 +204,16 @@ async function verifySalary(page, origin, evidence) {
     assert.equal(await monthInput.getAttribute('max'), current);
     assert.equal(await page.getByRole('button', { name: 'Наступний місяць', exact: true }).isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: 'Поточний', exact: true }).isDisabled(), true);
+    // A dropped business profile request must not send a signed-in person to the login page.
+    let drops = 1;
+    await page.route('**/api/auth/business-profile?*', route => (drops-- > 0 ? route.abort() : route.continue()));
+    await page.goto(origin + '/profile?tab=salary&month=2025-12');
+    await panel.getByText('За цей місяць розрахунку ще немає.', { exact: true }).waitFor();
+    drops = Infinity;
+    await page.reload();
+    await page.locator('.auth-session-bootstrap-error').waitFor();
+    assert.equal(new URL(page.url()).pathname, '/profile');
+    await page.unroute('**/api/auth/business-profile?*');
     await page.unroute('**/api/auth/profile/me/salary?*');
 }
 
@@ -223,6 +235,14 @@ async function verifyLocales(browser, origin, session) {
                 await period.getByText('грудень 2025', { exact: true }).waitFor();
                 await period.press('Enter');
                 assert.equal(await page.getByLabel('Місяць', { exact: true }).inputValue(), '2025-12');
+            }
+            // A refused session still leads to the login page, whichever request finds out first.
+            for (const pattern of ['**/api/auth/verify*', '**/api/auth/business-profile?*']) {
+                await page.route(pattern, route => route.fulfill({ status: 401, json: { error: 'QA ended session', code: 'auth_session_revoked' } }));
+                await page.goto(origin + '/profile?tab=salary&month=2025-12', { waitUntil: 'commit' });
+                await page.locator('#loginForm').waitFor();
+                assert.equal(new URL(page.url()).pathname, '/');
+                await page.unroute(pattern);
             }
         } finally {
             await context.close();

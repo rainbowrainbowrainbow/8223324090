@@ -201,6 +201,7 @@ describe('AC-19 chat channel management authorization', () => {
     it('a plain member cannot rename, archive or delete the channel', async () => {
         const rename = await request(21, 'PATCH', '/api/chat/channels/2', { name: '#x' });
         const archive = await request(21, 'PATCH', '/api/chat/channels/2', { isArchived: true });
+        assert.equal((await request(21, 'PATCH', '/api/chat/channels/2', { taskOutcomesEnabled: true })).status, 403);
         const del = await request(21, 'DELETE', '/api/chat/channels/2');
         for (const res of [rename, archive, del]) assert.equal(res.status, 403);
         assert.deepEqual(state.calls, []);
@@ -225,9 +226,24 @@ describe('AC-19 chat channel management authorization', () => {
         assert.deepEqual(state.calls, []);
     });
 
+    it('an existing reserved slug cannot be activated or receive invitees, even by its creator', async () => {
+        const previous = CHANNELS[2].slug;
+        CHANNELS[2].slug = 'task-outcomes-test';
+        try {
+            assert.equal((await request(20, 'POST', '/api/chat/channels/2/members', { userId: 22 })).status, 403);
+            assert.equal((await request(20, 'PATCH', '/api/chat/channels/2', { taskOutcomesEnabled: true })).status, 403);
+            assert.deepEqual(state.calls, []);
+            assert.equal((await request(20, 'PATCH', '/api/chat/channels/2', { taskOutcomesEnabled: false })).status, 200);
+            assert.deepEqual(state.calls, [['updateChannel', 2]]);
+        } finally {
+            CHANNELS[2].slug = previous;
+        }
+    });
+
     it('the channel creator manages their own channel without the registry right', async () => {
         assert.equal((await request(20, 'POST', '/api/chat/channels/2/members', { userId: 22 })).status, 200);
         assert.equal((await request(20, 'DELETE', '/api/chat/channels/2/members/21')).status, 200);
+        assert.equal((await request(20, 'PATCH', '/api/chat/channels/2', { taskOutcomesEnabled: 'false' })).status, 400);
         assert.equal((await request(20, 'PATCH', '/api/chat/channels/2', { name: '#renamed' })).status, 200);
         assert.deepEqual(state.calls, [['addMember', 2, 22], ['removeMember', 2, 21], ['updateChannel', 2]]);
         // ...but not someone else's channel.

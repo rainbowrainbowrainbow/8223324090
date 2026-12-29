@@ -108,6 +108,22 @@ const ROOT_HTML_SURFACE = [
         purpose: 'Staff check-in page.'
     },
     {
+        file: 'round.html',
+        canonicalPath: '/round',
+        owner: 'tasks',
+        status: 'canonical-page',
+        aliases: [],
+        purpose: 'Location round scan page opened from a printed QR code.'
+    },
+    {
+        file: 'round-settings.html',
+        canonicalPath: '/round-settings',
+        owner: 'tasks',
+        status: 'canonical-page',
+        aliases: [],
+        purpose: 'Location round schedule, checklist, QR code and presence settings.'
+    },
+    {
         file: 'content.html',
         canonicalPath: '/content',
         owner: 'content',
@@ -386,6 +402,14 @@ const ROOT_HTML_SURFACE = [
         status: 'canonical-page',
         aliases: [],
         purpose: 'Task management page.'
+    },
+    {
+        file: 'job-instructions.html',
+        canonicalPath: '/job-instructions',
+        owner: 'job-instructions',
+        status: 'canonical-page',
+        aliases: [],
+        purpose: 'Job instructions with versions and acknowledgements.'
     },
     {
         file: 'training.html',

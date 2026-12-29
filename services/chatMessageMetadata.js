@@ -7,6 +7,7 @@
  * Messages stored earlier are not touched.
  */
 const { positiveId, canReadParkChatChannel } = require('./parkChatAccess');
+const { canSeeCardMessage, mayBeLimited } = require('./chatCards/visibility');
 
 const GIPHY_URL = /^https:\/\/media\d*\.giphy\.com\/[^\s"'<>]+$/i;
 // Labels of the CRM assistant dialog: [key, maximum length].
@@ -29,6 +30,8 @@ function pickClientMetadata(raw) {
     if (raw.keepExpanded === true) picked.keepExpanded = true;
     // «Терміново»: the message route keeps it only for a person who may send an urgent mention.
     if (raw.urgentMention === true) picked.urgentMention = true;
+    // «Без звуку»: phones and open pages of the others show the message and make no sound.
+    if (raw.silent === true) picked.silent = true;
     return Object.keys(picked).length ? picked : null;
 }
 
@@ -67,6 +70,7 @@ async function describeForwardedSource(db, source) {
 async function loadForwardedSource(db, user, messageId, getMessageById) {
     const source = messageId && await getMessageById(messageId);
     if (!isLiveMessage(source)) return null;
+    if (mayBeLimited(source) && !await canSeeCardMessage(db, user.id, source.id)) return null;
     return await canReadParkChatChannel(db, user, source.channel_id) ? source : null;
 }
 

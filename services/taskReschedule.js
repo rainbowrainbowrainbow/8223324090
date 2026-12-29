@@ -354,7 +354,12 @@ async function applyCanonicalRescheduleMutation(query, task, patch, actor = {}, 
         values.push(decision.priorityAfter);
         setters.push(`priority = $${values.length}`);
     }
-    values.push(decision.countsAsPostponement ? decision.oldDue.instant : null);
+    // A person moving the task later keeps the first promised date even before it passes. A shift made by the
+    // system (a moved event) leaves no such mark: the employee did not postpone anything.
+    const keepsFirstDue = decision.countsAsPostponement
+        || (actorType === 'manual' && decision.active && decision.movedLater
+            && !['snooze', 'technical_correction'].includes(decision.mutationKind));
+    values.push(keepsFirstDue ? decision.oldDue.instant : null);
     setters.push(`original_due_at = CASE WHEN $${values.length}::timestamptz IS NULL THEN original_due_at ELSE COALESCE(original_due_at, $${values.length}::timestamptz) END`);
     const changedAt = options.now instanceof Date ? options.now.toISOString() : new Date(options.now || Date.now()).toISOString();
     values.push(decision.countsAsPostponement ? changedAt : null);

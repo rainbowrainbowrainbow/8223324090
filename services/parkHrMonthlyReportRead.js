@@ -6,7 +6,7 @@ const { HR_REPORT_COMPARISON_METRICS } = require('./hrReportExport');
 const { hasCurrentParkScheduleMembership, parkStaffScheduleRoutePath } = require('./parkStaffScheduleAccess');
 const { scheduleableStaffWhere } = require('./staffOperationalFilters');
 const {
-    taskKpiEligibleSql, taskKpiCompletedSql, taskKpiCompletionJoinSql,
+    taskKpiEligibleSql, taskKpiStatusSql, taskKpiCompletedSql, taskKpiCompletionJoinSql,
     taskKpiMissedDeadlineSql, taskKpiParticipantSql, taskKpiCreditInPeriodSql, taskKpiDaySql, taskKpiPeriodSql
 } = require('./taskPerformancePolicy');
 
@@ -137,7 +137,7 @@ async function loadParkHrMonthlyReport(pool, { dateFrom, dateTo, now }) {
     const completedInPeriod = `${taskKpiDaySql('t.completed_at')} BETWEEN $1::date AND $2::date`;
     const creditInPeriod = `${creditEligible} AND ${taskKpiCreditInPeriodSql('t', '$1::date', '$2::date')}`;
     const taskOverdueSql = `${creditEligible}
-        AND ${taskKpiMissedDeadlineSql('t', `COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
+        AND ${taskKpiMissedDeadlineSql('t', `${taskKpiStatusSql('t')} NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
         AND t.deadline IS NOT NULL AND t.deadline < NOW()`)}`;
     const [shifts, records, tasks] = await Promise.all([
         pool.query(`SELECT id, staff_id, shift_date::text AS shift_date, planned_start,

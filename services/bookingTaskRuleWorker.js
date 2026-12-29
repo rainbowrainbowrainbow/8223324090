@@ -13,6 +13,7 @@ const { trustedQaRegisteredBookingExclusionSql } = require('./trustedQaScheduler
 const { findBookingPinataArtwork } = require('./bookingPinataCatalog');
 const { readBookingTaskPilot, pilotAllowsBookingTask } = require('./bookingTaskPilot');
 const { refreshTaskAuthorAlerts } = require('./taskNotifications');
+const { taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const {
     bookingActionIdentity, bookingActionKey, classifyBookingActionCandidates, listBookingActionTasks, taskBookingIdentity
 } = require('./bookingTaskOccurrence');
@@ -184,6 +185,7 @@ async function syncRuleBooking(client, rule, booking, now, actor, afterCommit, e
                 owner_user_id = $7,
                 owner = CASE WHEN $8::boolean THEN owner ELSE $9 END,
                 assigned_to = CASE WHEN $8::boolean THEN assigned_to ELSE $9 END,
+                ${taskOutcomeOwnerChangeSql('$7')},
                 control_meta = COALESCE(control_meta, '{}'::jsonb) || $10::jsonb,
                 updated_at = NOW(), version = COALESCE(version, 1) + 1
          WHERE id = $1`,

@@ -31,6 +31,8 @@ const STATIC_HTML_ROUTE_PATHS = new Set([
     '/guest-chat',
     '/maysternya-doli',
     '/tasks',
+    '/round',
+    '/round-settings',
     '/programs',
     '/staff',
     '/designs',
@@ -54,6 +56,7 @@ const STATIC_HTML_ROUTE_PATHS = new Set([
     '/guardian-ops',
     '/status',
     '/training',
+    '/job-instructions',
     '/install'
 ]);
 

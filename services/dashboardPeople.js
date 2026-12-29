@@ -12,40 +12,12 @@
  */
 
 const presence = require('./presence');
+const { DEPARTMENT_LABELS, PROFESSION_LABELS, departmentLabel: sharedDepartmentLabel } = require('./staffPosition');
 const { DEFAULT_BUSINESS_CONTEXT, pushBusinessScopeCondition } = require('./businessContext');
 
 const KYIV_TIME_ZONE = 'Europe/Kyiv';
 const TEAM_ONLINE_REFRESH_MS = 60 * 1000;
 const DEPARTMENT_ROSTER_LIMIT = 300;
-
-const DEPARTMENT_LABELS = Object.freeze({
-    animators: 'Аніматори',
-    trampoline: 'Батутисти',
-    admin: 'Адміністрація',
-    cafe: 'Кафе',
-    tech: 'Технічний відділ',
-    cleaning: 'Прибирання',
-    security: 'Охорона',
-    creative: 'Творчий відділ',
-    finance: 'Фінанси',
-    marketing: 'Маркетинг',
-    management: 'Керівництво'
-});
-
-// Fallback when hr_professions has no title for a key. Mirrors js/auth.js ROLE_NAMES.
-const PROFESSION_LABELS = Object.freeze({
-    creator: 'Творець', director: 'Директор', vice_director: 'Заст. директора',
-    senior_manager: 'Старший менеджер', manager: 'Менеджер',
-    accountant: 'Бухгалтер', art_director: 'Арт-директор', marketer: 'Маркетолог',
-    it_specialist: 'IT-спеціаліст', hr: 'HR', admin: 'Адміністратор',
-    senior_instructor: 'Адміністратор ігрових зон', instructor: 'Інструктор батутів',
-    trampoline_instructor: 'Інструктор батутів',
-    head_chef: 'Кухар', head_cook: 'Кухар', cook: 'Кухар', head_pastry: 'Шеф-кондитер', pastry_chef: 'Кондитер',
-    animator: 'Аніматор', reception: 'Рецепція', barista: 'Бариста', bartender: 'Бариста', security: 'Охорона',
-    wardrobe: 'Гардеробник', cleaning: 'Прибиральник', cleaner: 'Прибиральник',
-    maintenance: 'Технічний директор', technician: 'Технічний директор',
-    dishwasher: 'Посудомийник', waiter: 'Офіціант'
-});
 
 const SCHEDULE_STATUS_LABELS = Object.freeze({
     working: 'На зміні',
@@ -118,9 +90,7 @@ function professionLabel(key, title = null) {
 }
 
 function departmentLabel(key) {
-    const value = String(key || '').trim();
-    if (!value) return 'Інше';
-    return DEPARTMENT_LABELS[value] || value;
+    return sharedDepartmentLabel(key) || 'Інше';
 }
 
 function scheduleHref(date, staffId = null) {
@@ -598,5 +568,7 @@ module.exports = {
     loadStaffToday,
     loadTeamOnline,
     professionLabel,
-    scheduleHref
+    scheduleHref,
+    shiftWindows,
+    timeToMinutes
 };

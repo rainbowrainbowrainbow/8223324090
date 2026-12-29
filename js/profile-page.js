@@ -246,7 +246,7 @@ function profileRoleLabel(role) {
         head_chef: 'Кухар',
         art_director: 'Арт-директор'
     };
-    return labels[role] || role || 'Працівник';
+    return labels[role] || (typeof ROLE_NAMES !== 'undefined' && ROLE_NAMES[role]) || role || 'Працівник';
 }
 
 function profileExtraRoles(data = profileData) {
@@ -449,6 +449,15 @@ function profileSecondaryProfessionKeys() {
         ...normalizeProfileProfessionList(staff.secondary_professions || staff.secondaryProfessions),
         ...(staff.professionAssignments || []).map(item => item.key)
     ], [primary]);
+}
+
+// The position is the main profession; the old free text only fills in when there is none.
+function profilePositionLabel() {
+    const key = profilePrimaryProfessionKey();
+    // Same spelling as in HR and the schedule, whatever the catalog row says.
+    if (key === 'pizzaiolo') return profileRoleLabel(key);
+    if (key) return profileProfessionEntry(key).title;
+    return String(profileStaffProfile().position || '').trim();
 }
 
 function profileProfessionEntry(key, options = {}) {
@@ -979,6 +988,24 @@ async function apiDelete(path) {
 // ==========================================
 // PAGE INIT
 // ==========================================
+// A dropped request says nothing about the session: try once more, like the permissions request does.
+async function hydrateProfileBusinessContext(user) {
+    try {
+        return await hydrateBusinessOperatingProfile(user);
+    } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        await new Promise(resolve => setTimeout(resolve, 250));
+        return hydrateBusinessOperatingProfile(user);
+    }
+}
+
+// A network failure is not a refused session: offer a retry instead of the login page.
+function profileBootstrapFailure(error) {
+    const known = typeof getApiAuthSessionFailure === 'function' ? getApiAuthSessionFailure() : null;
+    if (known || !(error instanceof TypeError)) return known;
+    return { kind: 'transient', transient: true, stage: 'business-profile', status: null, reason: 'network' };
+}
+
 async function initProfilePage() {
     // Dark mode
     if (localStorage.getItem('pzp_dark_mode') !== 'false') {
@@ -1003,7 +1030,7 @@ async function initProfilePage() {
             return;
         }
         if (typeof AppState !== 'undefined') AppState.currentUser = user;
-        if (typeof hydrateBusinessOperatingProfile === 'function') await hydrateBusinessOperatingProfile(user);
+        if (typeof hydrateBusinessOperatingProfile === 'function') await hydrateProfileBusinessContext(user);
         if (!user.accessContext || user.accessContext.status === 'ready') {
             if (typeof hydrateActionPermissions === 'function') await hydrateActionPermissions(user);
             window.WorkingRole?.hydrate?.();
@@ -1011,7 +1038,7 @@ async function initProfilePage() {
         currentUserId = user.id;
     } catch (e) {
         if (typeof handleTransientAuthSessionBootstrap === 'function'
-            && handleTransientAuthSessionBootstrap({ retry: () => window.location.reload(), containerId: 'main-content' })) {
+            && handleTransientAuthSessionBootstrap({ failure: profileBootstrapFailure(e), retry: () => window.location.reload(), containerId: 'main-content' })) {
             return;
         }
         window.location.href = '/';
@@ -1304,6 +1331,7 @@ function renderProfile() {
     const username = profileUsername(p);
     const accessRole = profileRole(p);
     const roleLabel = window.RoleShell?.getRoleLabel?.(accessRole) || profileRoleLabel(accessRole);
+    const positionLabel = profilePositionLabel();
     const workingRoleState = profileWorkingRoleState(p);
     const workingRoleLabel = workingRoleState.activeLabel || workingRoleState.workingLabel || roleLabel;
     const canSwitchRole = isOwnProfile && profileWorkingRoleOptions(workingRoleState).length > 1;
@@ -1327,7 +1355,8 @@ function renderProfile() {
                             </button>
                             ${renderProfileWorkingRoleControl(workingRoleState)}
                         </div>` : ''}
-                        <span class="profile-role-pill">Доступ: ${escapeHtml(roleLabel)}</span>
+                        ${positionLabel ? `<span class="profile-role-pill">${escapeHtml(positionLabel)}</span>` : ''}
+                        <span>Рівень доступу: ${escapeHtml(roleLabel)}</span>
                         ${username ? `<span>@${escapeHtml(username)}</span>` : ''}
                         ${isOwnProfile ? `<span class="${telegramConnected ? 'is-ok' : ''}">${telegramConnected ? 'Telegram-сповіщення підключено' : 'Telegram-сповіщення не підключено'}</span>` : ''}
                     </div>
@@ -1771,6 +1800,7 @@ function renderProfileWorkBase() {
             <h2 id="workBaseProfessionsTitle">Робоча база</h2>
             <p>Професію ще не призначено. Чек-листи й матеріали з’являться після призначення.</p>
             ${admissions}
+            <p><a class="profile-inline-switch" href="/job-instructions">Мої посадові інструкції</a></p>
         </section>
     </div>`;
     }
@@ -1780,6 +1810,11 @@ function renderProfileWorkBase() {
             ${professions.length > 1 ? `<div class="profile-work-base-roster" role="group" aria-label="Перемикач професій">${professions.join('')}</div>`
                 : professions.length ? `<div class="profile-work-base-roster">${professions[0]}</div>` : '<p>Професії ще не призначено.</p>'}
             ${admissions}
+        </section>
+        <section class="profile-work-panel" aria-labelledby="workBaseInstructionsTitle">
+            <h2 id="workBaseInstructionsTitle">Посадові інструкції</h2>
+            <p>Обов’язки, правила й норма перерв для ваших посад. Там само можна позначити «Ознайомлений».</p>
+            <a class="profile-inline-switch" href="/job-instructions">Відкрити мої інструкції</a>
         </section>
         <section id="work-base-checklists" class="profile-work-panel" tabindex="-1" aria-labelledby="workBaseChecklistsTitle">
             <h2 id="workBaseChecklistsTitle">Чек-листи професій</h2>
@@ -6186,6 +6221,9 @@ function myDayTaskDetailActions(taskId) {
         status: status => mutate(apiPatch(taskPath + '/status', { status, sourceSurface: 'profile_my_cabinet' }), 'Стан задачі збережено'),
         pinataOrdered: () => mutate(apiPost(taskPath + '/pinata-ordered', { sourceSurface: 'profile_my_cabinet' }), 'Замовлення друку підтверджено'),
         bookingOutcome: outcome => mutate(apiPost(taskPath + '/booking-outcome', { outcome, sourceSurface: 'profile_my_cabinet' }), 'Результат перевірки збережено'),
+        taskOutcome: (outcome, reason) => mutate(apiPost(taskPath + '/outcome', { outcome, reason, sourceSurface: 'profile_my_cabinet' }), 'Задачу закрито'),
+        requestExcuse: reason => mutate(apiPost(taskPath + '/excuse', { reason, sourceSurface: 'profile_my_cabinet' }), 'Причину надіслано на розгляд'),
+        decideExcuse: (decision, reason) => mutate(apiPost(taskPath + '/excuse-decision', { decision, reason, sourceSurface: 'profile_my_cabinet' }), 'Рішення збережено'),
         // «Відкрити період» (Г21): the first approver's decision wins; the server closes the other tasks.
         scheduleUnlockDecision(requestId, decision) {
             return mutate(apiPost('/schedule-unlock/requests/' + encodeURIComponent(requestId) + '/decision', { decision }),

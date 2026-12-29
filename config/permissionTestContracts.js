@@ -98,6 +98,7 @@ const PAGE_PERMISSION_TEST_CONTRACTS = Object.freeze({
     '/reports': pageContract('/reports'),
     '/game': pageContract('/game', { configurable: false, notes: 'Personal/gamification surface, governed by session rules.' }),
     '/profile': pageContract('/profile', { configurable: false, notes: 'Self-service profile, governed by session ownership.' }),
+    '/job-instructions': pageContract('/job-instructions', { configurable: false, notes: 'Own job instructions, governed by the linked staff card.' }),
     '/quiz': pageContract('/quiz', { configurable: false, notes: 'Personal/gamification surface, governed by session rules.' }),
     '/room': pageContract('/room', { configurable: false, notes: 'Personal/gamification surface, governed by session rules.' }),
     '/shop': pageContract('/shop', { configurable: false, notes: 'Personal/gamification surface, governed by session rules.' })
@@ -372,6 +373,9 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     'chat.announcements.post': actionContract('chat.announcements.post', { backendScenario: 'POST /api/chat/channels/:id/messages in announce channels', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js'] }),
     'chat.mentions.urgent': actionContract('chat.mentions.urgent', { backendScenario: 'POST /api/chat/channels/:id/messages with metadata.urgentMention', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-urgent-mention.test.js'] }),
     'chat.messages.moderate': actionContract('chat.messages.moderate', { backendScenario: "DELETE /api/chat/messages/:id (others' messages), PATCH /api/chat/messages/:id/important", sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-channel-manage-authz.test.js', 'tests/chat-touch-mute.test.js'] }),
+    ...Object.fromEntries(['place', 'program', 'menu', 'sum', 'contacts'].map(group => [`chat.event_card.${group}`,
+        actionContract(`chat.event_card.${group}`, { backendScenario: 'GET /api/chat-cards, GET /api/chat-cards/channel/:channelId: the fields are absent without the right', sensitive: ['program', 'sum', 'contacts'].includes(group), testFiles: ['tests/chat-event-cards.test.js', 'tests/integration/chat-event-cards.integration.test.js'] })])),
+    'chat.event_card.follow_all': actionContract('chat.event_card.follow_all', { backendScenario: 'GET /api/chat/channels/:id/messages: the card of an event without a chat is there off shift', testFiles: ['tests/integration/chat-event-cards.integration.test.js'] }),
     'chat.summary.generate': actionContract('chat.summary.generate', { backendScenario: 'POST /api/summary/channel/:id, POST /api/summary/all, GET /api/summary/history, GET /api/summary/usage', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-summary-access.test.js'] }),
     // access-fix:S6a
     ...s6aActionContracts([
@@ -386,6 +390,7 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         ['guardian.moderation.manage', 'Guardian rules, actions, analytics', true],
         ['guardian.emergency', 'Guardian emergency stop (platform owner, non-delegable)', true],
         ['kitchen.queue.reschedule', 'kitchen queue serving-time change', true],
+        ['kitchen.queue.mark_ready', 'kitchen marks a serving as ready or takes it back', true],
         ...['personal_tasker', 'bookings_today', 'operations_overview', 'exceptions', 'team_online', 'team_overview',
             'staff_today', 'currency', 'finance_today', 'reports_today', 'director_pnl', 'content_pipeline', 'operations']
             .map(widget => [`dashboard.widget.${widget}`, `dashboard widget data and saved layout (${widget})`, false])
@@ -400,8 +405,18 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     }),
     // access-fix:dashboard — end
     // access-fix:legacy-roles — begin
-    ...legacyRoleActionContracts()
+    ...legacyRoleActionContracts(),
     // access-fix:legacy-roles — end
+    'roadmap.view': actionContract('roadmap.view', {
+        frontendScenario: '«Дорожня карта» appears in the profile menu for the platform owner only',
+        backendScenario: 'GET /api/roadmap answers the creator; other roles get 403, a signed-out person 401',
+        sensitive: true, testFiles: ['tests/product-roadmap.test.js']
+    }),
+    'roadmap.manage': actionContract('roadmap.manage', {
+        frontendScenario: 'upload and restore buttons inside the roadmap follow canManage of the answer',
+        backendScenario: 'PUT /api/roadmap and POST /api/roadmap/restore: creator only, other roles get 403',
+        mutation: true, sensitive: true, testFiles: ['tests/product-roadmap.test.js']
+    })
 });
 
 // Former requireRole/requireMinRole gates (AC-21/AC-37). Each key guards the routes

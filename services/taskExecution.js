@@ -23,10 +23,10 @@ const {
 } = require('./taskActionHistory');
 const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
 const { buildTaskAuthorMatch } = require('./taskPersonalScope');
-const { isTerminalOrArchived } = require('./taskAutomationPolicy');
+const { assertTaskOpenForHandover, isTerminalOrArchived, taskActiveWorkSql, taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { assertParkScheduleTaskComplete } = require('./parkScheduleTaskProgress');
 const { businessUserAccessSql } = require('./businessUserAccess');
-const { STAFF_DISPLAY_GROUPS } = require('./staffDisplayGroups');
+const { DEPARTMENT_LABELS, staffPositionSql } = require('./staffPosition');
 const { rescheduleTask: canonicalRescheduleTask } = require('./taskReschedule');
 const { postponementAttentionLevel } = require('./taskPostponementPolicy');
 const { stopActiveTimerForUser } = require('./myDayTimeTracking');
@@ -228,13 +228,12 @@ async function listTaskOwnerCandidates(options = {}) {
     let pagination = '';
     let order = "COALESCE(NULLIF(name, ''), username), id";
     let search = '';
-    if (options.searchStaff) params.push(JSON.stringify(Object.fromEntries(STAFF_DISPLAY_GROUPS.map(({ key, label }) => [key, label]))));
+    if (options.searchStaff) params.push(JSON.stringify(DEPARTMENT_LABELS));
     const staffJoin = options.searchStaff ? `LEFT JOIN LATERAL (
         SELECT s.position, s.department,
-               COALESCE(profession.title, NULLIF(btrim(s.position), '')) AS position_label,
+               ${staffPositionSql('s')} AS position_label,
                COALESCE($${params.length}::jsonb ->> lower(btrim(s.department)), NULLIF(btrim(s.department), '')) AS department_label
         FROM employee_profiles ep JOIN staff s ON s.id = ep.staff_id
-        LEFT JOIN hr_professions profession ON profession.key = lower(COALESCE(NULLIF(btrim(s.position), ''), s.role_type))
         WHERE ep.user_id = users.id AND ep.is_active IS TRUE AND s.is_active IS DISTINCT FROM FALSE
         ORDER BY ep.id DESC LIMIT 1
     ) staff_profile ON true` : '';
@@ -626,6 +625,7 @@ async function reassignTaskOwner(taskId, ownerUserId, actor, options = {}) {
         if (task.status === 'cancelled') {
             throw Object.assign(new Error('Задачу скасовано'), { code: 'TASK_NOT_ACTIVE', statusCode: 409 });
         }
+        assertTaskOpenForHandover(task);
         const owner = await getAssignableTaskOwner(ownerUserId, {
             pool: query, actor, businessContext: task.business_context,
             telegramCrmPeerAssignment: options.telegramCrmPeerAssignment === true
@@ -641,10 +641,12 @@ async function reassignTaskOwner(taskId, ownerUserId, actor, options = {}) {
             `UPDATE tasks
              SET owner_user_id = $2,
                  assigned_to = $3,
+                 ${taskOutcomeOwnerChangeSql('$2')},
                  updated_at = NOW(),
                  version = COALESCE(version, 1) + 1
              WHERE id = $1
                AND COALESCE(version, 1) = $4
+               AND ${taskActiveWorkSql('tasks')}
                AND COALESCE(business_context, 'event_genix') = $5
                AND (SELECT set_config('eventgenix.task_assigner_id', COALESCE($6::text, ''), true)) IS NOT NULL
              RETURNING *`,
@@ -699,5 +701,7 @@ module.exports = {
     resolveDeadline,
     rescheduleTask: canonicalRescheduleTask,
     updateTaskStatus,
-    reviewBookingTaskOutcome
+    reviewBookingTaskOutcome,
+    normalizeTaskRow,
+    withTaskExecutionTransaction
 };

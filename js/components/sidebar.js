@@ -40,7 +40,7 @@ const Sidebar = (() => {
         menuConfirmed: false,
         previewDrawn: false,
         countsWaiting: false,
-        backStep: { depth: 0, href: '', carry: null, leaving: false, unwinding: false, timer: null, bound: false }
+        backStep: { depth: 0, href: '', carry: null, leaving: false, unwinding: false, timer: null, guard: null, bound: false }
     };
     const MENU_SCROLL_KEY = 'pzp_sidebar_scroll';
     const LAST_MENU_KEY = 'pzp_sidebar_last_menu';
@@ -518,6 +518,8 @@ const Sidebar = (() => {
         { key: 'leads', id: 'focusChipFunnel', label: 'Ліди', hint: 'Ліди всієї команди, на які варто відповісти' }
     ];
     const RAIL_STORAGE_KEY = 'eg_sidebar_rail_v1';
+    const ASSET_VERSION = typeof document !== 'undefined' && document.currentScript?.src
+        ? new URL(document.currentScript.src).search : '';
     const GLYPHS = {
         search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
         chevron: '<path d="M9 6l6 6-6 6"/>',
@@ -528,6 +530,7 @@ const Sidebar = (() => {
         exit: '<path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4"/><path d="M18 12H9"/>',
         building: '<path d="M5 20V5h9v15"/><path d="M14 10h5v10"/><path d="M8 8.5h3M8 12h3M8 15.5h3M3 20h18"/>',
         user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+        route: '<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/>',
         phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.5h2"/>',
         sliders: '<path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/>',
         star: '<path d="M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7 9.6 9z"/>',
@@ -1447,14 +1450,24 @@ const Sidebar = (() => {
         }
     }
 
+    // The closing phone menu still steps back in the history: a window with its own entry waits for it.
+    async function _backStepSettled() {
+        const step = _state.backStep;
+        const deadline = Date.now() + 2000;
+        while ((step.timer || step.unwinding) && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+    }
+
     function _unwindBackStep(count) {
         const step = _state.backStep;
         step.unwinding = true;
         // The page may have changed its address on the menu's entry: the entry under it must get it.
         step.carry = { href: location.href, state: history.state };
         history.go(-count);
-        // A browser that refuses the step sends no event.
-        setTimeout(() => {
+        // A browser that refuses the step sends no event. Only the latest step is watched.
+        clearTimeout(step.guard);
+        step.guard = setTimeout(() => {
             if (!step.unwinding) return;
             step.unwinding = false;
             step.carry = null;
@@ -1471,6 +1484,7 @@ const Sidebar = (() => {
         step.depth = depth;
         if (own) event.stopImmediatePropagation();
         if (step.unwinding) {
+            clearTimeout(step.guard);
             step.unwinding = false;
             const { href, state } = step.carry || {};
             step.carry = null;
@@ -1576,6 +1590,7 @@ const Sidebar = (() => {
             + item('theme', 'moon', 'Тема', '<span class="sbn-menu-value"></span>')
             + item('settings', 'sliders', 'Налаштування')
             + item('app', 'phone', 'Мобільний застосунок')
+            + item('roadmap', 'route', 'Дорожня карта')
             + '<div class="sbn-business" id="sidebarBusinessContextHost" hidden></div>'
             + '<div class="sbn-menu-line" role="separator"></div>';
         // The page's own sign-out button moves here together with its handler.
@@ -1604,9 +1619,46 @@ const Sidebar = (() => {
                 _closePop();
                 window.CrmMobile?.open?.();
             }
+            if (key === 'roadmap') _openRoadmap();
         });
         _bindMenuArrows(menu);
         return menu;
+    }
+
+    let roadmapAssets = null;
+
+    // Only the drawing code is a static file. The text comes from /api/roadmap, which checks the right.
+    function _loadRoadmapAssets() {
+        const load = (tag, attributes) => new Promise((resolve, reject) => {
+            const node = Object.assign(document.createElement(tag), attributes);
+            node.onload = resolve;
+            node.onerror = () => {
+                node.remove();
+                reject(new Error('Roadmap asset did not load'));
+            };
+            document.head.append(node);
+        });
+        roadmapAssets = roadmapAssets || Promise.all([
+            load('link', { rel: 'stylesheet', href: '/css/roadmap.css' + ASSET_VERSION }),
+            load('script', { src: '/js/roadmap.js' + ASSET_VERSION })
+        ]).catch(error => {
+            roadmapAssets = null;
+            throw error;
+        });
+        return roadmapAssets;
+    }
+
+    async function _openRoadmap() {
+        const opener = document.getElementById('sidebarIdentityCard');
+        const phoneMenuOpen = _state.mobileMenuOpener;
+        _closePop({ restoreFocus: true });
+        _state.setMobileMenuOpen?.(false);
+        try {
+            await Promise.all([_loadRoadmapAssets(), _backStepSettled()]);
+            window.EventGenixRoadmapView.open({ opener: _isMobileSidebar() ? phoneMenuOpen : opener });
+        } catch {
+            if (typeof showNotification === 'function') showNotification('Не вдалося відкрити дорожню карту. Перевірте інтернет і спробуйте ще раз.', 'error');
+        }
     }
 
     // Settings always open something: the page's own, the organization's or the profile.
@@ -1623,6 +1675,7 @@ const Sidebar = (() => {
         }
         _syncThemeLabels();
         menu.querySelector('[data-sidebar-menu="app"]').hidden = window.CrmMobile?.available !== true;
+        menu.querySelector('[data-sidebar-menu="roadmap"]').hidden = !_sidebarCapabilityAllowed(_getCurrentSidebarUser(), 'roadmap.view');
         const settings = menu.querySelector('[data-sidebar-menu="settings"]');
         settings.title = _settingsMenuTitle();
         _openPop(menu, button);
@@ -3400,10 +3453,10 @@ const Sidebar = (() => {
         const labels = {
             creator: 'Творець',
             director: 'Директор',
-            vice_director: 'Заст. директора',
-            senior_manager: 'Ст. менеджер',
+            vice_director: 'Заступник директора',
+            senior_manager: 'Старший менеджер',
             manager: 'Менеджер',
-            admin: 'Адмін',
+            admin: 'Адміністратор',
             hr: 'HR',
             hr_manager: 'HR',
             accountant: 'Бухгалтер',

@@ -87,6 +87,9 @@ if (!window.ActionHistoryView) {
             task_content_updated: 'Вміст задачі змінено',
             task_ai_draft_committed: 'Задачу створено за допомогою ШІ',
             task_ai_draft_bundle_committed: 'Задачі створено за допомогою ШІ',
+            task_outcome_set: 'Задачу закрито без виконання',
+            task_excuse_requested: 'Працівник пояснив причину',
+            task_excuse_decided: 'Рішення щодо причини',
             task_commented: 'Додано коментар'
         };
 
@@ -430,6 +433,10 @@ if (!window.ActionHistoryView) {
                 }
                 case 'task_subtask_completed':
                     return newValue.title || newValue.subtask?.title || '';
+                case 'task_outcome_set':
+                    return ({ missed: 'Не виконано', excused: 'Причину прийнято', created_by_mistake: 'Створено помилково' })[newValue.outcome] || '';
+                case 'task_excuse_decided':
+                    return ({ excused: 'Причину прийнято', created_by_mistake: 'Створено помилково', rejected: 'Причину не прийнято' })[newValue.excuseDecision] || '';
                 case 'task_commented':
                     return typeof newValue.comment?.text === 'string' ? newValue.comment.text : '';
                 case 'task_ai_draft_bundle_committed':
@@ -4296,7 +4303,7 @@ function exportTimelinePdf() {
 const POINTS_ROLE_HIERARCHY = [
     { key: 'creator', name: 'Творець', icon: '👑', tier: 'executive' },
     { key: 'director', name: 'Директор', icon: '🎯', tier: 'executive' },
-    { key: 'vice_director', name: 'Заст. директора', icon: '📋', tier: 'executive' },
+    { key: 'vice_director', name: 'Заступник директора', icon: '📋', tier: 'executive' },
     { key: 'senior_manager', name: 'Старший менеджер', icon: '⭐', tier: 'management' },
     { key: 'manager', name: 'Менеджер', icon: '📊', tier: 'management' },
     { key: 'admin', name: 'Адміністратор', icon: '🔧', tier: 'operational' },

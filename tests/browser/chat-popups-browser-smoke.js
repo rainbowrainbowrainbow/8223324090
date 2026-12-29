@@ -211,7 +211,7 @@ async function checkMessages(page, device) {
                 bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
             }, message);
             await assertVisible(page, '#chatContextMenu', `${label} menu`);
-            await page.click('#chatContextMenu [data-action="react"]');
+            await page.click('#chatContextReactions [data-action="react"]');
         } else {
             await page.hover(`${message} .chat-bubble-content`);
             await assertVisible(page, `${message} .chat-msg-actions`, `${label} hover buttons`);
@@ -311,7 +311,7 @@ async function checkHeader(page, device) {
     await page.click('#chatMoreMenu [data-chat-more-action="wallpaper"]');
     await assertVisible(page, '.chat-wallpaper-popup', `${device.name} wallpaper`);
     await shot(page, `${device.name}-wallpaper`);
-    // Every theme paints the feed, in the light and in the dark appearance.
+    // Every theme paints the layer behind the feed, in the light and in the dark appearance.
     const ids = await page.$$eval('.chat-wallpaper-option', options => options.map(option => option.dataset.wp));
     assert.equal(ids.length, 15);
     for (const id of ids) {
@@ -319,7 +319,7 @@ async function checkHeader(page, device) {
         for (const dark of [false, true]) {
             const image = await page.evaluate(isDark => {
                 document.body.classList.toggle('dark-mode', isDark);
-                return getComputedStyle(document.getElementById('chatMessages')).backgroundImage;
+                return getComputedStyle(document.getElementById('chatWallpaper')).backgroundImage;
             }, dark);
             assert.equal(image.includes('data:image/svg+xml'), id !== 'default', `${device.name} ${id} dark=${dark}: ${image.slice(0, 60)}`);
             checks += 1;

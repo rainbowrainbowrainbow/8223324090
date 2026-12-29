@@ -38,6 +38,7 @@ focused route tests in the same pack.
 | `/api/banquet-deposits` | `routes/banquet-deposits.js` | banquet deposit accountant workflow |
 | `/api/banquets` | `routes/banquets.js` | banquet groups |
 | `/api/bookings` | `routes/bookings.js` | bookings |
+| `/api/job-instructions` | `routes/job-instructions.js` | job-instructions |
 | `/api/kitchen-queue` | `routes/kitchen-queue.js` | kitchen-queue |
 | `/api/booking-templates` | `routes/booking-templates.js` | booking-templates |
 | `/api/business-cards` | `routes/business-cards.js` | business-cards |
@@ -48,6 +49,7 @@ focused route tests in the same pack.
 | `/api/checkbox/webhook` | `routes/checkbox-webhook.js` | Checkbox provider webhook |
 | `/api/v1/checkbox/webhook` | `routes/checkbox-webhook.js` | Checkbox provider webhook v1 raw-body alias |
 | `/api/chat` | `routes/chat.js` | chat |
+| `/api/chat-cards` | `routes/chat-event-cards.js` | Event cards of the chat, cut per viewer: header, change card, «Бачив», kitchen «Готово», switches |
 | `/api/event-guest-chat` | `routes/event-guest-chat.js` | Managers: guest links, confirmation, revocation and the guest chat of an event |
 | `/api/guest-chat` | `routes/guest-chat.js` | Public guest surface: single-use link, then a session bound to one event guest chat |
 | `/api/content` | `routes/content.js` | content |
@@ -95,9 +97,11 @@ focused route tests in the same pack.
 | `/api/products` | `routes/products.js` | products |
 | `/api/quests` | `routes/quests.js` | quests |
 | `/api/quiz` | `routes/quiz.js` | quiz |
+| `/api/location-rounds` | `routes/location-rounds.js` | Authenticated daily location rounds: QR scan, item closing, repairs from an item, the journal, and `manage_settings` rules, codes, presence, reminders and repair reports. While `TEAM_ACCESS` in `config/locationRounds.js` is false, every route except `/access` (a yes/no answer) refuses everybody but the tester stored in `location_round_settings.test_user_id`. |
 | `/api/recurring` | `routes/recurring.js` | recurring |
 | `/api/report-bot` | `routes/report-bot.js` | report-bot |
 | `/api/reports` | `routes/reports.js` | reports |
+| `/api/roadmap` | `routes/roadmap.js` | internal product roadmap: `GET /` (`roadmap.view`), `PUT /` and `POST /restore` (`roadmap.manage`); the text is stored in the database only |
 | `/api/room` | `routes/room.js` | room |
 | `/api/sales` | `routes/sales.js` | sales |
 | `/api/scripts` | `routes/scripts.js` | scripts |

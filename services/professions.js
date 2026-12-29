@@ -1055,6 +1055,7 @@ async function applyStaffProfessionRateChanges(db, staffId, changes = []) {
 }
 
 module.exports = {
+    PROFESSION_OVERRIDES,
     getPaidProfessionEligibility,
     normalizeStaffProfessionRateChanges,
     applyStaffProfessionRateChanges,

@@ -8,6 +8,7 @@
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { callUnifiedChatCompletion } = require('./ai-config');
+const { visibleCardSql } = require('./chatCards/visibility');
 
 const log = createLogger('SummaryAgent');
 
@@ -96,6 +97,7 @@ async function getChannelMessages(channelId, hoursBack) {
          WHERE m.channel_id = $1
            AND m.created_at > NOW() - INTERVAL '1 hour' * $2
            AND m.deleted_at IS NULL
+           AND ${visibleCardSql('m', 'NULL')}
          ORDER BY m.created_at ASC
          LIMIT 500`,
         [channelId, hoursBack]

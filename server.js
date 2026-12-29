@@ -44,6 +44,7 @@ const { buildSoundUploadBlobFallbackHandler } = require('./services/audioStorage
 const { recordCompatibilityTelemetrySafe } = require('./services/businessCutover');
 const { checkAfishaAnnouncements } = require('./services/afishaAnnouncementWorker');
 const { checkBookingTaskRules } = require('./services/bookingTaskRuleWorker');
+const { checkBookingPreparationTasks } = require('./services/bookingPreparationSync');
 const { checkAutoDigest, checkAutoReminder, checkAutoBackup, checkRecurringTasks, checkScheduledDeletions, checkRecurringAfisha, checkCertificateExpiry, checkReplyAutoEscalations, checkWorkDayTriggers, checkStreakUpdates, checkBirthdayGreetings, checkBirthdayReminders, checkDormantCustomers, checkUpcomingBookings, checkEventQueue, checkSLABreach, checkScheduledAnnouncements, checkTaskOverdue, checkCustomerRetention, checkAutoReport, checkHotLeads, checkScheduledChatMessages, checkExpiredChatMessages, checkAutoReviewRequests, checkTeamPulseReminder, checkAutoOrdering, checkBookingPushReminders, checkCertExpiryReminders, checkChatDailyDigest, checkRecurringAnnouncements, checkEventPipeline, checkNpsFollowUp, checkCleaningTasks, checkGraduationOpsAutomation, checkAttendanceReviewTasks, checkBirthdayTagSync } = require('./services/scheduler');
 const { checkHrAutoClose, checkHrNoShow } = require('./services/hr');
 const { sendWeeklyTrainingPrompts, sendWeeklySummaryToDirector } = require('./services/training');
@@ -385,6 +386,7 @@ app.use('/api/telegram', require('./routes/telegram'));
 app.use('/api/backup', require('./routes/backup'));
 app.use('/api/products', require('./routes/products'));
 app.use('/api/tasks', require('./routes/tasks'));
+app.use('/api/location-rounds', require('./routes/location-rounds'));
 app.use('/api/secret-santa', require('./routes/secret-santa'));
 mountParkProfileBoundaries(app);
 app.use('/api/my-day', require('./routes/my-day'));
@@ -429,6 +431,7 @@ app.use('/api/loyalty', require('./routes/loyalty'));
 app.use('/api/users', require('./routes/users'));
 app.use('/api/board', require('./routes/board'));
 app.use('/api/training', require('./routes/training'));
+app.use('/api/job-instructions', require('./routes/job-instructions'));
 app.use('/api/sales', require('./routes/sales'));
 app.use('/api/page-statuses', require('./routes/page-statuses'));
 app.use('/api/leads', require('./routes/leads'));
@@ -443,6 +446,7 @@ app.use('/api/sound-settings', require('./routes/soundSettings'));
 app.use('/api/sound-library', require('./routes/sound-library'));
 app.use('/api/scripts', require('./routes/scripts'));
 app.use('/api/chat', require('./routes/chat'));
+app.use('/api/chat-cards', require('./routes/chat-event-cards'));
 app.use('/api/event-guest-chat', require('./routes/event-guest-chat'));
 app.use('/api/guest-chat', require('./routes/guest-chat'));
 app.use('/api/guardian', require('./routes/guardian'));
@@ -456,6 +460,7 @@ app.use('/api/crm-assistant', require('./routes/crm-assistant'));
 app.use('/api/dashboard-assistant', require('./routes/dashboard-assistant'));
 app.use('/api/presence', require('./routes/presence'));
 app.use('/api/sidebar-favorites', require('./routes/sidebar-favorites'));
+app.use('/api/roadmap', require('./routes/roadmap'));
 app.use('/api/team-announcements', require('./routes/team-announcements'));
 app.use('/api/subscription', require('./routes/subscription'));
 
@@ -631,6 +636,12 @@ app.get('/graduation', (req, res) => {
 app.get('/content', (req, res) => {
     res.sendFile(path.join(__dirname, 'content.html'));
 });
+app.get('/round', (req, res) => {
+    res.sendFile(path.join(__dirname, 'round.html'));
+});
+app.get('/round-settings', (req, res) => {
+    res.sendFile(path.join(__dirname, 'round-settings.html'));
+});
 app.get('/checkin', (req, res) => {
     res.sendFile(path.join(__dirname, 'checkin.html'));
 });
@@ -647,6 +658,7 @@ app.get('/guardian-ops', (req, res) => {
     res.sendFile(path.join(__dirname, 'guardian-ops.html'));
 });
 // v20.3.0: training page
+app.get('/job-instructions', (_req, res) => res.sendFile(path.join(__dirname, 'job-instructions.html')));
 app.get('/training', (req, res) => {
     res.sendFile(path.join(__dirname, 'training.html'));
 });
@@ -755,7 +767,7 @@ app.get('/catalog/:slug/:token', async (req, res) => {
         const catalog = cat.rows[0];
         const { escapeHtml: esc, renderPublicCatalogPages } = require('./services/publicCatalogPage');
         const pagesHtml = renderPublicCatalogPages(pages.rows);
-        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.86.66"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
+        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.86.67"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
     } catch (err) {
         res.status(500).send('Помилка сервера');
     }
@@ -909,6 +921,7 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkRecurringAfisha', checkRecurringAfisha, { dedup: 'daily' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkAfishaAnnouncements', checkAfishaAnnouncements, { dedup: null }), 30000));
         schedulerIntervals.push(setInterval(guardScheduler('checkBookingTaskRules', checkBookingTaskRules, { dedup: null }), 60000));
+        schedulerIntervals.push(setInterval(guardScheduler('checkBookingPreparationTasks', () => checkBookingPreparationTasks(), { dedup: null }), 120000));
         schedulerIntervals.push(setInterval(guardScheduler('checkScheduledDeletions', checkScheduledDeletions, { dedup: 'daily' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkCertificateExpiry', checkCertificateExpiry, { dedup: 'hourly' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkReplyAutoEscalations', checkReplyAutoEscalations, { dedup: 'hourly' }), 60000));
@@ -942,6 +955,8 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkScheduledChatMessages', checkScheduledChatMessages, { dedup: null }), 30000));
         const { checkChatMentionLadder } = require('./services/chatMentionLadder');
         schedulerIntervals.push(setInterval(guardScheduler('checkChatMentionLadder', checkChatMentionLadder, { dedup: null }), 30000));
+        const { checkChatEventCards } = require('./services/chatCards/cards');
+        schedulerIntervals.push(setInterval(guardScheduler('checkChatEventCards', checkChatEventCards, { dedup: null }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkExpiredChatMessages', checkExpiredChatMessages, { dedup: null }), 60000));
         // v19.15: Telegram notification retry queue (every 30s)
         schedulerIntervals.push(setInterval(() => processRetryQueue().catch(err => log.error('Retry queue error', err)), 30000));
@@ -968,6 +983,9 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkLeadBookingStageSync', checkLeadBookingStageSync, { dedup: 'hourly' }), 60000));
         const { checkTaskKpiReminders } = require('./services/taskKpiReminder');
         schedulerIntervals.push(setInterval(guardScheduler('checkTaskKpiReminders', checkTaskKpiReminders, { dedup: null }), 60000));
+        // Overdue signals: mode off | log | send in config/taskOverdueSignals.js, journal only for now.
+        const { checkTaskOverdueSignals } = require('./services/taskOverdueSignals');
+        schedulerIntervals.push(setInterval(guardScheduler('checkTaskOverdueSignals', checkTaskOverdueSignals, { dedup: null }), 60000));
         const { checkTaskReminderSounds } = require('./services/taskReminderSound');
         schedulerIntervals.push(setInterval(guardScheduler('checkTaskReminderSounds', checkTaskReminderSounds, { dedup: null }), 60000));
         const { checkEventChats } = require('./services/eventChatSync');

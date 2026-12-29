@@ -840,6 +840,8 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
             );
             return { rows: rows.map(row => ({ ...row })), rowCount: rows.length };
         }
+        // The chat card of a changed event is switched off by default.
+        if (/^SELECT 1 FROM rule_definitions WHERE code = \$1 AND is_active$/.test(sql.trim())) return { rows: [] };
         throw new Error(`Unexpected booking create durability query: ${sql}`);
     }
 

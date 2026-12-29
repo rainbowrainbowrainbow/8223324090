@@ -12,6 +12,8 @@ const { resolveCapability } = require('../services/accountAccessPolicy');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { requireParkWorkModule } = require('../services/parkWorkModuleAccess');
 const cards = require('../services/chatCards/cards');
+const { loadRecordBooking, viewRecords } = require('../services/chatCards/records');
+const { markCleaned } = require('../services/chatCards/cleaning');
 const { setServingReady } = require('../services/chatCards/kitchenReady');
 
 const log = createLogger('ChatEventCardsAPI');
@@ -54,6 +56,22 @@ router.patch('/rules/:code', requireAction('manage_settings'), wrap(async (req, 
     return res.json({ rules: await cards.loadCardRules(pool) });
 }));
 
+// Cards of records: shared bookings, customers and products, and the rooms to clean. The number is that of the message.
+router.get('/records', wrap(async (req, res) => {
+    res.json({ cards: await viewRecords(pool, req.user, String(req.query.messages || '').split(',')) });
+}));
+
+router.get('/records/:messageId/event', wrap(async (req, res) => {
+    const booking = await loadRecordBooking(pool, req.user, req.params.messageId);
+    return booking ? res.json({ event: await cards.eventView(pool, req.user, booking) }) : notFound(res);
+}));
+
+router.post('/records/:messageId/cleaned', wrap(async (req, res) => {
+    const result = await markCleaned(pool, req.user, req.params.messageId);
+    if (result.status === 404) return notFound(res);
+    return res.status(result.status).json({ card: result.card, ...(result.status === 409 ? { error: 'Не вдалося закрити задачу. Спробуйте ще раз.' } : {}) });
+}));
+
 router.get('/:cardId/event', wrap(async (req, res) => {
     const booking = await cards.loadCardBooking(pool, req.user, req.params.cardId);
     return booking ? res.json({ event: await cards.eventView(pool, req.user, booking) }) : notFound(res);
@@ -75,6 +93,7 @@ const markReady = loadBooking => wrap(async (req, res) => {
     return res.status(result.status).json(result.error ? { error: result.error } : { ready: result.ready });
 });
 router.put('/:cardId/ready', markReady(req => cards.loadCardBooking(pool, req.user, req.params.cardId)));
+router.put('/records/:messageId/ready', markReady(req => loadRecordBooking(pool, req.user, req.params.messageId)));
 router.put('/channel/:channelId/ready', markReady(req => cards.loadChannelBooking(pool, req.user, req.params.channelId)));
 
 module.exports = router;

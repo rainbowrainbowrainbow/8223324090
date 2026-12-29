@@ -1272,8 +1272,10 @@ function renderCustomerHeroActions(customer) {
                 <button type="button" class="btn-page-secondary entity-card-action" onclick="restoreCustomerFromArchive(${id})">Відновити з архіву</button>
             </div>` : ''}`;
     }
-    const edit = canCreateCustomer() ? `<div class="customer-hero-action-group">
-                <button type="button" class="btn-page-secondary entity-card-action" onclick="editCustomer(${id})">Редагувати</button>
+    const share = typeof ChatShare === 'undefined' ? '' : ChatShare.buttonHtml({ kind: 'customer', id, businessContext: customer.businessContext, className: 'btn-page-secondary entity-card-action' });
+    const editButton = canCreateCustomer() ? `<button type="button" class="btn-page-secondary entity-card-action" onclick="editCustomer(${id})">Редагувати</button>` : '';
+    const edit = editButton || share ? `<div class="customer-hero-action-group">
+                ${editButton}${share}
             </div>` : '';
     const more = canManage ? `<div class="customer-actions-menu customer-hero-more" data-customer-hero-menu>
                 <button type="button" class="btn-page-secondary entity-card-action customer-hero-more-toggle" data-customer-hero-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="customerHeroMenu${id}" aria-label="Інші дії з клієнтом" title="Інші дії">⋯</button>
@@ -5158,7 +5160,8 @@ async function initPage() {
     bindEntityModalSafeClose(document.getElementById('customerEditModal'), () => closeEditModal(false));
     bindCustomerEntityEscapeClose();
 
-    // Load initial data
+    // The first load of the list rewrites the address: without this it would drop the linked customer.
+    CrmState.openCustomerId = getCustomerDeepLinkId();
     await refreshData();
     if (initialTab && initialTab !== 'list') switchTab(initialTab);
     if (!maybeOpenCustomerCreateFromUrl()) openCustomerDeepLink();

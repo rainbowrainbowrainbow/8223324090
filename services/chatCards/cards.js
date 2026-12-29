@@ -24,7 +24,7 @@ const KINDS = Object.freeze({
 const UNSEEN_RULE = 'chat_card_unseen_task';
 // Only the server writes these: a hand-made one must not look like a change made by a manager.
 const SERVER_ONLY_EVENTS = Object.freeze(['booking.card_changed', 'booking.kitchen_ready']);
-const RULE_CODES = Object.freeze([KINDS.booking_change.rule, UNSEEN_RULE, KINDS.kitchen_ready.rule, ...PERSONAL_RULE_CODES]);
+const RULE_CODES = Object.freeze([KINDS.booking_change.rule, UNSEEN_RULE, KINDS.kitchen_ready.rule, 'chat_card_cleaning', ...PERSONAL_RULE_CODES]);
 const MERGE_WINDOW_MS = 30 * 60_000;
 const RESYNC_MINUTES = 5;
 const HOUR_MS = 3_600_000;
@@ -301,6 +301,7 @@ async function announceBooking(bookingId, db = database()) {
     if (channelId) require('../websocket').broadcastToChannel(channelId, 'chat:card-changed', { channelId, event: true });
     const cards = await db.query('SELECT id FROM chat_event_cards WHERE booking_id = $1 AND closed_at IS NULL', [bookingId]);
     for (const card of cards.rows) await announceCard(db, card.id);
+    await require('./records').announceRecord('booking', bookingId, db);
 }
 
 function announceBookingSoon(bookingId) {
@@ -553,12 +554,14 @@ async function checkChatEventCards(deps = {}) {
     await refreshOpenCards(db);
     await createUnseenTasks(db);
     await closeNeedlessTasks(db);
+    await require('./records').sweepRecords(db);
+    await require('./cleaning').checkCleaningCards(db, deps);
     // Changes whose event was never applied, for example because the card was switched off meanwhile.
     await db.query(`DELETE FROM chat_event_changes WHERE changed_at < NOW() - interval '7 days'`);
 }
 
 module.exports = {
     KINDS, RULE_CODES, SERVER_ONLY_EVENTS, announceBooking, announceBookingSoon, announceCard, applyBookingChange, applyKitchenReady, checkChatEventCards,
-    deliverCard, dueAt, eventView, isQaBooking, isRuleActive, loadCardBooking, loadChannelBooking, loadCardRules, markSeen, mergeChanges, queueBookingCardChange,
+    deliverCard, dueAt, eventView, findGeneralChannelId, isQaBooking, isRuleActive, loadCardBooking, loadChannelBooking, loadCardRules, markSeen, mergeChanges, queueBookingCardChange,
     runCardAction, setCardRule, viewCards, viewChannelEvent
 };

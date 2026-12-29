@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="css/dark-mode.css?v=0.86.67">
     <link rel="stylesheet" href="css/responsive.css?v=0.86.67">
     <link rel="stylesheet" href="css/booking-summary.css?v=0.86.67">
+    <link rel="stylesheet" href="css/chat-share.css?v=0.86.67">
     <link rel="manifest" href="/manifest.json">
 </head>
 <body class="booking-summary-page">
@@ -26,6 +27,7 @@
         <div class="booking-summary-actions">
             <button id="bookingSummaryCopy" type="button" class="booking-summary-btn booking-summary-btn-secondary">Скопіювати текст</button>
             <button id="bookingSummaryClientPdf" type="button" class="booking-summary-btn booking-summary-btn-primary" data-booking-summary-pdf-mode="client">PDF для клієнта</button>
+            <button id="bookingSummaryShare" type="button" class="booking-summary-btn booking-summary-btn-secondary" data-chat-share="booking" aria-haspopup="dialog" hidden>У чат</button>
             <button id="bookingSummaryPrint" type="button" class="booking-summary-btn booking-summary-btn-secondary">Друк</button>
             <button id="bookingSummaryClose" type="button" class="booking-summary-close" aria-label="Закрити банкетний лист" title="Закрити">×</button>
         </div>
@@ -63,6 +65,7 @@
     <script src="js/ws.js?v=0.86.67" defer></script>
     <script src="js/auth.js?v=0.86.67" defer></script>
     <script src="js/push-client.js?v=0.86.67" defer></script>
+    <script src="js/chat-share.js?v=0.86.67" defer></script>
     <script src="js/booking-summary-page.js?v=0.86.67" defer></script>
 </body>
 </html>

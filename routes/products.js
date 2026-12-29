@@ -1331,6 +1331,8 @@ function validateProduct(body) {
 // GET /api/products — List all products (optional ?active=true filter)
 // v39.8: Security — require authentication
 router.use(authenticateToken);
+// A product card in the chat follows every save.
+router.use(require('../services/chatCards/records').announceSaved('product'));
 router.get('/', async (req, res) => {
     try {
         const businessScope = requireProductBusinessScope(req, res);

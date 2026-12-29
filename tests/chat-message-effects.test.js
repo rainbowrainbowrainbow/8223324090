@@ -3,7 +3,7 @@
 const { describe, it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 
-const MOCKED = ['../db', '../services/websocket', '../services/bookingVisibility', '../services/chat-bot', '../services/linkPreview'];
+const MOCKED = ['../db', '../services/websocket', '../services/chatCards/records', '../services/chat-bot', '../services/linkPreview'];
 const EFFECTS = '../services/chatMessageEffects';
 const ACTOR = { id: 7, role: 'manager' };
 let original;
@@ -25,24 +25,14 @@ describe('what follows a stored chat message', () => {
         original = new Map([...MOCKED, EFFECTS].map(path => [require.resolve(path), require.cache[require.resolve(path)]]));
         delete require.cache[require.resolve(EFFECTS)];
         state = {
-            queries: [], broadcasts: [], personal: [], bot: [], scopes: [], botFails: false, linkPreview: null,
-            booking: { id: 'BK-2026-0042', date: '2026-12-20', time: '12:30:00', program_name: 'Квест', label: 'A', status: 'confirmed' }
+            attached: [], broadcasts: [], personal: [], bot: [], botFails: false, linkPreview: null
         };
-        mock('../db', {
-            pool: {
-                query: async (sql, params) => {
-                    state.queries.push([sql.replace(/\s+/g, ' ').trim(), params]);
-                    return { rows: /FROM bookings/.test(sql) && state.booking ? [state.booking] : [] };
-                }
-            }
-        });
+        mock('../db', { pool: {} });
         mock('../services/websocket', {
             broadcastToChannel: (...args) => state.broadcasts.push(args),
             sendToUser: (...args) => state.personal.push(args)
         });
-        mock('../services/bookingVisibility', {
-            getVisibleBookingScope: actor => { state.scopes.push(actor); return { sql: 'AND b.visible' }; }
-        });
+        mock('../services/chatCards/records', { attachBooking: async (_db, wanted) => { state.attached.push(wanted); return true; } });
         mock('../services/chat-bot', {
             processMessage: async message => {
                 state.bot.push(message.id);
@@ -58,26 +48,21 @@ describe('what follows a stored chat message', () => {
         }
     });
 
-    it('notifies the mentioned people and shows the booking the author may see', async () => {
+    it('notifies the mentioned people and asks for the card of the booking in the text', async () => {
         await run({ message: messageOf('@petro глянь bk-2026-0042'), mentionedUserIds: [8, 9] });
 
         assert.deepEqual(state.personal.map(args => [args[0], args[1], args[2].mentionedBy]),
             [['8', 'chat:mention', 'anna'], ['9', 'chat:mention', 'anna']]);
-        assert.deepEqual(state.scopes, [ACTOR]);
-        assert.match(state.queries[0][0], /AND b\.visible$/);
-        assert.deepEqual(state.queries[0][1], ['BK-2026-0042']);
-        assert.match(state.queries[1][0], /metadata = COALESCE\(metadata, '\{\}'::jsonb\) \|\| \$1::jsonb/);
-        assert.deepEqual(state.broadcasts.map(args => [args[1], args[2].messageId, args[2].bookingPreview.time]),
-            [['chat:booking-preview', 5, '12:30']]);
+        assert.deepEqual(state.attached, [{ messageId: 5, channelId: 10, bookingId: 'BK-2026-0042', actor: ACTOR }]);
         assert.deepEqual(state.bot, [5]);
     });
 
-    it('shows no booking card when the booking is hidden or the author is unknown', async () => {
-        state.booking = null;
-        await run({ message: messageOf('BK-2026-0042') });
+    it('makes no booking card without a number, without the author or on a shared card', async () => {
+        await run({ message: messageOf('без номера') });
         await run({ message: messageOf('BK-2026-0042'), actor: undefined });
+        await run({ message: { ...messageOf('BK-2026-0042'), metadata: { recordCard: { kind: 'booking' } } } });
 
-        assert.equal(state.queries.length, 1, 'without an author the booking is not even read');
+        assert.deepEqual(state.attached, []);
         assert.deepEqual(state.broadcasts, []);
     });
 

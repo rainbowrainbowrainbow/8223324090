@@ -218,6 +218,7 @@ async function initPage() {
         await loadCatalogEntries();
     }
     updateProductTabPanels();
+    openLinkedProduct();
 
     document.getElementById('addProductBtn')?.addEventListener('click', () => openProductForm());
     document.getElementById('saveProductBtn')?.addEventListener('click', () => saveProduct());
@@ -3003,6 +3004,11 @@ function productDetailImageError(img) {
     if (media) media.textContent = 'Зображення недоступне';
 }
 
+function renderProductShareButton(product) {
+    const button = typeof ChatShare === 'undefined' ? '' : ChatShare.buttonHtml({ kind: 'product', id: product.id, businessContext: product.businessContext, className: 'btn-page-secondary' });
+    return button && product.isActive !== false ? `<p>${button}</p>` : '';
+}
+
 function renderProductDetailsContent(product) {
     const kitchen = getProductDomain(product) === 'kitchen';
     const imageUrl = kitchen ? productMenuImageUrl(product) : productMenuSafeImageUrl(product.iconUrl);
@@ -3012,7 +3018,7 @@ function renderProductDetailsContent(product) {
             <header class="kitchen-menu-details-head"><div><h3>${escapeHtml(productMenuTitle(product))}</h3><p>${renderKitchenPrice(product)}</p></div>
                 <button type="button" class="kitchen-menu-image-close" aria-label="Закрити перегляд страви" onclick="closeKitchenMenuViewer(this)">×</button></header>
             <div class="kitchen-menu-details-layout">${renderKitchenCardVisual(product, { thumbnail: false })}
-                <div class="product-detail-copy">${descriptions.map(value => `<p>${escapeHtml(value)}</p>`).join('') || '<p>Опис ще не додано</p>'}${renderKitchenDetailPanel(product, true)}</div>
+                <div class="product-detail-copy">${descriptions.map(value => `<p>${escapeHtml(value)}</p>`).join('') || '<p>Опис ще не додано</p>'}${renderKitchenDetailPanel(product, true)}${renderProductShareButton(product)}</div>
             </div></div>`;
     }
     const fields = [['Опис', product.description]];
@@ -3027,6 +3033,7 @@ function renderProductDetailsContent(product) {
                 <p>${renderProductPrice(product, kitchen)}</p>
                 ${text || '<p>Опис ще не додано</p>'}
                 ${kitchen ? renderKitchenDetailPanel(product, true) : ''}
+                ${renderProductShareButton(product)}
             </div>
         </div>`;
 }
@@ -3063,6 +3070,37 @@ function bindKitchenMenuViewport() {
         window.addEventListener('resize', syncKitchenMenuViewport, { passive: true });
     }
     syncKitchenMenuViewport();
+}
+
+// /programs?open=<id>: a product card in the chat leads straight to its product.
+function openLinkedProduct() {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('open');
+    if (!id || productsLoadState !== 'ready') return;
+    params.delete('open');
+    const rest = params.toString();
+    window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash);
+    const product = isParkProductsContext() && allProducts.find(item => String(item.id) === id);
+    if (!product) {
+        showNotification('Товар не знайдено або його знято з продажу', 'error');
+        return;
+    }
+    activeProductTab = getProductDomain(product) === 'kitchen' ? 'kitchen' : 'programs';
+    if (activeProductTab === 'kitchen') activeKitchenTab = getKitchenType(product) === 'menu' ? 'menu' : 'cake';
+    currentCategory = 'all';
+    activeMenuSection = 'all';
+    syncProductsRouteState('replace');
+    renderProductIaTabs();
+    renderCategoryTabs();
+    renderKitchenSubtabs();
+    renderMenuSectionFilter();
+    updateProductTabPanels();
+    renderProducts();
+    const panel = [...document.querySelectorAll('.product-details')].find(item => item.dataset.productId === id);
+    if (!panel) return;
+    panel.scrollIntoView({ block: 'center' });
+    if (panel.matches('details')) panel.open = true;
+    else openKitchenMenuDetails(id, panel.querySelector('[data-menu-details-open]'));
 }
 
 function openKitchenMenuDetails(productId, trigger) {

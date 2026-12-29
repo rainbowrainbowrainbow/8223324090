@@ -22,6 +22,7 @@
         chat_card_booking_changed: 'Картка, коли свято змінилось',
         chat_card_unseen_task: 'Задача, якщо не натиснули «Бачив»',
         chat_card_kitchen_ready: 'Картка, коли кухня готова',
+        chat_card_cleaning: 'Картка «Прибрати кімнату» після свята',
         chat_personal_shift_start: 'Особисто: початок зміни',
         chat_personal_deposit: 'Особисто: клієнт заплатив завдаток'
     };
@@ -427,10 +428,13 @@
         if (deps.messages) deps.messages.addEventListener('click', onClick);
         if (deps.header) deps.header.addEventListener('click', onClick);
 
+        // Bookings, customers, products and rooms to clean: js/chat-record-cards.js.
+        var records = win.ChatRecordCards ? win.ChatRecordCards.create({ window: win, api: deps.api, grow: deps.grow, moment: moment, openSheet: openSheet }) : null;
+
         return {
             /** The place of a card inside a message; it is filled as soon as the server answers. */
             messageHtml: function (msg) {
-                if (!hasCard(msg)) return '';
+                if (!hasCard(msg)) return records ? records.messageHtml(msg) : '';
                 var id = Number(msg.metadata.card.id);
                 want([id], 30);
                 return '<div class="chat-event-card" data-event-card="' + id + '"></div>';
@@ -439,6 +443,7 @@
             mount: function (el) {
                 var box = el.querySelector('[data-event-card]');
                 if (box) fill(box, stateOf(Number(box.dataset.eventCard)));
+                if (records) records.mount(el);
             },
             sheetIsOpen: function () { return Boolean(sheet && sheet.open); },
             closeSheet: closeSheet,

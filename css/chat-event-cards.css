@@ -335,6 +335,10 @@ p.chat-event-seen {
     border-bottom: 1px solid var(--chat-border-soft);
 }
 
+.chat-event-card .chat-event-fields:last-child > div:last-child {
+    border-bottom: 0;
+}
+
 .chat-event-fields dt {
     font-size: 14px;
 }

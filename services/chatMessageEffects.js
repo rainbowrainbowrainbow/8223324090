@@ -19,33 +19,14 @@ async function runStep(name, messageId, step) {
     }
 }
 
-// The card shows only a booking the author may see; recipients are checked again on delivery.
-async function showBookingPreview({ channelId, message, actor }) {
+// The card shows only a booking the author may open; every reader gets the fields the server cuts for them.
+async function showBookingCard({ channelId, message, actor }) {
     const match = message.content.match(BOOKING_NUMBER_PATTERN);
-    if (!match || !actor) return;
-    const { pool } = require('../db');
-    const { getVisibleBookingScope } = require('./bookingVisibility');
-    const { broadcastToChannel } = require('./websocket');
-    const params = [match[0].toUpperCase()];
-    const scope = getVisibleBookingScope(actor, params, 'b');
-    const result = await pool.query(
-        `SELECT b.id, b.date, b.time, b.program_name, b.label, b.status
-         FROM bookings b
-         WHERE b.id = $1 AND b.business_context = 'event_genix'
-         ${scope.sql}`,
-        params
-    );
-    const booking = result.rows[0];
-    if (!booking) return;
-    const bookingPreview = {
-        id: booking.id, date: booking.date, time: String(booking.time).slice(0, 5),
-        programName: booking.program_name, label: booking.label, status: booking.status
-    };
-    await pool.query(
-        `UPDATE chat_messages SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb WHERE id = $2`,
-        [JSON.stringify({ bookingPreview }), message.id]
-    );
-    broadcastToChannel(channelId, 'chat:booking-preview', { channelId, messageId: message.id, bookingPreview });
+    // A shared card has a neutral text of its own and already is a card.
+    if (!match || !actor || message.metadata?.recordCard) return;
+    await require('./chatCards/records').attachBooking(require('../db').pool, {
+        messageId: message.id, channelId, bookingId: match[0].toUpperCase(), actor
+    });
 }
 
 function notifyMentioned({ channelId, message, mentionedUserIds }) {
@@ -79,7 +60,7 @@ function runChatMessageEffects({ channelId, message, actor, mentionedUserIds = [
     const event = { channelId, message, actor, mentionedUserIds };
     return Promise.all([
         runStep('mentions', message.id, () => notifyMentioned(event)),
-        runStep('booking preview', message.id, () => showBookingPreview(event)),
+        runStep('booking card', message.id, () => showBookingCard(event)),
         runStep('bot answer', message.id, () => require('./chat-bot').processMessage(message)),
         runStep('link preview', message.id, () => showLinkPreview(event))
     ]);

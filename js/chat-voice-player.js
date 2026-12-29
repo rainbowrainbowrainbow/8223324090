@@ -39,6 +39,33 @@
     // By message, so a redrawn card continues from the same second.
     var positions = new Map();
 
+    // One speed for every voice note, kept on this device.
+    var RATES = [1, 1.5, 2];
+    var RATE_KEY = 'chatVoiceRate';
+    var rate = 1;
+    try { rate = RATES.indexOf(Number(localStorage.getItem(RATE_KEY))) === -1 ? 1 : Number(localStorage.getItem(RATE_KEY)); } catch (e) { /* storage blocked */ }
+
+    function rateLabel() { return String(rate).replace('.', ',') + '×'; }
+
+    function rateName() { return 'Швидкість ' + String(rate).replace('.', ',') + '. Змінити'; }
+
+    // A new file resets playbackRate to the default one, so both are set.
+    function applyRate(audio) {
+        audio.defaultPlaybackRate = rate;
+        audio.playbackRate = rate;
+    }
+
+    function nextRate() {
+        rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length];
+        try { localStorage.setItem(RATE_KEY, String(rate)); } catch (e) { /* lasts until the page closes */ }
+        document.querySelectorAll('.chat-voice-speed').forEach(function (button) {
+            button.textContent = rateLabel();
+            button.setAttribute('aria-label', rateName());
+            var player = players.get(button.closest('.chat-voice-player'));
+            if (player && player.audio) applyRate(player.audio);
+        });
+    }
+
     function clock(seconds) {
         var whole = Math.max(0, Math.round(seconds));
         return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');
@@ -135,29 +162,34 @@
         if (player.state === 'playing' || player.state === 'loading') setState(player, positions.get(player.id) ? 'paused' : 'idle');
     }
 
-    function fail(player, kind, text) {
+    function fail(player, kind, text, quiet) {
         player.attempt++;
         player.url = '';
         ChatMediaCoordinator.release(player);
         setState(player, 'failed', kind);
-        notify(text);
+        if (!quiet) notify(text);
     }
 
-    function createAudio(player) {
+    function createAudio(first) {
         var audio = new Audio();
+        // Playing on hands the element over to the next card: `owner` is the card it sounds for now.
+        audio.owner = first;
         // iPhone lets a later play() through only for an element that was touched inside the tap itself.
         if (typeof audio.load === 'function') audio.load();
         audio.addEventListener('ended', function () {
+            var player = audio.owner;
             if (!total(player)) player.learned = audio.currentTime;
             positions.delete(player.id);
             ChatMediaCoordinator.release(player);
             setState(player, 'idle');
+            playNext(player);
         });
         // Paused by the system (a call, headphones pulled out) or by the private-file cleanup.
         audio.addEventListener('pause', function () {
-            if (player.state === 'playing' && audio.paused && !audio.ended) pause(player);
+            if (audio.owner.state === 'playing' && audio.paused && !audio.ended) pause(audio.owner);
         });
         audio.addEventListener('error', function () {
+            var player = audio.owner;
             if (player.state !== 'playing') return;
             if (audio.error && audio.error.code === 2) fail(player, 'network', 'Голосове вкладення недоступне.');
             else failUnsupported(player);
@@ -165,11 +197,33 @@
         return audio;
     }
 
+    /** The voice note further down the same feed goes on by itself. The view does not move. */
+    function playNext(player) {
+        var feed = player.card.isConnected && player.card.closest('#chatMessages');
+        if (!feed) return;
+        var cards = Array.prototype.slice.call(feed.querySelectorAll('.chat-voice-player'));
+        var card = cards[cards.indexOf(player.card) + 1];
+        if (!card) return;
+        var next = playerFor(card);
+        if (next.state === 'loading' || next.state === 'playing') return;
+        // The same element, because the phone has already allowed it to sound.
+        var audio = player.audio;
+        if (typeof ChatPrivateUploads !== 'undefined') ChatPrivateUploads.bindAudio(player.card, null);
+        player.audio = null;
+        player.url = '';
+        if (next.audio) next.audio.pause();
+        next.audio = audio;
+        next.url = '';
+        audio.owner = next;
+        start(next, true);
+    }
+
     function failUnsupported(player) {
         fail(player, 'unsupported', 'Цей пристрій не може відтворити запис. Прослухайте його на іншому.');
     }
 
-    async function start(player) {
+    // `byItself`: nobody pressed this card, so a refusal shows on the card only.
+    async function start(player, byItself) {
         var card = player.card;
         var source = card.dataset.voiceUrl;
         if (!source) return;
@@ -184,7 +238,7 @@
                 if (attempt !== player.attempt) return;
                 if (error.name === 'AbortError') { pause(player); return; }
                 var status = Number(error.status || (error.payload && error.payload.status)) || 0;
-                fail(player, [403, 404, 410].indexOf(status) !== -1 ? 'gone' : 'network', 'Голосове вкладення недоступне.');
+                fail(player, [403, 404, 410].indexOf(status) !== -1 ? 'gone' : 'network', 'Голосове вкладення недоступне.', byItself);
                 return;
             }
             // Another voice, video or photo was opened meanwhile: the file stays ready for the next tap.
@@ -199,6 +253,7 @@
             var position = positions.get(player.id);
             if (position) audio.currentTime = position;
         }
+        applyRate(audio);
         setState(player, 'playing');
         player.timer = setInterval(function () { tick(player); }, 100);
         Promise.resolve(audio.play()).catch(function (error) {
@@ -207,7 +262,7 @@
             console.warn('Voice play error:', error);
             if (error.name === 'NotAllowedError') {
                 pause(player);
-                notify('Торкніться ще раз, щоб прослухати.');
+                if (!byItself) notify('Торкніться ще раз, щоб прослухати.');
             } else failUnsupported(player);
         });
     }
@@ -257,6 +312,10 @@
             showTranscriptNotice();
             return;
         }
+        if (card && target.closest('.chat-voice-speed')) {
+            nextRate();
+            return;
+        }
         // A tap on the line moves the sound; it must not also start or stop it.
         if (card && !target.closest('.chat-voice-seek:not(:disabled), .chat-voice-stamp')) handleVoiceClick(card);
     });
@@ -271,5 +330,5 @@
     });
 
     window._handleVoiceClick = handleVoiceClick;
-    window.ChatVoicePlayer = Object.freeze({ toggle: handleVoiceClick, durationLabel: durationLabel, progress: progress });
+    window.ChatVoicePlayer = Object.freeze({ toggle: handleVoiceClick, durationLabel: durationLabel, progress: progress, rateLabel: rateLabel, rateName: rateName });
 }());

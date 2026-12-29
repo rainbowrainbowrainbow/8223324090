@@ -100,6 +100,7 @@ const MODES = {
         'tests/integration/job-instructions.test.js',
         'tests/integration/park-chat-workflow.test.js',
         'tests/integration/chat-foreign-ids.test.js',
+        'tests/integration/chat-comfort.test.js',
         'tests/integration/chat-notes-archive.test.js',
         'tests/integration/chat-thread-saved.test.js',
         'tests/integration/event-guest-chat.integration.test.js',

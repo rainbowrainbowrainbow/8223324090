@@ -211,7 +211,7 @@ async function checkMessages(page, device) {
                 bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
             }, message);
             await assertVisible(page, '#chatContextMenu', `${label} menu`);
-            await page.click('#chatContextMenu [data-action="react"]');
+            await page.click('#chatContextReactions [data-action="react"]');
         } else {
             await page.hover(`${message} .chat-bubble-content`);
             await assertVisible(page, `${message} .chat-msg-actions`, `${label} hover buttons`);

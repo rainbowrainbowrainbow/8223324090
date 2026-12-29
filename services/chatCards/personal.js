@@ -7,7 +7,7 @@
  * at the moment they ask, so names, times and texts are never in the message, the push or a live event.
  *
  * A new kind of card is one entry in KINDS with { text, view } and, when the CRM sends it on its own,
- * { rule, collect }. The rest (one card per subject, delivery, retry, access) is shared.
+ * { rule, collect }; a card with a question adds { answer }. The rest (one card per subject, delivery, retry, access) is shared.
  */
 const { createLogger } = require('../../utils/logger');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
@@ -28,7 +28,8 @@ const DELIVERY_MAX_AGE_HOURS = 24;
 const KINDS = Object.freeze({
     announcement: require('./personalAnnouncement'),
     shift_start: require('./personalShift'),
-    deposit: require('./personalDeposit')
+    deposit: require('./personalDeposit'),
+    schedule_wishes: require('./personalWishes')
 });
 const PERSONAL_RULE_CODES = Object.freeze(Object.values(KINDS).map(kind => kind.rule).filter(Boolean));
 
@@ -168,6 +169,16 @@ async function acknowledge(db, user, cardId) {
     return { status: 200, card: await viewCard(db, user, saved) };
 }
 
+/** The answer to the question of a card. The kind checks and keeps it; the rest is the same for all. */
+async function answerCard(db, user, cardId, body) {
+    const [card] = await loadOwnCards(db, user, [cardId]);
+    const answer = card && KINDS[card.kind]?.answer;
+    if (!answer) return { status: 404 };
+    const result = await answer(db, user, card, body);
+    if (result.status === 200) announceCard(card, (await db.query(FIND_CHANNEL, [card.user_id])).rows[0]?.id);
+    return { ...result, card: await viewCard(db, user, card) };
+}
+
 /** The thing behind the cards has changed: open pages of their owners ask again. */
 async function announceSubject(db, kind, subjectKey) {
     const { rows } = await db.query(
@@ -182,7 +193,7 @@ async function loadActiveRules(db) {
 }
 
 /** One run at a time in every process: a second one would only repeat the same questions. */
-async function collectCards(db, only = null) {
+async function collectCards(db, only = null, { now } = {}) {
     const client = await db.connect();
     try {
         await client.query('BEGIN');
@@ -195,7 +206,7 @@ async function collectCards(db, only = null) {
             await client.query('SAVEPOINT kind');
             try {
                 await kind.collect(client, {
-                    participants, rule: kind.rule ? rules.get(kind.rule) : null,
+                    participants, now, rule: kind.rule ? rules.get(kind.rule) : null,
                     add: (subjectKey, userIds) => addCards(client, name, subjectKey, userIds)
                 });
                 await client.query('RELEASE SAVEPOINT kind');
@@ -215,7 +226,7 @@ async function collectCards(db, only = null) {
 
 async function checkPersonalCards(deps = {}) {
     const db = deps.pool || database();
-    await collectCards(db);
+    await collectCards(db, null, { now: deps.now });
     await deliverWaiting(db, deps);
 }
 
@@ -230,6 +241,6 @@ async function ensureChannelForAnnouncements(db, user) {
 }
 
 module.exports = {
-    CHANNEL_NAME, CHANNEL_TYPE, KINDS, LINKED_ENTITY_TYPE, PERSONAL_RULE_CODES, acknowledge, addCards, announceSubject, checkPersonalCards, collectCards,
+    CHANNEL_NAME, CHANNEL_TYPE, KINDS, LINKED_ENTITY_TYPE, PERSONAL_RULE_CODES, acknowledge, addCards, announceSubject, answerCard, checkPersonalCards, collectCards,
     deliverWaiting, ensureChannelForAnnouncements, ensurePersonalChannel, remindUnacknowledged, viewCards
 };

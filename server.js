@@ -397,6 +397,7 @@ app.use('/api/task-templates', require('./routes/task-templates'));
 app.use('/api/staff', require('./routes/staff'));
 app.use('/api/staff-substitutions', require('./routes/staff-substitutions'));
 app.use('/api/schedule-unlock', require('./routes/schedule-unlock'));
+app.use('/api/schedule-wishes', require('./routes/schedule-wishes'));
 app.use('/api/certificates', require('./routes/certificates'));
 app.use('/api/recurring', require('./routes/recurring'));
 app.use('/api/designs', require('./routes/designs'));

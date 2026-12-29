@@ -30,44 +30,65 @@ function isParkScheduleTask(task) {
         && [PARK_SCHEDULE_DEADLINE_SOURCE, MANUAL_SCHEDULE_TASK_SOURCE].includes(task.source_module);
 }
 
-async function loadParkScheduleTaskProgress(db, task, { lock = false } = {}) {
-    if (!isParkScheduleTask(task)) return null;
+// A day of a person is set when they are off, or have a planned shift with hours. $1 and $2 are the period, $3 the people.
+const DAY_FILLED_SQL = "(ss.status IN ('dayoff', 'day_off', 'vacation', 'sick')"
+    + " OR (hs.id IS NOT NULL AND hs.planned_start <> hs.planned_end)"
+    + " OR (ss.status IN ('working', 'remote') AND NULLIF(TRIM(ss.shift_start), '') IS NOT NULL"
+    + " AND NULLIF(TRIM(ss.shift_end), '') IS NOT NULL AND ss.shift_start <> ss.shift_end))";
+const PERSON_DAYS_SQL = " FROM generate_series($1::date, $2::date, interval '1 day') d(day)"
+    + " CROSS JOIN staff s"
+    + " LEFT JOIN staff_schedule ss ON ss.staff_id = s.id AND ss.date = d.day::date::text"
+    + " LEFT JOIN hr_shifts hs ON hs.staff_id = s.id AND hs.shift_date = d.day::date"
+    + " WHERE s.id = ANY($3::int[]) AND " + scheduleableStaffWhere('s', { dateExpression: 'd.day' })
+    + " AND (s.hire_date IS NULL OR s.hire_date !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'"
+    + " OR s.hire_date <= d.day::date::text)";
+
+// Schedule edits lock the affected staff cards before changing their day plans.
+async function loadScheduleStaff(db, from, responsibility, { lock = false } = {}) {
+    const { rows } = await db.query(
+        "SELECT s.id, s.role_type, s.position, s.secondary_professions FROM staff s WHERE "
+        + scheduleableStaffWhere('s', { dateExpression: '$1' })
+        + " AND (s.role_type = ANY($2::text[]) OR COALESCE(s.secondary_professions, '[]'::jsonb) ?| $2::text[]"
+        + " OR (s.role_type = 'reception' AND $3::boolean)) ORDER BY s.id" + (lock ? ' FOR SHARE OF s' : ''),
+        [from, responsibility.professions, Boolean(responsibility.receptionPosition)]
+    );
+    return rows.filter(staff => isStaffInParkScheduleResponsibility(staff, responsibility)).map(staff => staff.id);
+}
+
+/** People of the list who still have at least one day without a plan in the period. */
+async function loadStaffWithOpenDays(db, period, ids) {
+    const { rows } = await db.query('SELECT s.id' + PERSON_DAYS_SQL + ' AND ' + DAY_FILLED_SQL + ' IS NOT TRUE GROUP BY s.id ORDER BY s.id',
+        [period.from, period.through, ids]);
+    return rows.map(row => row.id);
+}
+
+/** { period, profession } of a schedule task: whose schedule for which days; null when it cannot be told. */
+async function loadScheduleTaskTarget(db, task) {
     const [from, card] = String(task.source_id).split(':');
     const period = scheduleTaskPeriod(from);
     const legacyCard = /^[1-9]\d{0,9}$/.test(card || '');
-    if (!period || (!legacyCard && !parkScheduleResponsibility(card))) return { unavailable: true, complete: false };
+    if (!period || (!legacyCard && !parkScheduleResponsibility(card))) return null;
     let profession = task.control_meta?.parkScheduleProfession;
     if (!legacyCard) profession = card;
     if (!profession) {
         const result = await db.query('SELECT role_type FROM staff WHERE id::text = $1', [card]);
         profession = result.rows[0]?.role_type;
     }
+    return { period, profession };
+}
+
+async function loadParkScheduleTaskProgress(db, task, { lock = false } = {}) {
+    if (!isParkScheduleTask(task)) return null;
+    const target = await loadScheduleTaskTarget(db, task);
+    if (!target) return { unavailable: true, complete: false };
+    const { period, profession } = target;
     const owner = parkScheduleResponsibility(profession);
     if (!owner) return { ...period, unavailable: true, complete: false };
     const responsibility = await parkScheduleTaskScope(db, profession, owner);
-
-    // Schedule edits lock the affected staff cards before changing their day plans.
-    const { rows: candidates } = await db.query(
-        "SELECT s.id, s.role_type, s.position, s.secondary_professions FROM staff s WHERE "
-        + scheduleableStaffWhere('s', { dateExpression: '$1' })
-        + " AND (s.role_type = ANY($2::text[]) OR COALESCE(s.secondary_professions, '[]'::jsonb) ?| $2::text[]"
-        + " OR (s.role_type = 'reception' AND $3::boolean)) ORDER BY s.id" + (lock ? ' FOR SHARE OF s' : ''),
-        [period.from, responsibility.professions, Boolean(responsibility.receptionPosition)]
-    );
-    const ids = candidates.filter(staff => isStaffInParkScheduleResponsibility(staff, responsibility)).map(staff => staff.id);
+    const ids = await loadScheduleStaff(db, period.from, responsibility, { lock });
     const { rows } = await db.query(
-        "SELECT d.day::date::text AS day, COUNT(*)::int AS total, COUNT(*) FILTER (WHERE"
-        + " ss.status IN ('dayoff', 'day_off', 'vacation', 'sick')"
-        + " OR (hs.id IS NOT NULL AND hs.planned_start <> hs.planned_end)"
-        + " OR (ss.status IN ('working', 'remote') AND NULLIF(TRIM(ss.shift_start), '') IS NOT NULL"
-        + " AND NULLIF(TRIM(ss.shift_end), '') IS NOT NULL AND ss.shift_start <> ss.shift_end))::int AS filled"
-        + " FROM generate_series($1::date, $2::date, interval '1 day') d(day)"
-        + " CROSS JOIN staff s"
-        + " LEFT JOIN staff_schedule ss ON ss.staff_id = s.id AND ss.date = d.day::date::text"
-        + " LEFT JOIN hr_shifts hs ON hs.staff_id = s.id AND hs.shift_date = d.day::date"
-        + " WHERE s.id = ANY($3::int[]) AND " + scheduleableStaffWhere('s', { dateExpression: 'd.day' })
-        + " AND (s.hire_date IS NULL OR s.hire_date !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'"
-        + " OR s.hire_date <= d.day::date::text) GROUP BY d.day ORDER BY d.day",
+        "SELECT d.day::date::text AS day, COUNT(*)::int AS total, COUNT(*) FILTER (WHERE " + DAY_FILLED_SQL + ")::int AS filled"
+        + PERSON_DAYS_SQL + " GROUP BY d.day ORDER BY d.day",
         [period.from, period.through, ids]
     );
     const total = rows.reduce((sum, day) => sum + day.total, 0);
@@ -86,5 +107,5 @@ async function assertParkScheduleTaskComplete(db, task) {
     }
 }
 
-module.exports = { MANUAL_SCHEDULE_TASK_SOURCE, scheduleTaskPeriod, isParkScheduleTask,
+module.exports = { MANUAL_SCHEDULE_TASK_SOURCE, scheduleTaskPeriod, isParkScheduleTask, loadScheduleStaff, loadStaffWithOpenDays, loadScheduleTaskTarget,
     loadParkScheduleTaskProgress, assertParkScheduleTaskComplete };

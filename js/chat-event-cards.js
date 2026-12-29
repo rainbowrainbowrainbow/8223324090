@@ -24,7 +24,8 @@
         chat_card_kitchen_ready: 'Картка, коли кухня готова',
         chat_card_cleaning: 'Картка «Прибрати кімнату» після свята',
         chat_personal_shift_start: 'Особисто: початок зміни',
-        chat_personal_deposit: 'Особисто: клієнт заплатив завдаток'
+        chat_personal_deposit: 'Особисто: клієнт заплатив завдаток',
+        chat_personal_schedule_wishes: 'Особисто: побажання до графіка'
     };
     var NOTES = {
         superseded: 'Свято змінилось ще раз. Новіша картка нижче.',

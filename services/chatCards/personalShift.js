@@ -13,6 +13,7 @@ const { canReadParkChatBooking } = require('../parkChatAccess');
 const { canOpenEventCard } = require('./access');
 const { loadEventBooking } = require('./eventData');
 const { bookingUrl, eventFields } = require('./eventBrief');
+const { loadOwnStaffId, staffByParticipant } = require('./ownStaff');
 
 const RULE = 'chat_personal_shift_start';
 const DAY = 1440;
@@ -61,8 +62,7 @@ function isStarting(row, now) {
 }
 
 async function collect(client, { participants, add, now = new Date() }) {
-    const userByStaff = new Map();
-    for (const [id, user] of participants) if (user.staffIds.length === 1) userByStaff.set(user.staffIds[0], id);
+    const userByStaff = staffByParticipant(participants);
     if (!userByStaff.size) return;
     const { today } = kyivClock(now);
     for (const row of await loadShifts(client, [...userByStaff.keys()], [today, addCalendarDays(today, -1)])) {
@@ -105,18 +105,16 @@ async function loadOwnTasks(db, user, date) {
 }
 
 async function view(db, user, card) {
-    const { rows } = await db.query(
-        `SELECT ep.staff_id FROM employee_profiles ep JOIN staff s ON s.id = ep.staff_id AND s.is_active IS TRUE
-          WHERE ep.user_id = $1 AND ep.is_active IS TRUE`, [user.id]);
+    const staffId = await loadOwnStaffId(db, user);
     const date = card.subject_key;
-    const shift = rows.length === 1 ? (await loadShifts(db, [rows[0].staff_id], [date]))[0] : null;
+    const shift = staffId ? (await loadShifts(db, [staffId], [date]))[0] : null;
     const span = shift && shiftSpan(shift);
     if (!span) return { state: 'changed' };
     const { today, nowMinutes } = kyivClock();
     if (shift.clock_out || minutesFrom(date, today, nowMinutes) >= span.end) return { state: 'past', from: span.startText, until: span.endText };
-    const events = await loadOwnEvents(db, user, rows[0].staff_id, date);
+    const events = await loadOwnEvents(db, user, staffId, date);
     return {
-        state: 'open', from: span.startText, until: span.endText, scheduleUrl: scheduleHref(date, rows[0].staff_id),
+        state: 'open', from: span.startText, until: span.endText, scheduleUrl: scheduleHref(date, staffId),
         events: events.slice(0, MAX_EVENTS), eventsTotal: events.length, tasks: await loadOwnTasks(db, user, date), tasksUrl: taskUrl(null)
     };
 }

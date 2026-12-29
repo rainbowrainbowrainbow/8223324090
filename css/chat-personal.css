@@ -295,3 +295,42 @@ body.dark-mode .ta-dialog {
     color: var(--chat-text-muted);
     font-size: 13px;
 }
+
+/* ---- «Побажання до графіка»: the calendar of the asked days ---- */
+
+.chat-wish-days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    padding-top: 12px;
+    text-align: center;
+}
+
+.chat-wish-days span {
+    color: var(--chat-text-muted);
+    font-size: 13px;
+}
+
+.chat-wish-days button {
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--chat-border);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 15px;
+    cursor: pointer;
+}
+
+.chat-wish-days button[aria-pressed="true"] {
+    border-color: var(--primary-700);
+    background: var(--primary-700);
+    color: #fff;
+    font-weight: 700;
+}
+
+.chat-wish-days button:focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: 2px;
+}

@@ -179,6 +179,7 @@ const MODES = {
         'tests/integration/chat-personal-cards.integration.test.js',
         'tests/integration/chat-record-cards.integration.test.js',
         'tests/integration/chat-daily-cards.integration.test.js',
+        'tests/integration/schedule-wishes.integration.test.js',
         // Booking tasks share this CI step: the booking-task-rules mode is not run in CI.
         'tests/integration/location-rounds.integration.test.js',
         'tests/integration/location-rounds-test-mode.integration.test.js',
@@ -196,6 +197,8 @@ const MODES = {
     'location-rounds-browser': ['tests/browser/location-rounds-actual-app.js'],
     'chat-mention-ladder': ['tests/integration/chat-mention-ladder.integration.test.js'],
     'chat-personal': ['tests/integration/chat-personal-cards.integration.test.js'],
+    'schedule-wishes': ['tests/integration/schedule-wishes.integration.test.js'],
+    'schedule-wishes-browser': ['tests/browser/schedule-wishes-actual-app.js'],
     'chat-daily': ['tests/integration/chat-daily-cards.integration.test.js'],
     'chat-daily-browser': ['tests/browser/chat-daily-cards-actual-app.js'],
     'chat-personal-browser': ['tests/browser/chat-personal-cards-actual-app.js'],

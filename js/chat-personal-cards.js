@@ -23,6 +23,7 @@
         deposit: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="m9 15 2 2 4-4"/>',
         morning_summary: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
         shift_handover: '<path d="M4 8h14l-4-4"/><path d="M20 16H6l4 4"/>',
+        schedule_wishes: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/>',
         check: '<path d="M20 6 9 17l-5-5"/>',
         next: '<path d="m9 6 6 6-6 6"/>'
     };
@@ -71,6 +72,25 @@
 
     var place = function (event) { return [event.room, event.program].filter(Boolean).join(' · '); };
 
+    var WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
+    var dayNumbers = function (days) { return days.map(function (day) { return Number(day.slice(8)); }).join(', '); };
+
+    /** A small calendar of the asked days only; a pressed day is one that does not suit. */
+    function calendarHtml(card, picked, busy) {
+        var first = new Date(card.from + 'T00:00:00Z');
+        var days = [];
+        for (var day = first; day.toISOString().slice(0, 10) <= card.through; day = new Date(day.getTime() + 86400000)) {
+            var key = day.toISOString().slice(0, 10);
+            days.push('<button type="button" data-personal-action="pick" data-value="' + key + '" aria-pressed="' + picked.includes(key) + '" aria-label="' +
+                esc(day.toLocaleDateString('uk-UA', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })) + '"' +
+                (days.length ? '' : ' style="grid-column-start:' + ((day.getUTCDay() + 6) % 7 + 1) + '"') + (busy ? ' disabled' : '') + '>' + day.getUTCDate() + '</button>');
+        }
+        return '<div class="chat-wish-days" role="group" aria-label="Дні, які не підходять">' +
+            WEEKDAYS.map(function (name) { return '<span aria-hidden="true">' + name + '</span>'; }).join('') + days.join('') + '</div>';
+    }
+
+    var wishText = function (days) { return days.length ? 'Просиш вільні: ' + dayNumbers(days) : 'Тобі все підходить'; };
+
     var VIEWS = {
         announcement: function (card, ui, now) {
             if (card.state === 'withdrawn') return note('announcement', 'Це оголошення прибрали.');
@@ -97,6 +117,22 @@
                 section('Твої свята', events.length ? events : [{ text: 'Сьогодні немає' }]) +
                 section('Твої задачі', tasks.length ? tasks : [{ text: 'На сьогодні немає' }]));
         },
+        schedule_wishes: function (card, ui) {
+            if (card.state === 'closed') return note('schedule_wishes', 'Це запитання вже недоступне.');
+            var title = 'Графік на ' + card.label;
+            var saved = card.days ? '<p class="chat-event-seen">' + icon('check') + wishText(card.days) + '</p>' : '';
+            if (card.state !== 'open') return shell('schedule_wishes', title, esc(card.closedText), saved, true);
+            var error = ui.error ? '<p class="chat-event-error" role="alert">' + esc(ui.error) + '</p>' : '';
+            if (card.days && !ui.picked) {
+                return shell('schedule_wishes', title, 'Керівник бачить твою відповідь. Її можна змінити, поки графік не виставлено.', saved +
+                    '<div class="chat-event-actions"><button type="button" class="chat-event-btn" data-personal-action="edit">Змінити</button></div>' + error);
+            }
+            var picked = ui.picked || [];
+            var off = ui.busy ? ' disabled' : '';
+            return shell('schedule_wishes', title, 'Познач дні, які тобі не підходять. Остаточно вирішує керівник.', calendarHtml(card, picked, ui.busy) +
+                '<div class="chat-event-actions"><button type="button" class="chat-event-btn is-primary" data-personal-action="wish"' + (picked.length ? off : ' disabled') + '>' +
+                (ui.busy ? 'Зберігаю…' : 'Готово') + '</button><button type="button" class="chat-event-btn" data-personal-action="all-fine"' + off + '>Мені все підходить</button></div>' + error);
+        },
         deposit: function (card) {
             if (card.state === 'closed') return note('deposit', 'Це бронювання тобі вже недоступне.');
             if (card.state === 'cancelled') return note('deposit', 'Свято скасовано.');
@@ -107,16 +143,30 @@
         }
     };
 
+    function forgetPicked(state) { state.picked = null; }
+
     /**
      * Where cards come from. By `name`: metadata.<name>Card, payload.<name>CardId, data-<name>-card and data-<name>-action.
-     * `presses`: buttons that are one request, { action: { path, body(state), done(state) } }. `explained`: refusals whose own words are shown.
+     * `presses`: buttons that are one request, { action: { path, body(state), done(state) } }. `local`: buttons that only change the state on the screen. `explained`: refusals whose own words are shown.
      */
     var PERSONAL = {
         name: 'personal', base: '/api/chat-personal/cards', views: VIEWS, explained: [404, 409], failed: 'Не збереглось. Спробуй ще раз.',
-        presses: { acknowledge: { path: 'acknowledge' } }
+        presses: {
+            acknowledge: { path: 'acknowledge' },
+            wish: { path: 'answer', body: function (state) { return { days: state.picked || [] }; }, done: forgetPicked },
+            'all-fine': { path: 'answer', body: function () { return { days: [] }; }, done: forgetPicked }
+        },
+        local: {
+            more: function (state) { state.full = true; },
+            edit: function (state) { state.picked = state.view.days.slice(); },
+            pick: function (state, day) {
+                var picked = state.picked || [];
+                state.picked = picked.includes(day) ? picked.filter(function (item) { return item !== day; }) : picked.concat(day).sort();
+            }
+        }
     };
 
-    /** What one card says. `ui`: { busy, error, full }. */
+    /** What one card says. `ui`: { busy, error, full, picked }. */
     function cardHtml(card, ui, now, views) {
         var view = (views || VIEWS)[card.kind];
         return view && card.state !== 'gone' ? view(card, ui || {}, now) : note(card.kind, 'Це повідомлення вже недоступне.');
@@ -164,7 +214,10 @@
                 field.focus({ preventScroll: true });
                 field.setSelectionRange(caret[0], caret[1]);
             } else if (active) {
-                var next = box.querySelector('[' + ACTION + '], a');
+                // The same button after a repaint, so that a keyboard goes on from the pressed day.
+                var next = Array.from(box.querySelectorAll('[' + ACTION + ']:not([disabled])')).find(function (button) {
+                    return active.hasAttribute(ACTION) && button.getAttribute(ACTION) === active.getAttribute(ACTION) && button.dataset.value === active.dataset.value;
+                }) || box.querySelector('[' + ACTION + ']:not([disabled]), a');
                 if (next) next.focus({ preventScroll: true });
             }
         }
@@ -256,7 +309,11 @@
             if (!box) return;
             var id = Number(box.getAttribute(CARD));
             var action = button.getAttribute(ACTION);
-            if (action === 'more') { stateOf(id).full = true; paint(id); } else press(id, action);
+            var local = source.local && source.local[action];
+            if (!local) return press(id, action);
+            if (stateOf(id).busy || !stateOf(id).view) return;
+            local(stateOf(id), button.dataset.value);
+            paint(id);
         });
         if (deps.messages) deps.messages.addEventListener('input', function (event) {
             var box = event.target.matches('textarea') && event.target.closest('[' + CARD + ']');

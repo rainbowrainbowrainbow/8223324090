@@ -47,7 +47,8 @@ test('personal messages from the CRM', { skip: !enabled }, async t => {
     await t.test('both automatic messages are off after the migration', async () => {
         const { data } = await api(root, 'GET', '/api/chat-cards/rules');
         assert.deepEqual(data.rules.filter(item => item.code.startsWith('chat_personal_')),
-            [{ code: 'chat_personal_shift_start', active: false }, { code: 'chat_personal_deposit', active: false }]);
+            [{ code: 'chat_personal_shift_start', active: false }, { code: 'chat_personal_deposit', active: false },
+                { code: 'chat_personal_schedule_wishes', active: false }]);
         assert.equal((await api(people.hr, 'PATCH', '/api/chat-cards/rules/chat_personal_deposit', { active: true })).status, 403);
     });
 

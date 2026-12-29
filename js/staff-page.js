@@ -880,6 +880,7 @@ function scheduleCellAriaLabel(emp, date, entry, status, shiftStart, shiftEnd, a
         parts.push(`відмітка: ${attendanceDetails.text}`);
     }
     parts.push(...substitutionLabels);
+    if (window.ScheduleWishes?.asks(StaffState.wishes, emp.id, date)) parts.push('просить вільний день');
     const healthSummary = scheduleHealthIssueSummary(healthIssues);
     if (healthSummary) parts.push(healthSummary);
     parts.push(canManageStaffScheduleRecord(emp.id) ? 'Enter або пробіл відкриває редагування' : 'Enter або пробіл відкриває перегляд');
@@ -4270,11 +4271,12 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         const substitutionContent = substitutionLabels.map(label => `<span class="sch-substitution-label">${escapeHtml(label)}</span>`).join('');
         const attendanceIndicator = renderScheduleAttendanceIndicator(emp.id, ds, entry);
         // Line priority when space is short: time, attendance fact, role, then note/replacement (CSS clamps the rest).
-        const cellContent = `${carryContent}<span class="sch-cell-main">${primaryContent}</span>${attendanceIndicator ? `<span class="sch-cell-attendance">${attendanceIndicator}</span>` : ''}${metaContent.length ? `<span class="sch-cell-meta">${metaContent.join('')}</span>` : ''}${substitutionContent}`;
+        const cellContent = `${carryContent}<span class="sch-cell-main">${primaryContent}</span>${attendanceIndicator ? `<span class="sch-cell-attendance">${attendanceIndicator}</span>` : ''}${window.ScheduleWishes?.markHtml(StaffState.wishes, emp.id, ds) || ''}${metaContent.length ? `<span class="sch-cell-meta">${metaContent.join('')}</span>` : ''}${substitutionContent}`;
 
         const cellTitle = [
             scheduleEntryTitle(emp, ds, entry, shiftStart, shiftEnd, dayEntry),
             overnightCarry ? `Нічна зміна: ${overnightCarry.label}` : '',
+            window.ScheduleWishes?.asks(StaffState.wishes, emp.id, ds) ? 'Просить вільний день' : '',
             attendanceDetails.tooltip || '',
             scheduleHealthIssueSummary(cellHealthIssues)
         ].filter(Boolean).join('\n');
@@ -6136,6 +6138,7 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             plan.className = 'schedule-day-person-plan';
             plan.textContent = [professionLabel(segment.professionKey || staff.role_type) || '',
                 'план ' + segments.map(scheduleSegmentShortLabel).join(', '),
+                window.ScheduleWishes?.asks(StaffState.wishes, staff.id, date) && window.ScheduleWishes.MARK,
                 readOnly && ['team', 'profession'].includes(StaffState.scheduleScope) && 'Поза зоною редагування'].filter(Boolean).join(' · ');
             main.append(name, plan);
             if (status?.facts.length) {
@@ -6350,6 +6353,7 @@ function renderSchedule() {
     syncScheduleRangeLayout('scheduleWrapper', dates, 'schedule');
     document.getElementById('scheduleWrapper').style.setProperty('--schedule-short-date-width', dates.length <= 3 ? dates.length * 116 + 'px' : '900px');
     bindScheduleStaffSearchControls();
+    window.ScheduleWishes?.render(document.getElementById('scheduleWishes'), StaffState.wishes);
 
     // Header
     const thead = document.getElementById('scheduleHead');
@@ -10225,9 +10229,10 @@ async function goToScheduleRange(startValue, endValue, mode = 'custom', options 
 
     const requestOptions = controller ? { signal: controller.signal } : {};
     try {
-        const [scheduleResult, attendanceResult] = await Promise.all([
+        const [scheduleResult, attendanceResult, wishes] = await Promise.all([
             fetchSchedule(target.from, target.to, requestOptions),
-            fetchScheduleAttendance(target.from, target.to, requestOptions)
+            fetchScheduleAttendance(target.from, target.to, requestOptions),
+            StaffState.canManageSchedule ? window.ScheduleWishes?.load(target.from, target.to, staffApiFetch, requestOptions) : null
         ]);
 
         if (requestSeq !== staffScheduleRangeLoadSeq || controller?.signal.aborted || requestContext !== staffScheduleRequestContext()) return false;
@@ -10256,6 +10261,7 @@ async function goToScheduleRange(startValue, endValue, mode = 'custom', options 
         StaffState.shiftSubstitutionLabels = scheduleResult.shiftSubstitutionLabels;
         StaffState.typicalPlans = scheduleResult.typicalPlans || {};
         StaffState.shiftTemplates = scheduleResult.shiftTemplates || {};
+        StaffState.wishes = wishes || null;
         StaffState.displayGroups = scheduleResult.displayGroups;
         StaffState.scheduleCategoryContract = scheduleResult.scheduleCategoryContract;
         StaffState.attendance = attendanceResult.attendance;
@@ -12434,7 +12440,7 @@ function clearStaffScheduleAccessState() {
     closeLinkModal();
     Object.assign(StaffState, {
         staff: [], professions: [], departments: {}, displayGroups: [], scheduleCategoryContract: null,
-        schedule: {}, freelanceReserveSchedule: {}, scheduleRawEntries: [], shiftSubstitutionLabels: {}, typicalPlans: {}, shiftTemplates: {}, scheduleLoadedRange: null, attendance: {}, attendanceSummary: null,
+        schedule: {}, freelanceReserveSchedule: {}, scheduleRawEntries: [], shiftSubstitutionLabels: {}, typicalPlans: {}, shiftTemplates: {}, wishes: null, scheduleLoadedRange: null, attendance: {}, attendanceSummary: null,
         attendanceUnavailable: true, scheduleHistory: {}, shiftPreferences: {},
         linkData: [], linkStats: null, allUsers: [],
         rangePending: null, rangeRetry: null, self: null, initialSelfScrollPending: false

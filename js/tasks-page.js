@@ -1739,7 +1739,7 @@ async function initPage() {
         pageCurrentUser = user;
         if (typeof AppState !== 'undefined') AppState.currentUser = user;
         if (typeof hydrateBusinessOperatingProfile === 'function') await hydrateBusinessOperatingProfile(user);
-        if (typeof hydrateActionPermissions === 'function') await hydrateActionPermissions(user);
+        if (!await requireActionPermissions(user)) return;
         const userEl = document.getElementById('currentUser');
         if (userEl) userEl.textContent = user.name;
         if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
@@ -1845,6 +1845,7 @@ async function initPage() {
         bootStep('tasks:loaded', { count: Array.isArray(allTasks) ? allTasks.length : 0 });
         bootStep('render:done');
     } catch (err) {
+        if (err?.bootstrapStage && handleTransientAuthSessionBootstrap({ error: err, retry: () => window.location.reload(), containerId: 'main-content' })) return;
         bootStep('runtime:failed', { message: err?.message || String(err) });
         if (typeof handleStandaloneInitError === 'function') {
             handleStandaloneInitError('tasks', err, renderTasksFatalError);

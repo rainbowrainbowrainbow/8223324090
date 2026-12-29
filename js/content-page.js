@@ -153,12 +153,8 @@ const ContentPage = (() => {
 
     // ── Calendar ──
     async function loadWeekPosts(monday) {
-        try {
-            const data = await api(`/posts?week=${getWeekNumber(monday)}&year=${monday.getFullYear()}`);
-            return data.data || [];
-        } catch {
-            return [];
-        }
+        const data = await api(`/posts?week=${getWeekNumber(monday)}&year=${monday.getFullYear()}`);
+        return data.data || [];
     }
 
     async function loadCalendar() {
@@ -168,11 +164,20 @@ const ContentPage = (() => {
         if (!isMonth) loadStats(getWeekNumber(currentWeekStart), currentWeekStart.getFullYear(), request);
 
         const weeks = isMonth ? getMonthWeeks(currentMonth) : [currentWeekStart];
-        const loaded = (await Promise.all(weeks.map(loadWeekPosts))).flat();
+        const loaded = await Promise.all(weeks.map(loadWeekPosts)).catch(() => null);
         if (request !== calendarRequest) return;
-        posts = loaded;
+        if (!loaded) return renderCalendarFailure();
+        posts = loaded.flat();
         if (isMonth) renderMonthStats();
         renderCalendar();
+    }
+
+    // An outage must not look like a week without posts.
+    function renderCalendarFailure() {
+        const grid = document.getElementById('calendarGrid');
+        if (!grid) return;
+        grid.innerHTML = '<div role="alert" style="grid-column:1/-1"><p>Не вдалося завантажити пости.</p><button type="button" class="btn-page-primary">Повторити</button></div>';
+        grid.querySelector('button').addEventListener('click', loadCalendar);
     }
 
     function updateWeekLabel() {

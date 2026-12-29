@@ -193,7 +193,7 @@
                     showAuthenticatedPageShell();
                     bindLogoutButton();
                 } catch (error) {
-                    if (handleTransientAuthSessionBootstrap({ containerId: 'main-content' })) return;
+                    if (handleTransientAuthSessionBootstrap({ error: error?.bootstrapStage ? error : null, containerId: 'main-content' })) return;
                     handleStandaloneInitError('graduation', error, () => {
                         renderStandaloneFatalError({
                             containerId: 'main-content',

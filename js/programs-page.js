@@ -191,7 +191,7 @@ async function initPage() {
     }
 
     AppState.currentUser = user;
-    if (typeof hydrateActionPermissions === 'function') await hydrateActionPermissions(user);
+    if (!await requireActionPermissions(user)) return;
     syncProgramIconSettingsAccess();
     if (isEmbeddedEarly) AppState.embedded = true;
     const userEl = document.getElementById('currentUser');

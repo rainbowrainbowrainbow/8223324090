@@ -3532,12 +3532,14 @@ async function initFinancePage() {
             : null;
         if (!permissions) {
             financePageInitInFlight = false;
-            if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
+            if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell({ markRuntimeReady: false });
             if (typeof renderPermissionBootstrapError === 'function') {
-                renderPermissionBootstrapError({ containerId: 'tabDashboard', target: document.getElementById('tabDashboard'), retry: initFinancePage });
+                // The dashboard panel is still hidden at this point: the card must not be drawn inside it.
+                renderPermissionBootstrapError({ overlay: true, retry: initFinancePage });
             }
             return;
         }
+        if (typeof clearAuthSessionBootstrapError === 'function') clearAuthSessionBootstrapError();
         AppState.currentUser = user;
         const _userEl = document.getElementById('currentUser'); if (_userEl) _userEl.textContent = user.name || user.username;
 

@@ -446,7 +446,7 @@
 
         try {
             const user = await apiVerifyToken();
-            if (!user) throw new Error('Invalid token');
+            if (!user) throw Object.assign(new Error('Invalid token'), { status: 401 });
             AppState.currentUser = user;
             const userEl = $('currentUser');
             if (userEl) userEl.textContent = user.name || user.username || '';
@@ -464,7 +464,7 @@
         } catch (err) {
             console.error('Guardian ops auth failed', err);
             if (typeof handleTransientAuthSessionBootstrap === 'function'
-                && handleTransientAuthSessionBootstrap({ retry: () => window.location.reload(), containerId: 'main-content' })) {
+                && handleTransientAuthSessionBootstrap({ error: err, retry: () => window.location.reload(), containerId: 'main-content' })) {
                 return false;
             }
             window.location.href = '/';

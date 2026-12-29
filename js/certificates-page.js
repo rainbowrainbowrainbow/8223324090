@@ -1346,6 +1346,7 @@
                 });
                 return;
             }
+            if (error?.bootstrapStage && handleTransientAuthSessionBootstrap({ error: error, retry: () => window.location.reload(), containerId: 'main-content' })) return;
             if (error?.code === 'permission_bootstrap_failed' && typeof renderPermissionBootstrapError === 'function') {
                 renderPermissionBootstrapError({
                     containerId: 'main-content',

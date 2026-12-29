@@ -1881,9 +1881,13 @@ async function apiGetBusinessOperatingProfile(options = {}) {
         authUser: options.user
     });
     if (!response) return null;
-    const payload = await response.json();
+    // A gateway answers an outage with HTML: keep the HTTP status instead of a parser error.
+    const payload = await response.json().catch(error => {
+        if (response.ok) throw error;
+        return {};
+    });
     if (!response.ok && !(response.status === 403 && payload.businessProfile && payload.user)) {
-        throw apiErrorFromPayload(payload, 'Не вдалося завантажити профіль бізнесу');
+        throw apiErrorFromPayload({ ...payload, status: response.status }, 'Не вдалося завантажити профіль бізнесу');
     }
     return payload;
 }
@@ -2055,8 +2059,14 @@ function assertCrmBusinessWritableRequest(url, method = 'GET') {
     }, 'Read-only business scope');
 }
 
+// A page cannot open before these answer. js/auth.js offers a retry when the server stays silent.
+const API_PAGE_BOOTSTRAP_PATHS = new Set(['/api/auth/verify', '/api/auth/business-profile', '/api/auth/permissions']);
+
 function apiNativeFetch(url, options) {
-    return globalThis.fetch(url, options);
+    const request = globalThis.fetch(url, options);
+    if (typeof window !== 'undefined' && typeof window.watchSilentPageBootstrap === 'function'
+        && API_PAGE_BOOTSTRAP_PATHS.has(crmBusinessRequestPath(url))) window.watchSilentPageBootstrap(request);
+    return request;
 }
 
 function apiNetworkShouldUseAuthRetry(url, options = {}) {

@@ -1287,9 +1287,9 @@ const ReportsPage = (() => {
             if (typeof apiVerifyToken === 'function') {
                 verifiedUser = await apiVerifyToken();
             }
-        } catch {
+        } catch (error) {
             if (typeof handleTransientAuthSessionBootstrap === 'function'
-                && handleTransientAuthSessionBootstrap({ retry: () => window.location.reload(), containerId: 'main-content' })) {
+                && handleTransientAuthSessionBootstrap({ error: error, retry: () => window.location.reload(), containerId: 'main-content' })) {
                 return;
             }
             window.location.href = '/';

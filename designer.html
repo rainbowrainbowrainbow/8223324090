@@ -256,12 +256,18 @@
         const user = await apiVerifyToken();
         if (user) {
             AppState.currentUser = user;
+            try {
+                await hydrateBusinessOperatingProfile(user);
+            } catch (error) {
+                if (handleTransientAuthSessionBootstrap({ error, containerId: 'main-content' })) return;
+                window.location.href = '/';
+                return;
+            }
+            if (getPermissionLifecycle().status !== 'ready' && !await requireActionPermissions(user)) return;
             var ls = document.getElementById('loginScreen'); if (ls) ls.classList.add('hidden');
             var ue = document.getElementById('currentUser'); if (ue) ue.textContent = user.name;
             if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
             else if (typeof Sidebar !== 'undefined' && Sidebar.markShellReady) Sidebar.markShellReady();
-            if (getPermissionLifecycle().status !== 'ready') await hydrateActionPermissions(user);
-            await hydrateBusinessOperatingProfile(user);
             syncDesignerMaterialLinks();
             return;
         }

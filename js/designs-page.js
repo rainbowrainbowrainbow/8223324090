@@ -36,12 +36,12 @@ const designThumbnailUrls = new Map();
     // apiVerifyToken owns refresh-only session recovery and verification.
     try {
         const user = await apiVerifyToken();
-        if (!user) throw new Error('Token invalid');
+        if (!user) throw Object.assign(new Error('Token invalid'), { status: 401 });
         if (typeof AppState !== 'undefined') AppState.currentUser = user;
         document.getElementById('currentUser').textContent = user.name || user.username;
-    } catch {
+    } catch (error) {
         if (typeof handleTransientAuthSessionBootstrap === 'function'
-            && handleTransientAuthSessionBootstrap({ retry: () => window.location.reload(), containerId: 'main-content' })) {
+            && handleTransientAuthSessionBootstrap({ error: error, retry: () => window.location.reload(), containerId: 'main-content' })) {
             return;
         }
         document.getElementById('loginOverlay').classList.remove('hidden');
@@ -264,10 +264,13 @@ async function apiFetch(url, options = {}) {
     const requestHeaders = typeof designApiHeaders === 'function'
         ? designApiHeaders(!options.body || typeof options.body === 'string', options.headers, scopedDesignRequest)
         : { ...authHeaders(!options.body || typeof options.body === 'string'), ...options.headers };
-    const res = await fetch(requestUrl, {
-        ...options,
-        headers: requestHeaders
-    });
+    const request = { ...options, headers: requestHeaders };
+    let res = await fetch(requestUrl, request);
+    if (res.status === 401) {
+        // Renews an expired key in place; opens the login form only for a refused session.
+        res = await apiFetchWithAuthRetry(requestUrl, { ...request, authBusinessScope: false });
+        if (!res || res.status === 401) throw new Error('Не вдалося підтвердити сесію. Спробуйте ще раз.');
+    }
     if (legacyCatalog) {
         const ensureCurrent = () => {
             if (context !== window.getLegacyBusinessSurfaceContextKey?.('catalogs')) {
@@ -287,7 +290,7 @@ async function apiFetch(url, options = {}) {
         const readJson = res.json.bind(res);
         res.json = async () => { const data = await readJson(); ensureCurrent(); return data; };
     }
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 403) {
         localStorage.removeItem('pzp_token');
         window.location.href = '/';
         return null;

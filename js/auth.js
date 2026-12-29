@@ -1474,12 +1474,29 @@ async function hydrateBusinessOperatingProfile(user = AppState.currentUser, opti
         throw authBootstrapSessionChangedError('business-profile');
     }
     if (typeof window === 'undefined' || !window.CrmBusinessContext?.hydrateProfile) return null;
-    const profile = await window.CrmBusinessContext.hydrateProfile({
+    const request = () => window.CrmBusinessContext.hydrateProfile({
         user,
         sessionSnapshot,
         updateUrl: false,
         emit: true
     });
+    let profile;
+    try {
+        profile = await request().catch(async error => {
+            // A dropped request or a server fault says nothing about the session: try once more.
+            const status = Number(error?.status) || 0;
+            if (status && status < 500) throw error;
+            await new Promise(resolve => setTimeout(resolve, Number(options.retryDelayMs ?? PERMISSION_RETRY_DELAY_MS)));
+            if (!isAuthBootstrapSessionCurrent(sessionSnapshot, user)) {
+                throw authBootstrapSessionChangedError('business-profile');
+            }
+            return request();
+        });
+    } catch (error) {
+        // Pages tell a failed request from their own runtime error by this mark.
+        if (error && typeof error === 'object') error.bootstrapStage = 'business-profile';
+        throw error;
+    }
     if (!isAuthBootstrapSessionCurrent(sessionSnapshot, user)) {
         throw authBootstrapSessionChangedError('business-profile');
     }
@@ -1749,6 +1766,14 @@ function authSessionFailureMessage(failure = {}) {
     }
     if (failure?.reason === 'refresh-watchdog-timeout') {
         return 'Сервер довго не відповідає на оновлення сесії. Дані входу збережено — повторіть спробу трохи пізніше або оновіть сторінку вручну.';
+    }
+    if (failure?.reason === 'silence') {
+        return 'Сервер довго не відповідає. Чекаємо далі: щойно він відповість, сторінка відкриється сама. Або натисніть «Повторити».';
+    }
+    if (failure?.stage === 'page-bootstrap') {
+        return failure.status
+            ? 'Сервер не відповів як слід. Повторно входити не потрібно — натисніть «Повторити».'
+            : 'Зв’язок обірвався. Повторно входити не потрібно — натисніть «Повторити».';
     }
     return 'Не вдалося тимчасово підтвердити сесію. Дані входу збережено — повторіть спробу.';
 }
@@ -2202,7 +2227,7 @@ function renderAuthSessionBootstrapError(options = {}) {
     const reloadNote = canManualReload
         ? '<p class="muted" data-auth-session-reload-note>Оновлення сторінки є ручним виходом із завислого запиту. Воно не гарантує тихе відновлення сесії за чинного серверного контракту; якщо є незбережені зміни, CRM спитає підтвердження.</p>'
         : '';
-    target.innerHTML = `<div class="page-fatal-error auth-session-bootstrap-error"><h3>Сесію тимчасово не підтверджено</h3><p data-auth-session-state="transient">${_escHtml(authSessionFailureMessage(options.failure))}</p>${reloadNote}<div class="auth-session-bootstrap-actions">${retry ? '<button type="button" class="btn-page-primary" data-auth-session-retry>Повторити</button>' : ''}${canManualReload ? '<button type="button" class="btn-page-secondary" data-auth-session-reload>Оновити сторінку</button>' : ''}${diagnosticsAvailable ? '<button type="button" class="btn-page-secondary" data-auth-session-copy-diagnostics>Скопіювати діагностику</button>' : ''}</div><p class="muted" data-auth-session-diagnostics-status hidden></p></div>`;
+    target.innerHTML = `<div class="page-fatal-error auth-session-bootstrap-error"><h3>${options.failure?.stage === 'page-bootstrap' ? 'Сторінка тимчасово недоступна' : 'Сесію тимчасово не підтверджено'}</h3><p data-auth-session-state="transient">${_escHtml(authSessionFailureMessage(options.failure))}</p>${reloadNote}<div class="auth-session-bootstrap-actions">${retry ? '<button type="button" class="btn-page-primary" data-auth-session-retry>Повторити</button>' : ''}${canManualReload ? '<button type="button" class="btn-page-secondary" data-auth-session-reload>Оновити сторінку</button>' : ''}${diagnosticsAvailable ? '<button type="button" class="btn-page-secondary" data-auth-session-copy-diagnostics>Скопіювати діагностику</button>' : ''}</div><p class="muted" data-auth-session-diagnostics-status hidden></p></div>`;
     const button = target.querySelector?.('[data-auth-session-retry]');
     if (button && retry) {
         button.addEventListener('click', async () => {
@@ -2263,14 +2288,49 @@ function renderAuthSessionBootstrapError(options = {}) {
     }
 }
 
+// Only a refused session may open the login form. Any other error keeps the person on the page.
+function pageBootstrapFailure(error) {
+    const status = Number(error?.status) || 0;
+    if (!error || [401, 403].includes(status)) return null;
+    return { kind: 'transient', transient: true, stage: 'page-bootstrap', status: status || null, reason: status ? 'http' : 'network' };
+}
+
+const PAGE_BOOTSTRAP_SILENCE_MS = 15000;
+
+// A server that neither answers nor fails would leave an empty page. Offer a retry over it, but never cut
+// the request: a slow answer removes the card and the page opens as usual.
+function watchSilentPageBootstrap(request) {
+    if (isAuthenticatedRuntimeReady()) return;
+    let shown = null;
+    const timer = setTimeout(() => {
+        if (isAuthenticatedRuntimeReady() || document.querySelector('[data-auth-session-retry], [data-permission-retry]')) return;
+        shown = ensureAuthSessionRecoverySurface();
+        renderAuthSessionBootstrapError({
+            target: shown,
+            failure: { kind: 'transient', transient: true, stage: 'page-bootstrap', status: null, reason: 'silence' },
+            retry: () => window.location.reload()
+        });
+    }, PAGE_BOOTSTRAP_SILENCE_MS);
+    const settled = () => {
+        clearTimeout(timer);
+        shown?.remove();
+    };
+    Promise.resolve(request).then(settled, settled);
+}
+window.watchSilentPageBootstrap = watchSilentPageBootstrap;
+
+// Draws the retry card and returns true when the session itself was not refused.
+// A page passes the caught error; false means that the page may open the login form.
 function handleTransientAuthSessionBootstrap(options = {}) {
     const failure = options.failure || (typeof getApiAuthSessionFailure === 'function'
         ? getApiAuthSessionFailure()
-        : null);
+        : null) || pageBootstrapFailure(options.error);
     const isTransient = (typeof navigator !== 'undefined' && navigator.onLine === false)
         || (typeof isApiAuthSessionFailureTransient === 'function'
             && isApiAuthSessionFailureTransient(failure));
     if (!isTransient) return false;
+    // A defect in the page looks like an outage to the person; keep the real reason for the developer.
+    if (options.error) globalThis.console?.warn?.('[Auth] Page did not open:', options.error);
 
     resetAuthenticatedRuntimeReady();
     if (options.showShell !== false) showAuthenticatedPageShell({ markRuntimeReady: false });
@@ -2283,6 +2343,20 @@ function handleTransientAuthSessionBootstrap(options = {}) {
             : () => window.location.reload()
     });
     return true;
+}
+
+// Loads the rights a page needs to open. Without them the page offers a retry
+// instead of looking open with its actions missing.
+async function requireActionPermissions(user, options = {}) {
+    const permissions = await hydrateActionPermissions(user);
+    if (permissions) return permissions;
+    if (typeof isApiAuthSessionFailureTerminal === 'function' && isApiAuthSessionFailureTerminal()) return null;
+    showAuthenticatedPageShell({ markRuntimeReady: false });
+    renderPermissionBootstrapError({
+        containerId: options.containerId || 'main-content',
+        retry: options.retry || (() => window.location.reload())
+    });
+    return null;
 }
 
 function renderPermissionBootstrapError(options = {}) {

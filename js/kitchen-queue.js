@@ -169,7 +169,8 @@
             }
             if (!enforceCurrentPageAccess(user)) return;
             showAuthenticatedPageShell();
-        } catch {
+        } catch (error) {
+            if (handleTransientAuthSessionBootstrap({ error, containerId: 'main-content' })) return;
             showAuthenticatedPageShell({ markRuntimeReady: false });
             status.textContent = 'Не вдалося відкрити чергу. Оновіть сторінку.';
             return;

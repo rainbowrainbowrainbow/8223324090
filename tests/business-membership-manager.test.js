@@ -182,7 +182,7 @@ test('profile registers the organization recovery path before any operational pr
     assert.ok(init.indexOf("accessContext.status !== 'ready'") < init.indexOf('await loadProfileData(viewUserId)'));
     assert.match(init, /canOpenOrganizationSettings\(authenticatedProfileUser\)/);
     assert.match(init, /openOrganizationSettings\(\{ opener: button \}\)/);
-    assert.match(init, /if \(!user\.accessContext \|\| user\.accessContext\.status === 'ready'\) \{\s+if \(typeof hydrateActionPermissions/);
+    assert.match(init, /if \(!user\.accessContext \|\| user\.accessContext\.status === 'ready'\) \{\s+if \(typeof requireActionPermissions/);
     assert.match(init, /showAuthenticatedPageShell\(\{ markRuntimeReady: false \}\)/);
     assert.match(init, /href="\/"[^>]*>Вибрати бізнес/);
 });

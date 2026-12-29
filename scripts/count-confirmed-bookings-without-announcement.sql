@@ -1,7 +1,7 @@
 -- READ ONLY. Upcoming confirmed bookings that were never announced with booking.created, mostly because they were
 -- preliminary first. They get no tasks by themselves; this only counts them. No names, phones or sums are read.
 -- without_day_task: an enabled "task on the event day" rule fits the booking, but nothing is planned for it.
--- Recurring bookings are counted apart: the recurring generator has never sent this event.
+-- Recurring bookings are counted apart: only those generated after booking.series_item_created appeared are announced.
 WITH upcoming AS (
     SELECT b.id, COALESCE(b.business_context, 'event_genix') AS business_context, b.program_id, b.category,
            b.recurring_template_id IS NOT NULL AS recurring,
@@ -11,9 +11,9 @@ WITH upcoming AS (
      WHERE b.status = 'confirmed' AND b.linked_to IS NULL AND NOT COALESCE(b.skip_notification, false)
        AND b.date >= to_char(NOW() AT TIME ZONE 'Europe/Kyiv', 'YYYY-MM-DD')
        AND NOT EXISTS (SELECT 1 FROM outbox_events e
-                        WHERE e.aggregate_type = 'booking' AND e.aggregate_id = b.id AND e.event_type = 'booking.created')
-       AND NOT EXISTS (SELECT 1 FROM event_queue e WHERE e.event_type = 'booking.created' AND e.payload->>'booking_id' = b.id)
-       AND NOT EXISTS (SELECT 1 FROM event_dead_letter e WHERE e.event_type = 'booking.created' AND e.payload->>'booking_id' = b.id)
+                        WHERE e.aggregate_type = 'booking' AND e.aggregate_id = b.id AND e.event_type IN ('booking.created', 'booking.series_item_created'))
+       AND NOT EXISTS (SELECT 1 FROM event_queue e WHERE e.event_type IN ('booking.created', 'booking.series_item_created') AND e.payload->>'booking_id' = b.id)
+       AND NOT EXISTS (SELECT 1 FROM event_dead_letter e WHERE e.event_type IN ('booking.created', 'booking.series_item_created') AND e.payload->>'booking_id' = b.id)
 ), day_rules AS (
     SELECT substring(s.key FROM length('booking_task_rules:') + 1) AS business_context, rule
       FROM settings s CROSS JOIN LATERAL jsonb_array_elements(s.value::jsonb->'rules') rule

@@ -150,8 +150,14 @@ function decideBookingDayTask(rule, booking, now) {
         dueAt: rule.deadlineMode === 'none' ? null : eventStartsAt,
         eventStartsAt
     };
-    if (now >= eventStart) return { ...timing, outcome: 'expired', reason: 'event_started' };
+    const confirmed = booking.status === 'confirmed';
+    if (now >= eventStart) {
+        return confirmed ? { ...timing, outcome: 'expired', reason: 'event_started' }
+            : { ...timing, outcome: 'skip', reason: 'booking_not_confirmed' };
+    }
     if (available >= eventStart) return { ...timing, outcome: 'skip', reason: 'creation_at_or_after_event' };
+    // A booking can get its confirmation back before the event, so the task waits instead of being dropped.
+    if (!confirmed) return { ...timing, outcome: 'waiting', reason: 'booking_not_confirmed' };
     if (now < available) return { ...timing, outcome: 'waiting', reason: 'before_start_window' };
     return { ...timing, outcome: 'ready', reason: now < available + MINUTE_MS ? 'on_time' : 'late' };
 }

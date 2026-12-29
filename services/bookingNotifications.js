@@ -47,12 +47,31 @@ async function queueCancellation(client, row, actor) {
     }, 'booking', row.id, 'booking_cancelled_' + row.id);
 }
 
+/**
+ * A banquet confirmed as a whole says it once, for its primary booking, like the confirmation of an ordinary one.
+ * Returns true when the Telegram notice has to follow after COMMIT.
+ */
+async function queueBanquetConfirmation(client, before, after, actor) {
+    if (before?.status !== 'preliminary' || after?.status !== 'confirmed' || after.skip_notification || after.linked_to) return false;
+    await require('./eventBus').publishInTransaction(client, 'booking.confirmed', {
+        booking_id: after.id, business_context: after.business_context, date: after.date, time: after.time,
+        room: after.room, program_code: after.program_code, program_name: after.program_name,
+        old_status: before.status, new_status: after.status, updated_by: actor?.username, confirmation_source: 'banquet'
+    }, 'booking', after.id);
+    return true;
+}
+
 function notifyBanquet(row, actor, type, summary) {
     if (!visible(row) || (type === 'edit' && !summary)) return;
+    sendNotice(row, actor, type, summary);
+}
+
+// services/telegram.js checks which company the message comes from (outgoingCompany.js).
+function sendNotice(row, actor, type, summary) {
     const { notifyTelegram } = require('./telegram');
     notifyTelegram(type, row, { username: actor?.username, bookingId: row.id, businessContext: row.business_context,
         lineName: row.extra_data?.timelineIdentity?.lineName, changes: summary })
         .catch(error => require('../utils/logger').createLogger('BookingNotifications').error(error.message));
 }
 
-module.exports = { visible, changes, queueChange, queueCancellation, notifyBanquet };
+module.exports = { visible, changes, queueChange, queueCancellation, queueBanquetConfirmation, notifyBanquet, sendNotice };

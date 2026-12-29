@@ -4237,6 +4237,7 @@ async function updateBanquetBookingSet({
         });
         if (removedActivityIds.length) relatedChanges.push('Прибрано програм ' + removedActivityIds.length);
         const changes = await notifications.queueChange(client, primaryRow, updatedPrimaryRow, user, relatedChanges);
+        const confirmed = await notifications.queueBanquetConfirmation(client, primaryRow, updatedPrimaryRow, user);
         if (!updatedPrimaryRow.skip_notification) {
             for (const [bookingId, row] of financeRowsById) {
                 await announceFirstConfirmation(client, previousFinanceRowsById.get(bookingId), row, {
@@ -4245,7 +4246,8 @@ async function updateBanquetBookingSet({
             }
         }
         await client.query('COMMIT');
-        notifications.notifyBanquet(updatedPrimaryRow, user, 'edit', changes);
+        if (confirmed) notifications.sendNotice(updatedPrimaryRow, user, 'create');
+        else notifications.notifyBanquet(updatedPrimaryRow, user, 'edit', changes);
         for (const [bookingId, row] of financeRowsById) {
             const previous = previousFinanceRowsById.get(bookingId);
             if (!notifications.visible(row) || previous?.status === 'confirmed') continue;

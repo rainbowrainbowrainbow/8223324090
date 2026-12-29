@@ -95,7 +95,7 @@ const {
     DISPOSABLE_QA_TRUSTED_SOURCE,
     disposableQaMarkerFrom
 } = require('../services/disposableQa');
-const { announceFirstConfirmation } = require('../services/bookingFirstConfirmation');
+const { announceFirstConfirmation, announceSeriesItem } = require('../services/bookingFirstConfirmation');
 const { broadcastBookingEvent } = require('../services/websocket');
 const { inChatTransaction, nextChatSeq } = require('../services/chatSeq');
 const { publish: publishEvent, publishInTransaction } = require('../services/eventBus');
@@ -4598,6 +4598,10 @@ router.post('/education-series', requireAction('create_booking'), async (req, re
             },
             businessContext
         );
+        // One planned task per lesson on its own day; the messages below stay with the first lesson.
+        if (sideEffectsAllowedForContext(businessContext) && !main.skipNotification) {
+            for (const row of insertedRows) await announceSeriesItem(client, row);
+        }
 
         await client.query('COMMIT');
 
@@ -4623,7 +4627,8 @@ router.post('/education-series', requireAction('create_booking'), async (req, re
                 .catch(err => log.error(`Automation failed (education-series): ${err.message}`));
         }
 
-        if (sideEffectsAllowedForContext(businessContext) && bookings[0]) {
+        // Like any other booking, a preliminary series is announced when its first lesson is confirmed.
+        if (sideEffectsAllowedForContext(businessContext) && bookings[0] && bookings[0].status !== 'preliminary') {
             publishEvent('booking.created', {
                 booking_id: rootBookingId,
                 business_context: businessContext,

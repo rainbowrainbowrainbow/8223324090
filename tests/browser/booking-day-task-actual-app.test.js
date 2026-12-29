@@ -98,7 +98,7 @@ test('an owner schedules one event-day task and the assignee and history show th
             await transaction.query(`INSERT INTO timeline_resources(business_context,resource_id,type,name,is_active)
                 VALUES ($1,$2,'room','QA Fixture Room',true)`, [business, id]);
             await transaction.query(`INSERT INTO bookings(id,business_context,date,time,line_id,program_id,category,status,room,room_resource_id)
-                VALUES ($1,$2,$3,'14:00',$1,$4,'quest','preliminary','QA Fixture Room',$1)`, [id, business, bookingDate, productId]);
+                VALUES ($1,$2,$3,'14:00',$1,$4,'quest','confirmed','QA Fixture Room',$1)`, [id, business, bookingDate, productId]);
             await publishInTransaction(transaction, 'booking.created', {
                 business_context: business, booking_id: id, ...(parentId && { banquet_parent_id: parentId })
             }, 'booking', id);

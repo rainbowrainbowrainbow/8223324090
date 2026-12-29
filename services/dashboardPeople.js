@@ -568,5 +568,7 @@ module.exports = {
     loadStaffToday,
     loadTeamOnline,
     professionLabel,
-    scheduleHref
+    scheduleHref,
+    shiftWindows,
+    timeToMinutes
 };

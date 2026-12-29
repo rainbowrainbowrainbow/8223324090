@@ -193,6 +193,20 @@
     // stop or the dash that ends a sentence stays outside: "@test.manager." -> "test.manager".
     var MENTION_RE = /\B@(\w+(?:[.-]\w+)*)/g;
 
+    // «@зміна» calls everyone in the chat who is on shift at that moment.
+    var SHIFT_WORD = 'зміна';
+    var SHIFT_MENTION_RE = /(^|[^\p{L}\p{N}_@])@зміна(?![\p{L}\p{N}_])/giu;
+
+    function mentionsShift(text) {
+        return String(text == null ? '' : text).search(SHIFT_MENTION_RE) !== -1;
+    }
+
+    /** «Без звуку» yields to «Терміново»: an urgent mention must be heard. */
+    function isSilentMessage(message) {
+        var meta = message && message.metadata || {};
+        return meta.silent === true && meta.urgentMention !== true;
+    }
+
     /** Logins mentioned in a text, each once, in order. */
     function mentionedLogins(text) {
         var logins = [];
@@ -210,7 +224,7 @@
     function highlightMentions(safeHtml, nameOf) {
         return String(safeHtml).replace(MENTION_RE, function (match, login) {
             return '<span class="chat-mention">@' + ((nameOf && nameOf(login)) || login) + '</span>';
-        });
+        }).replace(SHIFT_MENTION_RE, '$1<span class="chat-mention">@' + SHIFT_WORD + '</span>');
     }
 
     /** The same for one-line previews: plain text in, plain text out. */
@@ -301,6 +315,9 @@
         shortPersonName: shortPersonName,
         nameMentions: nameMentions,
         mentionedLogins: mentionedLogins,
+        mentionsShift: mentionsShift,
+        SHIFT_WORD: SHIFT_WORD,
+        isSilentMessage: isSilentMessage,
         highlightMentions: highlightMentions,
         mentionMatches: mentionMatches,
         kyivWallToDate: kyivWallToDate,

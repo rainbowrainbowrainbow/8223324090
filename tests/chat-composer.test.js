@@ -308,7 +308,7 @@ describe('chat page wiring: switching chats never carries composer state', () =>
     });
 
     it('refuses to PUT an edit that belongs to another chat', () => {
-        const sendBody = chatPage.slice(chatPage.indexOf('async function _sendMessage()'));
+        const sendBody = chatPage.slice(chatPage.indexOf('async function _sendMessage('));
         assert.match(sendBody, /_editingMsg\.channelId/);
     });
 

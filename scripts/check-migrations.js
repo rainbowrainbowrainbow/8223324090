@@ -22,7 +22,9 @@ const LEGACY_GAPS = new Set([55, 56, 57, 58, 59, 69, 70, 84, 85]);
 // Chat + PWA package 2: 473-474 are schedule wave 2 and streams A/E, 475-477 belong to other branches (e.g. the schedule red branch), stream G keeps 478, stream D uses 479-481, 482-483 belong to other package 2 streams and stream F (Prism sounds) uses 484. Package 3: stream F (scheduled messages) keeps 485-486, stream H (channel notes) uses 487.
 // 503-508 belong to the December 2026 branches (HR reminders, location rounds, deductions source, job checklists). A gap here is
 // allowed while those branches are not merged yet; a file with this number is fine too.
-const PACKAGE2_RESERVED_GAPS = new Set([473, 474, 475, 476, 477, 478, 482, 483, 485, 486, 503, 504, 505, 506, 507, 508]);
+// 518-521 belong to parallel December branches (chat packs, repeat sales); see the coordinator's list.
+// 522-523 are the chat event cards (claude/chat-cards-core); the timed chat silence took 524.
+const PACKAGE2_RESERVED_GAPS = new Set([473, 474, 475, 476, 477, 478, 482, 483, 485, 486, 503, 504, 505, 506, 507, 508, 518, 519, 520, 521, 522, 523]);
 const RESERVED_MIGRATIONS = new Map([
     // Parallel work on location rounds, depremium source, job instructions and task outcomes.
     // Check exact filenames even after the branches converge.
@@ -40,6 +42,9 @@ const RESERVED_MIGRATIONS = new Map([
     [515, '515_booking_birthday.sql'],
     [516, '516_booking_chat_rules.sql'],
     [517, '517_chat_task_outcomes.sql'],
+    [522, '522_chat_event_cards.sql'],
+    [523, '523_kitchen_ready_marks.sql'],
+    [524, '524_chat_member_muted_until.sql'],
     // 518 was reserved by the depremium test mode, which will not be released.
     [518, '518_depremium_test_records.sql'],
     [519, '519_customer_child_removals.sql'],

@@ -3739,7 +3739,10 @@ function bindCabinetComposerDraft(form) {
     const controls = cabinetComposerDraftFields.map(id => form.querySelector('#' + id)).filter(Boolean);
     const valueOf = control => control.type === 'checkbox' ? control.checked : control.value;
     const defaults = Object.fromEntries(controls.map(control => [control.id, valueOf(control)]));
-    const stored = api.readSessionDraft(key);
+    // A form filled from another page binds only after its save: never put an older draft over new text.
+    const typed = ['cabinetTaskTitle', 'cabinetTaskDetails'].some(id => defaults[id]?.trim());
+    defaults.cabinetTaskTitle = defaults.cabinetTaskDetails = '';
+    const stored = typed ? null : api.readSessionDraft(key);
     if (stored) {
         for (const control of controls) {
             const value = stored.fields?.[control.id];
@@ -7609,11 +7612,12 @@ function attachProfileListeners() {
     bindCabinetTaskDragDrop();
 
     const composer = document.getElementById('cabinetTaskComposer');
-    const hasTaskHandoff = composer && new URLSearchParams(window.location.search).has('create');
     bindMyDayTaskNavigation(composer);
     bindCabinetAssignmentPicker(composer);
     window.TaskInspection?.bindComposer(composer);
-    if (!hasTaskHandoff) bindCabinetComposerDraft(composer);
+    // After the navigation above: it turns ?create= into a create context, and then no draft is restored.
+    // Binding must not wait for a later refresh, which would put the draft over typed text.
+    bindCabinetComposerDraft(composer);
     if (composer && !composer.dataset.periodBound) {
         composer.dataset.periodBound = 'true';
         composer.querySelector('#cabinetDueMode')?.addEventListener('change', () => syncCabinetTaskPeriod(composer));

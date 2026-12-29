@@ -548,6 +548,41 @@ async function assertFollowUpHandoffs(page, state) {
     }
 }
 
+// «+ Нова задача» on the tasks page opens the form through ?create=1. An older draft has to be there
+// before the person types: a later list refresh once put it over the typed title.
+async function assertStoredDraftNeverReplacesTyping(page, state, tasksUrl) {
+    const title = page.locator('#cabinetTaskTitle');
+    const typed = 'Typed while the lists are still loading';
+    await page.evaluate(() => {
+        const user = AppState.currentUser;
+        window.ProfileMyDay.writeSessionDraft(
+            window.ProfileMyDay.sessionDraftKey({ actor: user.id, business: user.activeBusinessContext }, 'composer'),
+            { fields: { cabinetTaskTitle: 'Older unfinished draft' } }
+        );
+    });
+    let releaseBucketPages;
+    state.waitForBucketPages = new Promise(resolve => { releaseBucketPages = resolve; });
+    try {
+        await page.goto(tasksUrl, { waitUntil: 'domcontentloaded' });
+        await page.getByRole('link', { name: '+ Нова задача', exact: true }).click();
+        await title.waitFor();
+        await page.waitForFunction(() => document.activeElement?.id === 'cabinetTaskTitle');
+        const offered = await title.inputValue();
+        await title.fill(typed);
+        releaseBucketPages();
+        await page.locator('[data-park-task-group="future"] .cabinet-section-head > span', { hasText: /^80$/ }).waitFor();
+        assert.equal(await title.inputValue(), typed, 'a list refresh keeps the title typed over an older draft');
+        assert.equal(offered, 'Older unfinished draft', 'the older draft is offered as soon as the form opens');
+        await page.locator('[data-my-day-draft-clear]').waitFor();
+    } finally {
+        releaseBucketPages();
+        state.waitForBucketPages = null;
+    }
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: '+ Нова задача', exact: true }).click();
+    assert.equal(await title.inputValue(), typed, 'the typed title is the draft now');
+}
+
 async function run() {
     const { chromium } = requirePlaywright();
     const fixture = await createStaticServer();
@@ -626,6 +661,7 @@ async function run() {
         await page.waitForFunction(() => document.activeElement?.id === 'cabinetTaskTitle');
         assert.equal(await newTask.getAttribute('aria-expanded'), 'true');
         assert.equal(new URL(page.url()).searchParams.has('create'), false);
+        await assertStoredDraftNeverReplacesTyping(page, state, `${fixture.baseUrl}/tasks.html`);
         assert.ok(state.requests.some(item => item.includes('/api/tasks/my-cabinet')), 'browser uses the My Day projection endpoint');
         assert.equal(state.taskCreatePayloads.length, 7, 'browser exercised single-day and multi-day creation, retry, and follow-up handoffs');
         assert.equal(state.suggestionRequests, 0, 'typing a task does not request decomposition suggestions');

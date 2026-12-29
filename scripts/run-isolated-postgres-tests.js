@@ -375,9 +375,17 @@ async function acquireIsolatedDatabaseLock(testDb, {
     };
 }
 
+const DROP_BATCH = 50;
+
 async function resetPublicSchema(testDb) {
     const pool = createPool(testDb);
     try {
+        // One DROP of the whole schema locks every table, index and sequence at once and outgrows the lock
+        // table of a default PostgreSQL ("out of shared memory"). Each batch here is its own transaction.
+        const { rows } = await pool.query("SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables WHERE schemaname = 'public'");
+        for (let from = 0; from < rows.length; from += DROP_BATCH) {
+            await pool.query(`DROP TABLE IF EXISTS ${rows.slice(from, from + DROP_BATCH).map(row => row.name).join(', ')} CASCADE`);
+        }
         await pool.query('DROP SCHEMA IF EXISTS public CASCADE');
         await pool.query('CREATE SCHEMA public');
         await pool.query('GRANT ALL ON SCHEMA public TO PUBLIC');

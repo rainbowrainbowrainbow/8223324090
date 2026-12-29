@@ -289,9 +289,21 @@ body.dark-mode {
     display: flex;
     gap: var(--space-xs);
     margin-top: var(--space-sm);
+    flex-wrap: wrap;
+}
+
+/* A finger moves the row of tabs; a mouse gets a second row instead. */
+@media (pointer: coarse) {
+    .chat-filter-strip {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding: 3px;
+        scrollbar-width: none;
+    }
 }
 
 .chat-filter-chip {
+    flex: none;
     min-height: 28px;
     padding: 0 var(--space-md);
     border: 1px solid var(--chat-border);

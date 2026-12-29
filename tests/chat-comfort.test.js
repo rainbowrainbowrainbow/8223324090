@@ -358,6 +358,27 @@ describe('silence for a time', () => {
     });
 });
 
+describe('the tabs over the list', () => {
+    it('put every chat in one place, «Усі» shows all', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        const rooms = [
+            channel(1, { type: 'group' }), channel(2, { type: 'dm', isDm: true, dmOtherUserId: OTHER }), channel(3, { type: 'booking' }),
+            channel(4, { type: 'group', linkedEntityType: 'booking', unreadCount: 2 }), channel(5, { type: 'assistant' })
+        ];
+        chat.route('GET', /\/channels$/, rooms);
+        await chat.receive.loadChannels();
+        await chat.flush();
+        const shown = (tab) => {
+            chat.doc.querySelector(`[data-chat-filter="${tab}"]`).click();
+            return [...chat.doc.querySelectorAll('.chat-channel-item')].filter((row) => row.style.display !== 'none').map((row) => Number(row.dataset.channelId)).sort();
+        };
+        assert.deepEqual([...chat.doc.querySelectorAll('[data-chat-filter]')].map((b) => b.textContent), ['Усі', 'Особисті', 'Канали', 'Свята', 'Непрочитані']);
+        assert.deepEqual(['all', 'personal', 'channels', 'events', 'unread'].map(shown), [[1, 2, 3, 4, 5], [2, 5], [1], [3, 4], [4]]);
+        assert.equal(chat.doc.querySelectorAll('[data-chat-filter][aria-pressed="true"]').length, 1);
+    });
+});
+
 describe('a message without a sound', () => {
     const hold = (chat) => chat.doc.getElementById('chatSendBtn').dispatchEvent(new chat.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     const labels = (chat) => [...chat.doc.querySelectorAll('.chat-send-menu button')].map((b) => b.firstChild.textContent);

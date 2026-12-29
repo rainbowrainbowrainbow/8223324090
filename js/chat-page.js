@@ -1515,6 +1515,13 @@
         return true;
     }
 
+    // Trial of ready tabs over the list: every chat is in exactly one of the three.
+    function _chatTab(channel) {
+        if (!channel) return '';
+        if (channel.isDm || _isAssistantDialogChannel(channel)) return 'personal';
+        return channel.type === 'booking' || channel.linkedEntityType === 'booking' ? 'events' : 'channels';
+    }
+
     function _applyInboxFilters() {
         var q = '';
         var search = document.getElementById('chatSearchInput');
@@ -1524,7 +1531,7 @@
         document.querySelectorAll('.chat-channel-item').forEach(function (el) {
             var text = el.textContent.toLowerCase();
             var hasUnread = el.classList.contains('has-unread');
-            var matchesFilter = activeFilter === 'all' || (activeFilter === 'unread' && hasUnread) || (activeFilter === 'action' && hasUnread);
+            var matchesFilter = activeFilter === 'all' || (activeFilter === 'unread' && hasUnread) || _chatTab(el._ch) === activeFilter;
             var visible = (!q || text.includes(q)) && matchesFilter;
             el.style.display = visible ? '' : 'none';
             if (visible) visibleCount++;
@@ -1647,6 +1654,7 @@
                     other.setAttribute('aria-pressed', active ? 'true' : 'false');
                 });
                 _applyInboxFilters();
+                btn.scrollIntoView({ block: 'nearest', inline: 'center' });
             });
         });
         document.addEventListener('click', function (event) {

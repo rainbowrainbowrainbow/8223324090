@@ -4,7 +4,8 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { canUseAction, requireAction, requirePageCapability } = require('../middleware/auth');
+const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
+const { canUseAction, requireAction, requirePageCapability, pageCapabilityDecision } = require('../middleware/auth');
 const { validateBookingWithinWorkingHours } = require('../services/booking');
 const { canonicalizeBookingRoomResource } = require('../services/timelineResources');
 const { createLogger } = require('../utils/logger');
@@ -710,6 +711,37 @@ async function requireGraduationBookingReference(bookingId, businessContext, res
     return false;
 }
 
+function quoteInputIssue(input, create = false) {
+    const has = key => Object.prototype.hasOwnProperty.call(input, key);
+    if ((create || has('kidsCount')) && (!Number.isSafeInteger(input.kidsCount) || input.kidsCount < 1 || input.kidsCount > 99)) {
+        return ['kidsCount', 'Кількість дітей має бути цілим числом від 1 до 99'];
+    }
+    if (has('discountPercent') && (!Number.isFinite(input.discountPercent) || input.discountPercent < 0 || input.discountPercent > 100)) {
+        return ['discountPercent', 'Знижка має бути від 0 до 100%'];
+    }
+    for (const key of ['totalPerChild', 'totalAll', 'totalCost', 'totalProfit', 'profitMargin']) {
+        if (has(key) && (!Number.isFinite(input[key]) || (input[key] < 0 && !['totalProfit', 'profitMargin'].includes(key)))) {
+            return [key, 'Перевірте суму та склад послуг'];
+        }
+    }
+    if (has('selectedServices')) {
+        if (!Array.isArray(input.selectedServices)) return ['selectedServices', 'Потрібен перелік послуг'];
+        for (const item of input.selectedServices) {
+            const id = item?.serviceId ?? item?.service_id ?? item?.id ?? item;
+            if (!['number', 'string'].includes(typeof id) || !/^\d+$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) <= 0) {
+                return ['selectedServices', 'Перевірте вибрані послуги'];
+            }
+            for (const field of ['price', 'overridePrice', 'override_price']) {
+                if (Object.hasOwn(item, field) && !(field !== 'price' && item[field] === null)
+                    && (!Number.isFinite(item[field]) || item[field] < 0)) {
+                    return ['selectedServices', 'Ціна послуги має бути невід’ємним числом'];
+                }
+            }
+        }
+    }
+    return null;
+}
+
 async function requireGraduationQuoteReferences(body, businessContext, res) {
     const input = body && typeof body === 'object' ? body : {};
     if (!await requireGraduationPackageReference(input.packageId || input.package_id || null, businessContext, res)) return false;
@@ -1011,9 +1043,8 @@ router.post('/quotes', requireGraduationWork, requireAction('view_revenue'), asy
                 totalAll, totalCost, totalProfit, profitMargin, notes, customerId,
                 eventDate, eventStartTime, eventEndTime, eventTimeMode, serviceTiming } = req.body;
 
-        if (!kidsCount || kidsCount < 1) {
-            return res.status(400).json({ error: 'kidsCount is required (min 1)' });
-        }
+        const issue = quoteInputIssue(req.body, true);
+        if (issue) return res.status(400).json({ success: false, field: issue[0], error: issue[1] });
         if (!await requireGraduationQuoteReferences(req.body, businessContext, res)) return;
 
         // Generate quote number: GRAD-YYYY-NNN
@@ -1123,6 +1154,8 @@ router.put('/quotes/:id', requireGraduationWork, requireQuoteRevenueForFinancial
         }
 
         const b = req.body || {};
+        const issue = quoteInputIssue(b);
+        if (issue) return res.status(400).json({ success: false, field: issue[0], error: issue[1] });
         if (!await requireGraduationQuoteReferences(b, businessContext, res)) return;
         if (Object.prototype.hasOwnProperty.call(b, 'eventTimeMode')
             && b.eventTimeMode !== null
@@ -2177,23 +2210,17 @@ router.get('/customers/search', requireGraduationWork, async (req, res) => {
         const { q } = req.query;
         if (!q || q.length < 2) return res.json([]);
 
-        const result = await pool.query(
-            `SELECT id, name, phone, email FROM customers
-             WHERE (name ILIKE $1 OR phone ILIKE $1)
-               AND archived_at IS NULL
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             ORDER BY name LIMIT 10`,
-            [`%${q}%`, businessContext]
-        );
-        res.json(result.rows.map(r => ({
-            id: r.id,
-            name: r.name,
-            phone: r.phone,
-            email: r.email
-        })));
-    } catch (err) {
-        log.error('Customer search error', err);
-        res.json([]);
+        if (!pageCapabilityDecision(req.user, '/customers', 'GET').allowed) {
+            return res.status(403).json({ success: false, error: 'Пошук клієнтів недоступний' });
+        }
+        const search = buildCustomerSearchQuery({
+            query: q, businessContext, user: req.user, limit: 10, includeSocialIdentities: false
+        });
+        if (!search) return res.json([]);
+        const { rows } = await pool.query(search.sql, search.params);
+        return res.json(rows.map(({ id, name, phone }) => ({ id, name, phone })));
+    } catch {
+        return res.status(500).json({ success: false, error: 'Не вдалося виконати пошук клієнтів' });
     }
 });
 
@@ -2642,6 +2669,7 @@ window.addEventListener('load', function() {
 });
 
 router.__test = {
+    quoteInputIssue,
     GRADUATION_BOOKING_CONTEXT_UNSUPPORTED,
     GRADUATION_BUSINESS_CONTEXT_UNAVAILABLE,
     GRADUATION_SINGLE_BUSINESS_REQUIRED,

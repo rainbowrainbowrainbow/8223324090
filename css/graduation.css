@@ -2105,3 +2105,77 @@ body.dark-mode .grad-diploma-head {
     .catalog-services-card { padding: 10px 14px !important; }
     .catalog-desc-card { padding: 10px 14px !important; }
 }
+
+/* Graduation event card. Keep the shared CRM navigation and theme. */
+.grad-page .grad-mast {
+    display: flex; align-items: center; justify-content: space-between; position: relative;
+    isolation: isolate; background: #103d33; padding: 24px 32px; margin: 0 0 16px;
+    border-radius: 20px; overflow: hidden; min-height: 152px;
+}
+.grad-mast .grad-eyebrow { font-size: 12px; font-weight: 900; letter-spacing: .13em; color: #94efc6; }
+.grad-page .grad-mast .std-title { color: #fff; font-weight: 900; font-size: clamp(28px, 3vw, 40px); margin-block: 4px; }
+.grad-page .grad-mast .std-sub { color: #def4e9; font-size: 16px; }
+.grad-mast .grad-cap { width: 32%; height: 100%; position: absolute; inset: 0 2% 0 auto; z-index: -1; }
+.grad-mast > div { max-width: 66%; }
+.grad-page .grad-tabs { flex-wrap: wrap; gap: 4px; }
+.grad-page .grad-tabs .grad-tab { min-height: 44px; }
+main.page-std .grad-page .grad-tabs .grad-tab.active { color: #08654f; background: #daf6e8; border-radius: 10px; }
+.grad-workspace { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(310px, 1fr); gap: 20px; align-items: start; }
+.grad-workspace > *, .grad-page .grad-service-info, .grad-page .grad-field { min-width: 0; }
+.grad-page .grad-section-title { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px; font-size: 20px; font-weight: 850; margin: 0 0 14px; color: var(--gray-800); }
+.grad-section-title span { color: #07654a; background: #def7ed; font-size: 14px; padding: 4px 9px; border-radius: 8px; }
+.grad-workspace .grad-summary { margin: 0; position: static; padding: 20px; border-color: var(--gray-200); }
+.grad-workspace .grad-summary-grid { display: block; }
+.grad-workspace .grad-summary-item { display: flex; flex-direction: row; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--gray-200); }
+.grad-workspace .grad-summary-label { text-transform: none; font-size: 14px; color: var(--gray-700); }
+.grad-workspace .grad-summary-main { color: #08684e; font-size: 24px; }
+.grad-workspace .grad-customer-row, .grad-workspace .grad-actions { flex-direction: column; align-items: stretch; }
+.grad-workspace .grad-btn { white-space: normal; min-height: 44px; }
+.grad-workspace .grad-btn-primary { background: #05664c; color: #fff; }
+[data-theme="dark"] .grad-workspace .grad-summary-main { color: #8fe7b8; }
+.grad-page :is(.grad-diploma-step,.grad-diploma-workflow,.grad-diploma-step > *, .grad-diploma-step-head > *, .grad-diploma-quote-select select, .grad-diploma-step-actions > *, .grad-table-row span) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.grad-page .grad-diploma-quote-select select { width: 100%; }
+.grad-page .grad-diploma-step { grid-template-columns: minmax(0, 1fr); }
+.grad-page .grad-diploma-workflow { grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); }
+.grad-page .grad-settings-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.grad-page .grad-setting-item, .grad-page .grad-setting-item input { min-width: 0; max-width: 100%; }
+.grad-page :is(input,select,button):focus-visible { outline: 3px solid #b58029; outline-offset: 2px; }
+@media (max-width: 1160px) {
+    .grad-workspace { grid-template-columns: minmax(0, 1fr); }
+    .grad-page .grad-table-header { display: none; }
+    .grad-page .grad-services-table { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,250px),1fr)); gap: 12px; }
+    .grad-page .grad-table-row { display: block; min-width: 0; padding: 12px; border: 1px solid var(--gray-200); border-radius: 12px; }
+    .grad-page .grad-table-row span[data-caption] { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; padding: 3px 0; font-size: 14px; }
+    .grad-table-row span[data-caption]::before { content: attr(data-caption); font-weight: 800; }
+}
+@media (max-width: 680px) {
+    .grad-page .grad-mast { min-height: 0; padding: 16px; }
+    .grad-mast .grad-cap { display: none; }
+    .grad-mast > div { max-width: 100%; }
+    main.page-std .grad-page .grad-tabs::after { display: none; }
+    main.page-std .grad-page .grad-tabs { mask-image:none; -webkit-mask-image:none; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+    main.page-std .grad-page .grad-tabs .grad-tab { padding: 6px 2px; font-size: 14px; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+    .grad-workspace .grad-controls, .grad-workspace .grad-summary { padding: 14px; }
+    .grad-workspace .grad-control-row { align-items: stretch; }
+    .grad-workspace .grad-field input { max-width: 100%; }
+    .grad-page .grad-diploma-step-actions .grad-btn { min-width: 0; white-space: normal; }
+}
+
+
+.grad-quote-pair { border-radius: 15px; border: 1px solid var(--gray-200); overflow-wrap: anywhere; min-width: 0; margin-block: 12px; }
+.grad-quote-pair .grad-quote-row { margin: 0; border: 0; flex-wrap: wrap; }
+.grad-overview { padding: 0 16px 12px; }
+.grad-overview summary { cursor: pointer; padding-block: 12px; color: var(--gray-800); font-weight: 800; }
+.grad-overview-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px),1fr)); }
+.grad-overview-grid section { min-width: 0; border-radius: 12px; padding: 16px; background: var(--gray-50); color: var(--gray-800); }
+.grad-overview-grid :is(h3,p,dl,dd) { margin: 0; }
+.grad-overview-grid h3 { margin-bottom: 12px; }
+.grad-overview-grid ol { padding-left: 20px; }
+.grad-overview-grid dl div { display:flex; padding-block: 7px; justify-content:space-between; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--gray-200); }
+.grad-overview-grid dd { font-weight: 800; }
+
+@media (min-width: 681px) and (max-width: 1024px) {
+    main.page-std .grad-page .grad-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); mask-image: none; -webkit-mask-image: none; }
+    main.page-std .grad-page .grad-tabs::after { display: none; }
+    main.page-std .grad-page .grad-tabs .grad-tab { min-width: 0; padding: 6px 3px; white-space: normal; overflow-wrap: anywhere; }
+}

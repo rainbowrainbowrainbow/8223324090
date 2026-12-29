@@ -18,6 +18,39 @@
     let settings = {};
     let selectedServiceIds = new Set();
     let currentTab = 'constructor';
+    let viewRevision = 0;
+    let businessRevision = 0;
+    let searchRevision = 0;
+    let filterStatus = '';
+    let draftFields = {};
+    function rememberQuoteFields(event) {
+        const input = event.target;
+        if (!['gradKidsCount', 'gradDiscount', 'gradCustomerSearch'].includes(input.id)) return;
+        if (input.id === 'gradCustomerSearch') {
+            draftFields.customerId = '';
+            draftFields.customer = input.value;
+        } else if (!input.validity.valid) draftFields[input.id] = input.value;
+        else delete draftFields[input.id];
+    }
+
+    function restoreQuoteFields() {
+        for (const id of ['gradKidsCount', 'gradDiscount']) {
+            const field = document.getElementById(id);
+            if (field && Object.hasOwn(draftFields, id)) field.value = draftFields[id];
+        }
+        const customer = document.getElementById('gradCustomerSearch');
+        const hidden = document.getElementById('gradCustomerId');
+        if (customer && hidden && draftFields.customerId) {
+            customer.value = draftFields.customer;
+            hidden.value = draftFields.customerId;
+        }
+    }
+
+    function viewGuard() {
+        const version = viewRevision;
+        const business = graduationBusinessContext();
+        return () => version === viewRevision && business === graduationBusinessContext();
+    }
     let collapsedCategories = new Set();
     let comparePackageSlugs = new Set();
     let analyticsData = null;
@@ -340,7 +373,7 @@
         const kickback = totalAll * getKickbackRate();
         const animators = calcAnimators(kids);
 
-        return { totalPerChild, totalAll, totalCost, profit, margin, kickback, totalDuration, kids, discount, animators, entryFlat };
+        return { totalPerChild, totalAll, totalCost, profit, margin, kickback, totalDuration, kids, discount, animators, entryFlat, grossTotal };
     }
 
     function timeToMinutes(value) {
@@ -411,6 +444,7 @@
     }
 
     async function loadAll() {
+        const version = ++businessRevision;
         const content = document.getElementById('gradContent');
         if (content) content.innerHTML = '<div class="grad-loading" style="padding:40px;text-align:center;color:var(--gray-500)">Завантаження...</div>';
         if (!graduationBusinessModuleAvailable()) {
@@ -423,6 +457,7 @@
                 gradApi('GET', '/graduation/packages'),
                 gradApi('GET', '/graduation/settings')
             ]);
+            if (version !== businessRevision) return;
             services = Array.isArray(svc) ? svc : [];
             packages = Array.isArray(pkg) ? pkg : [];
             settings = (sett && typeof sett === 'object' && !Array.isArray(sett)) ? sett : {};
@@ -445,7 +480,7 @@
                 console.warn('[Graduation] No services loaded — API may require auth');
             }
         } catch (err) {
-            console.error('[Graduation] loadAll error:', err);
+            if (version !== businessRevision) return;
             if (isGraduationContextUnavailableError(err)) {
                 renderGraduationContextUnavailable(err);
                 return;
@@ -518,11 +553,16 @@
         });
     }
 
-    async function loadQuotes() {
+    async function loadQuotes(container, current) {
         try {
-            quotes = await gradApi('GET', '/graduation/quotes');
-        } catch (err) {
-            quotes = [];
+            const data = await gradApi('GET', '/graduation/quotes');
+            if (!current()) return false;
+            if (!Array.isArray(data)) throw new Error('Invalid quotes');
+            quotes = data;
+            return true;
+        } catch {
+            if (current()) container.innerHTML = '<p role="alert">Не вдалося завантажити кошики. Повторіть спробу.</p>';
+            return false;
         }
     }
 
@@ -612,13 +652,23 @@
     }
 
     function renderCurrentTab() {
+        viewRevision++;
         document.querySelectorAll('.grad-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === currentTab));
         const content = document.getElementById('gradContent');
         if (!content) return;
 
+        const detail = document.getElementById('gradMastDetail');
+        if (detail) detail.textContent = ({
+            packages: 'Порівняйте пакети й оберіть програму для класу',
+            quotes: 'Збережені пропозиції та стан погодження',
+            diplomas: 'Списки класів, побажання й друк',
+            analytics: 'Результати сезону',
+            settings: 'Параметри розрахунку й каталог послуг'
+        })[currentTab] || 'Складіть програму та перевірте умови';
         switch (currentTab) {
             case 'constructor':
                 renderConstructor(content);
+                restoreQuoteFields();
                 break;
             case 'packages':
                 renderPackages(content);
@@ -654,15 +704,24 @@
         const kidsWarnings = getKidsWarnings();
         const recommendations = getRecommendations();
         const selectedCount = selectedServiceIds.size;
+        const detail = document.getElementById('gradMastDetail');
+        if (detail) detail.textContent = [graduationEventDate?.split('-').reverse().join('.') || 'Дата не вибрана',
+            graduationStartTime, formatDuration(totals.totalDuration), 'Дітей — ' + totals.kids].filter(Boolean).join(' · ');
+        const money = value => Number(value).toLocaleString('uk-UA', {
+            minimumFractionDigits: 2, maximumFractionDigits: 2
+        }) + ' ₴';
 
         let html = `
+        <div class="grad-workspace">
+        <section class="grad-program">
         <div class="grad-controls">
+            <h2 class="grad-section-title">Параметри події</h2>
             <div class="grad-control-row">
                 <div class="grad-field">
                     <label>Кількість дітей</label>
                     <div class="grad-stepper">
                         <button class="grad-stepper-btn" onclick="GradPage.adjustKids(-1)">−</button>
-                        <input type="number" id="gradKidsCount" value="${currentKidsCount}" min="1" max="99"
+                        <input type="number" id="gradKidsCount" required value="${currentKidsCount}" min="1" max="99"
                             onchange="GradPage.updateKids(this.value)" style="font-size:16px">
                         <button class="grad-stepper-btn" onclick="GradPage.adjustKids(1)">+</button>
                     </div>
@@ -670,7 +729,7 @@
                 ${canViewRevenue ? `
                 <div class="grad-field">
                     <label>Знижка %</label>
-                    <input type="number" id="gradDiscount" value="${currentDiscount}" min="0" max="100"
+                    <input type="number" id="gradDiscount" required step="any" value="${currentDiscount}" min="0" max="100"
                         onchange="GradPage.updateDiscount(this.value)" style="font-size:16px">
                 </div>` : ''}
                 ${canManageSettings ? `
@@ -728,6 +787,7 @@
             ${kidsWarnings.map(w => `<div class="grad-warning-item">👶 ${w}</div>`).join('')}
         </div>` : ''}
 
+        <h2 class="grad-section-title">Програма <span>Обрано · ${selectedCount}</span></h2>
         <div class="grad-services-grid">
         ${categoryOrder.map(cat => {
             const items = groups[cat];
@@ -763,17 +823,23 @@
 
         ${renderTimeline(totals)}
 
-        <div class="grad-summary ${belowMin ? 'grad-summary-error' : ''}">
+        </section>
+        <aside class="grad-summary ${belowMin ? 'grad-summary-error' : ''}">
+            <h2 class="grad-section-title">Умови події</h2>
             ${belowMin ? `<div class="grad-error">⚠️ Мінімум ${minPrice} ₴/дитина!</div>` : ''}
             <div class="grad-summary-grid">
                 ${canViewRevenue ? `
                 <div class="grad-summary-item">
-                    <span class="grad-summary-label">👶 Вартість 1 дитина</span>
-                    <span class="grad-summary-value">${formatPrice(totals.totalPerChild)}</span>
+                    <span class="grad-summary-label">У середньому до знижки · 1 дитина</span>
+                    <span class="grad-summary-value">${money(totals.grossTotal / totals.kids)}</span>
                 </div>
                 <div class="grad-summary-item">
-                    <span class="grad-summary-label">💰 Всього (${totals.kids} діт.)</span>
-                    <span class="grad-summary-value grad-summary-main">${formatPrice(totals.totalAll)}</span>
+                    <span class="grad-summary-label">У середньому після знижки · 1 дитина</span>
+                    <span class="grad-summary-value">${money(totals.totalAll / totals.kids)}</span>
+                </div>
+                <div class="grad-summary-item">
+                    <span class="grad-summary-label">Разом · ${totals.kids} діт.</span>
+                    <span class="grad-summary-value grad-summary-main">${money(totals.totalAll)}</span>
                 </div>` : ''}
                 <div class="grad-summary-item">
                     <span class="grad-summary-label">⏱️ Тривалість</span>
@@ -807,7 +873,7 @@
 
             ${canViewRevenue ? `
             <div class="grad-customer-row" id="gradCustomerRow">
-                <label>👤 Клієнт</label>
+                <label for="gradCustomerSearch">Клієнт</label>
                 <div class="grad-customer-search">
                     <input type="text" id="gradCustomerSearch" placeholder="Пошук за ім'ям або телефоном..."
                         oninput="GradPage.searchCustomer(this.value)" autocomplete="off" style="font-size:16px">
@@ -818,11 +884,11 @@
 
             <div class="grad-actions">
                 <button class="grad-btn grad-btn-primary" onclick="GradPage.saveQuote()">
-                    💾 Зберегти
+                    Створити кошик
                 </button>
                 ${canExportGraduationData(true) ? `
                 <button class="grad-btn grad-btn-secondary" onclick="GradPage.generateProposal()">
-                    📄 КП клієнту
+                    Пропозиція клієнту
                 </button>
                 <button class="grad-btn grad-btn-secondary" onclick="GradPage.printProposal()">
                     🖨️ Друк
@@ -830,6 +896,7 @@
                 ` : ''}
             </div>
             ` : ''}
+        </aside>
         </div>`;
 
         container.innerHTML = html;
@@ -974,7 +1041,7 @@
             <label>Кількість дітей:</label>
             <div class="grad-stepper">
                 <button class="grad-stepper-btn" onclick="GradPage.adjustPkgKids(-1)">−</button>
-                <input type="number" id="gradPkgKids" value="${kids}" min="1" max="99"
+                <input type="number" id="gradPkgKids" required value="${kids}" min="1" max="99"
                     onchange="GradPage.recalcPackages()" style="font-size:16px">
                 <button class="grad-stepper-btn" onclick="GradPage.adjustPkgKids(1)">+</button>
             </div>
@@ -1343,19 +1410,54 @@
         modal.style.display = 'flex';
     }
 
+    function quoteOverview(q, statusLabel) {
+        const time = [q.eventStartTime, q.eventEndTime].filter(Boolean).join('–');
+        const date = value => value && Number.isFinite(new Date(value).getTime())
+            ? new Date(value).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' })
+            : 'Дата не вказана';
+        const list = Array.isArray(q.selectedServices) ? q.selectedServices : [];
+        const timing = Array.isArray(q.serviceTiming) ? q.serviceTiming : [];
+        const line = (key, value) => `<div><dt>${key}</dt><dd>${_esc(String(value ?? '—'))}</dd></div>`;
+        const total = canViewGraduationRevenue() && q.totalAll != null
+            ? Number(q.totalAll).toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₴' : '';
+        return `<details class="grad-overview">
+            <summary>Картка події · ${_esc(q.quoteNumber)} · ${_esc(date(q.eventDate))}</summary>
+            <div class="grad-overview-grid">
+                <section><h3>Програма</h3>
+                    <p>${_esc(time) || 'Час ще не погоджено'}</p>
+                    <ol>${(timing.length ? timing : list).map(item => `<li>${_esc([item?.startTime,
+                        item?.name || item?.title || 'Послуга', item?.durationMin ? item.durationMin + ' хв' : '']
+                        .filter(Boolean).join(' · '))}</li>`).join('')}</ol>
+                    <p>Кімната, кухня та спосіб оплати перевіряються у бронюванні.</p>
+                </section>
+                <section><h3>Умови події</h3><dl>
+                    ${line('Статус кошика', q.status === 'booked' && !q.bookingId ? 'Перевірте прив’язку броні' : statusLabel)}
+                    ${line('Бронювання', q.bookingId || 'Не прив’язано')}
+                    ${line('Клієнт', q.customerId ? '№ ' + q.customerId : 'Не вибрано')}
+                    ${line('Кількість дітей', q.kidsCount)}
+                    ${line('Список дипломів', q.diplomaContextText || q.childPack?.name || 'Не вказано')}
+                    ${total ? line('Знижка', (q.discountPercent ?? 0) + '%') + line('Разом', total) : ''}
+                    ${line('Створено', date(q.createdAt))}${line('Оновлено', date(q.updatedAt))}
+                </dl></section>
+            </div>
+        </details>`;
+    }
+
+
     async function renderQuotes(container) {
-        await loadQuotes();
+        const current = viewGuard();
+        if (!await loadQuotes(container, current) || !current()) return;
         const statusLabels = { draft: 'Чернетка', sent: 'Відправлено', approved: 'Погоджено', booked: 'Заброньовано', cancelled: 'Скасовано' };
         const statusColors = { draft: '#9CA3AF', sent: '#3B82F6', approved: '#10B981', booked: '#C9A84C', cancelled: '#EF4444' };
         const statusIcons = { draft: '📝', sent: '📤', approved: '✅', booked: '📅', cancelled: '❌' };
 
         let html = `
         <div class="grad-quotes-filter">
-            <button class="grad-filter-btn active" onclick="GradPage.filterQuotes('',this)">Всі</button>
-            <button class="grad-filter-btn" onclick="GradPage.filterQuotes('draft',this)">📝 Чернетки</button>
-            <button class="grad-filter-btn" onclick="GradPage.filterQuotes('sent',this)">📤 Відправлені</button>
-            <button class="grad-filter-btn" onclick="GradPage.filterQuotes('approved',this)">✅ Погоджені</button>
-            <button class="grad-filter-btn" onclick="GradPage.filterQuotes('booked',this)">📅 Заброньовані</button>
+            <button class="grad-filter-btn active" data-status="" onclick="GradPage.filterQuotes('',this)">Всі</button>
+            <button class="grad-filter-btn" data-status="draft" onclick="GradPage.filterQuotes('draft',this)">📝 Чернетки</button>
+            <button class="grad-filter-btn" data-status="sent" onclick="GradPage.filterQuotes('sent',this)">📤 Відправлені</button>
+            <button class="grad-filter-btn" data-status="approved" onclick="GradPage.filterQuotes('approved',this)">✅ Погоджені</button>
+            <button class="grad-filter-btn" data-status="booked" onclick="GradPage.filterQuotes('booked',this)">📅 Заброньовані</button>
         </div>
         <div class="grad-quotes-list">`;
 
@@ -1364,26 +1466,32 @@
         } else {
             for (const q of quotes) {
                 html += `
-                <div class="grad-quote-row" data-status="${q.status}">
-                    <div class="grad-quote-number">${q.quoteNumber}</div>
+                <article class="grad-quote-pair" data-status="${_esc(q.status)}">
+                <div class="grad-quote-row" data-status="${_esc(q.status)}">
+                    <div class="grad-quote-number">${_esc(q.quoteNumber)}</div>
                     <div class="grad-quote-info">
                         <span>👶 ${q.kidsCount} дітей</span>
                         ${canViewGraduationRevenue() ? `<span>💰 ${formatPrice(q.totalAll)}</span>` : ''}
                     </div>
                     <div class="grad-quote-status" style="color:${statusColors[q.status] || '#999'}">
-                        ${statusIcons[q.status] || ''} ${statusLabels[q.status] || q.status}
+                        ${q.status === 'booked' && !q.bookingId ? 'Перевірити бронь' : _esc(statusLabels[q.status] || q.status)}
                     </div>
                     <div class="grad-quote-date">${new Date(q.createdAt).toLocaleDateString('uk-UA')}</div>
                     <div class="grad-quote-actions">
-                        ${canViewGraduationRevenue() ? `<button class="grad-btn grad-btn-sm" onclick="GradPage.loadQuote(${q.id})">Відкрити</button>` : ''}
+                        ${canViewGraduationRevenue() ? `<button class="grad-btn grad-btn-sm" onclick="GradPage.loadQuote(${q.id})">Взяти склад за основу</button>` : ''}
                         ${q.status !== 'booked' && canExportGraduationData(true) ? `<button class="grad-btn grad-btn-sm" onclick="GradPage.viewProposal(${q.id})">КП</button>` : ''}
                         ${q.status === 'approved' && canViewGraduationRevenue() ? `<button class="grad-btn grad-btn-sm grad-btn-book" onclick="GradPage.convertToBooking(${q.id})">📅 Бронювати</button>` : ''}
                     </div>
-                </div>`;
+                </div>
+                ${quoteOverview(q, statusLabels[q.status] || q.status)}
+                </article>`;
             }
         }
         html += '</div>';
         container.innerHTML = html;
+        const active = Array.from(container.querySelectorAll('.grad-filter-btn')).find(btn =>
+            btn.dataset.status === filterStatus);
+        if (active) filterQuotes(filterStatus, active);
     }
 
     function genderLabel(gender) {
@@ -1423,9 +1531,10 @@
         ];
     }
 
-    async function loadDiplomaRoster(quoteId) {
+    async function loadDiplomaRoster(quoteId, current) {
         if (!quoteId) return { children: [], summary: null };
         const data = await gradApi('GET', `/graduation/quotes/${quoteId}/children`);
+        if (!current()) return;
         diplomaRoster = Array.isArray(data.children) ? data.children : [];
         diplomaSummary = data.summary || null;
         diplomaPack = data.pack || data.quote?.childPack || null;
@@ -1434,7 +1543,8 @@
 
     async function renderDiplomas(container) {
         container.innerHTML = '<div class="grad-empty">Завантаження дипломів...</div>';
-        await loadQuotes();
+        const current = viewGuard();
+        if (!await loadQuotes(container, current) || !current()) return;
         if (!quotes.length) {
             container.innerHTML = `
             <div class="grad-diplomas">
@@ -1454,12 +1564,15 @@
         try {
             const [template] = await Promise.all([
                 gradApi('GET', '/graduation/diploma/template'),
-                loadDiplomaRoster(diplomaQuoteId)
+                loadDiplomaRoster(diplomaQuoteId, current)
             ]);
+            if (!current()) return;
             diplomaTemplate = template;
             const packs = await gradApi('GET', '/graduation/child-packs');
+            if (!current()) return;
             childPacks = Array.isArray(packs) ? packs : [];
         } catch (err) {
+            if (!current()) return;
             container.innerHTML = '<div class="grad-empty">Помилка завантаження дипломного контуру</div>';
             return;
         }
@@ -1483,7 +1596,7 @@
         <div class="grad-diplomas">
             <div class="grad-diploma-hero">
                 <div>
-                    <div class="grad-diploma-kicker">Graduation diploma system</div>
+                    <div class="grad-diploma-kicker">Диплом випускника system</div>
                     <h2>Дипломи випускників</h2>
                     <p>Окремий список дітей, gender-aware побажання, преміальний HTML/SVG шаблон і print/PDF export для конкретного випускного.</p>
                 </div>
@@ -1538,7 +1651,7 @@
                     </div>
                     <div class="grad-diploma-step-actions grad-diploma-output-actions">
                         <button type="button" class="grad-btn grad-btn-sm" onclick="GradPage.generateDiplomaWishes()" ${rosterDisabled}>Автопобажання</button>
-                        <button type="button" class="grad-btn grad-btn-sm grad-btn-primary" onclick="GradPage.previewDiploma()" ${rosterDisabled}>Preview диплом</button>
+                        <button type="button" class="grad-btn grad-btn-sm grad-btn-primary" onclick="GradPage.previewDiploma()" ${rosterDisabled}>Переглянути диплом</button>
                         <button type="button" class="grad-btn grad-btn-sm grad-btn-primary-soft" onclick="GradPage.exportDiplomasPdf()" ${canExportGraduationData() ? rosterDisabled : 'hidden disabled'}>Зберегти всі в PDF</button>
                     </div>
                     <div class="grad-diploma-utility-actions" aria-label="Табличний експорт">
@@ -1890,11 +2003,15 @@
 
     // #46, #47, #48: Analytics tab
     async function renderAnalytics(container) {
+        const current = viewGuard();
         container.innerHTML = '<div class="grad-empty">Завантаження аналітики...</div>';
 
         try {
-            analyticsData = await gradApi('GET', '/graduation/analytics');
+            const data = await gradApi('GET', '/graduation/analytics');
+            if (!current()) return;
+            analyticsData = data;
         } catch (err) {
+            if (!current()) return;
             container.innerHTML = '<div class="grad-empty">Помилка завантаження аналітики</div>';
             return;
         }
@@ -1997,11 +2114,11 @@
                 </div>
                 ${services.map(svc => `
                 <div class="grad-table-row">
-                    <span>${_esc(svc.name)}</span>
-                    <span class="grad-price-badge ${svc.priceType === 'formula' ? 'grad-formula' : 'grad-fixed'}">${_esc(svc.priceType)}</span>
-                    <span>${svc.pricePark || '—'}</span>
-                    <span><strong>${getEffectivePrice(svc)} ₴</strong></span>
-                    <span>${CATEGORY_LABELS[svc.category] || svc.category}</span>
+                    <span data-caption="Назва">${_esc(svc.name)}</span>
+                    <span data-caption="Тип">${svc.priceType === 'formula' ? 'За формулою' : svc.priceType === 'fixed' ? 'Фіксована' : _esc(svc.priceType)}</span>
+                    <span data-caption="Ціна парку">${_esc(String(svc.pricePark ?? '—'))}</span>
+                    <span data-caption="За дитину"><strong>${getEffectivePrice(svc)} ₴</strong></span>
+                    <span data-caption="Категорія">${_esc(CATEGORY_LABELS[svc.category] || svc.category)}</span>
                 </div>`).join('')}
             </div>
 
@@ -2032,7 +2149,8 @@
             fab.className = 'grad-fab';
             fab.onclick = () => saveQuote();
             fab.innerHTML = '💾';
-            fab.title = 'Зберегти кошик';
+            fab.title = 'Створити кошик';
+            fab.setAttribute('aria-label', fab.title);
             document.body.appendChild(fab);
         }
         fab.style.display = selectedServiceIds.size > 1 ? '' : 'none';
@@ -2082,17 +2200,32 @@
     }
 
     function adjustKids(delta) {
+        delete draftFields.gradKidsCount;
         currentKidsCount = Math.max(1, Math.min(99, currentKidsCount + delta));
         recalc();
     }
 
+    function validQuoteFields() {
+        for (const id of ['gradKidsCount', 'gradDiscount']) {
+            const el = document.getElementById(id);
+            if (el && !el.reportValidity()) return false;
+        }
+        return true;
+    }
+
     function updateKids(val) {
+        if (!validQuoteFields()) return;
         currentKidsCount = Math.max(1, Math.min(99, parseInt(val) || 15));
+        const discount = document.getElementById('gradDiscount');
+        if (discount) currentDiscount = Number(discount.value);
         recalc();
     }
 
     function updateDiscount(val) {
+        if (!validQuoteFields()) return;
         currentDiscount = Math.max(0, Math.min(100, parseFloat(val) || 0));
+        const count = document.getElementById('gradKidsCount');
+        if (count) currentKidsCount = Number(count.value);
         recalc();
     }
 
@@ -2104,6 +2237,8 @@
     }
 
     function recalcPackages() {
+        const count = document.getElementById('gradPkgKids');
+        if (count && !count.reportValidity()) return;
         if (currentTab === 'packages') renderCurrentTab();
     }
 
@@ -2136,8 +2271,16 @@
     }
 
     async function selectPackage(slug) {
+        const count = document.getElementById('gradPkgKids');
+        if (count && !count.reportValidity()) return;
+        const requestedCount = getKidsCount();
+        viewRevision++;
+        const current = viewGuard();
         try {
             const pkg = await gradApi('GET', `/graduation/packages/${slug}`);
+            if (!current()) return;
+            delete draftFields.gradKidsCount;
+            currentKidsCount = requestedCount;
             selectedServiceIds.clear();
             for (const svc of pkg.services) selectedServiceIds.add(svc.id);
             autoAddEntry();
@@ -2145,7 +2288,7 @@
             renderCurrentTab();
             showNotification(`Пакет "${pkg.name}" обрано`, 'success');
         } catch (err) {
-            showNotification('Помилка завантаження пакету', 'error');
+            if (current()) showNotification('Помилка завантаження пакету', 'error');
         }
     }
 
@@ -2153,10 +2296,16 @@
     let customerSearchTimer = null;
     async function searchCustomer(query) {
         clearTimeout(customerSearchTimer);
+        const request = ++searchRevision;
+        const current = viewGuard();
+        const hidden = document.getElementById('gradCustomerId');
+        if (hidden) hidden.value = '';
         const results = document.getElementById('gradCustomerResults');
         if (!results) return;
 
-        if (!query || query.length < 2) {
+        results.replaceChildren();
+        results.style.display = 'none';
+        if (!query || query.trim().length < 2) {
             results.style.display = 'none';
             return;
         }
@@ -2164,7 +2313,9 @@
         customerSearchTimer = setTimeout(async () => {
             try {
                 const customers = await gradApi('GET', `/graduation/customers/search?q=${encodeURIComponent(query)}`);
-                if (!customers || customers.length === 0) {
+                if (!current() || request !== searchRevision || !results.isConnected) return;
+                if (!Array.isArray(customers)) throw new Error('Invalid customer search');
+                if (customers.length === 0) {
                     results.innerHTML = '<div class="grad-customer-empty">Не знайдено</div>';
                     results.style.display = 'block';
                     return;
@@ -2181,21 +2332,27 @@
                 });
                 results.style.display = 'block';
             } catch (err) {
-                results.style.display = 'none';
+                if (!current() || request !== searchRevision || !results.isConnected) return;
+                results.textContent = 'Пошук недоступний. Перевірте доступ або повторіть спробу.';
+                results.style.display = 'block';
             }
         }, 300);
     }
 
     function selectCustomer(id, name, phone) {
+        searchRevision++;
         const searchInput = document.getElementById('gradCustomerSearch');
         const hiddenInput = document.getElementById('gradCustomerId');
         const results = document.getElementById('gradCustomerResults');
         if (searchInput) searchInput.value = `${name} (${phone})`;
         if (hiddenInput) hiddenInput.value = id;
+        draftFields.customerId = String(id);
+        draftFields.customer = searchInput?.value || '';
         if (results) results.style.display = 'none';
     }
 
     async function saveQuote() {
+        if (!validQuoteFields()) return;
         if (!guardGraduationRevenue()) return;
         const totals = calcTotals();
         if (selectedServiceIds.size === 0) {
@@ -2233,9 +2390,13 @@
     }
 
     async function loadQuote(id) {
+        viewRevision++;
+        const current = viewGuard();
         if (!guardGraduationRevenue()) return;
         try {
             const quote = await gradApi('GET', `/graduation/quotes/${id}`);
+            if (!current()) return;
+            draftFields = {};
             const svcList = quote.selectedServices || [];
 
             selectedServiceIds.clear();
@@ -2243,22 +2404,23 @@
             autoAddEntry();
 
             currentTab = 'constructor';
-            renderCurrentTab();
-
             currentKidsCount = Math.max(1, parseInt(quote.kidsCount) || 15);
             currentDiscount = Math.max(0, Math.min(100, parseFloat(quote.discountPercent) || 0));
-            graduationEventDate = quote.eventDate ? String(quote.eventDate).slice(0, 10) : '';
+            graduationEventDate = quote.eventDate
+                ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date(quote.eventDate))
+                : '';
             graduationStartTime = quote.eventStartTime || graduationStartTime || '10:00';
             graduationEndTime = quote.eventEndTime || '';
             recalc();
 
-            showNotification(`Кошик ${quote.quoteNumber} завантажено`, 'success');
+            showNotification(`Відкрито склад кошика ${quote.quoteNumber}. Збереження створить окремий кошик.`, 'info');
         } catch (err) {
-            showNotification('Помилка завантаження кошика', 'error');
+            if (current()) showNotification('Помилка завантаження кошика', 'error');
         }
     }
 
     async function generateProposal() {
+        if (!validQuoteFields()) return;
         if (!guardGraduationExport(true)) return;
         const totals = calcTotals();
         if (selectedServiceIds.size === 0) {
@@ -2328,7 +2490,7 @@
         try {
             const result = await gradApi('POST', `/graduation/quotes/${id}/booking`, { date, time, endTime, serviceTiming: buildServiceTiming() });
             showNotification(`Бронювання ${result.bookingId} створено!`, 'success');
-            renderQuotes(document.getElementById('gradContent'));
+            if (currentTab === 'quotes') renderCurrentTab();
         } catch (err) {
             showNotification(err.message || 'Помилка створення бронювання', 'error');
         }
@@ -2434,9 +2596,10 @@
     }
 
     function filterQuotes(status, btn) {
+        filterStatus = status;
         document.querySelectorAll('.grad-filter-btn').forEach(b => b.classList.remove('active'));
         if (btn) btn.classList.add('active');
-        document.querySelectorAll('.grad-quote-row').forEach(row => {
+        document.querySelectorAll('.grad-quote-pair').forEach(row => {
             row.style.display = (!status || row.dataset.status === status) ? '' : 'none';
         });
     }
@@ -2488,10 +2651,17 @@
             canManageGraduationSettings() ? '' : 'none'
         );
         document.querySelector('.grad-tab[data-tab="analytics"]')?.style.setProperty('display', canViewGraduationAnalytics() ? '' : 'none');
-        if (rerender) renderCurrentTab();
+        if (rerender) {
+            if (!canViewGraduationRevenue()) draftFields = {};
+            renderCurrentTab();
+        }
     }
 
     function resetGraduationStateForBusinessContext() {
+        viewRevision++;
+        searchRevision++;
+        filterStatus = '';
+        draftFields = {};
         services = [];
         packages = [];
         quotes = [];
@@ -2518,7 +2688,9 @@
             analyticsData = null;
             return;
         }
+        const version = businessRevision;
         gradApi('GET', '/graduation/analytics').then(data => {
+            if (version !== businessRevision) return;
             analyticsData = data;
         }).catch(() => {});
     }
@@ -2531,6 +2703,7 @@
     }
 
     function init() {
+        document.addEventListener('input', rememberQuoteFields);
         syncGraduationAccessUi();
         loadAll();
 

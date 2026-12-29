@@ -51,7 +51,7 @@ describe('Graduation diploma helper', () => {
     it('renders escaped HTML/SVG diploma document and CSV roster', () => {
         const child = normalizeChildInput({ fullName: '<Марія> Іваненко', gender: 'girl', customWish: '<script>alert(1)</script>' });
         child.id = 1;
-        const html = buildDiplomaDocument([child], null, { quote_number: 'GRAD-TEST' });
+        const html = buildDiplomaDocument([child], null, { quote_number: 'GRAD-TEST', eventDate: '2027-05-28' });
         assert.match(html, /diploma-template-bg/);
         assert.match(html, /\/images\/graduation\/diploma-comic-template\.png/);
         assert.match(html, /@page \{ size: 210mm 297mm; margin: 0mm; \}/);
@@ -71,7 +71,7 @@ describe('Graduation diploma helper', () => {
         assert.doesNotMatch(html, /організатор випускного/);
         assert.doesNotMatch(html, /GRAD-TEST/);
         assert.match(html, /diploma-date/);
-        assert.match(html, />\d{4}<\/div>/);
+        assert.match(html, />2027<\/div>/);
         assert.doesNotMatch(html, /A4 landscape/);
         assert.match(html, /&lt;Марія&gt;/);
         assert.doesNotMatch(html, /<script>alert/);
@@ -134,4 +134,22 @@ describe('Graduation diploma helper', () => {
         assert.match(pdfSource, /NotoSerif-Bold/);
         assert.match(pdfSource, /Nunito-Bold/);
     });
+});
+
+it('uses the Kyiv event year or leaves the year empty', () => {
+    const child = normalizeChildInput({ fullName: 'Приклад' });
+    const render = quote => buildDiplomaDocument([child], null, quote);
+    assert.match(render({ eventDate: '2026-12-31T22:30:00Z' }), /diploma-date">2027</);
+    for (const value of [null, '', 'invalid']) {
+        assert.match(render({ event_date: value }), /diploma-date"><\/div>/);
+    }
+});
+
+it('escapes formula-like text only on CSV output', () => {
+    for (const raw of ['=1+1', '+2', '-3', '@a', '  =5', '\t123', '\r=4', '＝5']) {
+        const entry = { fullName: raw };
+        assert.ok(buildRosterCsv([entry]).includes('"\'' + raw + '"'));
+        assert.equal(entry.fullName, raw);
+    }
+    assert.ok(buildRosterCsv([{ fullName: 'А "Б"' }]).includes('"А ""Б"""'));
 });

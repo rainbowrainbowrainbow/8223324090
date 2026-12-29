@@ -308,6 +308,29 @@ function resolveDiplomaDescription(template = DEFAULT_DIPLOMA_TEMPLATE, quote = 
     return template.subtitleText || DEFAULT_DIPLOMA_TEMPLATE.subtitleText;
 }
 
+// A4 coordinates are fractions of the printed page. Keep text clear of the top illustration.
+const DIPLOMA_BANDS = {
+    title: { y: 0.2, width: 0.49, maxHeight: 0.045 },
+    name: { y: 0.308, width: 0.684, maxHeight: 0.133 },
+    description: { y: 0.456, width: 0.664, maxHeight: 0.12 },
+    wish: { y: 0.59, width: 0.674, maxHeight: 0.11 }
+};
+
+function diplomaYear(quote) {
+    const value = quote?.eventDate ?? quote?.event_date;
+    if (!value || !(typeof value === 'string' || value instanceof Date)) return '';
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return '';
+    return new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Europe/Kyiv' }).format(date);
+}
+
+function diplomaBandsCss() {
+    return Object.entries(DIPLOMA_BANDS).map(([key, box]) =>
+        '.diploma-page .diploma-' + key + ' { left:' + (50 - box.width * 50) + '%; top:' + (box.y * 100)
+        + '%; width:' + (box.width * 100) + '%; max-height:' + (box.maxHeight * 100) + '% !important; height:' + (box.maxHeight * 100) + '%; margin:0; }'
+    ).join('\n');
+}
+
 function buildDiplomaPage(child, template = DEFAULT_DIPLOMA_TEMPLATE, quote = {}) {
     template = template || DEFAULT_DIPLOMA_TEMPLATE;
     const palette = { ...DEFAULT_DIPLOMA_TEMPLATE.palette, ...(template.palette || {}) };
@@ -317,7 +340,7 @@ function buildDiplomaPage(child, template = DEFAULT_DIPLOMA_TEMPLATE, quote = {}
     const description = resolveDiplomaDescription(template, quote);
     const diplomaContextText = resolveDiplomaContextText(quote, child);
     const classLine = diplomaContextText ? `<div class="diploma-text diploma-school">${escHtml(diplomaContextText)}</div>` : '';
-    const displayName = escHtml(child.fullName).replace(/-/g, '&#8209;');
+    const displayName = escHtml(child.fullName);
     const nameLength = String(child.fullName || '').length;
     const nameClass = nameLength > 44 ? ' is-very-long' : (nameLength > 30 ? ' is-long' : '');
     const descriptionLength = String(description || '').replace(/\s+/g, ' ').trim().length;
@@ -327,7 +350,7 @@ function buildDiplomaPage(child, template = DEFAULT_DIPLOMA_TEMPLATE, quote = {}
     const densityClass = descriptionLength + wishLength > 280 ? ' is-copy-dense' : '';
     const sealLogoUrl = layout.sealLogoUrl || DEFAULT_DIPLOMA_TEMPLATE.layout.sealLogoUrl;
     const backgroundImageUrl = layout.backgroundImageUrl || DEFAULT_DIPLOMA_TEMPLATE.layout.backgroundImageUrl;
-    const issueDate = new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Europe/Kyiv' }).format(new Date());
+    const issueDate = diplomaYear(quote);
     const signature = String(template.principalRole || '').trim();
     return `
 <section class="diploma-page${densityClass}" style="--paper:${palette.paper};--ink:${palette.ink};--muted:${palette.muted};--gold:${palette.gold};--gold-soft:${palette.goldSoft};--accent:${palette.accent};">
@@ -396,7 +419,7 @@ html, body { margin: 0; padding: 0; background: #b7f000; color: #123b8f; font-fa
     .diploma-page { width: 210mm !important; height: 297mm !important; margin: 0 !important; border: 0 !important; box-shadow: none !important; page-break-after: always; break-after: page; }
     .diploma-page:last-of-type { page-break-after: auto; break-after: auto; }
 }
-@media (max-width: 900px) {
+@media screen and (max-width: 900px) {
     .diploma-toolbar { position: static; flex-direction: column; align-items: stretch; }
     .diploma-page { width: min(100vw - 20px, 210mm); height: auto; aspect-ratio: 210 / 297; }
     .diploma-title { font-size: clamp(27px, 5.4vw, 43px); }
@@ -411,15 +434,39 @@ html, body { margin: 0; padding: 0; background: #b7f000; color: #123b8f; font-fa
     .diploma-wish.is-very-long, .diploma-page.is-copy-dense .diploma-wish { font-size: clamp(14px, 2.8vw, 21px); }
     .diploma-date, .diploma-school, .diploma-signature { font-size: clamp(14px, 3.1vw, 25px); }
 }
+${diplomaBandsCss()}
+.diploma-page { container-type: inline-size; }
+.diploma-page .diploma-title { font-size: 3.5cqw; }
+.diploma-page .diploma-awarded { font-size: 3.4cqw; }
+.diploma-page .diploma-name { font-size: 6.2cqw; }
+.diploma-page .diploma-name.is-long { font-size: 4.5cqw; }
+.diploma-page .diploma-name.is-very-long { font-size: 3.5cqw; }
+.diploma-page .diploma-description, .diploma-page .diploma-wish { font-size: 3cqw; }
+.diploma-page .diploma-date, .diploma-page .diploma-school, .diploma-page .diploma-signature { font-size: 2.8cqw; }
 </style>
 </head>
 <body>
 <div class="diploma-toolbar">
-    <div><strong>${escHtml(title)}</strong><div>${childList.length} дипломів, A4 portrait</div></div>
+    <div><strong>${escHtml(title)}</strong><div>${childList.length} дипломів, А4 · книжкова орієнтація</div></div>
     <button type="button" onclick="window.print()">Друк / зберегти PDF</button>
 </div>
 ${pages || '<div class="diploma-toolbar"><strong>Немає дітей у списку дипломів</strong></div>'}
-${autoPrint ? '<script>setTimeout(function(){ window.print(); }, 450);</script>' : ''}
+<script>
+function fitDiplomaText() {
+    for (const el of document.querySelectorAll('.diploma-title,.diploma-name,.diploma-description,.diploma-wish')) {
+        el.style.removeProperty('font-size');
+        let size = parseFloat(getComputedStyle(el).fontSize);
+        while (size > 5 && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
+            size -= 0.5;
+            el.style.fontSize = size + 'px';
+        }
+    }
+}
+window.addEventListener('resize', fitDiplomaText);
+window.addEventListener('beforeprint', fitDiplomaText);
+window.addEventListener('afterprint', fitDiplomaText);
+document.fonts.ready.then(() => { fitDiplomaText(); ${autoPrint ? 'window.print();' : ''} });
+</script>
 </body>
 </html>`;
 }
@@ -434,11 +481,11 @@ function pdfText(value) {
     return String(value ?? '').replace(/\s+\n/g, '\n').replace(/\n\s+/g, '\n').trim();
 }
 
-function pdfFontSize(doc, text, width, maxHeight, startSize, minSize, lineGap = 0) {
+function pdfFontSize(doc, text, width, maxHeight, startSize, minSize, lineGap = 0, characterSpacing = 0) {
     let size = startSize;
     while (size > minSize) {
         doc.fontSize(size);
-        const height = doc.heightOfString(text, { width, align: 'center', lineGap });
+        const height = doc.heightOfString(text, { width, align: 'center', lineGap, characterSpacing });
         if (height <= maxHeight) break;
         size -= 1;
     }
@@ -489,7 +536,7 @@ function drawPdfText(doc, text, {
     doc.font(font);
     const finalSize = singleLine
         ? pdfSingleLineFontSize(doc, content, blockWidth, size, minSize, characterSpacing)
-        : pdfFontSize(doc, content, blockWidth, maxBlockHeight, size, minSize, lineGap);
+        : pdfFontSize(doc, content, blockWidth, maxBlockHeight, size, minSize, lineGap, characterSpacing);
     doc.fontSize(finalSize);
     const textOptions = {
         width: blockWidth,
@@ -529,7 +576,7 @@ function drawDiplomaPdfPage(doc, child, template = DEFAULT_DIPLOMA_TEMPLATE, quo
     const wish = child.customWish || child.finalWish || child.autoWish || pickWish(child);
     const description = resolveDiplomaDescription(template, quote);
     const diplomaContextText = resolveDiplomaContextText(quote, child);
-    const issueYear = new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Europe/Kyiv' }).format(new Date());
+    const issueYear = diplomaYear(quote);
     const backgroundPath = localPublicAssetPath(layout.backgroundImageUrl || DEFAULT_DIPLOMA_TEMPLATE.layout.backgroundImageUrl);
     const logoPath = localPublicAssetPath(layout.sealLogoUrl || DEFAULT_DIPLOMA_TEMPLATE.layout.sealLogoUrl);
     const descriptionLength = pdfText(description).replace(/\s+/g, ' ').length;
@@ -543,11 +590,9 @@ function drawDiplomaPdfPage(doc, child, template = DEFAULT_DIPLOMA_TEMPLATE, quo
     }
 
     drawPdfText(doc, title, {
-        y: 0.168,
-        width: 0.8,
+        ...DIPLOMA_BANDS.title,
         size: 32,
-        minSize: 22,
-        maxHeight: 0.07,
+        minSize: 9,
         font: 'DiplomaSerifBlack',
         color: '#174a97',
         characterSpacing: 0.25,
@@ -564,32 +609,26 @@ function drawDiplomaPdfPage(doc, child, template = DEFAULT_DIPLOMA_TEMPLATE, quo
         characterSpacing: 0.15
     });
     drawPdfText(doc, child.fullName, {
-        y: 0.304,
-        width: 0.684,
+        ...DIPLOMA_BANDS.name,
         size: 39,
-        minSize: 24,
-        maxHeight: 0.14,
+        minSize: 9,
         font: 'DiplomaSerifBlack',
         color: '#143f84',
         lineGap: 0,
         characterSpacing: 0.05
     });
     drawPdfText(doc, description, {
-        y: 0.422,
-        width: 0.664,
+        ...DIPLOMA_BANDS.description,
         size: descriptionLength > 170 || denseCopy ? 17 : (descriptionLength > 115 ? 19 : 21),
-        minSize: 14,
-        maxHeight: 0.18,
+        minSize: 9,
         font: 'DiplomaSerifBold',
         color: '#285da9',
         lineGap: 0.6
     });
     drawPdfText(doc, wish, {
-        y: denseCopy ? 0.586 : 0.582,
-        width: 0.674,
+        ...DIPLOMA_BANDS.wish,
         size: wishLength > 155 || denseCopy ? 16 : (wishLength > 105 ? 18 : 21),
-        minSize: 13,
-        maxHeight: 0.16,
+        minSize: 9,
         font: 'NunitoBold',
         color: '#c64818',
         lineGap: 0.8
@@ -720,7 +759,9 @@ ${autoPrint ? '<script>setTimeout(function(){ window.print(); }, 350);</script>'
 }
 
 function csvEscape(value) {
-    const str = String(value ?? '');
+    const raw = String(value ?? '');
+    // CSV quotes only delimit a cell. Prefix risky text before escaping delimiters.
+    const str = /^[\s\u0000-\u001f]*[=+@\-＝＋＠－]|^[\t\r\n]/u.test(raw) ? "'" + raw : raw;
     return `"${str.replace(/"/g, '""')}"`;
 }
 

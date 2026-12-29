@@ -2102,6 +2102,24 @@
         Promise.all([chatLoaded, _loadChatFeatures()]).then(function () {
             if (!_chatActionError) _drainOutbox();
             _scheduleHistorySave();
+            _openSharedToChat();
+        });
+    }
+
+    // Photos, a file or text from the phone's «Поділитися» (js/chat-share.js) go through the same outbox.
+    function _openSharedToChat() {
+        if (typeof ChatShare === 'undefined') return;
+        ChatShare.open({
+            userId: _currentUserId,
+            loadChannels: async function () { return _listedChannels(await _api('GET', '/channels')); },
+            channelTime: _channelSortTime,
+            tooBig: _uploadTooBigMessage,
+            queue: _queueOutboxEntry,
+            deliver: function (channel) {
+                return _selectChannel(_findChannel(channel.id) || channel).catch(function (err) {
+                    console.error('[Chat] Shared chat open error:', err);
+                }).then(_drainOutbox);
+            }
         });
     }
 

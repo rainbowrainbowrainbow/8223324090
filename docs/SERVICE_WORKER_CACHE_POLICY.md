@@ -75,6 +75,15 @@ cache only without an `Authorization` header. `/uploads` and every unknown
 runtime asset path remain network-only, so future private asset locations do
 not become cacheable by accident.
 
+## Shared To The Chat
+
+`chat-manifest.json` declares a `share_target`, so Android offers «Genix Чат» in its share menu. The system
+posts to `/chat-share`; the worker answers it itself and nothing reaches the server. The shared files and text
+wait in the `genix-chat-share` cache, outside the release caches, because the person may have to sign in first.
+`js/chat-share.js` shows them only in the chat after sign-in, binds them to the first account that sees them,
+and deletes them after sending or cancelling. Leftovers are deleted an hour later, when the chat is next
+opened. Files over 10 MB are named but never copied. The worker never sends anything by itself.
+
 ## API GET Cache Allowlist
 
 Only public, non-user-specific GET endpoints may be cached by the Service

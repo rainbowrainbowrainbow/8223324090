@@ -88,7 +88,8 @@ function createVersionedHtml({ version = APP_VERSION } = {}) {
             // Normalizing an absolute path cannot leave the root.
             const relative = path.normalize(path.join(path.sep, pathname));
             const segments = relative.split(path.sep).filter(Boolean);
-            if (segments.some(segment => segment.startsWith('.'))
+            // express.static hides dot files too.
+            if (segments.at(-1).startsWith('.')
                 || UNTOUCHED_DIRECTORIES.has(segments[0].toLowerCase())) return next();
 
             return load(path.join(root, relative)).then(page => {

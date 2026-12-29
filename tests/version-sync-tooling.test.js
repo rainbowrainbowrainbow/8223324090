@@ -105,14 +105,14 @@ test('version sync rejects an incomplete marker pair instead of reporting a part
 });
 
 test('pages keep the token, scripts keep the number', () => {
-    const page = `<link href="${versionedAsset('css/a.css', '1.2.3')}"><script>load('${versionedAsset('/js/b.js', '1.2.2')}')</script>`;
+    const page = `<link href="${versionedAsset('css/base.css', '1.2.3')}"><script>load('${versionedAsset('/js/auth.js', '1.2.2')}')</script>`;
     const token = versionedAsset('', '__APP_VERSION__');
     assert.equal(expectedAssetVersion('index.html', '1.2.4'), '__APP_VERSION__');
     assert.equal(expectedAssetVersion('js/a.js', '1.2.4'), '1.2.4');
 
     const synced = replaceAssetVersions(page, expectedAssetVersion('index.html', '1.2.4'));
     assert.equal(synced.wrong, 2);
-    assert.equal(synced.text, `<link href="css/a.css${token}"><script>load('/js/b.js${token}')</script>`);
+    assert.equal(synced.text, `<link href="css/base.css${token}"><script>load('/js/auth.js${token}')</script>`);
     // A second run finds nothing, so a release leaves the pages alone.
     assert.equal(replaceAssetVersions(synced.text, '__APP_VERSION__').wrong, 0);
 

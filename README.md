@@ -228,7 +228,7 @@ manual health checks against a configured app/database for other scopes.
 
 HTML pages never carry the number in asset addresses. They are written with a token, `css/base.css?v=__APP_VERSION__`, and `middleware/versionedHtml.js` puts the `package.json` version in while serving, both for direct `*.html` addresses and for every `res.sendFile` route. A new page or `<script>` tag uses the token; `npm run check:version` fails on a number there and `npm run version:sync` rewrites it. Scripts, CSS `@import`, `sw.js` and the two visible labels in `index.html` and `dashboard.html` still carry the number, and `version:bump` updates them.
 
-To merge a branch started before the token: merge the commit that added `middleware/versionedHtml.js` into it, run `npm run version:sync`, commit, and then merge as usual. The pages then differ only where the branch really changed them.
+To merge a branch started before the token: merge the parent of the "replace version numbers in pages with the token" commit into it, run `npm run version:sync`, commit, and then merge as usual. The pages then differ only where the branch really changed them.
 
 The active release train follows `package.json`. At this update the current
 package version is `0.77.43`, so mini updates stay on the `0.77.x` patch train

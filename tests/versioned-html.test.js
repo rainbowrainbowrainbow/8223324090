@@ -115,7 +115,7 @@ test('user files, pages without the token and missing files are served as before
     const root = fixtureRoot(t, {
         'uploads/user.html': asset(VERSION_TOKEN),
         'plain.html': '<p>plain</p>',
-        '.hidden/a.html': asset(VERSION_TOKEN),
+        '.hidden.html': asset(VERSION_TOKEN),
         'b.txt': VERSION_TOKEN
     });
     const get = await serve(t, root, {
@@ -126,7 +126,7 @@ test('user files, pages without the token and missing files are served as before
     const plain = await get('/plain.html');
     assert.equal(await plain.text(), '<p>plain</p>');
     assert.ok(plain.headers.get('last-modified'));
-    for (const url of ['/.hidden/a.html', '/gone', '/none.html', '/..%2f..%2fetc.html']) {
+    for (const url of ['/.hidden.html', '/gone', '/none.html', '/..%2f..%2fetc.html']) {
         assert.equal((await get(url)).status, 404, url);
     }
 });

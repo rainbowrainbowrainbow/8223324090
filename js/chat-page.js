@@ -132,7 +132,7 @@
 
     // «@зміна»: how many people it reaches, before it is sent. Null while the members are unknown.
     function _shiftAudience() {
-        if (!_isMemberListKnown()) return null;
+        if (_shiftFailed || !_isMemberListKnown()) return null;
         return Object.keys(_shiftByUser).filter(function (id) {
             return _shiftByUser[id] === true && id !== String(_currentUserId) && _memberIds.ids.has(id);
         }).length;
@@ -140,6 +140,7 @@
 
     function _shiftAudienceText() {
         var count = _shiftAudience();
+        if (_shiftFailed) return 'не вдалося перевірити, хто зараз на зміні';
         if (count === null) return 'усі з цього чату, хто зараз на зміні';
         if (!count) return 'зараз на зміні нікого з цього чату';
         return count + ' ' + _pluralize(count, 'людина', 'людини', 'людей') + ' зараз на зміні';
@@ -158,7 +159,7 @@
         if (!called) return;
         var count = _shiftAudience();
         hint.classList.toggle('is-empty', count === 0);
-        var line = count === 0 ? 'Зараз на зміні нікого з цього чату: @зміна ніхто не отримає' : 'Хто отримає @зміна: ' + _shiftAudienceText();
+        var line = _shiftFailed ? 'Не вдалося перевірити, хто зараз на зміні. @зміна дійде тим, хто на зміні' : count === 0 ? 'Зараз на зміні нікого з цього чату: @зміна ніхто не отримає' : 'Хто отримає @зміна: ' + _shiftAudienceText();
         if (hint.textContent !== line) hint.textContent = line;
     }
 
@@ -2232,15 +2233,23 @@
     if (_sendBtn) {
         var _holdTimer = null;
         var _heldSend = false;
-        _sendBtn.addEventListener('touchstart', function () {
+        var _holdFrom = null;
+        _sendBtn.addEventListener('touchstart', function (e) {
             _heldSend = false;
+            _holdFrom = e.touches[0];
             clearTimeout(_holdTimer);
             _holdTimer = setTimeout(function () { _heldSend = _openSendMenu(); }, 500);
         }, { passive: true });
-        ['touchend', 'touchcancel', 'touchmove'].forEach(function (name) {
+        _sendBtn.addEventListener('touchmove', function (e) {
+            var at = e.touches[0];
+            if (_heldSend || !_holdFrom || Math.hypot(at.clientX - _holdFrom.clientX, at.clientY - _holdFrom.clientY) <= 10) return;
+            clearTimeout(_holdTimer);
+            _heldSend = true; // the finger slid away: neither the menu nor an ordinary message
+        }, { passive: true });
+        ['touchend', 'touchcancel'].forEach(function (name) {
             _sendBtn.addEventListener(name, function (e) {
                 clearTimeout(_holdTimer);
-                if (_heldSend && name === 'touchend') e.preventDefault(); // the finger goes up after the menu opened: nothing is sent
+                if (_heldSend && name === 'touchend') e.preventDefault(); // held or slid: lifting the finger sends nothing
             });
         });
         _sendBtn.addEventListener('contextmenu', function (e) {
@@ -11509,6 +11518,7 @@
     var SHIFT_REFRESH_MS = 5 * 60 * 1000;
     var _shiftByUser = {};
     var _shiftLoadedAt = 0;
+    var _shiftFailed = false; // the last check did not work: nobody knows who is on shift
 
     function _shiftText(userId) {
         var onShift = _shiftByUser[String(userId)];
@@ -11537,10 +11547,12 @@
         try {
             var resp = await _api('GET', '/on-shift');
             _shiftByUser = (resp && resp.onShift) || {};
+            _shiftFailed = Boolean(resp && resp.unavailable);
         } catch (e) {
             _shiftByUser = {}; // an old mark could already be wrong
-            _shiftLoadedAt = 0;
+            _shiftFailed = true;
         }
+        if (_shiftFailed) _shiftLoadedAt = 0;
         _renderShiftMarks();
         _composerRefresh();
     }

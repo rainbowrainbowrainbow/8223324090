@@ -529,7 +529,7 @@ function renderCenterTruth(data) {
             <small>${escapeHtml(data.source?.bookings || 'Дані CRM')}</small>
         </div>
         <div class="center-truth-card${taskClass}">
-            <span>Задачі всієї команди</span>
+            <span>Відкриті задачі</span>
             <strong>${centerCount(tasks.open, 'відкрита', 'відкриті', 'відкритих')}</strong>
             <small>${centerCount(overdue, 'прострочена', 'прострочені', 'прострочених')} · ${dueToday} на сьогодні</small>
         </div>
@@ -1119,7 +1119,7 @@ function renderTasks(tasks, total) {
     if (!container) return;
 
     if (!tasks || tasks.length === 0) {
-        container.innerHTML = centerStateHtml('Немає активних задач', 'Тут з’являються відкриті задачі всієї команди. Виконані й архівні сюди не потрапляють.');
+        container.innerHTML = centerStateHtml('Немає активних задач', 'Тут з’являються відкриті задачі, які ви бачите в розділі задач. Виконані й архівні сюди не потрапляють.');
         return;
     }
 

@@ -1012,6 +1012,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -2101,6 +2106,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -3150,6 +3160,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -4195,6 +4210,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -5253,6 +5273,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -6302,6 +6327,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -7347,6 +7377,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -8411,6 +8446,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -9509,6 +9549,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -10578,6 +10623,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -11623,6 +11673,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -12696,6 +12751,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -13761,6 +13821,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -14859,6 +14924,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -15929,6 +15999,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -17018,6 +17093,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -18251,6 +18331,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -19425,6 +19510,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -20555,6 +20645,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -21704,6 +21799,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -22932,6 +23032,11 @@
           "after": false
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": false
@@ -24132,6 +24237,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -25416,6 +25526,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -26725,6 +26840,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -28074,6 +28194,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "events.unscoped.view",
           "before": false,
           "after": false
         },
@@ -29532,6 +29657,11 @@
           "after": true
         },
         {
+          "action": "events.unscoped.view",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "roadmap.view",
           "before": false,
           "after": true
@@ -30020,6 +30150,11 @@
         },
         {
           "capability": "action:products.menu_image.reconcile",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:events.unscoped.view",
           "before": false,
           "after": true
         },

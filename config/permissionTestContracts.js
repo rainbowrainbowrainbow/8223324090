@@ -406,6 +406,11 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     // access-fix:legacy-roles — begin
     ...legacyRoleActionContracts(),
     // access-fix:legacy-roles — end
+    'events.unscoped.view': actionContract('events.unscoped.view', {
+        frontendScenario: 'no screen reads the event queue',
+        backendScenario: 'events whose business is unknown are listed, counted and retried for the creator only',
+        sensitive: true, testFiles: ['tests/integration/private-data-visibility.integration.test.js']
+    }),
     'roadmap.view': actionContract('roadmap.view', {
         frontendScenario: '«Дорожня карта» appears in the profile menu for the platform owner only',
         backendScenario: 'GET /api/roadmap answers the creator; other roles get 403, a signed-out person 401',

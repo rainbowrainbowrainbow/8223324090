@@ -1607,6 +1607,13 @@ const ACTION_PERMISSIONS = Object.freeze([
     // access-fix:legacy-roles — end
     // Internal product roadmap. To show it to someone else, add the role to defaultRoles of roadmap.view.
     action({
+        key: 'events.unscoped.view', label: 'Бачити службові події без компанії', group: 'system',
+        defaultRoles: ['creator'], risk: 'high', delegable: false, configurable: false, explicitAllow: false, dependsOn: ['manage_settings'],
+        backendConsumers: [source('routes/event-queue.js', "canUseAction(req.user, 'events.unscoped.view')", { enforces: true })],
+        apiConsumers: [api('routes/event-queue.js', 'GET /api/events, /overview, /dead-letter, /rules/log, POST /:id/retry', null, 'Adds the events whose business is unknown to the events of the selected business.')],
+        notes: 'ACCESS-2026-12-29-data-visibility. Certificates and support tickets have no business of their own, so their events are only for the platform owner.'
+    }),
+    action({
         key: 'roadmap.view', label: 'Бачити дорожню карту CRM', group: 'system',
         defaultRoles: ['creator'], risk: 'high', delegable: false, configurable: false, explicitAllow: false,
         frontendConsumers: [source('js/components/sidebar.js', "'roadmap.view'", { enforces: true })],

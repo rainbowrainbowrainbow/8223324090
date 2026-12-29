@@ -60,7 +60,8 @@ function loadEventQueueRouter(pool, publish) {
         loaded: true,
         exports: {
             publish,
-            processEventRules: async () => {}
+            processEventRules: async () => {},
+            retryFailedEvent: async id => (await pool.query('UPDATE event_queue', [id])).rows[0]
         }
     };
     require.cache[authId] = {
@@ -532,6 +533,7 @@ test('event queue deny keeps operational publish and retry available but blocks 
                     }]
                 };
             }
+            if (sql.includes('AS linked')) return { rows: [{ linked: [null] }] };
             throw new Error('Unexpected query: ' + sql);
         }
     };

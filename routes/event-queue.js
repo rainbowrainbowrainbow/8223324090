@@ -3,12 +3,12 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { publish: publishEvent, processEventRules } = require('../services/eventBus');
+const { publish: publishEvent, processEventRules, retryFailedEvent } = require('../services/eventBus');
 const { withLegacyBookingRuleWrite } = require('../services/bookingTaskRuleStore');
 const {
-    isBookingRuleEvent, legacyRuleBusinessSql, legacyConfigBusinessSql, selectLegacyRuleScope, checkLegacyRuleScope, storedBookingRuleContext
+    isBookingRuleEvent, legacyRuleBusinessSql, legacyConfigBusinessSql, selectLegacyRuleScope, checkLegacyRuleScope, storedBookingRuleContext,
+    eventBusinessSql, eventLinksBelongTo
 } = require('../services/legacyBookingRuleScope');
-const { resolveBusinessScope, requireWritableBusinessScope } = require('../services/businessContext');
 const { createLogger } = require('../utils/logger');
 const { isDeepStrictEqual } = require('node:util');
 const { authenticateToken, canUseAction, requireAction } = require('../middleware/auth');
@@ -27,8 +27,16 @@ const executionScopeJoin = `
     LEFT JOIN rule_definitions rule ON rule.id = rel.rule_id
     LEFT JOIN event_queue event ON rel.business_context IS NULL AND event.id = rel.event_id
     LEFT JOIN bookings booking ON booking.id = COALESCE(event.payload->>'booking_id', event.payload->>'bookingId')`;
-const visibleExecutionSql = `(
+// An event is visible in its own business. One whose business is unknown is only for the platform owner.
+const visiblePayloadSql = (req, payload, parameter = '$1') =>
+    `COALESCE(${eventBusinessSql(payload)} = ANY(${parameter}::text[]), ${canUseAction(req.user, 'events.unscoped.view') ? 'TRUE' : 'FALSE'})`;
+const visibleEventSql = (req, table, parameter) => visiblePayloadSql(req, `${table}.payload`, parameter);
+// A failed event moves to the dead letters; its log rows stay with the same readers.
+const executionPayload = `COALESCE(event.payload, (SELECT dead.payload FROM event_dead_letter dead
+    WHERE dead.original_event_id = rel.event_id LIMIT 1))`;
+const visibleExecutionSql = req => `(
     COALESCE(rel.trigger_event, rule.trigger_event, event.event_type, '') NOT LIKE 'booking.%'
+        AND ${visiblePayloadSql(req, executionPayload)}
     OR rel.business_context = ANY($1::text[])
     OR (rel.business_context IS NULL AND booking.id IS NOT NULL AND rule.id IS NOT NULL
         AND COALESCE(event.payload->>'bookingId', booking.id) = booking.id
@@ -37,13 +45,6 @@ const visibleExecutionSql = `(
         AND COALESCE(event.payload->>'businessContext', ${legacyRuleBusinessSql('booking')}) = ${legacyRuleBusinessSql('booking')}
         AND ${legacyRuleBusinessSql('booking')} = ANY($1::text[]))
 )`;
-// The business of an event: of its stored booking first, else what the event itself says.
-// A booking event of an unknown business stays closed.
-const visibleEventSql = (table, parameter) => `COALESCE(COALESCE(
-    (SELECT ${legacyRuleBusinessSql('booking')} FROM bookings booking
-        WHERE booking.id = COALESCE(${table}.payload->>'booking_id', ${table}.payload->>'bookingId')),
-    ${table}.payload->>'business_context', ${table}.payload->>'businessContext'
-) = ANY(${parameter}::text[]), ${table}.event_type NOT LIKE 'booking.%')`;
 const FINANCIAL_EVENT_TOKENS = new Set([
     'amount', 'billing', 'budget', 'cashflow', 'commission', 'cost', 'debt',
     'discount', 'expense', 'fee', 'finance', 'financial', 'gross', 'income',
@@ -323,14 +324,20 @@ router.post('/publish', queueAccess, requirePlainEventPayload, async (req, res) 
         if (rejectFinancialEventWithoutRevenueAccess(
             req, res, event_type, { payload, idempotency_key }
         )) return;
-        let eventPayload = payload;
-        if (isBookingRuleEvent(event_type) && (payload.booking_id != null || payload.bookingId != null || payload.permanent === true)) {
-            const scope = resolveBusinessScope(req);
-            if (!requireWritableBusinessScope(req, res, scope)) return;
-            const bookingContext = await storedBookingRuleContext(pool, payload);
-            if (bookingContext !== scope.activeContext) return res.status(404).json({ error: 'Бронювання не знайдено' });
-            eventPayload = { ...payload, business_context: bookingContext, businessContext: bookingContext };
+        // The business comes from the access of the person, never from the request.
+        const context = req.legacyRuleScope.activeContext;
+        if ([payload.business_context, payload.businessContext].some(stated => stated != null && stated !== context)) {
+            return res.status(403).json({ error: 'Подію можна створити лише у вибраній компанії.' });
         }
+        if (!await eventLinksBelongTo(pool, payload, context)) {
+            return res.status(404).json({ error: 'Пов’язаний запис не знайдено' });
+        }
+        if (isBookingRuleEvent(event_type) && (payload.booking_id != null || payload.bookingId != null || payload.permanent === true)) {
+            if (await storedBookingRuleContext(pool, payload) !== context) {
+                return res.status(404).json({ error: 'Бронювання не знайдено' });
+            }
+        }
+        const eventPayload = { ...payload, business_context: context, businessContext: context };
 
         const event = await publishEvent(event_type, eventPayload, idempotency_key);
         if (!event) {
@@ -350,11 +357,11 @@ router.get('/', queueAccess, shapeReadOnlyEventRevenueText, async (req, res) => 
         const { status, event_type, limit: lim } = req.query;
         let query = 'SELECT * FROM event_queue';
         const params = [req.legacyRuleScope.selectedContexts];
-        const conditions = [visibleEventSql('event_queue', '$1')];
+        const conditions = [visibleEventSql(req, 'event_queue')];
         if (status) { params.push(status); conditions.push(`status = $${params.length}`); }
         if (event_type) { params.push(event_type); conditions.push(`event_type = $${params.length}`); }
         query += ' WHERE ' + conditions.join(' AND ');
-        query += ` ORDER BY created_at DESC LIMIT ${parseInt(lim) || 50}`;
+        query += ` ORDER BY created_at DESC LIMIT ${Math.max(1, parseInt(lim) || 50)}`;
         const result = await pool.query(query, params);
         res.json(result.rows);
     } catch (err) {
@@ -366,6 +373,7 @@ router.get('/', queueAccess, shapeReadOnlyEventRevenueText, async (req, res) => 
 // GET /api/events/overview — queue dashboard
 router.get('/overview', queueAccess, shapeReadOnlyEventRevenueText, async (req, res) => {
     try {
+        const contexts = req.legacyRuleScope.selectedContexts;
         const [queue, deadLetter, rules, executions] = await Promise.all([
             pool.query(`SELECT
                 COUNT(*) FILTER (WHERE status = 'pending') as pending,
@@ -378,8 +386,8 @@ router.get('/overview', queueAccess, shapeReadOnlyEventRevenueText, async (req, 
                 COUNT(*) FILTER (WHERE status = 'processed' AND convergence_status = 'delivered') as delivered,
                 COUNT(*) FILTER (WHERE status = 'processed' AND convergence_status = 'no_action') as no_action,
                 COUNT(*) as total
-             FROM event_queue`),
-            pool.query('SELECT COUNT(*) as count FROM event_dead_letter'),
+             FROM event_queue WHERE ${visibleEventSql(req, 'event_queue')}`, [contexts]),
+            pool.query(`SELECT COUNT(*) as count FROM event_dead_letter WHERE ${visibleEventSql(req, 'event_dead_letter')}`, [contexts]),
             pool.query(`SELECT
                 COUNT(*) FILTER (WHERE is_active) as active,
                 COUNT(*) as total
@@ -389,7 +397,7 @@ router.get('/overview', queueAccess, shapeReadOnlyEventRevenueText, async (req, 
                 COUNT(*) FILTER (WHERE rel.result = 'error') as errors,
                 COUNT(*) as total
              FROM rule_execution_log rel ${executionScopeJoin}
-             WHERE rel.executed_at > NOW() - INTERVAL '24 hours' AND ${visibleExecutionSql}`, [req.legacyRuleScope.selectedContexts])
+             WHERE rel.executed_at > NOW() - INTERVAL '24 hours' AND ${visibleExecutionSql(req)}`, [req.legacyRuleScope.selectedContexts])
         ]);
 
         res.json({
@@ -407,9 +415,10 @@ router.get('/overview', queueAccess, shapeReadOnlyEventRevenueText, async (req, 
 // POST /api/events/:id/retry — retry failed event
 router.post('/:id/retry', queueAccess, async (req, res) => {
     try {
+        if (!/^\d{1,9}$/.test(req.params.id)) return res.status(404).json({ error: 'Подію не знайдено' });
         const queued = await pool.query(
             `SELECT event_type, payload, last_error, idempotency_key
-             FROM event_queue WHERE id = $1 AND status = 'failed' AND ${visibleEventSql('event_queue', '$2')}`,
+             FROM event_queue WHERE id = $1 AND status = 'failed' AND ${visibleEventSql(req, 'event_queue', '$2')}`,
             [req.params.id, req.legacyRuleScope.selectedContexts]
         );
         if (queued.rows.length === 0) {
@@ -417,15 +426,11 @@ router.post('/:id/retry', queueAccess, async (req, res) => {
         }
         const queuedEvent = queued.rows[0];
         if (rejectFinancialEventWithoutRevenueAccess(req, res, queuedEvent.event_type, queuedEvent)) return;
-        const result = await pool.query(
-            `UPDATE event_queue SET status = 'pending', attempts = 0, last_error = NULL, next_retry_at = NULL
-             WHERE id = $1 AND status = 'failed' RETURNING *`,
-            [req.params.id]
-        );
-        if (result.rows.length === 0) {
+        const event = await retryFailedEvent(req.params.id);
+        if (!event) {
             return res.status(404).json({ error: 'Подію не знайдено або вона не в статусі failed' });
         }
-        res.json({ success: true, event: result.rows[0] });
+        res.json({ success: event.status === 'processed', event });
     } catch (err) {
         log.error('Retry event error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -436,7 +441,7 @@ router.post('/:id/retry', queueAccess, async (req, res) => {
 router.get('/dead-letter', queueAccess, shapeReadOnlyEventRevenueText, async (req, res) => {
     try {
         const result = await pool.query(`SELECT * FROM event_dead_letter
-            WHERE ${visibleEventSql('event_dead_letter', '$1')}
+            WHERE ${visibleEventSql(req, 'event_dead_letter')}
             ORDER BY moved_at DESC LIMIT 50`, [req.legacyRuleScope.selectedContexts]);
         res.json(result.rows);
     } catch (err) {
@@ -547,7 +552,7 @@ router.get('/rules/log', requireSettingsManagement, checkLegacyRuleScope, shapeR
         const result = await pool.query(
             `SELECT rel.*
              FROM rule_execution_log rel ${executionScopeJoin}
-             WHERE ${visibleExecutionSql}
+             WHERE ${visibleExecutionSql(req)}
              ORDER BY rel.executed_at DESC LIMIT 100`, [req.legacyRuleScope.selectedContexts]
         );
         res.json(result.rows);

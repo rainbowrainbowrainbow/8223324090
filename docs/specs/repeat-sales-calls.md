@@ -219,6 +219,9 @@ independent reviewer.
   it is recognised by the program name, only when the name is nothing but the game zone (or room)
   and a duration: "Ігрова зона, 2 години". Any other word makes it a party ("День народження в
   ігровій зоні"), and so does a menu or another program attached to the booking.
+- A lesson or a series of lessons is not a party either (the owner left this to the coordinator).
+  It is recognised by the kind of the record, never by the name: `lessonBookingSql` in
+  `services/educationLessonBooking.js`. A party of the same family counts as before.
 - Several cards with the same valid phone inside the Park are one family for the calls
   (`services/customerFamily.js`): one card in the queue with a hint about the other one, one answer
   for the same child, one conversation in the results. Links and records stay on card and child

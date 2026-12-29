@@ -316,6 +316,42 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         assert.deepEqual([...await one.saved(), ...await two.saved()].map(row => row.attempts), [1, 1]);
     });
 
+    await t.test('a lesson is not a party, by the kind of the record; a family with both keeps its party', async () => {
+        const lesson = { mode: 'education_lesson', title: 'QA', groupId: 1, teacherId: '1', seriesId: 'QA-SERIES', seriesSize: 2, seriesIndex: 1 };
+        const kinds = [
+            { extra: { educationLesson: lesson } }, { extra: { education_lesson: { title: 'QA' } } }, { extra: { bookingWorkspace: { lesson } } },
+            { code: 'LESSON' }, { category: 'education' }
+        ];
+        const make = async (f, date, { extra = null, code = null, category = null }, program = 'День народження') => {
+            const id = await f.booking(date, { program });
+            await db.query('UPDATE bookings SET extra_data = $2::jsonb, program_code = $3, category = $4 WHERE id = $1', [id, extra && JSON.stringify(extra), code, category]);
+        };
+        const items = async f => (await calls.getBirthdayCallResults(db, { from: real, to: real })).items.filter(item => item.customerId === f.id).length;
+        for (const kind of kinds) {
+            const label = JSON.stringify(kind);
+            const pupil = await family([kid('Alpha', 20)]);
+            for (const days of [-60, -53, 19, 26]) await make(pupil, addDays(real, days), kind);
+            const { cards, questions } = await pupil.queue();
+            assert.deepEqual([cards.length, cards[0]?.temperature, cards[0]?.lastParty, cards[0]?.pastParties, questions.length], [1, 'cold', null, 0, 0], label);
+            await pupil.say('thinking', { callbackOn: addDays(real, 5) });
+            await make(pupil, addDays(real, 33), kind);
+            assert.equal(await items(pupil), 0, label);
+            const guest = await family([kid('Alpha', 20)]);
+            for (const days of [-200, -60, 19]) await make(guest, addDays(real, days), kind);
+            await guest.booking(addDays(real, -200), { program: 'QA Party' });
+            const [card] = (await guest.queue()).cards;
+            assert.deepEqual([card.temperature, card.lastParty, card.pastParties], ['warm', { date: addDays(real, -200), program: 'QA Party' }, 1], label);
+            await guest.booking(addDays(real, 19), { program: 'Урок магії' });
+            assert.deepEqual(await guest.due(), [], `${label}: a party on the day of a lesson still answers for the child`);
+        }
+        // The name alone, and an empty lesson block that the booking form leaves, mean nothing.
+        for (const extra of [null, { educationLesson: null, bookingWorkspace: { lesson: {} } }]) {
+            const f = await family([kid('Alpha', 20)]);
+            await make(f, addDays(real, 19), { extra, code: 'КВ1', category: 'quest' }, 'Заняття в школі магії');
+            assert.deepEqual(await f.due(), [], JSON.stringify(extra));
+        }
+    });
+
     await t.test('a visit is only the game zone and its duration, in any database locale', async () => {
         const visit = ['Ігрова зона', 'ІГРОВА ЗОНА', ' ігрова кімната ', 'Iгрова зона', 'Ігрова зона 2 год', 'Ігрова зона (1,5 години)', 'Ігрова зона — 120 хв.', '2 години ігрової зони'];
         const party = ['День народження в ігровій зоні', 'Квест + ігрова зона', 'Ігрова зона + квест', 'Ігрова програма', 'Ігрова зона, день народження', 'Ігрова зона Марко', ''];

@@ -13,6 +13,7 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { birthdayChildrenSql, activeBirthdayChildSql } = require('./customerBirthdaySegments');
 const { ageOnDate, birthdayInYear, daysUntilBirthday, daysUntilBirthdaySql, kyivDate } = require('./birthdayDates');
 const { childIdentityName } = require('./customerChildren');
+const { lessonBookingSql } = require('./educationLessonBooking');
 const { familyPhoneSql, familyCardsSql, sameBusinessSql, findFamily } = require('./customerFamily');
 
 const BIRTHDAY_CALLS_CONTEXT = DEFAULT_BUSINESS_CONTEXT;
@@ -166,13 +167,13 @@ async function loadRows(query, { businessContext, today, leadDays, family }) {
 
 /**
  * What counts as a party, for the queue, for "warm" and for the results: a root booking that
- * still stands and is not a plain game zone visit. A visit has no code of its own in bookings,
+ * still stands and is neither a lesson nor a plain game zone visit. A visit has no code of its own in bookings,
  * only the name typed by a manager; with a menu or with anything else attached it is a party.
  */
 function partySql(alias, contextParam) {
     const visit = row => `COALESCE(${row}.program_name, '') ~ '${GAME_ZONE_NAME}'`;
     return `LOWER(BTRIM(${alias}.status)) IN ('confirmed', 'preliminary') AND NULLIF(BTRIM(${alias}.linked_to), '') IS NULL
-        AND ${sameBusinessSql(alias, contextParam)}
+        AND ${sameBusinessSql(alias, contextParam)} AND NOT (${lessonBookingSql(alias)})
         AND NOT (${visit(alias)} AND COALESCE(UPPER(BTRIM(${alias}.program_code)), '') <> 'KITCHEN'
             AND COALESCE(${alias}.extra_data #>> '{bookingWorkspace,scenario}', '') NOT IN ('kitchen_only', 'event_kitchen')
             AND NOT EXISTS (SELECT 1 FROM bookings part WHERE part.linked_to = ${alias}.id

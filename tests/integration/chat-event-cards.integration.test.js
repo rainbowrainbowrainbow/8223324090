@@ -83,10 +83,12 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         const { rows: [limited] } = await db.query('SELECT message_id FROM chat_event_card_messages WHERE card_id = $1 AND limited', [mainCard.id]);
         for (const [name, allowed] of [['waiter', true], ['security', false]]) {
             const person = people[name];
+            await db.query('INSERT INTO chat_mentions (message_id, user_id) VALUES ($1, $2)', [limited.message_id, person.id]);
             const channel = (await api(person, 'GET', '/api/chat/channels')).data.find(item => Number(item.id) === Number(general.id));
             const label = what => `${name}: ${what}`;
             assert.equal(channel.lastMessageContent === 'Зміна у святі', allowed, label('preview'));
             assert.equal(Number(channel.unreadCount) > 0, allowed, label('unread in the list'));
+            assert.equal(channel.unreadMentions.some(item => Number(item.id) === limited.message_id), allowed, label('the «@» sign'));
             const unread = (await api(person, 'GET', '/api/chat/unread')).data.channels[general.id];
             assert.equal(Number(unread || 0) > 0, allowed, label('badge'));
             const found = (await api(person, 'GET', '/api/chat/search?q=' + encodeURIComponent('Зміна у святі'))).data;

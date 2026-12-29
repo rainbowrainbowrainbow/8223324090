@@ -162,7 +162,7 @@
     }
 
     /**
-     * deps: api(method, path, body), notify(text, type), grow() after a card changed its height,
+     * deps: api(method, path, body), notify(text, type), grow(element, change) runs a change of height and keeps the feed in place,
      *       header (element for the strip), messages (the feed), canSetRules().
      */
     function create(deps) {
@@ -203,16 +203,10 @@
         }
 
         function paint(id) {
-            var feed = deps.messages;
             var state = stateOf(id);
             boxesOf(id).forEach(function (box) {
-                // A card that grows above the visible part must not push the text the person reads.
-                var above = feed && feed.contains(box) && box.getBoundingClientRect().bottom < feed.getBoundingClientRect().top;
-                var before = box.offsetHeight;
-                fill(box, state);
-                if (above && !win.CSS?.supports?.('overflow-anchor', 'auto')) feed.scrollTop += box.offsetHeight - before;
+                deps.grow(box, function () { fill(box, state); });
             });
-            if (deps.grow) deps.grow();
         }
 
         function want(ids, delay) {
@@ -292,8 +286,7 @@
                 if (request !== header.request) return;
                 header.failures = 0;
                 header.event = data && data.event;
-                paintHeader();
-                if (deps.grow) deps.grow();
+                deps.grow(null, paintHeader);
             } catch (error) {
                 if (request !== header.request) return;
                 if (error.status === 403 || error.status === 404) { header.event = null; paintHeader(); return; }

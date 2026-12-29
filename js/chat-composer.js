@@ -68,6 +68,7 @@
                 username: reply.username || '',
                 content: String(reply.content || '').slice(0, MAX_QUOTE)
             };
+            if (reply.quote) entry.reply.quote = reply.quote;
         }
         return entry;
     }
@@ -75,7 +76,7 @@
     // Same content, same signature: the time of saving does not make a draft different.
     function signature(entry) {
         if (!entry) return '';
-        return JSON.stringify([entry.text || '', entry.fileName || '', entry.reply ? String(entry.reply.id) : '']);
+        return JSON.stringify([entry.text || '', entry.fileName || '', entry.reply ? String(entry.reply.id) + (entry.reply.quote ? ' ' + entry.reply.quote : '') : '']);
     }
 
     // Short name of a draft version for the "line" of an entry.
@@ -99,6 +100,7 @@
         var session = options.session || null; // this tab only: the unresolved side of a conflict
         var now = options.now || Date.now;
         var getUserId = options.getUserId || function () { return null; };
+        var onChange = options.onChange || function () {}; // a draft may read differently now
         var states = Object.create(null);
         var bases = Object.create(null); // key -> signature this tab last saw in the bucket
         var lines = Object.create(null); // key -> versions this tab's draft grew from
@@ -238,9 +240,29 @@
             return 'conflict';
         }
 
-        return {
+        var store = {
             channelKey: channelKey,
             threadKey: threadKey,
+
+            /**
+             * What the chat list shows, { key: { text, fileName } }: this tab's own draft, or a newer
+             * one of another tab. Reads only. A quote without a word is no draft to show.
+             */
+            drafts: function () {
+                var id = ensureUser();
+                var bucket = id ? readMap(storage, storageKey(id)) : {};
+                var result = {};
+                Object.keys(bucket).concat(Object.keys(states)).forEach(function (key) {
+                    if (result[key]) return;
+                    var stored = usable(bucket[key]) ? bucket[key] : null;
+                    var mine = toEntry(states[key], 0);
+                    var entry = mine && signature(mine) !== bases[key] ? mine : stored;
+                    if (entry && (entry.text.trim() || entry.fileName)) {
+                        result[key] = { text: entry.text.trim(), fileName: entry.fileName || '' };
+                    }
+                });
+                return result;
+            },
 
             /**
              * Saves the state of one conversation. An empty state removes the entry.
@@ -355,6 +377,15 @@
             emptyState: emptyState,
             isEmptyState: isEmptyState
         };
+        ['save', 'resolve', 'clear', 'clearAll'].forEach(function (name) {
+            var act = store[name];
+            store[name] = function () {
+                var result = act.apply(store, arguments);
+                onChange();
+                return result;
+            };
+        });
+        return store;
     }
 
     return {

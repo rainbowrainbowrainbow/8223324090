@@ -78,7 +78,9 @@
         win.addEventListener('pointerdown', staying, true);
         win.addEventListener('keydown', staying, true);
 
-        return Object.freeze({ sync, closeTop });
+        const openNames = () => layers.filter((layer) => layer.isOpen()).map((layer) => layer.name);
+
+        return Object.freeze({ sync, closeTop, openNames });
     }
 
     return Object.freeze({ create });

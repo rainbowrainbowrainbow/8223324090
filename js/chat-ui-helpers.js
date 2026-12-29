@@ -158,6 +158,36 @@
         ].filter(function (row) { return row[1]; }).map(function (row) { return row[0]; });
     }
 
+    var QUOTE_PART_MAX = 300;
+    // After these a full stop ends no sentence.
+    var ABBREVIATION = /(?:^|[\s(])(?:м|вул|просп|пл|буд|кв|ст|р|тел|ім|обл|див|напр|т|д)\.$/i;
+
+    /** The quoted piece as it is stored, or '' when the text does not contain it (any more). */
+    function quotedPart(text, part) {
+        if (typeof part !== 'string') return '';
+        var flat = function (value) { return String(value == null ? '' : value).replace(/\s+/g, ' ').trim(); };
+        // Half of an emoji at the cut cannot be stored.
+        var piece = flat(part).slice(0, QUOTE_PART_MAX).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '').trim();
+        return piece && flat(text).indexOf(piece) !== -1 ? piece : '';
+    }
+
+    /** Sentences and lines of a message, in order: what a person can quote by itself. */
+    function textParts(text) {
+        var parts = [];
+        String(text == null ? '' : text).split(/\n+/).forEach(function (line) {
+            var from = 0;
+            line.replace(/[.!?…]+["»”)]*\s+/g, function (end, at) {
+                var part = line.slice(from, at + end.length).trim();
+                if (ABBREVIATION.test(part)) return end;
+                parts.push(part);
+                from = at + end.length;
+                return end;
+            });
+            parts.push(line.slice(from).trim());
+        });
+        return parts.filter(function (part) { return /[^\s.!?…*_~`-]/.test(part); });
+    }
+
     // The one rule for "@login", used by the server (who is notified) and the page (what is
     // highlighted). Dots and hyphens belong to the login only between its letters, so the full
     // stop or the dash that ends a sentence stays outside: "@test.manager." -> "test.manager".
@@ -190,6 +220,14 @@
         });
     }
 
+    /** The «@» list: a login, or a name whose first, last or any other word starts with what was typed. */
+    function mentionMatches(user, query) {
+        var typed = String(query || '').toLocaleLowerCase('uk-UA').replace(/[ʼ’`]/g, "'");
+        var name = String(user.displayName || '').toLocaleLowerCase('uk-UA').replace(/[ʼ’`]/g, "'").trim();
+        return String(user.username || '').toLowerCase().indexOf(typed) === 0 ||
+            (' ' + name).indexOf(' ' + typed) !== -1;
+    }
+
     // Names are stored both ways: «Коваль Сергій» on staff cards, «Сергій Коваль» on old accounts.
     // Where the card keeps the parts they decide; otherwise a known first name does.
     var FIRST_NAMES = (' адам аліна аліса алла альбіна анастасія анатолій ангеліна андрій анжела анна антон антоніна аріна ' +
@@ -210,8 +248,11 @@
         'слава соня стас тоня тома федя юра яся яр ').replace(/[ʼ’`]/g, "'");
     var PATRONYMIC_RE = /(?:ович|йович|івна|ївна|льович|ич)$/i;
 
+    // A double name («Анна-Марія») is a first name when both of its halves are.
     function isFirstName(word) {
-        return FIRST_NAMES.indexOf(' ' + String(word).toLowerCase().replace(/[ʼ’`]/g, "'") + ' ') !== -1;
+        return String(word).toLowerCase().replace(/[ʼ’`]/g, "'").split('-').every(function (part) {
+            return !!part && FIRST_NAMES.indexOf(' ' + part + ' ') !== -1;
+        });
     }
 
     /** «Сергій К.»: the first name and the first letter of the family name. */
@@ -261,6 +302,7 @@
         nameMentions: nameMentions,
         mentionedLogins: mentionedLogins,
         highlightMentions: highlightMentions,
+        mentionMatches: mentionMatches,
         kyivWallToDate: kyivWallToDate,
         dateToKyivWall: dateToKyivWall,
         kyivTomorrowAt: kyivTomorrowAt,
@@ -269,6 +311,8 @@
         fileTypeLabel: fileTypeLabel,
         stripPlaceholders: stripPlaceholders,
         canPinMessage: canPinMessage,
-        messageMenuActions: messageMenuActions
+        messageMenuActions: messageMenuActions,
+        quotedPart: quotedPart,
+        textParts: textParts
     };
 }));

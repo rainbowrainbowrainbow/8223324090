@@ -93,7 +93,9 @@ const MODES = {
     hr: ['tests/integration/hr-disposable.integration.test.js', 'tests/integration/staff-substitution-actual-db.integration.test.js'],
     'staff-deletion': ['tests/integration/park-hr-staff-deletion-migrated.test.js'],
     'job-instructions': ['tests/integration/job-instructions.test.js'],
+    'data-visibility': ['tests/integration/private-data-visibility.integration.test.js'],
     permissions: [
+        'tests/integration/private-data-visibility.integration.test.js',
         'tests/integration/permission-capabilities.integration.test.js',
         'tests/integration/timeline-membership-postgres.test.js',
         'tests/integration/park-training-workflow.test.js',

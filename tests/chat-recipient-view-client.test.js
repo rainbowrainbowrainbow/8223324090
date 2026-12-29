@@ -625,3 +625,51 @@ describe('message menu and reactions window', () => {
         assert.equal(chat.$('.chat-emoji-picker'), null);
     });
 });
+
+describe('automatic messages of a shared chat are quiet', () => {
+    const auto = (id, seq, extra = {}) => message(id, seq, { isBot: true, automatic: true, username: 'system', ...extra });
+
+    it('no count, banner or sound; a person after them counts as always', async () => {
+        const chat = loadChat();
+        const told = [];
+        chat.window.showNotification = (text) => told.push(text);
+        chat.window.SoundEngine.incomingMessage = (event) => told.push('sound ' + event.id);
+        const other = channel(8);
+        const personal = channel(9, { isDm: true });
+        chat.hooks.setChannels([channel(7), other, personal]);
+        await openChannel(chat, chat.hooks.channels()[0], [message(1, 1)]);
+        chat.event('chat:message', { message: auto(20, 4, { channelId: 8, content: 'Нове бронювання' }) });
+        assert.deepEqual([other.unreadCount, other.lastMessageContent, told], [0, 'Нове бронювання', []]);
+        chat.event('chat:message', { message: message(21, 5, { channelId: 8 }) });
+        assert.equal(other.unreadCount, 1);
+        assert.equal(told.length, 2, 'a sound and a banner');
+        chat.event('chat:delete', { channelId: 8, messageId: 20, seq: 4, userId: OTHER, automatic: true, preview: {} });
+        assert.equal(other.unreadCount, 1, 'it was never counted');
+        chat.event('chat:message', { message: auto(22, 1, { channelId: 9 }) });
+        assert.equal(personal.unreadCount, 1, 'a personal chat counts everything');
+    });
+
+    it('the open chat of a person who is away does not count them either', async () => {
+        const chat = loadChat();
+        const ch = channel(7);
+        await openChannel(chat, ch, [message(1, 1)]);
+        chat.screen.focused = false;
+        chat.event('chat:message', { message: auto(2, 2) });
+        assert.ok(chat.bubble(2));
+        assert.equal(ch.unreadCount, 0);
+    });
+
+    it('opening leads to what a person wrote, also far above the automatic ones', async () => {
+        const chat = loadChat();
+        const recent = Array.from({ length: 50 }, (_, index) => auto(100 + index, 100 + index));
+        chat.route('GET', /\/messages\?limit=100&before=100$/, () => [200, [message(48, 48), auto(49, 49), message(50, 50), auto(51, 51)]]);
+        await chat.session(ME, null, { pilot: true, features: { offlineHistory: true, openAtFirstUnread: true } });
+        chat.route('GET', /\/api\/chat\/channels\/7\/messages$/, () => [200, recent]);
+        const ch = channel(7, { lastReadSeq: 48, unreadCount: 1 });
+        chat.hooks.setChannels([ch]);
+        await chat.hooks.selectChannel(ch);
+        await chat.flush();
+        const divider = chat.$('.chat-unread-divider');
+        assert.equal(divider && divider.nextElementSibling.dataset.messageId, '50');
+    });
+});

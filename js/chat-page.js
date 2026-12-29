@@ -1257,6 +1257,25 @@
         }
     }
 
+    // The search of the CRM leads to one message. It leaves the address at once: a reload opens just the chat.
+    function _takeUrlMessage() {
+        try {
+            var url = new URL(window.location.href);
+            var hit = {
+                id: _toPositiveId(url.searchParams.get('messageId')),
+                channelId: _toPositiveId(url.searchParams.get('channelId')),
+                seq: _toPositiveId(url.searchParams.get('seq')),
+                threadRootId: _toPositiveId(url.searchParams.get('threadRootId'))
+            };
+            if (!hit.id) return null;
+            ['messageId', 'seq', 'threadRootId'].forEach(function (name) { url.searchParams.delete(name); });
+            window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+            return hit.channelId ? hit : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
     // The address always names the open conversation, so a reload, a bookmark or a copied
     // address returns to it. The entry is replaced, not added: Back belongs to ChatLayers.
     var _urlFollowsChat = false;
@@ -1631,6 +1650,7 @@
         var height = list.clientHeight;
         new ResizeObserver(function () {
             var wasAtEnd = list.scrollHeight - list.scrollTop - height < NEAR_BOTTOM_PX;
+            if (_heldJump) { height = list.clientHeight; _showHeldJump(); return; }
             if (list.clientHeight < height && wasAtEnd) list.scrollTop = _stayAtEnd ? list.scrollHeight : list.scrollTop + height - list.clientHeight;
             height = list.clientHeight;
         }).observe(list);
@@ -3752,6 +3772,7 @@
         if (!el || !sameChat()) return false;
         document.querySelectorAll('.chat-message.search-highlight').forEach(function (m) { m.classList.remove('search-highlight'); });
         el.classList.add('search-highlight');
+        _holdJump(messageId);
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         setTimeout(function () { el.classList.remove('search-highlight'); }, 3500);
         return true;
@@ -6177,6 +6198,7 @@
     var _messagesEl = document.getElementById('chatMessages');
     if (_scrollBottomBtn && _messagesEl) {
         _scrollBottomBtn.addEventListener('click', function () {
+            _releaseJump();
             _messagesEl.scrollTop = _messagesEl.scrollHeight;
             _scrollBottomBtn.classList.remove('visible');
         });
@@ -6674,7 +6696,9 @@
             var assistantChannel = await _ensureAssistantDialogChannelFromBridge(_channels);
             var initialChannel = assistantChannel || _resolveInitialChannelTarget(_channels);
             if (initialChannel) {
+                var linked = _takeUrlMessage();
                 await _selectChannel(initialChannel);
+                if (linked && String(linked.channelId) === String(initialChannel.id)) await _openSearchHit(linked);
             } else {
                 _renderDialogEmptyState(_getInitialDialogEmptyState(_channels));
             }
@@ -7106,6 +7130,7 @@
         // Load messages
         try {
             var messages = await _api('GET', '/channels/' + channel.id + '/messages');
+            if (sameChat() && _chatFeatureOn('openAtFirstUnread')) messages = await _withFirstUnread(channel.id, messages, openReadSeq, openUnread);
             if (!sameChat()) return;
             _showingCachedHistory = false;
             _renderMessages(messages || []);
@@ -7227,6 +7252,7 @@
         _showOutboxForChannel();
 
         // Scroll to bottom
+        _releaseJump();
         container.scrollTop = container.scrollHeight;
         _feedTop = container.scrollTop;
         _stayAtEnd = true;
@@ -7238,15 +7264,65 @@
     var _feedTop = 0;
     function _keepEndWhileMediaLoads(list) {
         list.addEventListener('scroll', function () {
+            if (_watchHeldJump()) { _feedTop = list.scrollTop; return; }
             if (list.scrollHeight - list.scrollTop - list.clientHeight < 8) _stayAtEnd = true;
             else if (list.scrollTop < _feedTop - 1) _stayAtEnd = false;
             _feedTop = list.scrollTop;
         }, { passive: true });
         ['load', 'loadedmetadata', 'error'].forEach(function (name) {
             list.addEventListener(name, function () {
+                if (_showHeldJump()) return;
                 if (_stayAtEnd) list.scrollTop = list.scrollHeight;
             }, true);
         });
+        // The person moves the list: from now on it is theirs.
+        ['wheel', 'touchmove'].forEach(function (name) { list.addEventListener(name, _releaseJump, { passive: true }); });
+        list.addEventListener('mousedown', function (e) { if (e.target === list || e.button === 1) _releaseJump(); });
+        document.addEventListener('keydown', function (e) {
+            if (_heldJump && SCROLL_KEYS.indexOf(e.key) >= 0 && !e.target.closest('input,textarea,select,[contenteditable="true"]')) _releaseJump();
+        });
+    }
+
+    // The message somebody jumped to (search, a link, a quote, a pinned one, a mention) stays in the middle while photos
+    // around it get their height, until the person scrolls or the list goes to its end for another reason.
+    var _heldJump = null; // { id, settled, size }
+    var SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
+    function _holdJump(messageId) {
+        _heldJump = { id: messageId, settled: false, size: '' };
+        _stayAtEnd = false;
+    }
+    function _releaseJump() {
+        if (!_heldJump) return;
+        // Only the start of a smooth jump may still be at the end: that is not staying there.
+        _stayAtEnd = _heldJump.settled && _messagesEl.scrollHeight - _messagesEl.scrollTop - _messagesEl.clientHeight < 8;
+        _heldJump = null;
+    }
+    // Where the list stands with that message in the middle; null when it is not in the list any more.
+    function _heldJumpTop() {
+        var el = _messagesEl.querySelector('.chat-message[data-message-id="' + String(_heldJump.id).replace(/"/g, '') + '"]');
+        if (!el) return null;
+        var box = el.getBoundingClientRect();
+        var top = _messagesEl.scrollTop + box.top - _messagesEl.getBoundingClientRect().top - _messagesEl.clientTop - (_messagesEl.clientHeight - box.height) / 2;
+        return Math.max(0, Math.min(top, _messagesEl.scrollHeight - _messagesEl.clientHeight));
+    }
+    function _showHeldJump() {
+        var top = _heldJump ? _heldJumpTop() : null;
+        if (top === null) { _releaseJump(); return false; }
+        // `instant` also ends a smooth scroll that aims at the old place.
+        _messagesEl.scrollTo({ top: top, behavior: 'instant' });
+        return true;
+    }
+    // A scroll of the list. Once the message was reached, a move with nothing resized is the person's, however they made it
+    // (a screen reader sends no wheel and no touch).
+    function _watchHeldJump() {
+        var top = _heldJump ? _heldJumpTop() : null;
+        if (top === null) { _releaseJump(); return false; }
+        var size = _messagesEl.scrollHeight + 'x' + _messagesEl.clientHeight;
+        if (Math.abs(_messagesEl.scrollTop - top) <= 2) _heldJump.settled = true;
+        else if (_heldJump.settled && size === _heldJump.size) { _releaseJump(); return false; }
+        else if (size !== _heldJump.size) _heldJump.settled = false;
+        _heldJump.size = size;
+        return true;
     }
     if (_messagesEl) _keepEndWhileMediaLoads(_messagesEl);
 
@@ -7257,6 +7333,7 @@
         var before = list && el ? el.getBoundingClientRect() : null;
         var above = Boolean(before) && !_stayAtEnd && before.bottom <= list.getBoundingClientRect().top;
         change();
+        if (_showHeldJump()) return;
         if (list && _stayAtEnd) list.scrollTop = list.scrollHeight;
         else if (above) {
             var moved = el.getBoundingClientRect().bottom - before.bottom;
@@ -8156,6 +8233,7 @@
         textDiv.textContent = text;
         el.appendChild(textDiv);
         container.appendChild(el);
+        _releaseJump();
         container.scrollTop = container.scrollHeight;
     }
 
@@ -8234,6 +8312,7 @@
         var check = el.querySelector('.chat-read-check');
         if (check) { check.textContent = '🕓'; _setReceiptLabel(check, 'Надсилаємо'); check.className = 'chat-read-check pending'; }
         container.appendChild(el);
+        _releaseJump();
         container.scrollTop = container.scrollHeight;
         return el;
     }
@@ -8289,8 +8368,8 @@
         var holdView = _shouldHoldView(container, msg);
         container.insertBefore(msgEl, place);
         if (place) _regroup(place);
-        if (holdView) _noteNewWhileAway();
-        else container.scrollTop = container.scrollHeight;
+        if (holdView) { if (!_isQuietMessage(msg)) _noteNewWhileAway(); }
+        else { _releaseJump(); container.scrollTop = container.scrollHeight; }
 
         _addLinkPreviews(msgEl);
         _noteChannelLastMessage(msg);
@@ -10009,13 +10088,13 @@
             // Delivered is not read: nobody is looking, or the person reads higher up.
             var openChannel = _findChannel(msg.channelId);
             if (openChannel && !isRepeat && _pendingReadSeq) {
-                openChannel.unreadCount = (Number(openChannel.unreadCount) || 0) + 1;
+                if (!_isQuietMessage(msg)) openChannel.unreadCount = (Number(openChannel.unreadCount) || 0) + 1;
                 _scheduleChannelsRender();
             }
         } else {
             var ch = _findChannel(msg.channelId);
             if (ch) {
-                if (!isOwnMsg) ch.unreadCount = (ch.unreadCount || 0) + 1;
+                if (!isOwnMsg && !_isQuietMessage(msg)) ch.unreadCount = (ch.unreadCount || 0) + 1;
                 _noteChannelLastMessage(msg);
                 _scheduleChannelsRender();
             } else {
@@ -10025,9 +10104,16 @@
             if (isOwnMsg) return;
         }
 
-        if (isRepeat) return;
+        if (isRepeat || _isQuietMessage(msg)) return;
         _soundIncoming(msg);
         _showIncomingNotice(msg.channelId, msg.id, false, msg.displayName || msg.username, Boolean(msg.metadata && msg.metadata.forwarded));
+    }
+
+    // Automatic messages of shared chats come without sound, banner and count (services/chatAutomatic.js).
+    function _isQuietMessage(msg) {
+        if (!msg || !msg.automatic) return false;
+        var ch = _findChannel(msg.channelId);
+        return !(ch && (ch.isDm || ch.type === 'assistant'));
     }
 
     // Only live deliveries, never history or catch-up. Keep private message text out of banners.
@@ -10391,7 +10477,7 @@
         if (payload.preview && typeof payload.preview === 'object') _applyChannelPreview(ch, payload.preview);
         else _scheduleChannelListRefresh();
         var othersMessage = payload.userId != null && String(payload.userId) !== String(_currentUserId);
-        if (othersMessage && ch.unreadCount > 0) {
+        if (othersMessage && ch.unreadCount > 0 && !_isQuietMessage(payload)) {
             if (payload.seq != null && ch.lastReadSeq != null) {
                 if (Number(payload.seq) > Number(ch.lastReadSeq)) ch.unreadCount -= 1;
             } else {
@@ -10558,6 +10644,7 @@
             container.insertBefore(row, container.firstChild);
         }
         // The message being read stays where it was.
+        if (_showHeldJump()) return;
         container.scrollTop = container.scrollHeight - distFromEnd;
     }
 
@@ -10609,7 +10696,7 @@
                 firstExisting.remove();
             }
 
-            container.scrollTop = prevTop + (container.scrollHeight - prevHeight);
+            if (!_showHeldJump()) container.scrollTop = prevTop + (container.scrollHeight - prevHeight);
         } catch (err) {
             console.error('[Chat] Load older error:', err);
             if (sameChat()) _paintOlderState('failed');
@@ -10839,7 +10926,7 @@
     function _shouldHoldView(container, msg) {
         return _chatFeatureOn('newMessagesPill') &&
             String(msg.userId) !== String(_currentUserId) &&
-            !_isNearBottom(container);
+            (_heldJump ? container.scrollHeight - container.clientHeight - _heldJumpTop() >= NEAR_BOTTOM_PX : !_isNearBottom(container));
     }
 
     // On screen, focused and not covered by a full-width thread.
@@ -10905,9 +10992,28 @@
 
     function _jumpToLatest() {
         var container = document.getElementById('chatMessages');
+        _releaseJump();
         if (container) container.scrollTop = container.scrollHeight;
         _resetNewMessagesPill();
         _flushPendingRead();
+    }
+
+    function _firstUnread(messages, readSeq) {
+        return (messages || []).find(function (m) {
+            return m && Number(m.seq) > readSeq && !m.deletedAt && !_isQuietMessage(m) && String(m.userId) !== String(_currentUserId);
+        });
+    }
+
+    // Many automatic messages may stand after the one a person wrote: the page goes back until it is there.
+    async function _withFirstUnread(channelId, messages, lastReadSeq, unreadCount) {
+        var readSeq = Number(lastReadSeq) || 0;
+        for (var pages = 0; pages < 5 && unreadCount && messages && messages.length && !_firstUnread(messages, readSeq)
+            && Number(messages[0].seq) > readSeq + 1; pages += 1) {
+            var older = await _api('GET', '/channels/' + channelId + '/messages?limit=100&before=' + messages[0].seq);
+            if (!older || !older.length) break;
+            messages = older.concat(messages);
+        }
+        return messages;
     }
 
     // The divider stays where it was put until the conversation is opened again.
@@ -10915,9 +11021,7 @@
         var container = document.getElementById('chatMessages');
         if (!container || !unreadCount) return null;
         var readSeq = Number(lastReadSeq) || 0;
-        var first = (messages || []).find(function (m) {
-            return m && Number(m.seq) > readSeq && !m.deletedAt && String(m.userId) !== String(_currentUserId);
-        });
+        var first = _firstUnread(messages, readSeq);
         if (!first) return null;
         var el = container.querySelector('.chat-message[data-message-id="' + String(first.id).replace(/"/g, '') + '"]');
         if (!el) return null;

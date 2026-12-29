@@ -14,6 +14,7 @@ router.use((req, res, next) => installRevenueResponseShaper(
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
+const { searchOwnMessages } = require('../services/globalMessageSearch');
 const { buildTaskVisibilityScope } = require('../services/taskPolicy');
 const { appendTaskBusinessScopeSql } = require('../services/taskBusinessScope');
 const {
@@ -185,6 +186,24 @@ router.get('/', async (req, res) => {
     } catch (err) {
         log.error('Search error:', err.message);
         res.status(500).json({ error: 'Search failed' });
+    }
+});
+
+// GET /api/search/messages?q=text: the person's own chats. Apart from the rest, so a slow chat holds back nothing else.
+router.get('/messages', async (req, res) => {
+    try {
+        const q = String(req.query.q || '').trim();
+        if (q.length < 2) return res.json({ messages: [], query: q });
+        const timelineContext = timelineContextFromRequest(req);
+        if (!requireTimelineContext(req, res, timelineContext)) return;
+        const businessContext = normalizeBusinessContext(timelineContext);
+        if (!requireBusinessContext(req, res, businessContext)) return;
+        res.json({ messages: await searchOwnMessages(pool, req.user, q, businessContext), query: q });
+    } catch (err) {
+        const late = err.code === '57014';
+        const busy = err.code === 'SEARCH_BUSY';
+        log.error('Search in messages failed:', late ? 'took too long' : err.message);
+        res.status(late ? 504 : busy ? 503 : 500).json({ error: 'Search in messages failed' });
     }
 });
 

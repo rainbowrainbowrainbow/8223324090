@@ -248,6 +248,10 @@ test('cards of records in the chat', { skip: !enabled }, async t => {
             [people.cleaning.id, people.cleaner2.id].sort((a, b) => a - b));
         for (const name of ['cleaning', 'cleaner2']) {
             const card = await see(people[name], messageId);
+            // Quiet: the task on the tasks page reminds of it.
+            assert.equal((await feed(people[name])).find(message => message.id === messageId).automatic, true, name);
+            await db.query('UPDATE chat_channel_members SET last_read_seq = (SELECT seq - 1 FROM chat_messages WHERE id = $3) WHERE channel_id = $1 AND user_id = $2', [general.id, people[name].id, messageId]);
+            assert.equal((await api(people[name], 'GET', '/api/chat/channels')).data.find(item => Number(item.id) === Number(general.id)).unreadCount, 0, name + ': not counted');
             assert.deepEqual([card.kind, card.state, card.room, card.canPress], ['cleaning', 'open', 'ROOM_CLEAN', true], name);
             assert.ok((await feed(people[name])).some(message => message.id === messageId), name);
         }

@@ -15,6 +15,7 @@ const crypto = require('node:crypto');
 
 const { createLogger } = require('../utils/logger');
 const { shortPersonName } = require('../js/chat-ui-helpers');
+const { canSeeCardMessage, mayBeLimited } = require('./chatCards/visibility');
 
 const log = createLogger('ChatPush');
 
@@ -432,6 +433,7 @@ function createChatPush(deps = {}) {
             const audience = onlyUserIds && new Set(onlyUserIds.map(Number));
             for (const sub of subs.rows) {
                 if (audience && !audience.has(Number(sub.user_id))) continue;
+                if (mayBeLimited(message) && !await canSeeCardMessage(pool, sub.user_id, message.id)) continue;
                 const recipient = recipients.get(Number(sub.user_id));
                 if (!recipient || !await canReadChannel(pool, recipient, id)) continue;
                 deliver(pool, webpush, sub, payloadFor(Number(sub.user_id)));

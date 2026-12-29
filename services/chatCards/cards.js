@@ -11,8 +11,8 @@ const { createLogger } = require('../../utils/logger');
 const generalChat = require('../../config/businessGeneralChat');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
 const { canReadParkChatBooking, canReadParkChatChannel, positiveId } = require('../parkChatAccess');
-const { FIELDS, GROUP_RIGHTS, allowedFields, canOpenEventCard, holds, isOnDuty, loadEventPeople } = require('./access');
-const { describeChange, isCancelled, loadEventBooking, loadEventTexts, parseExtra, trackedSnapshot } = require('./eventData');
+const { FIELDS, FOLLOW_ALL_RIGHT, GROUP_RIGHTS, allowedFields, canOpenEventCard, holds, isOnDuty, loadEventPeople } = require('./access');
+const { EVENT_TIMES_SQL, describeChange, isCancelled, isOver, loadEventBooking, loadEventTexts, parseExtra, trackedSnapshot } = require('./eventData');
 
 const log = createLogger('ChatEventCards');
 
@@ -21,6 +21,8 @@ const KINDS = Object.freeze({
     kitchen_ready: { rule: 'chat_card_kitchen_ready', text: 'Кухня готова' }
 });
 const UNSEEN_RULE = 'chat_card_unseen_task';
+// Only the server writes these: a hand-made one must not look like a change made by a manager.
+const SERVER_ONLY_EVENTS = Object.freeze(['booking.card_changed', 'booking.kitchen_ready']);
 const RULE_CODES = Object.freeze([KINDS.booking_change.rule, UNSEEN_RULE, KINDS.kitchen_ready.rule]);
 const MERGE_WINDOW_MS = 30 * 60_000;
 const RESYNC_MINUTES = 5;
@@ -108,32 +110,32 @@ async function applyBookingChange(payload, event, deps = {}) {
         const applied = await client.query('SELECT id FROM chat_event_cards WHERE booking_id = $1 AND $2 = ANY(event_keys)',
             [payload.booking_id, eventKey]);
         if (applied.rows[0]) return [applied.rows[0].id];
-        // Taken in the same transaction that writes the card, so a failed attempt finds it again.
-        const stored = (await client.query('DELETE FROM chat_event_changes WHERE id = $1 AND booking_id = $2 RETURNING *',
-            [positiveId(payload.change_id), payload.booking_id])).rows[0];
-        if (!stored) return [];
+        // Events of quick saves arrive in any order, so the first of them takes every waiting change of the event and
+        // the rest find nothing. The saves lock the booking row, so ids follow their real order. The rows leave in the
+        // transaction that writes the card: a failed attempt finds them again.
+        const waiting = (await client.query('DELETE FROM chat_event_changes WHERE booking_id = $1 RETURNING *', [payload.booking_id])).rows
+            .sort((a, b) => Number(a.id) - Number(b.id));
+        if (!waiting.length) return [];
+        const last = waiting.at(-1);
         const booking = await loadEventBooking(client, payload.booking_id);
-        if (isCancelled(booking) || isQaBooking(booking)) return [];
-        const change = await describeChange(client, stored.before, stored.after);
+        if (isCancelled(booking) || isQaBooking(booking) || isOver(booking)) return [];
+        const change = await describeChange(client, waiting[0].before, last.after);
         const current = await openCard(client, booking.id, 'booking_change');
-        const changedAt = new Date(stored.changed_at);
+        const changedAt = new Date(last.changed_at);
         const unseen = current && (await client.query(
             'SELECT 1 FROM chat_event_card_people WHERE card_id = $1 AND required AND seen_at IS NULL LIMIT 1', [current.id])).rows.length > 0;
         const recent = current && changedAt - new Date(current.changed_at) < MERGE_WINDOW_MS;
-        // Events of quick edits may arrive in any order; the time of the edit decides which one is older.
-        const late = current && changedAt < new Date(current.changed_at);
         const base = current && (recent || unseen) ? current.changes : {};
-        const changes = late ? mergeChanges(change, base) : mergeChanges(base, change);
+        const changes = mergeChanges(base, change);
         const visible = Object.keys(changes).length > 0;
-        const author = positiveId(stored.changed_by_user_id);
-        const newest = late ? new Date(current.changed_at) : changedAt;
-        const due = dueAt(newest, booking.starts_at);
+        const author = positiveId(last.changed_by_user_id);
+        const due = dueAt(changedAt, booking.starts_at);
         if (current && (!visible || recent)) {
             await client.query(
                 `UPDATE chat_event_cards SET changes = $2, revision = revision + 1, changed_at = $3, due_at = $4,
-                        changed_by_user_id = CASE WHEN $5 THEN changed_by_user_id ELSE $6 END, event_keys = array_append(event_keys, $7)
+                        changed_by_user_id = $5, event_keys = array_append(event_keys, $6)
                   WHERE id = $1`,
-                [current.id, JSON.stringify(changes), newest, due, late, author, eventKey]);
+                [current.id, JSON.stringify(changes), changedAt, due, author, eventKey]);
             await client.query('UPDATE chat_event_card_people SET seen_at = NULL WHERE card_id = $1', [current.id]);
             if (!visible) await closeCard(client, current.id, 'reverted');
             return [current.id];
@@ -143,7 +145,7 @@ async function applyBookingChange(payload, event, deps = {}) {
         const created = await client.query(
             `INSERT INTO chat_event_cards (booking_id, kind, changes, changed_by_user_id, changed_at, due_at, event_keys)
              VALUES ($1, 'booking_change', $2, $3, $4, $5, ARRAY[$6]) RETURNING id`,
-            [booking.id, JSON.stringify(changes), author, newest, due, eventKey]);
+            [booking.id, JSON.stringify(changes), author, changedAt, due, eventKey]);
         return [created.rows[0].id, ...(current ? [current.id] : [])];
     });
     if (touched.length) await deliverCard(touched[0], deps);
@@ -222,10 +224,12 @@ async function planAudience(db, card, booking) {
     ]);
     const [eventMembers, generalMembers] = await Promise.all([memberIds(db, eventChannelId), memberIds(db, generalChannelId)]);
     const author = Number(card.changed_by_user_id) || null;
+    // Without an event chat there is no other place where a person who follows every event would learn about it.
+    const follows = (id, user) => id === author || (!eventChannelId && holds(user, FOLLOW_ALL_RIGHT));
     const audience = new Map();
     for (const [id, user] of participants) {
         const duty = isOnDuty(people, id);
-        if (!duty && id !== author) continue;
+        if (!duty && !follows(id, user)) continue;
         if (!concerns(card, user) || !await canOpenEventCard(db, user, booking, people)) continue;
         const inEvent = eventMembers.has(id) && await canReadParkChatChannel(db, user, eventChannelId);
         if (!inEvent && !generalMembers.has(id)) continue;
@@ -382,14 +386,14 @@ async function viewCard(db, user, card, booking, people) {
     const changes = FIELDS.filter(field => Object.hasOwn(card.changes, field.key) && holds(user, GROUP_RIGHTS[field.group]))
         .map(({ key, label }) => ({ key, label, ...card.changes[key] }));
     if (card.close_reason === 'reverted') return { ...view, state: 'reverted' };
+    if (card.closed_at && card.close_reason !== 'superseded') return { ...view, state: isOver(booking) ? 'past' : 'closed' };
     if (!changes.length) return { ...view, state: 'quiet' };
-    const past = booking.ends_at && new Date(booking.ends_at) < new Date();
     return {
         ...view, state: card.closed_at ? 'superseded' : 'open',
         // Which event it is: everybody who may open the card sees its date and time.
         event: cut(user, await loadEventTexts(db, booking)).filter(field => ['date', 'time'].includes(field.key)),
         changes, changedBy: card.author_name || '', changedAt: card.changed_at,
-        canPress: !card.closed_at && !past && card.required === true && !card.seen_at,
+        canPress: !card.closed_at && !isOver(booking) && card.required === true && !card.seen_at,
         seenAt: card.required ? card.seen_at : null,
         ...await describePeople(db, user, card)
     };
@@ -459,6 +463,8 @@ async function loadCardRules(db) {
 
 async function setCardRule(db, code, active) {
     if (!RULE_CODES.includes(code) || typeof active !== 'boolean') return false;
+    // Changes that still wait would come back as an old «було» after the next switch-on.
+    if (code === KINDS.booking_change.rule && !active) await db.query('DELETE FROM chat_event_changes');
     const saved = await db.query('UPDATE rule_definitions SET is_active = $2, updated_at = NOW() WHERE code = $1', [code, active]);
     return saved.rowCount === 1;
 }
@@ -469,9 +475,12 @@ const isRuleActive = async (db, code) => (await db.query('SELECT 1 FROM rule_def
 async function refreshOpenCards(db) {
     const closed = await db.query(
         `WITH state AS (
-            SELECT card.id, booking.id IS NULL OR booking.status = 'cancelled' AS cancelled,
-                   booking.date < (NOW() AT TIME ZONE 'Europe/Kyiv')::date::text AS past
-              FROM chat_event_cards card LEFT JOIN bookings booking ON booking.id = card.booking_id AND booking.business_context = card.business_context
+            SELECT card.id, booking.id IS NULL OR booking.status = 'cancelled' AS cancelled, booking.past
+              FROM chat_event_cards card LEFT JOIN (
+                SELECT b.id, b.status, b.business_context,
+                       COALESCE(times.ends_at < NOW(), b.date < (NOW() AT TIME ZONE 'Europe/Kyiv')::date::text) AS past
+                  FROM bookings b ${EVENT_TIMES_SQL}
+              ) booking ON booking.id = card.booking_id AND booking.business_context = card.business_context
              WHERE card.closed_at IS NULL)
          UPDATE chat_event_cards card SET closed_at = NOW(), close_reason = CASE WHEN state.cancelled THEN 'cancelled' ELSE 'past' END
            FROM state WHERE state.id = card.id AND (state.cancelled OR state.past) RETURNING card.id`);
@@ -551,7 +560,7 @@ async function checkChatEventCards(deps = {}) {
 }
 
 module.exports = {
-    KINDS, RULE_CODES, announceBooking, announceBookingSoon, announceCard, applyBookingChange, applyKitchenReady, checkChatEventCards,
+    KINDS, RULE_CODES, SERVER_ONLY_EVENTS, announceBooking, announceBookingSoon, announceCard, applyBookingChange, applyKitchenReady, checkChatEventCards,
     deliverCard, dueAt, eventView, isQaBooking, isRuleActive, loadCardBooking, loadChannelBooking, loadCardRules, markSeen, mergeChanges, queueBookingCardChange,
     runCardAction, setCardRule, viewCards, viewChannelEvent
 };

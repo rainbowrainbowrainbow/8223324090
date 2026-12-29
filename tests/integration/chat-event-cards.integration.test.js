@@ -319,12 +319,96 @@ test('event cards of the chat', { skip: !enabled }, async t => {
     await t.test('a hand-made event cannot write into a card', async () => {
         const id = await addBooking({ date: today });
         const publish = (event_type, payload) => api(people.dishwasher, 'POST', '/api/events/publish', { event_type, payload: { booking_id: id, ...payload } });
+        for (const type of ['booking.card_changed', 'booking.kitchen_ready']) assert.equal((await publish(type, {})).status, 403, type);
         await publish('booking.card_changed', { changed_at: Date.now(), before: { room: 'ROOM_A' }, after: { room: 'SYNTHETIC_FORGED' } });
         await publish('booking.card_changed', { change_id: 999999999 });
         await publish('booking.kitchen_ready', { serving_time: '15:00' });
         await until(async () => (await db.query("SELECT 1 FROM event_queue WHERE payload->>'booking_id' = $1 AND status = 'pending'", [id])).rows.length === 0, 'hand-made events');
         assert.deepEqual(await openCards(id), []);
         assert.deepEqual(await openCards(id, 'kitchen_ready'), []);
+    });
+
+    await t.test('replies under a limited card stay with the people of the card', async () => {
+        const id = await addBooking();
+        await change(id, { room: 'ROOM_B' });
+        const card = await until(async () => { const row = await cardOf(id); return row?.synced_at && row; }, 'the card');
+        const { rows: [root] } = await db.query('SELECT message_id FROM chat_event_card_messages WHERE card_id = $1 AND limited', [card.id]);
+        const live = { security: await listen(people.security), cook: await listen(people.cook) };
+        // A page with the chat open listens to the channel; only then do its live events come.
+        for (const socket of sockets.slice(-2)) socket.send(JSON.stringify({ type: 'CHAT_JOIN', channelId: Number(general.id) }));
+        await until(() => live.cook.concat(live.security).filter(event => event.type === 'chat:joined').length === 2, 'the open chat');
+        const text = `SYNTHETIC_REPLY @${people.security.username} @${people.cook.username}`;
+        const reply = await api(people.waiter, 'POST', `/api/chat/messages/${root.message_id}/thread`, { content: text });
+        assert.equal(reply.status, 201, JSON.stringify(reply.data));
+        const quote = await api(people.security, 'POST', `/api/chat/channels/${general.id}/messages`, { content: 'quote', replyTo: reply.data.id });
+        assert.equal(quote.status, 400, 'a hidden reply cannot be read by quoting it');
+        await until(() => live.cook.some(event => JSON.stringify(event).includes('SYNTHETIC_REPLY')), 'the live reply');
+        await pause(300);
+        assert.ok(!JSON.stringify(live.security).includes('SYNTHETIC_REPLY'), 'live events');
+        for (const [name, allowed] of [['cook', true], ['security', false]]) {
+            const person = people[name];
+            const label = what => `${name}: ${what}`;
+            const channel = (await api(person, 'GET', '/api/chat/channels')).data.find(item => Number(item.id) === Number(general.id));
+            assert.equal(String(channel.lastMessageContent).includes('SYNTHETIC_REPLY'), allowed, label('preview'));
+            assert.equal(channel.unreadMentions.some(item => Number(item.id) === reply.data.id), allowed, label('the «@» sign'));
+            assert.equal((await api(person, 'GET', '/api/chat/search?q=SYNTHETIC_REPLY')).data.length > 0, allowed, label('search'));
+            for (const path of [`/messages`, `/messages/after/0`, `/changes?afterSeq=0`]) {
+                const found = JSON.stringify((await api(person, 'GET', `/api/chat/channels/${general.id}${path}`)).data).includes('SYNTHETIC_REPLY');
+                assert.ok(allowed || !found, label(path));
+            }
+            assert.equal((await api(person, 'POST', `/api/chat/messages/${reply.data.id}/reactions`, { emoji: '👍' })).status === 404, !allowed, label('reaction'));
+            assert.equal((await db.query('SELECT 1 FROM chat_mentions WHERE message_id = $1 AND user_id = $2', [reply.data.id, person.id])).rows.length > 0, allowed, label('mention'));
+        }
+        const unread = (await api(people.security, 'GET', '/api/chat/unread')).data.channels[general.id];
+        const visible = (await api(people.security, 'GET', '/api/chat/channels')).data.find(item => Number(item.id) === Number(general.id)).unreadCount;
+        assert.equal(Number(unread || 0), Number(visible || 0));
+    });
+
+    await t.test('an event that is over asks nobody to look', async () => {
+        const over = await addBooking({ date: new Date(Date.now() - 86_400_000 * 2).toISOString().slice(0, 10) });
+        await change(over, { price: 13000 });
+        await relayed(over);
+        assert.deepEqual(await openCards(over), [], 'a change after the event makes no card');
+
+        const ending = await addBooking({ date: today, time: '23:00' });
+        await change(ending, { room: 'ROOM_B' });
+        const card = await until(async () => { const row = await cardOf(ending); return row?.synced_at && row; }, 'the card');
+        // The same day, already over: 90 minutes ago it started, an hour later it ended.
+        await db.query(`UPDATE bookings SET duration = 60, date = to_char(NOW() AT TIME ZONE 'Europe/Kyiv' - interval '90 minutes', 'YYYY-MM-DD'),
+            time = to_char(NOW() AT TIME ZONE 'Europe/Kyiv' - interval '90 minutes', 'HH24:MI') WHERE id = $1`, [ending]);
+        await db.query("UPDATE chat_event_cards SET due_at = NOW() - interval '1 minute' WHERE id = $1", [card.id]);
+        await cards.checkChatEventCards({ pool: db });
+        assert.deepEqual((await db.query('SELECT 1 FROM tasks WHERE source_id LIKE $1', [`event-card:${ending}:%`])).rows, []);
+        assert.deepEqual(await see(people.manager, card.id), { id: Number(card.id), kind: 'booking_change', revision: card.revision, state: 'past' });
+    });
+
+    await t.test('quick saves in a row keep the first «було» in any order of their events', async () => {
+        for (let round = 0; round < 6; round++) {
+            const id = await addBooking();
+            for (const room of ['ROOM_B', 'ROOM_C', 'ROOM_D', 'ROOM_E']) await change(id, { room });
+            await until(async () => (await cardOf(id))?.synced_at, 'the card');
+            await relayed(id);
+            assert.deepEqual((await cardOf(id)).changes, { room: { before: 'ROOM_A', after: 'ROOM_E' } }, `round ${round}`);
+            assert.equal((await openCards(id)).length, 1);
+            for (const room of ['ROOM_D', 'ROOM_C', 'ROOM_A']) await change(id, { room });
+            await until(async () => (await cardOf(id)).close_reason === 'reverted', 'the closed card');
+        }
+    });
+
+    await t.test('without an event chat the creator gets the card also off shift', async () => {
+        const id = await addBooking();
+        await change(id, { room: 'ROOM_B' });
+        const card = await until(async () => { const row = await cardOf(id); return row?.synced_at && row; }, 'the card');
+        assert.ok(hasCard(await feed(root, general.id), card.id));
+        const view = await see(root, card.id);
+        assert.deepEqual([view.state, view.canPress], ['open', false], 'to know, not to confirm');
+        assert.ok(!view.people.some(person => person.name === root.name), 'nobody waits for the creator');
+        // With a chat of the event the card is there, and the general chat stays quiet for whoever is off shift.
+        const other = await addBooking();
+        await addEventChat(other, [people.manager]);
+        await change(other, { room: 'ROOM_B' });
+        const second = await until(async () => { const row = await cardOf(other); return row?.synced_at && row; }, 'the card');
+        assert.ok(!hasCard(await feed(root, general.id), second.id));
     });
 
     await t.test('an event of another business never becomes a card', async () => {

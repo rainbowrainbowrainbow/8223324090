@@ -71,7 +71,7 @@ const markReady = loadBooking => wrap(async (req, res) => {
     const booking = await loadBooking(req);
     if (!booking) return notFound(res);
     const { key, ready } = req.body || {};
-    const result = await setServingReady(pool, { user: req.user, bookings: booking.status === 'cancelled' ? [] : [booking], key, ready });
+    const result = await setServingReady(pool, { user: req.user, bookings: booking.status === 'confirmed' ? [booking] : [], key, ready });
     return res.status(result.status).json(result.error ? { error: result.error } : { ready: result.ready });
 });
 router.put('/:cardId/ready', markReady(req => cards.loadCardBooking(pool, req.user, req.params.cardId)));

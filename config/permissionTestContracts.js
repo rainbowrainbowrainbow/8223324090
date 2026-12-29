@@ -374,6 +374,7 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     'chat.messages.moderate': actionContract('chat.messages.moderate', { backendScenario: "DELETE /api/chat/messages/:id (others' messages), PATCH /api/chat/messages/:id/important", sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-channel-manage-authz.test.js', 'tests/chat-touch-mute.test.js'] }),
     ...Object.fromEntries(['place', 'program', 'menu', 'sum', 'contacts'].map(group => [`chat.event_card.${group}`,
         actionContract(`chat.event_card.${group}`, { backendScenario: 'GET /api/chat-cards, GET /api/chat-cards/channel/:channelId: the fields are absent without the right', sensitive: ['program', 'sum', 'contacts'].includes(group), testFiles: ['tests/chat-event-cards.test.js', 'tests/integration/chat-event-cards.integration.test.js'] })])),
+    'chat.event_card.follow_all': actionContract('chat.event_card.follow_all', { backendScenario: 'GET /api/chat/channels/:id/messages: the card of an event without a chat is there off shift', testFiles: ['tests/integration/chat-event-cards.integration.test.js'] }),
     'chat.summary.generate': actionContract('chat.summary.generate', { backendScenario: 'POST /api/summary/channel/:id, POST /api/summary/all, GET /api/summary/history, GET /api/summary/usage', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-summary-access.test.js'] }),
     // access-fix:S6a
     ...s6aActionContracts([

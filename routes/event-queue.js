@@ -18,6 +18,8 @@ const {
     redactRevenueFields
 } = require('../services/revenueAccessPolicy');
 
+const { SERVER_ONLY_EVENTS } = require('../services/chatCards/cards');
+
 const log = createLogger('EventQueue');
 const requireSettingsManagement = requireAction('manage_settings');
 const visibleRuleSql = (parameter = '$1') => `(trigger_event NOT LIKE 'booking.%' OR ${legacyConfigBusinessSql('conditions')} = ANY(${parameter}::text[]))`;
@@ -302,6 +304,9 @@ router.post('/publish', requirePlainEventPayload, async (req, res) => {
         const { event_type, payload, idempotency_key } = req.body;
         if (!event_type) {
             return res.status(400).json({ error: 'event_type обов\'язковий' });
+        }
+        if (SERVER_ONLY_EVENTS.includes(event_type)) {
+            return res.status(403).json({ error: 'Цю подію створює лише сервер.' });
         }
         if (rejectFinancialEventWithoutRevenueAccess(
             req, res, event_type, { payload, idempotency_key }

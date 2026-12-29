@@ -1384,6 +1384,8 @@ function makeDb(rows, links = [], options = {}) {
             ];
             return { rows, rowCount: rows.length };
         }
+        // The chat card of a changed event is switched off by default.
+        if (/^SELECT 1 FROM rule_definitions WHERE code = \$1 AND is_active$/.test(sql.trim())) return { rows: [] };
         throw new Error(`Unexpected banquet-link query: ${sql}`);
     }
 

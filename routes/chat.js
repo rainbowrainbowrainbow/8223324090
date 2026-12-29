@@ -47,7 +47,7 @@ const {
 } = require('../services/chatScheduledAccess');
 const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
-const { canSeeCardMessage, visibleCardSql } = require('../services/chatCards/visibility');
+const { canSeeCardMessage, mayBeLimited, visibleCardSql } = require('../services/chatCards/visibility');
 const eventChatChoice = require('../services/eventChatChoice');
 const { loadChatShiftStatus } = require('../services/chatShiftStatus');
 const { deliverChatReadEvent } = require('../services/chatReadEvents');
@@ -415,7 +415,7 @@ async function getMessageForChannelMember(messageId, userId, res, { allowOwnSche
     }
     if (!await requireChannelMemberOrRespond(msg.channel_id, userId, res)) return null;
     // An event card of the general chat exists only for its audience.
-    if (msg.metadata?.card && !await canSeeCardMessage(require('../db').pool, userId, msg.id)) {
+    if (mayBeLimited(msg) && !await canSeeCardMessage(require('../db').pool, userId, msg.id)) {
         res.status(404).json({ error: 'Message not found' });
         return null;
     }

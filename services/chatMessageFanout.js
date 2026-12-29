@@ -25,7 +25,7 @@ const SENDING_PATHS = Object.freeze({
 async function storeMentions({ channelId, message, senderId }) {
     try {
         return await require('./chatService').storeMentions(require('../db').pool, {
-            messageId: message.id, channelId, userId: senderId, content: message.content
+            messageId: message.id, channelId, userId: senderId, content: message.content, threadRootId: message.threadRootId
         });
     } catch (err) {
         log.warn(`Chat message ${message.id}: mentions were not stored: ${err.message}`);

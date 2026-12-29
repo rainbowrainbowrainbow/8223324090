@@ -24,6 +24,9 @@ This is one rule, `canOpenEventCard` in `services/chatCards/access.js`, so it ca
 Rights: `chat.event_card.place`, `.program`, `.menu`, `.sum`, `.contacts`; `kitchen.queue.mark_ready` for
 creator, manager, cook, head_chef.
 
+`chat.event_card.follow_all` (creator): when an event has no chat, its change cards come also off shift. It adds a
+message, never a field. Coordinator's decision of 2026-12-29 for the owner's wish to see everything; easy to change.
+
 ## Notes
 
 - The owner named animators, waiters, kitchen, cleaning, managers, admins and the art director. Accountant and

@@ -11,7 +11,7 @@ const {
 } = require('./chatUploadStorage');
 const { isListedChatChannel } = require('./chatListing');
 const { attachPolls } = require('./chatPolls');
-const { visibleCardSql } = require('./chatCards/visibility');
+const { canSeeCardMessage, visibleCardSql } = require('./chatCards/visibility');
 const { departmentLabel, staffPositionSql } = require('./staffPosition');
 const { mentionedLogins, quotedPart, shortPersonName } = require('../js/chat-ui-helpers');
 
@@ -482,7 +482,10 @@ async function requireLiveReply(client, channelId, replyTo, { metadata = null, r
     if (replyTo == null) return metadata;
     const parent = await client.query(`SELECT id, content FROM chat_messages
         WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL AND is_scheduled IS DISTINCT FROM TRUE
-          AND (expires_at IS NULL OR expires_at > NOW())`, [replyTo, channelId]);
+          AND (expires_at IS NULL OR expires_at > NOW())
+          -- A reply under a limited event card may not be quoted into the feed, where everybody reads the quote.
+          AND NOT EXISTS (SELECT 1 FROM chat_event_card_messages card WHERE card.message_id = chat_messages.thread_root_id AND card.limited)`,
+    [replyTo, channelId]);
     if (parent.rows.length !== 1) {
         throw Object.assign(new Error('Invalid channel reply'), { statusCode: 400, code: 'reply_unavailable' });
     }
@@ -494,7 +497,7 @@ async function requireLiveReply(client, channelId, replyTo, { metadata = null, r
  * Saves the @mentions of active channel members other than the author; returns their ids.
  * Only an urgent mention enters the reminder ladder (chatMentionLadder): a NULL step never does.
  */
-async function storeMentions(db, { messageId, channelId, userId, content, urgent = false }) {
+async function storeMentions(db, { messageId, channelId, userId, content, urgent = false, threadRootId = null }) {
     const logins = mentionedLogins(content);
     if (!logins.length) return [];
     const usersResult = await db.query(
@@ -505,6 +508,8 @@ async function storeMentions(db, { messageId, channelId, userId, content, urgent
     const mentionedUserIds = [];
     for (const user of usersResult.rows) {
         if (user.id === userId) continue;
+        // A reply under an event card reaches only the people of the card.
+        if (threadRootId && !await canSeeCardMessage(db, user.id, messageId)) continue;
         await db.query(
             'INSERT INTO chat_mentions (message_id, user_id, ladder_step) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
             [messageId, user.id, urgent ? 0 : null]

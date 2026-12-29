@@ -29,7 +29,7 @@ async function listServings(db, user, booking) {
     const servings = projectKitchenQueue([booking]);
     if (!servings.length) return [];
     const marks = await loadReadyMarks(db, [booking.id]);
-    const canPress = canMarkReady(user) && String(booking.date).slice(0, 10) === kyivClock().today;
+    const canPress = canMarkReady(user) && booking.status === 'confirmed' && String(booking.date).slice(0, 10) === kyivClock().today;
     return servings.map(({ time, items }) => {
         const key = servingKey(booking.id, time);
         return { key, time, items, readyAt: marks.get(key) || null, canPress };

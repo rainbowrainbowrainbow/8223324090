@@ -10,7 +10,7 @@ const { recordCompatibilityTelemetrySafe } = require('./businessCutover');
 const { createLogger } = require('../utils/logger');
 const { canUseParkWorkModule, loadParkWorkParticipantIds } = require('./parkWorkModuleAccess');
 const { canReadParkChatBooking, hasParkChatPrivateIdentity } = require('./parkChatAccess');
-const { canSeeCardMessage } = require('./chatCards/visibility');
+const { canSeeCardMessage, mayBeLimited } = require('./chatCards/visibility');
 
 const TASK_EVENTS = new Set(['task:assigned', 'task:schedule_changed', 'task:slot_missed']);
 const CHAT_EVENTS = new Set([
@@ -140,7 +140,8 @@ async function canReceiveChannel(freshUser, data, options, eventType) {
     for (const preview of previews) {
         if (!await canReceiveBooking(freshUser, preview?.id)) return false;
     }
-    if (metadata?.card && !await canSeeCardMessage(pool, freshUser.id, data.message.id)) return false;
+    if (mayBeLimited({ metadata, threadRootId: data.message?.threadRootId || data.threadRootId })
+        && !await canSeeCardMessage(pool, freshUser.id, data.message?.id ?? data.messageId)) return false;
     return true;
 }
 

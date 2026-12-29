@@ -1384,6 +1384,13 @@ const ACTION_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/chat-event-cards.js', 'GET /api/chat-cards, /channel/:channelId', null, 'Fields without the right are absent from the response.')],
         notes: 'ACCESS-2026-12-28-chat-event-card. Which events: canOpenEventCard (assigned, on shift that day, or may read the booking).'
     })),
+    action({
+        key: 'chat.event_card.follow_all', label: 'Картка свята в чаті: зміни всіх свят без чату, також поза зміною', group: 'chat',
+        defaultRoles: ['creator'], risk: 'medium', accessFixStream: 'S5',
+        backendConsumers: [source('services/chatCards/access.js', "'chat.event_card.follow_all'", { enforces: true })],
+        apiConsumers: [api('routes/chat-event-cards.js', 'GET /api/chat-cards', null, 'The card is in the general chat of this person; its fields follow the other rights.')],
+        notes: 'ACCESS-2026-12-28-chat-event-card. Adds a message, never a field and never «Бачив».'
+    }),
     // access-fix:S5 — end
     // access-fix:S6a — begin
     // Server guards (AC-21, AC-22 API side, AC-24). Defaults keep today's effective

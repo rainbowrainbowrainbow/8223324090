@@ -17,6 +17,9 @@ const GROUP_RIGHTS = Object.freeze({
     contacts: 'chat.event_card.contacts'
 });
 
+// A change of any event, also off shift, when the event has no chat of its own.
+const FOLLOW_ALL_RIGHT = 'chat.event_card.follow_all';
+
 // Order is the order on the screen. `tracked` fields post a change card.
 const FIELDS = Object.freeze([
     { key: 'date', label: 'Дата', group: 'place', tracked: true },
@@ -86,4 +89,4 @@ async function canOpenEventCard(db, user, booking, people = null) {
         || canReadParkChatBooking(db, user, booking.id);
 }
 
-module.exports = { FIELDS, GROUP_RIGHTS, allowedFields, canOpenEventCard, holds, isOnDuty, loadEventPeople };
+module.exports = { FIELDS, FOLLOW_ALL_RIGHT, GROUP_RIGHTS, allowedFields, canOpenEventCard, holds, isOnDuty, loadEventPeople };

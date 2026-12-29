@@ -93,13 +93,17 @@ async function describeChange(db, before, after) {
         .map(field => [field.key, { before: left[field.key], after: right[field.key] }]));
 }
 
+/** Real start and end of the booking `b`, NULL when its date or time is not written properly. */
+const EVENT_TIMES_SQL = `CROSS JOIN LATERAL (SELECT start.at AS starts_at,
+        start.at + make_interval(mins => GREATEST(COALESCE(b.duration, 0), 60)) AS ends_at
+    FROM (SELECT CASE WHEN b.date ~ '^\\d{4}-\\d{2}-\\d{2}' AND b.time ~ '^([01]\\d|2[0-3]):[0-5]\\d'
+        THEN (LEFT(b.date, 10) || ' ' || LEFT(b.time, 5))::timestamp AT TIME ZONE 'Europe/Kyiv' END AS at) start) times`;
+
+const isOver = booking => Boolean(booking?.ends_at && new Date(booking.ends_at) < new Date());
+
 async function loadEventBooking(db, bookingId) {
     const result = await db.query(
-        `SELECT b.*, start.at AS starts_at,
-                start.at + make_interval(mins => GREATEST(COALESCE(b.duration, 0), 60)) AS ends_at
-           FROM bookings b CROSS JOIN LATERAL (SELECT CASE
-                WHEN b.date ~ '^\\d{4}-\\d{2}-\\d{2}' AND b.time ~ '^([01]\\d|2[0-3]):[0-5]\\d'
-                THEN (LEFT(b.date, 10) || ' ' || LEFT(b.time, 5))::timestamp AT TIME ZONE 'Europe/Kyiv' END AS at) start
+        `SELECT b.*, times.starts_at, times.ends_at FROM bookings b ${EVENT_TIMES_SQL}
           WHERE b.id = $1 AND b.business_context = 'event_genix'`, [bookingId]);
     return result.rows[0] || null;
 }
@@ -130,4 +134,4 @@ async function loadEventTexts(db, booking) {
     return texts;
 }
 
-module.exports = { describeChange, isCancelled, loadEventBooking, loadEventTexts, parseExtra, trackedSnapshot };
+module.exports = { EVENT_TIMES_SQL, isOver, describeChange, isCancelled, loadEventBooking, loadEventTexts, parseExtra, trackedSnapshot };

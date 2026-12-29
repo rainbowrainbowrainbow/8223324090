@@ -483,7 +483,9 @@ async function executeAction(action, payload, event, rule) {
             break;
 
         case 'chat_message': {
-            if (event.event_type === 'booking.created' && (payload.banquet_parent_id || payload.status === 'preliminary')) break;
+            // A confirmation has its own chat message (booking.confirmed).
+            if (event.event_type === 'booking.created' && (payload.banquet_parent_id || payload.status === 'preliminary'
+                || payload.announced_by === 'confirmation')) break;
             const channelId = action.channel_id
                 || (action.channel_name
                     ? (await pool.query(`SELECT id FROM chat_channels WHERE name ILIKE $1 LIMIT 1`,

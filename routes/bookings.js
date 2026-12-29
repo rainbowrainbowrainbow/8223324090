@@ -95,6 +95,7 @@ const {
     DISPOSABLE_QA_TRUSTED_SOURCE,
     disposableQaMarkerFrom
 } = require('../services/disposableQa');
+const { announceFirstConfirmation } = require('../services/bookingFirstConfirmation');
 const { broadcastBookingEvent } = require('../services/websocket');
 const { inChatTransaction, nextChatSeq } = require('../services/chatSeq');
 const { publish: publishEvent, publishInTransaction } = require('../services/eventBus');
@@ -6289,6 +6290,7 @@ router.post('/:id/confirm', requireAction('edit_booking'), async (req, res) => {
         if (!confirmedRow.linked_to) {
             await syncBookingLeadStagesAfterChange(client, confirmedRow.id, businessContext, actor, 'booking_confirm');
         }
+        await announceFirstConfirmation(client, current, confirmedRow);
 
         await client.query('COMMIT');
     } catch (err) {
@@ -7047,6 +7049,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         if (!b.linkedTo && (oldBooking.status !== newStatus || String(oldBooking.date || '') !== String(b.date || ''))) {
             await syncBookingLeadStagesAfterChange(client, id, businessContext, req.user, 'booking_update');
         }
+        await announceFirstConfirmation(client, oldBooking, updateResult.rows[0]);
 
         await commitBookingTransaction(client, 'booking update');
         await reconcileBookingBanquetGroupsSafely([id], businessContext, req.user);

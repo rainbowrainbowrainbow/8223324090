@@ -43,7 +43,7 @@ const { describeChatMessageTask } = require('../services/chatMessageTask');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { positiveId, canReadParkChatBooking, canReadParkChatChannel, loadReadableParkChatChannelIds, requireParkChatUpload, projectParkChatResponse } = require('../services/parkChatAccess');
 const {
-    parseScheduledContent, parseScheduledTime, mapScheduledRow, rescheduleScheduledChatMessage, cancelScheduledChatMessage
+    parseScheduledContent, parseScheduledTime, mapScheduledRow, blockedUntilSql, scheduledHold, rescheduleScheduledChatMessage, cancelScheduledChatMessage
 } = require('../services/chatScheduledAccess');
 const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
@@ -2325,14 +2325,15 @@ router.get('/scheduled', async (req, res) => {
         const allowed = await loadReadableParkChatChannelIds(pool, req.user);
         const channelIds = [...allowed].filter(id => !channelId || Number(id) === channelId);
         const result = await pool.query(`
-            SELECT cm.id, cm.channel_id, cm.content, cm.scheduled_at, cc.name AS channel_name
+            SELECT cm.id, cm.channel_id, cm.content, cm.scheduled_at, cc.name AS channel_name,
+                ${blockedUntilSql('cm')} AS blocked_until
             FROM chat_messages cm
             JOIN chat_channels cc ON cc.id = cm.channel_id
             WHERE cm.user_id = $1 AND cm.is_scheduled = true
               AND cm.deleted_at IS NULL AND cm.channel_id = ANY($2::integer[])
             ORDER BY cm.scheduled_at, cm.id
         `, [userId, channelIds]);
-        res.set('Cache-Control', 'no-store').json(result.rows.map(r => ({ ...mapScheduledRow(r), channelName: r.channel_name })));
+        res.set('Cache-Control', 'no-store').json(result.rows.map(r => ({ ...mapScheduledRow(r), channelName: r.channel_name, hold: scheduledHold(r) })));
     } catch (err) {
         log.error('Error listing scheduled', err);
         res.status(500).json({ error: 'Internal server error' });

@@ -344,6 +344,39 @@ async function checkScheduling(page, device, server) {
     await page.click(`${popup} button:has-text("Спробувати ще раз")`);
     await page.waitForSelector('.chat-scheduled-item[data-scheduled-id="500"]');
 
+    // Blocked in this chat while the list is open: every state says plainly what will happen.
+    const until = '2099-07-02T06:30:00.000Z';
+    const inChat = { channelId: 1, state: 'scheduled' };
+    server.rows.push(
+        { ...inChat, id: 910, content: 'Після обмеження', scheduledAt: '2099-07-01T10:00:00.000Z', hold: { reason: 'blocked', until, willSend: true } },
+        { ...inChat, id: 911, content: 'Не встигне', scheduledAt: '2099-06-01T10:00:00.000Z', hold: { reason: 'blocked', until, willSend: false } },
+        { ...inChat, id: 912, content: 'Прострочене', scheduledAt: '2024-01-01T10:00:00.000Z', hold: { reason: 'late' } });
+    await page.evaluate(({ userId, mutedUntil }) => window.dispatchEvent(new CustomEvent('ws:chat', { detail: {
+        eventType: 'chat:user-muted', payload: { channelId: 1, userId, mutedUntil, reason: 'Synthetic' } } })), { userId: USER.id, mutedUntil: until });
+    const holdOf = id => page.textContent(`.chat-scheduled-item[data-scheduled-id="${id}"] .chat-scheduled-hold`);
+    assert.match(await holdOf(910), /обмежено в цьому чаті до .*09:30.*Повідомлення піде після цього/);
+    assert.match(await holdOf(911), /Повідомлення не піде\. Оберіть час після обмеження/);
+    assert.match(await holdOf(912), /Не надіслано вчасно/);
+    assert.equal(await page.locator('.chat-scheduled-item[data-scheduled-id="500"] .chat-scheduled-hold').count(), 0);
+    await assertVisible(page, popup, `${device.name} held messages`);
+    assert.ok(await page.locator(popup).evaluate(el => el.scrollWidth <= el.clientWidth), 'no sideways scrolling');
+    await shot(page, `${device.name}-held`);
+    await page.click('.chat-scheduled-item[data-scheduled-id="911"] button:has-text("Скасувати")');
+    await page.click('.chat-scheduled-item[data-scheduled-id="911"] button:has-text("Не надсилати")');
+    await page.waitForSelector('.chat-scheduled-item[data-scheduled-id="911"]', { state: 'detached' });
+    // The notice of the block must not close the way to the list.
+    await page.keyboard.press('Escape');
+    await openList(page);
+    await page.waitForSelector('.chat-scheduled-item[data-scheduled-id="910"] .chat-scheduled-hold');
+    await page.evaluate(() => document.body.classList.add('dark-mode'));
+    await shot(page, `${device.name}-held-dark`);
+    await page.evaluate(() => document.body.classList.remove('dark-mode'));
+    server.rows = server.rows.filter(row => ![910, 911, 912].includes(row.id));
+    await page.evaluate(id => window.dispatchEvent(new CustomEvent('ws:chat', { detail: {
+        eventType: 'chat:user-muted', payload: { channelId: 1, userId: id, mutedUntil: new Date(Date.now() + 300).toISOString() } } })), USER.id);
+    await page.waitForSelector('#chatMuteOverlay', { state: 'detached' });
+    await page.waitForSelector('.chat-scheduled-item[data-scheduled-id="910"]', { state: 'detached' });
+
     // Dark theme, for the reviewed screenshot.
     await page.evaluate(() => document.body.classList.add('dark-mode'));
     await shot(page, `${device.name}-list-dark`);

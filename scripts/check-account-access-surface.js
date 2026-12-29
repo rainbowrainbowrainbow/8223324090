@@ -164,16 +164,11 @@ expect(
     'HR rehire response must surface skipped account reactivation'
 );
 
-expect(
-    'routes/telegram.js',
-    /UPDATE users SET telegram_chat_id = \$1 WHERE telegram_username = \$2 AND telegram_chat_id IS NULL/,
-    'Telegram webhook auto-bind must not overwrite an existing user telegram_chat_id'
-);
-expect(
-    'services/bot.js',
-    /UPDATE users SET telegram_chat_id = \$1 WHERE telegram_username = \$2 AND telegram_chat_id IS NULL/,
-    'Telegram bot /start auto-bind must not overwrite an existing user telegram_chat_id'
-);
+// A Telegram name can pass to another person: the bot never records a number by it.
+for (const file of ['routes/telegram.js', 'services/bot.js', 'services/telegramWorkAccess.js']) {
+    expectNot(file, /UPDATE\s+users\s+SET\s+telegram_chat_id/i, 'the Telegram bot must not bind an account to the sender of a message');
+    expectNot(file, /(FROM|UPDATE)\s+(users|staff)\b[^`';]*\btelegram_username\s*=/i, 'the Telegram bot must not identify a person by the Telegram name');
+}
 expect(
     'services/taskEngine.js',
     /UPDATE users SET telegram_chat_id = \$1 WHERE username = \$2 AND telegram_chat_id IS NULL/,

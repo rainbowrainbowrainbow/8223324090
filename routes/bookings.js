@@ -40,6 +40,7 @@ const party = require('../services/bookingParty');
 const { syncOffer, sanitizeOffer } = require('../services/bookingPromotion');
 const bookingNotifications = require('../services/bookingNotifications');
 const { notifyTelegram } = require('../services/telegram');
+const { escapeTelegramText } = require('../services/templates');
 const { processBookingAutomation } = require('../services/bookingAutomation');
 const { insertHistory } = require('../services/historyLog');
 const { redeemCertificateInTransaction } = require('../services/certificateRedemption');
@@ -4263,7 +4264,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
                         if (chatId) {
                             await sendTelegramMessage(chatId,
                                 `⚠️ Бронювання ${insertResult.rows[0].id} (${b.date} ${b.time}): ` +
-                                `для аніматора "${b.secondAnimator}" не знайдено зміни в HR. Перевірте графік!`, { company: businessContext, standardNotice: true }
+                                `для аніматора "${escapeTelegramText(b.secondAnimator)}" не знайдено зміни в HR. Перевірте графік!`, { company: businessContext, standardNotice: true }
                             );
                         }
                     }
@@ -4302,7 +4303,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
                         const chatId = await getConfiguredChatId();
                         if (chatId) {
                             await sendTelegramMessage(chatId,
-                                `🏆 Клієнт <b>${c.name}</b> підвищено до tier <b>${newTier.name}</b>!\n` +
+                                `🏆 Клієнт <b>${escapeTelegramText(c.name)}</b> підвищено до tier <b>${escapeTelegramText(newTier.name)}</b>!\n` +
                                 `Бронювань: ${c.total_bookings} | Сума: ${c.total_spent} грн`, { company: businessContext, standardNotice: true }
                             );
                         }

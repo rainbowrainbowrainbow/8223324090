@@ -12,11 +12,9 @@ access to the notes vault, model sessions, or other tools.
 and `staff.telegram_id` retain their notification meaning. Username matching cannot
 grant this integration access. The seeding operator writes **proposed** IDs only.
 
-An authenticated account starts a 10-minute one-time link. First onboarding of an
-admin-preassigned, never-connected binding (version 1) needs no second password.
-If there is no preassigned Telegram ID, the new participant enters their CRM
-password to start the link. Replacement and reconnect require password
-re-entry, including after revocation.
+An authenticated account starts a 10-minute one-time link. Every link starts with
+the current CRM password: the first one, also for an admin-preassigned Telegram ID,
+as well as replacement and reconnect after revocation.
 Telegram claims the link with its real private-chat sender. The original browser
 must explicitly confirm the discovered ID using a separate in-memory proof. Starting
 a replacement leaves the old identity valid until confirmation. Disconnect requires
@@ -27,6 +25,11 @@ task operation additionally resolves the human's current binding and actual CRM
 business membership/module/action policy. It never uses a machine account's role.
 Never pass sender headers from text or model output. Event timestamps and draft
 binding versions prevent old commands crossing a new binding.
+
+Every active employee can connect the own Telegram in the profile through the same tables and steps. Accounts
+outside the pilot use the Park bot, whose webhook claims the link itself. A confirmed link gives only the work
+commands of `services/bot.js` under the rights of the account; the task lane, notifications and Second Brain
+still require `pilot_enabled`. See `docs/access-decisions/ACCESS-2026-12-29-telegram-bot.md`.
 
 ## User flow
 

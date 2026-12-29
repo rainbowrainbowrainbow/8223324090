@@ -76,6 +76,7 @@ test('the existing webhook keeps legacy commands and limits /pult to the verifie
                 assert.deepEqual(params, [String(senderId)]);
                 return { rows: [{ user_id: 42 }] };
             }
+            if (sql.includes('telegram_crm_bindings binding')) return { rows: [] };
             assert.deepEqual(params, [42]);
             if (sql.startsWith('SELECT * FROM users ')) return { rows: [{ id: 42, is_active: true }] };
             if (sql.startsWith('SELECT * FROM telegram_crm_bindings ')) {
@@ -94,6 +95,7 @@ test('the existing webhook keeps legacy commands and limits /pult to the verifie
     const pilotToken = '123456:parkrozvag-fixture-token';
     const telegramCalls = [];
     const telegram = require('../services/telegram');
+    t.mock.method(telegram, 'getConfiguredChatId', async () => String(chatId));
     t.mock.method(telegram, 'telegramRequest', async (method, payload, options) => {
         telegramCalls.push({ method, payload, options });
         assert(['getMe', 'sendMessage', 'answerCallbackQuery'].includes(method));

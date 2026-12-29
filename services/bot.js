@@ -24,8 +24,10 @@ function botTaskOnDaySql(param) {
 }
 const { sendTelegramMessage, telegramRequest } = require('./telegram');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
-const { businessRecipientSql } = require('./businessUserAccess');
 const { companyTexts } = require('./companyCard');
+const { findAccounts, loadTelegramWorkAccess } = require('./telegramWorkAccess');
+const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
+const { buildTaskVisibilityScope, canChangeTaskStatus } = require('./taskPolicy');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('./bookingVisibility');
 const { buildCertificateCheckUrl, getCertificateEffectiveStatus } = require('./certificates');
@@ -38,68 +40,32 @@ const {
 
 const log = createLogger('ClawdBot');
 
-/**
- * Resolve real actor name from Telegram username/chatId.
- * Checks users table first, then staff table, falls back to fromName or 'telegram'.
- */
-async function resolveActorName(fromUsername, fromChatId, fromName) {
-    if (fromUsername) {
-        const userRes = await pool.query(
-            'SELECT username FROM users WHERE telegram_username = $1 OR telegram_chat_id = $2 LIMIT 1',
-            [fromUsername, fromChatId]
-        );
-        if (userRes.rows.length > 0) return userRes.rows[0].username;
-
-        const staffRes = await pool.query(
-            'SELECT name FROM staff WHERE telegram_username = $1 LIMIT 1',
-            [fromUsername]
-        );
-        if (staffRes.rows.length > 0) return staffRes.rows[0].name;
-    }
-    return fromName || 'telegram';
+// A staff card counts only by the recorded permanent number; a Telegram name can pass to another person.
+async function findStaffByNumber(senderId) {
+    if (!senderId) return null;
+    const { rows } = await pool.query(
+        'SELECT id, name FROM staff WHERE BTRIM(telegram_id) = $1 AND COALESCE(is_active, true) ORDER BY id LIMIT 1',
+        [String(senderId)]
+    );
+    return rows[0] || null;
 }
 
-async function resolveTelegramBookingActor(fromUsername, fromChatId, fromName) {
-    if (fromUsername || fromChatId) {
-        const userRes = await pool.query(
-            `SELECT u.id, u.username, u.name, u.role,
-                    ARRAY_REMOVE(ARRAY_AGG(ep.staff_id), NULL) AS staff_ids
-             FROM users u
-             LEFT JOIN employee_profiles ep ON ep.user_id = u.id AND ep.is_active = true
-             WHERE u.telegram_username = $1 OR u.telegram_chat_id = $2
-             GROUP BY u.id, u.username, u.name, u.role
-             LIMIT 1`,
-            [fromUsername, fromChatId]
-        );
-        if (userRes.rows.length > 0) {
-            const row = userRes.rows[0];
-            return {
-                id: row.id,
-                username: row.username,
-                name: row.name,
-                role: row.role,
-                staffIds: row.staff_ids || []
-            };
-        }
-
-        if (fromUsername) {
-            const staffRes = await pool.query(
-                'SELECT id, name FROM staff WHERE telegram_username = $1 LIMIT 1',
-                [fromUsername]
-            );
-            if (staffRes.rows.length > 0) {
-                return {
-                    username: staffRes.rows[0].name,
-                    name: staffRes.rows[0].name,
-                    role: 'animator',
-                    staffIds: [staffRes.rows[0].id]
-                };
-            }
-        }
-    }
-
-    return { username: fromName || fromUsername || 'telegram', role: 'telegram_unknown' };
+/** The person for the record of an action: the linked account, then the staff card, then the name shown in Telegram. */
+async function resolveActorName(senderId, fromName) {
+    const account = (await findAccounts(senderId)).find(row => row.is_active !== false);
+    return account?.username || (await findStaffByNumber(senderId))?.name || fromName || 'telegram';
 }
+
+// A linked person keeps the rights of the CRM account. In the Park group a person without
+// an account is matched to the staff list and sees only the own events.
+async function resolveTelegramBookingActor(access, senderId, fromUsername) {
+    if (access.parkUser) return access.parkUser;
+    const staff = await findStaffByNumber(senderId);
+    if (staff) return { username: staff.name, name: staff.name, role: 'animator', staffIds: [staff.id] };
+    return { username: fromUsername || 'telegram', role: 'telegram_unknown' };
+}
+
+const PARK_PRODUCTS_SQL = 'COALESCE(business_context, $1) = $1';
 
 const CATEGORY_NAMES = {
     quest: 'Квести', animation: 'Анімація', show: 'Шоу',
@@ -190,7 +156,7 @@ async function handleCertVerify(chatId, threadId, code) {
 }
 
 // /today or /tomorrow — bookings summary for a date
-async function handleDaySummary(chatId, threadId, date, label, actor = null) {
+async function handleDaySummary(chatId, threadId, date, label, actor = null, showRevenue = false) {
     try {
         const params = [date];
         const visibility = getVisibleBookingScope(actor, params, 'b');
@@ -243,7 +209,7 @@ async function handleDaySummary(chatId, threadId, date, label, actor = null) {
 
         // Total revenue
         const total = bookings.rows.reduce((sum, b) => sum + (b.price || 0), 0);
-        if (total > 0) {
+        if (showRevenue && total > 0) {
             text += `\n💰 Загалом: ${fmtPrice(total)}`;
         }
 
@@ -258,7 +224,8 @@ async function handleDaySummary(chatId, threadId, date, label, actor = null) {
 async function handlePrograms(chatId, threadId) {
     try {
         const result = await pool.query(
-            'SELECT * FROM products WHERE is_active = true ORDER BY category, sort_order LIMIT 500'
+            `SELECT * FROM products WHERE is_active = true AND ${PARK_PRODUCTS_SQL} ORDER BY category, sort_order LIMIT 500`,
+            [DEFAULT_BUSINESS_CONTEXT]
         );
 
         if (result.rows.length === 0) {
@@ -299,8 +266,8 @@ async function handleFind(chatId, threadId, query) {
     try {
         const q = `%${query.trim().toLowerCase()}%`;
         const result = await pool.query(
-            `SELECT * FROM products WHERE is_active = true AND (LOWER(name) LIKE $1 OR LOWER(code) LIKE $1 OR LOWER(label) LIKE $1) ORDER BY category, sort_order`,
-            [q]
+            `SELECT * FROM products WHERE is_active = true AND ${PARK_PRODUCTS_SQL} AND (LOWER(name) LIKE $2 OR LOWER(code) LIKE $2 OR LOWER(label) LIKE $2) ORDER BY category, sort_order`,
+            [DEFAULT_BUSINESS_CONTEXT, q]
         );
 
         if (result.rows.length === 0) {
@@ -323,7 +290,7 @@ async function handleFind(chatId, threadId, query) {
 }
 
 // /price <code> <new_price> — update product price
-async function handlePrice(chatId, threadId, args) {
+async function handlePrice(chatId, threadId, args, actor) {
     const parts = (args || '').trim().split(/\s+/);
 
     if (parts.length < 2) {
@@ -340,8 +307,8 @@ async function handlePrice(chatId, threadId, args) {
     try {
         // Find product by code (case-insensitive)
         const result = await pool.query(
-            `SELECT * FROM products WHERE LOWER(code) = LOWER($1) AND is_active = true`,
-            [code]
+            `SELECT * FROM products WHERE ${PARK_PRODUCTS_SQL} AND LOWER(code) = LOWER($2) AND is_active = true`,
+            [DEFAULT_BUSINESS_CONTEXT, code]
         );
 
         if (result.rows.length === 0) {
@@ -362,8 +329,8 @@ async function handlePrice(chatId, threadId, args) {
         const oldPrice = product.price;
 
         await pool.query(
-            `UPDATE products SET price = $1, updated_at = NOW(), updated_by = 'clawd_bot' WHERE id = $2`,
-            [newPrice, product.id]
+            `UPDATE products SET price = $1, updated_at = NOW(), updated_by = $3 WHERE id = $2`,
+            [newPrice, product.id, actor.username]
         );
 
         const text = `💰 <b>Ціну оновлено</b>\n\n`
@@ -371,7 +338,7 @@ async function handlePrice(chatId, threadId, args) {
             + `Було: ${fmtPrice(oldPrice)}\n`
             + `Стало: <b>${fmtPrice(newPrice)}</b>`;
 
-        log.info(`Price updated via bot: ${product.id} ${oldPrice} -> ${newPrice}`);
+        log.info(`Price updated via bot: ${product.id} ${oldPrice} -> ${newPrice} by ${actor.username}`);
         return sendBotMessage(chatId, threadId, text);
     } catch (err) {
         log.error('handlePrice error', err);
@@ -417,37 +384,25 @@ async function handleStats(chatId, threadId) {
     }
 }
 
+// An answer in a group is read by everybody there: only shared work tasks.
+const GROUP_TASKS_SQL = "AND t.visibility = 'team' AND t.task_mode = 'work'";
+
 // v10.0: /tasks — show my tasks for today
-async function handleTasks(chatId, threadId, fromUsername) {
+async function handleTasks(chatId, threadId, access) {
     try {
         const today = formatDate(getKyivNow());
-
-        // Try to find user by telegram username or chat_id
-        const userResult = await pool.query(
-            'SELECT username FROM users WHERE telegram_username = $1 OR telegram_chat_id = $2 LIMIT 1',
-            [fromUsername, chatId]
+        const params = [today];
+        const mine = access.account
+            ? `AND t.assigned_to = $${params.push(access.account.username)} AND (${botTaskOnDaySql('$1')} OR t.date IS NULL)`
+            : `AND ${botTaskOnDaySql('$1')}`;
+        const shared = access.personal ? '' : `${GROUP_TASKS_SQL} ${appendTaskBusinessScopeSql(params, DEFAULT_BUSINESS_CONTEXT, 't')}`;
+        const tasks = await pool.query(
+            `SELECT * FROM tasks t WHERE ${notRoundTestSql('t')} ${mine} ${shared}
+             AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled', 'archived')
+             ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END, t.created_at
+             LIMIT 200`,
+            params
         );
-
-        let tasks;
-        if (userResult.rows.length > 0) {
-            const username = userResult.rows[0].username;
-            tasks = await pool.query(
-                `SELECT * FROM tasks t WHERE ${notRoundTestSql('t')} AND t.assigned_to = $1 AND (${botTaskOnDaySql('$2')} OR t.date IS NULL)
-                 AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled', 'archived')
-                 ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END, t.created_at
-                 LIMIT 200`,
-                [username, today]
-            );
-        } else {
-            // Fallback: show all undone tasks for today
-            tasks = await pool.query(
-                `SELECT * FROM tasks t WHERE ${notRoundTestSql('t')} AND ${botTaskOnDaySql('$1')}
-                 AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled', 'archived')
-                 ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END, t.created_at
-                 LIMIT 200`,
-                [today]
-            );
-        }
 
         if (tasks.rows.length === 0) {
             return sendBotMessage(chatId, threadId, `🤖 <b>Задачі на сьогодні</b>\n\n✅ Немає відкритих задач. Все чисто!`);
@@ -485,7 +440,7 @@ async function handleTasks(chatId, threadId, fromUsername) {
 }
 
 // v10.0: /done <id> — complete a task
-async function handleDone(chatId, threadId, args, fromUsername) {
+async function handleDone(chatId, threadId, args, user) {
     const taskId = parseInt((args || '').trim());
     if (!taskId || isNaN(taskId)) {
         return sendBotMessage(chatId, threadId, '📋 Використання: /done <номер задачі>\nПриклад: /done 42');
@@ -493,19 +448,23 @@ async function handleDone(chatId, threadId, args, fromUsername) {
 
     try {
         const { updateTaskStatus } = require('./taskEngine');
+        const { getVisibleTask } = require('./taskExecution');
 
-        const actor = await resolveActorName(fromUsername, chatId, null);
+        const visible = await getVisibleTask(taskId, user, { businessContext: DEFAULT_BUSINESS_CONTEXT });
+        if (!canChangeTaskStatus(user, visible)) return sendBotMessage(chatId, threadId, REFUSAL.rights);
 
-        const task = await updateTaskStatus(taskId, 'done', actor);
+        const task = await updateTaskStatus(taskId, 'done', user.username, {
+            actorUserId: user.id, actor: user, sourceSurface: 'telegram_bot_done'
+        });
 
         const text = `✅ <b>Задачу завершено</b>\n\n`
             + `📋 #${task.id} ${escapeHtml(task.title)}\n`
-            + `👤 Виконав: ${actor}\n`
+            + `👤 Виконав: ${escapeHtml(user.username)}\n`
             + `\n🤖 Помічник зафіксував`;
 
         return sendBotMessage(chatId, threadId, text);
     } catch (err) {
-        if (err.message === 'Task not found') {
+        if (err.message === 'Task not found' || err.statusCode === 404) {
             return sendBotMessage(chatId, threadId, `❌ Задачу #${taskId} не знайдено`);
         }
         log.error('handleDone error', err);
@@ -514,16 +473,22 @@ async function handleDone(chatId, threadId, args, fromUsername) {
 }
 
 // v10.0: /alltasks — all team tasks for today
-async function handleAllTasks(chatId, threadId) {
+async function handleAllTasks(chatId, threadId, access) {
     try {
         const today = formatDate(getKyivNow());
+        const params = [today];
+        const allowed = [
+            appendTaskBusinessScopeSql(params, DEFAULT_BUSINESS_CONTEXT, 't'),
+            access.parkUser ? buildTaskVisibilityScope(access.parkUser, params, 't') : '',
+            access.personal ? '' : GROUP_TASKS_SQL
+        ].join(' ');
         const tasks = await pool.query(
-            `SELECT * FROM tasks t WHERE ${notRoundTestSql('t')} AND (${botTaskOnDaySql('$1')} OR t.date IS NULL)
+            `SELECT * FROM tasks t WHERE ${notRoundTestSql('t')} AND (${botTaskOnDaySql('$1')} OR t.date IS NULL) ${allowed}
              AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled', 'archived')
              ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END,
                       t.assigned_to NULLS LAST, t.created_at
              LIMIT 200`,
-            [today]
+            params
         );
 
         if (tasks.rows.length === 0) {
@@ -566,22 +531,9 @@ async function handleAllTasks(chatId, threadId) {
 }
 
 // v11.1: /streak — current streak info
-async function handleStreak(chatId, threadId, fromUsername) {
+async function handleStreak(chatId, threadId, account) {
     try {
-        // Resolve username
-        let myUsername = null;
-        if (fromUsername) {
-            const userResult = await pool.query(
-                'SELECT username FROM users WHERE telegram_username = $1 OR telegram_chat_id = $2 LIMIT 1',
-                [fromUsername, chatId]
-            );
-            if (userResult.rows.length > 0) myUsername = userResult.rows[0].username;
-        }
-
-        if (!myUsername) {
-            return sendBotMessage(chatId, threadId,
-                '🔥 Стрік відстежується автоматично.\n\nНапишіть боту /start у приватному чаті щоб з\'єднати акаунт.');
-        }
+        const myUsername = account.username;
 
         const streakResult = await pool.query(
             'SELECT current_streak, longest_streak, last_active_date FROM user_streaks WHERE username = $1',
@@ -613,22 +565,13 @@ async function handleStreak(chatId, threadId, fromUsername) {
 }
 
 // v11.1: /start — personal greeting for private chats
-async function handleStart(chatId, threadId, fromUsername) {
-    // Register chat_id for personal notifications
-    if (fromUsername) {
-        try {
-            await pool.query(
-                'UPDATE users SET telegram_chat_id = $1 WHERE telegram_username = $2 AND telegram_chat_id IS NULL',
-                [chatId, fromUsername]
-            );
-        } catch (e) { /* ignore */ }
-    }
-
+async function handleStart(chatId, threadId, fromUsername, senderId) {
+    const personal = Number(chatId) > 0;
+    const { account } = await loadTelegramWorkAccess({ chatId, senderId });
     const name = fromUsername ? `@${fromUsername}` : 'друже';
     const text = `🤖 <b>Привіт, ${escapeHtml(name)}!</b>\n\n`
         + `Я Помічник — бот ${escapeHtml(companyTexts().brandOf)}.\n`
-        + `Тепер ти будеш отримувати персональні сповіщення прямо сюди.\n\n`
-        + `✅ Акаунт з'єднано\n\n`
+        + (account && personal ? `Тепер ти будеш отримувати персональні сповіщення прямо сюди.\n\n✅ Акаунт з'єднано\n\n` : '\n')
         + `Напиши /menu щоб побачити всі команди.`;
 
     return sendBotMessage(chatId, threadId, text);
@@ -694,35 +637,57 @@ function formatDate(date) {
     return `${y}-${m}-${d}`;
 }
 
-// Commands that show or change records of Park.
-const PARK_COMMANDS = new Set(['/today', '/tomorrow', '/programs', '/find', '/price', '/stats', '/done', '/alltasks']);
+const REFUSAL = {
+    linked: '🔒 Ця команда лише для працівників із під\'єднаним акаунтом CRM. Під\'єднати Telegram можна у своєму профілі CRM.',
+    // Read on each answer: the company card can change while the CRM is running.
+    get park() { return `🔒 Ця команда доступна лише людям ${escapeHtml(companyTexts().brandOf)}.`; },
+    rights: '🔒 У вашому акаунті CRM немає такого права.'
+};
 
-// In a private chat the bot knows the account of the person. An account that works only in
-// another company gets no records of Park; groups and people without an account are as before.
-async function worksOutsidePark(chatId, fromUsername) {
-    if (!(Number(chatId) > 0)) return false;
-    const params = [fromUsername || null, String(chatId)];
-    const { condition } = businessRecipientSql(DEFAULT_BUSINESS_CONTEXT, params, 'account_user');
-    const { rows: [account] } = await pool.query(
-        `SELECT (TRUE ${condition}) AS park FROM users account_user
-         WHERE account_user.telegram_username = $1 OR account_user.telegram_chat_id::text = $2
-         ORDER BY park DESC LIMIT 1`, params);
-    return account?.park === false;
+// What a work command needs. `own` shows only the records of the person, `read` is open to the
+// Park group and to people of Park, `account` needs a linked person of Park, `action` a CRM right.
+const WORK_COMMANDS = {
+    '/tasks': { own: true },
+    '/streak': { own: true, account: true },
+    '/today': {}, '/tomorrow': {}, '/programs': {}, '/find': {}, '/alltasks': {},
+    '/done': { account: true },
+    '/stats': { account: true, action: 'view_revenue' },
+    '/price': { account: true, action: 'products.manage' }
+};
+
+function refusalFor(rule, access) {
+    if (!access.personal && !access.parkGroup) return REFUSAL.linked;
+    if (access.known && !access.account) return REFUSAL.linked;
+    if (rule.own && access.account) return null;
+    if (access.account && !access.parkUser) return REFUSAL.park;
+    if (rule.account ? !access.parkUser : !access.reads) return REFUSAL.linked;
+    if (rule.action && !access.can(rule.action)) return REFUSAL.rights;
+    return null;
 }
 
 /**
  * Main command router — called from webhook handler
- * @param {string|number} fromUsername — Telegram username of sender (for /tasks)
+ * @param {string|null} fromUsername — Telegram username of the sender
+ * @param {string|number|null} senderId — permanent Telegram number of the sender
  */
-async function handleBotCommand(chatId, threadId, text, fromUsername) {
+async function handleBotCommand(chatId, threadId, text, fromUsername, senderId = null) {
     const trimmed = text.trim();
     const command = trimmed.split(/\s+/)[0].toLowerCase().replace(/@.*$/, ''); // remove @botname
     const args = trimmed.slice(command.length).trim();
 
     log.info(`Bot command: ${command} from chat ${chatId} (user: ${fromUsername || '?'})`);
 
-    if (PARK_COMMANDS.has(command) && await worksOutsidePark(chatId, fromUsername)) {
-        return sendBotMessage(chatId, threadId, '🔒 Ця команда доступна лише людям ПАРКУ.');
+    const rule = Object.hasOwn(WORK_COMMANDS, command) ? WORK_COMMANDS[command] : null;
+    let access = null;
+    if (rule) {
+        try {
+            access = await loadTelegramWorkAccess({ chatId, senderId });
+        } catch (err) {
+            log.error('Bot access check failed', err);
+            return sendBotMessage(chatId, threadId, '❌ Не вдалося перевірити доступ. Спробуйте ще раз.');
+        }
+        const refusal = refusalFor(rule, access);
+        if (refusal) return sendBotMessage(chatId, threadId, refusal);
     }
 
     switch (command) {
@@ -735,7 +700,7 @@ async function handleBotCommand(chatId, threadId, text, fromUsername) {
             if (args && args.startsWith('cert_')) {
                 return handleCertVerify(chatId, threadId, args.slice(5));
             }
-            return handleStart(chatId, threadId, fromUsername);
+            return handleStart(chatId, threadId, fromUsername, senderId);
 
         case '/today':
             return handleDaySummary(
@@ -743,7 +708,8 @@ async function handleBotCommand(chatId, threadId, text, fromUsername) {
                 threadId,
                 formatDate(getKyivNow()),
                 'Сьогодні',
-                await resolveTelegramBookingActor(fromUsername, chatId, null)
+                await resolveTelegramBookingActor(access, senderId, fromUsername),
+                access.can('view_revenue')
             );
 
         case '/tomorrow': {
@@ -754,7 +720,8 @@ async function handleBotCommand(chatId, threadId, text, fromUsername) {
                 threadId,
                 formatDate(tomorrow),
                 'Завтра',
-                await resolveTelegramBookingActor(fromUsername, chatId, null)
+                await resolveTelegramBookingActor(access, senderId, fromUsername),
+                access.can('view_revenue')
             );
         }
 
@@ -765,7 +732,7 @@ async function handleBotCommand(chatId, threadId, text, fromUsername) {
             return handleFind(chatId, threadId, args);
 
         case '/price':
-            return handlePrice(chatId, threadId, args);
+            return handlePrice(chatId, threadId, args, access.parkUser);
 
         case '/stats':
             return handleStats(chatId, threadId);
@@ -774,16 +741,16 @@ async function handleBotCommand(chatId, threadId, text, fromUsername) {
             return handleCertVerify(chatId, threadId, args);
 
         case '/tasks':
-            return handleTasks(chatId, threadId, fromUsername);
+            return handleTasks(chatId, threadId, access);
 
         case '/done':
-            return handleDone(chatId, threadId, args, fromUsername);
+            return handleDone(chatId, threadId, args, access.parkUser);
 
         case '/alltasks':
-            return handleAllTasks(chatId, threadId);
+            return handleAllTasks(chatId, threadId, access);
 
         case '/streak':
-            return handleStreak(chatId, threadId, fromUsername);
+            return handleStreak(chatId, threadId, access.account);
 
         default:
             return null; // Not a known command — ignore

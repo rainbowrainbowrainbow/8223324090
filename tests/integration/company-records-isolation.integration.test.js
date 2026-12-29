@@ -251,9 +251,9 @@ test('messages of Park are sent only by people of Park', async t => {
 
             const ask = async (actor, command) => { sent.length = 0; await handleBotCommand(Number(chats.get(actor)), null, command, null); return sent[0][1]; };
             for (const command of ['/today', '/alltasks', '/stats', '/programs', '/find Synthetic', '/price none 1', '/done 999999']) {
-                assert.match(await ask(foreignManager, command), /лише людям ПАРКУ/, command);
-                assert.doesNotMatch(await ask(parkManager, command), /лише людям ПАРКУ/, command);
-                assert.doesNotMatch(await ask(bothDirector, command), /лише людям ПАРКУ/, command);
+                assert.match(await ask(foreignManager, command), /лише людям Парку/, command);
+                assert.doesNotMatch(await ask(parkManager, command), /лише людям Парку/, command);
+                assert.doesNotMatch(await ask(bothDirector, command), /лише людям Парку/, command);
             }
         } finally {
             Object.assign(telegram, original);

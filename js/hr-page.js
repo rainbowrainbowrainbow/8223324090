@@ -7071,6 +7071,7 @@ function renderAccountCenter() {
                 <span class="hr-account-cell hr-account-cell--link"><strong>${escapeHtml(staff)}</strong><span>${linkStatus === 'inactive' ? 'звʼязок неактивний' : (linkStatus === 'linked' ? escapeHtml(u.staff_department || 'HR linked') : 'не привʼязано')}</span></span>
                 <span class="hr-account-signals">
                     <span class="hr-account-badge ${active ? 'is-active' : ''}">${active ? 'active' : 'inactive'}</span>
+                    ${u.telegram_connected === true ? '<span class="hr-account-badge">Telegram</span>' : ''}
                     ${isSystemAccount(u) ? '<span class="hr-account-badge is-system">system</span>' : ''}
                     ${conflictTypes.length ? `<span class="hr-account-badge is-warning">конфлікт ${conflictTypes.length}</span>` : ''}
                 </span>
@@ -7341,6 +7342,7 @@ function renderAccountDetailPanel() {
             ${accountDetailCard('Імʼя та прізвище', user.name || 'Не задано')}
             ${accountDetailCard('Логін для входу', user.username || 'Не задано')}
             ${accountDetailCard('Статус', active ? 'Активний' : 'Вимкнений')}
+            ${accountDetailCard('Telegram', accountUsers.find(item => Number(item.id) === Number(user.id))?.telegram_connected === true ? 'Підключено' : 'Не підключено')}
             ${accountDetailCard('Створено', formatAccountDateTime(user.created_at || user.createdAt))}
             ${accountDetailCard('Остання активність', formatAccountDateTime(user.last_seen_at || user.lastSeenAt), true)}
             ${data.workReadiness?.nextStep && !isSystemAccount(user)

@@ -27,7 +27,7 @@ before(async () => {
     await admin.query(`CREATE SCHEMA ${schema}`);
     pool = new Pool({ ...config, options: `-c search_path=${schema}`, max: 8 });
     await pool.query(`CREATE TABLE users(id INTEGER PRIMARY KEY,password_hash TEXT,is_active BOOLEAN DEFAULT TRUE,session_revoked_at TIMESTAMPTZ,
-            username TEXT, name TEXT, role TEXT DEFAULT 'creator');
+            username TEXT, name TEXT, role TEXT DEFAULT 'creator', telegram_chat_id BIGINT);
         CREATE TABLE tasks(id SERIAL PRIMARY KEY,owner_user_id INTEGER,created_by_user_id INTEGER,created_by TEXT,
             assigned_to TEXT,owner TEXT,visibility TEXT DEFAULT 'team',business_context TEXT DEFAULT 'event_genix',status TEXT DEFAULT 'todo',
             title TEXT,description TEXT,date TEXT,deadline TIMESTAMPTZ,scheduled_start_at TIMESTAMPTZ,snoozed_until TIMESTAMPTZ,remind_at TIMESTAMPTZ);
@@ -65,7 +65,10 @@ testDb('only CRM + Telegram + original browser proof establishes a verified iden
     assert.equal(before.status, 'preassigned');
     await assert.rejects(identity.resolve('1001'), { code: 'TELEGRAM_NOT_LINKED' });
     await assert.rejects(identity.begin(actor(1), 'wrong'), { code: 'TELEGRAM_REAUTH_REQUIRED' });
-    const request = await identity.begin(actor(1));
+    // An account with a number entered in advance needs the password too.
+    await assert.rejects(identity.begin(actor(1)), { code: 'TELEGRAM_REAUTH_REQUIRED' });
+    assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM telegram_crm_link_requests WHERE user_id=1')).rows[0].n, 0);
+    const request = await identity.begin(actor(1), password);
     assert.ok(new URL(request.url).searchParams.get('start').length <= 64);
     await assert.rejects(identity.confirm(actor(1), request), { code: 'TELEGRAM_LINK_NOT_CLAIMED' });
     await claim(request, '5001');

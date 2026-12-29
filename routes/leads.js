@@ -5312,12 +5312,13 @@ async function onDepositReceived(lead, user, options = {}) {
     // Telegram notification to director (if available)
     try {
         const { sendTelegramMessage } = require('../services/telegram');
+        const { escapeTelegramText } = require('../services/templates');
         const chatId = process.env.BOSS_TELEGRAM_ID || process.env.TELEGRAM_DEFAULT_CHAT_ID;
         if (chatId && typeof sendTelegramMessage === 'function') {
             await sendTelegramMessage(chatId,
                 `💰 ${prefix}Завдаток отримано!\n` +
-                `Клієнт: ${lead.client_name}\n` +
-                `Подія: ${lead.quality_category || 'не вказано'} ${lead.event_date || ''}\n` +
+                `Клієнт: ${escapeTelegramText(lead.client_name)}\n` +
+                `Подія: ${escapeTelegramText(lead.quality_category || 'не вказано')} ${lead.event_date || ''}\n` +
                 `📋 Створено ${tasks.length} задач(і)`, { company: businessContext, standardNotice: true }
             );
         }

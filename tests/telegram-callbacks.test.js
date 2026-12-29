@@ -281,7 +281,7 @@ function installRouteDependencyMocks(dbState) {
         }),
         installModuleMock('../services/bot', {
             handleBotCommand: async () => null,
-            resolveActorName: async (username, id, firstName) => firstName || username || String(id || 'telegram')
+            resolveActorName: async (id, firstName) => firstName || String(id || 'telegram')
         }),
         installModuleMock('../services/bookingAutomation', {
             handleContractorCallback: async () => null
@@ -300,6 +300,11 @@ function installRouteDependencyMocks(dbState) {
                 req.user = dbState.authenticatedUser || { id: 1, username: 'unit', role: 'creator' };
                 next();
             }
+        }),
+        // Rights of the presser are checked on a real database in telegram-bot-access.integration.test.js.
+        installModuleMock('../services/telegramWorkAccess', {
+            findAccounts: async () => [{ id: 7, username: 'tester', is_active: true }],
+            loadTelegramWorkAccess: async () => ({ personal: false, reads: true, can: () => true, canManageWarehouse: () => true })
         }),
         installModuleMock('../services/taskEngine', {
             updateTaskStatus: async (taskId, newStatus) => {

@@ -167,7 +167,7 @@ function isAccountManager(actor) {
 }
 
 function actorCanManageRoleSet(actor, primaryRole, extraRoles = []) {
-    if (!isAccountManager(actor)) return false;
+    if (!actor || !canUseAction(actor, 'manage_accounts') || !ACCOUNT_MANAGER_ROLES.includes(actor.role)) return false;
     if (actor.role === 'creator') return true;
     const maxTargetLevel = normalizeRoleSet([primaryRole], extraRoles).reduce(
         (max, role) => Math.max(max, roleLevel(role)),

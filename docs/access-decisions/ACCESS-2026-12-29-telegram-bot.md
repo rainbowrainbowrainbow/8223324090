@@ -8,8 +8,8 @@
 ## Decision
 
 1. **Who is writing** (`services/telegramWorkAccess.js`). The person is the active CRM account linked to the permanent
-   Telegram number of the sender: the number recorded at the first contact, or the link confirmed in the CRM profile.
-   A Telegram name counts only while no number is recorded, because a name can pass to another person.
+   Telegram number of the sender: the recorded number, or the link confirmed in the CRM profile.
+   A Telegram name never identifies a person and never records a number, because a name can pass to another person.
 2. **What the person may do** is what the same account may do in Park in the CRM. No new right and no role list.
 3. **Where.** A private chat with the bot, or any group chosen in the CRM settings as a group of Park (`isParkGroup` in `services/outgoingCompany.js`). Other groups get no records.
 
@@ -29,7 +29,7 @@
 | contractor buttons | the chat where this contractor receives orders |
 
 4. **The group of Park** keeps the shared lists for members without a linked account: products, `/tasks`, `/alltasks`
-   (shared work tasks only) and the own events by `/today`. Money and changes always need the right of the person.
+   (shared work tasks only) and the own events by `/today` when the staff card holds the permanent number of the member. Money and changes always need the right of the person.
    Personal tasks are not shown in a group.
 5. **Unchanged:** `/start`, `/start cert_…`, `/start ctr_…`, `/cert`, `/menu`, `/help`, ratings, questions of guests,
    the owner check of task buttons (the person is found by the rule of point 1) and the animator buttons (tied to their group).
@@ -39,6 +39,8 @@
 - People without a linked, active account: a short refusal instead of an answer in a private chat.
 - Linked people of Park: the same as in the CRM; people without `view_revenue` or `products.manage` lose those commands.
 - People who work only in another business: own tasks only.
+- People whose account holds only a Telegram name: refused until a permanent number is recorded. The refusal asks them to turn to the manager.
+- Pilot members connect their Telegram only with the current CRM password, also the first time.
 
 ## Rollback
 

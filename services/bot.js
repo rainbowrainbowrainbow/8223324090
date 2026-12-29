@@ -24,7 +24,7 @@ function botTaskOnDaySql(param) {
 }
 const { sendTelegramMessage, telegramRequest } = require('./telegram');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
-const { loadTelegramWorkAccess } = require('./telegramWorkAccess');
+const { findAccounts, loadTelegramWorkAccess } = require('./telegramWorkAccess');
 const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
 const { buildTaskVisibilityScope, canChangeTaskStatus } = require('./taskPolicy');
 const { createLogger } = require('../utils/logger');
@@ -39,46 +39,28 @@ const {
 
 const log = createLogger('ClawdBot');
 
-/**
- * Resolve real actor name from Telegram username/chatId.
- * Checks users table first, then staff table, falls back to fromName or 'telegram'.
- */
-async function resolveActorName(fromUsername, fromChatId, fromName) {
-    if (fromUsername) {
-        const userRes = await pool.query(
-            'SELECT username FROM users WHERE telegram_username = $1 OR telegram_chat_id = $2 LIMIT 1',
-            [fromUsername, fromChatId]
-        );
-        if (userRes.rows.length > 0) return userRes.rows[0].username;
+// A staff card counts only by the recorded permanent number; a Telegram name can pass to another person.
+async function findStaffByNumber(senderId) {
+    if (!senderId) return null;
+    const { rows } = await pool.query(
+        'SELECT id, name FROM staff WHERE BTRIM(telegram_id) = $1 AND COALESCE(is_active, true) ORDER BY id LIMIT 1',
+        [String(senderId)]
+    );
+    return rows[0] || null;
+}
 
-        const staffRes = await pool.query(
-            'SELECT name FROM staff WHERE telegram_username = $1 LIMIT 1',
-            [fromUsername]
-        );
-        if (staffRes.rows.length > 0) return staffRes.rows[0].name;
-    }
-    return fromName || 'telegram';
+/** The person for the record of an action: the linked account, then the staff card, then the name shown in Telegram. */
+async function resolveActorName(senderId, fromName) {
+    const account = (await findAccounts(senderId)).find(row => row.is_active !== false);
+    return account?.username || (await findStaffByNumber(senderId))?.name || fromName || 'telegram';
 }
 
 // A linked person keeps the rights of the CRM account. In the Park group a person without
 // an account is matched to the staff list and sees only the own events.
-async function resolveTelegramBookingActor(access, fromUsername) {
+async function resolveTelegramBookingActor(access, senderId, fromUsername) {
     if (access.parkUser) return access.parkUser;
-    if (fromUsername) {
-        const staffRes = await pool.query(
-            'SELECT id, name FROM staff WHERE telegram_username = $1 LIMIT 1',
-            [fromUsername]
-        );
-        if (staffRes.rows.length > 0) {
-            return {
-                username: staffRes.rows[0].name,
-                name: staffRes.rows[0].name,
-                role: 'animator',
-                staffIds: [staffRes.rows[0].id]
-            };
-        }
-    }
-
+    const staff = await findStaffByNumber(senderId);
+    if (staff) return { username: staff.name, name: staff.name, role: 'animator', staffIds: [staff.id] };
     return { username: fromUsername || 'telegram', role: 'telegram_unknown' };
 }
 
@@ -583,18 +565,8 @@ async function handleStreak(chatId, threadId, account) {
 
 // v11.1: /start — personal greeting for private chats
 async function handleStart(chatId, threadId, fromUsername, senderId) {
-    // Register chat_id for personal notifications
     const personal = Number(chatId) > 0;
-    if (personal && fromUsername) {
-        try {
-            await pool.query(
-                'UPDATE users SET telegram_chat_id = $1 WHERE telegram_username = $2 AND telegram_chat_id IS NULL',
-                [chatId, fromUsername]
-            );
-        } catch (e) { /* ignore */ }
-    }
-
-    const { account } = await loadTelegramWorkAccess({ chatId, senderId, username: fromUsername });
+    const { account } = await loadTelegramWorkAccess({ chatId, senderId });
     const name = fromUsername ? `@${fromUsername}` : 'друже';
     const text = `🤖 <b>Привіт, ${escapeHtml(name)}!</b>\n\n`
         + `Я Помічник — бот Парку Закревського Періоду.\n`
@@ -665,7 +637,7 @@ function formatDate(date) {
 }
 
 const REFUSAL = {
-    linked: '🔒 Ця команда лише для працівників із під\'єднаним акаунтом CRM.',
+    linked: '🔒 Ця команда лише для працівників із під\'єднаним акаунтом CRM. Зверніться до керівника.',
     park: '🔒 Ця команда доступна лише людям ПАРКУ.',
     rights: '🔒 У вашому акаунті CRM немає такого права.'
 };
@@ -707,7 +679,7 @@ async function handleBotCommand(chatId, threadId, text, fromUsername, senderId =
     let access = null;
     if (rule) {
         try {
-            access = await loadTelegramWorkAccess({ chatId, senderId, username: fromUsername });
+            access = await loadTelegramWorkAccess({ chatId, senderId });
         } catch (err) {
             log.error('Bot access check failed', err);
             return sendBotMessage(chatId, threadId, '❌ Не вдалося перевірити доступ. Спробуйте ще раз.');
@@ -734,7 +706,7 @@ async function handleBotCommand(chatId, threadId, text, fromUsername, senderId =
                 threadId,
                 formatDate(getKyivNow()),
                 'Сьогодні',
-                await resolveTelegramBookingActor(access, fromUsername),
+                await resolveTelegramBookingActor(access, senderId, fromUsername),
                 access.can('view_revenue')
             );
 
@@ -746,7 +718,7 @@ async function handleBotCommand(chatId, threadId, text, fromUsername, senderId =
                 threadId,
                 formatDate(tomorrow),
                 'Завтра',
-                await resolveTelegramBookingActor(access, fromUsername),
+                await resolveTelegramBookingActor(access, senderId, fromUsername),
                 access.can('view_revenue')
             );
         }

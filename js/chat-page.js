@@ -4260,6 +4260,7 @@
         var channel = _currentChannel || {};
         return {
             isDm: !!channel.isDm,
+            readOnly: channel.type === 'crm',
             canModerate: typeof canAccess === 'function' && canAccess('chat.messages.moderate'),
             writeBlocked: _ownMuteUntil[channel.id] > Date.now()
         };
@@ -8038,6 +8039,7 @@
     }
 
     function _startReply(msg) {
+        if (_currentChannel && _currentChannel.type === 'crm') return; // only the CRM writes there
         _showReply(msg);
         var input = document.getElementById('chatInput');
         if (input) input.focus();

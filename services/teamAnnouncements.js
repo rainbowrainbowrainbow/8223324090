@@ -23,6 +23,8 @@ const BODY_MAX = 4000;
 const MAX_WINDOW_DAYS = 366;
 const REMINDER_GAP_MINUTES = 10;
 const LIST_LIMIT_MAX = 50;
+// Made by the page for one attempt to publish; team_announcements.request_key is VARCHAR(64).
+const REQUEST_KEY = /^[A-Za-z0-9-]{8,64}$/;
 
 const ROLE_SET = new Set(ROLE_HIERARCHY);
 
@@ -175,20 +177,30 @@ async function listAnnouncements(db, { user, businessScope, manage = false, limi
     return { items, total, moreCount: Math.max(0, total - items.length) };
 }
 
+/** Publishes once per `input.requestKey`: the same attempt sent again returns the first announcement, `repeated: true`. */
 async function createAnnouncement(db, { businessContext, input, actorId, now = new Date() }) {
     // The chat exists in the park only. A post nobody would ever get is refused, not silently kept.
     if (normalizeBusinessContext(businessContext) !== DEFAULT_BUSINESS_CONTEXT) {
         throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_NO_CHAT', 'У цій компанії ще немає чату, тому оголошення нікому надіслати', 409);
     }
+    const context = normalizeBusinessContext(businessContext);
+    const requestKey = input?.requestKey ?? null;
+    if (requestKey !== null && !(typeof requestKey === 'string' && REQUEST_KEY.test(requestKey))) {
+        throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_REQUEST_KEY_INVALID', 'Не вдалося надіслати. Онови сторінку й спробуй ще раз.', 400);
+    }
     const { value, errors } = normalizeAnnouncementInput(input, { now });
     if (errors.length) throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_INVALID', 'Перевірте поля оголошення', 400, errors);
     const result = await db.query(`
-        INSERT INTO team_announcements (business_context, title, body, audience_roles, pinned, starts_at, ends_at, created_by, personal_requested_at)
-        VALUES ($1, $2, $3, $4::text[], $5, $6, $7, $8, NOW())
+        INSERT INTO team_announcements (business_context, title, body, audience_roles, pinned, starts_at, ends_at, created_by, personal_requested_at, request_key)
+        VALUES ($1, $2, $3, $4::text[], $5, $6, $7, $8, NOW(), $9)
+        ON CONFLICT (created_by, request_key) WHERE request_key IS NOT NULL DO NOTHING
         RETURNING id, business_context, title, body, audience_roles, pinned, starts_at, ends_at, created_by, created_at, archived_at, personal_requested_at, personal_delivered_at
-    `, [normalizeBusinessContext(businessContext), value.title, value.body, value.audienceRoles, value.pinned,
-        value.startsAt, value.endsAt, actorId || null]);
-    return mapAnnouncementRow(result.rows[0], { now });
+    `, [context, value.title, value.body, value.audienceRoles, value.pinned,
+        value.startsAt, value.endsAt, actorId || null, requestKey]);
+    if (result.rows.length) return { announcement: mapAnnouncementRow(result.rows[0], { now }), repeated: false };
+    const { rows } = await db.query('SELECT * FROM team_announcements WHERE created_by = $1 AND request_key = $2 AND business_context = $3', [actorId, requestKey, context]);
+    if (!rows.length) throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_REQUEST_KEY_INVALID', 'Не вдалося надіслати. Онови сторінку й спробуй ще раз.', 409);
+    return { announcement: mapAnnouncementRow(rows[0], { now }), repeated: true };
 }
 
 async function archiveAnnouncement(db, { id, businessScope, actorId, now = new Date() }) {

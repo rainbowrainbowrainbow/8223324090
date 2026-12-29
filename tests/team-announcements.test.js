@@ -79,10 +79,10 @@ function createFakeDb(seed = []) {
             };
         }
         if (/^INSERT INTO team_announcements/.test(text)) {
-            const [businessContext, title, body, audienceRoles, pinned, startsAt, endsAt, createdBy] = params;
+            const [businessContext, title, body, audienceRoles, pinned, startsAt, endsAt, createdBy, requestKey] = params;
             const row = { id: rows.length + 1, business_context: businessContext, title, body, audience_roles: audienceRoles, pinned,
-                starts_at: startsAt, ends_at: endsAt, created_by: createdBy, created_at: NOW, archived_at: null, archived_by: null,
-                personal_requested_at: /personal_requested_at\).*NOW\(\)\)/.test(text) ? NOW : null };
+                starts_at: startsAt, ends_at: endsAt, created_by: createdBy, created_at: NOW, archived_at: null, archived_by: null, request_key: requestKey,
+                personal_requested_at: /personal_requested_at.*NOW\(\)/.test(text) ? NOW : null };
             rows.push(row);
             return { rows: [row] };
         }

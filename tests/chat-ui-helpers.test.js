@@ -126,6 +126,12 @@ describe('ChatUiHelpers: literal template placeholders', () => {
 
 describe('ChatUiHelpers: message menu rules', () => {
     const menu = (message, chat) => H.messageMenuActions(message, chat).join(' ');
+
+    it('offers no way to answer in a chat where only the CRM writes', () => {
+        const actions = menu({}, { isDm: false, readOnly: true, canModerate: true }).split(' ');
+        for (const name of ['reply', 'thread', 'dm', 'profile']) assert.ok(!actions.includes(name), name);
+        assert.ok(actions.includes('copy'));
+    });
     const channel = { isDm: false, canModerate: false };
     const moderated = { isDm: false, canModerate: true };
     const dm = { isDm: true, canModerate: false };

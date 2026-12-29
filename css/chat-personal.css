@@ -5,10 +5,6 @@
 body.is-crm-chat .chat-input-area,
 body.is-crm-chat .chat-message .chat-bot-badge,
 body.is-crm-chat .chat-message [data-action="reply"],
-body.is-crm-chat #chatContextMenu [data-action="reply"],
-body.is-crm-chat #chatContextMenu [data-action="thread"],
-body.is-crm-chat #chatContextMenu [data-action="dm"],
-body.is-crm-chat #chatContextMenu [data-action="profile"],
 body.is-crm-chat .chat-swipe-reply-icon {
     display: none;
 }

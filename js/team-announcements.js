@@ -91,6 +91,11 @@
         return Number.isNaN(date.getTime()) ? null : date.toISOString();
     }
 
+    function newKey() {
+        var crypto = typeof self !== 'undefined' && self.crypto;
+        return crypto && crypto.randomUUID ? crypto.randomUUID() : 'ta-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 14);
+    }
+
     function readForm(form) {
         var roles = form.querySelector('input[name="audience"]:checked').value === 'roles';
         return {
@@ -116,6 +121,7 @@
         var listState = {};
         var form = null;
         var saving = false;
+        var attempts = new Map(); // the words of an announcement → the number of the attempt to send them
 
         function dialog(id, title, body) {
             var element = doc.createElement('dialog');
@@ -222,11 +228,15 @@
             var details = check(value);
             if (details.length) { showErrors(details); return; }
             var button = form.querySelector('[type="submit"]');
+            // When only the answer is lost, the second press repeats the same attempt and the server sends nothing twice.
+            var words = JSON.stringify(value);
+            if (!attempts.has(words)) attempts.set(words, newKey());
             saving = true;
             button.disabled = true;
             button.textContent = 'Надсилаю…';
             try {
-                await deps.api('POST', BASE, value);
+                await deps.api('POST', BASE, Object.assign({ requestKey: attempts.get(words) }, value));
+                attempts.delete(words);
                 form.querySelector('form').reset();
                 form.querySelector('.ta-roles').hidden = true;
                 var opener = form.opener;

@@ -154,11 +154,36 @@ test('the form keeps the words after a refusal and sends once', async () => {
     await settle();
     const posts = calls.filter(call => call[0] === 'POST');
     assert.equal(posts.length, 2, 'a double press sends one announcement');
+    const [firstKey, secondKey] = posts.map(call => call[2].requestKey);
+    assert.match(firstKey, /^[A-Za-z0-9-]{8,64}$/);
+    assert.equal(secondKey, firstKey, 'the same words sent again are the same attempt');
+    delete posts[1][2].requestKey;
     assert.deepEqual(posts[1][2], { title: 'Збори', body: '', audienceRoles: 'all', startsAt: null, endsAt: null });
     assert.deepEqual(notes, ['Оголошення надіслано']);
     assert.equal(windows.isOpen(), true, 'the list follows, with the new announcement in it');
     windows.close();
     assert.equal(windows.isOpen(), false);
+});
+
+test('changed words and the next announcement are new attempts', async () => {
+    const keys = [];
+    let refuse = true;
+    const { doc, windows, window } = page(async (method, path, body) => {
+        if (method !== 'POST') return { items: [], manage: true, audienceOptions: [] };
+        keys.push(body.requestKey);
+        if (refuse) throw new Error('offline');
+        return { announcement: {} };
+    });
+    await windows.openForm(doc.getElementById('open'));
+    const form = doc.querySelector('.ta-form');
+    const send = async title => { form.elements.title.value = title; form.dispatchEvent(new window.Event('submit', { cancelable: true })); await settle(); };
+    await send('Збори');
+    await send('Збори о 10');
+    refuse = false;
+    await send('Збори');
+    await send('Збори');
+    assert.equal(keys[2], keys[0], 'back to the first words: still that attempt');
+    assert.equal(new Set(keys).size, 3, 'after a success the same words are a new announcement');
 });
 
 test('«Прибрати» needs a second press; «Нагадати» asks the server once', async () => {

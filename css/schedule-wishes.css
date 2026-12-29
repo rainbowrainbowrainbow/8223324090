@@ -1,0 +1,76 @@
+/* Wishes for the schedule, js/schedule-wishes.js: the list above the schedule and in the task, the mark on a day. */
+
+#scheduleWishes[hidden] {
+    display: none;
+}
+
+.schedule-wishes {
+    margin: 0 0 10px;
+    border: 1px solid var(--sch-line, var(--gray-300));
+    border-radius: 12px;
+    background: var(--sch-surface, transparent);
+    color: var(--sch-ink, inherit);
+    font-size: 14px;
+}
+
+.schedule-wishes summary {
+    min-height: 44px;
+    padding: 12px 14px;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.schedule-wishes summary:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+.schedule-wish-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: 14px 24px;
+    padding: 2px 14px 14px;
+}
+
+.schedule-wish-group h4 {
+    margin: 0 0 4px;
+    color: var(--sch-muted, inherit);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.schedule-wish-group ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.schedule-wish-group li {
+    padding: 3px 0;
+    overflow-wrap: anywhere;
+}
+
+.schedule-wish-late {
+    color: var(--sch-muted, inherit);
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.schedule-wish-late::before {
+    content: "· ";
+}
+
+.schedule-wishes-failed {
+    margin: 0 0 10px;
+    font-size: 14px;
+}
+
+.sch-wish {
+    display: block;
+    width: 100%;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: start;
+    overflow-wrap: anywhere;
+}

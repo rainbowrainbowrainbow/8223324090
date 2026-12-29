@@ -155,6 +155,7 @@
 
             <section id="scheduleDataRegion" class="staff-schedule-data-region" data-schedule-state="idle" data-has-committed-range="false" aria-label="Дані графіка роботи" aria-busy="false">
                 <div id="scheduleSummary" class="schedule-summary"></div>
+                <div id="scheduleWishes" role="region" aria-label="Побажання до графіка" hidden></div>
 
                 <div id="scheduleRangeState" class="staff-schedule-range-state" data-state="idle" role="status" aria-live="polite" aria-atomic="true" hidden>
                     <span class="staff-schedule-range-state-indicator" aria-hidden="true"></span>

@@ -99,6 +99,7 @@ const { withTaskDrawerContract } = require('../services/taskDetailContract');
 const { listScheduleTaskOwners, createManualScheduleTask, eligibleOwnersSql } = require('../services/parkScheduleDeadlineTasks');
 const { loadParkScheduleRule, saveParkScheduleRule, OWNER_TITLES } = require('../services/parkScheduleRule');
 const { runBulkTaskAction } = require('../services/taskBulk');
+const { loadTaskWishes } = require('../services/scheduleWishes');
 const { isParkScheduleTask, loadParkScheduleTaskProgress, assertParkScheduleTaskComplete } = require('../services/parkScheduleTaskProgress');
 const { completionEventKey, listControlCompletions, markControlCompletionsRead } = require('../services/taskControlCompletionInbox');
 const { TASK_SUBSTITUTION_SELECT } = require('../services/taskSubstitutionReadModel');
@@ -2914,6 +2915,11 @@ router.get('/:id', async (req, res) => {
             task.scheduleSupervisors = supervisors.map(({ name }) => name);
             if (!['done', 'archived', 'cancelled'].includes(row.status)) {
                 task.scheduleProgress = await loadParkScheduleTaskProgress(pool, row);
+                task.scheduleWishes = await loadTaskWishes(pool, req, row).catch(error => {
+                    // Without the wishes the task still opens and says that they are missing.
+                    log.error('Schedule wishes of a task were not loaded', error);
+                    return { failed: true };
+                });
             }
         }
         res.json(task);

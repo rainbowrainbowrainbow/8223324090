@@ -897,6 +897,7 @@
             ${scheduleTitle?.[2] ? renderSchedulePeriod(scheduleTitle[2], scheduleTitle[3]) : ''}
             ${showDescription ? `<p class="park-task-dialog-description">${escape(description)}</p>` : ''}
             ${renderScheduleTaskProgress(task.scheduleProgress)}
+            ${task.scheduleWishes ? global.ScheduleWishes?.listHtml(task.scheduleWishes.failed ? task.scheduleWishes : { periods: [task.scheduleWishes] }, [task.scheduleWishes.from]) || '' : ''}
             <dl class="park-task-dialog-facts">
                 <div${dialogPeriod ? ' class="park-task-fact-period"' : ''}><dt>${periodLabel ? 'Період' : global.TaskUiShared?.taskDateLabel?.(task) || 'Дата'}</dt><dd>${dialogPeriod
                     ? `${icon('period')}<span><span class="park-task-dialog-range">з <time datetime="${escape(dialogPeriod.start)}">${escape(dialogDayFormat.format(new Date(dialogPeriod.start + 'T00:00:00Z')))}</time> по <time datetime="${escape(dialogPeriod.end)}">${escape(dialogDateFormat.format(new Date(dialogPeriod.end + 'T00:00:00Z')))}</time></span><small>${escape(dialogPeriod.state === 'running' ? periodNote(dialogPeriod) : `${periodNote(dialogPeriod)} · ${dialogPeriod.total} дн.`)}</small></span>`

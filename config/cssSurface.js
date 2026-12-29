@@ -370,6 +370,13 @@ const CSS_SURFACE = [
         reason: 'Staff schedule toolbar, period and filter popovers, department chips, days strip and phone day list for /staff.'
     },
     {
+        file: 'css/schedule-wishes.css',
+        owner: 'staff-schedule',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'Wishes for the schedule, shown to the person who composes it, linked directly by staff.html and profile.html.'
+    },
+    {
         file: 'css/staff-account-form.css',
         owner: 'staff-account-form',
         category: 'page-scoped',

@@ -19,7 +19,7 @@ const shift = (start, end, extra = {}) => ({ staff_id: 1, shift_date: DATE, shif
 const settle = () => new Promise(resolve => setTimeout(resolve, 60));
 
 test('the automatic kinds have a switch, an announcement needs none', () => {
-    assert.deepEqual([...personal.PERSONAL_RULE_CODES].sort(), ['chat_personal_deposit', 'chat_personal_shift_start']);
+    assert.deepEqual([...personal.PERSONAL_RULE_CODES].sort(), ['chat_personal_deposit', 'chat_personal_schedule_wishes', 'chat_personal_shift_start']);
     assert.equal(personal.KINDS.announcement.rule, undefined);
     for (const kind of Object.values(personal.KINDS)) assert.doesNotMatch(kind.text, /[\d₴]/, 'the stored text is neutral');
 });

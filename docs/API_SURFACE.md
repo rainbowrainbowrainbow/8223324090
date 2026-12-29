@@ -50,7 +50,7 @@ focused route tests in the same pack.
 | `/api/v1/checkbox/webhook` | `routes/checkbox-webhook.js` | Checkbox provider webhook v1 raw-body alias |
 | `/api/chat` | `routes/chat.js` | chat |
 | `/api/chat-cards` | `routes/chat-event-cards.js` | Event cards of the chat, cut per viewer: header, change card, «Бачив», kitchen «Готово», switches |
-| `/api/chat-personal` | `routes/chat-personal.js` | Cards of the personal «CRM» conversation, answered to their owner only: announcement, start of shift, deposit; «Ознайомився» |
+| `/api/chat-personal` | `routes/chat-personal.js` | Cards of the personal «CRM» conversation, answered to their owner only: announcement, start of shift, deposit, wishes for the schedule; «Ознайомився», the answer to a question |
 | `/api/chat-daily` | `routes/chat-daily.js` | Shared cards of the day in one chosen chat, cut per viewer: morning summary, handover of the shift, «Передав», «Прийняв», switches |
 | `/api/event-guest-chat` | `routes/event-guest-chat.js` | Managers: guest links, confirmation, revocation and the guest chat of an event |
 | `/api/guest-chat` | `routes/guest-chat.js` | Public guest surface: single-use link, then a session bound to one event guest chat |
@@ -111,6 +111,7 @@ focused route tests in the same pack.
 | `/api` | `routes/settings.js` | settings |
 | `/api/shop` | `routes/shop.js` | shop |
 | `/api` | `routes/shop.js` | shop legacy aliases |
+| `/api/schedule-wishes` | `routes/schedule-wishes.js` | Which days do not suit people, for those who compose the schedule: only the people whose schedule the account may write |
 | `/api/schedule-unlock` | `routes/schedule-unlock.js` | «Відкрити період» requests for past schedule days: `POST /requests` (schedule managers) creates one My Day task per approver; `POST /requests/:id/decision` (schedule supervisors) approves a 24h grant or rejects, first decision wins. |
 | `/api/secret-santa` | `routes/secret-santa.js` | Authenticated exchange management, participation, and individual reveal. |
 | `/api/sound-settings` | `routes/soundSettings.js` | sound-settings |

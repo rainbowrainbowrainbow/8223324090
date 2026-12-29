@@ -44,4 +44,10 @@ router.post('/cards/:cardId/acknowledge', wrap(async (req, res) => {
     return res.status(result.status).json({ card: result.card, ...(result.status === 409 ? { error: 'Оголошення вже не діє.' } : {}) });
 }));
 
+router.post('/cards/:cardId/answer', wrap(async (req, res) => {
+    const result = await personal.answerCard(pool, req.user, req.params.cardId, req.body);
+    if (result.status === 404) return res.status(404).json({ error: 'Повідомлення не знайдено.' });
+    return res.status(result.status).json({ card: result.card, ...(result.error ? { error: result.error } : {}) });
+}));
+
 module.exports = router;

@@ -31,6 +31,7 @@ const { requestIdMiddleware } = require('./middleware/requestId');
 const { errorResponseMetadata } = require('./middleware/errorResponseMetadata');
 const { apiVersionRewrite } = require('./middleware/apiVersioning');
 const { staticDocGuard, landingNotFound } = require('./middleware/staticDocGuard');
+const { APP_VERSION, createVersionedHtml } = require('./middleware/versionedHtml');
 const { ensureWebhook, getConfiguredChatId, TELEGRAM_BOT_TOKEN, TELEGRAM_DEFAULT_CHAT_ID, drainTelegramRequests, getInFlightCount, processRetryQueue } = require('./services/telegram');
 const { ensureReportBotWebhook, REPORT_BOT_TOKEN } = require('./services/report-bot');
 const { buildDesignBlobFallbackHandler } = require('./services/designStorage');
@@ -109,6 +110,8 @@ async function telegramInboxOwnsGlobalBotToken() {
 const { PARK_PROFILE_MODULES, mountParkGamificationPageBoundary, mountParkProfileBoundaries } = require('./services/parkProfileModules');
 const app = express();
 app.disable('x-powered-by'); // v20.9.9: Don't expose Express version
+const versionedHtml = createVersionedHtml();
+versionedHtml.extendSendFile(app);
 app.set('trust proxy', 1);   // v20.9.27: Trust first proxy (Railway) — req.ip returns real client IP
 const PORT = process.env.PORT || 3000;
 const HERMES_JOB_RESULT_JSON_LIMIT = '20mb';
@@ -238,6 +241,7 @@ app.get([
 app.get('/images/kitchen-menu/fallback-burger.jpg', (_req, res) =>
     res.sendFile(path.join(__dirname, 'images', 'kitchen-menu', 'fallback-burger-square.jpg')));
 require('./services/guidebookTemplates').mountGuidebookTemplates(app);
+app.use(versionedHtml.serveVersionedHtml(__dirname));
 app.use(express.static(path.join(__dirname)));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
@@ -771,7 +775,7 @@ app.get('/catalog/:slug/:token', async (req, res) => {
         const catalog = cat.rows[0];
         const { escapeHtml: esc, renderPublicCatalogPages } = require('./services/publicCatalogPage');
         const pagesHtml = renderPublicCatalogPages(pages.rows);
-        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.86.68"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
+        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=${APP_VERSION}"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
     } catch (err) {
         res.status(500).send('Помилка сервера');
     }

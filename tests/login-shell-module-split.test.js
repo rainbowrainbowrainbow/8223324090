@@ -9,7 +9,8 @@ const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 
 const ROOT = path.join(__dirname, '..');
-const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+// As the browser gets it, with the release number.
+const INDEX_HTML = require('../middleware/versionedHtml').renderVersionedHtml(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'));
 const APP_JS = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
 
 const SHELL_MODULES = [

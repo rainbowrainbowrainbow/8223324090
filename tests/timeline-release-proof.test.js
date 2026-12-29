@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { renderVersionedHtml } = require('../middleware/versionedHtml');
 const pkg = require('../package.json');
 const { configuredDeployBranch, runTimelineReleaseProof } = require('../scripts/timeline-release-proof');
 const { TARGET } = require('../scripts/production-block-policy');
@@ -54,7 +55,7 @@ function createProofServer(options = {}) {
         }
 
         if (url.pathname === '/' || url.pathname === '/maysternya-doli') {
-            let html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+            let html = renderVersionedHtml(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'));
             if (options.releaseLabel || options.staleHtmlLabel) {
                 html = html.replaceAll(htmlEscape(pkg.eventGenix.releaseLabel),
                     htmlEscape(options.staleHtmlLabel ? 'Stale release label' : options.releaseLabel));

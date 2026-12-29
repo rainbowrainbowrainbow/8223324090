@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
-const APP_VERSION = require('../package.json').version;
+const { APP_VERSION, renderVersionedHtml } = require('../middleware/versionedHtml');
 
 function readRepoFile(...parts) {
     return fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
@@ -13,7 +13,7 @@ function readRepoFile(...parts) {
 
 test('only /staff loads the schedule modules; HR sends people there', () => {
     const hrHtml = readRepoFile('hr.html');
-    const staffHtml = readRepoFile('staff.html');
+    const staffHtml = renderVersionedHtml(readRepoFile('staff.html'));
 
     assert.ok(staffHtml.includes(`js/staff-schedule-shell.js?v=${APP_VERSION}`));
     assert.ok(staffHtml.includes(`js/staff-page.js?v=${APP_VERSION}`));

@@ -11,17 +11,19 @@
  * Synced/checked surfaces:
  *   1. package.json version + eventGenix.releaseLabel (source of truth)
  *   2. package-lock.json root package versions
- *   3. HTML/CSS/JS/image asset query strings in href/src attributes, quoted asset refs, and CSS @import refs
+ *   3. HTML asset query strings: always ?v=__APP_VERSION__, the server puts the number in (middleware/versionedHtml.js)
+ *      JS quoted asset refs and CSS @import refs: the number itself
  *   4. first-screen release badge, tagline, and changelog button
  *   6. CHANGELOG.md latest heading version + label
  *   7. sw.js CACHE_NAME and API_CACHE_NAME
- *   8. server.js inline versioned asset references
+ *   8. server.js replaces the HTML token on both ways a page is served
  *   9. /api/version static route contract uses services/release.js
  *  10. Checkbox implementation status release package markers
  */
 
 const fs = require('fs');
 const path = require('path');
+const { VERSION_TOKEN } = require('../middleware/versionedHtml');
 
 const ROOT = path.resolve(__dirname, '..');
 const FIX = process.argv.includes('--fix');
@@ -138,28 +140,37 @@ function bumpVersion(version, type) {
     throw new Error(`Unknown bump type: ${type}. Use patch/minor/major`);
 }
 
-function syncAssetVersions(file, version) {
-    if (!exists(file)) return;
+// Pages carry the token, because the server renders them. Scripts reach the browser as they are,
+// so they carry the number, and a token there is an error.
+function expectedAssetVersion(file, version) {
+    return path.extname(file).toLowerCase() === '.html' ? VERSION_TOKEN : version;
+}
 
-    let content = read(file);
-    const assetVersionRegex = /((?:href|src)=["'][^"']+\?v=|["'][^"']+\.(?:css|js|png|jpe?g|svg|webp|ico)\?v=)([\d.]+)(["'])/g;
+function replaceAssetVersions(content, expected) {
+    const assetVersionRegex = new RegExp(
+        `((?:href|src)=["'][^"']+\\?v=|["'][^"']+\\.(?:css|js|png|jpe?g|svg|webp|ico)\\?v=)([\\d.]+|${VERSION_TOKEN})(["'])`, 'g');
     let wrong = 0;
     let total = 0;
     let firstWrong = null;
-
-    content = content.replace(assetVersionRegex, (match, prefix, found, suffix) => {
+    const text = String(content).replace(assetVersionRegex, (match, prefix, found, suffix) => {
         total++;
-        if (found !== version) {
-            wrong++;
-            if (!firstWrong) firstWrong = found;
-            return FIX ? `${prefix}${version}${suffix}` : match;
-        }
-        return match;
+        if (found === expected) return match;
+        wrong++;
+        if (!firstWrong) firstWrong = found;
+        return `${prefix}${expected}${suffix}`;
     });
+    return { text, wrong, total, firstWrong };
+}
+
+function syncAssetVersions(file, version) {
+    if (!exists(file)) return;
+
+    const expected = expectedAssetVersion(file, version);
+    const { text, wrong, total, firstWrong } = replaceAssetVersions(read(file), expected);
 
     if (wrong > 0) {
-        report(file, `${wrong} asset ?v= tags`, firstWrong, version);
-        if (FIX) write(file, content);
+        report(file, `${wrong} asset ?v= tags`, firstWrong, expected);
+        if (FIX) write(file, text);
     } else if (total > 0) {
         ok(file, 'asset ?v= tags');
     }
@@ -331,6 +342,26 @@ function checkApiVersionContract() {
     }
 }
 
+// A page served past the version step would give browsers one asset address for all releases.
+function versionedHtmlContractProblems(server) {
+    const problems = [];
+    const create = server.indexOf('createVersionedHtml()');
+    const extend = server.indexOf('versionedHtml.extendSendFile(app)');
+    const serve = server.indexOf('app.use(versionedHtml.serveVersionedHtml(__dirname))');
+    const rootStatic = server.indexOf('app.use(express.static(path.join(__dirname)))');
+    if (create === -1 || extend === -1) problems.push('res.sendFile does not go through the version step');
+    if (serve === -1 || rootStatic === -1 || serve > rootStatic) {
+        problems.push('serveVersionedHtml must be mounted before express.static of the project root');
+    }
+    return problems;
+}
+
+function checkVersionedHtmlContract() {
+    const problems = versionedHtmlContractProblems(read('server.js'));
+    for (const problem of problems) report('server.js', 'HTML version step', problem, 'middleware/versionedHtml.js', false);
+    if (!problems.length) ok('server.js', 'HTML version step');
+}
+
 function syncServiceWorker(version) {
     const file = 'sw.js';
     if (!exists(file)) return;
@@ -435,6 +466,7 @@ function main() {
         if (file !== 'index.html') syncAssetVersions(file, version);
     }
     checkApiVersionContract();
+    checkVersionedHtmlContract();
     syncCheckboxImplementationStatus(version, releaseLabel);
 
     console.log('');
@@ -457,6 +489,9 @@ if (require.main === module) {
 
 module.exports = {
     collectVersionedAssetFiles,
+    expectedAssetVersion,
+    replaceAssetVersions,
     shouldSkipVersionedAssetDir,
-    syncCheckboxStatusText
+    syncCheckboxStatusText,
+    versionedHtmlContractProblems
 };

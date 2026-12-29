@@ -2569,7 +2569,7 @@ router.get('/on-shift', async (req, res) => {
         res.json({ onShift: await loadChatShiftStatus(pool, participants) });
     } catch (err) {
         log.error('Error loading the shift status for the chat', err);
-        res.json({ onShift: {} });
+        res.json({ onShift: {}, unavailable: true });
     }
 });
 

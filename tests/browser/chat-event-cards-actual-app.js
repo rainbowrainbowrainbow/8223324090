@@ -89,7 +89,7 @@ async function run() {
         await openSettings(settings);
         const toggles = settings.locator('.chat-event-rule');
         await toggles.nth(2).waitFor();
-        assert.deepEqual(await toggles.locator('input').evaluateAll(list => list.map(input => input.checked)), [false, false, false, false, false], 'everything is off');
+        assert.deepEqual(await toggles.locator('input').evaluateAll(list => list.map(input => input.checked)), [false, false, false, false, false, false], 'everything is off');
         for (let i = 0; i < 3; i += 1) {
             await toggles.nth(i).locator('.chat-mute-toggle').click();
             await until(async () => (await f.api(f.root, 'GET', '/api/chat-cards/rules')).data.rules[i].active, 'rule ' + i);

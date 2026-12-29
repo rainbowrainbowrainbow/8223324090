@@ -96,6 +96,7 @@ function createFakeDb() {
             if (session) session.inserted.push(row.id);
             return { rows: [row] };
         }
+        if (text.startsWith('SELECT 1 FROM chat_channels') && text.includes("type = 'crm'")) return { rows: [] };
         if (text.startsWith('UPDATE chat_channel_members')) return { rows: [] };
         if (text.startsWith('UPDATE chat_messages SET metadata')) return { rows: [] };
         if (text.includes('FROM chat_messages cm') && text.includes('WHERE cm.id = $1')) {

@@ -1507,16 +1507,16 @@ const ACTION_PERMISSIONS = Object.freeze([
     action({
         key: 'team.announcements.publish', label: 'Публікувати оголошення для команди', group: 'team',
         defaultRoles: ['creator', 'hr'], risk: 'medium', accessFixStream: 'dashboard',
-        frontendConsumers: [source('js/dashboard-widgets/announcements.js', "'team.announcements.publish'")],
+        frontendConsumers: [source('js/team-announcements.js', "'team.announcements.publish'")],
         backendConsumers: [
             source('routes/team-announcements.js', "requireAction('team.announcements.publish')", { enforces: true }),
-            source('routes/dashboard.js', 'teamAnnouncements.PUBLISH_ACTION')
+            source('services/chatCards/personal.js', 'announcements.PUBLISH_ACTION')
         ],
         apiConsumers: [
-            api('routes/team-announcements.js', 'POST /api/team-announcements and POST /:id/archive', 'team.announcements.publish'),
+            api('routes/team-announcements.js', 'POST /api/team-announcements and POST /:id/archive, /:id/send, /:id/remind', 'team.announcements.publish'),
             api('routes/team-announcements.js', 'GET /api/team-announcements', null, 'Read: live posts for the reader roles in the active business; ?manage=1 needs this action.')
         ],
-        notes: 'П-5 = C: owner and HR publish by default (Q-D decided by the coordinator for the owner: creator + hr only). Read needs no action: audience roles + active business.'
+        notes: 'П-5 = C: owner and HR publish by default (Q-D decided by the coordinator for the owner: creator + hr only). Read needs no action: audience roles + active business. ?manage=1 also names who has not pressed «Ознайомився» (ACCESS-2026-12-29-crm-personal-chat).'
     }),
     // access-fix:dashboard — end
     // access-fix:legacy-roles — begin (AC-21/AC-37 follow-up, 2026-12-16)

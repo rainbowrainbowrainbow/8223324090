@@ -209,6 +209,13 @@ const CSS_SURFACE = [
         reason: 'Event header, sheet and live event cards, linked directly by chat.html.'
     },
     {
+        file: 'css/chat-personal.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Personal «CRM» conversation: its cards and announcement windows, linked directly by chat.html.'
+    },
+    {
         file: 'css/chat-write.css',
         owner: 'chat',
         category: 'feature-shared',
@@ -256,13 +263,6 @@ const CSS_SURFACE = [
         category: 'page-scoped',
         status: 'active',
         reason: 'Aggregate entrypoint for Dashboard page styles.'
-    },
-    {
-        file: 'css/dashboard-announcements.css',
-        owner: 'dashboard',
-        category: 'page-scoped',
-        status: 'active',
-        reason: 'Dashboard team announcements widget, publish modal and list modal.'
     },
     {
         file: 'css/dashboard-day.css',

@@ -47,6 +47,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/chat-notes.css` | chat | `page-scoped` | active | Channel notes tab and channel archive panel styles, linked directly by `chat.html`. |
 | `css/chat-polls.css` | chat | `page-scoped` | active | Poll cards in messages and the poll creation dialog, linked directly by `chat.html`. |
 | `css/chat-event-cards.css` | chat | `page-scoped` | active | Event header, sheet «Свято» and change cards, linked directly by `chat.html`. |
+| `css/chat-personal.css` | chat | `page-scoped` | active | Personal «CRM» conversation: its cards and announcement windows, linked directly by `chat.html`. |
 | `css/chat-write.css` | chat | `feature-shared` | active | The «Написати» button beside a person, linked directly by `dashboard.html`, `profile.html`, `staff.html` and `tasks.html`. |
 | `css/chat-settings.css` | chat | `page-scoped` | active | Chat settings page (/chat-settings) styles, linked directly by `chat-settings.html`. |
 | `css/timeline-settings.css` | timeline | `page-scoped` | active | Standalone timeline settings center shell, block registry, preset, inspector, and responsive layout styles. |
@@ -54,7 +55,6 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/controls.css` | shared-ui | `shared` | active | Shared form controls, buttons, and toolbar patterns. |
 | `css/dark-mode.css` | shared-ui | `shared-large` | active-large | Shared dark-mode overrides across authenticated CRM pages. |
 | `css/dashboard.css` | dashboard | `page-scoped` | active | Aggregate entrypoint for Dashboard page styles. |
-| `css/dashboard-announcements.css` | dashboard | `page-scoped` | active | Dashboard team announcements widget, publish modal and list modal. |
 | `css/dashboard-day.css` | dashboard | `page-scoped` | active | Dashboard «День» (day_timeline) and «Афіша сьогодні» (afisha_today) widgets imported by `dashboard.css`; scoped under `.dw` so the «Мій день» drawer can load it. |
 | `css/dashboard-legacy.css` | dashboard | `page-scoped` | active | Dashboard alert and exceptions row styles imported by `dashboard.css`. |
 | `css/dashboard-settings.css` | dashboard | `page-scoped-large` | active-large | Dashboard settings modal, widget manager, task widget rows, and dark-mode settings styles imported by `dashboard.css`. |

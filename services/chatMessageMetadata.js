@@ -51,7 +51,7 @@ async function describeForwardedSource(db, source) {
     const label = { fromChannelId: Number(source.channel_id), fromMessageId: Number(source.id) };
     const result = await db.query(
         `SELECT u.name AS author_name, u.username AS author_username, c.name AS channel_name,
-                (c.is_dm IS TRUE OR c.type = 'assistant') AS is_private
+                (c.is_dm IS TRUE OR c.type IN ('assistant', 'crm')) AS is_private
          FROM chat_messages cm
          JOIN chat_channels c ON c.id = cm.channel_id
          LEFT JOIN users u ON u.id = cm.user_id

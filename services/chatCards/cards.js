@@ -12,7 +12,8 @@ const generalChat = require('../../config/businessGeneralChat');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
 const { canReadParkChatBooking, canReadParkChatChannel, positiveId } = require('../parkChatAccess');
 const { FIELDS, FOLLOW_ALL_RIGHT, GROUP_RIGHTS, allowedFields, canOpenEventCard, holds, isOnDuty, loadEventPeople } = require('./access');
-const { EVENT_TIMES_SQL, describeChange, isCancelled, isOver, loadEventBooking, loadEventTexts, parseExtra, trackedSnapshot } = require('./eventData');
+const { PERSONAL_RULE_CODES } = require('./personal');
+const { EVENT_TIMES_SQL, describeChange, isCancelled, isOver, isQaBooking, loadEventBooking, loadEventTexts, trackedSnapshot } = require('./eventData');
 
 const log = createLogger('ChatEventCards');
 
@@ -23,7 +24,7 @@ const KINDS = Object.freeze({
 const UNSEEN_RULE = 'chat_card_unseen_task';
 // Only the server writes these: a hand-made one must not look like a change made by a manager.
 const SERVER_ONLY_EVENTS = Object.freeze(['booking.card_changed', 'booking.kitchen_ready']);
-const RULE_CODES = Object.freeze([KINDS.booking_change.rule, UNSEEN_RULE, KINDS.kitchen_ready.rule]);
+const RULE_CODES = Object.freeze([KINDS.booking_change.rule, UNSEEN_RULE, KINDS.kitchen_ready.rule, ...PERSONAL_RULE_CODES]);
 const MERGE_WINDOW_MS = 30 * 60_000;
 const RESYNC_MINUTES = 5;
 const HOUR_MS = 3_600_000;
@@ -40,11 +41,6 @@ function dueAt(changedAt, startsAt) {
     const left = startsAt ? new Date(startsAt).getTime() - changed : Infinity;
     if (left < 2 * HOUR_MS) return new Date(changed);
     return new Date(changed + (left < 24 * HOUR_MS ? HOUR_MS / 2 : 2 * HOUR_MS));
-}
-
-function isQaBooking(row) {
-    const extra = parseExtra(row?.extra_data);
-    return Boolean(extra.disposableQa || extra.disposable_qa);
 }
 
 /**

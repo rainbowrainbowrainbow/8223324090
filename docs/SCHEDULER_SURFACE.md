@@ -59,6 +59,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkScheduledChatMessages` | `checkScheduledChatMessages` | `services/scheduler.js` | chat | `30000` | none |
 | `checkChatMentionLadder` | `checkChatMentionLadder` | `services/chatMentionLadder.js` | chat | `30000` | none |
 | `checkChatEventCards` | `checkChatEventCards` | `services/chatCards/cards.js` | chat | `60000` | none |
+| `checkPersonalCards` | `checkPersonalCards` | `services/chatCards/personal.js` | chat | `60000` | none |
 | `checkExpiredChatMessages` | `checkExpiredChatMessages` | `services/scheduler.js` | chat | `60000` | none |
 | `checkAutoReviewRequests` | `checkAutoReviewRequests` | `services/scheduler.js` | reviews | `60000` | `hourly` |
 | `checkTeamPulseReminder` | `checkTeamPulseReminder` | `services/scheduler.js` | team-pulse | `60000` | `daily` |
@@ -135,6 +136,8 @@ through another path (banquet set, lesson series) returns a booked lead to
 `checkTaskKpiReminders` sends one reminder an hour before the deadline of an open checklist task, to the owner and, once, to the person who set it. The trigger is derived every minute from the current deadline, so a moved deadline never fires the old one; each (task, deadline, person, channel) is claimed in `task_kpi_reminders` before sending, and the task is re-checked as open right before delivery. Everyone the task concerns receives it; the channel (CRM, Telegram or both) is the `kpi_reminder_channel` setting. Coverage lives in `tests/task-kpi-reminder.test.js`.
 
 `checkChatEventCards` looks after open event cards: it closes the cards of cancelled and finished events, adds people who joined the shift, creates one task per person who has not pressed «Бачив» in time and closes tasks nobody needs any more. New messages and tasks appear only while their `chat_card_*` rules are active; all three are off after the migration. Tests: `tests/chat-event-cards.test.js`, `tests/integration/chat-event-cards.integration.test.js`.
+
+`checkPersonalCards` writes to people in their personal «CRM» conversation: announcements whose time has come, the start of a shift and a confirmed deposit. One row of `chat_personal_cards` per person and subject keeps a repeated run from sending twice. The shift and the deposit are sent only while `chat_personal_shift_start` and `chat_personal_deposit` are active; both are off after the migration. Tests: `tests/chat-personal-cards.test.js`, `tests/integration/chat-personal-cards.integration.test.js`.
 
 `checkChatMentionLadder` follows up unread chat mentions: it claims due rows of `chat_mentions` by moving `ladder_step` on with `FOR UPDATE SKIP LOCKED`, then repeats the push (0 to 1) or writes to Telegram (1 to 2). The claim comes before the send, so a restart or a second instance never doubles a step. Both intervals are the `chat_mention_ladder` setting; a step found more than 24 hours late is closed silently.
 

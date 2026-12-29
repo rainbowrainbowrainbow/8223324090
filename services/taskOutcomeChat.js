@@ -29,7 +29,7 @@ async function listOutcomeChannelIds(db, businessContext) {
           WHERE task_outcomes_enabled IS TRUE
             AND COALESCE(is_archived, false) = false
             AND COALESCE(is_dm, false) = false
-            AND COALESCE(type, 'general') NOT IN ('dm', 'assistant')
+            AND COALESCE(type, 'general') NOT IN ('dm', 'assistant', 'crm')
             AND CASE WHEN linked_entity_type = $2 THEN linked_entity_key ELSE $3 END = $1
           ORDER BY id`,
         [businessContext, generalChat.LINKED_ENTITY_TYPE, DEFAULT_BUSINESS_CONTEXT]
@@ -67,7 +67,7 @@ async function outcomeAudience(db, channelId, task, businessContext) {
         `SELECT slug, created_by, is_default, linked_entity_type, linked_entity_key
            FROM chat_channels WHERE id = $1 AND task_outcomes_enabled IS TRUE
            AND NOT COALESCE(is_archived, false) AND NOT COALESCE(is_dm, false)
-           AND COALESCE(type, 'general') NOT IN ('dm','assistant')
+           AND COALESCE(type, 'general') NOT IN ('dm','assistant','crm')
            AND linked_entity_type IS DISTINCT FROM 'assistant_dialog' FOR UPDATE`, [channelId]);
     if (!channel || (channel.linked_entity_type === generalChat.LINKED_ENTITY_TYPE
         ? channel.linked_entity_key : DEFAULT_BUSINESS_CONTEXT) !== businessContext) return null;

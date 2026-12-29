@@ -55,7 +55,9 @@ const RETIRED_DASHBOARD_WIDGETS = Object.freeze([
     'catalogs',
     'task_health',
     'personal_tasker',
-    'week_bookings'
+    'week_bookings',
+    // Announcements come personally in the chat («CRM»), owner decision 2026-12-29.
+    'announcements'
 ]);
 const RETIRED_DASHBOARD_WIDGET_SET = new Set(RETIRED_DASHBOARD_WIDGETS);
 

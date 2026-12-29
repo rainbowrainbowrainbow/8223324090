@@ -1,30 +1,28 @@
 'use strict';
 
 /**
- * services/teamAnnouncements.js — internal team announcements (dashboard П-5 = C, D-06).
+ * services/teamAnnouncements.js — internal team announcements (dashboard П-5 = C, D-06; personal delivery: idea 25).
  *
  * Owner and HR (registry action `team.announcements.publish`) post short notes for the team of one
  * business. A post is read by everyone in its audience roles (empty audience = everyone) while it is
  * live: not archived, started, not ended. The park speaker promo table `announcements` is a different
  * thing and is not read here.
  *
- * Extension point (open owner question Q-A): a read-only «У парку (гучномовець)» section may be added
- * to the dashboard payload once the audio pult chain is released. `loadExtensionSections()` is the
- * single place to add it; today it returns no sections.
+ * A post goes to each reader in the personal «CRM» conversation (services/chatCards/personalAnnouncement.js), where
+ * they press «Ознайомився». There is no dashboard block. Spec: docs/specs/crm-personal-chat.md
  */
 
 const { ROLE_HIERARCHY } = require('../config/permissionRegistry');
 const { normalizeRoleList } = require('./accountAccessPolicy');
-const { pushBusinessScopeCondition, normalizeBusinessContext } = require('./businessContext');
+const { DEFAULT_BUSINESS_CONTEXT, pushBusinessScopeCondition, normalizeBusinessContext } = require('./businessContext');
 const { professionLabel } = require('./dashboardPeople');
 
 const PUBLISH_ACTION = 'team.announcements.publish';
 const TITLE_MAX = 160;
 const BODY_MAX = 4000;
 const MAX_WINDOW_DAYS = 366;
-const DASHBOARD_LIMIT = 5;
+const REMINDER_GAP_MINUTES = 10;
 const LIST_LIMIT_MAX = 50;
-const ANNOUNCEMENTS_HREF = '/dashboard#announcements';
 
 const ROLE_SET = new Set(ROLE_HIERARCHY);
 
@@ -135,17 +133,15 @@ function mapAnnouncementRow(row, { now = new Date() } = {}) {
         authorName,
         archivedAt: row.archived_at ? new Date(row.archived_at).toISOString() : null,
         state,
-        // Compatibility with the pre-П-5 widget renderer (title/content/priority/created_at/author_name).
-        content: row.body || '',
-        priority: row.pinned ? 'high' : 'normal',
-        created_at: row.created_at ? new Date(row.created_at).toISOString() : null,
-        author_name: authorName
+        personalRequested: Boolean(row.personal_requested_at),
+        personalDelivered: Boolean(row.personal_delivered_at)
     };
 }
 
 const SELECT_COLUMNS = `
     ta.id, ta.business_context, ta.title, ta.body, ta.audience_roles, ta.pinned,
     ta.starts_at, ta.ends_at, ta.created_by, ta.created_at, ta.archived_at,
+    ta.personal_requested_at, ta.personal_delivered_at,
     NULLIF(BTRIM(u.name), '') AS author_name, u.username AS author_username`;
 
 /**
@@ -153,7 +149,7 @@ const SELECT_COLUMNS = `
  * Publishers may ask for `manage: true`: every non-archived post of the business (scheduled and ended
  * included, any audience) so they can review and archive.
  */
-async function listAnnouncements(db, { user, businessScope, manage = false, limit = DASHBOARD_LIMIT, now = new Date() } = {}) {
+async function listAnnouncements(db, { user, businessScope, manage = false, limit = LIST_LIMIT_MAX, now = new Date() } = {}) {
     const params = [];
     const conditions = ['ta.archived_at IS NULL', pushBusinessScopeCondition(params, businessScope, 'ta')];
     if (!manage) {
@@ -163,7 +159,7 @@ async function listAnnouncements(db, { user, businessScope, manage = false, limi
         params.push(readerRoles(user));
         conditions.push(`(cardinality(ta.audience_roles) = 0 OR ta.audience_roles && $${params.length}::text[])`);
     }
-    const safeLimit = Math.max(1, Math.min(LIST_LIMIT_MAX, Number.parseInt(limit, 10) || DASHBOARD_LIMIT));
+    const safeLimit = Math.max(1, Math.min(LIST_LIMIT_MAX, Number.parseInt(limit, 10) || LIST_LIMIT_MAX));
     params.push(safeLimit);
     const result = await db.query(`
         SELECT ${SELECT_COLUMNS}, COUNT(*) OVER() AS total_count
@@ -180,12 +176,16 @@ async function listAnnouncements(db, { user, businessScope, manage = false, limi
 }
 
 async function createAnnouncement(db, { businessContext, input, actorId, now = new Date() }) {
+    // The chat exists in the park only. A post nobody would ever get is refused, not silently kept.
+    if (normalizeBusinessContext(businessContext) !== DEFAULT_BUSINESS_CONTEXT) {
+        throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_NO_CHAT', 'У цій компанії ще немає чату, тому оголошення нікому надіслати', 409);
+    }
     const { value, errors } = normalizeAnnouncementInput(input, { now });
     if (errors.length) throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_INVALID', 'Перевірте поля оголошення', 400, errors);
     const result = await db.query(`
-        INSERT INTO team_announcements (business_context, title, body, audience_roles, pinned, starts_at, ends_at, created_by)
-        VALUES ($1, $2, $3, $4::text[], $5, $6, $7, $8)
-        RETURNING id, business_context, title, body, audience_roles, pinned, starts_at, ends_at, created_by, created_at, archived_at
+        INSERT INTO team_announcements (business_context, title, body, audience_roles, pinned, starts_at, ends_at, created_by, personal_requested_at)
+        VALUES ($1, $2, $3, $4::text[], $5, $6, $7, $8, NOW())
+        RETURNING id, business_context, title, body, audience_roles, pinned, starts_at, ends_at, created_by, created_at, archived_at, personal_requested_at, personal_delivered_at
     `, [normalizeBusinessContext(businessContext), value.title, value.body, value.audienceRoles, value.pinned,
         value.startsAt, value.endsAt, actorId || null]);
     return mapAnnouncementRow(result.rows[0], { now });
@@ -211,38 +211,73 @@ async function archiveAnnouncement(db, { id, businessScope, actorId, now = new D
     return mapAnnouncementRow(result.rows[0], { now });
 }
 
-/**
- * Extension point for extra read-only sections (Q-A: park speaker «У парку»). Not built: the audio
- * pult chain is not released and the owner has not answered. Returns an empty list.
- */
-async function loadExtensionSections() {
-    return [];
+/** The announcement of one writable business, or a 404 for everybody else's. */
+async function loadManagedAnnouncement(db, id, businessScope) {
+    const announcementId = Number.parseInt(id, 10);
+    if (!Number.isInteger(announcementId) || announcementId <= 0) {
+        throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_ID_INVALID', 'Невірний ідентифікатор оголошення', 400);
+    }
+    const params = [announcementId];
+    const scopeSql = pushBusinessScopeCondition(params, businessScope, 'ta');
+    const { rows } = await db.query(`SELECT ta.* FROM team_announcements ta WHERE ta.id = $1 AND ta.archived_at IS NULL AND ${scopeSql}`, params);
+    if (!rows.length) throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_NOT_FOUND', 'Оголошення не знайдено або вже в архіві', 404);
+    return rows[0];
 }
 
-/** Payload of the dashboard widget `announcements`. */
-async function loadDashboardWidget(db, { user, businessScope, canPublish = false, now = new Date() } = {}) {
-    const { items, total, moreCount } = await listAnnouncements(db, { user, businessScope, limit: DASHBOARD_LIMIT, now });
-    const sections = await loadExtensionSections({ db, user, businessScope });
-    return {
-        announcements: items,
-        total,
-        moreCount,
-        canPublish: Boolean(canPublish),
-        href: ANNOUNCEMENTS_HREF,
-        sections,
-        meta: {
-            source: 'team_announcements',
-            limit: DASHBOARD_LIMIT,
-            audience: 'roles_of_reader',
-            parkSpeaker: 'not_built_q_a'
-        }
-    };
+/** «Надіслати кожному»: an announcement from before personal delivery is sent when somebody asks for it, once. */
+async function requestPersonalDelivery(db, { id, businessScope, now = new Date() }) {
+    const row = await loadManagedAnnouncement(db, id, businessScope);
+    if (row.ends_at && new Date(row.ends_at) <= now) {
+        throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_ENDED', 'Оголошення вже завершилось', 409);
+    }
+    const saved = await db.query(
+        'UPDATE team_announcements SET personal_requested_at = NOW() WHERE id = $1 AND personal_requested_at IS NULL AND archived_at IS NULL RETURNING id', [row.id]);
+    if (!saved.rows.length) throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_ALREADY_SENT', 'Оголошення вже надіслано', 409);
+    return Number(row.id);
+}
+
+/** «Нагадати»: one more message to those who have not pressed «Ознайомився», and to nobody else. */
+async function remindAnnouncement(db, { id, businessScope, now = new Date() }) {
+    const row = await loadManagedAnnouncement(db, id, businessScope);
+    if (new Date(row.starts_at) > now || (row.ends_at && new Date(row.ends_at) <= now)) {
+        throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_NOT_LIVE', 'Нагадати можна лише про чинне оголошення', 409);
+    }
+    const participants = await require('./parkWorkModuleAccess').loadParkWorkParticipants(db, 'chat');
+    const reminded = await require('./chatCards/personal').remindUnacknowledged(db,
+        { kind: 'announcement', subjectKey: row.id, gapMinutes: REMINDER_GAP_MINUTES, participants });
+    if (!reminded) {
+        throw new TeamAnnouncementError('TEAM_ANNOUNCEMENT_NOBODY_TO_REMIND',
+            `Зараз нагадувати нікому: усі ознайомились або повідомлення було менш ніж ${REMINDER_GAP_MINUTES} хв тому`, 409);
+    }
+    return reminded;
+}
+
+/** Who has pressed «Ознайомився» and who has not. For publishers; people who have left are not counted. */
+async function withPersonalProgress(db, items) {
+    if (!items.length) return items;
+    const { rows } = await db.query(
+        `SELECT card.subject_key, card.user_id, card.acknowledged_at, card.delivered_at, card.reminded_at,
+                COALESCE(NULLIF(BTRIM(u.name), ''), u.username) AS name
+           FROM chat_personal_cards card JOIN users u ON u.id = card.user_id
+          WHERE card.kind = 'announcement' AND card.subject_key = ANY($1::text[]) ORDER BY name, card.user_id`, [items.map(item => String(item.id))]);
+    const working = rows.length ? await require('./parkWorkModuleAccess').loadParkWorkParticipantIds(db, 'chat') : new Set();
+    return items.map(item => {
+        const people = rows.filter(row => Number(row.subject_key) === item.id && working.has(Number(row.user_id)));
+        const waiting = people.filter(row => !row.acknowledged_at);
+        const last = Math.max(0, ...waiting.map(row => new Date(row.reminded_at || row.delivered_at || Date.now()).getTime()));
+        return {
+            ...item,
+            personal: {
+                requested: item.personalRequested, delivered: item.personalDelivered, total: people.length, acknowledged: people.length - waiting.length,
+                waiting: waiting.map(row => row.name),
+                remindAt: waiting.length ? new Date(last + REMINDER_GAP_MINUTES * 60_000).toISOString() : null
+            }
+        };
+    });
 }
 
 module.exports = {
-    ANNOUNCEMENTS_HREF,
     BODY_MAX,
-    DASHBOARD_LIMIT,
     LIST_LIMIT_MAX,
     PUBLISH_ACTION,
     TITLE_MAX,
@@ -251,9 +286,10 @@ module.exports = {
     audienceOptions,
     createAnnouncement,
     listAnnouncements,
-    loadDashboardWidget,
-    loadExtensionSections,
     mapAnnouncementRow,
     normalizeAnnouncementInput,
-    readerRoles
+    readerRoles,
+    remindAnnouncement,
+    requestPersonalDelivery,
+    withPersonalProgress
 };

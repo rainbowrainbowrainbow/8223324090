@@ -4856,7 +4856,7 @@
         try {
             var channels = await _api('GET', '/channels');
             if (!channels) throw new Error('Немає відповіді від сервера');
-            state.channels = _listedChannels(channels).filter(function (ch) { return String(ch.id) !== String(state.fromChannelId); });
+            state.channels = _listedChannels(channels).filter(function (ch) { return ch.type !== 'crm' && String(ch.id) !== String(state.fromChannelId); });
         } catch (err) {
             console.error('[Chat] Forward list error:', err);
             state.failed = true;
@@ -6302,6 +6302,18 @@
         canSetRules: function () { return typeof canAccess === 'function' && canAccess('manage_settings') === true; }
     }) : null;
 
+    // The personal «CRM» conversation: its cards and announcements, see js/chat-personal-cards.js.
+    var _canPublishAnnouncements = function () { return typeof canAccess === 'function' && canAccess(window.TeamAnnouncements.PUBLISH_ACTION) === true; };
+    var _announcements = window.TeamAnnouncements ? window.TeamAnnouncements.create({ api: _api, notify: _notifyChat, canPublish: _canPublishAnnouncements }) : null;
+    var _personalCards = window.ChatPersonalCards && _announcements ? window.ChatPersonalCards.create({
+        api: _api,
+        grow: _growMessage,
+        bar: document.getElementById('chatPersonalBar'),
+        messages: _messagesEl,
+        announcements: _announcements,
+        canPublish: _canPublishAnnouncements
+    }) : null;
+
     // Guests of an event chat: a separate conversation, see js/chat-guests.js.
     var _guests = window.ChatGuests ? window.ChatGuests.create({ api: _api }) : null;
 
@@ -6502,7 +6514,7 @@
         }
         var own = ch.lastMessageUserId != null && String(ch.lastMessageUserId) === String(_currentUserId);
         // DMs name only our own side ("Ви: …"); channels name every author.
-        var author = own ? 'Ви' : (ch.isDm || !(ch.lastMessageDisplayName || ch.lastMessageUsername) ? '' :
+        var author = own ? 'Ви' : (ch.isDm || ch.type === 'crm' || !(ch.lastMessageDisplayName || ch.lastMessageUsername) ? '' :
             _person({ id: ch.lastMessageUserId, username: ch.lastMessageUsername, displayName: ch.lastMessageDisplayName }).name);
         return (author ? author + ': ' : '') + text;
     }
@@ -6684,6 +6696,7 @@
             return;
         }
         _setHeaderDescText(channel.description || '', channel.description || '');
+        if (channel.type === 'crm') return; // one person, nothing to count
         _api('GET', '/channels/' + channel.id + '/members').then(function (members) {
             if (!Array.isArray(members)) return;
             if (_isOpenChannel(channel.id) && !_isMemberListKnown()) _rememberMembers(channel.id, members);
@@ -6731,7 +6744,7 @@
         _currentChannel = channel;
         _chatListShown = false;
         _syncChatUrl();
-        try { window.dispatchEvent(new CustomEvent('chat:channel-selected', { detail: { id: channel.id, isDm: !!channel.isDm } })); } catch (_) { /* ignore */ }
+        try { window.dispatchEvent(new CustomEvent('chat:channel-selected', { detail: { id: channel.id, isDm: !!channel.isDm, type: channel.type } })); } catch (_) { /* ignore */ }
         var openReadSeq = channel.lastReadSeq;
         var openUnread = Number(channel.unreadCount) || 0;
         var openingToken = {};
@@ -6896,7 +6909,7 @@
                 tone: 'neutral',
                 kicker: _currentChannel ? _currentChannel.name : '',
                 title: 'Повідомлень ще немає',
-                text: _currentChannel && _currentChannel.isDm ? 'Напишіть перше повідомлення' : 'Напишіть перше повідомлення в цьому каналі.'
+                text: _currentChannel && _currentChannel.type === 'crm' ? 'Важливе для тебе зʼявиться тут.' : _currentChannel && _currentChannel.isDm ? 'Напишіть перше повідомлення' : 'Напишіть перше повідомлення в цьому каналі.'
             });
             _showOutboxForChannel();
             return;
@@ -7054,7 +7067,7 @@
 
         var messagePhoto = msg.avatarUrl || _chatUsers.find(user => String(user.id) === String(msg.userId))?.avatarUrl;
         var messageAvatar = renderPersonAvatar(messagePhoto, msg.displayName || msg.username, {
-            fallback: isGuardian ? 'М' : isBot ? 'П' : ''
+            fallback: isGuardian ? 'М' : msg.metadata && msg.metadata.personalCard ? 'C' : isBot ? 'П' : ''
         });
         var time = _chatDateText(msg.createdAt, { hour: '2-digit', minute: '2-digit' });
         var content = msg.deletedAt ? DELETED_TEXT : (isBot ? _formatBotContent(msg.content) : _formatContent(msg.content));
@@ -7148,6 +7161,7 @@
                 bookingPreviewHtml +
                 taskReminderHtml +
                 (_eventCards ? _eventCards.messageHtml(msg) : '') +
+                (_personalCards ? _personalCards.messageHtml(msg) : '') +
                 _renderLinkPreview(msg) +
                 _renderGuardianActions(msg) +
                 (msg.threadReplyCount > 0 ? _threadBadgeHtml(msg.id, Number(msg.threadReplyCount)) : '') +
@@ -7168,6 +7182,7 @@
             _packOwnContent(el, hideContent);
         }
         if (_eventCards) _eventCards.mount(el);
+        if (_personalCards) _personalCards.mount(el);
         if (hasPoll) _polls.mount(el.querySelector('.chat-poll'), msg.poll);
         if (msg.metadata && msg.metadata.keepExpanded === true) el.dataset.keepExpanded = '1';
         _paintLongMessage(el, msg.deletedAt ? '' : String(msg.content || ''));
@@ -11990,6 +12005,11 @@
                     name: 'event-sheet',
                     isOpen: function () { return Boolean(_eventCards && _eventCards.sheetIsOpen()); },
                     close: function () { _eventCards.closeSheet(); }
+                },
+                {
+                    name: 'announcements',
+                    isOpen: function () { return Boolean(_announcements && _announcements.isOpen()); },
+                    close: function () { _announcements.close(); }
                 },
                 {
                     name: 'photo',

@@ -13,7 +13,7 @@ describe('Dashboard Widgets — all registered types (v40)', () => {
     const widgets = [
         'quick_stats', 'tasks', 'my_focus', 'funnel', 'bookings_today', 'my_schedule',
         'team_online', 'alerts', 'exceptions', 'leads_new',
-        'finance_today', 'weather', 'currency', 'announcements',
+        'finance_today', 'weather', 'currency',
         'reports_today', 'catalogs', 'account_stats',
         'staff_today', 'week_bookings', 'team_tasks',
         'hr_overview', 'director_pnl', 'content_pipeline', 'operations'

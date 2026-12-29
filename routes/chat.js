@@ -320,6 +320,10 @@ async function respondIfChatBlocked(channelId, userId, res) {
     if (typeof chat.getActiveChatBlock !== 'function') return false;
     const block = await chat.getActiveChatBlock(channelId, userId);
     if (!block) return false;
+    if (block.readOnly) {
+        res.status(403).json({ error: 'Тут пише лише CRM.', code: 'chat_read_only' });
+        return true;
+    }
     const until = formatChatBlockUntil(block.mutedUntil);
     res.status(403).json({
         error: 'Вас тимчасово обмежено в цьому чаті' + (until ? ' до ' + until : '') + '.',
@@ -361,7 +365,7 @@ function isChatChannelOwner(channel, userId) {
 }
 
 function isPrivateChatChannel(channel) {
-    return channel?.is_dm === true || channel?.isDm === true || channel?.type === 'assistant' || channel?.type === 'dm';
+    return channel?.is_dm === true || channel?.isDm === true || channel?.type === 'assistant' || channel?.type === 'crm' || channel?.type === 'dm';
 }
 
 function canManageChatChannel(user, channel) {
@@ -589,6 +593,10 @@ router.get('/channels', async (req, res) => {
     try {
         const userId = getCurrentUserId(req);
         if (req.query.accessProbe !== '1') await chat.ensureDefaultMemberships(userId);
+        if (req.query.accessProbe !== '1') {
+            await require('../services/chatCards/personal').ensureChannelForAnnouncements(require('../db').pool, req.user)
+                .catch(err => log.warn('Personal CRM conversation was not prepared: ' + err.message));
+        }
         const allowed = await loadReadableParkChatChannelIds(require('../db').pool, req.user);
         const channels = await chat.getChannels(userId, [...allowed]);
         const manageAll = canManageAllChatChannels(req.user);
@@ -1561,7 +1569,7 @@ router.post('/channels/:id/join', async (req, res) => {
         // Only curated public/default channels allow self-join. A guessed DM,
         // assistant or invited channel ID never creates its own membership.
         if (!(channel.is_default === true && channel.is_dm !== true && !channel.linked_booking_id
-            && !channel.linked_entity_id && !['assistant', 'booking'].includes(channel.type))
+            && !channel.linked_entity_id && !['assistant', 'booking', 'crm'].includes(channel.type))
             && !await canReadParkChatChannel(require('../db').pool, req.user, channelId)) {
             return res.status(403).json({ error: 'Channel invitation required' });
         }
@@ -1601,7 +1609,7 @@ router.post('/channels/:id/members', requireChannelMember, async (req, res) => {
             return res.status(409).json({ error: 'Автоматичну модерацію вимкнено', code: 'guardian_disabled' });
         }
         const channel = await chat.getChannelById(channelId);
-        if (channel?.is_dm === true || channel?.type === 'assistant') return res.status(403).json({ error: 'Private conversation membership is fixed' });
+        if (channel?.is_dm === true || ['assistant', 'crm'].includes(channel?.type)) return res.status(403).json({ error: 'Private conversation membership is fixed' });
         if (channel?.slug === 'task-outcomes-test') return res.status(403).json({ error: 'Owner-only channel' });
         // Checked before any user lookup so non-managers learn nothing about other accounts.
         if (!canManageChatChannel(req.user, channel)) {
@@ -1651,7 +1659,8 @@ router.delete('/channels/:id/members/:userId', requireChannelMember, async (req,
         }
         const channel = await chat.getChannelById(channelId);
         const selfLeave = targetUserId === Number(getCurrentUserId(req));
-        if ((channel?.is_dm === true || channel?.type === 'assistant') && !selfLeave) {
+        // «CRM» stays with its person: leaving would lose the messages the CRM sends there.
+        if (channel?.type === 'crm' || ((channel?.is_dm === true || channel?.type === 'assistant') && !selfLeave)) {
             return res.status(403).json({ error: 'Private conversation membership is fixed' });
         }
         if (!selfLeave && !canManageChatChannel(req.user, channel)) {

@@ -139,7 +139,7 @@ test('dashboard widgets resolve through registry actions with today\'s role sets
         const now = ROLE_HIERARCHY.filter(role => canAccessDashboardWidget({ role }, widget) === true);
         assert.deepEqual(sorted(now), sorted(roles), widget);
     }
-    for (const widget of ['tasks', 'my_focus', 'nearest_event', 'my_schedule', 'alerts', 'announcements', 'weather']) {
+    for (const widget of ['tasks', 'my_focus', 'nearest_event', 'my_schedule', 'alerts', 'weather']) {
         assert.equal(ROLE_HIERARCHY.every(role => canAccessDashboardWidget({ role }, widget) === true), true, widget);
     }
     assert.equal(canAccessDashboardWidget({ role: 'creator' }, 'unknown_widget'), null);

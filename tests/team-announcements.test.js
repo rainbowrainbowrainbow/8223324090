@@ -1,6 +1,7 @@
 'use strict';
 
 // Dashboard П-5 = C / D-06: internal team announcements (owner + HR publish, audience by role).
+// Personal delivery with a real database: tests/integration/chat-personal-cards.integration.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -80,7 +81,8 @@ function createFakeDb(seed = []) {
         if (/^INSERT INTO team_announcements/.test(text)) {
             const [businessContext, title, body, audienceRoles, pinned, startsAt, endsAt, createdBy] = params;
             const row = { id: rows.length + 1, business_context: businessContext, title, body, audience_roles: audienceRoles, pinned,
-                starts_at: startsAt, ends_at: endsAt, created_by: createdBy, created_at: NOW, archived_at: null, archived_by: null };
+                starts_at: startsAt, ends_at: endsAt, created_by: createdBy, created_at: NOW, archived_at: null, archived_by: null,
+                personal_requested_at: /personal_requested_at\).*NOW\(\)\)/.test(text) ? NOW : null };
             rows.push(row);
             return { rows: [row] };
         }
@@ -92,16 +94,24 @@ function createFakeDb(seed = []) {
             row.archived_by = params[1];
             return { rows: [row] };
         }
+        if (/^SELECT card\.subject_key/.test(text)) return { rows: [] };
         throw new Error(`Unexpected query: ${text}`);
     }
     return { rows, queries, query };
 }
 
-const ROUTE_MODULES = ['../routes/team-announcements', '../routes/dashboard', '../middleware/auth', '../db'];
+const ROUTE_MODULES = ['../routes/team-announcements', '../routes/dashboard', '../middleware/auth', '../db', '../services/chatCards/personal'];
+const personalCalls = [];
 
 async function startApp({ db, user }) {
     clearModules(ROUTE_MODULES);
     installMock('../db', { pool: db, query: db.query });
+    personalCalls.length = 0;
+    installMock('../services/chatCards/personal', {
+        collectCards: async (_db, kind) => { personalCalls.push(`collect:${kind}`); },
+        deliverWaiting: async () => { personalCalls.push('deliver'); },
+        announceSubject: async (_db, kind, id) => { personalCalls.push(`refresh:${kind}:${id}`); }
+    });
     const realAuth = require('../middleware/auth');
     installMock('../middleware/auth', {
         ...realAuth,
@@ -189,7 +199,7 @@ test('reader sees live posts for any of their roles (primary + extra) in the act
 
     const animator = await svc.listAnnouncements(db, { user: { role: 'animator' }, businessScope: scope, now: NOW, limit: 50 });
     assert.deepEqual(animator.items.map(i => i.title), ['Закріплене для всіх', 'Аніматорам: костюми', 'Усім: прибирання']);
-    assert.equal(animator.items[0].priority, 'high', 'pinned keeps the old renderer highlight');
+    assert.equal(animator.items[0].pinned, true);
     assert.equal(animator.items[0].authorName, 'Власник');
 
     const cookAnimator = await svc.listAnnouncements(db, { user: { role: 'cook', extra_roles: ['animator'] }, businessScope: scope, now: NOW, limit: 50 });
@@ -202,32 +212,12 @@ test('reader sees live posts for any of their roles (primary + extra) in the act
     assert.deepEqual(otherBusiness.items.map(i => i.title), ['Інший бізнес']);
 });
 
-test('dashboard payload: at most five posts, "Ще N" count, canPublish flag and no park speaker section yet (Q-A)', async () => {
-    const svc = require('../services/teamAnnouncements');
-    const seed = Array.from({ length: 8 }, (_, i) => ({ title: `Пост ${i + 1}`, starts_at: new Date(NOW.getTime() - (i + 1) * HOUR) }));
-    const db = createFakeDb(seed);
-    const data = await svc.loadDashboardWidget(db, {
-        user: { role: 'admin' }, businessScope: { mode: 'single', selectedContexts: ['event_genix'] }, canPublish: false, now: NOW
-    });
-    assert.equal(data.announcements.length, svc.DASHBOARD_LIMIT);
-    assert.equal(data.total, 8);
-    assert.equal(data.moreCount, 3);
-    assert.equal(data.canPublish, false);
-    assert.deepEqual(data.sections, []);
-    assert.equal(data.meta.source, 'team_announcements');
-    assert.equal(data.meta.parkSpeaker, 'not_built_q_a');
-});
-
-test('GET /api/dashboard/widgets/announcements reads team_announcements, never the park speaker table', async () => {
-    const db = createFakeDb(readerSeed());
-    const app = await startApp({ db, user: user('animator') });
+test('the dashboard has no announcements widget any more', async () => {
+    const app = await startApp({ db: createFakeDb(readerSeed()), user: user('animator') });
     try {
         const res = await app.request('GET', '/api/dashboard/widgets/announcements');
-        assert.equal(res.status, 200, JSON.stringify(res.body));
-        assert.deepEqual(res.body.data.announcements.map(i => i.title), ['Закріплене для всіх', 'Аніматорам: костюми', 'Усім: прибирання']);
-        assert.equal(res.body.data.canPublish, false);
-        assert.ok(db.queries.length > 0);
-        assert.ok(db.queries.every(q => !/FROM announcements\b/.test(q.text)), 'speaker promo table must not be read');
+        assert.equal(res.body.data.retired, true, JSON.stringify(res.body));
+        assert.doesNotMatch(JSON.stringify(res.body), /прибирання/);
     } finally {
         await app.close();
     }
@@ -247,6 +237,8 @@ test('creator and hr publish by default; manager and animator get 403; an explic
             assert.deepEqual(res.body.announcement.audienceRoles, ['admin', 'animator']);
             assert.equal(res.body.announcement.businessContext, 'event_genix');
             assert.equal(db.rows.length, 1);
+            assert.equal(res.body.announcement.personalRequested, true, 'a new post goes to each person');
+            assert.deepEqual(personalCalls, ['collect:announcement', 'deliver']);
         } finally {
             await app.close();
         }
@@ -313,8 +305,9 @@ test('publishing needs one writable business: the all-business scope is read-onl
         assert.equal(db.rows.length, 0);
 
         const second = await app.request('POST', '/api/team-announcements?businessContext=maysternya_doli', { title: 'Для Майстерні' });
-        assert.equal(second.status, 201, JSON.stringify(second.body));
-        assert.equal(second.body.announcement.businessContext, 'maysternya_doli');
+        assert.equal(second.status, 409, 'a business without a chat has nobody to deliver to');
+        assert.equal(second.body.code, 'TEAM_ANNOUNCEMENT_NO_CHAT');
+        assert.equal(db.rows.length, 0);
     } finally {
         await app.close();
     }
@@ -403,16 +396,10 @@ test('registry: team.announcements.publish defaults to creator + hr in the dashb
     assert.ok(source.slice(begin, end).includes("key: 'team.announcements.publish'"));
 });
 
-test('route and dashboard case use the capability, not hard-coded roles', () => {
+test('route uses the capability, not hard-coded roles', () => {
     const route = fs.readFileSync(path.join(ROOT, 'routes/team-announcements.js'), 'utf8');
-    const dashboard = fs.readFileSync(path.join(ROOT, 'routes/dashboard.js'), 'utf8');
-    for (const text of [route]) {
-        assert.doesNotMatch(text, /role\s*===|requireRole\(|includes\(req\.user\.role\)/);
-    }
+    assert.doesNotMatch(route, /role\s*===|requireRole\(|includes\(req\.user\.role\)/);
     assert.match(route, /requireWritableBusinessScope/);
-    const caseBlock = dashboard.slice(dashboard.indexOf("case 'announcements':"), dashboard.indexOf("case 'weather':"));
-    assert.match(caseBlock, /teamAnnouncements\.loadDashboardWidget/);
-    assert.doesNotMatch(caseBlock, /FROM announcements/);
     const server = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
     assert.match(server, /app\.use\('\/api\/team-announcements', require\('\.\/routes\/team-announcements'\)\)/);
 });

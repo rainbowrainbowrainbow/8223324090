@@ -157,7 +157,6 @@ const DashboardPage = (() => {
         nearest_event: null,
         my_schedule: null,
         alerts: null,
-        announcements: null,
         weather: null,
         personal_tasker: 'dashboard.widget.personal_tasker',
         bookings_today: 'dashboard.widget.bookings_today',

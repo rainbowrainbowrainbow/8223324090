@@ -27,7 +27,7 @@ async function listArchivedChannels(db, user, canManage) {
         `SELECT c.id, c.name, c.description, c.type, c.is_dm, c.created_by, c.updated_at
            FROM chat_channels c
           WHERE c.id = ANY($1::integer[]) AND COALESCE(c.is_archived, false) = true
-            AND COALESCE(c.is_dm, false) = false AND COALESCE(c.type, '') NOT IN ('dm', 'assistant')
+            AND COALESCE(c.is_dm, false) = false AND COALESCE(c.type, '') NOT IN ('dm', 'assistant', 'crm')
           ORDER BY c.updated_at DESC NULLS LAST, c.id DESC`,
         [ids]
     );

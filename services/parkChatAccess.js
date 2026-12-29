@@ -88,6 +88,10 @@ function hasParkChatPrivateIdentity(channel, userId) {
         const owner = channel.linked_entity_type === 'assistant_dialog' ? positiveId(channel.linked_entity_id) : positiveId(channel.created_by);
         if (owner !== id || (channel.created_by != null && positiveId(channel.created_by) !== id)) return false;
     }
+    // «CRM»: what the system writes to one person. A membership row alone never opens it for somebody else.
+    if ((channel.type === 'crm' || channel.linked_entity_type === 'crm_personal')
+        && (channel.type !== 'crm' || channel.linked_entity_type !== 'crm_personal' || channel.linked_booking_id
+            || positiveId(channel.linked_entity_id) !== id)) return false;
     return true;
 }
 
@@ -136,6 +140,8 @@ async function loadReadableParkChatChannelIds(db, user, { archived = false } = {
             OR (c.linked_booking_id IS NULL AND (c.linked_entity_type IS NULL OR c.linked_entity_type = 'assistant_dialog')
                 AND CASE WHEN c.linked_entity_type = 'assistant_dialog' THEN c.linked_entity_id::text ELSE c.created_by::text END = $1::text
                 AND (c.created_by IS NULL OR c.created_by = $1)))
+          AND ((c.type IS DISTINCT FROM 'crm' AND c.linked_entity_type IS DISTINCT FROM 'crm_personal')
+            OR (c.type = 'crm' AND c.linked_entity_type = 'crm_personal' AND c.linked_booking_id IS NULL AND c.linked_entity_id = $1))
           AND (
             (links.booking_id IS NULL AND links.entity_id IS NULL AND c.type IS DISTINCT FROM 'booking')
             OR ((links.booking_id IS NOT NULL OR links.entity_id IS NOT NULL)

@@ -535,4 +535,6 @@ async function trap(selector, name) {
     .finally(async () => { await context?.close().catch(() => {}); await browser?.close(); await pool.end(); evidence.exitCode = process.exitCode || 0;
         progressProof.checkpoint();
         if (process.env.EDU_EVIDENCE_WRITE_STATS === '1') console.log('EDUCATION_PROOF_WRITES ' + JSON.stringify(progressProof.metrics()));
+        // The evidence is only in the artifact: the log has to name what failed.
+        if (evidence.status !== 'PASS') console.log(JSON.stringify({ error: evidence.error, failed: evidence.checks.filter(c => c.status !== 'PASS') }).slice(0, 4000));
         console.log(`${engine} mobile ${evidence.status}: ${out}`); });

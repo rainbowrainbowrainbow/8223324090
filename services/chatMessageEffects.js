@@ -53,6 +53,8 @@ function notifyMentioned({ channelId, message, mentionedUserIds }) {
         sendToUser(String(userId), 'chat:mention', {
             channelId,
             messageId: message.id,
+            seq: message.seq,
+            threadRootId: message.threadRootId || null,
             mentionedBy: message.username,
             content: message.content
         });

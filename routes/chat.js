@@ -629,7 +629,7 @@ router.post('/channels/:id/messages', async (req, res) => {
         const channelId = parseInt(req.params.id, 10);
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
 
-        const { replyTo, clientMessageId } = req.body;
+        const { replyTo, replyQuote, clientMessageId } = req.body;
         let { content, metadata } = req.body;
         if (metadata !== undefined && metadata !== null && (typeof metadata !== 'object' || Array.isArray(metadata)
             || Object.hasOwn(metadata, 'file') || Object.hasOwn(metadata, 'bookingPreview')
@@ -711,6 +711,7 @@ router.post('/channels/:id/messages', async (req, res) => {
         const { message, mentionedUserIds, duplicate } = await chat.sendMessage(channelId, userId, {
             content: content.trim(),
             replyTo: replyTo || null,
+            replyQuote,
             clientMessageId: clientKey,
             metadata: metadata || null,
             contentType
@@ -833,7 +834,7 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
             ? chat.sendFileMessageWithUpload.bind(chat)
             : chat.sendFileMessage.bind(chat);
         const result = await sendFile(channelId, userId, content, contentType, metadata, {
-            file, storage: stored, clientMessageId: clientKey, replyTo
+            file, storage: stored, clientMessageId: clientKey, replyTo, replyQuote: req.body.replyQuote
         });
         const { message, mentionedUserIds } = result;
         if (result.duplicate) return await respondToUploadReplay(res, message, channelId, file);
@@ -2181,7 +2182,7 @@ function notifyScheduledChanged(userId, channelId) {
     sendToUser(String(userId), 'chat:scheduled-changed', { channelId });
 }
 
-async function storeScheduledMessage({ channelId, userId, content, replyTo, scheduledAt, clientKey }) {
+async function storeScheduledMessage({ channelId, userId, content, replyTo, replyQuote, scheduledAt, clientKey }) {
     const client = await require('../db').pool.connect();
     try {
         await client.query('BEGIN');
@@ -2193,12 +2194,12 @@ async function storeScheduledMessage({ channelId, userId, content, replyTo, sche
                 return { existingId };
             }
         }
-        if (replyTo) await chat.requireLiveReply(client, channelId, replyTo);
+        const metadata = replyTo ? await chat.requireLiveReply(client, channelId, replyTo, { replyQuote }) : null;
         const result = await client.query(`
-            INSERT INTO chat_messages (channel_id, user_id, seq, content, is_scheduled, scheduled_at, client_message_id, reply_to)
-            VALUES ($1, $2, next_chat_seq($1), $3, true, $4, $5, $6)
+            INSERT INTO chat_messages (channel_id, user_id, seq, content, is_scheduled, scheduled_at, client_message_id, reply_to, metadata)
+            VALUES ($1, $2, next_chat_seq($1), $3, true, $4, $5, $6, $7)
             RETURNING id, channel_id, content, scheduled_at
-        `, [channelId, userId, content, scheduledAt, clientKey, replyTo]);
+        `, [channelId, userId, content, scheduledAt, clientKey, replyTo, metadata && JSON.stringify(metadata)]);
         await client.query('COMMIT');
         return { row: result.rows[0] };
     } catch (err) {
@@ -2247,7 +2248,9 @@ router.post('/channels/:id/schedule', requireChannelMember, async (req, res) => 
         let stored;
         for (let attempt = 1; !stored; attempt++) {
             try {
-                stored = await storeScheduledMessage({ channelId, userId, content, replyTo, scheduledAt, clientKey });
+                stored = await storeScheduledMessage({
+                    channelId, userId, content, replyTo, replyQuote: req.body.replyQuote, scheduledAt, clientKey
+                });
             } catch (err) {
                 // A concurrent send may take the same number; nothing was stored, so try again.
                 if (attempt >= SCHEDULED_CREATE_ATTEMPTS || err.code !== '23505') throw err;

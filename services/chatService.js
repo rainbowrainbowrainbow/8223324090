@@ -12,7 +12,7 @@ const {
 const { isListedChatChannel } = require('./chatListing');
 const { attachPolls } = require('./chatPolls');
 const { departmentLabel, staffPositionSql } = require('./staffPosition');
-const { mentionedLogins, shortPersonName } = require('../js/chat-ui-helpers');
+const { mentionedLogins, quotedPart, shortPersonName } = require('../js/chat-ui-helpers');
 
 const log = createLogger('Chat');
 
@@ -64,6 +64,15 @@ const REPLY_JOIN = `LEFT JOIN chat_messages rm ON rm.id = cm.reply_to AND rm.cha
         LEFT JOIN users ru ON ru.id = rm.user_id
         ${staffCardJoin('ru', 'rs')}`;
 
+function messageMetadata(row, quoteHidden) {
+    const metadata = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
+    if (!metadata || !metadata.quote) return metadata || null;
+    // A query that did not read the original (REPLY_FIELDS) cannot vouch for the quote either.
+    if (!quoteHidden && quotedPart(row.reply_content, metadata.quote.text)) return metadata;
+    const { quote, ...rest } = metadata; // words taken out of the original leave its quotes too
+    return Object.keys(rest).length ? rest : null;
+}
+
 // snake_case → camelCase for API responses. A deleted message keeps its place, not its content.
 function mapMessageRow(row) {
     const deleted = Boolean(row.deleted_at);
@@ -92,7 +101,7 @@ function mapMessageRow(row) {
         username: row.username,
         displayName: row.display_name || row.username,
         avatarUrl: row.avatar_url || null,
-        metadata: row.metadata && !deleted ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) : null,
+        metadata: deleted ? null : messageMetadata(row, quoteHidden),
         threadRootId: row.thread_root_id || null,
         threadReplyCount: row.thread_reply_count || 0,
         expiresAt: row.expires_at || null,
@@ -193,7 +202,34 @@ async function getChannels(userId, allowedChannelIds = null) {
         }
     }
 
+    const mentions = await getUnreadMentions(userId, channels.map(ch => ch.id));
+    for (const ch of channels) ch.unreadMentions = mentions.get(ch.id) || [];
+
     return channels;
+}
+
+/**
+ * Mentions of the user after the read position of each channel, oldest first:
+ * Map(channelId -> [{ id, seq, threadRootId }]). Ids only, the text comes with the messages.
+ */
+async function getUnreadMentions(userId, channelIds) {
+    const byChannel = new Map();
+    if (!channelIds.length) return byChannel;
+    const result = await pool.query(`
+        SELECT cm.id, cm.channel_id, cm.seq, cm.thread_root_id
+        FROM chat_mentions mention
+        JOIN chat_messages cm ON cm.id = mention.message_id
+        JOIN chat_channel_members m ON m.channel_id = cm.channel_id AND m.user_id = mention.user_id
+        WHERE mention.user_id = $1 AND cm.channel_id = ANY($2)
+          AND cm.seq > COALESCE(m.last_read_seq, 0)
+          AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE AND cm.user_id <> $1
+        ORDER BY cm.seq
+        LIMIT 500`, [userId, channelIds]);
+    for (const row of result.rows) {
+        if (!byChannel.has(row.channel_id)) byChannel.set(row.channel_id, []);
+        byChannel.get(row.channel_id).push({ id: row.id, seq: Number(row.seq), threadRootId: row.thread_root_id || null });
+    }
+    return byChannel;
 }
 
 /**
@@ -431,15 +467,20 @@ async function getActiveChatBlock(channelId, userId, db = pool) {
     }
 }
 
-/** A quote must point at a live message of the same channel, checked inside the send transaction. */
-async function requireLiveReply(client, channelId, replyTo) {
-    if (replyTo == null) return;
-    const parent = await client.query(`SELECT id FROM chat_messages
+/**
+ * A quote must point at a live message of the same channel, checked inside the send transaction.
+ * Returns the metadata to store: a quoted piece stays only when the message really contains it.
+ */
+async function requireLiveReply(client, channelId, replyTo, { metadata = null, replyQuote = null } = {}) {
+    if (replyTo == null) return metadata;
+    const parent = await client.query(`SELECT id, content FROM chat_messages
         WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL AND is_scheduled IS DISTINCT FROM TRUE
           AND (expires_at IS NULL OR expires_at > NOW())`, [replyTo, channelId]);
     if (parent.rows.length !== 1) {
         throw Object.assign(new Error('Invalid channel reply'), { statusCode: 400, code: 'reply_unavailable' });
     }
+    const text = quotedPart(parent.rows[0].content, replyQuote);
+    return text ? { ...metadata, quote: { text } } : metadata;
 }
 
 /**
@@ -488,7 +529,7 @@ async function sendMessage(channelId, userId, options) {
             return { message: await loadFullMessage(pool, existingId), mentionedUserIds: [], duplicate: true };
         }
 
-        await requireLiveReply(client, channelId, replyTo);
+        const storedMetadata = await requireLiveReply(client, channelId, replyTo, { metadata, replyQuote: options?.replyQuote });
 
         // Get next seq (within transaction, UNIQUE constraint prevents dupes)
         const seqResult = await client.query(
@@ -501,7 +542,7 @@ async function sendMessage(channelId, userId, options) {
             INSERT INTO chat_messages (channel_id, user_id, seq, content, reply_to, client_message_id, metadata, content_type)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING *
-        `, [channelId, userId, seq, content, replyTo || null, clientMessageId, metadata ? JSON.stringify(metadata) : null, storedContentType]);
+        `, [channelId, userId, seq, content, replyTo || null, clientMessageId, storedMetadata ? JSON.stringify(storedMetadata) : null, storedContentType]);
         const msg = msgResult.rows[0];
 
         const mentionedUserIds = await storeMentions(client, {
@@ -556,7 +597,7 @@ async function sendFileMessage(channelId, userId, content, contentType, metadata
             return { message: await loadFullMessage(pool, existingId), mentionedUserIds: [], duplicate: true };
         }
 
-        await requireLiveReply(client, channelId, replyTo);
+        metadata = await requireLiveReply(client, channelId, replyTo, { metadata, replyQuote: options?.replyQuote });
 
         const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
         const seq = seqResult.rows[0].seq;
@@ -613,7 +654,7 @@ async function sendFileMessageWithUpload(channelId, userId, content, contentType
             return { message: await loadFullMessage(client, existingId), mentionedUserIds: [], storage: null, duplicate: true };
         }
 
-        await requireLiveReply(client, channelId, replyTo);
+        metadata = await requireLiveReply(client, channelId, replyTo, { metadata, replyQuote: upload?.replyQuote });
 
         const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
         const seq = seqResult.rows[0].seq;
@@ -1155,11 +1196,13 @@ async function unpinMessage(channelId, messageId) {
 async function getPinnedMessages(channelId) {
     const result = await pool.query(`
         SELECT cm.*, u.username, u.name AS display_name,
-                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, cp.pinned_at, pu.username AS pinned_by_username
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, cp.pinned_at, pu.username AS pinned_by_username,
+            ${REPLY_FIELDS}
         FROM chat_pinned cp
         JOIN chat_messages cm ON cm.id = cp.message_id
         JOIN users u ON u.id = cm.user_id
         JOIN users pu ON pu.id = cp.pinned_by
+        ${REPLY_JOIN}
         WHERE cp.channel_id = $1 AND cm.channel_id = cp.channel_id AND cm.deleted_at IS NULL
           AND cm.is_scheduled IS DISTINCT FROM TRUE
         ORDER BY cp.pinned_at DESC
@@ -1408,11 +1451,13 @@ async function searchMessages(userId, query, channelId, filters = {}) {
 
     const result = await pool.query(`
         SELECT cm.*, u.username, u.name AS display_name,
-                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, c.name AS channel_name, c.slug AS channel_slug
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, c.name AS channel_name, c.slug AS channel_slug,
+            ${REPLY_FIELDS}
         FROM chat_messages cm
         JOIN users u ON u.id = cm.user_id
         JOIN chat_channels c ON c.id = cm.channel_id
         JOIN chat_channel_members ccm ON ccm.channel_id = cm.channel_id AND ccm.user_id = $1
+        ${REPLY_JOIN}
         WHERE cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE AND cm.content ILIKE $2${extraFilters}
         ORDER BY cm.created_at DESC
         LIMIT 50

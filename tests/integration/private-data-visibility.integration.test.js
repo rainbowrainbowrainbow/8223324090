@@ -11,17 +11,24 @@ const ids = rows => rows.map(row => Number(row.id));
 const minutesFromNow = minutes => new Date(Date.now() + minutes * 60000).toISOString();
 
 test('private tasks, the event queue and planned messages reach only their readers', async t => {
-    const f = await createParkWorkFixture(['director', 'accountant', 'manager', 'senior_manager', 'animator', 'instructor']);
+    const f = await createParkWorkFixture(['director', 'accountant', 'manager', 'senior_manager', 'animator', 'instructor', 'director', 'director']);
     const { db, root, api, actors } = f;
-    const [director, accountant, manager, senior, animator, instructor] = actors;
+    const [director, accountant, manager, senior, animator, instructor, parkDirector, darDirector] = actors;
+    const eventBus = require('../../services/eventBus');
     try {
+        // One director works in both businesses, one in Park only and one in the other business only.
+        await db.query(`INSERT INTO business_memberships (organization_id, business_id, user_id, role) VALUES ($1, $2, $3, 'director')`,
+            [f.org.id, f.dar.id, director.id]);
+        await db.query('UPDATE business_memberships SET business_id = $1 WHERE user_id = $2', [f.dar.id, darDirector.id]);
+        await db.query(`UPDATE businesses SET modules = '["tasks","timeline"]' WHERE id = $1`, [f.dar.id]);
+        const addBooking = (id, context, date = '2099-01-01', status = 'cancelled') => db.query(`INSERT INTO bookings
+            (id, date, time, line_id, program_code, label, program_name, category, duration, price, room, room_resource_id, status, business_context)
+            VALUES ($1, $2, '12:00', 'qa', 'QA', $1, $1, 'quest', 60, 100, 'QA', 'qa-room', $3, $4)`, [id, date, status, context]);
+
         await t.test('the Center shows the same tasks as the Tasks section: own people, department and business', async () => {
             // The manager and the animator work in one department, the instructor in another.
             await db.query("UPDATE staff SET company_structure_node_id = 'qa-one' WHERE id = ANY($1)", [[manager.staffId, animator.staffId]]);
             await db.query("UPDATE staff SET company_structure_node_id = 'qa-two' WHERE id = $1", [instructor.staffId]);
-            await db.query(`INSERT INTO business_memberships (organization_id, business_id, user_id, role) VALUES ($1, $2, $3, 'director')`,
-                [f.org.id, f.dar.id, director.id]);
-            await db.query(`UPDATE businesses SET modules = '["tasks"]' WHERE id = $1`, [f.dar.id]);
             const addTask = async (title, visibility, owner, business = 'event_genix') => (await db.query(`INSERT INTO tasks
                 (title, status, priority, visibility, task_mode, owner_user_id, assigned_to, created_by, date, deadline, business_context)
                 VALUES ($1, 'todo', 'high', $2, $3, $4, $5, $5, (NOW() AT TIME ZONE 'Europe/Kyiv')::date::text, NOW() - INTERVAL '1 hour', $6)
@@ -77,55 +84,177 @@ test('private tasks, the event queue and planned messages reach only their reade
             }
         });
 
-        await t.test('the event queue opens only with the settings right and only for the own business', async () => {
+        await t.test('the Center shows bookings, the action log and reports of the selected business only', async () => {
+            const today = (await db.query("SELECT (NOW() AT TIME ZONE 'Europe/Kyiv')::date::text AS day")).rows[0].day;
+            const mark = { event_genix: 'QA-CP-' + f.suffix, dar: 'QA-CD-' + f.suffix };
+            for (const [context, id] of Object.entries(mark)) {
+                await addBooking(id, context, today, 'confirmed');
+                await db.query('INSERT INTO history (business_context, action, username, data) VALUES ($1, $2, $3, $4)',
+                    [context, id, 'synthetic', JSON.stringify({ id })]);
+                await db.query("INSERT INTO reports (type, category, description, submitted_by, business_context) VALUES ('expense', $1::text, $1::text, 'synthetic', $2)", [id, context]);
+            }
+            const paths = ['operations/today', 'briefing', 'event-log', 'program-performance'];
+            const read = async (actor, path, business) => {
+                const response = await api(actor, 'GET', '/api/center/' + path, undefined, business);
+                assert.equal(response.status, 200, `${actor.role} ${path}: ${JSON.stringify(response.data)}`);
+                return JSON.stringify(response.data);
+            };
+            for (const [actor, business] of [[parkDirector, 'event_genix'], [manager, 'event_genix'], [accountant, 'event_genix'],
+                [darDirector, 'dar'], [director, 'event_genix'], [director, 'dar']]) {
+                const other = business === 'dar' ? 'event_genix' : 'dar';
+                for (const path of paths) {
+                    const text = await read(actor, path, business);
+                    assert.ok(text.includes(mark[business]), `${actor.role} in ${business}: ${path} keeps the own business`);
+                    assert.ok(!text.includes(mark[other]), `${actor.role} in ${business}: ${path} hides the other business`);
+                }
+                const today = JSON.parse(await read(actor, 'operations/today', business));
+                for (const list of [today.bookings.map(row => row.id), today.timelineEvents.map(row => row.title), today.pendingReports.map(row => row.category)]) {
+                    assert.ok(list.includes(mark[business]) && !list.includes(mark[other]), `${actor.role} in ${business}: ${list}`);
+                }
+                // The only bookings of this month in either business.
+                const { kpi } = JSON.parse(await read(actor, 'overview', business));
+                assert.equal(kpi.today.bookings, 1, `${actor.role} in ${business}: counters`);
+                const { heatmap } = JSON.parse(await read(actor, 'heatmap', business));
+                assert.equal(heatmap.find(row => row.date === today.date).count, 1);
+                await read(actor, 'cross-sell', business);
+            }
+            for (const path of [...paths, 'heatmap', 'cross-sell']) {
+                assert.equal((await api(parkDirector, 'GET', '/api/center/' + path, undefined, 'dar')).status, 403, path);
+            }
+        });
+
+        await t.test('the event queue shows, counts and keeps events by their business', async () => {
             const addEvent = async (table, type, payload) => (await db.query(
                 `INSERT INTO ${table} (event_type, payload${table === 'event_queue' ? ', status' : ''})
-                 VALUES ($1, $2::jsonb${table === 'event_queue' ? ", 'failed'" : ''}) RETURNING id`, [type, JSON.stringify(payload)])).rows[0].id;
-            const suffix = f.suffix;
-            for (const [id, context] of [['QA-P-' + suffix, 'event_genix'], ['QA-D-' + suffix, 'dar']]) {
-                await db.query(`INSERT INTO bookings (id, date, time, line_id, program_code, label, program_name, category, duration, price, room, status, business_context)
-                    VALUES ($1, '2099-01-01', '12:00', 'qa', 'QA', 'QA', 'Synthetic', 'quest', 60, 0, 'QA', 'cancelled', $2)`, [id, context]);
-            }
+                 VALUES ($1, $2::jsonb${table === 'event_queue' ? ", 'terminal_failed'" : ''}) RETURNING id`, [type, JSON.stringify(payload)])).rows[0].id;
+            await addBooking('QA-P-' + f.suffix, 'event_genix');
+            await addBooking('QA-D-' + f.suffix, 'dar');
+            const one = async (sql, params) => (await db.query(sql, params)).rows[0].id;
+            const darTask = await one("INSERT INTO tasks (title, created_by, business_context) VALUES ('SYNTHETIC_EVENT', 'synthetic', 'dar') RETURNING id");
+            const darReview = await one("INSERT INTO event_reviews (business_context) VALUES ('dar') RETURNING id");
+            const count = async (actor, business) => {
+                const { queue, dead_letter: dead } = (await api(actor, 'GET', '/api/events/overview', undefined, business)).data;
+                return { event_queue: Number(queue.total), event_dead_letter: Number(dead.count) };
+            };
+            const readers = [[parkDirector, 'event_genix'], [darDirector, 'dar'], [director, 'event_genix'], [director, 'dar'], [root, 'event_genix']];
             for (const [table, path] of [['event_queue', '/api/events'], ['event_dead_letter', '/api/events/dead-letter']]) {
-                const own = await addEvent(table, 'booking.created', { booking_id: 'QA-P-' + suffix, time: '12:00' });
-                const plain = await addEvent(table, 'ticket.sla_breached', { ticket: 1 });
-                const foreign = await addEvent(table, 'booking.created', { booking_id: 'QA-D-' + suffix, time: '12:00' });
-                // The stored booking decides, not what the event says about itself.
-                const mislabelled = await addEvent(table, 'booking.created', { booking_id: 'QA-D-' + suffix, business_context: 'event_genix' });
-                const orphan = await addEvent(table, 'booking.cancelled', { booking_id: 'missing' });
+                const before = [];
+                for (const reader of readers) before.push((await count(...reader))[table]);
+                const park = [
+                    await addEvent(table, 'booking.created', { booking_id: 'QA-P-' + f.suffix, time: '12:00' }),
+                    await addEvent(table, 'task.overdue', { business_context: 'event_genix' })
+                ];
+                const dar = [
+                    await addEvent(table, 'booking.created', { booking_id: 'QA-D-' + f.suffix, time: '12:00' }),
+                    // The stored record decides, not what the event says about itself.
+                    await addEvent(table, 'booking.created', { booking_id: 'QA-D-' + f.suffix, business_context: 'event_genix' }),
+                    await addEvent(table, 'task.overdue', { task_id: darTask }),
+                    await addEvent(table, 'review.detractor', { review_id: darReview, booking_id: null, phone: 'synthetic' }),
+                    await addEvent(table, 'finance.income', { businessContext: 'dar' })
+                ];
+                const unknown = [
+                    await addEvent(table, 'certificate.created', { cert_id: 1, cert_code: 'SYNTHETIC' }),
+                    await addEvent(table, 'ticket.sla_breached', { ticket_id: 1 }),
+                    await addEvent(table, 'booking.cancelled', { booking_id: 'missing' })
+                ];
+                const all = [...park, ...dar, ...unknown];
                 for (const actor of [accountant, manager, senior, animator]) {
                     const response = await api(actor, 'GET', path);
                     assert.equal(response.status, 403, `${actor.role}: ${path}`);
                     assert.doesNotMatch(JSON.stringify(response.data), /12:00/);
                 }
-                const seen = await api(director, 'GET', path);
-                assert.equal(seen.status, 200);
-                const listed = ids(seen.data);
-                assert.ok(listed.includes(own) && listed.includes(plain));
-                for (const id of [foreign, mislabelled, orphan]) assert.ok(!listed.includes(id), `${path}: event ${id} stays closed`);
-                if (table !== 'event_queue') continue;
-                assert.equal((await api(manager, 'POST', `/api/events/${own}/retry`)).status, 403);
-                assert.equal((await api(manager, 'GET', '/api/events/overview')).status, 403);
-                assert.equal((await api(director, 'POST', `/api/events/${foreign}/retry`)).status, 404);
-                const retried = await api(director, 'POST', `/api/events/${own}/retry`);
-                assert.equal(retried.status, 200, JSON.stringify(retried.data));
-                assert.deepEqual([Number(retried.data.event.id), retried.data.event.status], [own, 'pending']);
-                assert.equal((await db.query('SELECT status FROM event_queue WHERE id = $1', [foreign])).rows[0].status, 'failed');
+                for (const [index, [actor, business]] of readers.entries()) {
+                    const expected = [...(business === 'dar' ? dar : park), ...(actor === root ? unknown : [])].sort((a, b) => a - b);
+                    const seen = await api(actor, 'GET', path, undefined, business);
+                    assert.equal(seen.status, 200);
+                    assert.deepEqual(ids(seen.data).filter(id => all.includes(id)).sort((a, b) => a - b), expected, `${path}: ${actor.role} ${index} in ${business}`);
+                    assert.equal((await count(actor, business))[table] - before[index], expected.length, `${path}: counters of ${actor.role} ${index}`);
+                }
             }
+            assert.equal((await api(manager, 'GET', '/api/events/overview')).status, 403);
         });
 
-        await t.test('an event is published by hand only with the settings right; the server publishes as before', async () => {
+        const type = 'synthetic.retry';
+        const rule = `synthetic_retry_${f.suffix}`;
+        const tasksOf = async title => (await db.query('SELECT COUNT(*)::int AS n FROM tasks WHERE title = $1', [title])).rows[0].n;
+
+        await t.test('a retry runs the event exactly once and leaves nothing behind for the scheduler', async () => {
+            await db.query(`INSERT INTO rule_definitions (code, name, trigger_event, conditions, actions, is_active)
+                VALUES ($1, $1, $2, '{}', '[{"type":"create_task","title":"{mark}"}]', true)`, [rule, type]);
+            const failed = async (mark, extra = {}) => (await db.query(`INSERT INTO event_queue (event_type, payload, status, attempts, next_retry_at)
+                VALUES ($1, $2, 'failed', 1, NOW() + INTERVAL '1 hour') RETURNING id`,
+            [type, JSON.stringify({ mark, business_context: 'event_genix', ...extra })])).rows[0].id;
+            const status = async id => (await db.query('SELECT status FROM event_queue WHERE id = $1', [id])).rows[0].status;
+
+            const mark = `SYNTHETIC_RETRY_${f.suffix}`;
+            const id = await failed(mark);
+            for (const actor of [manager, accountant]) assert.equal((await api(actor, 'POST', `/api/events/${id}/retry`)).status, 403);
+            assert.equal((await api(darDirector, 'POST', `/api/events/${id}/retry`, undefined, 'dar')).status, 404);
+            assert.equal(await status(id), 'failed');
+
+            const answers = await Promise.all([1, 2, 3].map(() => api(parkDirector, 'POST', `/api/events/${id}/retry`)));
+            assert.deepEqual(answers.map(answer => answer.status).sort(), [200, 404, 404]);
+            const done = answers.find(answer => answer.status === 200).data;
+            assert.deepEqual([done.success, done.event.status], [true, 'processed']);
+            for (let pass = 0; pass < 3; pass++) await eventBus.processFailedEvents();
+            assert.equal(await tasksOf(mark), 1, 'the rule created one task');
+            assert.equal(await status(id), 'processed');
+
+            assert.equal((await api(parkDirector, 'POST', '/api/events/not-a-number/retry')).status, 404);
+
+            // A retry by hand and the scheduler at the same moment.
+            const raced = `SYNTHETIC_RACE_${f.suffix}`;
+            const racedId = await failed(raced);
+            await db.query('UPDATE event_queue SET next_retry_at = NULL WHERE id = $1', [racedId]);
+            await Promise.all([eventBus.processFailedEvents(), api(parkDirector, 'POST', `/api/events/${racedId}/retry`), eventBus.processFailedEvents()]);
+            for (let wait = 0; wait < 50 && await status(racedId) !== 'processed'; wait++) await new Promise(resolve => setTimeout(resolve, 100));
+            assert.equal(await status(racedId), 'processed');
+            assert.equal(await tasksOf(raced), 1);
+
+            // It fails again: the person sees it and the scheduler goes on with it.
+            const broken = `SYNTHETIC_BROKEN_${f.suffix}`;
+            const brokenId = await failed(broken);
+            await db.query(`UPDATE rule_definitions SET actions = '{"broken":true}' WHERE code = $1`, [rule]);
+            const again = await api(parkDirector, 'POST', `/api/events/${brokenId}/retry`);
+            assert.deepEqual([again.status, again.data.success, again.data.event.status, again.data.event.attempts], [200, false, 'failed', 1]);
+            await db.query(`UPDATE rule_definitions SET actions = '[{"type":"create_task","title":"{mark}"}]' WHERE code = $1`, [rule]);
+            await db.query('UPDATE event_queue SET next_retry_at = NOW() WHERE id = $1', [brokenId]);
+            await eventBus.processFailedEvents();
+            for (let wait = 0; wait < 50 && await status(brokenId) !== 'processed'; wait++) await new Promise(resolve => setTimeout(resolve, 100));
+            assert.equal(await tasksOf(broken), 1);
+
+            const log = async (actor, business) => (await api(actor, 'GET', '/api/events/rules/log', undefined, business)).data.map(row => row.event_id);
+            assert.ok((await log(parkDirector)).includes(id));
+            assert.ok(!(await log(darDirector, 'dar')).includes(id), 'the log follows the business of the event');
+        });
+
+        await t.test('an event published by hand always belongs to the selected business', async () => {
             const send = (actor, key, payload = {}, business) => api(actor, 'POST', '/api/events/publish',
-                { event_type: 'ticket.sla_breached', payload, idempotency_key: `${key}-${f.suffix}` }, business);
-            const stored = async key => (await db.query('SELECT 1 FROM event_queue WHERE idempotency_key = $1', [`${key}-${f.suffix}`])).rowCount;
+                { event_type: 'synthetic.publish', payload, idempotency_key: `${key}-${f.suffix}` }, business);
+            const stored = async key => (await db.query('SELECT payload FROM event_queue WHERE idempotency_key = $1', [`${key}-${f.suffix}`])).rows[0]?.payload;
             for (const actor of [accountant, manager, senior, animator, instructor]) {
                 assert.equal((await send(actor, actor.role)).status, 403, actor.role);
-                assert.equal(await stored(actor.role), 0, `${actor.role}: nothing is stored`);
+                assert.equal(await stored(actor.role), undefined, `${actor.role}: nothing is stored`);
             }
-            assert.equal((await send(director, 'director')).status, 200);
-            assert.equal(await stored('director'), 1);
-            await require('../../services/eventBus').publish('ticket.sla_breached', {}, `server-${f.suffix}`);
-            assert.equal(await stored('server'), 1);
+            const foreignTask = (await db.query("SELECT id FROM tasks WHERE business_context = 'dar' LIMIT 1")).rows[0].id;
+            for (const [key, actor, payload, expected] of [
+                ['stated', parkDirector, { business_context: 'dar' }, 403],
+                ['camel', parkDirector, { businessContext: 'dar' }, 403],
+                ['mixed', parkDirector, { business_context: 'event_genix', businessContext: 'dar' }, 403],
+                ['not-selected', director, { business_context: 'dar' }, 403],
+                ['linked', parkDirector, { task_id: foreignTask }, 404],
+                ['booking', parkDirector, { booking_id: 'QA-D-' + f.suffix }, 404]
+            ]) {
+                assert.equal((await send(actor, key, payload)).status, expected, key);
+                assert.equal(await stored(key), undefined, `${key}: nothing is stored`);
+            }
+            for (const [key, actor, business] of [['park', parkDirector, 'event_genix'], ['both-park', director, 'event_genix'],
+                ['both-dar', director, 'dar'], ['dar', darDirector, 'dar']]) {
+                assert.equal((await send(actor, key, { note: 1 }, business)).status, 200, key);
+                assert.deepEqual(await stored(key), { note: 1, business_context: business, businessContext: business });
+            }
+            await eventBus.publish('ticket.sla_breached', {}, `server-${f.suffix}`);
+            assert.deepEqual(await stored('server'), {}, 'the server publishes as before');
         });
 
         await t.test('a planned message of a blocked person waits, and its author sees why', async () => {

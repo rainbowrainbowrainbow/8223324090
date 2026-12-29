@@ -1,5 +1,5 @@
 /*
- * ChatRecordCards - a booking, a customer, a product or a room to clean inside a chat message.
+ * ChatRecordCards - a booking, a customer, a product, a room to clean or a request to take inside a chat message.
  *
  * The message holds only the kind of the record. What is on the card comes from /api/chat-cards/records, already
  * cut for this person, and is never stored. Created by js/chat-event-cards.js. Spec: docs/specs/chat-record-cards.md
@@ -28,6 +28,7 @@
         product: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><path d="M7.5 7.5h.01"/>',
         cleaning: '<path d="M14 3 11 12"/><path d="M6 12h11l2 9H4z"/><path d="M9 17v4M14 17v4"/>',
         event_feedback: '<path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z"/>',
+        request: '<path d="M18 11V6a2 2 0 0 0-4 0v4V4a2 2 0 0 0-4 0v7V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-3a2 2 0 0 0-4 0z"/>',
         problem: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
         done: '<path d="M20 6 9 17l-5-5"/>'
     };
@@ -91,6 +92,23 @@
             (ui.error ? '<p class="chat-event-error" role="alert">' + esc(ui.error) + '</p>' : '');
     }
 
+    function actionButton(action, label, ui, primary) {
+        return '<button type="button" class="chat-event-btn' + (primary ? ' is-primary' : '') + '" data-record-action="' + action + '"' + (ui.busy ? ' disabled' : '') + '>' + label + '</button>';
+    }
+
+    /** «Прохання»: the words are the message itself, the card says whose it is now. */
+    function requestHtml(card, ui, moment) {
+        var at = card.at ? moment(card.at) : '';
+        if (card.state === 'done') return head('done', 'Зроблено', [card.by, at].filter(Boolean).join(' · '), true);
+        var buttons = card.state === 'free' ? (card.canTake ? actionButton('take', ui.busy ? 'Зберігаю…' : 'Беру', ui, true) : '')
+            : (card.mine ? actionButton('done', icon('done') + (ui.busy ? 'Зберігаю…' : 'Готово'), ui, true) + actionButton('release', 'Не зможу', ui) : '') +
+                (card.url ? '<a class="chat-event-btn" href="' + esc(card.url) + '">Відкрити задачу</a>' : '');
+        return (card.state === 'free' ? head('request', 'Прохання', 'Ще ніхто не взяв')
+            : head('request', card.mine ? 'Це на вас' : 'Виконує: ' + card.by, at ? 'Взято ' + at : '')) +
+            (buttons ? '<div class="chat-event-actions">' + buttons + '</div>' : '') +
+            (ui.error ? '<p class="chat-event-error" role="alert">' + esc(ui.error) + '</p>' : '');
+    }
+
     // The heading takes these fields; a long menu is in the sheet «Свято».
     var IN_HEAD = { booking: ['date', 'time', 'room', 'menu'], customer: ['name'], product: ['name', 'price'] };
 
@@ -99,6 +117,7 @@
         ui = ui || {};
         if (card.state === 'gone' || card.state === 'cancelled') return head(card.kind, '', GONE[card.kind], true);
         if (card.kind === 'cleaning' && (card.state === 'open' || card.state === 'done')) return cleaningHtml(card, ui, moment);
+        if (card.kind === 'request' && card.state !== 'closed') return requestHtml(card, ui, moment);
         if (card.kind === 'event_feedback' && (card.state === 'open' || card.state === 'early')) return feedbackHtml(card, ui);
         if (card.state !== 'active') return head(card.kind, '', CLOSED, true);
         var field = card.fields.reduce(function (all, item) { all[item.key] = item.value; return all; }, {});
@@ -209,7 +228,7 @@
                 state.view = (await deps.api('POST', BASE + '/' + id + '/' + action, body)).card;
                 if (saved) saved(state);
             } catch (error) {
-                state.error = [400, 404, 409].indexOf(error.status) >= 0 ? error.message : 'Не збереглось. Спробуйте ще раз.';
+                state.error = [400, 403, 404, 409].indexOf(error.status) >= 0 ? error.message : 'Не збереглось. Спробуйте ще раз.';
                 if (error.status) want([id]);
             }
             state.busy = false;
@@ -254,7 +273,7 @@
             if (!box) return;
             var id = Number(box.dataset.recordCard);
             var action = button.dataset.recordAction;
-            if (action === 'cleaned') save(id, 'cleaned');
+            if (['cleaned', 'take', 'done', 'release'].indexOf(action) >= 0) save(id, action);
             if (action === 'good' || action === 'problem') save(id, 'feedback', { outcome: action });
             if (action === 'comment') {
                 var sent = box.querySelector('[data-record-comment]').value;

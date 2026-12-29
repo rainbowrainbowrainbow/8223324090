@@ -188,8 +188,7 @@ describe('catalog media picker hooks', () => {
         assert.match(page, /if \(_mediaPickerEnabled\(\)\) \{ _toggleMediaPicker\('gif'\)/);
     });
 
-    it('forwards a catalog sticker by id and keeps the message list preview readable', () => {
-        assert.match(page, /catalogMediaId: msgEl\.dataset\.catalogMedia/);
+    it('keeps the message list preview of a sticker readable', () => {
         assert.match(page, /\^Стікер «/);
     });
 });

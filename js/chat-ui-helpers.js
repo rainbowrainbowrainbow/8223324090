@@ -136,7 +136,7 @@
         var moderates = inChannel && !!chat.canModerate;
         var canDelete = own || moderates;
         if (message.kind === 'sticker' || message.kind === 'gif') {
-            return ['reply', 'forward'].concat(canDelete ? ['delete'] : []);
+            return ['reply', 'forward', 'select'].concat(canDelete ? ['delete'] : []);
         }
         var canAnswer = !chat.readOnly;
         return [
@@ -154,7 +154,9 @@
             ['bookmark', true],
             ['remind', true],
             ['mark-important', moderates],
-            ['create-task', true],
+            // A request gets its task from «Беру».
+            ['create-task', message.kind !== 'request'],
+            ['select', true],
             ['delete', canDelete]
         ].filter(function (row) { return row[1]; }).map(function (row) { return row[0]; });
     }

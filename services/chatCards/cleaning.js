@@ -18,9 +18,13 @@ const CLEANING_RULE = 'chat_card_cleaning';
 const FRESH_HOURS = 2;
 const MINUTE_MS = 60_000;
 
-/** One word for the task: what the card shows and what open pages were last told. */
+/**
+ * One word for the task: what the card shows and what open pages were last told. The archive is only a tidy list:
+ * a task that was done before it went there stays done (reopening clears completed_at).
+ */
 const TASK_STATE = `CASE WHEN task.id IS NULL THEN 'gone'
     WHEN LOWER(COALESCE(task.status, 'todo')) IN ('done', 'completed', 'complete') THEN 'done'
+    WHEN LOWER(task.status) = 'archived' AND task.completed_at IS NOT NULL THEN 'done'
     WHEN task.archived_at IS NOT NULL OR LOWER(COALESCE(task.status, 'todo')) IN ('cancelled', 'canceled', 'archived') THEN 'gone' ELSE 'open' END`;
 
 async function loadTask(db, taskId) {
@@ -143,4 +147,4 @@ async function markCleaned(db, user, messageId) {
     return { status: 409, card: view };
 }
 
-module.exports = { CLEANING_RULE, checkCleaningCards, markCleaned, viewCleaning };
+module.exports = { CLEANING_RULE, TASK_STATE, checkCleaningCards, markCleaned, viewCleaning };

@@ -239,7 +239,7 @@ async function runViewport(chromium, fixture, device) {
         await page.waitForSelector('#chatPlusMenu:not([hidden])');
         assert.equal(await page.getAttribute('#chatPlusBtn', 'aria-expanded'), 'true', `${label}: menu reports expanded`);
         const items = await page.$$eval('#chatPlusMenu [role="menuitem"]', els => els.filter(el => el.getClientRects().length).map(el => el.id));
-        assert.deepEqual(items, [...(tiny ? ['chatFileMenuBtn'] : []), ...(narrow ? ['chatEmojiMenuBtn'] : []), 'chatStickerBtn', 'chatGifBtn', 'chatScheduleBtn', 'chatPollBtn'], `${label}: the actions in the menu`);
+        assert.deepEqual(items, [...(tiny ? ['chatFileMenuBtn'] : []), ...(narrow ? ['chatEmojiMenuBtn'] : []), 'chatStickerBtn', 'chatGifBtn', 'chatScheduleBtn', 'chatPollBtn', 'chatRequestBtn'], `${label}: the actions in the menu`);
         const menuBox = await page.$eval('#chatPlusMenu', el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top }; });
         assert.ok(menuBox.left >= 0 && menuBox.right <= device.viewport.width && menuBox.top >= 0, `${label}: the menu fits in the window`);
         await shot(page, `${label}-2-menu`);
@@ -248,7 +248,7 @@ async function runViewport(chromium, fixture, device) {
         assert.equal(await page.evaluate(() => document.activeElement.id), items[1], `${label}: ArrowDown moves on`);
         await page.keyboard.press('ArrowUp');
         await page.keyboard.press('ArrowUp');
-        assert.equal(await page.evaluate(() => document.activeElement.id), 'chatPollBtn', `${label}: ArrowUp wraps around`);
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'chatRequestBtn', `${label}: ArrowUp wraps around`);
         await page.keyboard.press('Escape');
         assert.equal(await page.evaluate(() => document.getElementById('chatPlusMenu').hidden), true, `${label}: Escape closes the menu`);
         assert.equal(await page.evaluate(() => document.activeElement.id), 'chatPlusBtn', `${label}: focus returns to «+»`);

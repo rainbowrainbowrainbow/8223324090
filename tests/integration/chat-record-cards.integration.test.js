@@ -302,6 +302,15 @@ test('cards of records in the chat', { skip: !enabled }, async t => {
         assert.equal((await api(people.cleaning, 'POST', `/api/chat-cards/records/${two.message_id}/cleaned`)).status, 409);
         assert.equal((await db.query('SELECT status FROM tasks WHERE id = $1', [second.task.id])).rows[0].status, 'cancelled');
         assert.deepEqual((await cleaningCards(first.task.id)).concat(await cleaningCards(second.task.id)).map(card => card.state), ['done', 'gone']);
+        // A closed task is put into the archive: the card still says who cleaned and when. An unfinished one is gone.
+        const finished = await see(people.cleaner2, one.message_id);
+        const third = await finishEvent();
+        await checkCleaningCards(db);
+        const [three] = await cleaningCards(third.task.id);
+        await db.query("UPDATE tasks SET status = 'archived', workflow_state = 'archived', archived_at = NOW() WHERE id = ANY($1::int[])", [[first.task.id, third.task.id]]);
+        await checkCleaningCards(db);
+        assert.deepEqual(await see(people.cleaner2, one.message_id), finished);
+        assert.equal((await see(people.cleaner2, three.message_id)).state, 'gone');
     });
 
     await t.test('no cleaner on shift: the admins on shift; nobody at all: the card waits', async () => {

@@ -568,6 +568,7 @@ async function checkChatEventCards(deps = {}) {
     await closeNeedlessTasks(db);
     await require('./records').sweepRecords(db);
     await require('./cleaning').checkCleaningCards(db, deps);
+    await require('./requests').announceChangedRequests(db);
     await require('./eventFeedback').askAboutEvents(db, deps);
     await archivePastEventChats(db);
     // Changes whose event was never applied, for example because the card was switched off meanwhile.

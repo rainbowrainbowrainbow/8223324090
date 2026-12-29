@@ -10,13 +10,13 @@ const { validRaster, validDocumentContainer } = require('../services/fileUploadV
 const { broadcastToChannel, sendToUser } = require('../services/websocket');
 const {
     prepareChatUploadBlob,
-    readChatUploadBlobByPath,
     validateChatUploadFile,
     buildChatUploadBlobFallbackHandler,
     MAX_CHAT_VIDEO_UPLOAD_BYTES
 } = require('../services/chatUploadStorage');
 const { fanOutChatMessage } = require('../services/chatMessageFanout');
 const albums = require('../services/chatAlbums');
+const { FORWARD_MAX, copyMessage, forwardMessages } = require('../services/chatForwarding');
 const { MEDIA_KINDS, listChannelMedia } = require('../services/chatMediaList');
 const { getChatFeatures } = require('../config/chatPilot');
 const chatPolls = require('../services/chatPolls');
@@ -27,6 +27,7 @@ const { resolveCatalogMessage } = require('../services/chatMediaCatalog');
 const {
     pickClientMetadata, forwardedSourceId, isLiveMessage, describeForwardedSource, loadForwardedSource, isShortEmoji
 } = require('../services/chatMessageMetadata');
+const { requestCard } = require('../services/chatCards/requests');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const dashboardAssistant = require('../services/dashboardAssistant');
@@ -664,6 +665,11 @@ router.post('/channels/:id/messages', async (req, res) => {
             shared = await resolveShared(require('../db').pool, req.user, req.body.recordCard);
             if (!shared) return res.status(404).json({ error: 'Запис не знайдено або він вам недоступний.' });
             ({ text: content, metadata } = shared);
+        } else if (req.body.request === true) {
+            // «Прохання»: the person's own words, with a place for «Беру» under them.
+            if (req.body.catalogMediaId != null || forwardedId) return res.status(400).json({ error: 'У проханні має бути текст.' });
+            shared = requestCard();
+            metadata = { ...(metadata || {}), ...shared.metadata };
         }
         // Built-in sticker/GIF: the client names a catalog ID, the server decides the rest.
         const catalogMediaId = shared ? null : req.body.catalogMediaId;
@@ -1008,17 +1014,50 @@ router.get('/channels/:id/media', requireChannelMember, async (req, res) => {
     }
 });
 
-// The blob keeps an ASCII-only name («звіт.txt» becomes «.txt»), so a forwarded copy takes the
-// name people see. It never changes the stored type: another extension falls back to the blob name.
-function forwardedFileName(shownName, blobName, storageKey) {
-    const extension = (value) => (/\.([a-z0-9]{1,10})$/i.exec(String(value || '')) || [])[1]?.toLowerCase() || '';
-    const stored = String(blobName || '');
-    const ext = extension(stored) || extension(storageKey);
-    const shown = String(typeof shownName === 'string' ? shownName : '')
-        .split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, '').trim();
-    if (shown && shown.length <= 255 && extension(shown) === ext) return shown;
-    return stored.replace(/^[-.]*\.(?=[a-z0-9]+$)/i, 'file.');
-}
+// POST /api/chat/messages/forward — repeat one or several messages of any kind in another channel.
+// The page uses only this route; /messages/:id/forward below stays for pages opened before the update.
+router.post('/messages/forward', async (req, res) => {
+    try {
+        const userId = getCurrentUserId(req);
+        const targetChannelId = positiveId(req.body?.channelId);
+        const wanted = Array.isArray(req.body?.messageIds) ? req.body.messageIds.map(positiveId) : [];
+        const messageIds = [...new Set(wanted)];
+        if (!targetChannelId || !messageIds.length || messageIds.includes(null) || messageIds.some(id => id > 2147483647)) {
+            return res.status(400).json({ error: 'Invalid message or channel ID' });
+        }
+        if (messageIds.length > FORWARD_MAX) {
+            return res.status(400).json({ error: `За раз можна переслати до ${FORWARD_MAX} повідомлень.`, code: 'too_many' });
+        }
+        const key = readClientMessageId(req.body.clientMessageId, res);
+        if (key === undefined) return;
+        // The number of each message is added to the key, and together they must fit the column.
+        if (!key || key.length > 50) return res.status(400).json({ error: 'Invalid clientMessageId', code: 'invalid_client_message_id' });
+
+        const pool = require('../db').pool;
+        if (!await canReadParkChatChannel(pool, req.user, targetChannelId)) {
+            return res.status(403).json({ error: 'Not a member of this channel' });
+        }
+        if (await respondIfChatBlocked(targetChannelId, userId, res)) return;
+        const channel = await pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [targetChannelId]);
+        if (!canPostToChannel(req.user, channel.rows[0])) {
+            return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
+        }
+        const result = await forwardMessages(pool, {
+            user: req.user, userId, targetChannelId, messageIds, key,
+            takeSlot: () => _checkChatRateLimit(userId, targetChannelId, { pause: false }),
+            // Everybody sees every message at once; phones ring once, for the last one.
+            tell: (copy, last) => fanOut({
+                via: copy.via, channelId: targetChannelId, message: copy.message, senderId: userId, actor: req.user,
+                mentionedUserIds: copy.mentionedUserIds, pushOnlyMentioned: !last
+            }),
+            onError: (messageId, error) => log.error(`Forwarding message ${messageId} failed`, error)
+        });
+        res.status(result.sent.length ? 201 : 200).json(result);
+    } catch (err) {
+        log.error('Error forwarding messages', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
 
 // POST /api/chat/messages/:id/forward — forward a file message into another channel.
 // The file is copied into a new upload blob owned by the new message: access to an upload follows
@@ -1057,61 +1096,11 @@ router.post('/messages/:id/forward', async (req, res) => {
             return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
         }
 
-        if (albums.albumPhotos(source.metadata).length) {
-            if (respondIfTooManyMessages(userId, targetChannelId, res)) return;
-            const copied = await chat.sendFileMessageWithUpload(targetChannelId, userId, source.content, 'image',
-                { forwarded: await describeForwardedSource(pool, source) },
-                { clientMessageId: clientKey, attach: albums.copyAlbum({ source, targetChannelId, userId }) });
-            if (copied.duplicate) return res.status(200).json(copied.message);
-            fanOut({ via: 'forward', channelId: targetChannelId, message: copied.message, senderId: userId, actor: req.user });
-            return res.status(201).json(copied.message);
-        }
-
-        // The blob must belong to the very message being forwarded; metadata alone proves nothing.
-        const blob = await readChatUploadBlobByPath(pool, sourceFile.storageKey || sourceFile.storagePath || sourceFile.url || '');
-        if (!blob || Number(blob.message_id) !== Number(source.id) || Number(blob.channel_id) !== Number(source.channel_id)) {
-            return res.status(409).json({ error: 'Цей файл більше не можна переслати', code: 'file_not_forwardable' });
-        }
-        const rateLimitMsg = _checkChatRateLimit(userId, targetChannelId);
-        if (rateLimitMsg) return res.status(429).json({ error: rateLimitMsg, code: 'rate_limited' });
-
-        const upload = {
-            buffer: blob.data,
-            originalname: forwardedFileName(sourceFile.name, blob.original_name, blob.storage_key || sourceFile.storageKey),
-            mimetype: blob.content_type,
-            size: Number(blob.file_size) || (blob.data ? blob.data.length : 0)
-        };
-        const stored = prepareChatUploadBlob(upload, { channelId: targetChannelId });
-        const duration = parseInt(sourceFile.duration, 10) || 0;
-        const forwardedBy = await describeForwardedSource(pool, source);
-        const metadata = {
-            file: {
-                url: stored.publicUrl,
-                name: upload.originalname,
-                size: upload.size,
-                mimeType: stored.contentType || upload.mimetype,
-                type: stored.kind,
-                duration,
-                storageProvider: stored.provider,
-                storageBucket: stored.bucket,
-                storageKey: stored.key,
-                storagePath: stored.path,
-                storageUrl: stored.publicUrl
-            },
-            duration,
-            forwarded: forwardedBy
-        };
-        const caption = typeof source.content === 'string' ? source.content : '';
-        const content = caption || (stored.kind === 'image' ? '📷 Фото' : stored.kind === 'video' ? '🎬 Відео' : '📎 ' + upload.originalname);
-        const sendFile = typeof chat.sendFileMessageWithUpload === 'function'
-            ? chat.sendFileMessageWithUpload.bind(chat)
-            : chat.sendFileMessage.bind(chat);
-        const result = await sendFile(targetChannelId, userId, content, stored.kind, metadata, {
-            file: upload, storage: stored, clientMessageId: clientKey
-        });
-        if (result.duplicate) return res.status(200).json(result.message);
-        fanOut({ via: 'forward', channelId: targetChannelId, message: result.message, senderId: userId, actor: req.user });
-        res.status(201).json(result.message);
+        if (respondIfTooManyMessages(userId, targetChannelId, res)) return;
+        const copy = await copyMessage(pool, { source, targetChannelId, userId, clientMessageId: clientKey });
+        if (copy.duplicate) return res.status(200).json(copy.message);
+        fanOut({ via: copy.via, channelId: targetChannelId, message: copy.message, senderId: userId, actor: req.user });
+        res.status(201).json(copy.message);
     } catch (err) {
         if (respondToAlbumError(err, res)) return;
         log.error('Error forwarding file message', err);

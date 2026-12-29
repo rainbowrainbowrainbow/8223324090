@@ -14,6 +14,7 @@ const { runTaskKpiReminders } = require('../../services/taskKpiReminder');
 const { checkRecurringTasks } = require('../../services/recurringTaskWorker');
 
 const config = require('../../config/locationRounds');
+const { provisionRounds, removeProvisionedRounds } = require('./location-rounds-provision');
 
 const PARK = { lat: 10, lng: 20 };
 const HOME_IP = '203.0.113.7';
@@ -133,7 +134,7 @@ async function runLocationRoundScenario(pool) {
     const [ira, olia, reserve] = [await person('ira'), await person('olia'), await person('reserve')];
     const noAccount = await person('paper', { account: false });
     const before = (await pool.query('SELECT * FROM location_round_settings WHERE business_context = $1', [businessContext])).rows[0];
-    assert.ok(before, 'migration seeds the settings row');
+    assert.ok(before, 'the script creates the settings row');
     const seeded = (await pool.query(
         `SELECT rule.enabled, count(item.id)::int AS items FROM location_round_rules rule
          JOIN location_round_items item ON item.rule_id = rule.id WHERE rule.title = 'Ранковий обхід' GROUP BY rule.id ORDER BY rule.id LIMIT 1`)).rows[0];
@@ -423,10 +424,15 @@ async function runLocationRoundScenario(pool) {
 
 module.exports = {
     runLocationRoundScenario: async pool => {
+        const owner = (await pool.query(
+            `INSERT INTO users (username, password_hash, name, role) VALUES ($1, 'test-only', 'QA власник обходів', 'creator') RETURNING id, username`,
+            [`qa_rounds_owner_${randomBytes(4).toString('hex')}`])).rows[0];
+        assert.equal((await provisionRounds(pool, owner)).rowCount, 1);
         config.TEAM_ACCESS = true;
         try {
             await runLocationRoundScenario(pool);
         } finally {
+            await removeProvisionedRounds(pool);
             config.TEAM_ACCESS = false;
         }
     }

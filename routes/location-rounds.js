@@ -37,6 +37,13 @@ async function maySeeRounds(user, businessContext) {
     return Boolean(tester) && tester.id === normalizeUserId(user);
 }
 
+/** Until scripts/provision-location-rounds-test.sql has run there is no chat, and whoever manages settings is told so. */
+async function refusal(user, businessContext) {
+    return canUseAction(user, 'manage_settings') && !await findTester(pool, businessContext)
+        ? { error: 'Закритого чату для обходів ще немає. Розділ відкриється, коли чат створять.', code: 'ROUND_NOT_READY' }
+        : { error: 'Обхід за QR ще в тестовому режимі.', code: 'ROUND_TEST_ONLY' };
+}
+
 function handle(scopeFor, work, { open = false } = {}) {
     return async (req, res) => {
         try {
@@ -44,7 +51,7 @@ function handle(scopeFor, work, { open = false } = {}) {
             if (!scope) return;
             const context = { user: req.user, scope, businessContext: activeTaskBusinessContext(scope), ip: req.ip };
             if (!open && !await maySeeRounds(req.user, context.businessContext)) {
-                return res.status(403).json({ success: false, error: 'Обхід за QR ще в тестовому режимі.', code: 'ROUND_TEST_ONLY' });
+                return res.status(403).json({ success: false, ...await refusal(req.user, context.businessContext) });
             }
             res.json({ success: true, ...(await work(req, context)) });
         } catch (error) {

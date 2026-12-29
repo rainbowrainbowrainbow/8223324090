@@ -16,7 +16,7 @@ const { runRepairReports } = require('../../services/repairReports');
 const { companyDay, loadCompanyWorkingHours } = require('../../services/companyWorkingHours');
 
 const OUTPUT = process.env.LOCATION_ROUNDS_SHOT_DIR || path.resolve(__dirname, '../../output/location-rounds');
-const MIGRATION = path.resolve(__dirname, '../../db/migrations/504_location_rounds.sql');
+const { provisionRounds } = require('../helpers/location-rounds-provision');
 const SIZES = [
     { name: 'phone-390-light', viewport: { width: 390, height: 844 }, mobile: true, dark: false },
     { name: 'phone-390-dark', viewport: { width: 390, height: 844 }, mobile: true, dark: true },
@@ -55,8 +55,18 @@ async function run() {
     const noSideways = async (page, label) => assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label} scrolls sideways`);
     try {
-        const sql = fs.readFileSync(MIGRATION, 'utf8').replace("id = 4 AND username = 'Sergey'", `id = ${f.root.id}`);
-        await f.db.query(sql);
+        // Before the operator script: no link, and the settings say why. The page itself has nothing to press.
+        for (const size of SIZES) {
+            const early = await openPage(browser, size, f.root);
+            await early.goto(f.origin + '/tasks', { waitUntil: 'networkidle' });
+            assert.equal(await early.locator('#taskCenterRoundSettings').isVisible(), false);
+            await early.goto(f.origin + '/round-settings', { waitUntil: 'domcontentloaded' });
+            await early.getByText('Закритого чату для обходів ще немає.').waitFor();
+            await noSideways(early, `${size.name} no chat yet`);
+            await early.screenshot({ path: path.join(OUTPUT, `${size.name}-0-no-chat-yet.png`) });
+            await early.context().close();
+        }
+        assert.equal((await provisionRounds(f.db, f.root)).rowCount, 1);
         const channel = await one("SELECT id, name FROM chat_channels WHERE slug = 'location-rounds-test'");
         const places = (await f.db.query('SELECT id, name, code FROM location_round_locations ORDER BY sort_order')).rows;
 

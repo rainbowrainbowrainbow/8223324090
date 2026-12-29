@@ -229,7 +229,9 @@ async function run() {
         await mark(phone, 'Торт привезуть').click();
         await mark(phone, text).click();
         await action(phone, 'task').click();
-        await until(() => phone.evaluate(() => Array.from(document.querySelectorAll('textarea')).some(field => field.value.includes('Торт привезуть') && field.value.includes('Завтра о 14:00'))), 'the task form has both texts');
+        // The form is on another page: a question asked while the pages change is lost, so first wait for the new one.
+        await phone.waitForURL(url => url.pathname === '/profile');
+        await phone.waitForFunction(() => Array.from(document.querySelectorAll('textarea')).some(field => field.value.includes('Торт привезуть') && field.value.includes('Завтра о 14:00')));
         assert.equal(await phone.evaluate(() => Array.from(document.querySelectorAll('textarea')).some(field => field.value.includes('стільців'))), false, 'a request has its own task');
         await phone.waitForTimeout(400);
         await shot(phone, '13-task-from-many-390');

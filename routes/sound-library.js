@@ -3,11 +3,13 @@ const express = require('express');
 const router = express.Router();
 const { pool } = require('../db');
 const { authenticateToken } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { createLogger } = require('../utils/logger');
 const { readSoundProjects } = require('../services/soundProjects');
 const logger = createLogger('SoundLibrary');
 
 router.use(authenticateToken);
+router.use(requireParkRecords());
 
 // Legacy compatibility CRUD only. New Sound behavior must use /api/music.
 

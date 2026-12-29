@@ -38,10 +38,14 @@ const ContentPage = (() => {
     function getToken() {
         return localStorage.getItem('pzp_token') || localStorage.getItem('token');
     }
-    async function api(url, opts = {}) {
+    // The shared headers carry the selected business as well.
+    function requestHeaders() {
+        if (typeof getAuthHeaders === 'function') return getAuthHeaders();
         const token = getToken();
-        const headers = { 'Content-Type': 'application/json' };
-        if (token) headers['Authorization'] = 'Bearer ' + token;
+        return { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) };
+    }
+    async function api(url, opts = {}) {
+        const headers = requestHeaders();
         try {
             const res = await fetch('/api/content' + url, { ...opts, headers });
             if (!res.ok) {
@@ -618,10 +622,9 @@ const ContentPage = (() => {
 
     async function regeneratePost(id) {
         try {
-            const token = getToken();
             const res = await fetch('/api/marketing-agent/regenerate/' + id, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }
+                headers: requestHeaders()
             });
             const data = await res.json();
             if (!data.success) throw new Error(data.error || 'Помилка');
@@ -632,10 +635,9 @@ const ContentPage = (() => {
 
     async function publishPostNow(id) {
         try {
-            const token = getToken();
             const res = await fetch('/api/marketing-agent/publish/' + id, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }
+                headers: requestHeaders()
             });
             const data = await res.json();
             if (!data.success) throw new Error(data.error || 'Помилка');
@@ -684,10 +686,9 @@ const ContentPage = (() => {
         if (!platforms.length) { notify('Оберіть хоча б одну платформу', 'error'); return; }
 
         try {
-            const token = getToken();
             const res = await fetch('/api/marketing-agent/generate-plan', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                headers: requestHeaders(),
                 body: JSON.stringify({ week, year, platforms, topics })
             });
             const data = await res.json();
@@ -711,10 +712,7 @@ const ContentPage = (() => {
     // ══════════════════════════════════════
 
     async function bcApi(url, opts = {}) {
-        const token = getToken();
-        const headers = { 'Content-Type': 'application/json' };
-        if (token) headers['Authorization'] = 'Bearer ' + token;
-        const res = await fetch('/api/business-cards' + url, { ...opts, headers });
+        const res = await fetch('/api/business-cards' + url, { ...opts, headers: requestHeaders() });
         if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.error || `HTTP ${res.status}`); }
         return await res.json();
     }

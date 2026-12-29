@@ -49,6 +49,7 @@ const {
     requireBusinessContext,
     resolveBusinessScope,
     requireBusinessScope,
+    pushBusinessScopeCondition,
     requireWritableBusinessScope
 } = require('../services/businessContext');
 const {
@@ -86,6 +87,7 @@ const {
 } = require('../services/ai-config');
 
 const { requireAction, authenticateToken } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { isSafeSettingReadKey } = require('../services/settingsAccessPolicy');
 const log = createLogger('Settings');
 const parkDarProductionAttestationLimiter = createWriteRateLimiter('park-dar-production-attestation', {
@@ -302,9 +304,15 @@ const { KEY: PRODUCT_ROADMAP_KEY } = require('../services/productRoadmap');
 mobileNavigation.register(router, pool, logAdminAction);
 
 const requireSettingsManagement = requireAction('manage_settings');
+// Settings without a business in their key are the ones of Park. The timeline, the cabinet
+// and the booking task rules keep their own settings per business below.
+const requireParkSettings = requireParkRecords();
+router.use(['/settings/chat', '/settings/ai', '/settings/chat-mention-ladder', '/settings/company-working-hours',
+    '/settings/schedule-unlock-approvers', '/system-status'], requireParkSettings);
+router.use(['/settings/schedule-day-lock', '/settings/language'], requireParkRecords({ sharedRead: true }));
 function requireSettingReadAccess(req, res, next) {
     if (isSafeSettingReadKey(req.params?.key)) return next();
-    return requireSettingsManagement(req, res, next);
+    return requireSettingsManagement(req, res, () => requireParkSettings(req, res, next));
 }
 
 function auditChatSettings(req, target, details) {
@@ -449,12 +457,15 @@ router.get('/stats/:dateFrom/:dateTo', requireAction('settings.advanced.manage')
         if (!validateDate(dateFrom) || !validateDate(dateTo)) {
             return res.status(400).json({ error: 'Invalid date format' });
         }
-        const params = [dateFrom, dateTo, DEFAULT_TIMELINE_CONTEXT];
+        const scope = resolveBusinessScope(req);
+        if (!requireBusinessScope(req, res, scope)) return;
+        const params = [dateFrom, dateTo];
+        const business = pushBusinessScopeCondition(params, scope, 'b');
         const visibility = getVisibleBookingScope(req.user, params, 'b');
         const result = await pool.query(
             `SELECT b.* FROM bookings b
              WHERE b.date >= $1 AND b.date <= $2
-               AND b.business_context = $3
+               AND ${business}
                AND b.linked_to IS NULL
                AND ${activeBookingStatusSql('b')}
                ${visibility.sql}
@@ -866,7 +877,7 @@ router.get('/settings/:key', requireSettingReadAccess, async (req, res) => {
     }
 });
 
-router.post('/settings', requireAction('settings.advanced.manage'), requireSettingsManagement, async (req, res) => {
+router.post('/settings', requireAction('settings.advanced.manage'), requireSettingsManagement, requireParkSettings, async (req, res) => {
     try {
         const { key, value } = req.body;
         if (!key || !validateSettingKey(key)) {

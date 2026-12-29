@@ -6,6 +6,7 @@ const router = require('express').Router();
 const jwt = require('jsonwebtoken');
 const { pool } = require('../db');
 const { canUseAction, requireAction } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { createLogger } = require('../utils/logger');
 
 const { JWT_SECRET } = require('../middleware/auth');
@@ -79,6 +80,10 @@ router.post('/login', demoRateLimit, async (req, res) => {
 // ==========================================
 
 // GET /api/demo/scenarios — List all active demo scenarios
+// Scenarios are shared demo material; sessions hold names of the guests of the demonstrations.
+router.use('/sessions', requireParkRecords());
+router.use(requireParkRecords({ sharedRead: true }));
+
 router.get('/scenarios', async (req, res) => {
     try {
         const { category } = req.query;

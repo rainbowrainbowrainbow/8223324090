@@ -25,13 +25,17 @@ const { birthdaySlotsForEvents, isGreetingEvent, setBirthdaySlot, isAfishaSubsti
 const { DEFAULT_TIMELINE_CONTEXT, timelineContextFromRequest, canAccessTimelineContext,
     requireTimelineAction } = require('../services/timelineContext');
 const { resolveCapability } = require('../services/accountAccessPolicy');
-const { businessScopeWriteGuard } = require('../middleware/businessScopeGuard');
+const { businessScopeWriteGuard, requireParkRecords } = require('../middleware/businessScopeGuard');
 
 function getTaskEngine() { return require('../services/taskEngine'); }
 
 // All afisha routes require authentication
 router.use(authenticateToken);
 router.use('/announcements', require('./afisha-announcements').createAnnouncementRouter(pool));
+// The timeline and the dashboard of every business ask for the poster of a day.
+router.use(requireParkRecords({
+    emptyRead: req => (req.path === '/' || req.path === '/templates/list' || validateDate(req.path.slice(1)) ? [] : undefined)
+}));
 
 function requireAfishaTimelineEdit(req, res) {
     const context = timelineContextFromRequest(req);

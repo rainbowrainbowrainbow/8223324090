@@ -5,12 +5,14 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { authenticateToken, requireAction } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('Packages');
 const requireSettingsManagement = requireAction('manage_settings');
 
 router.use(authenticateToken);
+router.use(requireParkRecords({ sharedRead: true }));
 
 // ==========================================
 // PACKAGES

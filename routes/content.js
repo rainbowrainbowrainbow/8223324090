@@ -5,11 +5,13 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { stripTags, sanitizeArray } = require('../utils/sanitize');
 const { requireAction, authenticateToken } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('Content');
 
 router.use(authenticateToken);
+router.use(requireParkRecords());
 
 router.param('id', (req, res, next, val) => {
     if (val && !/^\d+$/.test(val)) return res.status(400).json({ error: 'Invalid ID format' });

@@ -22,6 +22,7 @@ const {
 } = require('../services/guardianDelivery');
 
 const { authenticateToken, canUseAction, pageCapabilityDecision } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const {
     buildGuardianActionIdempotencyKey,
     claimGuardianDirectorAction,
@@ -37,6 +38,7 @@ const log = createLogger('GuardianRoute');
 
 // All guardian routes require authentication
 router.use(authenticateToken);
+router.use(requireParkRecords());
 
 // AC-21/AC-23: Guardian tiers resolve through the registry. Every privileged tier
 // also needs the /guardian-ops page, so an explicit page deny closes the API.

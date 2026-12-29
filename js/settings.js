@@ -933,19 +933,24 @@ async function showTelegramSetup() {
     await fetchAndRenderTelegramChats('telegramChatId', 'telegramChats');
 }
 
+// Saves shared settings; on a refusal says why and returns false, so no caller reports success.
+async function saveSharedSettings(entries) {
+    const results = await Promise.all(entries.map(([key, value]) => apiSaveSetting(key, value)));
+    const failed = results.find(result => result?.success === false);
+    if (failed) showNotification(failed.error || 'Не вдалося зберегти налаштування', 'error');
+    return !failed;
+}
+
 async function saveTelegramChatId() {
     const chatId = document.getElementById('telegramChatId')?.value.trim();
     if (!chatId) {
         showNotification('Введіть Chat ID', 'error');
         return;
     }
-    await apiSaveSetting('telegram_chat_id', chatId);
-
     // v5.17: Save thread ID if provided
     const threadId = document.getElementById('telegramThreadId')?.value.trim();
-    if (threadId) {
-        await apiSaveSetting('telegram_thread_id', threadId);
-    }
+    const saved = await saveSharedSettings([['telegram_chat_id', chatId], ...(threadId ? [['telegram_thread_id', threadId]] : [])]);
+    if (!saved) return;
 
     const result = await apiTelegramNotify('🤖 Telegram підключено до системи бронювання Парку Закревського Періоду!');
     closeAllModals();
@@ -2196,14 +2201,15 @@ async function saveDigestTime() {
         return;
     }
 
-    await Promise.all([
-        apiSaveSetting('digest_time_weekday', weekdayVal),
-        apiSaveSetting('digest_time_weekend', weekendVal),
-        apiSaveSetting('reminder_time', reminderVal),
-        apiSaveSetting('auto_delete_enabled', autoDelEnabled),
-        apiSaveSetting('auto_delete_hours', autoDelHours),
-        ...(kpiChannelEl ? [apiSaveSetting('kpi_reminder_channel', normalizeKpiReminderChannel(kpiChannelEl.value))] : [])
+    const saved = await saveSharedSettings([
+        ['digest_time_weekday', weekdayVal],
+        ['digest_time_weekend', weekendVal],
+        ['reminder_time', reminderVal],
+        ['auto_delete_enabled', autoDelEnabled],
+        ['auto_delete_hours', autoDelHours],
+        ...(kpiChannelEl ? [['kpi_reminder_channel', normalizeKpiReminderChannel(kpiChannelEl.value)]] : [])
     ]);
+    if (!saved) return;
 
     const parts = [];
     if (weekdayVal) parts.push(`дайджест будні ${weekdayVal}`);
@@ -2277,7 +2283,7 @@ async function saveTelegramChatIdFromSettings() {
         showNotification('Введіть Chat ID', 'error');
         return;
     }
-    await apiSaveSetting('telegram_chat_id', chatId);
+    if (!await saveSharedSettings([['telegram_chat_id', chatId]])) return;
     const result = await apiTelegramNotify('🤖 Telegram підключено до системи бронювання Парку Закревського Періоду!');
     if (result && result.success) {
         showNotification('Telegram налаштовано та протестовано!', 'success');
@@ -2294,7 +2300,7 @@ async function saveThreadIdFromSettings() {
         showNotification('Thread ID має бути числом', 'error');
         return;
     }
-    await apiSaveSetting('telegram_thread_id', threadId || '');
+    if (!await saveSharedSettings([['telegram_thread_id', threadId || '']])) return;
     if (threadId) {
         showNotification('Thread ID збережено! Сповіщення будуть у гілку #' + threadId, 'success');
     } else {

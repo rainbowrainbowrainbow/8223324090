@@ -9,6 +9,7 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { requireAction, requirePageCapability } = require('../middleware/auth');
+const { includesParkRecords, requireParkRecords } = require('../middleware/businessScopeGuard');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     businessContextFromRequest,
@@ -135,8 +136,10 @@ async function getReportWorkflowSettings(req) {
     } catch (err) {
         log.warn('Report workflow owner candidates lookup failed', { error: err.message });
     }
-    const assignee = await getReportApprovalAssignee();
-    if (assignee && !users.some(user => Number(user.id) === Number(assignee.id))) {
+    let assignee = await getReportApprovalAssignee();
+    // One receiver for the whole CRM, chosen in Park: another business sees that it is set, not who it is.
+    if (assignee && !includesParkRecords(req)) assignee = { id: null, label: 'спільний отримувач, його обирає ПАРК' };
+    if (assignee?.id && !users.some(user => Number(user.id) === Number(assignee.id))) {
         users.unshift(assignee);
     }
     return {
@@ -1102,6 +1105,8 @@ router.get('/summary', async (req, res) => {
 // ==========================================
 // GET /api/reports/accountants — list accountants
 // ==========================================
+router.use('/accountants', requireParkRecords({ emptyRead: req => (req.path === '/' ? [] : undefined) }));
+
 router.get('/accountants', async (req, res) => {
     try {
         const result = await pool.query('SELECT * FROM accountants ORDER BY is_on_duty DESC, name');
@@ -1710,7 +1715,7 @@ router.get('/workflow-settings', requireAction('manage_settings'), async (req, r
     }
 });
 
-router.put('/workflow-settings', requireAction('manage_settings'), async (req, res) => {
+router.put('/workflow-settings', requireAction('manage_settings'), requireParkRecords(), async (req, res) => {
     try {
         res.json(await saveReportWorkflowSettings(req, req.body || {}));
     } catch (err) {

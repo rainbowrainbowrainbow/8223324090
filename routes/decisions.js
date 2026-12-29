@@ -3,6 +3,9 @@ const express = require('express');
 const router = express.Router();
 const { authenticateToken, requireAction } = require('../middleware/auth');
 router.use(authenticateToken);
+router.use(require('../middleware/businessScopeGuard').requireParkRecords({
+    emptyRead: req => (req.path === '/pending' ? { decisions: [], count: 0 } : undefined)
+}));
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const logger = createLogger('Decisions');

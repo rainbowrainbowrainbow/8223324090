@@ -1539,9 +1539,7 @@
     async function loadPinataTab() {
         const request = ++pinataLoadSequence;
         try {
-            const token = localStorage.getItem('pzp_token');
-            const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` };
-            const res  = await fetch('/api/warehouse/pinata-status', { headers });
+            const res  = await fetch('/api/warehouse/pinata-status', { headers: getAuthHeaders() });
             const data = await res.json();
             if (request !== pinataLoadSequence) return;
             if (!data.success) throw new Error(data.error);
@@ -1589,12 +1587,11 @@
         if (mode === 'use') openUseModal(id); else openRestockModal(id);
     }
     async function designAdjust(id, delta) {
-        const token = localStorage.getItem('pzp_token');
         const btn = document.querySelector(`[onclick="designAdjust(${id},-1)"]`);
         const current = btn?.nextElementSibling?.textContent?.trim();
         const newQty = Math.max(0, parseInt(current || 0) + delta);
         await fetch(`/api/warehouse/pinata-designs/${id}`, {
-            method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+            method: 'PATCH', headers: getAuthHeaders(),
             body: JSON.stringify({ printsQty: newQty })
         });
         loadPinataTab();
@@ -1606,9 +1603,8 @@
     async function saveNewDesign() {
         const name = document.getElementById('newDesignName').value?.trim();
         if (!name) return;
-        const token = localStorage.getItem('pzp_token');
         await fetch('/api/warehouse/pinata-designs', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+            method: 'POST', headers: getAuthHeaders(),
             body: JSON.stringify({ name })
         });
         document.getElementById('addDesignForm').style.display = 'none';

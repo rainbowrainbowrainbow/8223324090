@@ -8,11 +8,13 @@ const { logActivity, getActivityFeed, getAgentStatus, generateSummary, getLastSu
 const { createLogger } = require('../utils/logger');
 
 const { authenticateToken } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 
 const log = createLogger('AgentsRoute');
 
 // All agent routes require authentication
 router.use(authenticateToken);
+router.use(requireParkRecords());
 
 /**
  * GET /api/agents/activity

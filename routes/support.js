@@ -5,11 +5,15 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { authenticateToken, requireAction } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
+const { requireEveryBusiness } = require('../services/accountBusinessScope');
 
 const log = createLogger('Support');
 
 // All support routes require authentication
 router.use(authenticateToken);
+router.use('/sla', requireParkRecords({ sharedRead: true }));
+router.use(['/tickets', '/retention', '/overview'], requireParkRecords());
 
 // ============================================
 // Support Tickets
@@ -241,7 +245,7 @@ const RETENTION_ALLOWED_COLUMNS = new Set([
 ]);
 
 // POST /api/support/retention/run — execute retention cleanup (requires manager+)
-router.post('/retention/run', requireAction('support.retention.run'), requireAction('manage_settings'), async (req, res) => {
+router.post('/retention/run', requireAction('support.retention.run'), requireAction('manage_settings'), requireEveryBusiness(pool, 'support.retention.run'), async (req, res) => {
     try {
         const policies = await pool.query('SELECT * FROM retention_policies WHERE is_active = true');
         const results = [];
@@ -286,7 +290,7 @@ router.post('/retention/run', requireAction('support.retention.run'), requireAct
 });
 
 // PUT /api/support/retention/:id — update policy
-router.put('/retention/:id', requireAction('manage_settings'), async (req, res) => {
+router.put('/retention/:id', requireAction('manage_settings'), requireEveryBusiness(pool, 'manage_settings'), async (req, res) => {
     try {
         const { retention_days, is_active } = req.body;
         const result = await pool.query(

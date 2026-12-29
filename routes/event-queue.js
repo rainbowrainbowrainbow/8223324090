@@ -20,9 +20,11 @@ const {
 
 const { SERVER_ONLY_EVENTS } = require('../services/chatCards/cards');
 
+const { includesParkRecords } = require('../middleware/businessScopeGuard');
+
 const log = createLogger('EventQueue');
 const requireSettingsManagement = requireAction('manage_settings');
-const visibleRuleSql = (parameter = '$1') => `(trigger_event NOT LIKE 'booking.%' OR ${legacyConfigBusinessSql('conditions')} = ANY(${parameter}::text[]))`;
+const visibleRuleSql = (parameter = '$1') => `${legacyConfigBusinessSql('conditions')} = ANY(${parameter}::text[])`;
 const executionScopeJoin = `
     LEFT JOIN rule_definitions rule ON rule.id = rel.rule_id
     LEFT JOIN event_queue event ON rel.business_context IS NULL AND event.id = rel.event_id
@@ -477,6 +479,10 @@ router.post('/rules', requireSettingsManagement, requireRuleContainers, requireR
         }
 
         const context = isBookingRuleEvent(trigger_event) ? req.legacyRuleScope.activeContext : null;
+        // Rules of other events run for the whole CRM, so only Park keeps them.
+        if (!context && !includesParkRecords(req)) {
+            return res.status(403).json({ error: 'Такі правила налаштовує ПАРК.', code: 'park_records_only' });
+        }
         const result = await withLegacyBookingRuleWrite(pool, {
             source: 'booking_events', context, filters: conditions, actions: context ? actions : [], isActive: true
         }, client => client.query(

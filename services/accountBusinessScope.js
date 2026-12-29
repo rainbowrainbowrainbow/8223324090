@@ -72,4 +72,23 @@ async function loadAccountManagerScope(db, actor, { canManage, unrestricted = fa
     };
 }
 
-module.exports = { loadAccountBusinesses, loadAccountManagerScope };
+/**
+ * Actions on the whole database (backups, cleaning of old records) touch every business,
+ * so the actor needs the same right in each of them.
+ */
+function requireEveryBusiness(db, action) {
+    return async (req, res, next) => {
+        try {
+            const { canUseAction } = require('../middleware/auth');
+            // The platform owner alone works outside business boundaries.
+            if (canUseAction(req.user, 'events.unscoped.view')) return next();
+            const scope = await loadAccountManagerScope(db, req.user, { canManage: user => canUseAction(user, action) });
+            const { rows } = await db.query("SELECT context_key FROM businesses WHERE status = 'active'");
+            if (scope.covers([DEFAULT_BUSINESS_CONTEXT, ...rows.map(row => row.context_key)])) return next();
+            return res.status(403).json({ success: false, code: 'every_business_required',
+                error: 'Ця дія зачіпає дані всіх бізнесів, тому потрібен такий самий доступ у кожному з них.' });
+        } catch (error) { return next(error); }
+    };
+}
+
+module.exports = { loadAccountBusinesses, loadAccountManagerScope, requireEveryBusiness };

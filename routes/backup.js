@@ -31,12 +31,14 @@ const {
     RESTORE_SETS
 } = require('../config/backupRestorePolicy');
 
+const { requireEveryBusiness } = require('../services/accountBusinessScope');
 const log = createLogger('Backup');
 const ENCRYPTION_KEY_HEADER = 'x-backup-encryption-key';
 
 // The same role gate is mounted before the large JSON parser in server.js.
 // Keep the route-local gate as defense in depth and for direct router tests.
 router.use(requireAction('backup.manage'));
+router.use(requireEveryBusiness(pool, 'backup.manage'));
 const requireDataExport = requireAction('export_data');
 const requireRevenueView = requireAction('view_revenue');
 const requireSettingsManagement = requireAction('manage_settings');

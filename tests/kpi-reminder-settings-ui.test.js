@@ -24,7 +24,7 @@ test('the switch loads and saves through the existing settings API, with the key
     assert.equal(CHANNEL_SETTING_KEY, 'kpi_reminder_channel');
     assert.ok(validateSettingKey(CHANNEL_SETTING_KEY), 'accepted by POST /api/settings');
     assert.match(js, /apiGetSetting\('kpi_reminder_channel'\)/);
-    assert.match(js, /apiSaveSetting\('kpi_reminder_channel', normalizeKpiReminderChannel\(/);
+    assert.match(js, /\['kpi_reminder_channel', normalizeKpiReminderChannel\(/);
     // No new route and no new access rule: the generic settings route keeps its own checks.
     assert.doesNotMatch(read('routes/settings.js'), /kpi_reminder_channel/);
 });

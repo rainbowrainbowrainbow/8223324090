@@ -21,6 +21,7 @@ const {
     businessContextFromRequest,
     requireBusinessContext,
 } = require('../services/businessContext');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const {
     getLeadAssistantSettings,
     saveLeadAssistantSettings,
@@ -752,7 +753,8 @@ router.get('/lead-assistant/settings', auth, async (req, res) => {
     }
 });
 
-router.put('/lead-assistant/settings', auth, manageLeadAssistantSettings, async (req, res) => {
+// One setting for the whole CRM: everyone reads it, Park changes it.
+router.put('/lead-assistant/settings', auth, manageLeadAssistantSettings, requireParkRecords(), async (req, res) => {
     try {
         const businessContext = requestBusinessContext(req, res);
         if (!businessContext) return;

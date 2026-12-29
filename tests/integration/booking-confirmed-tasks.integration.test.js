@@ -103,6 +103,8 @@ test('a confirmed preliminary booking gets the tasks of a new confirmed one, exa
     assert.deepEqual(expected.tasks.map(task => task.title).sort(), [dayTask, ruleTask].sort());
     assert.equal(expected.tasks.find(task => task.title === dayTask).owner, assignee.id);
     assert.equal(expected.chat.length, 1);
+    // Rules of a new booking belong to the moment of creation: a confirmation starts the day task only.
+    const confirmedTasks = expected.tasks.filter(task => task.title === dayTask);
 
     await t.test('confirmed with the button', async () => {
         const booking = await create('button');
@@ -111,7 +113,7 @@ test('a confirmed preliminary booking gets the tasks of a new confirmed one, exa
         assert.deepEqual(await createdEvents(booking.id), []);
         await confirm(booking);
         const after = await outcome(booking);
-        assert.deepEqual(after.tasks, expected.tasks);
+        assert.deepEqual(after.tasks, confirmedTasks);
         assert.equal(after.chat.length, 1, 'the team chat announces the confirmation once');
         const [event, extra] = await createdEvents(booking.id);
         assert.equal(extra, undefined);
@@ -120,24 +122,24 @@ test('a confirmed preliminary booking gets the tasks of a new confirmed one, exa
 
         await unconfirm(booking);
         await confirm(booking);
-        assert.deepEqual((await outcome(booking)).tasks, expected.tasks);
+        assert.deepEqual((await outcome(booking)).tasks, confirmedTasks);
         assert.equal((await createdEvents(booking.id)).length, 1);
     });
 
     await t.test('confirmed in the edit form', async () => {
         const booking = await create('form');
         await api('PUT', '/api/bookings/' + booking.id, { status: 'confirmed' });
-        assert.deepEqual((await outcome(booking)).tasks, expected.tasks);
+        assert.deepEqual((await outcome(booking)).tasks, confirmedTasks);
         await api('PUT', '/api/bookings/' + booking.id, { status: 'preliminary' });
         await api('PUT', '/api/bookings/' + booking.id, { status: 'confirmed' });
-        assert.deepEqual((await outcome(booking)).tasks, expected.tasks);
+        assert.deepEqual((await outcome(booking)).tasks, confirmedTasks);
         assert.equal((await createdEvents(booking.id)).length, 1);
     });
 
     await t.test('two people press confirm at the same moment', async () => {
         const booking = await create('double');
         await Promise.all([confirm(booking), confirm(booking)]);
-        assert.deepEqual((await outcome(booking)).tasks, expected.tasks);
+        assert.deepEqual((await outcome(booking)).tasks, confirmedTasks);
         assert.equal((await createdEvents(booking.id)).length, 1);
     });
 
@@ -170,12 +172,28 @@ test('a confirmed preliminary booking gets the tasks of a new confirmed one, exa
         const primary = { id: primaryId, date: main.date, programName: main.programName };
         assert.deepEqual((await outcome(primary)).tasks, []);
         for (const status of ['confirmed', 'preliminary', 'confirmed']) await setStatus(status);
-        assert.deepEqual((await outcome(primary)).tasks, expected.tasks);
+        assert.deepEqual((await outcome(primary)).tasks, confirmedTasks);
         assert.equal((await createdEvents(primaryId)).length, 1);
-        // As in a banquet that was confirmed from the start, a member program follows its primary booking.
-        assert.deepEqual((await outcome({ id: activityId, date: main.date, programName: activity.programName })).tasks.map(task => task.title), [ruleTask]);
+        // The day task belongs to the primary booking, and rules are silent for the member program too.
+        assert.deepEqual((await outcome({ id: activityId, date: main.date, programName: activity.programName })).tasks, []);
         const [memberEvent] = await createdEvents(activityId);
         assert.equal(memberEvent.payload.banquet_parent_id, primaryId);
+    });
+
+    await t.test('no rule of a new booking runs at a confirmation, whatever it does', async () => {
+        await db.query(`INSERT INTO rule_definitions(code,name,trigger_event,actions,is_active) VALUES ('qa_with_price','QA price','booking.created',$1,true)`,
+            [JSON.stringify([{ type: 'create_task', title: 'Нагадати про {price}' }])]);
+        await db.query("UPDATE rule_definitions SET is_active = true WHERE trigger_event = 'booking.created'");
+        const booking = await create('every-rule');
+        await confirm(booking);
+        assert.deepEqual((await outcome(booking)).tasks, confirmedTasks);
+        const { rows: [event] } = await db.query(
+            `SELECT id, status FROM event_queue WHERE event_type = 'booking.created' AND payload->>'booking_id' = $1`, [booking.id]);
+        assert.equal(event.status, 'processed');
+        assert.equal((await db.query('SELECT 1 FROM rule_execution_log WHERE event_id = $1', [event.id])).rowCount, 0);
+        // The same rules still run for a booking that is confirmed from the start.
+        const titles = (await outcome(await create('every-rule-direct', { status: 'confirmed' }))).tasks.map(task => task.title);
+        assert.ok(titles.includes(ruleTask) && titles.some(title => title.startsWith('Нагадати про')), JSON.stringify(titles));
     });
 
     await t.test('a booking with notifications switched off stays silent', async () => {

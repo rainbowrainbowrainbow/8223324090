@@ -147,7 +147,10 @@ async function processEventRules(event) {
 
         const bookingEvent = isBookingRuleEvent(event.event_type);
         const bookingContext = bookingEvent ? await bookingRuleContext(event.event_type, telemetryPayload) : null;
-        const rules = bookingEvent && !bookingContext ? { rows: [] } : await pool.query(
+        // A confirmation announces a booking for its day tasks (services/bookingDayTaskRuns.js). The rules of a new booking
+        // were written for the moment of creation, and their texts may name a price that it does not carry: they stay silent.
+        const confirmedLater = event.event_type === 'booking.created' && telemetryPayload.announced_by === 'confirmation';
+        const rules = confirmedLater || (bookingEvent && !bookingContext) ? { rows: [] } : await pool.query(
             `SELECT * FROM rule_definitions WHERE trigger_event = $1 AND is_active = true
              ${bookingEvent ? `AND ${legacyConfigBusinessSql('conditions')} = $2` : ''}
              ORDER BY priority DESC`,

@@ -12,7 +12,7 @@ const ROLES = ['waiter', 'animator', 'cook', 'cleaning', 'manager', 'admin', 'ar
 
 test('event cards of the chat', { skip: !enabled }, async t => {
     const f = await createEventCardFixture([...ROLES, 'waiter', 'animator'], { offDuty: ['manager', 'admin', 'art_director', ROLES.length] });
-    const { db, root, api, origin, general, today, addBooking, addEventChat, change, relayed, openCards, cardOf, rule } = f;
+    const { db, root, api, origin, general, today, addBooking, currentDay, addDayLongBooking, addEventChat, change, relayed, openCards, cardOf, rule } = f;
     const cards = require('../../services/chatCards/cards');
     const people = Object.fromEntries(ROLES.map((role, index) => [role, f.actors[index]]));
     people.offShift = f.actors[ROLES.length];
@@ -250,7 +250,8 @@ test('event cards of the chat', { skip: !enabled }, async t => {
     });
 
     await t.test('kitchen «Готово»: one state for the queue and the chat, two phones, taking it back', async () => {
-        const id = await addBooking({ date: today, time: '14:00' });
+        const today = await currentDay();
+        const id = await addDayLongBooking(today, { time: '14:00' });
         const queue = async person => (await api(person, 'GET', '/api/kitchen-queue?date=' + today)).data;
         const mine = data => data.servings.find(item => item.items.some(entry => entry.title === SECRET.menu));
         const serving = mine(await queue(people.cook));
@@ -300,7 +301,8 @@ test('event cards of the chat', { skip: !enabled }, async t => {
     });
 
     await t.test('«Кухня готова» counts and rings for its people, not for who pressed; a change stays quiet', async () => {
-        const id = await addBooking({ date: today, time: '16:00' });
+        const today = await currentDay();
+        const id = await addDayLongBooking(today, { time: '16:00' });
         const chat = Number(await addEventChat(id, [people.manager, people.reception, people.admin]));
         const watched = { manager: people.manager, reception: people.reception, admin: people.admin };
         const events = Object.fromEntries(await Promise.all(Object.entries(watched).map(async ([name, person]) => [name, await listen(person, chat)])));
@@ -340,7 +342,8 @@ test('event cards of the chat', { skip: !enabled }, async t => {
     });
 
     await t.test('«Готово» taken back and pressed again rings again; a double press and a repeated event do not', async () => {
-        const id = await addBooking({ date: today, time: '17:00' });
+        const today = await currentDay();
+        const id = await addDayLongBooking(today, { time: '17:00' });
         const chat = Number(await addEventChat(id, [people.manager, people.reception]));
         const events = await listen(people.reception, chat);
         const serving = (await api(people.manager, 'GET', '/api/chat-cards/channel/' + chat)).data.event.servings[0];
@@ -385,7 +388,8 @@ test('event cards of the chat', { skip: !enabled }, async t => {
     });
 
     await t.test('an event cancelled and brought back the same day has no old «Готово»', async () => {
-        const id = await addBooking({ date: today, time: '14:00', extra: menu(4, 'SYNTHETIC_RETURNED') });
+        const today = await currentDay();
+        const id = await addDayLongBooking(today, { time: '14:00', extra: menu(4, 'SYNTHETIC_RETURNED') });
         const mine = async () => (await api(people.cook, 'GET', '/api/kitchen-queue?date=' + today)).data.servings
             .find(item => item.items.some(entry => entry.title === 'SYNTHETIC_RETURNED'));
         const { key } = await mine();
@@ -428,7 +432,7 @@ test('event cards of the chat', { skip: !enabled }, async t => {
     });
 
     await t.test('a hand-made event cannot write into a card', async () => {
-        const id = await addBooking({ date: today });
+        const id = await addDayLongBooking(today);
         assert.equal((await api(people.dishwasher, 'POST', '/api/events/publish', { event_type: 'ticket.sla_breached', payload: {} })).status, 403,
             'publishing needs the settings right: docs/access-decisions/ACCESS-2026-12-29-data-visibility.md');
         // Even whoever manages the settings cannot write these two by hand.
@@ -488,10 +492,10 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         await relayed(over);
         assert.deepEqual(await openCards(over), [], 'a change after the event makes no card');
 
-        const ending = await addBooking({ date: today, time: '23:00' });
+        const ending = await addBooking();
         await change(ending, { room: 'ROOM_B' });
         const card = await until(async () => { const row = await cardOf(ending); return row?.synced_at && row; }, 'the card');
-        // The same day, already over: 90 minutes ago it started, an hour later it ended.
+        // Now it is over: 90 minutes ago it started, an hour later it ended.
         await db.query(`UPDATE bookings SET duration = 60, date = to_char(NOW() AT TIME ZONE 'Europe/Kyiv' - interval '90 minutes', 'YYYY-MM-DD'),
             time = to_char(NOW() AT TIME ZONE 'Europe/Kyiv' - interval '90 minutes', 'HH24:MI') WHERE id = $1`, [ending]);
         await db.query("UPDATE chat_event_cards SET due_at = NOW() - interval '1 minute' WHERE id = $1", [card.id]);
@@ -530,6 +534,7 @@ test('event cards of the chat', { skip: !enabled }, async t => {
     });
 
     await t.test('«Готово» holds only for the dishes the kitchen has prepared', async () => {
+        const today = await currentDay();
         const dish = (id, title, quantity, servingTime) => ({ id, title, quantity, servingTime });
         const extra = (...positions) => JSON.stringify({ bookingPackage: { menuPositions: positions } });
         const setMenu = (id, ...positions) => db.query('UPDATE bookings SET extra_data = $2, updated_at = clock_timestamp() WHERE id = $1', [id, extra(...positions)]);
@@ -548,7 +553,7 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         };
 
         // 1. A dish is added to a serving that is ready.
-        const added = await addBooking({ date: today, extra: {} });
+        const added = await addDayLongBooking(today, { extra: {} });
         await setMenu(added, dish('a', 'SYNTHETIC_A1', 2, '15:00'));
         const staleKey = await press('SYNTHETIC_A1', '15:00');
         const card = await until(async () => { const row = await cardOf(added, 'kitchen_ready'); return row?.synced_at && row; }, 'the kitchen card');
@@ -568,7 +573,7 @@ test('event cards of the chat', { skip: !enabled }, async t => {
 
         // 2. A ready serving is moved to a time with other dishes.
         for (const bothReady of [false, true]) {
-            const id = await addBooking({ date: today, extra: {} });
+            const id = await addDayLongBooking(today, { extra: {} });
             const [first, second] = [`SYNTHETIC_M1_${bothReady}`, `SYNTHETIC_M2_${bothReady}`];
             await setMenu(id, dish('a', first, 1, '15:00'), dish('b', second, 1, '16:00'));
             await press(first, '15:00');
@@ -576,14 +581,14 @@ test('event cards of the chat', { skip: !enabled }, async t => {
             await move(first, '15:00', '16:00');
             assert.equal(await isReady(second, '16:00'), bothReady, 'ready together only when both were');
         }
-        const late = await addBooking({ date: today, extra: {} });
+        const late = await addDayLongBooking(today, { extra: {} });
         await setMenu(late, dish('a', 'SYNTHETIC_N1', 1, '15:00'), dish('b', 'SYNTHETIC_N2', 1, '16:00'));
         await press('SYNTHETIC_N2', '16:00');
         await move('SYNTHETIC_N1', '15:00', '16:00');
         assert.equal(await isReady('SYNTHETIC_N2', '16:00'), false, 'dishes that are not ready join the ready ones');
 
         // 3. The time is changed in the booking form, then another dish takes the old time.
-        const edited = await addBooking({ date: today, extra: {} });
+        const edited = await addDayLongBooking(today, { extra: {} });
         await setMenu(edited, dish('a', 'SYNTHETIC_F1', 1, '15:00'));
         await press('SYNTHETIC_F1', '15:00');
         await setMenu(edited, dish('a', 'SYNTHETIC_F1', 1, '16:00'), dish('b', 'SYNTHETIC_F2', 1, '15:00'));

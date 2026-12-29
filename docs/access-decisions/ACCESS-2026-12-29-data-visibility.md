@@ -7,24 +7,26 @@
 
 ## Decision
 
-1. **Центр.** A private or «only me» task is shown only to its executor, observers and co-assignees, exactly as in
-   the Tasks section (`buildTaskPrivacyMatch` in `services/taskPolicy.js`). Team tasks stay as they were: the Center
-   still shows the common work of the whole team, also to a manager whose Tasks section shows one department.
-2. **Черга подій** (`/api/events`: list, overview, dead letters, retry). It needs `manage_settings`, like the rules
-   and their log, and shows only the events of the selected business. No screen reads it.
+1. **Центр.** Its task lists, warnings and counters follow the Tasks section: `buildTaskVisibilityScope` for the
+   people and the department, `appendTaskBusinessScopeSql` for the selected business. A task without a business
+   counts as Park, as in the Tasks section; the column is `NOT NULL` since migration 237, so there are none.
+2. **Черга подій** (`/api/events`: publish, list, overview, dead letters, retry). It needs `manage_settings`, like
+   the rules and their log, and shows only the events of the selected business. No screen, script or bot in the
+   repository uses it; the server publishes through `services/eventBus`, which is not limited.
 3. **Заплановані повідомлення.** A message whose author is blocked in that chat is not sent. It stays in the
    author's «Заплановані» with the reason. It goes out when the block ends within 24 hours of the planned time;
    later the author picks a new time or cancels it.
 
-| Who | Private tasks of others in the Center | Event queue |
-|---|---|---|
-| creator, director | no | yes, own business |
-| vice_director, senior_manager, manager, accountant | no | no |
-| everybody else | no Center page | no |
+| Who | Common tasks in the Center | Private tasks of others in the Center | Event queue |
+|---|---|---|---|
+| creator, director | selected business | no | read and publish, own business |
+| vice_director, senior_manager, accountant | selected business | no | no |
+| manager | own department, selected business | no | no |
+| everybody else | no Center page | no Center page | no |
 
 ## Notes
 
-- Publishing an event (`POST /api/events/publish`) is not changed here.
+- Before this record any signed-in account could publish an event by hand, and a test kept it so on purpose.
 - Rollback: revert the commits of the branch. There is no migration and no stored data changes.
 
 ## How to use this record

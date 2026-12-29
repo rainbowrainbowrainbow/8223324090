@@ -592,7 +592,12 @@ async function verifyTaskEntry({ origin, session, evidence }) {
                         .searchParams.get('businessContext'), businessContext);
                 }
             }
+            // The Center shows the tasks of one business, the selected one.
             const operations = await api('/api/center/operations/today?businessContext=event_genix');
+            assert.ok(!operations.openTasks.some(task => Number(task.id) === Number(darId)), 'a Dar task stays out of the Park Center');
+            const darOperations = await api('/api/center/operations/today?businessContext=dar');
+            assert.equal(darOperations.openTasks.find(task => Number(task.id) === Number(darId))?.businessContext, 'dar');
+            assert.ok(!darOperations.openTasks.some(task => Number(task.id) === parkLinkId), 'a Park task stays out of the Dar Center');
             const linkedModules = ['/finance', '/reports', '/finance?mode=insights'];
             const backgroundDocuments = [];
             const observeModuleLoad = request => {
@@ -608,7 +613,7 @@ async function verifyTaskEntry({ origin, session, evidence }) {
             for (const destination of linkedModules) {
                 await page.locator('a[data-former-tab][href="' + destination + '"]').waitFor({ state: 'visible' });
             }
-            for (const [taskId, businessContext] of scopes.at(-1)[1]) {
+            for (const [taskId, businessContext] of [[parkLinkId, 'event_genix']]) {
                 const row = operations.openTasks.find(task => Number(task.id) === taskId);
                 assert.equal(row?.businessContext, businessContext);
                 const link = page.locator('#operationsCenter .center-ops-row').filter({ hasText: row.title })

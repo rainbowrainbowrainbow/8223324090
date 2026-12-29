@@ -504,9 +504,11 @@ test('task search and Operations Center retain each task context across Park and
             const mismatched = await request('GET', `/api/tasks/${row.id}?businessContext=${otherContext}`, undefined, token);
             assert.ok([403, 404].includes(mismatched.status), 'adding context to links must not weaken task scope checks');
         }
-        const operations = await request('GET', '/api/center/operations/today', undefined, token);
-        assert.equal(operations.status, 200);
         for (const row of rows) {
+            const operations = await request('GET', `/api/center/operations/today?businessContext=${row.business_context}`, undefined, token);
+            assert.equal(operations.status, 200);
+            assert.ok(!operations.data.openTasks.some(task => task.id !== row.id && rows.some(other => other.id === task.id)),
+                'the task of the other business stays out');
             const task = operations.data.openTasks?.find(task => task.id === row.id);
             assert.ok(task, 'Operations Center includes the urgent fixture');
             assert.equal(task.businessContext, row.business_context);

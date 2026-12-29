@@ -11,55 +11,69 @@ const ids = rows => rows.map(row => Number(row.id));
 const minutesFromNow = minutes => new Date(Date.now() + minutes * 60000).toISOString();
 
 test('private tasks, the event queue and planned messages reach only their readers', async t => {
-    const f = await createParkWorkFixture(['director', 'accountant', 'manager', 'senior_manager', 'animator']);
+    const f = await createParkWorkFixture(['director', 'accountant', 'manager', 'senior_manager', 'animator', 'instructor']);
     const { db, root, api, actors } = f;
-    const [director, accountant, manager, senior, animator] = actors;
+    const [director, accountant, manager, senior, animator, instructor] = actors;
     try {
-        await t.test('the Center shows a private task only to the people who see it in Tasks', async () => {
-            const addTask = async (title, visibility, owner) => (await db.query(`INSERT INTO tasks
+        await t.test('the Center shows the same tasks as the Tasks section: own people, department and business', async () => {
+            // The manager and the animator work in one department, the instructor in another.
+            await db.query("UPDATE staff SET company_structure_node_id = 'qa-one' WHERE id = ANY($1)", [[manager.staffId, animator.staffId]]);
+            await db.query("UPDATE staff SET company_structure_node_id = 'qa-two' WHERE id = $1", [instructor.staffId]);
+            await db.query(`INSERT INTO business_memberships (organization_id, business_id, user_id, role) VALUES ($1, $2, $3, 'director')`,
+                [f.org.id, f.dar.id, director.id]);
+            await db.query(`UPDATE businesses SET modules = '["tasks"]' WHERE id = $1`, [f.dar.id]);
+            const addTask = async (title, visibility, owner, business = 'event_genix') => (await db.query(`INSERT INTO tasks
                 (title, status, priority, visibility, task_mode, owner_user_id, assigned_to, created_by, date, deadline, business_context)
-                VALUES ($1, 'todo', 'high', $2, $3, $4, $5, $5, (NOW() AT TIME ZONE 'Europe/Kyiv')::date::text, NOW() - INTERVAL '1 hour', 'event_genix')
-                RETURNING id`, [title, visibility, visibility === 'team' ? 'work' : 'private', owner.id, owner.username])).rows[0].id;
-            const before = new Map();
-            const counts = async actor => (await api(actor, 'GET', '/api/center/overview')).data.tasks;
+                VALUES ($1, 'todo', 'high', $2, $3, $4, $5, $5, (NOW() AT TIME ZONE 'Europe/Kyiv')::date::text, NOW() - INTERVAL '1 hour', $6)
+                RETURNING id`, [title, visibility, visibility === 'team' ? 'work' : 'private', owner.id, owner.username, business])).rows[0].id;
+            const counts = async (actor, business) => (await api(actor, 'GET', '/api/center/overview', undefined, business)).data.tasks;
             const readers = [root, director, accountant, manager, senior];
+            const before = new Map();
             for (const actor of readers) before.set(actor, await counts(actor));
+            const darBefore = await counts(director, 'dar');
 
             const team = await addTask('SYNTHETIC_TEAM', 'team', animator);
+            const otherDepartment = await addTask('SYNTHETIC_OTHER_DEPARTMENT', 'team', instructor);
+            const foreign = await addTask('SYNTHETIC_FOREIGN', 'team', animator, 'dar');
             const secret = await addTask('SYNTHETIC_PRIVATE', 'private', accountant);
             const mine = await addTask('SYNTHETIC_ME_ONLY', 'me_only', accountant);
             const watched = await addTask('SYNTHETIC_WATCHED', 'private', animator);
             const shared = await addTask('SYNTHETIC_SHARED', 'private', animator);
             await db.query('INSERT INTO task_observers (task_id, user_id) VALUES ($1, $2)', [watched, director.id]);
             await db.query('INSERT INTO task_co_assignees (task_id, user_id) VALUES ($1, $2)', [shared, manager.id]);
-            const all = [team, secret, mine, watched, shared];
-            const allowed = new Map([
-                [root, [team]], [senior, [team]],
-                [director, [team, watched]], [manager, [team, shared]], [accountant, [team, secret, mine]]
-            ]);
+            const all = [team, otherDepartment, foreign, secret, mine, watched, shared];
+            const common = [team, otherDepartment, foreign];
+            const only = rows => ids(rows).filter(id => all.includes(id)).sort((x, y) => x - y);
 
-            for (const actor of readers) {
-                const expected = allowed.get(actor);
-                const only = rows => ids(rows).filter(id => all.includes(id)).sort((a, b) => a - b);
-                const private_ = expected.filter(id => id !== team);
-                const section = await api(actor, 'GET', '/api/tasks?limit=200');
-                assert.equal(section.status, 200);
-                const sectionRows = Array.isArray(section.data) ? section.data : (section.data.tasks || section.data.items);
-                assert.deepEqual(only(sectionRows).filter(id => id !== team), private_, `${actor.role}: Tasks section`);
+            async function check(actor, expected, countBefore, business = 'event_genix') {
+                const name = `${actor.role} in ${business}`;
+                const get = async path => {
+                    const response = await api(actor, 'GET', path, undefined, business);
+                    assert.equal(response.status, 200, `${name}: ${path}`);
+                    return response.data;
+                };
+                const section = await get('/api/tasks?limit=200');
+                assert.deepEqual(only(Array.isArray(section) ? section : (section.tasks || section.items)), expected, `${name}: Tasks section`);
+                const today = await get('/api/center/operations/today');
+                assert.deepEqual(only(today.openTasks), expected, `${name}: operations`);
+                assert.deepEqual(only(today.incidents.filter(issue => issue.ref?.taskId).map(issue => ({ id: issue.ref.taskId }))),
+                    expected, `${name}: overdue warnings`);
+                assert.deepEqual(only((await get('/api/center/tasks?status=todo')).tasks), expected, `${name}: task list by status`);
+                const openCommon = expected.filter(id => common.includes(id));
+                assert.deepEqual(only((await get('/api/center/tasks')).tasks), openCommon, `${name}: the open list has the common work only`);
+                assert.deepEqual(only((await get('/api/center/briefing')).briefing.tasks.highPriority), openCommon, `${name}: briefing`);
+                assert.equal((await counts(actor, business)).total - countBefore.total, expected.length, `${name}: counters`);
+            }
 
-                const today = (await api(actor, 'GET', '/api/center/operations/today')).data;
-                assert.deepEqual(only(today.openTasks), expected, `${actor.role}: operations`);
-                assert.deepEqual(today.incidents.filter(issue => all.includes(issue.ref?.taskId)).map(issue => issue.ref.taskId).sort((a, b) => a - b),
-                    expected, `${actor.role}: overdue warnings`);
-                const list = (await api(actor, 'GET', '/api/center/tasks')).data;
-                assert.deepEqual(only(list.tasks), [team], `${actor.role}: the open list has the common work only`);
-                const byStatus = (await api(actor, 'GET', '/api/center/tasks?status=todo')).data;
-                assert.deepEqual(only(byStatus.tasks), expected, `${actor.role}: task list by status`);
-                const filtered = (await api(actor, 'GET', `/api/center/tasks?status=todo&assignee=${accountant.username}`)).data;
-                assert.deepEqual(only(filtered.tasks), actor === accountant ? [secret, mine] : [], `${actor.role}: filtered list`);
-                const briefing = (await api(actor, 'GET', '/api/center/briefing')).data.briefing.tasks;
-                assert.deepEqual(only(briefing.highPriority), [team], `${actor.role}: briefing`);
-                assert.equal((await counts(actor)).total - before.get(actor).total, expected.length, `${actor.role}: counters`);
+            await check(root, [team, otherDepartment], before.get(root));
+            await check(senior, [team, otherDepartment], before.get(senior));
+            await check(director, [team, otherDepartment, watched], before.get(director));
+            await check(accountant, [team, otherDepartment, secret, mine], before.get(accountant));
+            await check(manager, [team, shared], before.get(manager));
+            await check(director, [foreign], darBefore, 'dar');
+            for (const path of ['overview', 'tasks', 'briefing', 'operations/today']) {
+                const refused = await api(manager, 'GET', `/api/center/${path}`, undefined, 'dar');
+                assert.equal(refused.status, 403, `a business without access: ${path}`);
             }
         });
 
@@ -92,7 +106,26 @@ test('private tasks, the event queue and planned messages reach only their reade
                 if (table !== 'event_queue') continue;
                 assert.equal((await api(manager, 'POST', `/api/events/${own}/retry`)).status, 403);
                 assert.equal((await api(manager, 'GET', '/api/events/overview')).status, 403);
+                assert.equal((await api(director, 'POST', `/api/events/${foreign}/retry`)).status, 404);
+                const retried = await api(director, 'POST', `/api/events/${own}/retry`);
+                assert.equal(retried.status, 200, JSON.stringify(retried.data));
+                assert.deepEqual([Number(retried.data.event.id), retried.data.event.status], [own, 'pending']);
+                assert.equal((await db.query('SELECT status FROM event_queue WHERE id = $1', [foreign])).rows[0].status, 'failed');
             }
+        });
+
+        await t.test('an event is published by hand only with the settings right; the server publishes as before', async () => {
+            const send = (actor, key, payload = {}, business) => api(actor, 'POST', '/api/events/publish',
+                { event_type: 'ticket.sla_breached', payload, idempotency_key: `${key}-${f.suffix}` }, business);
+            const stored = async key => (await db.query('SELECT 1 FROM event_queue WHERE idempotency_key = $1', [`${key}-${f.suffix}`])).rowCount;
+            for (const actor of [accountant, manager, senior, animator, instructor]) {
+                assert.equal((await send(actor, actor.role)).status, 403, actor.role);
+                assert.equal(await stored(actor.role), 0, `${actor.role}: nothing is stored`);
+            }
+            assert.equal((await send(director, 'director')).status, 200);
+            assert.equal(await stored('director'), 1);
+            await require('../../services/eventBus').publish('ticket.sla_breached', {}, `server-${f.suffix}`);
+            assert.equal(await stored('server'), 1);
         });
 
         await t.test('a planned message of a blocked person waits, and its author sees why', async () => {

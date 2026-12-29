@@ -4,6 +4,7 @@
  *
  * A message carries only the number of a card. What is on it comes from /api/chat-personal for its owner and is never
  * stored. A new kind of card is one function in VIEWS. Spec: docs/specs/crm-personal-chat.md
+ * js/chat-daily-cards.js shows the cards of the day through the same create() with a source of its own.
  */
 (function (root, factory) {
     'use strict';
@@ -13,7 +14,6 @@
 }(typeof self !== 'undefined' ? self : this, function () {
     'use strict';
 
-    var BASE = '/api/chat-personal/cards';
     var BATCH = 50;
     var RETRY_MS = [2000, 5000, 15000, 30000];
     var LONG_TEXT = 500;
@@ -21,6 +21,8 @@
         announcement: '<path d="m3 9 15-5v16L3 15z"/><path d="m6 16 2 6"/><path d="M21 8v8"/>',
         shift_start: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         deposit: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="m9 15 2 2 4-4"/>',
+        morning_summary: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
+        shift_handover: '<path d="M4 8h14l-4-4"/><path d="M20 16H6l4 4"/>',
         check: '<path d="M20 6 9 17l-5-5"/>',
         next: '<path d="m9 6 6 6-6 6"/>'
     };
@@ -105,20 +107,33 @@
         }
     };
 
+    /**
+     * Where cards come from. By `name`: metadata.<name>Card, payload.<name>CardId, data-<name>-card and data-<name>-action.
+     * `presses`: buttons that are one request, { action: { path, body(state), done(state) } }. `explained`: refusals whose own words are shown.
+     */
+    var PERSONAL = {
+        name: 'personal', base: '/api/chat-personal/cards', views: VIEWS, explained: [404, 409], failed: 'Не збереглось. Спробуй ще раз.',
+        presses: { acknowledge: { path: 'acknowledge' } }
+    };
+
     /** What one card says. `ui`: { busy, error, full }. */
-    function cardHtml(card, ui, now) {
-        var view = VIEWS[card.kind];
+    function cardHtml(card, ui, now, views) {
+        var view = (views || VIEWS)[card.kind];
         return view && card.state !== 'gone' ? view(card, ui || {}, now) : note(card.kind, 'Це повідомлення вже недоступне.');
     }
 
-    function hasCard(msg) {
-        return Boolean(msg && !msg.deletedAt && msg.metadata && msg.metadata.personalCard && Number(msg.metadata.personalCard.id) > 0);
+    function hasCard(msg, name) {
+        var card = msg && !msg.deletedAt && msg.metadata && msg.metadata[(name || 'personal') + 'Card'];
+        return Boolean(card && Number(card.id) > 0);
     }
 
-    /** deps: api, notify, grow(element, change), messages (the feed), bar (the line under the header), announcements (TeamAnnouncements), canPublish(). */
+    /** deps: api, notify, grow(element, change), messages (the feed), bar (the line under the header), announcements (TeamAnnouncements), canPublish(), source (PERSONAL). */
     function create(deps) {
         var win = deps.window || window;
         var doc = win.document;
+        var source = deps.source || PERSONAL;
+        var CARD = 'data-' + source.name + '-card';
+        var ACTION = 'data-' + source.name + '-action';
         var cards = new Map();
         var wanted = new Set();
         var loading = false;
@@ -129,20 +144,27 @@
             if (!cards.has(id)) cards.set(id, {});
             return cards.get(id);
         };
-        var boxesOf = function (id) { return doc.querySelectorAll('[data-personal-card="' + id + '"]'); };
+        var boxesOf = function (id) { return doc.querySelectorAll('[' + CARD + '="' + id + '"]'); };
 
         function fill(box, state) {
             if (!state.view) return;
-            var html = cardHtml(state.view, state);
+            var html = cardHtml(state.view, state, undefined, source.views);
             // A repaint between a finger down and up would lose the press, so the same card is left alone.
             if (box.shownHtml === html) return;
             box.shownHtml = html;
-            var focused = box.contains(doc.activeElement);
+            var active = box.contains(doc.activeElement) ? doc.activeElement : null;
+            var caret = active && active.matches('textarea') ? [active.selectionStart, active.selectionEnd] : null;
             box.innerHTML = html;
             var bubble = box.closest('.chat-message');
             if (bubble) bubble.classList.add('has-event-card');
-            if (focused) {
-                var next = box.querySelector('[data-personal-action], a');
+            // What a person is writing outlives every repaint.
+            var field = box.querySelector('textarea');
+            if (field) field.value = state.draft || '';
+            if (field && caret) {
+                field.focus({ preventScroll: true });
+                field.setSelectionRange(caret[0], caret[1]);
+            } else if (active) {
+                var next = box.querySelector('[' + ACTION + '], a');
                 if (next) next.focus({ preventScroll: true });
             }
         }
@@ -166,7 +188,7 @@
             loading = true;
             var pause = 0;
             try {
-                var data = await deps.api('GET', BASE + '?ids=' + ids.join(','));
+                var data = await deps.api('GET', source.base + '?ids=' + ids.join(','));
                 failures = 0;
                 var found = new Map(((data && data.cards) || []).map(function (view) { return [view.id, view]; }));
                 ids.forEach(function (id) {
@@ -183,16 +205,18 @@
             want([], pause);
         }
 
-        async function acknowledge(id) {
+        async function press(id, action) {
             var state = stateOf(id);
-            if (state.busy || !state.view) return;
+            var request = source.presses[action];
+            if (!request || state.busy || !state.view) return;
             state.busy = true;
             state.error = '';
             paint(id);
             try {
-                state.view = (await deps.api('POST', BASE + '/' + id + '/acknowledge')).card;
+                state.view = (await deps.api('POST', source.base + '/' + id + '/' + request.path, request.body ? request.body(state) : undefined)).card;
+                if (request.done) request.done(state);
             } catch (error) {
-                state.error = error.status === 409 || error.status === 404 ? error.message : 'Не збереглось. Спробуй ще раз.';
+                state.error = source.explained.includes(error.status) ? error.message : source.failed;
                 if (error.status) want([id]);
             }
             state.busy = false;
@@ -203,7 +227,7 @@
             failures = 0;
             clearTimeout(timer);
             timer = 0;
-            want(Array.from(doc.querySelectorAll('[data-personal-card]'), function (box) { return Number(box.dataset.personalCard); }));
+            want(Array.from(doc.querySelectorAll('[' + CARD + ']'), function (box) { return Number(box.getAttribute(CARD)); }));
         }
 
         function openChannel(isCrm) {
@@ -216,40 +240,44 @@
 
         win.addEventListener('ws:chat', function (event) {
             var detail = event.detail || {};
-            if (detail.eventType === 'chat:card-changed' && detail.payload && detail.payload.personalCardId) want([Number(detail.payload.personalCardId)]);
+            if (detail.eventType === 'chat:card-changed' && detail.payload && detail.payload[source.name + 'CardId']) want([Number(detail.payload[source.name + 'CardId'])]);
         });
         win.addEventListener('ws:reconnected', refresh);
         win.addEventListener('online', refresh);
         doc.addEventListener('visibilitychange', function () { if (!doc.hidden) refresh(); });
-        win.addEventListener('chat:channel-selected', function (event) { openChannel(event.detail.type === 'crm'); });
+        if (source === PERSONAL) win.addEventListener('chat:channel-selected', function (event) { openChannel(event.detail.type === 'crm'); });
         if (deps.bar) deps.bar.addEventListener('click', function (event) {
             var button = event.target.closest('[data-personal-bar]');
             if (button) deps.announcements[button.dataset.personalBar === 'new' ? 'openForm' : 'openList'](button);
         });
         if (deps.messages) deps.messages.addEventListener('click', function (event) {
-            var button = event.target.closest('[data-personal-action]');
-            var box = button && button.closest('[data-personal-card]');
+            var button = event.target.closest('[' + ACTION + ']');
+            var box = button && button.closest('[' + CARD + ']');
             if (!box) return;
-            var id = Number(box.dataset.personalCard);
-            if (button.dataset.personalAction === 'more') { stateOf(id).full = true; paint(id); }
-            if (button.dataset.personalAction === 'acknowledge') acknowledge(id);
+            var id = Number(box.getAttribute(CARD));
+            var action = button.getAttribute(ACTION);
+            if (action === 'more') { stateOf(id).full = true; paint(id); } else press(id, action);
+        });
+        if (deps.messages) deps.messages.addEventListener('input', function (event) {
+            var box = event.target.matches('textarea') && event.target.closest('[' + CARD + ']');
+            if (box) stateOf(Number(box.getAttribute(CARD))).draft = event.target.value;
         });
 
         return {
             /** The place of a card inside a message; it is filled as soon as the server answers. */
             messageHtml: function (msg) {
-                if (!hasCard(msg)) return '';
-                var id = Number(msg.metadata.personalCard.id);
+                if (!hasCard(msg, source.name)) return '';
+                var id = Number(msg.metadata[source.name + 'Card'].id);
                 want([id], 30);
-                return '<div class="chat-event-card chat-personal-card" data-personal-card="' + id + '"></div>';
+                return '<div class="chat-event-card chat-personal-card" ' + CARD + '="' + id + '"></div>';
             },
             /** The message element is ready: a card already known is shown without a jump. */
             mount: function (el) {
-                var box = el.querySelector('[data-personal-card]');
-                if (box) fill(box, stateOf(Number(box.dataset.personalCard)));
+                var box = el.querySelector('[' + CARD + ']');
+                if (box) fill(box, stateOf(Number(box.getAttribute(CARD))));
             }
         };
     }
 
-    return { cardHtml: cardHtml, create: create, hasCard: hasCard, moment: moment };
+    return { cardHtml: cardHtml, create: create, esc: esc, hasCard: hasCard, icon: icon, moment: moment, place: place, section: section, shell: shell };
 }));

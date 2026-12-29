@@ -283,3 +283,15 @@ body.dark-mode .chat-personal-row small.is-alert {
 body.dark-mode .ta-dialog {
     color-scheme: dark;
 }
+
+/* ---- Cards of the day in a chat of the team, js/chat-daily-cards.js ---- */
+
+.chat-daily-note {
+    padding-top: 14px;
+}
+
+.chat-daily-rule-note {
+    display: block;
+    color: var(--chat-text-muted);
+    font-size: 13px;
+}

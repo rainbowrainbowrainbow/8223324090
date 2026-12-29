@@ -5828,6 +5828,7 @@
 
         if (window.ChatTaskOutcomes) html += window.ChatTaskOutcomes.rowHtml(infoChannel);
         if (_eventCards) html += _eventCards.rulesHtml(infoChannel);
+        if (_dailyCards) html += _dailyCards.rulesHtml(infoChannel);
 
         // ─── Members ───
         var count = _channelMembers.length;
@@ -5925,6 +5926,7 @@
         }
 
         if (_eventCards) _eventCards.bindRules(body);
+        if (_dailyCards) _dailyCards.bindRules(body, infoChannel);
         if (window.ChatTaskOutcomes) window.ChatTaskOutcomes.bind(body, infoChannel, {
             api: _api,
             notify: function (text, type) { if (typeof showNotification === 'function') showNotification(text, type); }
@@ -6347,6 +6349,15 @@
         messages: _messagesEl,
         announcements: _announcements,
         canPublish: _canPublishAnnouncements
+    }) : null;
+
+    // Shared cards of the day: the morning summary and the handover of the shift, see js/chat-daily-cards.js.
+    var _dailyCards = window.ChatDailyCards ? window.ChatDailyCards.create({
+        api: _api,
+        notify: _notifyChat,
+        grow: _growMessage,
+        messages: _messagesEl,
+        canSetRules: function () { return typeof canAccess === 'function' && canAccess('manage_settings') === true; }
     }) : null;
 
     // Guests of an event chat: a separate conversation, see js/chat-guests.js.
@@ -7103,7 +7114,7 @@
 
         var messagePhoto = msg.avatarUrl || _chatUsers.find(user => String(user.id) === String(msg.userId))?.avatarUrl;
         var messageAvatar = renderPersonAvatar(messagePhoto, msg.displayName || msg.username, {
-            fallback: isGuardian ? 'М' : msg.metadata && msg.metadata.personalCard ? 'C' : isBot ? 'П' : ''
+            fallback: isGuardian ? 'М' : msg.metadata && (msg.metadata.personalCard || msg.metadata.dailyCard) ? 'C' : isBot ? 'П' : ''
         });
         var time = _chatDateText(msg.createdAt, { hour: '2-digit', minute: '2-digit' });
         var content = msg.deletedAt ? DELETED_TEXT : (isBot ? _formatBotContent(msg.content) : _formatContent(msg.content));
@@ -7182,6 +7193,7 @@
                 taskReminderHtml +
                 (_eventCards ? _eventCards.messageHtml(msg) : '') +
                 (_personalCards ? _personalCards.messageHtml(msg) : '') +
+                (_dailyCards ? _dailyCards.messageHtml(msg) : '') +
                 _renderLinkPreview(msg) +
                 _renderGuardianActions(msg) +
                 (msg.threadReplyCount > 0 ? _threadBadgeHtml(msg.id, Number(msg.threadReplyCount)) : '') +
@@ -7203,6 +7215,7 @@
         }
         if (_eventCards) _eventCards.mount(el);
         if (_personalCards) _personalCards.mount(el);
+        if (_dailyCards) _dailyCards.mount(el);
         if (hasPoll) _polls.mount(el.querySelector('.chat-poll'), msg.poll);
         if (msg.metadata && msg.metadata.keepExpanded === true) el.dataset.keepExpanded = '1';
         _paintLongMessage(el, msg.deletedAt ? '' : String(msg.content || ''));

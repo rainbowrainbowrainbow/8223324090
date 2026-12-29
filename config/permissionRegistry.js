@@ -1043,6 +1043,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/location-rounds.js', '/api/location-rounds rules, QR codes, presence settings and round marks; in the test only for location_round_settings.test_user_id', 'manage_settings'),
             api('routes/backup.js', '/api/backup recovery metadata and restore', 'manage_settings'),
             api('routes/chat-event-cards.js', 'GET /api/chat-cards/rules, PATCH /api/chat-cards/rules/:code', 'manage_settings'),
+            api('routes/chat-daily.js', 'GET /api/chat-daily/channel/:channelId/rules, PATCH /api/chat-daily/channel/:channelId/rules/:code', 'manage_settings'),
             api('routes/chat.js', '/api/chat/push/status delivery state and device counts', 'manage_settings'),
             api('routes/center.js', '/api/center settings-backed prices and goals', 'manage_settings'),
             api('routes/demo.js', '/api/demo/toggle', 'manage_settings'),

@@ -159,6 +159,37 @@ test('requests and several messages at once', { skip: !enabled }, async t => {
         assert.equal((await see(cook, request)).state, 'free');
     });
 
+    await t.test('a request that is done stays done after its task goes to the archive', async () => {
+        const { announceChangedRequests } = require('../../services/chatCards/requests');
+        const archive = async id => {
+            const answer = await api(f.root, 'POST', '/api/tasks/bulk', { ids: [Number(id)], action: 'archive' });
+            assert.equal(answer.status, 200, JSON.stringify(answer.data));
+            assert.equal((await db.query('SELECT status FROM tasks WHERE id = $1', [id])).rows[0].status, 'archived');
+        };
+        const channel = await newChannel([manager, waiter, cook]);
+        const request = await ask(manager, channel, 'SYNTHETIC archived after done');
+        await press(waiter, request, 'take');
+        const finished = (await press(waiter, request, 'done')).data.card;
+        assert.equal(finished.state, 'done');
+        const [task] = await tasksOf(request);
+        await archive(task.id);
+        assert.equal(await announceChangedRequests(db, request.id), 0, 'nothing changed for the chat');
+        const { revision: before, ...shown } = finished;
+        const { revision: after, ...now } = await see(cook, request);
+        assert.deepEqual(now, shown, 'the same person and time');
+        const again = await press(cook, request, 'take');
+        assert.deepEqual([again.status, again.data.card.state], [409, 'done']);
+        assert.equal((await tasksOf(request)).length, 1);
+        // Brought back from the archive, the task is open again and still has its owner.
+        assert.equal((await api(f.root, 'POST', '/api/tasks/bulk', { ids: [Number(task.id)], action: 'restore' })).status, 200);
+        assert.equal((await see(waiter, request)).state, 'taken');
+        // Archived without being done: nobody is doing it, so the request asks again.
+        await archive(task.id);
+        assert.equal((await see(cook, request)).state, 'free');
+        assert.equal((await press(cook, request, 'take')).data.card.mine, true);
+        assert.equal((await tasksOf(request)).length, 2);
+    });
+
     await t.test('strangers and a deleted message', async () => {
         const channel = await newChannel([manager, waiter]);
         const request = await ask(manager, channel, 'SYNTHETIC secret request');

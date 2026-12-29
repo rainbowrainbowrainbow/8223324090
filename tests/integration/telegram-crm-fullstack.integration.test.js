@@ -65,7 +65,7 @@ const notifications = (path, body, headers = {}) => bot('/notifications' + path,
 
 check('real JWT -> one-time Telegram claim -> same authenticated account confirmation', async () => {
     assert.equal((await bot('/me')).status,403);
-    const started = await request('POST', '/api/auth/telegram-crm/link', {}, jwt);
+    const started = await request('POST', '/api/auth/telegram-crm/link', { password: process.env.TEST_PASS }, jwt);
     assert.equal(started.status,201,JSON.stringify(started.data));
     const token = new URL(started.data.url).searchParams.get('start').slice(4);
     assert.equal((await bot('/link/claim', { token, senderId: peerTelegram })).status,200);
@@ -80,7 +80,7 @@ check('real JWT -> one-time Telegram claim -> same authenticated account confirm
         username: peer.username, password: 'fixture-only-peer-password'
     });
     assert.equal(peerLogin.status, 200);
-    const peerLink = await request('POST', '/api/auth/telegram-crm/link', {}, peerLogin.data.token);
+    const peerLink = await request('POST', '/api/auth/telegram-crm/link', { password: 'fixture-only-peer-password' }, peerLogin.data.token);
     assert.equal(peerLink.status, 201);
     const peerStart = new URL(peerLink.data.url).searchParams.get('start').slice(4);
     assert.equal((await bot('/link/claim', { token: peerStart }, peerTelegram)).status, 200);
@@ -238,7 +238,7 @@ async function createPilotTaskCreator() {
     await pool.query('INSERT INTO telegram_crm_bindings(user_id,pilot_enabled,proposed_telegram_id) VALUES($1,true,$2)', [user.id,sender]);
     const session = await request('POST','/api/auth/login',{ username,password });
     assert.equal(session.status,200);
-    const link = await request('POST','/api/auth/telegram-crm/link',{},session.data.token);
+    const link = await request('POST','/api/auth/telegram-crm/link',{ password },session.data.token);
     assert.equal(link.status,201);
     const start = new URL(link.data.url).searchParams.get('start').slice(4);
     assert.equal((await bot('/link/claim',{token:start},sender)).status,200);

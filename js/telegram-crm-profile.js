@@ -66,18 +66,6 @@
                 if (trigger?.isConnected) trigger.disabled = false;
             }
         }
-        async function startConnection() {
-            if (binding.telegramId || Number(binding.version || 1) > 1) return passwordForm(false);
-            try {
-                const data = await request('/link', {});
-                if (currentUserId() !== userId || !root.isConnected) return;
-                pending.set(userId, data);
-                showPending();
-            } catch (error) {
-                if (error.code === 'TELEGRAM_REAUTH_REQUIRED') return passwordForm(false);
-                throw error;
-            }
-        }
         async function checkPending(manual = false) {
             const state = pending.get(userId);
             if (!root.isConnected) {
@@ -219,7 +207,7 @@
                     rel: 'noopener noreferrer', referrerpolicy: 'no-referrer'
                 }));
             }
-            button(data.telegramId ? 'Змінити Telegram' : 'Підключити Telegram', startConnection);
+            button(data.telegramId ? 'Змінити Telegram' : 'Підключити Telegram', () => passwordForm(false));
             if (data.telegramId || data.proposedTelegramId || recorded) button('Від’єднати Telegram', () => passwordForm(true));
             if (pending.has(userId)) showPending();
         }

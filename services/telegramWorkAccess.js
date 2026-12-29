@@ -8,36 +8,32 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { managedTelegramLinkSql } = require('./telegramCrmIdentity');
 const { isParkGroup } = require('./outgoingCompany');
 
-// The number of a Telegram account is permanent, its name is not. A name counts only
-// while no personal number is recorded, and neither counts once the link is managed in the CRM profile.
-async function findAccounts(senderId, username) {
-    if (!senderId && !username) return [];
+// The number of a Telegram account is permanent, its name can pass to another person.
+// Only the number identifies a CRM account; a matching name never does and records nothing.
+// Once the link is managed in the CRM profile, only the number confirmed there counts.
+async function findAccounts(senderId) {
+    if (!senderId) return [];
     const { rows } = await pool.query(
-        `SELECT linked.* FROM (
-            SELECT id, username, name, role, is_active, extra_roles, page_allowlist, page_denylist,
-                   action_allowlist, action_denylist, business_contexts, default_business_context,
-                   ($1::text IS NOT NULL AND ((telegram_chat_id::text = $1 AND NOT ${managedTelegramLinkSql('users.id')}) OR EXISTS (
-                       SELECT 1 FROM telegram_crm_bindings binding
-                       WHERE binding.user_id = users.id AND binding.telegram_user_id::text = $1
-                         AND binding.verified_at IS NOT NULL))) AS by_number,
-                   ($2::text IS NOT NULL AND COALESCE(telegram_chat_id, 0) <= 0 AND NOT ${managedTelegramLinkSql('users.id')}
-                       AND LOWER(LTRIM(BTRIM(telegram_username), '@')) = LOWER($2)) AS by_name
-            FROM users
-         ) linked
-         WHERE by_number OR by_name
-         ORDER BY by_number DESC, id`,
-        [senderId ? String(senderId) : null, username || null]
+        `SELECT id, username, name, role, is_active, extra_roles, page_allowlist, page_denylist,
+                action_allowlist, action_denylist, business_contexts, default_business_context
+         FROM users
+         WHERE (telegram_chat_id::text = $1 AND NOT ${managedTelegramLinkSql('users.id')}) OR EXISTS (
+             SELECT 1 FROM telegram_crm_bindings binding
+             WHERE binding.user_id = users.id AND binding.telegram_user_id::text = $1
+               AND binding.verified_at IS NOT NULL)
+         ORDER BY id`,
+        [String(senderId)]
     );
-    return rows.some(row => row.by_number) ? rows.filter(row => row.by_number) : rows;
+    return rows;
 }
 
 /**
  * `account` is the active linked account, `parkUser` is the same person with the current rights in
  * Park (null for a person who does not work there), `known` is true for any linked account, also a closed one.
  */
-async function loadTelegramWorkAccess({ chatId, senderId = null, username = null }) {
+async function loadTelegramWorkAccess({ chatId, senderId = null }) {
     const personal = Number(chatId) > 0;
-    const accounts = await findAccounts(senderId || (personal ? chatId : null), username);
+    const accounts = await findAccounts(senderId || (personal ? chatId : null));
     const active = accounts.filter(account => account.is_active !== false);
     const { resolveAuthBusinessContext } = require('./authBusinessProfile');
     let parkUser = null;

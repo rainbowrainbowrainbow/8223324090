@@ -281,7 +281,7 @@ function installRouteDependencyMocks(dbState) {
         }),
         installModuleMock('../services/bot', {
             handleBotCommand: async () => null,
-            resolveActorName: async (username, id, firstName) => firstName || username || String(id || 'telegram')
+            resolveActorName: async (id, firstName) => firstName || String(id || 'telegram')
         }),
         installModuleMock('../services/bookingAutomation', {
             handleContractorCallback: async () => null

@@ -18,7 +18,7 @@ const { captureTelegramLead } = require('../services/telegramLeadCapture');
 const { authenticateToken } = require('../middleware/auth');
 const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const warehousePhotoIntake = require('../services/warehousePhotoIntake');
-const { createTelegramCrmIdentity, managedTelegramLinkSql } = require('../services/telegramCrmIdentity');
+const { createTelegramCrmIdentity } = require('../services/telegramCrmIdentity');
 const { findAccounts, loadTelegramWorkAccess } = require('../services/telegramWorkAccess');
 const {
     animatorCallbackData,
@@ -211,10 +211,10 @@ async function ensureTaskCallbackStatus(taskId, allowedStatuses, expectedStatus,
     return task;
 }
 
-const CALLBACK_REFUSAL = 'Ця кнопка лише для працівників із потрібним правом у CRM';
+const CALLBACK_REFUSAL = 'Ця кнопка лише для працівників із потрібним правом у CRM. Зверніться до керівника';
 
 function telegramWorkAccess(chat, from) {
-    return loadTelegramWorkAccess({ chatId: chat?.id, senderId: from?.id || null, username: from?.username || null });
+    return loadTelegramWorkAccess({ chatId: chat?.id, senderId: from?.id || null });
 }
 
 // Work buttons follow the rights of the CRM account of the person who presses them.
@@ -238,9 +238,9 @@ async function claimProfileLink(message) {
     await sendTelegramMessage(message.chat.id, text, { company: DEFAULT_BUSINESS_CONTEXT });
 }
 
-// The same person as for the commands: the permanent number first, the name only while no number is recorded.
+// The same person as for the commands: only the permanent number counts.
 async function resolveTaskCallbackActorUser(callbackFrom = {}) {
-    const accounts = await findAccounts(callbackFrom.id || null, callbackFrom.username || null);
+    const accounts = await findAccounts(callbackFrom.id || null);
     return accounts.find(account => account.is_active !== false) || null;
 }
 
@@ -537,16 +537,6 @@ router.post('/webhook', async (req, res) => {
             const botThreadId = update.message.message_thread_id || null;
             const fromUsername = update.message.from?.username || null;
 
-            // v10.0: Auto-register telegram chat_id for personal notifications (/start link)
-            if (update.message.chat.type === 'private' && fromUsername) {
-                // Try to link by telegram_username
-                pool.query(
-                    `UPDATE users SET telegram_chat_id = $1 WHERE telegram_username = $2 AND telegram_chat_id IS NULL
-                       AND NOT ${managedTelegramLinkSql('users.id')}`,
-                    [botChatId, fromUsername]
-                ).catch(e => log.warn('Chat ID reg failed', e.message));
-            }
-
             // One-time link from the CRM profile. The person confirms it in the CRM afterwards.
             if (update.message.text.startsWith('/start crm_')) {
                 await claimProfileLink(update.message);
@@ -625,11 +615,7 @@ router.post('/webhook', async (req, res) => {
                 if (!intakeId) { await answerCallback(id, 'Невалідний запит'); return res.sendStatus(200); }
                 if (!await ensureCallbackAccess(update.callback_query, access => access.canManageWarehouse())) return res.sendStatus(200);
                 const cbFrom = update.callback_query.from || {};
-                const actor = await resolveActorName(
-                    cbFrom.username || null,
-                    cbFrom.id || null,
-                    cbFrom.first_name || null
-                );
+                const actor = await resolveActorName(cbFrom.id || null, cbFrom.first_name || null);
                 const result = await warehousePhotoIntake.confirmIntake(intakeId, { actor });
                 if (!result.success) {
                     const needsCrm = result.error === 'ambiguous_match_requires_manual_choice'
@@ -654,11 +640,7 @@ router.post('/webhook', async (req, res) => {
                 if (!intakeId) { await answerCallback(id, 'Невалідний запит'); return res.sendStatus(200); }
                 if (!await ensureCallbackAccess(update.callback_query, access => access.canManageWarehouse())) return res.sendStatus(200);
                 const cbFrom = update.callback_query.from || {};
-                const actor = await resolveActorName(
-                    cbFrom.username || null,
-                    cbFrom.id || null,
-                    cbFrom.first_name || null
-                );
+                const actor = await resolveActorName(cbFrom.id || null, cbFrom.first_name || null);
                 const result = await warehousePhotoIntake.cancelIntake(intakeId, { actor, notes: 'cancelled from Telegram' });
                 if (!result.success) {
                     await answerStaleCallback(id, message, 'Intake вже оброблено');
@@ -685,11 +667,7 @@ router.post('/webhook', async (req, res) => {
                     if (!permission.ok) return res.sendStatus(200);
 
                     const cbFrom = update.callback_query.from || {};
-                    const actor = await resolveActorName(
-                        cbFrom.username || null,
-                        cbFrom.id || null,
-                        cbFrom.first_name || null
-                    );
+                    const actor = await resolveActorName(cbFrom.id || null, cbFrom.first_name || null);
                     const { acknowledgeTask } = require('../services/taskEngine');
                     await acknowledgeTask(taskId, actor, permission.actorUser?.id || null, {
                         sourceSurface: 'telegram_task_ack'
@@ -712,11 +690,7 @@ router.post('/webhook', async (req, res) => {
                     if (!permission.ok) return res.sendStatus(200);
 
                     const cbFrom = update.callback_query.from || {};
-                    const actor = await resolveActorName(
-                        cbFrom.username || null,
-                        cbFrom.id || null,
-                        cbFrom.first_name || null
-                    );
+                    const actor = await resolveActorName(cbFrom.id || null, cbFrom.first_name || null);
                     await updateTaskStatus(taskId, 'in_progress', actor, {
                         actorUserId: permission.actorUser?.id || null,
                         actor: permission.actorUser,
@@ -745,11 +719,7 @@ router.post('/webhook', async (req, res) => {
                     if (!permission.ok) return res.sendStatus(200);
 
                     const cbFrom = update.callback_query.from;
-                    const actor = await resolveActorName(
-                        cbFrom?.username || null,
-                        cbFrom?.id || null,
-                        cbFrom?.first_name || null
-                    );
+                    const actor = await resolveActorName(cbFrom?.id || null, cbFrom?.first_name || null);
                     await updateTaskStatus(taskId, 'done', actor, {
                         actorUserId: permission.actorUser?.id || null,
                         actor: permission.actorUser,

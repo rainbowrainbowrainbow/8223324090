@@ -227,8 +227,8 @@ test('an old task button works by the permanent number, not by the name', async 
 
     const early = await add(manager, 'SYNTHTASK early');
     await f.db.query('UPDATE users SET telegram_chat_id = NULL WHERE id = $1', [manager.id]);
-    await press({ id: manager.tg.id, username: 'Synthetic_Button' }, `task_done:${early}`);
-    assert.equal(await taskStatus(early), 'done', 'the name counts while no number is recorded');
+    assert.match(await press({ id: manager.tg.id, username: 'synthetic_button' }, `task_done:${early}`), /до іншого виконавця/);
+    assert.equal(await taskStatus(early), 'todo', 'the name does not count without a number either');
     await f.db.query('UPDATE users SET telegram_chat_id = $1, telegram_username = NULL WHERE id = $2', [manager.tg.id, manager.id]);
 
     const off = await add(closed, 'SYNTHTASK closed');
@@ -236,13 +236,49 @@ test('an old task button works by the permanent number, not by the name', async 
     assert.equal(await taskStatus(off), 'todo');
 });
 
-test('the permanent number of the sender decides, the name counts only before the first contact', async () => {
-    const { manager } = people;
+test('a Telegram name opens nothing and records no number', async t => {
+    const { director, foreign, manager } = people;
+    const numberOf = async id => (await f.db.query('SELECT telegram_chat_id::text AS number FROM users WHERE id = $1', [id])).rows[0].number;
     await f.db.query("UPDATE users SET telegram_username = 'synthetic_taken' WHERE id = $1", [manager.id]);
     assert.match(await ask({ id: 990101, username: 'synthetic_taken' }, '/alltasks'), REFUSED);
-    await f.db.query('UPDATE users SET telegram_chat_id = NULL WHERE id = $1', [manager.id]);
-    assert.match(await ask({ id: manager.tg.id, username: 'Synthetic_Taken' }, '/tasks'), /SYNTHTASK manager/);
-    await f.db.query('UPDATE users SET telegram_chat_id = $1 WHERE id = $2', [manager.tg.id, manager.id]);
+    // The account of the director holds a name without a number.
+    await f.db.query("UPDATE users SET telegram_chat_id = NULL, telegram_username = 'synthetic_free' WHERE id = $1", [director.id]);
+    const senders = {
+        'a person without an account': { id: 990103, username: 'synthetic_free' },
+        'a linked person of the other company': { ...foreign.tg, username: 'synthetic_free' },
+        'the name in other letters': { id: 990104, username: 'Synthetic_Free' }
+    };
+    for (const [name, from] of Object.entries(senders)) {
+        await t.test(name, async () => {
+            const start = await ask(from, '/start');
+            if (from.id !== foreign.tg.id) assert.doesNotMatch(start, /Акаунт з'єднано/);
+            for (const group of [null, PARK_GROUP]) {
+                for (const command of ['/stats', '/price SYNTHBOT 5', `/done ${taskIds.director}`]) {
+                    assert.match(await ask(from, command, group), REFUSED, command);
+                }
+                if (!group) assert.doesNotMatch(await ask(from, '/tasks'), /SYNTHTASK director/);
+            }
+            assert.match(await press(from, `task_done:${taskIds.director}`), /до іншого виконавця/);
+            assert.equal(await numberOf(director.id), null, 'the number of the sender is not recorded');
+        });
+    }
+    assert.equal(await numberOf(foreign.id), String(foreign.tg.id));
+    assert.notEqual(await price(), 5);
+    assert.equal(await taskStatus(taskIds.director), 'todo');
+    await f.db.query('UPDATE users SET telegram_username = NULL WHERE id = ANY($1::int[])', [[director.id, manager.id]]);
+});
+
+test('the own events in the group of Park follow the number in the staff card, not the name', async () => {
+    const { rows: [card] } = await f.db.query(
+        "INSERT INTO staff (name, department, position, telegram_id, telegram_username) VALUES ('Synthetic Card', 'animators', 'Synthetic', '990105', 'synthetic_card') RETURNING id");
+    await f.db.query("UPDATE bookings SET line_id = $1 WHERE id = 'BK-SYNTHBOT'", [String(card.id)]);
+    assert.match(await ask({ id: 990105, username: 'synthetic_other' }, '/today', PARK_GROUP), /SYNTHBOOKING/);
+    assert.doesNotMatch(await ask({ id: 990106, username: 'synthetic_card' }, '/today', PARK_GROUP), /SYNTHBOOKING/);
+    await f.db.query("UPDATE bookings SET line_id = 'synthetic-line' WHERE id = 'BK-SYNTHBOT'");
+    await f.db.query('DELETE FROM staff WHERE id = $1', [card.id]);
+});
+
+test('an account confirmed in the CRM profile is known by its number', async () => {
     await f.db.query('UPDATE users SET telegram_chat_id = NULL, telegram_username = NULL WHERE id = $1', [people.director.id]);
     await f.db.query('INSERT INTO telegram_crm_bindings (user_id, pilot_enabled, telegram_user_id, verified_at) VALUES ($1, true, $2, NOW())', [people.director.id, people.director.tg.id]);
     assert.match(await ask(people.director.tg, '/stats'), /Дохід/, 'an account confirmed in the CRM profile');

@@ -83,6 +83,22 @@ test('an employee outside the pilot connects the own Telegram and gets the right
     assert.equal(account.telegram_chat_id, null, 'notifications are not turned on');
 });
 
+test('a connected employee does not get another account by its Telegram name', async () => {
+    await f.db.query("UPDATE users SET telegram_username = 'synthetic_free' WHERE id = $1", [director.id]);
+    await write(660001, '/start', { username: 'synthetic_free' });
+    assert.match(await write(660001, '/stats', { username: 'synthetic_free' }), /^🔒/);
+    assert.equal((await f.db.query('SELECT telegram_chat_id FROM users WHERE id = $1', [director.id])).rows[0].telegram_chat_id, null);
+});
+
+test('a number entered in advance does not replace the password', async () => {
+    await f.db.query('INSERT INTO telegram_crm_bindings (user_id, pilot_enabled, proposed_telegram_id) VALUES ($1, true, 660008)', [director.id]);
+    assert.equal((await f.api(director, 'POST', `${LINK}/link`, {})).status, 401);
+    assert.equal((await f.db.query('SELECT 1 FROM telegram_crm_link_requests WHERE user_id = $1', [director.id])).rowCount, 0);
+    assert.equal(await refused(660008), true, 'the number entered in advance opens nothing');
+    assert.equal((await connect(director, 660008)).status, 200);
+    assert.doesNotMatch(await write(660008, '/stats'), /^🔒/);
+});
+
 test('an expired link does not connect', async () => {
     const answer = await begin(manager);
     await f.db.query("UPDATE telegram_crm_link_requests SET expires_at = NOW() - INTERVAL '1 second' WHERE id = $1", [answer.data.requestId]);

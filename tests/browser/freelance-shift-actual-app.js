@@ -1501,7 +1501,8 @@ async function run() {
         const clickDualTrampolineRef = async () => {
             await showDualTrampolineRef();
             await dualTrampolineRef.scrollIntoViewIfNeeded();
-            await page.waitForFunction(selector => new Promise(resolve => {
+            // page.waitForFunction would accept the promise itself as success, so ask again until the answer is true.
+            const underPointer = () => page.evaluate(selector => new Promise(resolve => {
                 const place = () => {
                     const node = document.querySelector(selector);
                     const box = node?.getBoundingClientRect();
@@ -1511,6 +1512,10 @@ async function run() {
                 const first = place();
                 setTimeout(() => resolve(first !== null && first === place()), 200);
             }), `#scheduleBody [data-schedule-staff-row="${dual.id}"][data-schedule-department="trampoline"] [data-schedule-freelance-ref="${target.id}"]`);
+            const until = Date.now() + 15_000;
+            let ready = await underPointer();
+            while (!ready && Date.now() < until) ready = await underPointer();
+            assert.ok(ready, 'the freelance block stays still under the pointer');
             await dualTrampolineRef.click();
         };
         for (const [route, width] of [['/staff', 1440], ['/staff', 320]]) {

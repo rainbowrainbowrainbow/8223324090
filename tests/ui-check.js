@@ -4904,7 +4904,7 @@ check('Reception create permission exposes customer edit but not archive, import
     && customersCode.includes('if (isEditing && !canCreateCustomer())')
     && customersCode.includes('window.editCustomer = async function(id)')
     && customersCode.includes('if (!canManageCustomerActions())')
-    && customersCode.includes('onclick="editCustomer(${id})"') && customersCode.includes("const edit = canCreateCustomer() ? `<div class=\"customer-hero-action-group\">")
+    && customersCode.includes('onclick="editCustomer(${id})"') && customersCode.includes('const editButton = canCreateCustomer() ? `<button type="button"')
     && customersCode.includes("const more = canManage ? `<div class=\"customer-actions-menu customer-hero-more\" data-customer-hero-menu>")
     && customersCode.includes("document.getElementById('exportVcfBtn').style.display = canManage && canExportCustomerData() ? '' : 'none';"));
 check('Customers financial export UI requires explicit revenue and export capabilities',

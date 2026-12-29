@@ -11,6 +11,7 @@ const {
     legacyPasswordResetAllowed,
     openclawBootstrapUser
 } = require('./userSeedPolicy');
+const { PREPARING, isPreparingHere, readInstallationProfile } = require('./cleanInstall');
 
 const log = createLogger('DB');
 
@@ -135,6 +136,15 @@ async function initDatabase() {
             )
         `);
 
+        // A copy prepared by scripts/prepare-clean-install.js must not be refilled
+        // with the first business's catalog, staff and rules. Other databases have no profile.
+        const installationProfile = await readInstallationProfile(pool);
+        const preparingCleanInstall = isPreparingHere();
+        if (installationProfile === PREPARING && !preparingCleanInstall) {
+            throw new Error('Clean copy preparation did not finish. Create a new empty database and run it again.');
+        }
+        const cleanInstall = installationProfile !== null && !preparingCleanInstall;
+
         await safeQuery(`
             CREATE TABLE IF NOT EXISTS users (
                 id SERIAL PRIMARY KEY,
@@ -154,7 +164,7 @@ async function initDatabase() {
             )
         `);
 
-        await ensureInitialLoginUser();
+        if (!preparingCleanInstall) await ensureInitialLoginUser();
 
         // v12.5 legacy default-user reset is intentionally disabled.
         const resetVersion = '007_upsert_users_v12_5';
@@ -217,7 +227,7 @@ async function initDatabase() {
 
         // v7.0: Seed products from PROGRAMS if table is empty
         const productCount = await pool.query('SELECT COUNT(*) FROM products');
-        if (parseInt(productCount.rows[0].count) === 0) {
+        if (!cleanInstall && parseInt(productCount.rows[0].count) === 0) {
             await seedProducts();
             log.info('Products catalog seeded (40 products)');
         }
@@ -275,7 +285,7 @@ async function initDatabase() {
 
         // Seed staff if table is empty
         const staffCount = await pool.query('SELECT COUNT(*) FROM staff');
-        if (!pilotDatabase && parseInt(staffCount.rows[0].count) === 0) {
+        if (!pilotDatabase && !cleanInstall && parseInt(staffCount.rows[0].count) === 0) {
             await seedStaff();
             log.info('Staff seeded (30 employees)');
         }
@@ -296,7 +306,7 @@ async function initDatabase() {
 
         // Seed default automation rules if empty
         const rulesCount = await pool.query('SELECT COUNT(*) FROM automation_rules');
-        if (parseInt(rulesCount.rows[0].count) === 0) {
+        if (!cleanInstall && parseInt(rulesCount.rows[0].count) === 0) {
             await pool.query(
                 `INSERT INTO automation_rules (name, trigger_type, trigger_condition, actions, days_before) VALUES
                 ($1, 'booking_create', $2, $3, 3),
@@ -390,7 +400,7 @@ async function initDatabase() {
         const contractorSeedCheck = await pool.query(
             'SELECT 1 FROM schema_migrations WHERE version = $1', [contractorSeedVersion]
         );
-        if (!pilotDatabase && contractorSeedCheck.rows.length === 0) {
+        if (!pilotDatabase && !cleanInstall && contractorSeedCheck.rows.length === 0) {
             const crypto = require('crypto');
             const inviteToken = 'ctr_' + crypto.randomBytes(8).toString('hex');
             await pool.query(

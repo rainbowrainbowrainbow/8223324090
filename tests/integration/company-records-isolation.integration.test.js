@@ -175,10 +175,13 @@ test('messages of Park are sent only by people of Park', async t => {
 
     await t.test('events that start the common rules', async () => {
         const body = { event_type: 'synthetic.event', payload: { title: MARK } };
+        await db.query(`INSERT INTO rule_definitions (code, name, trigger_event, actions) VALUES ('synthetic-common', 'Synthetic', 'synthetic.event', '[]')`);
         const before = await count('event_queue');
         assert.equal((await api(foreignDirector, 'POST', '/api/events/publish', body, 'dar')).status, 403);
         assert.equal(await count('event_queue'), before);
-        assert.equal((await api(parkDirector, 'POST', '/api/events/publish', body)).status, 200);
+        for (const [actor, business] of [[parkDirector, 'event_genix'], [bothDirector, 'dar'], [root, 'event_genix']]) {
+            assert.equal((await api(actor, 'POST', '/api/events/publish', body, business)).status, 200, actor.role);
+        }
         const { rows: [failed] } = await db.query(`INSERT INTO event_queue (event_type, payload, status, idempotency_key)
             VALUES ('synthetic.event', '{"business_context":"dar"}', 'failed', 'synthetic-failed') RETURNING id`);
         assert.equal((await api(foreignDirector, 'POST', `/api/events/${failed.id}/retry`, {}, 'dar')).status, 403);

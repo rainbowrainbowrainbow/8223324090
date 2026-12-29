@@ -306,7 +306,14 @@ function shapeEventRuleRevenue(req, res, next) {
     return next();
 }
 
-// Rules of events other than bookings run for the whole CRM, so only Park starts them.
+// Rules of events other than bookings run for the whole CRM, so only people of Park start them.
+// An event without such a rule is only stored in its own business.
+async function startsCommonRules(req, eventType) {
+    if (isBookingRuleEvent(eventType) || canAccessBusinessContext(req.user, DEFAULT_BUSINESS_CONTEXT)) return false;
+    const { rowCount } = await pool.query('SELECT 1 FROM rule_definitions WHERE trigger_event = $1 AND is_active LIMIT 1', [eventType]);
+    return rowCount > 0;
+}
+
 function refuseCommonRules(res) {
     return res.status(403).json({ error: 'Такі правила налаштовує ПАРК.', code: 'park_records_only' });
 }
@@ -349,7 +356,7 @@ router.post('/publish', queueAccess, requirePlainEventPayload, async (req, res) 
         if (rejectFinancialEventWithoutRevenueAccess(
             req, res, event_type, { payload, idempotency_key }
         )) return;
-        if (!isBookingRuleEvent(event_type) && !includesParkRecords(req)) return refuseCommonRules(res);
+        if (await startsCommonRules(req, event_type)) return refuseCommonRules(res);
         // The business comes from the access of the person, never from the request.
         const context = req.legacyRuleScope.activeContext;
         if ([payload.business_context, payload.businessContext].some(stated => stated != null && stated !== context)) {
@@ -452,7 +459,7 @@ router.post('/:id/retry', queueAccess, async (req, res) => {
         }
         const queuedEvent = queued.rows[0];
         if (rejectFinancialEventWithoutRevenueAccess(req, res, queuedEvent.event_type, queuedEvent)) return;
-        if (!isBookingRuleEvent(queuedEvent.event_type) && !includesParkRecords(req)) return refuseCommonRules(res);
+        if (await startsCommonRules(req, queuedEvent.event_type)) return refuseCommonRules(res);
         const event = await retryFailedEvent(req.params.id);
         if (!event) {
             return res.status(404).json({ error: 'Подію не знайдено або вона не в статусі failed' });

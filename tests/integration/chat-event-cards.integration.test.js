@@ -293,6 +293,23 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         assert.equal((await see(people.waiter, card.id)).servingTime, '15:20');
     });
 
+    await t.test('an event cancelled and brought back the same day has no old «Готово»', async () => {
+        const id = await addBooking({ date: today, time: '14:00', extra: menu(4, 'SYNTHETIC_RETURNED') });
+        const mine = async () => (await api(people.cook, 'GET', '/api/kitchen-queue?date=' + today)).data.servings
+            .find(item => item.items.some(entry => entry.title === 'SYNTHETIC_RETURNED'));
+        const { key } = await mine();
+        assert.equal((await api(people.cook, 'PUT', '/api/kitchen-queue/ready', { date: today, key, ready: true })).status, 200);
+        assert.ok((await mine()).readyAt);
+        const cancelled = await api(root, 'DELETE', '/api/bookings/' + id);
+        assert.equal(cancelled.status, 200, JSON.stringify(cancelled.data));
+        assert.equal(await mine(), undefined);
+        // The app itself refuses to restore an event, so the row is put back by hand.
+        await db.query("UPDATE bookings SET status = 'confirmed' WHERE id = $1", [id]);
+        assert.deepEqual([(await mine()).key, (await mine()).readyAt], [key, null]);
+        assert.equal((await api(people.cook, 'PUT', '/api/kitchen-queue/ready', { date: today, key, ready: true })).status, 200);
+        assert.ok((await mine()).readyAt, 'the kitchen says it again');
+    });
+
     // The event queue can be read by every login, so what changed must never travel through it.
     await t.test('what changed stays in the closed tables: not in events, logs or anything else', async () => {
         const id = await addBooking();

@@ -8,6 +8,7 @@ const { syncBookingPreparationTasks } = require('../services/bookingPreparationT
 function fixture(programId, operation, template, daysBefore) {
     const updates = [];
     const history = [];
+    const withdrawnMarks = [];
     const previous = {
         id: 'B-1', business_context: 'event_genix', program_id: programId, date: '2099-02-20',
         time: '11:00', status: 'confirmed', duration: 60
@@ -29,13 +30,14 @@ function fixture(programId, operation, template, daysBefore) {
                 return { rows: [task] };
             }
             if (/UPDATE tasks/.test(sql)) updates.push(params);
+            else if (/UPDATE kitchen_ready_marks/.test(sql)) withdrawnMarks.push(...params);
             else if (/INSERT INTO task_action_history/.test(sql)) history.push(params);
             else throw new Error('Unexpected SQL ' + sql);
             return { rows: [{}] };
         }
     };
     return {
-        updates, history, task,
+        updates, history, task, withdrawnMarks,
         sync: patch => syncBookingPreparationTasks(client, { ...previous, ...patch }, {
             previous, businessContext: previous.business_context, actor: { id: 5 }
         })
@@ -59,8 +61,9 @@ test('rescheduling preserves preparation lead times, changes generated titles an
 
 test('withdrawal cancels open preparation tasks without affecting unrelated automation', async () => {
     for (const status of ['preliminary', 'cancelled']) {
-        const { updates, history, sync } = fixture('pinata', 'pinata_print', 'Друк піньяти', 3);
+        const { updates, history, withdrawnMarks, sync } = fixture('pinata', 'pinata_print', 'Друк піньяти', 3);
         await sync({ status });
+        assert.deepEqual(withdrawnMarks, status === 'cancelled' ? ['B-1'] : [], 'only a cancelled event loses «Готово» of the kitchen');
         assert.equal(history.length, 1);
         assert.equal(updates[0][1], status === 'cancelled' ? 'booking_rule_cancelled' : 'booking_rule_no_longer_applies');
     }

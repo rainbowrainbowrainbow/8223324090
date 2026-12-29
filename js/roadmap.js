@@ -23,6 +23,8 @@
         paused: '<circle cx="12" cy="12" r="9"/><path d="M9.7 8.6v6.8M14.3 8.6v6.8"/>'
     };
 
+    const MAX_BYTES = 1024 * 1024; // The server takes no larger request.
+    const TOO_LARGE = 'Файл завеликий: карта має бути до 1 МБ. Скоротіть її та спробуйте ще раз.';
     const LOAD_ERROR = 'Не вдалося завантажити карту. Перевірте інтернет і спробуйте ще раз.';
     let data = null;
     let items = [];
@@ -340,11 +342,15 @@
             const file = input.files[0];
             input.remove();
             if (!file) return;
+            // Spaces and line breaks are not sent, so only a file far over the limit is refused unread.
+            if (file.size > MAX_BYTES * 10) return note(TOO_LARGE);
             let roadmap = null;
             try { roadmap = JSON.parse((await file.text()).replace(/^\uFEFF/, '')); } catch { /* Not a roadmap file. */ }
             if (root !== opened) return;
-            if (!roadmap) note('Це не файл дорожньої карти.');
-            else change('', { method: 'PUT', body: JSON.stringify(roadmap) }, 'Карту оновлено.');
+            if (!roadmap) return note('Це не файл дорожньої карти.');
+            const body = JSON.stringify(roadmap);
+            if (new Blob([body]).size > MAX_BYTES) note(TOO_LARGE);
+            else change('', { method: 'PUT', body }, 'Карту оновлено.');
         });
         root.append(input);
         input.click();

@@ -164,6 +164,44 @@ dbTest('the diploma print message is sent once and only for an open task', async
     assert.deepEqual([about(await number(today)), about(await number(over)), about(await number(overByBooking))], [1, 0, 0]);
 });
 
+dbTest('the diploma message of another company never goes to the park', async t => {
+    const telegram = require('../../services/telegram');
+    const sent = [];
+    t.mock.method(telegram, 'getConfiguredChatId', async () => 'fixture-park-chat');
+    t.mock.method(telegram, 'sendTelegramMessage', async chat => { sent.push(chat); });
+    const parkArtist = await user('park_artist', 'art_director');
+    const other = await user('other_artist', 'art_director');
+    // Later tests expect a park without an art director.
+    t.after(() => db.query('UPDATE users SET is_active = false WHERE id = ANY($1::int[])', [[parkArtist.id, other.id]]));
+    for (const [person, chat] of [[parkArtist, 700001], [other, 700002]]) {
+        await db.query('INSERT INTO employee_profiles(user_id, full_name, telegram_chat_id) VALUES ($1, $2, $3)', [person.id, person.name, chat]);
+    }
+    const { rows: [business] } = await db.query(
+        `WITH organization AS (
+             INSERT INTO organizations(slug, name) VALUES ('repair-print', 'Fixture print company') RETURNING id
+         )
+         INSERT INTO businesses(organization_id, context_key, label, short_label, access_mode, modules)
+         SELECT id, 'repair_print', 'Fixture print', 'Print', 'membership', '["graduation"]' FROM organization
+         RETURNING id, organization_id, context_key`
+    );
+    const remind = async () => {
+        const id = await quote([DIPLOMA], { eventDate: kyivDay(1), createdBy: null, businessContext: business.context_key });
+        await sync(id, business.context_key);
+        await ops().dispatchDuePrintReminders({ query: db, businessContext: business.context_key });
+        return (await quoteStates(id)).find(state => state.automation_key === ops().AUTOMATION_PRINT);
+    };
+    const nobody = await remind();
+    assert.deepEqual(sent, []);
+    assert.deepEqual([nobody.state, nobody.not_ready_reason, Boolean(nobody.task_id)], ['blocked', 'no_telegram_recipient', true]);
+
+    await db.query("INSERT INTO organization_memberships(organization_id, user_id, role) VALUES ($1, $2, 'member')", [business.organization_id, other.id]);
+    await db.query("INSERT INTO business_memberships(organization_id, business_id, user_id, role) VALUES ($1, $2, $3, 'art_director')",
+        [business.organization_id, business.id, other.id]);
+    await remind();
+    assert.ok(sent.length > 0);
+    assert.deepEqual([...new Set(sent.map(String))], ['700002'], 'only its own art director');
+});
+
 dbTest('a graduation task without a named person goes to the manager on shift', async () => {
     const { missingRoster, printReminder, capsulePrep } = (await sync(await quote([DIPLOMA, CAPSULE], { createdBy: null }))).tasks;
     for (const task of [missingRoster, printReminder, capsulePrep]) {

@@ -1289,6 +1289,27 @@ body.dark-mode .chat-bubble-username.role-cashier {
     }
 }
 
+/* A tablet with the CRM menu open: menu, chat list and chat side by side leave the text box a few letters wide. */
+@media (min-width:769px) and (max-width:1000px) and (min-height:501px) {
+    html:not([data-crm-sidebar="rail"]) .chat-layout {
+        --chat-sidebar-width: 280px;
+    }
+
+    html:not([data-crm-sidebar="rail"]) .chat-input-row > :is(#chatFileBtn, #chatEmojiToggle) {
+        display: none;
+    }
+
+    html:not([data-crm-sidebar="rail"]) .chat-plus-menu .chat-plus-narrow {
+        display: flex;
+    }
+
+    html:not([data-crm-sidebar="rail"]) .chat-input-row .chat-input[placeholder="Написати повідомлення..."]::placeholder {
+        font-size: 14px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+}
+
 /* Little height is left above the keyboard: the text box grows less and the quote and the file take
    one low line each (one line together where they fit), so «Надіслати» stays on the screen. */
 @media (max-width:768px), (max-height:500px) {
@@ -7118,9 +7139,10 @@ body:has(#authServiceWorkerUpdatePrompt) .toast-container {
     top: calc(var(--update-prompt-top) + 76px);
 }
 
-@media (max-width: 374px) {
+/* On a phone the buttons of the notice go to a second line. */
+@media (max-width: 480px) {
     body:has(#authServiceWorkerUpdatePrompt) .toast-container {
-        top: calc(var(--update-prompt-top) + 112px);
+        top: calc(var(--update-prompt-top) + 98px);
     }
 }
 /* ==== end of stream D ==== */

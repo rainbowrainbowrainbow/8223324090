@@ -1359,12 +1359,14 @@ router.put('/messages/:id', async (req, res) => {
             return res.status(403).json({ error: '📢 Цей канал тільки для оголошень, тому редагувати в ньому повідомлення не можна.' });
         }
         if (await respondIfChatBlocked(original.channel_id, userId, res)) return;
-        const msg = await chat.editMessage(messageId, userId, content.trim());
-        if (!msg) return res.status(403).json({ error: 'Це повідомлення не можна редагувати.' });
+        const edited = await chat.editMessage(original, userId, content.trim());
+        if (!edited) return res.status(403).json({ error: 'Це повідомлення не можна редагувати.' });
+        const msg = edited.message;
 
         broadcastToChannel(msg.channelId, 'chat:edit', {
             channelId: msg.channelId,
-            message: msg
+            message: msg,
+            unmentionedUserIds: edited.unmentionedUserIds
         });
 
         res.json(msg);

@@ -314,6 +314,13 @@ Object.assign(CHECKS, {
             await page.waitForTimeout(200);
             assert.equal(await page.locator('#chatMentionJump').isVisible(), false);
             assert.deepEqual(await rows(), ['2']);
+            // The author edits the mention out: the sign goes without opening that chat.
+            const edited = (people) => live(page, 'chat:edit', { channelId: 2, message: { id: 2001, channelId: 2, content: 'без згадки' }, unmentionedUserIds: people });
+            await edited([3]);
+            await page.waitForTimeout(200);
+            assert.deepEqual(await rows(), ['2'], 'somebody else was taken out');
+            await edited([ME]);
+            await page.waitForFunction(() => !document.querySelector('.chat-channel-mention'));
         }
     },
 

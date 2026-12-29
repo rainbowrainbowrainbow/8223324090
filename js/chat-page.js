@@ -9985,6 +9985,8 @@
         var channelId = payload.channelId != null ? payload.channelId : (message && message.channelId);
         var edited = message || { id: payload.messageId, content: payload.content };
         _noteChannelEdit(channelId, edited);
+        // The edit took this person's mention out, so nothing calls them there any more.
+        if ((payload.unmentionedUserIds || []).some(function (id) { return String(id) === String(_currentUserId); })) _mentionsSeen([edited.id]);
         if (!_currentChannel || String(channelId) !== String(_currentChannel.id)) return;
         _applyMessageEdit(edited.id, edited.content, edited.editedAt);
     }

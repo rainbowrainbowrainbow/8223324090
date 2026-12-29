@@ -1063,7 +1063,7 @@ async function dispatchDuePrintReminders(options = {}) {
         if (!context) continue;
         const businessContext = context.businessContext;
         const rosterReady = isRosterReady(context);
-        const artDirector = await resolveFirstUserByRoles(query, ['art_director']);
+        const artDirector = await resolveFirstUserByRoles(query, ['art_director'], businessContext);
         let chatId = null;
         if (artDirector?.id) {
             const tg = await query.query(
@@ -1075,7 +1075,8 @@ async function dispatchDuePrintReminders(options = {}) {
             );
             chatId = tg.rows[0]?.telegram_chat_id || null;
         }
-        if (!chatId) chatId = await getConfiguredChatId();
+        // The configured chat belongs to the park: another company's graduation stays with its own people and its task.
+        if (!chatId && businessContext === DEFAULT_BUSINESS_CONTEXT) chatId = await getConfiguredChatId();
         if (!chatId) {
             await upsertAutomationState(query, context.quote.id, AUTOMATION_PRINT, {
                 bookingId: context.bookingId,

@@ -118,10 +118,10 @@ describe('chat send paths deliver any text as written (routes over the real chat
             })))]);
         }
         if (/^INSERT INTO chat_polls/i.test(text)) return answer([{ id: 1, question: params[2] }]);
-        if (/^UPDATE chat_messages SET content = \$1/i.test(text)) {
+        if (/^WITH edited AS \( UPDATE chat_messages SET content = \$1/i.test(text)) {
             const row = state.messages.find(message => message.id === Number(params[1]));
             row.content = params[0];
-            return answer([row]);
+            return answer([{ ...row, unmentioned_user_ids: [] }]);
         }
         if (/FROM chat_messages\b/i.test(text) && params.length === 1) {
             return answer(state.messages.filter(message => message.id === Number(params[0])));

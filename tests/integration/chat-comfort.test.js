@@ -37,6 +37,28 @@ test('unread mentions and a quoted part', async t => {
             assert.deepEqual(await mentions(a), []);
         });
 
+        await t.test('an edit takes a mention out, and only that one', async () => {
+            const both = await post(root, channelId, { content: `Synthetic @${a.username} and @${b.username}` });
+            const listed = async actor => (await mentions(actor)).some(item => item.id === both.id);
+            assert.deepEqual([await listed(a), await listed(b)], [true, true]);
+            const edit = content => api(root, 'PUT', `${chat}/messages/${both.id}`, { content });
+            assert.equal((await edit(`Synthetic, @${a.username} and @${b.username}!`)).status, 200);
+            assert.deepEqual([await listed(a), await listed(b)], [true, true], 'another wording keeps both');
+            assert.equal((await edit(`Synthetic @${b.username}`)).status, 200);
+            assert.deepEqual([await listed(a), await listed(b)], [false, true]);
+            assert.equal((await edit(`Synthetic @${a.username}`)).status, 200);
+            assert.deepEqual([await listed(a), await listed(b)], [false, false], 'an edit calls nobody anew');
+        });
+
+        await t.test('first presses of «Написати» at once open one dialog for everybody', async () => {
+            const answers = await Promise.all(Array.from({ length: 12 }, (_, i) => (
+                i % 2 ? api(a, 'POST', chat + '/dm', { targetUserId: b.id }) : api(b, 'POST', chat + '/dm', { targetUserId: a.id }))));
+            assert.deepEqual(answers.map(item => item.status), Array(12).fill(200));
+            assert.equal(new Set(answers.map(item => item.data.id)).size, 1);
+            const { rows } = await db.query('SELECT user_id FROM chat_channel_members WHERE channel_id = $1 ORDER BY user_id', [answers[0].data.id]);
+            assert.deepEqual(rows.map(row => Number(row.user_id)), [Number(a.id), Number(b.id)].sort((x, y) => x - y));
+        });
+
         await t.test('a quoted part must be in the original, and leaves with it', async () => {
             const original = await post(root, channelId, { content: 'Synthetic one. Synthetic SECRET two!' });
             const read = async id => (await api(b, 'GET', `${chat}/channels/${channelId}/messages`)).data.find(row => row.id === id);
@@ -140,6 +162,13 @@ test('unread mentions and a quoted part', async t => {
             assert.deepEqual(called.metadata, { silent: true });
             const plain = await post(root, channelId, { content: 'Synthetic змінам' });
             assert.deepEqual(await mentioned(plain.id), []);
+            const named = await post(root, channelId, { content: `Synthetic @зміна @${a.username} @${b.username}` });
+            assert.deepEqual((await mentioned(named.id)).sort(), [a.id, b.id].map(Number).sort());
+            const edit = content => api(root, 'PUT', `${chat}/messages/${named.id}`, { content });
+            assert.equal((await edit('Synthetic @зміна')).status, 200);
+            assert.deepEqual(await mentioned(named.id), [b.id], 'the shift is still called, a person off it is not');
+            assert.equal((await edit('Synthetic')).status, 200);
+            assert.deepEqual(await mentioned(named.id), []);
         });
     } finally {
         await db.end();

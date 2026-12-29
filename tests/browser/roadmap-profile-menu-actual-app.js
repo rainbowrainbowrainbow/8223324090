@@ -89,10 +89,31 @@ async function run() {
             await page.locator('.rm-item h4').getByText('Стара 1', { exact: true }).first().waitFor();
             await page.waitForTimeout(1100);
             await shot(page, 'map');
-            assert.ok(await page.evaluate(() => {
+            const fits = () => page.evaluate(() => {
                 const map = document.getElementById('roadmap');
-                return map.scrollWidth <= map.clientWidth;
-            }), 'no sideways scrolling');
+                return map.scrollWidth <= map.clientWidth
+                    && [...map.querySelectorAll('.rm-item, .rm-sheet-head, .rm-nav-item')].every(node => node.scrollWidth <= node.clientWidth + 1);
+            });
+            assert.ok(await fits(), 'no sideways scrolling');
+
+            const huge = JSON.parse(roadmap('Велика'));
+            huge.extra = 'ї'.repeat(600 * 1024);
+            await upload(page, JSON.stringify(huge));
+            await page.getByText('Файл завеликий: карта має бути до 1 МБ.').waitFor();
+            await page.waitForTimeout(300);
+            await page.locator('.rm-tool-note').scrollIntoViewIfNeeded();
+            await shot(page, 'too-large');
+            const long = JSON.parse(roadmap('Довга'));
+            long.sections[0].title = 'Д'.repeat(80);
+            long.sections[0].items[0].title = 'Щ'.repeat(120);
+            long.sections[0].items[0].text = 'ж'.repeat(300);
+            await upload(page, JSON.stringify(long));
+            await page.getByText('Карту оновлено.').waitFor();
+            await page.locator('.rm-sheet').first().scrollIntoViewIfNeeded();
+            await page.evaluate(() => { document.querySelector('.rm-sheet').scrollIntoView(); });
+            await page.waitForTimeout(1100);
+            await shot(page, 'long-word');
+            assert.ok(await fits(), 'a very long word does not widen the map');
 
             // Back closes only the roadmap; the page stays, and the next opening works the same.
             for (const close of [() => page.goBack(), () => page.locator('.rm-close').click(), () => page.keyboard.press('Escape')]) {

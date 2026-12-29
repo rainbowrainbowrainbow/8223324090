@@ -979,10 +979,10 @@ async function queryUpcomingBirthdayRows(businessContext, days) {
     return legacyResult.rows;
 }
 
-// Children manual review: list/export ambiguous legacy child rows without changing data.
 // Calls before a child's birthday; the switch and the rules live in services/birthdayCalls.js.
 router.use('/birthday-calls', require('./birthday-calls'));
 
+// Children manual review: list/export ambiguous legacy child rows without changing data.
 router.get('/children-review', requireAction('customers.children.review'), requireChildrenReviewExport, async (req, res) => {
     try {
         const businessContext = ensureBusinessContext(req, res);

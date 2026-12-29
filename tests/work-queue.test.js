@@ -130,6 +130,11 @@ function createFakePool() {
             const text = String(sql).replace(/\s+/g, ' ').trim();
             queries.push({ text, params });
 
+            // The router first asks whether the record is of the selected business.
+            if (/^SELECT 1 FROM (conversations|tasks) record WHERE record\.id = \$1 AND COALESCE\(record\.business_context/i.test(text)) {
+                return { rows: params[1] === 'event_genix' ? [{ '?column?': 1 }] : [] };
+            }
+
             if (/FROM users/i.test(text) && /ORDER BY COALESCE\(NULLIF\(name, ''\), username\), id/i.test(text)) {
                 return { rows: [
                     { id: 20, username: 'manager-user', name: 'manager user', role: 'manager' },
@@ -725,7 +730,8 @@ describe('work queue endpoint', () => {
 
         const pickerQuery = queries.find(q => /FROM users/i.test(q.text) && /ORDER BY COALESCE\(NULLIF\(name, ''\), username\), id/i.test(q.text));
         assert.ok(pickerQuery, 'reply owner picker should use a dedicated active-user lookup');
-        assert.match(pickerQuery.text, /role = ANY\(\$1::text\[\]\)/i);
+        assert.match(pickerQuery.text, /= ANY\(\$1::text\[\]\)/i);
+        assert.equal(pickerQuery.params[1], 'event_genix', 'only people of the selected business');
         assert.ok(pickerQuery.params[0].includes('manager'));
         assert.ok(!pickerQuery.text.includes('password_hash'));
     });
@@ -991,7 +997,7 @@ describe('work queue endpoint', () => {
 
         const ownerLookup = queries.find(q => /FROM users/i.test(q.text) && /COALESCE\(is_active, true\) = true/i.test(q.text) && q.params[0] === 30);
         assert.ok(ownerLookup);
-        assert.match(ownerLookup.text, /role = ANY\(\$2::text\[\]\)/i);
+        assert.match(ownerLookup.text, /= ANY\(\$2::text\[\]\)/i);
         assert.ok(ownerLookup.params[1].includes('manager'));
         const ownerUpdate = queries.find(q => /UPDATE conversations/i.test(q.text) && /SET reply_owner_user_id =/i.test(q.text));
         assert.ok(ownerUpdate, 'reply owner reassignment must update typed owner field');

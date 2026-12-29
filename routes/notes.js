@@ -5,10 +5,11 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { requireAction } = require('../middleware/auth');
+const { includesParkRecords, requireParkRecords } = require('../middleware/businessScopeGuard');
 const { createLogger } = require('../utils/logger');
 const {
     NOTE_HEAD_MAX, noteTextSql, normalizeNoteText, canUseNoteChannel, loadNoteChannelIds,
-    isChannelNote, loadOwnNote, shapeNote, emitChannelNoteEvent
+    isChannelNote, loadBoardNoteAudience, loadOwnNote, shapeNote, emitChannelNoteEvent
 } = require('../services/channelNotes');
 const { positiveId } = require('../services/parkChatAccess');
 const { assignableOwnerById, shiftOwnerFields } = require('../services/shiftTaskOwner');
@@ -17,6 +18,7 @@ function getTaskEngine() { return require('../services/taskEngine'); }
 
 const NOT_FOUND = { error: 'Не знайдено' };
 const CHANNEL_DENIED = { error: 'Нотатки доступні лише учасникам цього чату.', code: 'note_channel_forbidden' };
+const BOARD_DENIED = { error: 'Спільні нотатки доступні лише в ПАРК.', code: 'park_records_only' };
 const CHANNEL_NOTES_LIMIT = 300;
 
 function serverError(res, label, err) {
@@ -44,16 +46,18 @@ router.get('/', requireAction('notes.use'), async (req, res) => {
             return res.json(result.rows.map(row => shapeNote(row, userId)));
         }
         const userRole = req.user.role || '';
+        const board = await loadBoardNoteAudience(pool, req);
         const result = await pool.query(
             `SELECT qn.*, ${noteTextSql('qn')} AS note_text, COALESCE(u.name, u.username) AS author_name
              FROM quick_notes qn LEFT JOIN users u ON u.id = qn.user_id
              WHERE CASE WHEN qn.channel_id IS NULL
-                     THEN qn.user_id = $1 OR qn.is_shared = true
-                        OR (qn.visible_to_depts IS NOT NULL AND $2 = ANY(qn.visible_to_depts))
+                     THEN qn.user_id = $1 OR ($4::boolean AND NOT (qn.user_id = ANY($5::integer[]))
+                        AND (qn.is_shared = true
+                            OR (qn.visible_to_depts IS NOT NULL AND $2 = ANY(qn.visible_to_depts))))
                    WHEN qn.is_shared = true THEN qn.channel_id = ANY($3::integer[])
                    ELSE qn.user_id = $1 END
              ORDER BY qn.pinned DESC, qn.updated_at DESC LIMIT 100`,
-            [userId, userRole, await loadNoteChannelIds(pool, req)]
+            [userId, userRole, await loadNoteChannelIds(pool, req), board.open, board.foreignAuthors]
         );
         res.json(result.rows.map(row => shapeNote(row, userId)));
     } catch (err) {
@@ -71,6 +75,9 @@ router.post('/', requireAction('notes.use'), async (req, res) => {
         const channelId = hasChannel ? positiveId(channel_id) : null;
         if (hasChannel && !channelId) return res.status(400).json({ error: 'Invalid channel ID' });
         if (channelId && !await canUseNoteChannel(pool, req, channelId)) return res.status(403).json(CHANNEL_DENIED);
+        if (!channelId && (is_shared || visible_to_depts?.length) && !includesParkRecords(req)) {
+            return res.status(403).json(BOARD_DENIED);
+        }
         const userId = req.user.id || req.user.userId;
         const result = await pool.query(
             `INSERT INTO quick_notes (user_id, text, full_text, is_shared, visible_to_depts, channel_id)
@@ -162,6 +169,8 @@ router.put('/:id/pin', requireAction('notes.use'), async (req, res) => {
 // ============================================================
 
 // POST /api/notes/meeting — create meeting note
+router.use(['/meeting', '/meetings'], requireParkRecords());
+
 router.post('/meeting', requireAction('notes.use'), async (req, res) => {
     try {
         const { title, summary, content, meetingDate, durationMinutes, participants, channelId, actionItems } = req.body;

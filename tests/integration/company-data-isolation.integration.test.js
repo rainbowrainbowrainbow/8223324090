@@ -6,18 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
-
-// Moves an account of the fixture from Park to the other company, or gives it both.
-async function placeActors(f, { foreign = [], both = [] }) {
-    await f.db.query('UPDATE business_memberships SET business_id = $1 WHERE user_id = ANY($2)', [f.dar.id, foreign.map(a => a.id)]);
-    await f.db.query("UPDATE users SET business_contexts = '{dar}', default_business_context = 'dar' WHERE id = ANY($1)", [foreign.map(a => a.id)]);
-    await f.db.query('DELETE FROM employee_profiles WHERE user_id = ANY($1)', [foreign.map(a => a.id)]);
-    for (const actor of both) {
-        await f.db.query(`INSERT INTO business_memberships (organization_id, business_id, user_id, role)
-            SELECT organization_id, $1, user_id, role FROM business_memberships WHERE user_id = $2 AND business_id = $3`,
-        [f.dar.id, actor.id, f.park.id]);
-    }
-}
+const { placeActors } = require('../helpers/two-companies');
 
 test('accounts are seen and changed only by managers of their company', async t => {
     const f = await createParkWorkFixture(['director', 'director', 'director', 'manager', 'manager', 'manager']);

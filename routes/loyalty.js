@@ -9,9 +9,11 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { authenticateToken, canUseAction, requireAction, requirePageCapability, userHasAnyRole } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { redactRevenueFieldKeys } = require('../services/revenueAccessPolicy');
 
-const { businessContextFromRequest, requireBusinessContext } = require('../services/businessContext');
+const { businessContextFromRequest, pushBusinessScopeCondition, requireBusinessContext, requireBusinessScope,
+    requireWritableBusinessScope, resolveBusinessScope } = require('../services/businessContext');
 const promo = require('../services/promotions');
 const log = createLogger('Loyalty');
 const directory = requirePageCapability('/promos');
@@ -71,6 +73,15 @@ async function validateProposal(req,res,next) {
     next();
 }
 
+// Customers of the selected business; changes need one active business.
+function customerScope(req, res, next) {
+    const scope = resolveBusinessScope(req);
+    const allowed = req.method === 'GET'
+        ? requireBusinessScope(req, res, scope) : requireWritableBusinessScope(req, res, scope);
+    if (!allowed) return;
+    req.loyaltyScope = scope;
+    next();
+}
 
 function hasOwnBodyField(req, field) {
     return Object.prototype.hasOwnProperty.call(req.body || {}, field);
@@ -138,6 +149,7 @@ function validTierDiscount(value) {
 // All loyalty routes require authentication
 router.use(authenticateToken);
 router.use('/promos', scoped);
+router.use('/tiers', requireParkRecords({ sharedRead: true }));
 router.post('/promos/quote', apply, async (req,res) => {
     const {code,category,bookingId,originalPrice,eligiblePrice,customerId,items,admissionTicket,discountCodes}=req.body;
     try {
@@ -312,7 +324,7 @@ router.delete('/tiers/:id', requireLoyaltyDelete, async (req, res) => {
 
 // GET /api/loyalty/customers — Get customers with loyalty info, paginated + segment filter
 // Customer cards carry contacts, so they need the same access as the Clients page (Т10-06).
-router.get('/customers', requirePageCapability('/customers'), async (req, res) => {
+router.get('/customers', requirePageCapability('/customers'), customerScope, async (req, res) => {
     try {
         const page = Math.max(1, parseInt(req.query.page) || 1);
         const limit = Math.min(Math.max(1, parseInt(req.query.limit) || 20), 100);
@@ -320,9 +332,10 @@ router.get('/customers', requirePageCapability('/customers'), async (req, res) =
         const segment = req.query.segment; // new | loyal | vip | premium
 
         // X-11: archived customers stay out of the loyalty list.
-        const conditions = ['c.archived_at IS NULL'];
         const params = [];
-        let idx = 1;
+        const business = pushBusinessScopeCondition(params, req.loyaltyScope, 'c');
+        const conditions = ['c.archived_at IS NULL', business];
+        let idx = 2;
 
         if (segment) {
             conditions.push(`lt.name = $${idx++}`);
@@ -343,8 +356,9 @@ router.get('/customers', requirePageCapability('/customers'), async (req, res) =
             `SELECT COALESCE(lt.name, 'none') AS tier, COUNT(*)::int AS total
              FROM customers c
              LEFT JOIN loyalty_tiers lt ON c.loyalty_tier_id = lt.id
-             WHERE c.archived_at IS NULL
-             GROUP BY 1`
+             WHERE c.archived_at IS NULL AND ${business}
+             GROUP BY 1`,
+            params.slice(0, 1)
         );
         const tierCounts = Object.fromEntries(tierResult.rows.map(row => [row.tier, row.total]));
         const orderBy = canUseAction(req.user, 'view_revenue')
@@ -378,7 +392,7 @@ router.get('/customers', requirePageCapability('/customers'), async (req, res) =
 // ─── RECALCULATE ─────────────────────────────────────────────────────────────
 
 // POST /api/loyalty/recalculate — Recalculate all customers' loyalty tiers
-router.post('/recalculate', requireLoyaltyRevenue, async (req, res) => {
+router.post('/recalculate', requireLoyaltyRevenue, customerScope, async (req, res) => {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -390,8 +404,10 @@ router.post('/recalculate', requireLoyaltyRevenue, async (req, res) => {
         const tiers = tiersResult.rows;
 
         // Get all customers
+        const params = [];
         const customersResult = await client.query(
-            'SELECT id, total_bookings, total_spent FROM customers'
+            `SELECT id, total_bookings, total_spent FROM customers
+             WHERE ${pushBusinessScopeCondition(params, req.loyaltyScope)}`, params
         );
 
         let updated = 0;

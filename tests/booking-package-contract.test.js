@@ -3974,7 +3974,7 @@ test('banquet terms numeric defaults are seeded through price rules without over
     }
 
     assert.match(centerRoute, /router\.get\('\/prices'/);
-    assert.match(centerRoute, /SELECT \* FROM price_rules ORDER BY category, code/);
+    assert.match(centerRoute, /SELECT pr\.\* FROM price_rules pr WHERE \$\{priceRuleScopeSql\(req, params\)\} ORDER BY pr\.category, pr\.code/);
     assert.match(centerRoute, /router\.put\('\/prices\/:code'/);
     assert.match(centerRoute, /UPDATE price_rules SET/);
 });

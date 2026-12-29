@@ -6,11 +6,13 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { requireAction, authenticateToken } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 
 const log = createLogger('Workers');
 
 // All worker routes require authentication
 router.use(authenticateToken);
+router.use(requireParkRecords());
 
 // GET /api/workers — list all worker roles
 router.get('/', async (req, res) => {

@@ -5,6 +5,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { canUseAction } = require('../middleware/auth');
+const { includesParkRecords } = require('../middleware/businessScopeGuard');
 const { createLogger } = require('../utils/logger');
 const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { getKyivDate, getKyivDateStr } = require('../services/booking');
@@ -16,7 +17,7 @@ const {
     pushBusinessScopeCondition
 } = require('../services/businessContext');
 
-const { noteTextSql, loadNoteChannelIds, isChannelNote, loadOwnNote, emitChannelNoteEvent } = require('../services/channelNotes');
+const { noteTextSql, loadNoteChannelIds, isChannelNote, loadBoardNoteAudience, loadOwnNote, emitChannelNoteEvent } = require('../services/channelNotes');
 
 const log = createLogger('Board');
 
@@ -133,13 +134,15 @@ router.get('/stats', async (req, res) => {
 // GET /api/board/notes — user's notes + shared notes; a channel note only for its channel's members
 router.get('/notes', async (req, res) => {
     try {
+        const board = await loadBoardNoteAudience(pool, req);
         const result = await pool.query(
             `SELECT qn.id, ${noteTextSql('qn')} AS text, qn.is_shared, qn.created_at, u.name as author
              FROM quick_notes qn LEFT JOIN users u ON qn.user_id = u.id
              WHERE CASE WHEN qn.is_shared = true AND qn.channel_id IS NOT NULL THEN qn.channel_id = ANY($2::integer[])
-                   ELSE qn.user_id = $1 OR qn.is_shared = true END
+                   ELSE qn.user_id = $1 OR (qn.is_shared = true AND $3::boolean
+                       AND NOT (qn.user_id = ANY($4::integer[]))) END
              ORDER BY qn.created_at DESC LIMIT 20`,
-            [req.user.id, await loadNoteChannelIds(pool, req)]
+            [req.user.id, await loadNoteChannelIds(pool, req), board.open, board.foreignAuthors]
         );
         res.json(result.rows);
     } catch (err) {
@@ -159,10 +162,11 @@ router.post('/notes', async (req, res) => {
         // Shared notes only for manager+
         const SHARED_ROLES = ['creator', 'director', 'vice_director', 'senior_manager', 'manager'];
         const canShare = SHARED_ROLES.includes(req.user.role);
+        const shared = canShare && includesParkRecords(req);
 
         const result = await pool.query(
             'INSERT INTO quick_notes (user_id, text, is_shared) VALUES ($1, $2, $3) RETURNING id, text, is_shared, created_at',
-            [req.user.id, text.trim(), canShare ? !!isShared : false]
+            [req.user.id, text.trim(), shared ? !!isShared : false]
         );
         res.json(result.rows[0]);
     } catch (err) {
@@ -180,6 +184,14 @@ router.delete('/notes/:id', async (req, res) => {
         // A note kept in a chat belongs to its author; the board's wider delete is for board notes.
         if (note.rows[0].channel_id && !await loadOwnNote(pool, req, id)) {
             return res.status(404).json({ error: 'Замітку не знайдено' });
+        }
+
+        // Another person's note must be one the board shows to this reader.
+        if (note.rows[0].user_id !== req.user.id) {
+            const board = await loadBoardNoteAudience(pool, req);
+            if (!board.open || board.foreignAuthors.includes(Number(note.rows[0].user_id))) {
+                return res.status(404).json({ error: 'Замітку не знайдено' });
+            }
         }
 
         // Only note owner or creator/director can delete

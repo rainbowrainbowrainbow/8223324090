@@ -20,6 +20,7 @@ const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { canUseAction, pageCapabilityDecision, requireAction, requirePageCapability, authenticateToken } = require('../middleware/auth');
+const { includesParkRecords, requireParkRecords } = require('../middleware/businessScopeGuard');
 const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { businessBookingSql, businessBookingIdSql } = require('../services/financeQaReadScope');
@@ -342,7 +343,8 @@ router.get('/overview', async (req, res) => {
             getKpiSnapshot(weekStart, today),
             getKpiSnapshot(monthStart, today),
             // Workers
-            pool.query('SELECT id, name, display_name, type, purpose, is_active, updated_at FROM worker_roles ORDER BY created_at').catch(err => { log.warn('Worker roles fetch failed', err.message); return { rows: [] }; }),
+            pool.query('SELECT id, name, display_name, type, purpose, is_active, updated_at FROM worker_roles WHERE $1::boolean ORDER BY created_at',
+                [includesParkRecords(req)]).catch(err => { log.warn('Worker roles fetch failed', err.message); return { rows: [] }; }),
             // Tasks stats: open/overdue truth for the operational center.
             pool.query(`SELECT
                 COUNT(*) FILTER (WHERE ${taskCompletedSql('t')} AND COALESCE(t.completed_at, t.updated_at, t.created_at)::date >= $1::date) AS done,
@@ -407,7 +409,7 @@ router.get('/overview', async (req, res) => {
 // ==========================================
 // GET /api/center/workers — workers with live status
 // ==========================================
-router.get('/workers', async (req, res) => {
+router.get('/workers', requireParkRecords({ emptyRead: () => ({ success: true, workers: [] }) }), async (req, res) => {
     try {
         const workersResult = await pool.query(
             'SELECT * FROM worker_roles ORDER BY created_at LIMIT 500'
@@ -539,10 +541,35 @@ router.post('/tickets/:code/tariffs', requireCenterSettings, requireCenterRevenu
 // LEGACY PRICE RULES CRUD
 // ==========================================
 
-// GET /api/center/prices — all price rules
-router.get('/prices', requireCenterRevenue, async (req, res) => {
+// A price rule belongs to the business of its linked product; a rule without a product belongs to Park.
+function priceRuleScopeSql(req, params) {
+    const scope = resolveBusinessScope(req);
+    return `(SELECT ${pushBusinessScopeCondition(params, scope, 'scope_product')}
+        FROM (SELECT 1) one LEFT JOIN products scope_product ON scope_product.id = pr.product_id)`;
+}
+
+async function requirePriceRuleScope(req, res, next) {
     try {
-        const result = await pool.query('SELECT * FROM price_rules ORDER BY category, code');
+        const scope = resolveBusinessScope(req);
+        if (!requireBusinessScope(req, res, scope)) return;
+        if (!req.params.code) return next();
+        const params = [req.params.code];
+        const { rows: [rule] } = await pool.query(
+            `SELECT ${priceRuleScopeSql(req, params)} AS allowed FROM price_rules pr WHERE pr.code = $1`, params);
+        if (rule && !rule.allowed) return res.status(404).json({ success: false, error: 'Ціну не знайдено' });
+        next();
+    } catch (err) {
+        log.error('Price rule scope error', err);
+        res.status(500).json({ success: false, error: 'Помилка сервера' });
+    }
+}
+
+// GET /api/center/prices — all price rules
+router.get('/prices', requireCenterRevenue, requirePriceRuleScope, async (req, res) => {
+    try {
+        const params = [];
+        const result = await pool.query(
+            `SELECT pr.* FROM price_rules pr WHERE ${priceRuleScopeSql(req, params)} ORDER BY pr.category, pr.code`, params);
         res.json({ success: true, prices: result.rows });
     } catch (err) {
         if (err.message.includes('does not exist')) return res.json({ success: true, prices: [] });
@@ -554,6 +581,9 @@ router.get('/prices', requireCenterRevenue, async (req, res) => {
 // GET /api/center/prices/positions — product catalog positions with price-rule linkage
 router.get('/prices/positions', requireCenterRevenue, async (req, res) => {
     try {
+        const scope = resolveBusinessScope(req);
+        if (!requireBusinessScope(req, res, scope)) return;
+        const params = [];
         const result = await pool.query(`
             SELECT
                 p.id AS product_id,
@@ -573,9 +603,9 @@ router.get('/prices/positions', requireCenterRevenue, async (req, res) => {
                 pr.updated_by
             FROM products p
             LEFT JOIN price_rules pr ON pr.product_id = p.id
-            WHERE p.is_active = true
+            WHERE p.is_active = true AND ${pushBusinessScopeCondition(params, scope, 'p')}
             ORDER BY p.category, p.sort_order, p.name
-        `);
+        `, params);
 
         const positions = result.rows.map(row => ({
             productId: row.product_id,
@@ -617,7 +647,7 @@ router.get('/prices/positions', requireCenterRevenue, async (req, res) => {
 });
 
 // GET /api/center/prices/:code — single price rule
-router.get('/prices/:code', requireCenterRevenue, async (req, res) => {
+router.get('/prices/:code', requireCenterRevenue, requirePriceRuleScope, async (req, res) => {
     try {
         const result = await pool.query('SELECT * FROM price_rules WHERE code = $1', [req.params.code]);
         if (result.rows.length === 0) return res.status(404).json({ success: false, error: 'Ціну не знайдено' });
@@ -635,7 +665,7 @@ function centerWholeValue(value, max = 2147483647) {
 
 // PUT /api/center/prices/:code — update price (senior_manager+)
 // v20.9.25: syncs price to products table if product_id is linked
-router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, async (req, res) => {
+router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, requirePriceRuleScope, async (req, res) => {
     const client = await pool.connect();
     try {
         const { name, unit, category, description, effectiveFrom, productId } = req.body;
@@ -668,7 +698,9 @@ router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, async (re
         await client.query('BEGIN');
 
         if (hasProductLinkUpdate && productId) {
-            const productExists = await client.query('SELECT id FROM products WHERE id = $1', [productId]);
+            const productParams = [productId];
+            const productExists = await client.query(`SELECT id FROM products
+                WHERE id = $1 AND ${pushBusinessScopeCondition(productParams, resolveBusinessScope(req))}`, productParams);
             if (productExists.rows.length === 0) {
                 await client.query('ROLLBACK');
                 return res.status(400).json({ success: false, error: 'Програму для привʼязки не знайдено' });
@@ -766,7 +798,7 @@ router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, async (re
 });
 
 // v33.3: GET /api/center/prices/:code/history — price change history
-router.get('/prices/:code/history', requireCenterRevenue, async (req, res) => {
+router.get('/prices/:code/history', requireCenterRevenue, requirePriceRuleScope, async (req, res) => {
     try {
         const result = await pool.query(
             'SELECT * FROM price_history WHERE price_code = $1 ORDER BY changed_at DESC LIMIT 50',
@@ -780,7 +812,7 @@ router.get('/prices/:code/history', requireCenterRevenue, async (req, res) => {
 });
 
 // POST /api/center/prices — create new price rule (senior_manager+)
-router.post('/prices', requireCenterPrices, requireCenterRevenue, async (req, res) => {
+router.post('/prices', requireCenterPrices, requireCenterRevenue, requireParkRecords(), async (req, res) => {
     try {
         const { code, name, unit, category, description } = req.body;
         const value = req.body.value === undefined ? undefined : centerWholeValue(req.body.value);
@@ -803,7 +835,7 @@ router.post('/prices', requireCenterPrices, requireCenterRevenue, async (req, re
 });
 
 // DELETE /api/center/prices/:code — delete price rule (senior_manager+)
-router.delete('/prices/:code', requireCenterPrices, requireCenterRevenue, async (req, res) => {
+router.delete('/prices/:code', requireCenterPrices, requireCenterRevenue, requirePriceRuleScope, async (req, res) => {
     try {
         const result = await pool.query('DELETE FROM price_rules WHERE code = $1 RETURNING code', [req.params.code]);
         if (result.rows.length === 0) return res.status(404).json({ success: false, error: 'Ціну не знайдено' });
@@ -820,6 +852,8 @@ router.delete('/prices/:code', requireCenterPrices, requireCenterRevenue, async 
 // ==========================================
 
 // GET /api/center/report — last daily report
+router.use('/report', requireParkRecords({ emptyRead: () => ({ success: true, report: null }) }));
+
 router.get('/report', async (req, res) => {
     try {
         const result = await pool.query(
@@ -977,6 +1011,8 @@ router.get('/clients/:id/bookings', async (req, res) => {
 // REVENUE GOALS (v19.9)
 // ==========================================
 
+router.use('/goals', requireParkRecords({ emptyRead: () => ({ success: true, goals: null }) }));
+
 router.get('/goals', requireCenterRevenue, async (req, res) => {
     try {
         const result = await pool.query("SELECT value FROM settings WHERE key = 'center_revenue_goals'");
@@ -1061,9 +1097,9 @@ router.get('/briefing', async (req, res) => {
                 FROM staff_schedule ss
                 JOIN staff s ON ss.staff_id = s.id
                 WHERE ss.date::date >= $1::date AND ss.date::date <= $2::date AND s.department = 'animators'
-                  AND ss.status IN ('working', 'remote')
+                  AND ss.status IN ('working', 'remote') AND $3::boolean
                 ORDER BY ss.date, ss.shift_start
-            `, [from, to]).catch(() => ({ rows: [] }))
+            `, [from, to, includesParkRecords(req)]).catch(() => ({ rows: [] }))
         ]);
 
         const bookings = bookingsRes.rows;
@@ -1238,10 +1274,10 @@ router.get('/operations/today', async (req, res) => {
                       )
                   )
                   AND ss.status IN ('working', 'remote')
-                  AND COALESCE(s.is_active, true) = true
+                  AND COALESCE(s.is_active, true) = true AND $3::boolean
                 ORDER BY ss.shift_start ASC NULLS LAST, s.department ASC, s.name ASC
                 LIMIT 200
-            `, [today, yesterday]).catch(err => {
+            `, [today, yesterday, includesParkRecords(req)]).catch(err => {
                 log.warn('Operations center staff schedule read failed', err.message);
                 return { rows: [] };
             }),

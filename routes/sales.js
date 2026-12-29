@@ -5,6 +5,8 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { requireAction, authenticateToken } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
+const { pushBusinessScopeCondition, resolveBusinessScope } = require('../services/businessContext');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { createLogger } = require('../utils/logger');
 
@@ -15,6 +17,7 @@ const requireBookingEdit = requireAction('edit_booking');
 // GET /api/sales/call-script — active call script
 // v39.8: Security — require authentication
 router.use(authenticateToken);
+router.use(requireParkRecords());
 router.get('/call-script', async (req, res) => {
     try {
         const result = await pool.query(
@@ -55,7 +58,7 @@ router.post('/booking-upsells', requireBookingEdit, requireSalesRevenue, async (
         const visibleBooking = await client.query(
             `SELECT b.id
              FROM bookings b
-             WHERE b.id = $1
+             WHERE b.id = $1 AND ${pushBusinessScopeCondition(bookingParams, resolveBusinessScope(req), 'b')}
                ${bookingScope.sql}
              LIMIT 1`,
             bookingParams
@@ -93,7 +96,7 @@ router.get('/booking-upsells/:bookingId', requireSalesRevenue, async (req, res) 
             `SELECT bu.*
              FROM booking_upsells bu
              JOIN bookings b ON b.id = bu.booking_id
-             WHERE bu.booking_id = $1
+             WHERE bu.booking_id = $1 AND ${pushBusinessScopeCondition(params, resolveBusinessScope(req), 'b')}
                ${bookingScope.sql}
              ORDER BY bu.added_at`,
             params
@@ -112,14 +115,16 @@ router.get('/program-reviews/:programName', async (req, res) => {
         const limit = Math.min(Math.max(1, parseInt(req.query.limit, 10) || 3), 20);
         const programName = decodeURIComponent(req.params.programName);
 
+        const params = [programName, limit];
         const result = await pool.query(
             `SELECT b.program_name, b.date, b.kids_count
              FROM bookings b
              WHERE b.program_name = $1
                AND b.status IN ('confirmed', 'completed')
+               AND ${pushBusinessScopeCondition(params, resolveBusinessScope(req), 'b')}
              ORDER BY b.date DESC
              LIMIT $2`,
-            [programName, limit]
+            params
         );
 
         res.json({
@@ -151,10 +156,12 @@ router.get('/free-slots', async (req, res) => {
         }
 
         // Check which weekends have bookings
+        const params = [weekends];
         const bookedResult = await pool.query(
             `SELECT DISTINCT date FROM bookings
-             WHERE date = ANY($1) AND status NOT IN ('cancelled', 'deleted')`,
-            [weekends]
+             WHERE date = ANY($1) AND status NOT IN ('cancelled', 'deleted')
+               AND ${pushBusinessScopeCondition(params, resolveBusinessScope(req))}`,
+            params
         );
         const bookedDates = new Set(bookedResult.rows.map(r => r.date));
 

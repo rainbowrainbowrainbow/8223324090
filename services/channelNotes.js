@@ -16,6 +16,9 @@ const { resolveCapability } = require('./accountAccessPolicy');
 const { legacyBusinessSurfaceAccess } = require('./legacyBusinessSurface');
 const { canRequestParkWorkModule } = require('./parkWorkModuleAccess');
 const { positiveId, canReadParkChatChannel, loadReadableParkChatChannelIds } = require('./parkChatAccess');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { loadAccountBusinesses } = require('./accountBusinessScope');
+const { includesParkRecords } = require('../middleware/businessScopeGuard');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('ChannelNotes');
@@ -57,6 +60,15 @@ async function loadNoteChannelIds(db, req) {
 // Only a shared channel note has an audience; a private note belongs to its author alone.
 function isChannelNote(note) {
     return note?.is_shared === true && positiveId(note.channel_id) !== null;
+}
+
+// Shared notes without a channel are the board of Park. People who work only in another
+// business neither read nor write it, and their older shared notes are not shown there.
+async function loadBoardNoteAudience(db, req) {
+    if (!includesParkRecords(req)) return { open: false, foreignAuthors: [] };
+    const foreignAuthors = [...await loadAccountBusinesses(db)]
+        .filter(([, businesses]) => !businesses.has(DEFAULT_BUSINESS_CONTEXT)).map(([id]) => id);
+    return { open: true, foreignAuthors };
 }
 
 // The author's own note. A channel note also needs current membership of its channel.
@@ -109,6 +121,7 @@ module.exports = {
     canUseNoteChannel,
     loadNoteChannelIds,
     isChannelNote,
+    loadBoardNoteAudience,
     loadOwnNote,
     shapeNote,
     emitChannelNoteEvent

@@ -320,6 +320,9 @@ async function remindedNames(pool, month, day) {
 
 test('Telegram never names a hidden copy: child removed or birthday corrected after the cleanup', { timeout: 60000 }, async t => {
     const { pool } = await createDatabase(t);
+    // The reminders also ask the birthday call queue who must never be called.
+    await pool.query('CREATE TABLE users (id INT PRIMARY KEY); ALTER TABLE customers ADD COLUMN instagram TEXT');
+    await pool.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/520_birthday_calls.sql'), 'utf8'));
     await addChild(pool, 1); await addChild(pool, 1, { lead: 11 });
     await cleanChildDuplicates(pool, APPROVED);
     assert.deepEqual(await remindedNames(pool, 1, 2), [1, 1], 'once on the day and once a week before');

@@ -12,7 +12,7 @@ let searchLastQuery = '';
 let searchApiError = '';
 let searchApiRunId = 0;
 
-const SEARCH_ENTITY_ORDER = ['assistant', 'navigation', 'bookings', 'customers', 'tasks', 'staff'];
+const SEARCH_ENTITY_ORDER = ['assistant', 'navigation', 'customers', 'bookings', 'tasks', 'staff', 'messages'];
 
 const SEARCH_GROUP_LABELS = {
     assistant: 'Помічник',
@@ -20,7 +20,8 @@ const SEARCH_GROUP_LABELS = {
     bookings: 'Бронювання',
     customers: 'Клієнти',
     tasks: 'Задачі',
-    staff: 'Команда'
+    staff: 'Команда',
+    messages: 'Повідомлення в чатах'
 };
 
 const SEARCH_TYPE_LABELS = {
@@ -30,7 +31,8 @@ const SEARCH_TYPE_LABELS = {
     booking: 'Бронювання',
     customer: 'Клієнти',
     task: 'Задачі',
-    staff: 'Команда'
+    staff: 'Команда',
+    message: 'Чат'
 };
 
 const SEARCH_TYPE_COLORS = {
@@ -40,7 +42,8 @@ const SEARCH_TYPE_COLORS = {
     booking: 'var(--primary)',
     customer: '#8B5CF6',
     task: '#F59E0B',
-    staff: '#10B981'
+    staff: '#10B981',
+    message: '#0EA5E9'
 };
 
 const SEARCH_GROUP_TITLES = {
@@ -385,7 +388,8 @@ function normalizeApiResults(results) {
         bookings: Array.isArray(results.bookings) ? results.bookings : [],
         customers: Array.isArray(results.customers) ? results.customers : [],
         tasks: Array.isArray(results.tasks) ? results.tasks : [],
-        staff: Array.isArray(results.staff) ? results.staff : []
+        staff: Array.isArray(results.staff) ? results.staff : [],
+        messages: Array.isArray(results.messages) ? results.messages : []
     };
 }
 
@@ -499,12 +503,7 @@ function resultGroupFor(item) {
 function buildFlatResults() {
     searchFlatResults = [];
     if (!searchResults) return;
-    for (const key of ['assistant', 'navigation']) {
-        const items = searchResults[key];
-        if (Array.isArray(items)) searchFlatResults.push(...items);
-    }
-    const order = ['bookings', 'customers', 'tasks', 'staff'];
-    for (const key of order) {
+    for (const key of SEARCH_ENTITY_ORDER) {
         const items = searchResults[key];
         if (Array.isArray(items)) searchFlatResults.push(...items);
     }

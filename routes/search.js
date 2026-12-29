@@ -14,6 +14,7 @@ router.use((req, res, next) => installRevenueResponseShaper(
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
+const { searchOwnMessages } = require('../services/globalMessageSearch');
 const { buildTaskVisibilityScope } = require('../services/taskPolicy');
 const { appendTaskBusinessScopeSql } = require('../services/taskBusinessScope');
 const {
@@ -79,7 +80,7 @@ router.get('/', async (req, res) => {
         const canSearchStaff = businessContext === DEFAULT_BUSINESS_CONTEXT && canAccessPage(req.user, '/staff');
 
         // Search across visible bookings/tasks and page-authorized CRM surfaces.
-        const [bookings, customers, tasks, staff] = await Promise.all([
+        const [bookings, customers, tasks, staff, messages] = await Promise.all([
             pool.query(`
                 SELECT b.id, b.date, b.time, b.label, b.program_name, b.status, b.line_id, b.group_name, b.price
                 FROM bookings b
@@ -120,7 +121,13 @@ router.get('/', async (req, res) => {
                   AND (name ILIKE $1 OR phone ILIKE $1 OR position ILIKE $1)
                 ORDER BY name
                 LIMIT $2
-            `, [pattern, limit]) : Promise.resolve({ rows: [] })
+            `, [pattern, limit]) : Promise.resolve({ rows: [] }),
+
+            // The chat is an addition here: its failure must not take away customers and bookings.
+            searchOwnMessages(pool, req.user, q, businessContext).catch(err => {
+                log.error('Search in messages failed:', err.message);
+                return [];
+            })
         ]);
 
         res.json({
@@ -168,7 +175,8 @@ router.get('/', async (req, res) => {
                     subtitle: [r.position, r.department, r.phone].filter(Boolean).join(' | '),
                     href: `/staff?highlight=${encodeURIComponent(r.id)}`,
                     meta: { department: r.department, roleType: r.role_type }
-                }))
+                })),
+                messages
             },
             query: q,
             meta: {
@@ -180,7 +188,7 @@ router.get('/', async (req, res) => {
                 linkedRouteParity: 'exact-visible-result-or-no-result',
                 businessContext
             },
-            total: bookings.rows.length + customers.rows.length + tasks.rows.length + staff.rows.length
+            total: bookings.rows.length + customers.rows.length + tasks.rows.length + staff.rows.length + messages.length
         });
     } catch (err) {
         log.error('Search error:', err.message);

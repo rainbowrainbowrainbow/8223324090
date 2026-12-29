@@ -1529,6 +1529,8 @@ async function searchMessages(userId, query, channelId, filters = {}) {
     } else if (filters.type === 'mentions') {
         extraFilters += " AND cm.content ~ '@\\w+'";
     }
+    if (filters.skipAutomatic) extraFilters += ` AND NOT ${quietMessageSql('cm', '$1')}`;
+    params.push(filters.limit || 50);
 
     const result = await pool.query(`
         SELECT cm.*, u.username, u.name AS display_name,
@@ -1543,7 +1545,7 @@ async function searchMessages(userId, query, channelId, filters = {}) {
           AND (cm.expires_at IS NULL OR cm.expires_at > NOW())
           AND ${visibleCardSql('cm', '$1')}
         ORDER BY cm.created_at DESC
-        LIMIT 50
+        LIMIT $${params.length}
     `, params);
     return result.rows.map(row => ({
         ...mapMessageRow(row),

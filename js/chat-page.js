@@ -1257,6 +1257,25 @@
         }
     }
 
+    // The search of the CRM leads to one message. It leaves the address at once: a reload opens just the chat.
+    function _takeUrlMessage() {
+        try {
+            var url = new URL(window.location.href);
+            var hit = {
+                id: _toPositiveId(url.searchParams.get('messageId')),
+                channelId: _toPositiveId(url.searchParams.get('channelId')),
+                seq: _toPositiveId(url.searchParams.get('seq')),
+                threadRootId: _toPositiveId(url.searchParams.get('threadRootId'))
+            };
+            if (!hit.id) return null;
+            ['messageId', 'seq', 'threadRootId'].forEach(function (name) { url.searchParams.delete(name); });
+            window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+            return hit.channelId ? hit : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
     // The address always names the open conversation, so a reload, a bookmark or a copied
     // address returns to it. The entry is replaced, not added: Back belongs to ChatLayers.
     var _urlFollowsChat = false;
@@ -6674,7 +6693,9 @@
             var assistantChannel = await _ensureAssistantDialogChannelFromBridge(_channels);
             var initialChannel = assistantChannel || _resolveInitialChannelTarget(_channels);
             if (initialChannel) {
+                var linked = _takeUrlMessage();
                 await _selectChannel(initialChannel);
+                if (linked && String(linked.channelId) === String(initialChannel.id)) await _openSearchHit(linked);
             } else {
                 _renderDialogEmptyState(_getInitialDialogEmptyState(_channels));
             }

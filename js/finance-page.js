@@ -4268,7 +4268,12 @@ function openDebtPayment(bookingId, trigger = null) {
         showNotification('Недостатньо прав для керування фінансовими транзакціями', 'error');
         return;
     }
-    debtPayment = { bookingId: debt.bookingId, debtAmount: Number(debt.debtAmount), scope: financeActorBusinessKey(), busy: false };
+    const exact = debt.amountScale === 2;
+    const field = document.getElementById('debtPaymentAmount');
+    field.type = exact ? 'text' : 'number';
+    field.inputMode = exact ? 'decimal' : 'numeric';
+    field.min = field.step = exact ? '0.01' : '1';
+    debtPayment = { bookingId: debt.bookingId, requestId: exact ? crypto.randomUUID() : undefined, debtAmount: Number(debt.debtAmount), scope: financeActorBusinessKey(), busy: false };
     const today = financeToday();
     document.getElementById('debtPaymentBooking').textContent =
         `${debt.label || debt.programName || debt.bookingId} · ${formatDate(debt.date)} · борг ${formatMoney(debt.debtAmount)}`;
@@ -4296,10 +4301,12 @@ async function submitDebtPayment(event) {
     if (!payment || payment.busy) return;
     const showError = text => { document.getElementById('debtPaymentError').textContent = text; };
     const amountText = document.getElementById('debtPaymentAmount').value.trim();
-    const amount = /^\d{1,10}$/.test(amountText) ? Number(amountText) : 0;
+    const validAmount = payment.requestId ? /^\d{1,10}(?:[.,]\d{1,2})?$/ : /^\d{1,10}$/;
+    const amount = validAmount.test(amountText) ? Number(amountText.replace(',', '.')) : 0;
     const paymentMethod = document.getElementById('debtPaymentMethod').value;
     const date = document.getElementById('debtPaymentDate').value;
-    if (amount < 1) return showError('Вкажіть суму цілим числом гривень.');
+    if (amount <= 0) return showError(payment.requestId
+        ? 'Введіть додатну суму з точністю до копійок.' : 'Вкажіть суму цілим числом гривень.');
     if (amount > payment.debtAmount) return showError(`Сума більша за борг (${formatMoney(payment.debtAmount)}).`);
     if (!paymentMethod) return showError('Виберіть, як отримали гроші.');
     if (!date || date > financeToday()) return showError('Вкажіть день, коли отримали гроші. Він не може бути в майбутньому.');
@@ -4312,7 +4319,7 @@ async function submitDebtPayment(event) {
     let finished = false;
     try {
         const saved = await apiRequest('POST', `/api/finance/debts/${encodeURIComponent(payment.bookingId)}/mark-paid`,
-            { amount, paymentMethod, date, expectedDebt: payment.debtAmount });
+            { amount, paymentMethod, date, expectedDebt: payment.debtAmount, requestId: payment.requestId });
         if (!saved) return;
         showNotification(`Оплату ${formatMoney(amount)} записано`);
         finished = true;

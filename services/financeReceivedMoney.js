@@ -79,6 +79,8 @@ function receivedMovementsSql(ref) {
         WHERE r.money_refund_status = 'refunded' AND ${realOrderSql}`;
 }
 
+// Sum only already normalized monetary fields, keeping whole kopecks between additions.
+const addUah = (x, y) => (Math.round(x * 100) + Math.round(y * 100)) / 100;
 const hryvnias = minor => Math.round(Number(minor || 0)) / 100;
 
 /** Received money of a period, by day and by payment method. */
@@ -113,7 +115,7 @@ async function readReceivedMoney(client, { from, to, scope }) {
 async function readHeldBookings(client, { from, to, scope }) {
     const { rows } = await client.query(`
         SELECT b.date::date::text AS date, b.date::date > ${KYIV_TODAY_SQL} AS planned,
-            COALESCE(SUM(b.price), 0)::bigint AS total, COUNT(*)::int AS count
+            COALESCE(SUM(b.price), 0) AS total, COUNT(*)::int AS count
         FROM bookings b
         WHERE ${businessBookingSql('b')} AND ${contextSql('b.business_context', '$3')}
           AND b.date::date >= $1::date AND b.date::date <= $2::date
@@ -124,10 +126,10 @@ async function readHeldBookings(client, { from, to, scope }) {
     for (const row of rows) {
         const total = Number(row.total);
         if (row.planned) {
-            result.plannedTotal += total;
+            result.plannedTotal = addUah(result.plannedTotal, total);
             result.plannedCount += row.count;
         } else {
-            result.total += total;
+            result.total = addUah(result.total, total);
             result.count += row.count;
             result.daily.push({ date: row.date, total });
         }
@@ -166,11 +168,11 @@ async function readMoneySummary(client, period) {
         if (!days.has(date)) days.set(date, { date, held: 0, received: 0 });
         return days.get(date);
     };
-    for (const row of held.daily) day(row.date).held += row.total;
-    for (const row of other.daily) day(row.date).held += row.total;
+    for (const row of held.daily) day(row.date).held = addUah(day(row.date).held, row.total);
+    for (const row of other.daily) day(row.date).held = addUah(day(row.date).held, row.total);
     for (const row of received.daily) day(row.date).received += row.total;
     return {
-        held: held.total + other.total,
+        held: addUah(held.total, other.total),
         heldCount: held.count + other.count,
         bookingsHeld: held.total,
         bookingsHeldCount: held.count,

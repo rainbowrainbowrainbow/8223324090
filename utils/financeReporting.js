@@ -64,8 +64,14 @@ function buildForecastSummary(rows, period) {
         const week = weeks.get(weekStart);
         for (const [field, totalField] of Object.entries(fields)) {
             row[field] = Number(source[field] || 0);
-            week[field] += row[field];
-            totals[totalField] += row[field];
+            if (field.endsWith('_count')) {
+                week[field] += row[field];
+                totals[totalField] += row[field];
+            } else {
+                const minor = Math.round(100 * row[field]);
+                week[field] = (Math.round(100 * week[field]) + minor) / 100;
+                totals[totalField] = (Math.round(100 * totals[totalField]) + minor) / 100;
+            }
         }
         daily.push(row);
     }

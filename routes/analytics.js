@@ -317,7 +317,7 @@ async function loadProductSalesData(query = {}, user = null, businessScope = nul
                 ${PRODUCT_SALES_NAME_SQL} AS name,
                 ${PRODUCT_SALES_CATEGORY_SQL} AS category,
                 COUNT(*)::int AS count,
-                COALESCE(SUM(COALESCE(b.price, 0)), 0)::int AS revenue,
+                COALESCE(SUM(COALESCE(b.price, 0)), 0)::float8 AS revenue,
                 ROUND(COALESCE(AVG(NULLIF(COALESCE(b.price, 0), 0)), 0))::int AS avg_price
             FROM bookings b
             LEFT JOIN products p ON p.id = NULLIF(b.program_id, '')
@@ -532,7 +532,7 @@ router.get('/overview', async (req, res) => {
             // Bookings — current
             pool.query(`
                 SELECT
-                    COALESCE(SUM(CASE WHEN b.status='confirmed' THEN b.price ELSE 0 END), 0)::int AS revenue,
+                    COALESCE(SUM(CASE WHEN b.status='confirmed' THEN b.price ELSE 0 END), 0)::float8 AS revenue,
                     COUNT(*)::int AS total,
                     COUNT(*) FILTER (WHERE b.status='confirmed')::int AS confirmed,
                     COUNT(*) FILTER (WHERE b.status='preliminary')::int AS preliminary,
@@ -545,7 +545,7 @@ router.get('/overview', async (req, res) => {
             // Bookings — previous
             pool.query(`
                 SELECT
-                    COALESCE(SUM(CASE WHEN b.status='confirmed' THEN b.price ELSE 0 END), 0)::int AS revenue,
+                    COALESCE(SUM(CASE WHEN b.status='confirmed' THEN b.price ELSE 0 END), 0)::float8 AS revenue,
                     COUNT(*)::int AS total,
                     COALESCE(ROUND(AVG(b.price)), 0)::int AS avg_check
                 FROM bookings b WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
@@ -670,7 +670,7 @@ router.get('/charts', async (req, res) => {
         const [dailyBookings, dailyExpenses, topPrograms, topCategories, weekdayLoad, customerSegments, money] = await Promise.all([
             // Daily bookings
             pool.query(`
-                SELECT date, COUNT(*)::int AS count, COALESCE(SUM(price), 0)::int AS revenue
+                SELECT date, COUNT(*)::int AS count, COALESCE(SUM(price), 0)::float8 AS revenue
                 FROM bookings b WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
                 AND b.linked_to IS NULL AND b.status = 'confirmed'
                 AND ${dailyBookingsBusiness}
@@ -690,7 +690,7 @@ router.get('/charts', async (req, res) => {
                     CASE WHEN pinata_mode = 'client' THEN 'Клієнтська піньята (послуга)' ELSE program_name END AS program_name,
                     CASE WHEN pinata_mode = 'client' THEN 'custom' ELSE category END AS category,
                     COUNT(*)::int AS count,
-                    COALESCE(SUM(price), 0)::int AS revenue
+                    COALESCE(SUM(price), 0)::float8 AS revenue
                 FROM bookings b WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
                 AND b.linked_to IS NULL AND b.status = 'confirmed'
                 AND ${topProgramsBusiness}
@@ -701,7 +701,7 @@ router.get('/charts', async (req, res) => {
             // Expense categories
             pool.query(`
                 SELECT fc.name, fc.icon, fc.color,
-                    COALESCE(SUM(ft.amount), 0)::int AS total
+                    COALESCE(SUM(ft.amount), 0)::float8 AS total
                 FROM finance_transactions ft
                 JOIN finance_categories fc ON ft.category_id = fc.id
                 WHERE ft.date::date >= $1::date AND ft.date::date <= $2::date
@@ -712,7 +712,7 @@ router.get('/charts', async (req, res) => {
             // Day-of-week load
             pool.query(`
                 SELECT EXTRACT(ISODOW FROM date::date)::int AS dow,
-                    COUNT(*)::int AS count, COALESCE(SUM(price), 0)::int AS revenue
+                    COUNT(*)::int AS count, COALESCE(SUM(price), 0)::float8 AS revenue
                 FROM bookings b WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
                 AND b.linked_to IS NULL AND b.status = 'confirmed'
                 AND ${weekdayLoadBusiness}
@@ -802,7 +802,7 @@ router.get('/comparison', async (req, res) => {
                 const { params, businessCondition } = scopedParams(businessScope, 'b', [metricFrom, metricTo]);
                 const visibility = getVisibleBookingScope(req.user, params, 'b');
                 return pool.query(`
-                    SELECT COALESCE(SUM(CASE WHEN b.status='confirmed' THEN b.price ELSE 0 END), 0)::int AS val
+                    SELECT COALESCE(SUM(CASE WHEN b.status='confirmed' THEN b.price ELSE 0 END), 0)::float8 AS val
                     FROM bookings b
                     WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
                       AND b.linked_to IS NULL AND b.status != 'cancelled'
@@ -929,7 +929,7 @@ router.get('/conversion', async (req, res) => {
                 b.created_by AS manager,
                 COUNT(*)::int AS total_bookings,
                 COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed,
-                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS revenue,
+                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::float8 AS revenue,
                 COALESCE(ROUND(AVG(CASE WHEN b.status = 'confirmed' THEN b.price END)), 0)::int AS avg_check
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
@@ -1245,7 +1245,7 @@ router.get('/bookings', async (req, res) => {
         const [totalsR, byProgramR, byDayR, byCategoryR, byWeekdayR] = await Promise.all([
             pool.query(`
                 SELECT COUNT(*)::int AS total,
-                       COALESCE(SUM(b.price), 0)::int AS revenue,
+                       COALESCE(SUM(b.price), 0)::float8 AS revenue,
                        ROUND(COALESCE(AVG(b.price), 0))::int AS avg_check,
                        COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed,
                        COUNT(*) FILTER (WHERE b.status = 'preliminary')::int AS preliminary
@@ -1259,7 +1259,7 @@ router.get('/bookings', async (req, res) => {
                     CASE WHEN pinata_mode = 'client' THEN 'Клієнтська піньята (послуга)' ELSE program_name END AS name,
                     CASE WHEN pinata_mode = 'client' THEN 'SERV' ELSE program_code END AS code,
                     CASE WHEN pinata_mode = 'client' THEN 'custom' ELSE category END AS category,
-                       COUNT(*)::int AS count, COALESCE(SUM(b.price), 0)::int AS revenue
+                       COUNT(*)::int AS count, COALESCE(SUM(b.price), 0)::float8 AS revenue
                 FROM bookings b WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
                 AND b.status != 'cancelled' AND b.linked_to IS NULL
                 AND ${byProgramBusiness}
@@ -1267,7 +1267,7 @@ router.get('/bookings', async (req, res) => {
                 GROUP BY 1, 2, 3 ORDER BY revenue DESC LIMIT 15
             `, byProgramParams),
             pool.query(`
-                SELECT b.date, COUNT(*)::int AS count, COALESCE(SUM(b.price), 0)::int AS revenue
+                SELECT b.date, COUNT(*)::int AS count, COALESCE(SUM(b.price), 0)::float8 AS revenue
                 FROM bookings b WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
                 AND b.status != 'cancelled' AND b.linked_to IS NULL
                 AND ${byDayBusiness}
@@ -1276,7 +1276,7 @@ router.get('/bookings', async (req, res) => {
             `, byDayParams),
             pool.query(`
                 SELECT CASE WHEN pinata_mode = 'client' THEN 'custom' ELSE category END AS category,
-                       COUNT(*)::int AS count, COALESCE(SUM(b.price), 0)::int AS revenue
+                       COUNT(*)::int AS count, COALESCE(SUM(b.price), 0)::float8 AS revenue
                 FROM bookings b WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
                 AND b.status != 'cancelled' AND b.linked_to IS NULL AND b.category IS NOT NULL
                 AND ${byCategoryBusiness}
@@ -1285,7 +1285,7 @@ router.get('/bookings', async (req, res) => {
             `, byCategoryParams),
             pool.query(`
                 SELECT EXTRACT(ISODOW FROM b.date::date)::int AS dow, COUNT(*)::int AS count,
-                       COALESCE(SUM(b.price), 0)::int AS revenue
+                       COALESCE(SUM(b.price), 0)::float8 AS revenue
                 FROM bookings b WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
                 AND b.status != 'cancelled' AND b.linked_to IS NULL
                 AND ${byWeekdayBusiness}
@@ -1331,14 +1331,14 @@ router.get('/revenue', async (req, res) => {
         const { params: monthlyParams, businessCondition: monthlyBusiness } = scopedParams(businessScope, '', [from, to]);
         const [totalsR, byCategoryR, monthlyR] = await Promise.all([
             pool.query(`
-                SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END), 0)::int AS total_income,
+                SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END), 0)::float8 AS total_income,
                        COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END), 0)::int AS total_expense
                 FROM finance_transactions WHERE date::date >= $1::date AND date::date <= $2::date
                   AND ${totalsBusiness}
             `, totalsParams),
             pool.query(`
                 SELECT fc.name AS category, fc.type, fc.icon, fc.color,
-                       COUNT(*)::int AS count, COALESCE(SUM(ft.amount), 0)::int AS total
+                       COUNT(*)::float8 AS count, COALESCE(SUM(ft.amount), 0)::float8 AS total
                 FROM finance_transactions ft
                 LEFT JOIN finance_categories fc ON ft.category_id = fc.id
                 WHERE ft.date::date >= $1::date AND ft.date::date <= $2::date
@@ -1347,7 +1347,7 @@ router.get('/revenue', async (req, res) => {
             `, byCategoryParams),
             pool.query(`
                 SELECT TO_CHAR(date::date, 'YYYY-MM') AS month,
-                       COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END), 0)::int AS income,
+                       COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END), 0)::float8 AS income,
                        COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END), 0)::int AS expense
                 FROM finance_transactions WHERE date::date >= $1::date AND date::date <= $2::date
                   AND ${monthlyBusiness}

@@ -65,6 +65,7 @@ const {
     mapCustomerChildRow,
     isCustomerChildrenStorageMissing
 } = require('../services/customerChildren');
+const { resolveChildrenReview } = require('../services/customerChildrenReview');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     businessContextFromRequest,
@@ -1078,7 +1079,10 @@ router.post('/children-review/:customerId/resolve', requireAction('customers.chi
                 return res.status(400).json({ error: 'children must be an array' });
             }
             children = req.body.children
-                .map((child, index) => normalizeChildInput(child, index, { requireName: true }))
+                .map((child, index) => {
+                    const answer = normalizeChildInput(child, index, { requireName: true });
+                    return answer && { ...answer, id: Number(child.id) || null };
+                })
                 .filter(Boolean);
             await assertNoNewFutureBirthday(children);
         } catch (err) {
@@ -1142,60 +1146,10 @@ router.post('/children-review/:customerId/resolve', requireAction('customers.chi
         }
 
         const resolvedSourceIds = sourceResult.rows.map(row => Number(row.id));
-        // Only the rows shown in this review are replaced; children confirmed earlier stay.
-        const sourceReviewPayload = {
-            status: 'resolved',
-            superseded: true,
-            resolved_at: reviewedAt,
-            resolved_by: reviewedBy,
-            replacement_count: children.length,
-            review_note: reviewNote,
-            original_preserved: true
-        };
-        await client.query(
-            `UPDATE customer_children
-             SET source_payload = jsonb_set(
-                     source_payload,
-                     '{manual_review}',
-                     COALESCE(source_payload->'manual_review', '{}'::jsonb) || $3::jsonb,
-                     true
-                 ),
-                 updated_at = NOW()
-             WHERE id = ANY($1::bigint[])
-               AND business_context = $2`,
-            [resolvedSourceIds, businessContext, JSON.stringify(sourceReviewPayload)]
-        );
-
-        for (const [index, child] of children.entries()) {
-            await client.query(
-                `INSERT INTO customer_children (
-                    business_context, customer_id, lead_id, booking_id, name, birthday, age_snapshot, note,
-                    source_kind, source_payload, sort_order, dietary_tags, dietary_note
-                 )
-                 VALUES ($1, $2, NULL, NULL, $3, $4, $5, $6, 'manual_review', $7::jsonb, $8, $9::text[], $10)`,
-                [
-                    businessContext,
-                    customerId,
-                    child.name,
-                    child.birthday,
-                    child.ageSnapshot,
-                    child.note,
-                    JSON.stringify({
-                        source: 'customer_children_manual_review',
-                        copy_rule: 'manual_review_resolution',
-                        reviewed_at: reviewedAt,
-                        reviewed_by: reviewedBy,
-                        review_note: reviewNote,
-                        source_child_ids: resolvedSourceIds,
-                        input_index: index,
-                        original_preserved_in_source_rows: true
-                    }),
-                    100 + index,
-                    child.dietaryTags,
-                    child.dietaryNote
-                ]
-            );
-        }
+        // Only the rows shown in this review change; children confirmed earlier stay.
+        await resolveChildrenReview(client, {
+            customerId, businessContext, sourceIds: resolvedSourceIds, children, reviewNote, reviewedBy, reviewedAt
+        });
 
         await syncBirthdayTagsAfterCustomerSave(client, customerId, reviewedBy);
         const savedChildren = await listCustomerChildren(customerId, businessContext, { client });

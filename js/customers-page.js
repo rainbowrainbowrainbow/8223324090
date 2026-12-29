@@ -422,6 +422,7 @@ function customerChildBirthdayNeedsReview(child = {}) {
 function renderCustomerChildrenValue(customer = {}) {
     const children = customerChildrenForEdit(customer);
     if (!children.length) return '<div class="customer-children-empty">Дітей не вказано</div>';
+    const waiting = new Set((customer?.children || []).filter(child => child?.needsReview).map(child => Number(child.id)));
     return `<div class="customer-children-view" role="list">${children.map((child, index) => {
         const title = child.name || `#${index + 1}`;
         const dietaryTags = (child.dietaryTags || [])
@@ -431,6 +432,7 @@ function renderCustomerChildrenValue(customer = {}) {
         return `<div class="customer-child-card" role="listitem">
             <div class="customer-child-card-head">
                 <strong>${escapeHtml(title)}</strong>
+                ${waiting.has(child.id) && !customerChildBirthdayNeedsReview(child) ? '<span class="customer-child-review">Потрібно уточнити</span>' : ''}
             </div>
             <dl class="customer-child-facts">
                 <div>
@@ -746,6 +748,7 @@ function startChildrenReviewEditor(customerId) {
     if (!item) return;
     const sources = item.sources || [];
     const seedChildren = sources.map(source => normalizeCustomerChildForEdit({
+        id: source.id,
         name: source.name || source.originalText || '',
         birthday: source.birthday || '',
         ageSnapshot: source.ageSnapshot ?? '',
@@ -808,6 +811,7 @@ async function saveChildrenReviewEditor() {
                 sourceChildIds: editor.sourceChildIds,
                 reviewNote: document.getElementById('childrenReviewNote')?.value || editor.reviewNote || '',
                 children: children.map(child => ({
+                    id: child.id || null,
                     name: child.name,
                     birthday: child.birthday || null,
                     ageSnapshot: child.ageSnapshot === '' ? null : Number(child.ageSnapshot),

@@ -19,6 +19,7 @@ const { broadcastToChannel, sendToUser, broadcast } = require('./websocket');
 const { provisionGuardianDirectorDm } = require('./guardianDmProvisioning');
 const { callUnifiedChatCompletion, hasAnySharedAIKey, getAvailableProviders } = require('./ai-config');
 const { guardianRecipientQuery } = require('./guardianDelivery');
+const { visibleCardSql } = require('./chatCards/visibility');
 
 const log = createLogger('Guardian');
 
@@ -253,6 +254,7 @@ async function collectImportantMessages(channelId, dateStr) {
               AND cm.deleted_at IS NULL
               AND cm.is_bot = false
               AND LENGTH(cm.content) > 20
+              AND ${visibleCardSql('cm', 'NULL')}
             ORDER BY cm.created_at
         `, [channelId, dateStr]);
 

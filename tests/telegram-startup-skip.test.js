@@ -221,6 +221,10 @@ async function runStartup({ flagValue, appUrl, omniMode = 'owner-false' } = {}) 
                 return makeModule(moduleName, {
                     checkSecretSantaDraws: record('checkSecretSantaDraws'),
                 }, calls);
+            case './services/chatCards/cards':
+                return makeModule(moduleName, {
+                    checkChatEventCards: record('checkChatEventCards'),
+                }, calls);
             case './services/chatMentionLadder':
                 return makeModule(moduleName, {
                     checkChatMentionLadder: record('checkChatMentionLadder'),

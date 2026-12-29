@@ -27,6 +27,7 @@ const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('./bookingVisibility');
 const { buildCertificateCheckUrl, getCertificateEffectiveStatus } = require('./certificates');
 const { BUSINESS_CERTIFICATE_FILTER } = require('./certificateQa');
+const { notRoundTestSql } = require('./locationRoundTestMode');
 const {
     pushDefaultTimelineBusinessContext,
     timelineBusinessContextJoinSql
@@ -428,7 +429,7 @@ async function handleTasks(chatId, threadId, fromUsername) {
         if (userResult.rows.length > 0) {
             const username = userResult.rows[0].username;
             tasks = await pool.query(
-                `SELECT * FROM tasks t WHERE t.assigned_to = $1 AND (${botTaskOnDaySql('$2')} OR t.date IS NULL)
+                `SELECT * FROM tasks t WHERE ${notRoundTestSql('t')} AND t.assigned_to = $1 AND (${botTaskOnDaySql('$2')} OR t.date IS NULL)
                  AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled', 'archived')
                  ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END, t.created_at
                  LIMIT 200`,
@@ -437,7 +438,7 @@ async function handleTasks(chatId, threadId, fromUsername) {
         } else {
             // Fallback: show all undone tasks for today
             tasks = await pool.query(
-                `SELECT * FROM tasks t WHERE ${botTaskOnDaySql('$1')}
+                `SELECT * FROM tasks t WHERE ${notRoundTestSql('t')} AND ${botTaskOnDaySql('$1')}
                  AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled', 'archived')
                  ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END, t.created_at
                  LIMIT 200`,
@@ -514,7 +515,7 @@ async function handleAllTasks(chatId, threadId) {
     try {
         const today = formatDate(getKyivNow());
         const tasks = await pool.query(
-            `SELECT * FROM tasks t WHERE (${botTaskOnDaySql('$1')} OR t.date IS NULL)
+            `SELECT * FROM tasks t WHERE ${notRoundTestSql('t')} AND (${botTaskOnDaySql('$1')} OR t.date IS NULL)
              AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled', 'archived')
              ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END,
                       t.assigned_to NULLS LAST, t.created_at

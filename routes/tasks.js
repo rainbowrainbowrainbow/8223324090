@@ -4,6 +4,7 @@
 const router = require('express').Router();
 const crypto = require('crypto');
 const { isChatMessageSource, lockChatMessageTask } = require('../services/chatMessageTask');
+const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { taskUrl } = require('../js/task-links');
 const { TASK_MODES: VALID_TASK_MODES, DEFAULT_TASK_MODE, normalizeExplicitTaskMode, effectiveTaskMode } = require('../js/task-mode-policy');
 const { effectiveTaskModeSql, taskIsPersonalSql } = require('../services/taskModeSql');
@@ -2119,7 +2120,7 @@ router.post('/dedup-cleanup', requireTaskRouteCapability('delete'), async (req, 
                     SELECT t.*, ${signature} AS duplicate_signature
                     FROM tasks t
                     WHERE COALESCE(t.status, 'todo') NOT IN ('done','archived','cancelled')
-                      AND COALESCE(trim(t.title), '') <> ''
+                      AND COALESCE(trim(t.title), '') <> '' AND ${notRoundTestSql('t')}
                       AND ${businessCondition}
                  ),
                  ranked AS (
@@ -2143,7 +2144,7 @@ router.post('/dedup-cleanup', requireTaskRouteCapability('delete'), async (req, 
                 SELECT t.*, ${signature} AS duplicate_signature
                 FROM tasks t
                 WHERE COALESCE(t.status, 'todo') NOT IN ('done','archived','cancelled')
-                  AND COALESCE(trim(t.title), '') <> ''
+                  AND COALESCE(trim(t.title), '') <> '' AND ${notRoundTestSql('t')}
                   AND ${businessCondition}
              ),
              ranked AS (
@@ -4689,7 +4690,10 @@ router.delete('/:id', requireTaskRouteCapability('delete'), async (req, res) => 
         const { id } = req.params;
         const params = [id];
         const businessCondition = appendTaskBusinessScopeSql(params, businessScope, 'tasks');
-        const result = await pool.query(`DELETE FROM tasks WHERE id = $1 ${businessCondition} RETURNING id`, params);
+        params.push(normalizeUserId(req.user) || 0);
+        const result = await pool.query(
+            `DELETE FROM tasks WHERE id = $1 ${businessCondition}
+             AND (${notRoundTestSql('tasks')} OR owner_user_id = $${params.length}) RETURNING id`, params);
         if (result.rows.length === 0) return res.status(404).json({ error: 'Task not found' });
 
         // Log deletion

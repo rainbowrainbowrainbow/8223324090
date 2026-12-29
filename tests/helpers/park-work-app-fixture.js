@@ -30,8 +30,9 @@ async function createParkWorkFixture(roles = ['waiter', 'instructor', 'hr']) {
         await db.query(`INSERT INTO business_memberships (organization_id, business_id, user_id, role, is_default)
             VALUES ($1, $2, $3, 'creator', true)`, [org.id, park.id, root.id]);
         const actors = [];
-        for (const role of roles) {
-            const username = `work.${role}.${suffix}`;
+        for (const [index, role] of roles.entries()) {
+            // A repeated role gets its own login.
+            const username = `work.${role}${roles.indexOf(role) === index ? '' : index}.${suffix}`;
             const password = crypto.randomBytes(24).toString('base64url');
             const created = await request('POST', '/api/users', { username, password, name: `Synthetic work ${role}`, role,
                 businessContexts: ['event_genix'], defaultBusinessContext: 'event_genix', activateMembership: true }, token);

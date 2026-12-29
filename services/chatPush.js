@@ -15,6 +15,7 @@ const crypto = require('node:crypto');
 
 const { createLogger } = require('../utils/logger');
 const { isSilentMessage, shortPersonName } = require('../js/chat-ui-helpers');
+const { canSeeCardMessage, mayBeLimited } = require('./chatCards/visibility');
 const { mutedSql } = require('./chatMute');
 
 const log = createLogger('ChatPush');
@@ -394,8 +395,9 @@ function createChatPush(deps = {}) {
     /**
      * Fire-and-forget push to channel members about a stored message (`content`, `contentType`, ...).
      * Mentioned members get the mention push instead of the ordinary one, also when they muted the chat.
+     * `onlyUserIds` is the whole audience of a limited message (an event card in the general chat).
      */
-    async function sendPushToChannel(channelId, senderUserId, senderName, message, { mentionedUserIds = [], urgent = false } = {}) {
+    async function sendPushToChannel(channelId, senderUserId, senderName, message, { mentionedUserIds = [], urgent = false, onlyUserIds = null } = {}) {
         if (!state.ready) return { sent: 0, reason: 'not_ready' };
         try {
             const webpush = getWebpush();
@@ -431,7 +433,10 @@ function createChatPush(deps = {}) {
             };
 
             let sent = 0;
+            const audience = onlyUserIds && new Set(onlyUserIds.map(Number));
             for (const sub of subs.rows) {
+                if (audience && !audience.has(Number(sub.user_id))) continue;
+                if (mayBeLimited(message) && !await canSeeCardMessage(pool, sub.user_id, message.id)) continue;
                 const recipient = recipients.get(Number(sub.user_id));
                 if (!recipient || !await canReadChannel(pool, recipient, id)) continue;
                 deliver(pool, webpush, sub, payloadFor(Number(sub.user_id)));

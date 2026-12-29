@@ -3,7 +3,10 @@
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { createTask } = require('./taskEngine');
+const { runLocationRoundReminders } = require('./locationRoundReminders');
+const { runLocationRounds } = require('./locationRounds');
 const { createParkScheduleDeadlineTasks } = require('./parkScheduleDeadlineTasks');
+const { runRepairReports } = require('./repairReports');
 const { buildMachineTaskControlMetaPatch } = require('./taskAutomationPolicy');
 const { DEFAULT_TASK_BUSINESS_CONTEXT } = require('./taskBusinessScope');
 const { DUTY_PROFESSIONS, SHIFT_TASK_OWNERS_ENABLED } = require('../config/shiftTaskOwners');
@@ -128,6 +131,21 @@ async function checkRecurringTasks({ db = pool, now = Date.now() } = {}) {
     if (created) log.info('Recurring tasks created', { date, count: created });
     const scheduleTasks = await createParkScheduleDeadlineTasks(db, createTask, date);
     if (scheduleTasks) log.info('Park schedule tasks created', { date, count: scheduleTasks });
+    // One failed step must not hold back the next one.
+    const step = async (name, work) => {
+        try {
+            return await work();
+        } catch (error) {
+            log.error(`${name} failed`, { code: error.code, message: error.message });
+            return 0;
+        }
+    };
+    const rounds = await step('Location rounds', () => runLocationRounds(db, createTask, {
+        now: new Date(now), onError: (error, rule) => log.error('Location round failed', { ruleId: rule.id, code: error.code, message: error.message })
+    }));
+    if (rounds) log.info('Location rounds created', { date, count: rounds });
+    await step('Location round reminders', () => runLocationRoundReminders(db, { now: new Date(now), log }));
+    await step('Repair reports', () => runRepairReports(db, { now: new Date(now), log }));
 }
 
 module.exports = { checkRecurringTasks };

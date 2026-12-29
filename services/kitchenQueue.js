@@ -89,5 +89,5 @@ function rescheduleKitchenServing(value, from, to) {
     return menu.extra;
 }
 
-module.exports = { CONTEXT, READ_ROLES, TIME_PATTERN, canRescheduleKitchenServing,
+module.exports = { CONTEXT, READ_ROLES, TIME_PATTERN, canRescheduleKitchenServing, menuPositions,
     kitchenServingChanged, projectKitchenQueue, rescheduleKitchenServing };

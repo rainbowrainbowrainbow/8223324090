@@ -561,6 +561,8 @@ async function broadcastBookingEvent(eventType, booking, excludeUserId, options 
         log.error(`Blocked ${eventType}: booking audience has no id`);
         return 0;
     }
+    // The header and the cards of the event chat are read again by whoever has them open.
+    if (_wss) require('./chatCards/cards').announceBookingSoon(booking.linkedTo || booking.linked_to || id);
     const previousBookings = Array.isArray(options.previousBooking)
         ? options.previousBooking
         : (options.previousBooking ? [options.previousBooking] : []);
@@ -666,14 +668,15 @@ async function sendToUser(userId, eventType, data) {
  * @param {object} data - Event payload
  * @param {string|null} [excludeUserId] - User ID to exclude
  */
-async function broadcastToChannel(channelId, eventType, data, excludeUserId) {
+async function broadcastToChannel(channelId, eventType, data, excludeUserId, audience = null) {
     const parsedChannelId = _parseChannelId(channelId);
     if (!parsedChannelId) return 0;
     return _dispatch({
         type: eventType, payload: data || {}, meta: { timestamp: new Date().toISOString() }
     }, {
         channelId: parsedChannelId, excludeUserId,
-        authorize: (user, snapshot) => canReceiveEvent(user, snapshot.type, snapshot.payload, { delivery: 'channel', channelId: parsedChannelId })
+        authorize: (user, snapshot) => (!audience || audience.has(Number(user.id)))
+            && canReceiveEvent(user, snapshot.type, snapshot.payload, { delivery: 'channel', channelId: parsedChannelId })
     });
 }
 

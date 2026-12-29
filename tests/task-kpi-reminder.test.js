@@ -42,6 +42,7 @@ function makeDb({ tasks, users, setting = null }) {
                             ...t,
                             owner_username: owner.username, owner_name: owner.name,
                             owner_telegram_chat_id: owner.telegram_chat_id || null,
+                            manager_user_id: manager ? t.created_by_user_id : null,
                             manager_username: manager?.username || null, manager_name: manager?.name || null,
                             manager_telegram_chat_id: manager?.telegram_chat_id || null
                         };

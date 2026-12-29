@@ -8,6 +8,7 @@
  */
 const { pool } = require('../db');
 const { checkRecurringTasks } = require('./recurringTaskWorker');
+const { notRoundTestSql } = require('./locationRoundTestMode');
 const { runAttendanceReviewTasks } = require('./attendanceReviewTasks');
 const { hasConfirmedTshirtSizes } = require('./bookingTshirtTaskSync');
 const { createBookingActionOnce } = require('./bookingTaskOccurrence');
@@ -1335,6 +1336,7 @@ async function checkTaskOverdue() {
              WHERE t.archived_at IS NULL
                AND COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'cancelled', 'archived')
                AND (t.snoozed_until IS NULL OR t.snoozed_until <= NOW())
+               AND ${notRoundTestSql('t')}
                AND ${taskWorkloadOverdueSql('t', '$1::date')}
              ORDER BY t.id
              LIMIT 500`,
@@ -1484,7 +1486,7 @@ async function checkAutoReport() {
         const tasksResult = await pool.query(
             "SELECT COUNT(*)::int AS total, SUM(CASE WHEN status='done' THEN 1 ELSE 0 END)::int AS done " +
             `FROM tasks WHERE (date = $1::text OR ($1::text)::date BETWEEN (${taskPeriodStartSql('tasks')}) AND (${taskPeriodEndSql('tasks')}))
-               AND ${reportTaskBusinessScope}`,
+               AND ${reportTaskBusinessScope} AND ${notRoundTestSql('tasks')}`,
             reportTaskParams
         );
         const taskStats = tasksResult.rows[0];

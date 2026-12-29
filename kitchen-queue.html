@@ -10,14 +10,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/base.css?v=0.86.66">
-    <link rel="stylesheet" href="/css/layout.css?v=0.86.66">
-    <link rel="stylesheet" href="/css/sidebar-aurora.css?v=0.86.66">
-    <link rel="stylesheet" href="/css/pages-shell.css?v=0.86.66">
-    <link rel="stylesheet" href="/css/modals.css?v=0.86.66">
-    <link rel="stylesheet" href="/css/dark-mode.css?v=0.86.66">
-    <link rel="stylesheet" href="/css/responsive.css?v=0.86.66">
-    <link rel="stylesheet" href="/css/page-standard.css?v=0.86.66">
+    <link rel="stylesheet" href="/css/base.css?v=0.86.67">
+    <link rel="stylesheet" href="/css/layout.css?v=0.86.67">
+    <link rel="stylesheet" href="/css/sidebar-aurora.css?v=0.86.67">
+    <link rel="stylesheet" href="/css/pages-shell.css?v=0.86.67">
+    <link rel="stylesheet" href="/css/modals.css?v=0.86.67">
+    <link rel="stylesheet" href="/css/dark-mode.css?v=0.86.67">
+    <link rel="stylesheet" href="/css/responsive.css?v=0.86.67">
+    <link rel="stylesheet" href="/css/page-standard.css?v=0.86.67">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
@@ -39,6 +39,14 @@
             display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; color: var(--std-text);
             border: 1px solid var(--std-line); border-radius: 14px; background: var(--std-card); padding: 16px;
         }
+        .queue-ready { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+        .queue-ready-at { color: var(--std-text); font-weight: 700; }
+        main.queue-shell .queue-ready button {
+            min-height: 46px; min-width: 130px; padding: 8px 18px; border: 1px solid var(--std-line); border-radius: 12px;
+            background: var(--std-field); color: var(--std-text); font: inherit; font-weight: 700; cursor: pointer;
+        }
+        main.queue-shell .queue-ready button.is-primary { border-color: transparent; background: #047857; color: #fff; }
+        main.queue-shell .queue-ready button:disabled { opacity: .65; cursor: progress; }
         .queue-time { font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
         .queue-items { grid-column: 2; padding-inline-start: 18px; margin-block: 0; }
         @media (max-width: 768px) { main.queue-shell input, main.queue-shell .queue-edit button { min-height: 44px; } }
@@ -92,15 +100,15 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="/js/ui.js?v=0.86.66"></script>
-    <script src="/js/config.js?v=0.86.66"></script>
-    <script src="/js/notification.js?v=0.86.66"></script>
-    <script src="/js/api.js?v=0.86.66"></script>
-    <script src="/js/auth.js?v=0.86.66"></script>
-    <script src="/js/push-client.js?v=0.86.66" defer></script>
-    <script src="/js/components/sidebar.js?v=0.86.66"></script>
+    <script src="/js/ui.js?v=0.86.67"></script>
+    <script src="/js/config.js?v=0.86.67"></script>
+    <script src="/js/notification.js?v=0.86.67"></script>
+    <script src="/js/api.js?v=0.86.67"></script>
+    <script src="/js/auth.js?v=0.86.67"></script>
+    <script src="/js/push-client.js?v=0.86.67" defer></script>
+    <script src="/js/components/sidebar.js?v=0.86.67"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="/js/kitchen-queue.js?v=0.86.66"></script>
-    <script src="/js/alerts.js?v=0.86.66"></script>
+    <script src="/js/kitchen-queue.js?v=0.86.67"></script>
+    <script src="/js/alerts.js?v=0.86.67"></script>
 </body>
 </html>

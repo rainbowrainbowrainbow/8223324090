@@ -1143,6 +1143,11 @@ function getTaskOwnerLabel(task = {}) {
     return taskTextValue(task.ownerLabel || task.owner_label || task.assigned_to || task.owner);
 }
 
+// «Написати» beside the person who does the task (js/chat-write.js).
+function taskOwnerWriteHtml(task = {}) {
+    return window.ChatWrite?.slotHtml({ userId: taskOwnerUserId(task), name: getTaskOwnerLabel(task) }) || '';
+}
+
 function getTaskAssignmentView(task = {}) {
     const ownerLabel = getTaskOwnerLabel(task);
     const createdBy = getTaskCreatedByLabel(task);
@@ -1601,6 +1606,7 @@ function syncTaskSurfaceVisibility(view = currentView) {
             scheduleRuleButton.hidden = taskBusinessContext() !== 'event_genix' || scope.readOnly || scope.canWrite === false
                 || typeof window.canUseAction !== 'function' || !window.canUseAction('hr.schedule.supervise');
         }
+        void syncRoundSettingsLink();
     }
     if (operationsSummary) operationsSummary.hidden = isTemplates || !supportsSubcategory(currentCategory);
     if (boardContent) boardContent.hidden = isTemplates;
@@ -2230,14 +2236,33 @@ function renderSubcategoryFilters() {
     renderTaskTaxonomyChips(host, items, 'subcat-chip', 'data-subcat', currentSubcategory);
 }
 
-// The schedule settings are rare, so on a phone the button waits under «Інструменти».
+// These settings are rare, so on a phone they wait under «Інструменти».
 function placeTaskScheduleRuleButton(phone) {
-    const button = document.getElementById('taskCenterScheduleRule');
+    const buttons = ['taskCenterRoundSettings', 'taskCenterScheduleRule'].map(id => document.getElementById(id)).filter(Boolean);
     const tools = document.getElementById('taskCenterLegacyControls');
     const actions = document.querySelector('.task-center-create-actions');
-    if (!button || !tools || !actions) return;
-    if (phone) tools.prepend(button);
-    else actions.insertBefore(button, document.getElementById('taskCenterCreateLink'));
+    if (!tools || !actions) return;
+    for (const button of buttons) {
+        if (phone) tools.prepend(button);
+        else actions.insertBefore(button, document.getElementById('taskCenterCreateLink'));
+    }
+}
+
+let roundAccess = null;
+
+// Location rounds are tested by one person, so the server says who sees the link. Only settings managers ask.
+async function syncRoundSettingsLink() {
+    const link = document.getElementById('taskCenterRoundSettings');
+    if (!link) return;
+    const possible = taskBusinessContext() === 'event_genix'
+        && typeof window.canUseAction === 'function' && window.canUseAction('manage_settings');
+    if (possible && !roundAccess) {
+        roundAccess = taskApiFetch(`${API_BASE}/location-rounds/access`, { headers: getAuthHeaders(false) })
+            .then(async response => response.ok && (await response.json()).allowed === true)
+            .catch(() => { roundAccess = null; return false; });
+    }
+    const allowed = possible && await roundAccess;
+    link.hidden = !allowed || taskBusinessContext() !== 'event_genix';
 }
 
 function taskOverviewModeActive() {
@@ -2950,7 +2975,7 @@ function renderCompactTeamRow(task) {
     const assignedShift = (task.controlMeta || task.control_meta)?.shiftAssignment;
     return `<article class="task-team-row" data-task-id="${id}" data-task-status="${escapeHtml(task.status)}">
         <button type="button" class="task-team-title" data-task-action="open-detail" data-task-id="${id}">${escapeHtml(task.title)}</button>
-        <span class="task-team-owner">${escapeHtml(owner || 'Без відповідального')}${extraAssignees ? ' · +' + extraAssignees : ''}
+        <span class="task-team-owner">${escapeHtml(owner || 'Без відповідального')}${extraAssignees ? ' · +' + extraAssignees : ''}${taskOwnerWriteHtml(task)}
             ${authorIsCoAssignee ? '<small>Я поставив · Співвиконавець</small>' : isTaskDelegatedByCurrentUser(task) ? '<small>Я доручив</small>' : ''}
             ${assignedShift?.label && assignedShift?.date ? `<small>${escapeHtml(assignedShift.label)} · ${escapeHtml(formatDateShort(assignedShift.date))}</small>` : ''}</span>
         <span class="task-team-due">${due ? `<time datetime="${due}">${escapeHtml(formatDateShort(due))}${time ? ` · ${escapeHtml(time)}` : ''}</time>` : 'Без дати'}
@@ -3550,7 +3575,7 @@ function renderTaskCard(task) {
     const escHtml = escLevel > 0 ? `<span class="escalation-dot escalation-${escLevel}" title="Ескалація: рівень ${escLevel}"></span>` : '';
 
     const assignment = getTaskAssignmentView(t);
-    const ownerHtml = `<span class="task-assignment-badge task-assignment-${escapeHtml(assignment.tone)}" title="${escapeHtml(assignment.title)}"><span class="task-assignment-dot" aria-hidden="true"></span>${escapeHtml(assignment.label)}</span>`;
+    const ownerHtml = `<span class="task-assignment-badge task-assignment-${escapeHtml(assignment.tone)}" title="${escapeHtml(assignment.title)}"><span class="task-assignment-dot" aria-hidden="true"></span>${escapeHtml(assignment.label)}</span>${taskOwnerWriteHtml(t)}`;
     const selfPersonal = isSelfCreatedPersonalTask(t);
     const selfPersonalAttrs = selfPersonal ? ' data-self-personal="true"' : '';
     const intelHtml = renderTaskIntelligence(t);

@@ -202,6 +202,20 @@ const CSS_SURFACE = [
         reason: 'Poll card and new-poll window styles, linked directly by chat.html.'
     },
     {
+        file: 'css/chat-event-cards.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Event header, sheet and live event cards, linked directly by chat.html.'
+    },
+    {
+        file: 'css/chat-write.css',
+        owner: 'chat',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'The «Написати» button beside a person, linked directly by staff.html, dashboard.html, tasks.html and profile.html.'
+    },
+    {
         file: 'css/chat-settings.css',
         owner: 'chat',
         category: 'page-scoped',
@@ -546,6 +560,13 @@ const CSS_SURFACE = [
         category: 'shared',
         status: 'active',
         reason: 'Park profile navigation, task cards and responsive disclosures.'
+    },
+    {
+        file: 'css/location-round.css',
+        owner: 'tasks',
+        category: 'shared',
+        status: 'active',
+        reason: 'Location round card, QR scan page and round settings.'
     },
     {
         file: 'css/global-task-timer.css',

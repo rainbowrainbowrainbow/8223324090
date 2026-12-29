@@ -1946,7 +1946,7 @@ router.get('/messages/:id/thread', async (req, res) => {
 router.post('/messages/:id/thread', async (req, res) => {
     try {
         const userId = getCurrentUserId(req);
-        const rootMessageId = parseInt(req.params.id, 10);
+        let rootMessageId = parseInt(req.params.id, 10);
         if (isNaN(rootMessageId)) return res.status(400).json({ error: 'Invalid parameters' });
         const content = readMessageText(req.body.content, res);
         if (content === null) return;
@@ -1956,6 +1956,8 @@ router.post('/messages/:id/thread', async (req, res) => {
         const pool = require('../db').pool;
         const rootMsg = await getMessageForChannelMember(rootMessageId, userId, res);
         if (!rootMsg) return;
+        // Threads have one level. A reply to a reply joins the thread and keeps its audience.
+        rootMessageId = rootMsg.thread_root_id || rootMessageId;
         const channelId = rootMsg.channel_id;
         const existing = await findDuplicateClientMessage(channelId, userId, clientKey);
         if (existing) return res.status(200).json(existing);

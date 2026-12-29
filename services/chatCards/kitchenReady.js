@@ -13,27 +13,43 @@ const { GROUP_RIGHTS, holds } = require('./access');
 
 const canMarkReady = user => holds(user, 'kitchen.queue.mark_ready');
 
-function servingKey(bookingId, time) {
-    return crypto.createHash('sha256').update(`serving:${bookingId}:${time}`).digest('hex').slice(0, 24);
+const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+/** What exactly was prepared: the day, the dishes and their quantities, in any order. */
+const dishesOf = (booking, items) => digest([String(booking.date).slice(0, 10),
+    items.map(({ title, quantity, servingUnit }) => JSON.stringify([title, quantity, servingUnit || ''])).sort()]);
+
+/** Names a serving for a page. Other dishes make another key, so nobody confirms what they have not seen. */
+const servingKey = (bookingId, time, dishes) => digest(['serving', bookingId, time, dishes]).slice(0, 24);
+
+function describeServings(bookings) {
+    const byId = new Map(bookings.map(booking => [booking.id, booking]));
+    return projectKitchenQueue(bookings).map(serving => {
+        const dishes = dishesOf(byId.get(serving.bookingId), serving.items);
+        return { ...serving, dishes, key: servingKey(serving.bookingId, serving.time, dishes) };
+    });
 }
 
-async function loadReadyMarks(db, bookingIds) {
+/**
+ * Servings with their «Готово». A mark counts only for the very dishes it was given for: this is compared on every
+ * read, so any way of changing a booking takes it off. Better one more press than a «Готово» nobody meant.
+ */
+async function loadServings(db, bookings) {
+    const servings = describeServings(bookings);
+    if (!servings.length) return [];
     const { rows } = await db.query(
-        'SELECT booking_id, serving_time, ready_at FROM kitchen_ready_marks WHERE booking_id = ANY($1::text[]) AND ready_at IS NOT NULL', [bookingIds]);
-    return new Map(rows.map(row => [servingKey(row.booking_id, row.serving_time), row.ready_at]));
+        'SELECT booking_id, serving_time, dishes, ready_at FROM kitchen_ready_marks WHERE booking_id = ANY($1::text[]) AND ready_at IS NOT NULL',
+        [bookings.map(booking => booking.id)]);
+    const marks = new Map(rows.map(row => [servingKey(row.booking_id, row.serving_time, row.dishes), row.ready_at]));
+    return servings.map(serving => ({ ...serving, readyAt: marks.get(serving.key) || null }));
 }
 
 /** The servings of one event for a person who may see the menu; others get none. */
 async function listServings(db, user, booking) {
     if (!holds(user, GROUP_RIGHTS.menu)) return [];
-    const servings = projectKitchenQueue([booking]);
-    if (!servings.length) return [];
-    const marks = await loadReadyMarks(db, [booking.id]);
+    const servings = await loadServings(db, [booking]);
     const canPress = canMarkReady(user) && booking.status === 'confirmed' && String(booking.date).slice(0, 10) === kyivClock().today;
-    return servings.map(({ time, items }) => {
-        const key = servingKey(booking.id, time);
-        return { key, time, items, readyAt: marks.get(key) || null, canPress };
-    });
+    return servings.map(({ key, time, items, readyAt }) => ({ key, time, items, readyAt, canPress }));
 }
 
 /**
@@ -42,9 +58,9 @@ async function listServings(db, user, booking) {
  */
 async function setServingReady(db, { user, bookings, key, ready }) {
     if (!canMarkReady(user)) return { status: 403, error: 'Позначити «Готово» може лише кухня.' };
-    const serving = projectKitchenQueue(bookings).find(item => servingKey(item.bookingId, item.time) === key);
+    const serving = describeServings(bookings).find(item => item.key === key);
     if (!serving || typeof ready !== 'boolean') return { status: 404, error: 'Видачу не знайдено. Оновіть чергу.' };
-    const { bookingId, time } = serving;
+    const { bookingId, time, dishes } = serving;
     const booking = bookings.find(row => row.id === bookingId);
     if (String(booking.date).slice(0, 10) !== kyivClock().today) {
         return { status: 409, error: '«Готово» можна натиснути лише в день свята.' };
@@ -55,9 +71,9 @@ async function setServingReady(db, { user, bookings, key, ready }) {
         await client.query('BEGIN');
         const saved = ready
             ? await client.query(
-                `INSERT INTO kitchen_ready_marks AS mark (booking_id, serving_time, ready_at, ready_by_user_id) VALUES ($1, $2, NOW(), $3)
-                 ON CONFLICT (booking_id, serving_time) DO UPDATE SET ready_at = NOW(), ready_by_user_id = $3, updated_at = NOW()
-                 WHERE mark.ready_at IS NULL RETURNING id`, [bookingId, time, user.id])
+                `INSERT INTO kitchen_ready_marks AS mark (booking_id, serving_time, dishes, ready_at, ready_by_user_id) VALUES ($1, $2, $4, NOW(), $3)
+                 ON CONFLICT (booking_id, serving_time) DO UPDATE SET dishes = $4, ready_at = NOW(), ready_by_user_id = $3, updated_at = NOW()
+                 WHERE mark.ready_at IS NULL OR mark.dishes <> $4 RETURNING id`, [bookingId, time, user.id, dishes])
             : await client.query(
                 `UPDATE kitchen_ready_marks SET ready_at = NULL, updated_at = NOW()
                   WHERE booking_id = $1 AND serving_time = $2 AND ready_at IS NOT NULL RETURNING 1`, [bookingId, time]);
@@ -85,22 +101,23 @@ async function setServingReady(db, { user, bookings, key, ready }) {
     return { status: 200, ready };
 }
 
-/** A manager moved the serving: the mark and its card follow it. */
-async function moveReadyMark(client, bookingId, from, to) {
-    // The row itself moves when the new time is free; otherwise the two marks become one.
+/**
+ * A manager moved a serving in the queue. `before` are the servings of the event with their marks, `after` is the event
+ * with the new time. «Готово» moves along; two servings that become one stay ready only when both were.
+ */
+async function moveReadyMark(client, before, after, from, to) {
+    const at = time => before.find(serving => serving.time === time);
+    const keeps = Boolean(at(from)?.readyAt) && (!at(to) || Boolean(at(to).readyAt));
+    const forget = time => client.query('DELETE FROM kitchen_ready_marks WHERE booking_id = $1 AND serving_time = $2', [after.id, time]);
+    if (!keeps) return forget(from);
+    await forget(to);
     await client.query(
-        `UPDATE kitchen_ready_marks SET serving_time = $3, updated_at = NOW() WHERE booking_id = $1 AND serving_time = $2
-            AND NOT EXISTS (SELECT 1 FROM kitchen_ready_marks taken WHERE taken.booking_id = $1 AND taken.serving_time = $3)`, [bookingId, from, to]);
-    await client.query(
-        `INSERT INTO kitchen_ready_marks AS mark (booking_id, serving_time, ready_at, ready_by_user_id)
-         SELECT booking_id, $3, ready_at, ready_by_user_id FROM kitchen_ready_marks WHERE booking_id = $1 AND serving_time = $2
-         ON CONFLICT (booking_id, serving_time) DO UPDATE SET ready_at = COALESCE(mark.ready_at, EXCLUDED.ready_at), updated_at = NOW()`,
-        [bookingId, from, to]);
-    await client.query('DELETE FROM kitchen_ready_marks WHERE booking_id = $1 AND serving_time = $2', [bookingId, from]);
-    await client.query(
+        'UPDATE kitchen_ready_marks SET serving_time = $3, dishes = $4, updated_at = NOW() WHERE booking_id = $1 AND serving_time = $2',
+        [after.id, from, to, describeServings([after]).find(serving => serving.time === to).dishes]);
+    return client.query(
         `UPDATE chat_event_cards card SET serving_time = $3 WHERE booking_id = $1 AND kind = 'kitchen_ready' AND serving_time = $2 AND closed_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM chat_event_cards other WHERE other.booking_id = $1 AND other.kind = 'kitchen_ready'
-                AND other.serving_time = $3 AND other.closed_at IS NULL)`, [bookingId, from, to]);
+                AND other.serving_time = $3 AND other.closed_at IS NULL)`, [after.id, from, to]);
 }
 
-module.exports = { canMarkReady, listServings, loadReadyMarks, moveReadyMark, servingKey, setServingReady };
+module.exports = { canMarkReady, listServings, loadServings, moveReadyMark, servingKey, setServingReady };

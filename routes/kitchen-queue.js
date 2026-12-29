@@ -9,9 +9,10 @@ const { resolveCapability } = require('../services/accountAccessPolicy');
 const { canEditBooking } = require('../services/bookingVisibility');
 const { insertHistory } = require('../services/historyLog');
 const { createLogger } = require('../utils/logger');
-const { canMarkReady, loadReadyMarks, moveReadyMark, servingKey, setServingReady } = require('../services/chatCards/kitchenReady');
+const { announceBookingSoon } = require('../services/chatCards/cards');
+const { canMarkReady, loadServings, moveReadyMark, setServingReady } = require('../services/chatCards/kitchenReady');
 const { CONTEXT, TIME_PATTERN, canRescheduleKitchenServing,
-    projectKitchenQueue, rescheduleKitchenServing } = require('../services/kitchenQueue');
+    rescheduleKitchenServing } = require('../services/kitchenQueue');
 
 const router = express.Router();
 const log = createLogger('KitchenQueue');
@@ -36,18 +37,13 @@ router.get('/', async (req, res) => {
         const values = [CONTEXT, date];
         const pilotScope = req.frontlinePilot ? ' AND id=ANY($3::text[])' : '';
         if (req.frontlinePilot) values.push(req.frontlinePilot.bookings);
-        const { rows } = await pool.query(`SELECT id, room, extra_data, ${VERSION} AS version
+        const { rows } = await pool.query(`SELECT id, date, room, extra_data, ${VERSION} AS version
             FROM bookings WHERE ${ACTIVE_PARK_BOOKING} AND date = $2 AND extra_data IS NOT NULL${pilotScope}`, values);
         const canEdit = canRescheduleKitchenServing(req.user)
             && resolveCapability(req.user, 'edit_booking', { type: 'action' }).allowed;
         // Kitchen users need serving information, not booking identifiers or versions.
-        const projected = projectKitchenQueue(rows);
-        const marks = projected.length ? await loadReadyMarks(pool, rows.map(row => row.id)) : new Map();
-        const servings = projected.map(({ bookingId, version, ...serving }) => {
-            const key = servingKey(bookingId, serving.time);
-            const shown = { ...serving, key, readyAt: marks.get(key) || null };
-            return canEdit ? { ...shown, bookingId, version } : shown;
-        });
+        const servings = (await loadServings(pool, rows)).map(({ bookingId, version, dishes, ...serving }) => (
+            canEdit ? { ...serving, bookingId, version } : serving));
         return res.json({ date, canEdit, canMarkReady: canMarkReady(req.user), servings });
     } catch (error) {
         log.error('Queue read failed', error);
@@ -94,6 +90,8 @@ router.patch('/:bookingId', async (req, res) => {
             await client.query('ROLLBACK');
             return res.status(404).json({ error: 'Видачу не знайдено.' });
         }
+        // Rescheduling changes the stored menu in place, so the servings are read first.
+        const before = await loadServings(client, [row]);
         const next = row.version === version ? rescheduleKitchenServing(row.extra_data, from, to) : null;
         if (!next) {
             await client.query('ROLLBACK');
@@ -101,12 +99,13 @@ router.patch('/:bookingId', async (req, res) => {
         }
         await client.query('UPDATE bookings SET extra_data = $1, updated_at = clock_timestamp() WHERE id = $2',
             [JSON.stringify(next), bookingId]);
-        await moveReadyMark(client, bookingId, from, to);
+        await moveReadyMark(client, before, { ...row, extra_data: next }, from, to);
         await insertHistory(client, {
             businessContext: CONTEXT, action: 'kitchen_serving_rescheduled', username: req.user.username,
             data: { bookingId, from, to }
         });
         await client.query('COMMIT');
+        announceBookingSoon(bookingId);
         return res.json({ success: true });
     } catch (error) {
         await client?.query('ROLLBACK').catch(() => {});

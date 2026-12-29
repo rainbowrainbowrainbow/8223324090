@@ -162,7 +162,9 @@ async function applyKitchenReady(payload, event, deps = {}) {
         const mark = (await client.query(
             'SELECT serving_time, ready_by_user_id FROM kitchen_ready_marks WHERE id = $1 AND booking_id = $2 AND ready_at IS NOT NULL',
             [positiveId(payload.mark_id), booking.id])).rows[0];
-        if (!mark) return null; // taken back before the card was made
+        // Taken back, or the dishes changed, before the card was made.
+        const { loadServings } = require('./kitchenReady');
+        if (!mark || !(await loadServings(client, [booking])).find(serving => serving.time === mark.serving_time)?.readyAt) return null;
         const current = await openCard(client, booking.id, 'kitchen_ready', mark.serving_time);
         if (current) return current.id;
         const created = await client.query(
@@ -379,9 +381,9 @@ async function viewCard(db, user, card, booking, people) {
     if (!await canOpenEventCard(db, user, booking, people)) return { ...view, state: 'closed' };
     if (card.kind === 'kitchen_ready') {
         if (!concerns(card, user)) return { ...view, state: 'quiet' };
-        const mark = (await db.query('SELECT ready_at FROM kitchen_ready_marks WHERE booking_id = $1 AND serving_time = $2',
-            [booking.id, card.serving_time])).rows[0];
-        return { ...view, state: mark?.ready_at ? 'ready' : 'withdrawn', servingTime: card.serving_time, room: booking.room || '', readyAt: mark?.ready_at || null };
+        const serving = (await require('./kitchenReady').loadServings(db, [booking])).find(item => item.time === card.serving_time);
+        const readyAt = serving?.readyAt || null;
+        return { ...view, state: readyAt ? 'ready' : 'withdrawn', servingTime: card.serving_time, room: booking.room || '', readyAt };
     }
     const changes = FIELDS.filter(field => Object.hasOwn(card.changes, field.key) && holds(user, GROUP_RIGHTS[field.group]))
         .map(({ key, label }) => ({ key, label, ...card.changes[key] }));

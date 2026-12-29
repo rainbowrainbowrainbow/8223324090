@@ -340,6 +340,10 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         const text = `SYNTHETIC_REPLY @${people.security.username} @${people.cook.username}`;
         const reply = await api(people.waiter, 'POST', `/api/chat/messages/${root.message_id}/thread`, { content: text });
         assert.equal(reply.status, 201, JSON.stringify(reply.data));
+        // A reply to that reply belongs to the same thread, whatever a hand-made request names.
+        const nested = await api(people.waiter, 'POST', `/api/chat/messages/${reply.data.id}/thread`, { content: 'SYNTHETIC_REPLY nested' });
+        assert.equal(nested.status, 201);
+        assert.equal(nested.data.threadRootId, root.message_id);
         const quote = await api(people.security, 'POST', `/api/chat/channels/${general.id}/messages`, { content: 'quote', replyTo: reply.data.id });
         assert.equal(quote.status, 400, 'a hidden reply cannot be read by quoting it');
         await until(() => live.cook.some(event => JSON.stringify(event).includes('SYNTHETIC_REPLY')), 'the live reply');
@@ -409,6 +413,76 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         await change(other, { room: 'ROOM_B' });
         const second = await until(async () => { const row = await cardOf(other); return row?.synced_at && row; }, 'the card');
         assert.ok(!hasCard(await feed(root, general.id), second.id));
+    });
+
+    await t.test('«Готово» holds only for the dishes the kitchen has prepared', async () => {
+        const dish = (id, title, quantity, servingTime) => ({ id, title, quantity, servingTime });
+        const extra = (...positions) => JSON.stringify({ bookingPackage: { menuPositions: positions } });
+        const setMenu = (id, ...positions) => db.query('UPDATE bookings SET extra_data = $2, updated_at = clock_timestamp() WHERE id = $1', [id, extra(...positions)]);
+        const serving = async (person, title, time) => (await api(person, 'GET', '/api/kitchen-queue?date=' + today)).data.servings
+            .find(item => item.time === time && item.items.some(entry => entry.title === title));
+        const press = async (title, time, ready = true) => {
+            const { key } = await serving(people.cook, title, time);
+            assert.equal((await api(people.cook, 'PUT', '/api/kitchen-queue/ready', { date: today, key, ready })).status, 200);
+            return key;
+        };
+        const isReady = async (title, time) => Boolean((await serving(people.cook, title, time)).readyAt);
+        const move = async (title, from, to) => {
+            const { bookingId, version } = await serving(people.manager, title, from);
+            const moved = await api(people.manager, 'PATCH', '/api/kitchen-queue/' + bookingId, { from, to, version });
+            assert.equal(moved.status, 200, JSON.stringify(moved.data));
+        };
+
+        // 1. A dish is added to a serving that is ready.
+        const added = await addBooking({ date: today, extra: {} });
+        await setMenu(added, dish('a', 'SYNTHETIC_A1', 2, '15:00'));
+        const staleKey = await press('SYNTHETIC_A1', '15:00');
+        const card = await until(async () => { const row = await cardOf(added, 'kitchen_ready'); return row?.synced_at && row; }, 'the kitchen card');
+        assert.equal((await see(people.waiter, card.id)).state, 'ready');
+        await setMenu(added, dish('a', 'SYNTHETIC_A1', 2, '15:00'), dish('b', 'SYNTHETIC_A2', 1, '15:00'));
+        assert.equal(await isReady('SYNTHETIC_A1', '15:00'), false, 'a dish was added');
+        assert.equal((await see(people.waiter, card.id)).state, 'withdrawn', 'the card says the same');
+        assert.equal((await api(people.cook, 'PUT', '/api/kitchen-queue/ready', { date: today, key: staleKey, ready: true })).status, 404,
+            'an old page cannot confirm dishes the cook has not seen');
+        await press('SYNTHETIC_A1', '15:00');
+        assert.equal(await isReady('SYNTHETIC_A2', '15:00'), true);
+        assert.equal((await see(people.waiter, card.id)).state, 'ready');
+        await setMenu(added, dish('b', 'SYNTHETIC_A2', 1, '15:00'), dish('a', 'SYNTHETIC_A1', 2, '15:00'));
+        assert.equal(await isReady('SYNTHETIC_A1', '15:00'), true, 'the order of dishes says nothing');
+        await setMenu(added, dish('a', 'SYNTHETIC_A1', 3, '15:00'), dish('b', 'SYNTHETIC_A2', 1, '15:00'));
+        assert.equal(await isReady('SYNTHETIC_A1', '15:00'), false, 'another quantity');
+
+        // 2. A ready serving is moved to a time with other dishes.
+        for (const bothReady of [false, true]) {
+            const id = await addBooking({ date: today, extra: {} });
+            const [first, second] = [`SYNTHETIC_M1_${bothReady}`, `SYNTHETIC_M2_${bothReady}`];
+            await setMenu(id, dish('a', first, 1, '15:00'), dish('b', second, 1, '16:00'));
+            await press(first, '15:00');
+            if (bothReady) await press(second, '16:00');
+            await move(first, '15:00', '16:00');
+            assert.equal(await isReady(second, '16:00'), bothReady, 'ready together only when both were');
+        }
+        const late = await addBooking({ date: today, extra: {} });
+        await setMenu(late, dish('a', 'SYNTHETIC_N1', 1, '15:00'), dish('b', 'SYNTHETIC_N2', 1, '16:00'));
+        await press('SYNTHETIC_N2', '16:00');
+        await move('SYNTHETIC_N1', '15:00', '16:00');
+        assert.equal(await isReady('SYNTHETIC_N2', '16:00'), false, 'dishes that are not ready join the ready ones');
+
+        // 3. The time is changed in the booking form, then another dish takes the old time.
+        const edited = await addBooking({ date: today, extra: {} });
+        await setMenu(edited, dish('a', 'SYNTHETIC_F1', 1, '15:00'));
+        await press('SYNTHETIC_F1', '15:00');
+        await setMenu(edited, dish('a', 'SYNTHETIC_F1', 1, '16:00'), dish('b', 'SYNTHETIC_F2', 1, '15:00'));
+        assert.equal(await isReady('SYNTHETIC_F2', '15:00'), false, 'a new dish at the old time');
+
+        // The same dishes on another day are another serving.
+        const moved = await addBooking({ date: '2031-05-09', extra: {} });
+        await setMenu(moved, dish('a', 'SYNTHETIC_D1', 1, '15:00'));
+        await db.query('UPDATE bookings SET date = $2 WHERE id = $1', [moved, today]);
+        await press('SYNTHETIC_D1', '15:00');
+        await db.query("UPDATE bookings SET date = '2031-05-09' WHERE id = $1", [moved]);
+        const other = (await api(people.cook, 'GET', '/api/kitchen-queue?date=2031-05-09')).data.servings.find(item => item.items[0].title === 'SYNTHETIC_D1');
+        assert.equal(other.readyAt, null, 'another day');
     });
 
     await t.test('an event of another business never becomes a card', async () => {

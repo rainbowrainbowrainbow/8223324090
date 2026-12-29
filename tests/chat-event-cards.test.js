@@ -81,6 +81,7 @@ test('only a real change of an ordinary confirmed event is queued, without conta
 
 test('a client cannot write a card into a message, and a serving key hides the booking', () => {
     assert.equal(pickClientMetadata({ card: { id: 1, kind: 'booking_change' } })?.card, undefined);
-    assert.match(servingKey('BK-1', '15:00'), /^[0-9a-f]{24}$/);
-    assert.notEqual(servingKey('BK-1', '15:00'), servingKey('BK-1', '15:30'));
+    assert.match(servingKey('BK-1', '15:00', 'a'), /^[0-9a-f]{24}$/);
+    assert.notEqual(servingKey('BK-1', '15:00', 'a'), servingKey('BK-1', '15:30', 'a'));
+    assert.notEqual(servingKey('BK-1', '15:00', 'a'), servingKey('BK-1', '15:00', 'b'), 'other dishes, another key');
 });

@@ -23,7 +23,7 @@ Holders of `manage_settings` in Park's own settings, as with the company working
 | Place | Files |
 | --- | --- |
 | Microsoft Clarity on 34 pages, only with an own code | root `*.html`, `services/companyPage.js` |
-| Business name in menus, control centre, status, timeline and its picture export, products, HR, warehouse | `services/businessContext.js`, `js/api.js`, `js/timeline-context.js`, `js/ui.js`, `js/programs-page.js`, `js/hr-page.js`, `js/warehouse-page.js` |
+| Business name in menus, control centre, status, timeline and its picture export, products, HR, warehouse | `services/businessContext.js`, `js/api.js`, `js/timeline-context.js`, `js/timeline-settings-page.js`, `js/timeline-visibility.js`, `js/ui.js`, `js/programs-page.js`, `js/hr-page.js`, `js/warehouse-page.js` |
 | Printed: auto catalogs, saved catalogs, public catalog link, certificate picture, banquet sheet on screen and PDF | `services/autoCatalog.js`, `js/designs-page.js`, `services/publicCatalogPage.js`, `js/certificate-preview.js`, `services/banquetSummary.js`, `services/banquetSummaryPdf.js`, `js/booking-summary-page.js` |
 | Guest invitation | `js/invite-config.js` |
 | Telegram texts and prompts | `services/bot.js`, `services/report-bot.js`, `services/guardian.js`, `routes/telegram.js`, `js/settings.js` |
@@ -36,9 +36,10 @@ Holders of `manage_settings` in Park's own settings, as with the company working
 **Step 3, not about the card but still visible in a copy**
 
 - the list of other businesses (`services/businessContext.js`, `js/api.js`, `js/timeline-context.js`);
-- the application address `eventgenix.app` in the install page, its QR code, the push check and secret Santa links;
+- the application address `eventgenix.app` in the install page, its QR code, the push check and secret Santa links; the notice that catalogs belong to Park in `services/businessModuleRegistry.js`;
 - animator names in `js/settings.js` and `index.html`; fallback programs and costumes in browser code;
-- artwork: certificate backgrounds, catalog covers, seasonal mascots;
+- the internal word «ПАРК» in the cash desk (red) and in refusal messages such as `middleware/businessScopeGuard.js`;
+- artwork: own certificate backgrounds (another company gets a plain one, because the present pictures carry the first business's sign), catalog covers, seasonal mascots;
 - the training seed, sales scripts in `data/` and `landing/`: they belong to the seller of the CRM.
 
 **Red, only listed.** Each needs the owner's separate approval:

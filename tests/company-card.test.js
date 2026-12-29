@@ -111,6 +111,7 @@ test('empty fields are left out and Clarity needs an own code', async () => {
     assert.deepEqual(inviteConfig().location.rows, []);
     assert.equal(inviteConfig().location.mapUrl, '');
     assert.equal(companyPageData(true).logo, 'none');
+    assert.equal(companyPageData().certificateArt, false, 'the pictures carry the sign of the first business');
 });
 
 test('a changed phone changes only the wording made of the phone', async () => {
@@ -157,7 +158,10 @@ test('company data lives only in the settings and in one server file', () => {
     const later = new Set(['js/chat-page.js', 'js/graduation.js', 'routes/graduation.js', 'services/graduationDiplomas.js', 'routes/finance.js']);
     const files = [...PAGES, ...['js', 'js/components', 'services', 'routes', 'lib', 'middleware'].flatMap(dir =>
         fs.readdirSync(path.join(ROOT, dir)).filter(name => name.endsWith('.js')).map(name => `${dir}/${name}`)), 'server.js'];
-    const found = files.filter(file => !later.has(file) && /Закревськ|w841e2emn0|nattussi|0800 75 35 53|EGen_Park/.test(read(file)));
+    // Some files write Cyrillic as \\uXXXX.
+    const decoded = file => read(file).replace(/\\u([0-9a-f]{4})/gi, (_match, code) => String.fromCharCode(parseInt(code, 16)));
+    const found = files.filter(file => !later.has(file)
+        && /Закревськ|Таймлайн ПАРК|w841e2emn0|nattussi|0800 75 35 53|EGen_Park/.test(decoded(file)));
     assert.deepEqual(found, []);
     const readers = files.filter(file => read(file).includes('firstCompanyTexts'));
     assert.deepEqual(readers, ['services/companyCard.js']);

@@ -32,6 +32,7 @@ const NAME_TEXTS = Object.freeze({
     postSign: 'Парк Закревського періоду',
     marketerOf: 'дитячого розважального парку "Парк Закревського періоду"',
     hashtag: '#ПаркЗакревського',
+    certificateArt: true,
     receiptBot: 'EGen_Park_Report_bot'
 });
 

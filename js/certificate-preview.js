@@ -42,7 +42,13 @@
         ctx.closePath();
     }
 
+    // Without these pictures the certificate gets the plain gradient below.
+    function hasSeasonArt() {
+        return window.CrmCompany?.certificateArt === true;
+    }
+
     function loadBackground(season) {
+        if (!hasSeasonArt()) return Promise.resolve(null);
         const key = season || 'winter';
         if (bgCache[key]) return Promise.resolve(bgCache[key]);
         const src = SEASON_BG[key] || SEASON_BG.winter;
@@ -97,13 +103,13 @@
         const typeText = cert.typeText || cert.type_text || 'на одноразовий вхід';
         const certCode = cert.certCode || cert.cert_code || '';
         const validUntil = cert.validUntil || cert.valid_until || '';
-        const background = staticPreviewBackground(cert.season || 'winter');
+        const background = hasSeasonArt() ? `url('${escapeHtml(staticPreviewBackground(cert.season || 'winter'))}')` : 'none';
         const note = options.reason === 'qr'
             ? 'Не вдалося завантажити QR. Зображення сертифіката ще не готове.'
             : 'Не вдалося створити зображення сертифіката. Дані доступні нижче.';
 
         node.innerHTML = `
-            <article class="cert-preview-static-card" style="--cert-preview-bg: url('${escapeHtml(background)}')">
+            <article class="cert-preview-static-card" style="--cert-preview-bg: ${background}">
                 <div class="cert-preview-static-panel">
                     <span class="cert-preview-static-kicker">${escapeHtml(window.CrmCompany?.name || '')}</span>
                     <h3>Сертифікат</h3>

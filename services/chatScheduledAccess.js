@@ -3,9 +3,10 @@
 const { loadParkWorkParticipants } = require('./parkWorkModuleAccess');
 const { loadReadableParkChatChannelIds } = require('./parkChatAccess');
 const { canPostChatAnnouncements } = require('./chatAnnounceAccess');
+const { activeChatBlockSql } = require('./chatBlock');
 
-// A message that could not go out in time (its chat was archived, or the author lost access or
-// the right to post announcements) is not posted long after the fact: it stays in the author's
+// A message that could not go out in time (its chat was archived, the author was blocked in it, or
+// lost access or the right to post announcements) is not posted long after the fact: it stays in the author's
 // «Заплановані», to be moved or cancelled.
 const SCHEDULED_LATE_HOURS = 24;
 
@@ -50,6 +51,7 @@ async function claimOnce(db, now, limit) {
             WHERE cm.is_scheduled IS TRUE AND cm.scheduled_at <= $1 AND cm.deleted_at IS NULL
               AND cm.scheduled_at > $1::timestamptz - INTERVAL '${SCHEDULED_LATE_HOURS} hours'
               AND (cm.expires_at IS NULL OR cm.expires_at > $1)
+              AND NOT EXISTS (SELECT 1 ${activeChatBlockSql({ channel: 'cm.channel_id', user: 'cm.user_id', at: '$1::timestamptz' })})
             ORDER BY cm.scheduled_at ASC, cm.id ASC LIMIT $2
             FOR UPDATE OF cm SKIP LOCKED
         ) UPDATE chat_messages cm SET is_scheduled = false, seq = next_chat_seq(cm.channel_id), created_at = NOW(),
@@ -111,6 +113,23 @@ function mapScheduledRow(row) {
     return { id: row.id, channelId: row.channel_id, content: row.content, scheduledAt: row.scheduled_at };
 }
 
+/** The end of the author's active block in the message's chat; select it as `blocked_until`. */
+const blockedUntilSql = alias => `(SELECT MAX(chat_block.muted_until) ${activeChatBlockSql({
+    channel: `${alias}.channel_id`, user: `${alias}.user_id` })})`;
+
+/**
+ * Why a waiting message does not go out at its time, for its author; null when nothing holds it.
+ * `willSend`: the block ends while the message is still fresh enough to be posted.
+ */
+function scheduledHold(row, now = Date.now()) {
+    const due = new Date(row.scheduled_at).getTime();
+    const tooLate = due + SCHEDULED_LATE_HOURS * 3600000;
+    if (tooLate <= now) return { reason: 'late' };
+    const until = row.blocked_until ? new Date(row.blocked_until) : null;
+    if (!until || until.getTime() <= Math.max(now, due)) return null;
+    return { reason: 'blocked', until: until.toISOString(), willSend: until.getTime() < tooLate };
+}
+
 // One conditional UPDATE decides between the author and claimDueScheduledChatMessages().
 // Both lock the same row: whoever commits first wins, and the loser sees zero rows.
 async function changePending(db, messageId, userId, set, params) {
@@ -138,5 +157,7 @@ module.exports = {
     parseScheduledTime,
     rescheduleScheduledChatMessage,
     cancelScheduledChatMessage,
-    mapScheduledRow
+    mapScheduledRow,
+    blockedUntilSql,
+    scheduledHold
 };

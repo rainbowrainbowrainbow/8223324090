@@ -539,6 +539,31 @@ function customerTelegramChatIdFromPayload(payload) {
 }
 
 /**
+ * Take a failed event by hand and run it now. The claim is atomic, so repeated clicks and the
+ * scheduler never run it twice; actions that already succeeded are skipped by processEventRules.
+ * If it fails again, the scheduler continues with the usual attempts.
+ * Returns the event after the run, or null when it is not in the failed state.
+ */
+async function retryFailedEvent(id) {
+    const claimed = await pool.query(
+        `UPDATE event_queue
+         SET status = 'pending',
+             convergence_status = 'retry_scheduled',
+             attempts = 0,
+             last_error = NULL,
+             next_retry_at = NOW() + INTERVAL '1 minute',
+             last_convergence_at = NOW()
+         WHERE id = $1 AND status = 'failed'
+         RETURNING *`,
+        [id]
+    );
+    if (!claimed.rows.length) return null;
+    await processEventRules(claimed.rows[0]);
+    const current = await pool.query('SELECT * FROM event_queue WHERE id = $1', [id]);
+    return current.rows[0] || claimed.rows[0];
+}
+
+/**
  * Retry failed events that haven't exceeded max_attempts.
  * Called by the scheduler every minute.
  */
@@ -555,15 +580,18 @@ async function processFailedEvents() {
     for (const event of result.rows) {
         // Exponential backoff: 2^attempts minutes
         const backoffMinutes = Math.pow(2, event.attempts);
-        await pool.query(
+        const claimed = await pool.query(
             `UPDATE event_queue
              SET status = 'pending',
                  convergence_status = 'retry_scheduled',
                  next_retry_at = NOW() + INTERVAL '1 minute' * $1,
                  last_convergence_at = NOW()
-             WHERE id = $2`,
+             WHERE id = $2 AND status = 'failed'
+               AND (next_retry_at IS NULL OR next_retry_at <= NOW())`,
             [backoffMinutes, event.id]
         );
+        // A manual retry took it first.
+        if (claimed.rowCount === 0) continue;
 
         // Re-process
         processEventRules(event).catch(err =>
@@ -777,4 +805,4 @@ async function cleanupOutbox() {
     }
 }
 
-module.exports = { publish, publishInTransaction, processEventRules, processFailedEvents, processOutbox, cleanupOutbox };
+module.exports = { publish, publishInTransaction, processEventRules, processFailedEvents, retryFailedEvent, processOutbox, cleanupOutbox };

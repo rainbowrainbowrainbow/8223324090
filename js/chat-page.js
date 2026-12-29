@@ -8333,6 +8333,13 @@
         return _kyivShort(date) + (year === _kyivWall(new Date()).slice(0, 4) ? '' : ' ' + year + ' р.') + ' за Києвом';
     }
 
+    // Why a waiting message will not go out at its time.
+    function _scheduledHoldText(hold) {
+        if (hold.reason === 'late') return 'Не надіслано вчасно. Оберіть новий час або скасуйте.';
+        return 'Вас обмежено в цьому чаті до ' + _scheduledWhen(hold.until) + '. '
+            + (hold.willSend ? 'Повідомлення піде після цього.' : 'Повідомлення не піде. Оберіть час після обмеження.');
+    }
+
     // The text stays in the field of its own chat until the server confirms it. A repeated try of
     // the same text carries the same key, so a lost answer never becomes a second message.
     async function _scheduleMessage(channel, content, reply, date) {
@@ -8473,6 +8480,7 @@
                 row.setAttribute('data-scheduled-id', id);
                 add(row, 'div', 'chat-scheduled-text', item.content);
                 add(row, 'div', 'chat-scheduled-when', _scheduledWhen(item.scheduledAt));
+                if (item.hold) add(row, 'div', 'chat-scheduled-hold', _scheduledHoldText(item.hold));
                 var actions = add(row, 'div', 'chat-scheduled-actions');
                 if (list.mode === 'cancel' && list.itemId === id) {
                     add(actions, 'span', 'chat-scheduled-ask', 'Не надсилати це повідомлення?');
@@ -10089,7 +10097,10 @@
     }
 
     function _onUserMuted(payload) {
-        if (String(payload.userId) === _currentUserId) _ownMuteUntil[payload.channelId] = new Date(payload.mutedUntil).getTime();
+        if (String(payload.userId) === _currentUserId) {
+            _ownMuteUntil[payload.channelId] = new Date(payload.mutedUntil).getTime();
+            _refreshScheduledList(payload.channelId);
+        }
         if (!_currentChannel || payload.channelId !== _currentChannel.id) return;
         // If it's us who got muted, show countdown timer
         if (String(payload.userId) === _currentUserId) {

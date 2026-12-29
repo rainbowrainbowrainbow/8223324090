@@ -64,7 +64,7 @@ focused route tests in the same pack.
 | `/api/demo` | `routes/demo.js` | demo |
 | `/api/designs` | `routes/designs.js` | designs |
 | `/api/employees` | `routes/employees.js` | employees |
-| `/api/events` | `routes/event-queue.js` | event-queue |
+| `/api/events` | `routes/event-queue.js` | Event queue; publishing, reads, retry and rules need `manage_settings` and stay within the selected business |
 | `/api/finance` | `routes/finance.js` | finance |
 | `/api/gamification` | `routes/gamification.js` | gamification |
 | `/api/graduation` | `routes/graduation.js` | graduation |

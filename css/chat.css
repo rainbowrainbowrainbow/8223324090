@@ -2418,6 +2418,14 @@ body.dark-mode .chat-schedule-custom input {
     color: var(--chat-text-muted);
 }
 
+.chat-scheduled-hold {
+    margin-top: 6px;
+    padding-left: 8px;
+    border-left: 3px solid var(--danger);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
 .chat-scheduled-actions {
     display: flex;
     flex-wrap: wrap;

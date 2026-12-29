@@ -14,6 +14,7 @@ const { attachPolls } = require('./chatPolls');
 const { canSeeCardMessage, visibleCardSql } = require('./chatCards/visibility');
 const { departmentLabel, staffPositionSql } = require('./staffPosition');
 const { mutedSql } = require('./chatMute');
+const { activeChatBlockSql } = require('./chatBlock');
 const { loadChatShiftStatus } = require('./chatShiftStatus');
 const { loadParkWorkParticipants } = require('./parkWorkModuleAccess');
 const { mentionedLogins, mentionsShift, quotedPart, shortPersonName } = require('../js/chat-ui-helpers');
@@ -465,8 +466,7 @@ async function findExistingClientMessage(channelId, userId, clientMessageId, db 
 async function getActiveChatBlock(channelId, userId, db = pool) {
     try {
         const result = await db.query(
-            `SELECT muted_until, reason FROM chat_mutes
-             WHERE channel_id = $1 AND user_id = $2 AND muted_until > NOW()
+            `SELECT muted_until, reason ${activeChatBlockSql({ channel: '$1', user: '$2' })}
              ORDER BY muted_until DESC LIMIT 1`,
             [channelId, userId]
         );

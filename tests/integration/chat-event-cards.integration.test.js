@@ -318,7 +318,10 @@ test('event cards of the chat', { skip: !enabled }, async t => {
 
     await t.test('a hand-made event cannot write into a card', async () => {
         const id = await addBooking({ date: today });
-        const publish = (event_type, payload) => api(people.dishwasher, 'POST', '/api/events/publish', { event_type, payload: { booking_id: id, ...payload } });
+        assert.equal((await api(people.dishwasher, 'POST', '/api/events/publish', { event_type: 'ticket.sla_breached', payload: {} })).status, 403,
+            'publishing needs the settings right: docs/access-decisions/ACCESS-2026-12-29-data-visibility.md');
+        // Even whoever manages the settings cannot write these two by hand.
+        const publish = (event_type, payload) => api(root, 'POST', '/api/events/publish', { event_type, payload: { booking_id: id, ...payload } });
         for (const type of ['booking.card_changed', 'booking.kitchen_ready']) assert.equal((await publish(type, {})).status, 403, type);
         await publish('booking.card_changed', { changed_at: Date.now(), before: { room: 'ROOM_A' }, after: { room: 'SYNTHETIC_FORGED' } });
         await publish('booking.card_changed', { change_id: 999999999 });

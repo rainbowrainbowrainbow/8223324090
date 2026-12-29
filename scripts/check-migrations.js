@@ -48,6 +48,7 @@ const RESERVED_MIGRATIONS = new Map([
     // 518 was reserved by the depremium test mode, which will not be released.
     [518, '518_depremium_test_records.sql'],
     [519, '519_customer_child_removals.sql'],
+    [520, '520_birthday_calls.sql'],
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
     [430, '430_task_cancellation_delivery.sql'],

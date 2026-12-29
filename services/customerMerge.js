@@ -25,6 +25,8 @@ const CUSTOMER_MERGE_RELATIONS = Object.freeze([
     { table: 'conversations', label: 'Діалоги', mode: 'transfer' },
     { table: 'customer_children', label: 'Записи дітей', mode: 'transfer' },
     { table: 'customer_child_removals', label: 'Позначки «Прибрано з картки»', mode: 'transfer' },
+    { table: 'birthday_calls', label: 'Дзвінки до дня народження', mode: 'transfer' },
+    { table: 'customer_call_optouts', label: 'Позначки «Не дзвонити»', mode: 'transfer' },
     { table: 'lead_customer_links', label: 'Зв’язки з лідами', mode: 'transfer' },
     { table: 'event_reviews', label: 'Відгуки та NPS', mode: 'transfer' },
     { table: 'communication_log', label: 'Історія комунікацій', mode: 'transfer' },

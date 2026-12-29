@@ -40,8 +40,8 @@ function daysUntilBirthday(birthday, today) {
     return Math.round((next - now) / 86400000);
 }
 
-function kyivDate() {
-    return new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' });
+function kyivDate(at = new Date()) {
+    return at.toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' });
 }
 
 function ageOnDate(birthday, today = kyivDate()) {

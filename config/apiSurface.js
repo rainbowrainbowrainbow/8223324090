@@ -15,6 +15,13 @@ const GENERIC_API_ROUTE_MOUNTS = [
 
 const NESTED_API_ROUTE_MOUNTS = [
     {
+        mount: '/api/customers/birthday-calls',
+        routeFile: 'routes/birthday-calls.js',
+        parentRouteFile: 'routes/customers.js',
+        owner: 'customers',
+        reason: 'The birthday call queue inherits sign-in and the customers page capability; the switch also needs settings.advanced.manage.'
+    },
+    {
         mount: '/api/afisha/announcements',
         routeFile: 'routes/afisha-announcements.js',
         parentRouteFile: 'routes/afisha.js',

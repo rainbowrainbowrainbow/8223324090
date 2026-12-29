@@ -12,6 +12,7 @@
 
 const { randomUUID } = require('node:crypto');
 const { DEFAULT_BUSINESS_CONTEXT, normalizeBusinessContext } = require('./businessContext');
+const { isUsableChildName } = require('./childNames');
 const { activeBirthdayChildSql } = require('./customerBirthdaySegments');
 const { childIdentityName, editedRowSource, mapCustomerChildRow, rememberCardRemovals } = require('./customerChildren');
 
@@ -19,13 +20,6 @@ const LEAD_KIND = 'lead_celebrant';
 const LEGACY_KIND = 'legacy_customer_child';
 const DUPLICATE_SUFFIX = '_duplicate';
 const KNOWN_CHILD_REFERENCES = new Set(['education_group_members', 'education_attendance']);
-// Words typed instead of a name: two such rows may well be twins.
-const PLACEHOLDER_NAMES = new Set([
-    'дитина', 'дитинка', 'діти', 'іменинник', 'іменинниця', 'син', 'синок', 'донька', 'дочка', 'доня',
-    'хлопчик', 'дівчинка', 'малюк', 'малюка', 'близнюк', 'близнюки', 'двійня', 'ребенок', 'мальчик',
-    'девочка', 'сын', 'именинник', 'именинница', 'child', 'kid', 'boy', 'girl', 'test', 'тест'
-]);
-
 class ChildDuplicatesError extends Error {
     constructor(code, message) {
         super(message);
@@ -63,11 +57,7 @@ function isPlainCopy(child) {
         && !child.touched && !child.dietary && !child.inEducation && !child.bookingId;
 }
 
-function isUsableName(child) {
-    const words = child.nameKey.replace(/\d+/g, '').split(' ').filter(Boolean);
-    return /\p{L}/u.test(child.nameKey) && !/[,;\r\n]/.test(child.name || '')
-        && !words.every(word => PLACEHOLDER_NAMES.has(word));
-}
+const isUsableName = child => isUsableChildName(child.nameKey, child.name);
 
 /** Decides one group of rows with the same name and birthday: `{ keep, hide }` or `{ doubt }`. */
 function decideGroup(group, card) {
@@ -173,6 +163,8 @@ async function loadChildRows(client, context, customerIds = null) {
 
 async function withClient(pool, begin, work) {
     const client = await pool.connect();
+    // A lost connection already rejects the running query; without a listener it would also crash.
+    client.on('error', () => {});
     try {
         await client.query(begin);
         await client.query("SET LOCAL statement_timeout = '60s'");
@@ -247,7 +239,7 @@ async function cleanChildDuplicates(pool, { businessContext, maxRows, maxFamilie
 
         for (const { customerId, child, keep } of plan.certain) {
             // Without this the next save of the lead would add the child again.
-            const [removalId = null] = await rememberCardRemovals(client, { id: customerId, ctx: context, rows: [child] });
+            const [removalId = null] = await rememberCardRemovals(client, { id: customerId, ctx: context, rows: [child], duplicateOf: keep.id });
             const updated = await client.query(
                 `UPDATE customer_children
                  SET source_payload = source_payload || jsonb_build_object(
@@ -281,7 +273,12 @@ async function loadRunRows(client, context, runId) {
                    SELECT 1 FROM customer_children kept
                    WHERE kept.id = (cc.source_payload #>> '{duplicate_cleanup,kept_child_id}')::bigint
                      AND kept.customer_id = cc.customer_id AND ${activeBirthdayChildSql('kept')}
-               ) AS child_on_card
+               ) AS child_on_card,
+               cc.source_payload #>> '{duplicate_cleanup,source_kind}' = '${LEGACY_KIND}' AND EXISTS (
+                   SELECT 1 FROM customer_children taken
+                   WHERE taken.customer_id = cc.customer_id AND taken.business_context = cc.business_context
+                     AND taken.source_kind = '${LEGACY_KIND}'
+               ) AS legacy_place_taken
         FROM customer_children cc
         WHERE cc.business_context = $1 AND cc.source_payload #>> '{duplicate_cleanup,run_id}' = $2
         ORDER BY cc.customer_id, cc.id`, [context, runId]);
@@ -300,14 +297,17 @@ async function restoreChildDuplicates(pool, { businessContext, runId, maxRows, a
         }
         const found = await loadRunRows(client, context, runId);
         // The child left the card after the cleanup: undoing must not bring it back.
-        const rows = found.filter(row => row.child_on_card);
-        const changed = rows.filter(row => row.source_kind !== row.cleanup.source_kind + DUPLICATE_SUFFIX || row.review_reason !== 'duplicate_cleanup');
-        const families = new Set(rows.map(row => row.customer_id)).size;
-        if (!apply) return { mode: 'restore-preview', businessContext: context, runId, rows: rows.length, families,
-            removedSince: found.length - rows.length, changedSince: changed.length, changesPerformed: false };
+        const present = found.filter(row => row.child_on_card);
+        // Someone worked on the copy since, or the old card form wrote a new row in its place.
+        const rows = present.filter(row => row.source_kind === row.cleanup.source_kind + DUPLICATE_SUFFIX
+            && row.review_reason === 'duplicate_cleanup' && !row.legacy_place_taken);
+        const summary = {
+            businessContext: context, runId, families: new Set(rows.map(row => row.customer_id)).size,
+            removedSince: found.length - present.length, changedSince: present.length - rows.length
+        };
+        if (!apply) return { mode: 'restore-preview', ...summary, rows: rows.length, changesPerformed: false };
 
         assertWithinLimit(rows.length, maxRows, 'rows');
-        if (changed.length) throw new ChildDuplicatesError('ROW_CHANGED', `Stopped, nothing changed: ${changed.length} rows were edited after the cleanup`);
         for (const row of rows) {
             await client.query(
                 `UPDATE customer_children
@@ -320,7 +320,7 @@ async function restoreChildDuplicates(pool, { businessContext, runId, maxRows, a
                  WHERE id = $1 AND customer_id = $2 AND business_context = $3 AND lead_id = $4`,
                 [row.cleanup.removal_id, row.customer_id, context, row.lead_id]);
         }
-        return { mode: 'restore', businessContext: context, runId, restoredRows: rows.length, families, removedSince: found.length - rows.length, changesPerformed: rows.length > 0 };
+        return { mode: 'restore', ...summary, restoredRows: rows.length, changesPerformed: rows.length > 0 };
     });
 }
 

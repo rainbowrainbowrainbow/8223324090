@@ -103,7 +103,7 @@ Traps found in the current code:
   card. `customers.child_name` follows the children really left on the card, so a removed only
   child does not come back through it. Removing a child in an education group on the card answers
   409 with an explanation, and the form puts the row back with all its data.
-- One child can still have several rows: the same child in two leads of a family, a lead changed
+- One child can still have several rows: two leads that spell the name, date or note differently, a lead changed
   after a manual review, or a renamed child whose old row waits for review. The queue must make
   one call: group children by family and birthday, never by name, and show the manager every
   name in the group. Rows with the same name, and a `missing_in_source` row next to the others,

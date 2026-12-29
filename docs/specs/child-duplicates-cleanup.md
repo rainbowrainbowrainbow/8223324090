@@ -1,10 +1,24 @@
 # Cleanup of children stored twice on one card
 
 Status: prepared, not run. Real customer records change only after the owner approves the block
-below with real numbers in it. No migration, release step or server code starts the cleanup.
+below with real numbers in it. This is a **Red** action under `AGENTS.md`: a bulk change of real
+customer records, outside any ordinary release approval. No migration, release step or server code starts the cleanup.
 
 Code: `services/customerChildDuplicates.js`, command `scripts/customer-child-duplicates.js`.
-New duplicates stopped with step 1 of `repeat-sales-calls.md` (migration 519). This is about old ones.
+
+## Where new duplicates come from
+
+- Step 1 of `repeat-sales-calls.md` (migration 519) stopped repeats from saving the same lead again.
+- Another lead of the same family with the same name and full birthday no longer adds a second row
+  (`isSameShownChild` in `services/customerChildren.js`). The card keeps one child, and a row in
+  `customer_child_removals` with `duplicate_of` remembers that this lead lists the child too.
+- A second row still appears when the new lead spells the name differently, has another birthday or
+  none, has a placeholder instead of a name, or brings a note the card does not have. Names are never
+  guessed and a note is never lost, so these stay for a person. It also appears when a lead that
+  already has its own row is corrected to match a child of another lead.
+- After a lead stands behind another row, a later change of the note in that lead is visible in the
+  lead only, not on the card. `audit:lead-customer-children` may list such a lead as
+  `missing_customer_child`; that is expected.
 
 ## What counts as a certain duplicate
 
@@ -33,11 +47,16 @@ the script counts it and never touches it.
   without a trace if there are more rows or families than approved, or if a table it does not know
   points at children. A second run changes nothing.
 - If the lead of the kept row drops the child while the hidden row's lead still lists it, the child
-  stays on the card with the review mark (`standsForOtherSource` in `services/customerChildren.js`).
+  stays on the card with the review mark (`childrenOfOtherSources` in `services/customerChildren.js`,
+  which reads `duplicate_of` in `customer_child_removals`).
   **The release with this function must be live before the cleanup runs.**
 
-The undo returns every row of one run exactly, dates included. It skips a child that a person removed
-from the card after the cleanup, and stops if a hidden row was edited since.
+The undo returns the rows of one run exactly, dates included, except two groups. It skips and counts
+them, and the rest still comes back:
+
+- `removedSince`: after the cleanup the child was removed from the card, or the kept row was replaced
+  in a manual review;
+- `changedSince`: the hidden copy was changed since, or the old child form wrote a new row in its place.
 
 ## Steps for the operator
 
@@ -52,6 +71,7 @@ Take the branch or the release that contains the script. `DATABASE_URL` is never
 
 2. Put `certainRows` and `certainFamilies` of one business into the block below and ask the owner.
    Check that a recent database backup exists and note its time.
+   Choose a time outside working hours: the cleanup locks the customer cards it changes.
 3. After the approval, with `CHILD_DUPLICATES_WRITE_DATABASE_URL` set for this process only:
 
    ```bash
@@ -67,6 +87,7 @@ Take the branch or the release that contains the script. `DATABASE_URL` is never
    node scripts/customer-child-duplicates.js restore --business-context event_genix --run-id ID --apply --max-rows N --confirm RESTORE_CUSTOMER_CHILD_DUPLICATES
    ```
 
+   The answer shows how many rows return and how many are skipped (`removedSince`, `changedSince`).
    If the run id is lost, it is in `source_payload.duplicate_cleanup.run_id` of the hidden rows.
 
 ## Report fields
@@ -89,7 +110,7 @@ Replace N and M with the numbers from step 1.
 ```text
 Що зміниться: на картках клієнтів зникнуть з очей зайві копії тієї самої дитини.
 Кого зачепить: M сімей, N зайвих записів. Самі діти лишаються на картках.
-Як повернути: однією командою, усі N записів стануть такими, як були.
+Як повернути: командою за номером запуску. Не повернуться копії дітей, яких після чистки прибрали з картки або уточнили вручну, і копії, які після чистки змінили.
 
 УВАГА · CHILD-DUPLICATES-CLEANUP
 
@@ -99,11 +120,11 @@ Replace N and M with the numbers from step 1.
 1. Дитина, записана двічі з тим самим ім'ям і датою, буде на картці один раз.
 2. Записи з алергією, бронюванням, групою чи ручними правками лишаються.
 3. Близнюки й діти з різними іменами лишаються окремими записами.
-4. Копія не видаляється з бази і не повернеться, коли менеджер збереже лід.
+4. Копія не видаляється з бази. Звичайне збереження старого ліда її не повертає. Новий лід із тим самим ім'ям і датою другого запису не створить, але інше написання імені, інша чи відсутня дата або нова примітка ще можуть його створити.
 5. Сумнівні випадки не змінюються, їх потім розбере менеджер.
 
 Межі: лише записи дітей у картках клієнтів Парку, не більше N записів і M сімей. Бронювання, гроші, інші компанії не змінюються.
-Відкат: команда повернення за номером запуску.
+Відкат: команда повернення за номером запуску. Вона пропустить і порахує копії дітей, яких після чистки прибрали з картки або уточнили вручну, і копії, які після чистки змінили.
 Потрібний дозвіл: «Дозволяю блок CHILD-DUPLICATES-CLEANUP».
 ```
 
@@ -127,8 +148,12 @@ Not built. No new page is needed: the customers page already has the tab "Уто
 ## Birthday lists
 
 The Telegram birthday messages (`queryCustomersByChildBirthday`) and the upcoming birthdays list
-(`queryUpcomingBirthdayRows`) skip hidden rows since `claude/birthday-hidden-children`. Release it
-together with the cleanup code or before the cleanup runs.
+(`queryUpcomingBirthdayRows`) skip hidden rows. The fix is in this same branch and must be live before
+the cleanup: otherwise a child removed from the card, or an old birthday that was corrected, would
+still be announced from the hidden copy.
+
+Known and not changed here: the search and enrolment of education groups (`routes/education-groups.js`,
+`services/educationGroups.js`) still accept hidden rows, from a review or from this cleanup.
 
 ## Checks
 

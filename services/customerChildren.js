@@ -6,6 +6,7 @@ const {
     normalizeBusinessContext
 } = require('./businessContext');
 const { kyivDate } = require('./birthdayDates');
+const { isUsableChildName } = require('./childNames');
 
 const MAX_CHILDREN_PER_CUSTOMER = 50;
 const CHILD_SOURCE_KIND_MAX = 64;
@@ -491,19 +492,20 @@ async function deleteCardChildren(client, { id, ctx, rows }) {
 /**
  * A child removed on the card must not come back with the next save of its lead,
  * so keep what identifies it: what the lead said and what the card said.
+ * `duplicateOf` is the row that keeps showing the child when only a copy goes away.
  */
-async function rememberCardRemovals(client, { id, ctx, rows }) {
+async function rememberCardRemovals(client, { id, ctx, rows, duplicateOf = null }) {
     const removalIds = [];
     for (const row of rows) {
         const leadId = positiveIntegerOrNull(row.leadId);
         const edited = isEditedSourceRow(row, 'lead_celebrant', leadId);
         if (!leadId || (row.sourceKind !== 'lead_celebrant' && !edited)) continue;
-        const cardChild = sourceChildSnapshot(row);
+        const cardChild = { ...sourceChildSnapshot(row), ...(duplicateOf ? { duplicate_of: String(duplicateOf) } : {}) };
         const saved = await client.query(
             `INSERT INTO customer_child_removals (business_context, customer_id, lead_id, source_child, card_child)
              VALUES ($1, $2, $3, $4::jsonb, $5::jsonb)
              RETURNING id`,
-            [ctx, id, leadId, JSON.stringify((edited && editedRowSource(row)) || cardChild), JSON.stringify(cardChild)]
+            [ctx, id, leadId, JSON.stringify((edited && editedRowSource(row)) || sourceChildSnapshot(row)), JSON.stringify(cardChild)]
         );
         removalIds.push(saved.rows?.[0]?.id ?? null);
     }
@@ -751,8 +753,10 @@ async function syncSourceChildren(client, { id, ctx, sourceKind, sourceLeadId, s
     // Clearing the legacy card fields is a person removing the child; a lead or
     // another child in those fields is not.
     const ownDataStays = Boolean(sourceLeadId) || children.length > 0;
+    const shared = ownDataStays && rows.some(row => !matches.includes(row))
+        ? await childrenOfOtherSources(client, { id, ctx, sourceLeadId, all }) : new Set();
     const keptIds = rows
-        .filter(row => matches.includes(row) || (ownDataStays && (hasOwnChildData(row) || standsForOtherSource(row, all))))
+        .filter(row => matches.includes(row) || (ownDataStays && (hasOwnChildData(row) || shared.has(String(row.id)))))
         .map(row => row.id);
 
     const params = [id, ctx, sourceKind];
@@ -784,7 +788,11 @@ async function syncSourceChildren(client, { id, ctx, sourceKind, sourceLeadId, s
         const payload = { ...payloadFor(index), source_child: sourceChildSnapshot(child) };
         if (child.birthdayRejected) payload.birthday_rejected = true;
         const sortOrder = sortOrderBase + index;
-        if (!row) {
+        const shown = !row && sourceKind === 'lead_celebrant' && sourceLeadId
+            && all.find(other => !rows.includes(other) && !edited.includes(other) && isSameShownChild(child, other));
+        if (shown) {
+            await rememberCardRemovals(client, { id, ctx, rows: [{ ...child, leadId: sourceLeadId, sourceKind, sourcePayload: {} }], duplicateOf: shown.id });
+        } else if (!row) {
             await insertCustomerChild(client, {
                 id, ctx, leadId: sourceLeadId, bookingId: sourceBookingId, child, sourceKind, payload, sortOrder
             });
@@ -801,15 +809,33 @@ function hasOwnChildData(row) {
 }
 
 /**
- * The duplicate cleanup hid a row of another source because this one shows the same
- * child. This source alone must not delete the child then: the other still lists it.
+ * The card already shows this child of a lead through another source. Name and birthday
+ * must both be known and equal, and a note the card does not have still gets its own row.
  */
-function standsForOtherSource(row, all) {
-    return all.some(other => {
-        const cleanup = jsonObject(other.sourcePayload.duplicate_cleanup, null);
-        return cleanup && String(cleanup.kept_child_id) === String(row.id)
-            && (cleanup.source_kind !== row.sourceKind || String(other.leadId) !== String(row.leadId));
-    });
+function isSameShownChild(child, row) {
+    const name = childIdentityName(child);
+    return !row.superseded && isUsableChildName(name, child.name) && name === childIdentityName(row)
+        && Boolean(dateOnlyFromRow(child.birthday)) && dateOnlyFromRow(child.birthday) === row.birthday
+        && (!child.note || child.note === row.note);
+}
+
+/**
+ * Rows that also stand for a child of another lead or of the old card fields, which has
+ * no visible row of its own. One source alone must not delete such a child.
+ */
+async function childrenOfOtherSources(client, { id, ctx, sourceLeadId, all }) {
+    const { rows } = await client.query(
+        `SELECT card_child->>'duplicate_of' AS child_id
+         FROM customer_child_removals
+         WHERE customer_id = $1
+           AND business_context = $2
+           AND lead_id IS DISTINCT FROM $3::int
+           AND card_child ? 'duplicate_of'`,
+        [id, ctx, sourceLeadId]
+    );
+    const hiddenLegacy = all.map(row => jsonObject(row.sourcePayload.duplicate_cleanup))
+        .filter(cleanup => cleanup.source_kind === 'legacy_customer_child');
+    return new Set([...(rows || []).map(row => row.child_id), ...hiddenLegacy.map(cleanup => String(cleanup.kept_child_id))]);
 }
 
 /**
@@ -1106,8 +1132,6 @@ function firstCustomerChild(children = []) {
 
 module.exports = {
     childIdentityName,
-    editedRowSource,
-    rememberCardRemovals,
     CustomerChildrenError,
     LEGACY_CHILD_FIELD_POLICY,
     CUSTOMER_CHILD_DISPLAY_POLICY,
@@ -1124,5 +1148,7 @@ module.exports = {
     customerChildrenFullDisplay,
     firstCustomerChild,
     mapCustomerChildRow,
-    isCustomerChildrenStorageMissing
+    isCustomerChildrenStorageMissing,
+    editedRowSource,
+    rememberCardRemovals
 };

@@ -1066,8 +1066,10 @@ test('an edited child of another lead is never taken over, and a future lead dat
     await syncLead(db, [{ name: 'Anna', birthday: '2999-01-02' }]);
     assert.deepEqual(db.rows(), before);
     await syncLead(db, [{ name: 'Anna', birthday: '2018-01-02' }], { sourceLeadId: 35 });
-    assert.deepEqual(db.rows()[0], before[0]);
-    assert.deepEqual([db.rows()[1].id, db.rows()[1].lead_id], [2, 35]);
+    assert.deepEqual(db.rows(), before, 'the card already shows this child: no copy and no change');
+    assert.deepEqual(db.removals().map(row => [row.lead_id, row.card_child.duplicate_of]), [[35, '1']]);
+    await syncLead(db, [{ name: 'Anya', birthday: '2018-01-02' }], { sourceLeadId: 36 });
+    assert.deepEqual(db.rows().map(row => [row.id, row.lead_id]), [[1, 34], [2, 36]]);
 });
 
 test('an equal birthday is not a rename: a twin gets a row of its own', async () => {
@@ -1187,8 +1189,11 @@ test('a child removed on the card stays removed until the lead drops it and list
 
     await syncLead(db, [anna]);
     assert.deepEqual(db.removals(), []);
-    await syncLead(db, [anna, bohdan]);
+    await syncLead(db, [anna, { ...bohdan, birthday: '2020-03-05' }]);
     assert.deepEqual(db.rows().map(row => row.id), [1, 3, 5]);
+    await syncLead(db, [anna]);
+    await syncLead(db, [anna, bohdan]);
+    assert.deepEqual(db.rows().map(row => row.id), [1, 3], 'the other lead already shows this one');
 });
 
 test('a removed child can be added back on the card without a second row from the lead', async () => {

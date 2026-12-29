@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.86.68",
+  "version": "0.86.69",
   "eventGenix": {
-    "releaseLabel": "Картки свят у чатах, готовність кухні та обходи за QR"
+    "releaseLabel": "Дані компаній, погодження депреміювання та оновлення чату"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

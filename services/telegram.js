@@ -13,7 +13,7 @@ const {
     timelineBusinessContextSql
 } = require('./timelineBusinessScope');
 
-const { DEFAULT_BUSINESS_CONTEXT, refuseOtherCompany } = require('./outgoingCompany');
+const { DEFAULT_BUSINESS_CONTEXT, refuseOtherCompany, sendsStandardNotices } = require('./outgoingCompany');
 
 const log = createLogger('Telegram');
 
@@ -88,7 +88,8 @@ async function telegramRequest(method, body, options = {}) {
     const runtime = (options.ownedToken || options.operationalOnly) ? {} : await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
     if (body?.chat_id !== undefined) {
         const refused = await refuseOtherCompany({
-            company: options.company, recipientCompany: options.recipientCompany, chatId: body.chat_id, method,
+            company: options.company, recipientCompany: options.recipientCompany, standardNotice: options.standardNotice,
+            chatId: body.chat_id, method,
             // A company without an own bot writes through the bot of Park.
             botCompany: runtime.botToken && runtime.botToken !== TELEGRAM_BOT_TOKEN
                 ? options.businessContext || options.business_context : null
@@ -335,7 +336,7 @@ async function notifyTelegram(type, booking, extra = {}) {
     try {
         const businessContext = bookingTelegramBusinessContext(booking, extra);
         // The group and its digest belong to Park.
-        if (businessContext !== DEFAULT_BUSINESS_CONTEXT) return;
+        if (!sendsStandardNotices(businessContext)) return;
         const text = formatBookingNotification(type, booking, extra);
         if (!text) {
             log.warn(`Notification skipped: formatBookingNotification returned empty for type="${type}"`);
@@ -364,7 +365,7 @@ async function notifyTelegram(type, booking, extra = {}) {
             const existingMsgId = existing.rows[0]?.telegram_message_id;
 
             if (existingMsgId) {
-                const edited = await editTelegramMessage(chatId, existingMsgId, text, { company: businessContext });
+                const edited = await editTelegramMessage(chatId, existingMsgId, text, { company: businessContext, standardNotice: true });
                 if (edited && edited.ok) return;
                 await deleteTelegramMessage(chatId, existingMsgId);
             }
@@ -379,11 +380,11 @@ async function notifyTelegram(type, booking, extra = {}) {
             if (existingMsgId) {
                 await deleteTelegramMessage(chatId, existingMsgId);
             }
-            await sendTelegramMessage(chatId, text, { company: businessContext });
+            await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true });
             return;
         }
 
-        const result = await sendTelegramMessage(chatId, text, { company: businessContext });
+        const result = await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true });
         if (result && result.ok && result.result && bookingId) {
             await pool.query(
                 `UPDATE bookings SET telegram_message_id = $1 WHERE id = $2 AND ${timelineBusinessContextSql('', '$3')}`,
@@ -446,7 +447,7 @@ async function processRetryQueue(deps = {}) {
             summary.processed++;
             try {
                 if (item.messageId == null) {
-                    const result = await sendMessage(item.chatId, item.text, { company: item.businessContext, retries: 1 });
+                    const result = await sendMessage(item.chatId, item.text, { company: item.businessContext, standardNotice: true, retries: 1 });
                     if (!result?.ok) throw new Error('Retry send failed');
                     if (item.bookingId && result.result?.message_id != null) {
                         // Delivery is final. From here on only retry the local write.

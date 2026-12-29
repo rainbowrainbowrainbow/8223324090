@@ -1,5 +1,6 @@
 const { pool } = require('../db');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { sendsStandardNotices } = require('./outgoingCompany');
 const { businessRecipientSql } = require('./businessUserAccess');
 const { createLogger } = require('../utils/logger');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
@@ -1076,7 +1077,7 @@ async function dispatchDuePrintReminders(options = {}) {
             chatId = tg.rows[0]?.telegram_chat_id || null;
         }
         // The common group belongs to Park.
-        if (!chatId && businessContext === DEFAULT_BUSINESS_CONTEXT) chatId = await getConfiguredChatId();
+        if (!chatId && sendsStandardNotices(businessContext)) chatId = await getConfiguredChatId();
         if (!chatId) {
             await upsertAutomationState(query, context.quote.id, AUTOMATION_PRINT, {
                 bookingId: context.bookingId,
@@ -1099,7 +1100,7 @@ async function dispatchDuePrintReminders(options = {}) {
                 ? `PDF: ${artifactUrl}`
                 : 'Блокер: список дітей ще не заповнений, PDF не готовий.'
         ].join('\n');
-        await sendTelegramMessage(chatId, text, { company: businessContext, silent: false });
+        await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true, silent: false });
         await upsertAutomationState(query, context.quote.id, AUTOMATION_PRINT, {
             bookingId: context.bookingId,
             state: rosterReady ? 'sent' : 'blocked',

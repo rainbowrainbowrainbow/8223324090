@@ -430,9 +430,9 @@ async function sendTaskNotification(text, task, options = {}) {
             reply_markup: { inline_keyboard: buttons }
         };
         if (threadId) payload.message_thread_id = threadId;
-        result = await telegramRequest('sendMessage', payload, { company });
+        result = await telegramRequest('sendMessage', payload, { company, standardNotice: true });
     } else {
-        result = await sendTelegramMessage(chatId, groupText, { company });
+        result = await sendTelegramMessage(chatId, groupText, { company, standardNotice: true });
     }
     if (result?.reason === 'other_company') return { personalSent, groupSent: false, groupSkippedReason: 'other_company' };
     return { personalSent, groupSent: true };

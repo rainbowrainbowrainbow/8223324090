@@ -243,7 +243,7 @@ async function notifyTaskAssignment(task, username) {
         if (!chatId) return { sent: false, reason: 'no_chat_id' };
         const text = formatTaskNotification('task_assigned', task, { username });
         if (!text) return { sent: false, reason: 'empty_template' };
-        const result = await sendTelegramMessage(chatId, text, { company: task.business_context || task.businessContext || DEFAULT_BUSINESS_CONTEXT });
+        const result = await sendTelegramMessage(chatId, text, { company: task.business_context || task.businessContext || DEFAULT_BUSINESS_CONTEXT, standardNotice: true });
         return { sent: !!result?.ok, result };
     } catch (err) {
         log.error(`Task notification failed: ${err.message}`);

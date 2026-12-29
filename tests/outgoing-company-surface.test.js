@@ -111,6 +111,23 @@ test('the common senders ask the check before anything is sent', () => {
     }
 });
 
+// Files that may mark a message as a standard notice: its text is written by the CRM, not by a person or an own rule.
+const STANDARD_NOTICES = ['routes/bookings.js', 'routes/leads.js', 'routes/tasks.js', 'services/bookingAutomation.js', 'services/eventBus.js',
+    'services/graduationOpsAutomation.js', 'services/outgoingCompany.js', 'services/taskEngine.js', 'services/telegram.js'];
+
+test('the exception for standard notices stays short', () => {
+    const { STANDARD_NOTICE_PAIRS } = require('../services/outgoingCompany');
+    assert.deepEqual(STANDARD_NOTICE_PAIRS, ['dar', 'maysternya_doli', 'crm'].map(company => ({ company, groupOf: 'event_genix' })),
+        'A new company is not added here');
+    const marked = all.filter(({ source }) => /\bstandardNotice\b/.test(source)).map(({ file }) => file).sort();
+    assert.deepEqual(marked, STANDARD_NOTICES, 'Only a notice written by the CRM itself is a standard one');
+    const automation = all.find(item => item.file === 'services/bookingAutomation.js').source;
+    for (const name of ['executeTelegramGroup', 'executeNotifyContractor']) {
+        const start = automation.indexOf(`async function ${name}(`);
+        assert.ok(start > 0 && !automation.slice(start, automation.indexOf('\n}\n', start)).includes('standardNotice'), name);
+    }
+});
+
 test('no new direct call of the Telegram API', () => {
     const direct = all.filter(({ source }) => source.includes('api.telegram.org')).map(({ file }) => file).sort();
     assert.deepEqual(direct, Object.keys(DIRECT).sort(), 'Use the senders of services/telegram.js, or the check of services/outgoingCompany.js');

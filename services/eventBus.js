@@ -35,7 +35,7 @@ const { eventBusinessSql, isBookingRuleEvent, legacyConfigBusinessSql, storedBoo
 const { ensureBookingCleaningTask } = require('./bookingCleaningTask');
 const { bookingPreparationOperation, ensureDayOfBookingPreparation } = require('./bookingDayPreparation');
 const { formatChatSystemMessage } = require('./chatSystemMessage');
-const { DEFAULT_BUSINESS_CONTEXT, ruleActionWritesToPark } = require('./outgoingCompany');
+const { DEFAULT_BUSINESS_CONTEXT, isParkRule, ruleActionWritesToPark, sendsStandardNotices } = require('./outgoingCompany');
 const {
     MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING,
     buildMachineTaskControlMetaPatch
@@ -372,7 +372,10 @@ async function executeAction(action, payload, event, rule) {
     const type = action.type;
     const trustedQaRunPublicId = trustedQaRunPublicIdFromPayload(payload);
     const company = ['create_task', 'log', 'event_card'].includes(type) ? null : await eventCompany(payload);
-    if (company && company !== DEFAULT_BUSINESS_CONTEXT && ruleActionWritesToPark(action)) {
+    // A common rule of Park about an event of the CRM is a standard notice, a rule of the other company is not.
+    const standardNotice = isParkRule(rule);
+    if (company && ruleActionWritesToPark(action) && company !== DEFAULT_BUSINESS_CONTEXT
+        && !(standardNotice && sendsStandardNotices(company))) {
         log.info(`Action ${type} skipped: the event belongs to another company`);
         return;
     }
@@ -452,7 +455,7 @@ async function executeAction(action, payload, event, rule) {
             const customerChatId = usesCustomerChat ? customerTelegramChatIdFromPayload(payload) : null;
             const chatId = action.chat_id || customerChatId || (!usesCustomerChat ? await getConfiguredChatId() : null);
             if (chatId && message) {
-                await sendTelegramMessage(chatId, message, { company });
+                await sendTelegramMessage(chatId, message, { company, standardNotice });
                 log.info(usesCustomerChat ? 'Action: sent Telegram message to customer chat' : `Action: sent Telegram message to ${chatId}`);
             }
             break;
@@ -480,7 +483,7 @@ async function executeAction(action, payload, event, rule) {
                 const severity = action.severity || 'medium';
                 const icon = severity === 'high' ? '🔴' : severity === 'critical' ? '🚨' : '⚠️';
                 const msg = `${icon} <b>Ескалація</b>\n\nПодія: ${event.event_type}\nСерйозність: ${severity}\n${action.message || ''}`;
-                await sendTelegramMessage(chatId, msg, { company });
+                await sendTelegramMessage(chatId, msg, { company, standardNotice });
             }
             break;
         }

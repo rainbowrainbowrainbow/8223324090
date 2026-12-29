@@ -129,28 +129,28 @@ async function openApp(browser, baseUrl, options = {}) {
     return app;
 }
 
-const pick = (page, id) => page.tap(`[data-share-to="${id}"]`);
-const DIALOG = '#chatShareOverlay';
+const pick = (page, id) => page.tap(`[data-share-target-to="${id}"]`);
+const DIALOG = '#chatShareTargetOverlay';
 
 async function photosReachTheChatOnce(browser, baseUrl) {
     const { context, page, state } = await openApp(browser, baseUrl);
     await shareFromPhone(page, { files: [photo('один.png'), photo('два.png'), photo('три.png')] });
-    await page.waitForSelector('[data-share-to="2"]');
+    await page.waitForSelector('[data-share-target-to="2"]');
     assert.deepEqual(state.stored, [], 'nothing is sent before the choice');
-    assert.equal(await page.locator('.chat-share-photo').count(), 3);
-    assert.equal(await page.locator('[data-share-to="3"]').count(), 0, 'a chat without writing is not offered');
-    assert.ok(await page.locator('#chatShareOverlay .chat-modal-btn-primary').isDisabled());
+    assert.equal(await page.locator('.chat-share-target-photo').count(), 3);
+    assert.equal(await page.locator('[data-share-target-to="3"]').count(), 0, 'a chat without writing is not offered');
+    assert.ok(await page.locator('#chatShareTargetOverlay .chat-modal-btn-primary').isDisabled());
     const fits = await page.evaluate(() => {
-        const box = document.querySelector('#chatShareOverlay .chat-modal').getBoundingClientRect();
-        const small = [...document.querySelectorAll('#chatShareOverlay button, #chatShareOverlay input, #chatShareOverlay textarea')]
+        const box = document.querySelector('#chatShareTargetOverlay .chat-modal').getBoundingClientRect();
+        const small = [...document.querySelectorAll('#chatShareTargetOverlay button, #chatShareTargetOverlay input, #chatShareTargetOverlay textarea')]
             .filter((node) => node.offsetHeight < 44 || (node.tagName !== 'BUTTON' && parseFloat(getComputedStyle(node).fontSize) < 16));
         return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && !small.length;
     });
     assert.ok(fits, 'the window fits 390px and its controls are large enough');
-    await page.fill('#chatShareCaption', 'Зала готова');
+    await page.fill('#chatShareTargetCaption', 'Зала готова');
     await pick(page, 2);
     await shot(page, 'share-photos');
-    await page.tap('#chatShareOverlay .chat-modal-btn-primary');
+    await page.tap('#chatShareTargetOverlay .chat-modal-btn-primary');
     await until(() => state.stored.length === 3, 'three photos');
     await until(async () => await kept(page) === 0, 'nothing is left on the phone');
     assert.deepEqual(state.stored.map((one) => [one.channelId, one.name, one.content]),
@@ -170,23 +170,23 @@ async function textAndCancel(browser, baseUrl) {
     const { context, page, state } = await openApp(browser, baseUrl);
     await page.evaluate(() => localStorage.setItem('pzp_dark_mode', 'false'));
     await shareFromPhone(page, { title: 'Стаття', text: 'https://example.com/a' });
-    await page.waitForSelector('[data-share-to="1"]');
-    assert.equal(await page.inputValue('#chatShareCaption'), 'https://example.com/a');
-    const send = await page.locator('#chatShareOverlay .chat-modal-btn-primary').boundingBox();
+    await page.waitForSelector('[data-share-target-to="1"]');
+    assert.equal(await page.inputValue('#chatShareTargetCaption'), 'https://example.com/a');
+    const send = await page.locator('#chatShareTargetOverlay .chat-modal-btn-primary').boundingBox();
     assert.ok(send.y + send.height <= 844, '«Надіслати» stays on screen beside a long list');
     await shot(page, 'share-text-light');
-    await page.fill('#chatShareSearch', 'заг');
-    assert.equal(await page.locator('[data-share-to]').count(), 1);
+    await page.fill('#chatShareTargetSearch', 'заг');
+    assert.equal(await page.locator('[data-share-target-to]').count(), 1);
     await pick(page, 1);
-    await page.tap('#chatShareOverlay .chat-modal-btn-primary');
+    await page.tap('#chatShareTargetOverlay .chat-modal-btn-primary');
     await until(() => state.stored.length === 1, 'the text');
     assert.deepEqual([state.stored[0].channelId, state.stored[0].content], [1, 'https://example.com/a']);
 
     await shareFromPhone(page, { files: [photo('зайве.png')] });
-    await page.waitForSelector('[data-share-to="1"]');
+    await page.waitForSelector('[data-share-target-to="1"]');
     await page.touchscreen.tap(195, 3);
     assert.equal(await page.locator(DIALOG).count(), 1, 'a tap beside the window does not lose the photo');
-    await page.tap('#chatShareOverlay .chat-modal-btn-cancel');
+    await page.tap('#chatShareTargetOverlay .chat-modal-btn-cancel');
     await until(async () => await kept(page) === 0, 'a cancelled photo is deleted');
     assert.equal(state.stored.length, 1);
     await context.close();
@@ -196,20 +196,20 @@ async function problemsAreExplained(browser, baseUrl) {
     const { context, page, state } = await openApp(browser, baseUrl);
     const big = { name: 'свято.png', mimeType: 'image/png', buffer: Buffer.alloc(11 * 1024 * 1024) };
     await shareFromPhone(page, { files: [big, photo('мала.png')] });
-    await page.waitForSelector('[data-share-to="1"]');
-    assert.match(await page.locator('.chat-share-problems').innerText(), /«свято\.png»\. Файл завеликий: 11.*Можна до 10 МБ/);
+    await page.waitForSelector('[data-share-target-to="1"]');
+    assert.match(await page.locator('.chat-share-target-problems').innerText(), /«свято\.png»\. Файл завеликий: 11.*Можна до 10 МБ/);
     await shot(page, 'share-too-big');
     await pick(page, 1);
-    await page.tap('#chatShareOverlay .chat-modal-btn-primary');
+    await page.tap('#chatShareTargetOverlay .chat-modal-btn-primary');
     await until(() => state.stored.length === 1, 'the small photo');
     assert.equal(state.stored[0].name, 'мала.png');
 
     await shareFromPhone(page, { files: [{ name: 'IMG.heic', mimeType: 'image/heic', buffer: PICTURE }] });
     await page.waitForSelector(DIALOG);
     assert.match(await page.locator(DIALOG).innerText(), /Такий тип файлу чат не приймає/);
-    assert.equal(await page.locator('#chatShareOverlay .chat-modal-btn-primary').count(), 0);
+    assert.equal(await page.locator('#chatShareTargetOverlay .chat-modal-btn-primary').count(), 0);
     await shot(page, 'share-wrong-type');
-    await page.tap('#chatShareOverlay .chat-modal-btn-cancel');
+    await page.tap('#chatShareTargetOverlay .chat-modal-btn-cancel');
     await until(async () => await kept(page) === 0, 'nothing left');
     await context.close();
 }
@@ -222,10 +222,10 @@ async function signInKeepsThePhoto(browser, baseUrl) {
     await page.fill('#username', 'chat.app.qa');
     await page.fill('#password', 'fixture');
     await page.press('#password', 'Enter');
-    await page.waitForSelector('[data-share-to="2"]');
-    assert.equal(await page.locator('.chat-share-photo').count(), 1);
+    await page.waitForSelector('[data-share-target-to="2"]');
+    assert.equal(await page.locator('.chat-share-target-photo').count(), 1);
     await pick(page, 2);
-    await page.tap('#chatShareOverlay .chat-modal-btn-primary');
+    await page.tap('#chatShareTargetOverlay .chat-modal-btn-primary');
     await until(() => state.stored.length === 1, 'the photo after the sign-in');
     assert.equal(state.stored[0].name, 'до входу.png');
     await context.close();
@@ -235,10 +235,10 @@ async function interruptionsAndOtherPeople(browser, baseUrl) {
     const { context, page, state } = await openApp(browser, baseUrl);
     // The connection breaks at «Надіслати»: the outbox keeps the photo and sends it once.
     await shareFromPhone(page, { files: [photo('без звʼязку.png')] });
-    await page.waitForSelector('[data-share-to="2"]');
+    await page.waitForSelector('[data-share-target-to="2"]');
     state.offline = true;
     await pick(page, 2);
-    await page.tap('#chatShareOverlay .chat-modal-btn-primary');
+    await page.tap('#chatShareTargetOverlay .chat-modal-btn-primary');
     await page.waitForSelector('.chat-message.is-outbox');
     state.offline = false;
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -246,7 +246,7 @@ async function interruptionsAndOtherPeople(browser, baseUrl) {
 
     // The page died after the choice and after the first of two photos was stored.
     await shareFromPhone(page, { files: [photo('a.png'), photo('b.png')] });
-    await page.waitForSelector('[data-share-to="2"]');
+    await page.waitForSelector('[data-share-target-to="2"]');
     const id = await page.evaluate(async () => {
         const cache = await caches.open('genix-chat-share');
         const request = (await cache.keys()).find((one) => one.url.endsWith('/meta'));
@@ -329,7 +329,7 @@ async function signOutDeletesTheShare(browser, baseUrl) {
 
     // The window was open, the person went to another page and signed out there.
     await shareFromPhone(page, { files: [photo('Тарас.png')] });
-    await page.waitForSelector('[data-share-to="2"]');
+    await page.waitForSelector('[data-share-target-to="2"]');
     await signOutOn('/dashboard');
     await until(async () => await kept(page) === 0, 'an undecided photo is deleted too');
     assert.deepEqual(state.stored, []);
@@ -345,11 +345,11 @@ async function expiredSessionKeepsItForTheSamePerson(browser, baseUrl) {
     };
     await signIn('olena');
     await shareFromPhone(page, { files: [photo('Олена.png')] });
-    await page.waitForSelector('[data-share-to="2"]');
+    await page.waitForSelector('[data-share-target-to="2"]');
     await expire();
     await signIn('olena');
     await page.goto(`${baseUrl}/chat?source=chat-app`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('.chat-share-photo[alt="Олена.png"]');
+    await page.waitForSelector('.chat-share-target-photo[alt="Олена.png"]');
 
     // The same again, but another person signs in, and the chat was never opened by Olena in between.
     await expire();
@@ -394,9 +394,9 @@ async function refusalSaysWhy(browser, baseUrl) {
     const { context, page, state } = await openApp(browser, baseUrl);
     state.refusal = { error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' };
     await shareFromPhone(page, { files: [photo('а.png')] });
-    await page.waitForSelector('[data-share-to="2"]');
+    await page.waitForSelector('[data-share-target-to="2"]');
     await pick(page, 2);
-    await page.tap('#chatShareOverlay .chat-modal-btn-primary');
+    await page.tap('#chatShareTargetOverlay .chat-modal-btn-primary');
     await page.getByText('Цей канал тільки для оголошень').first().waitFor();
     assert.equal(await page.getByText('Перевірте зʼєднання').count(), 0);
     await context.close();
@@ -408,10 +408,10 @@ async function fullPhoneLosesNothing(browser, baseUrl) {
         IDBObjectStore.prototype.put = function () { throw new DOMException('full', 'QuotaExceededError'); };
     });
     await shareFromPhone(page, { files: [photo('a.png'), photo('b.png')] });
-    await page.waitForSelector('[data-share-to="2"]');
+    await page.waitForSelector('[data-share-target-to="2"]');
     state.offline = true;
     await pick(page, 2);
-    await page.tap('#chatShareOverlay .chat-modal-btn-primary');
+    await page.tap('#chatShareTargetOverlay .chat-modal-btn-primary');
     await page.waitForSelector('.chat-message.is-outbox');
     await page.waitForTimeout(700);
     assert.ok(await kept(page) > 0, 'the photos stay while the queue is only in memory');
@@ -424,11 +424,11 @@ async function fullPhoneLosesNothing(browser, baseUrl) {
 
     // Even the chosen chat cannot be written down: nothing is sent, nothing is lost, and the person knows why.
     await shareFromPhone(page, { files: [photo('c.png')] });
-    await page.waitForSelector('[data-share-to="2"]');
+    await page.waitForSelector('[data-share-target-to="2"]');
     await page.evaluate(() => { Cache.prototype.put = async () => { throw new DOMException('full', 'QuotaExceededError'); }; });
     await pick(page, 2);
-    await page.tap('#chatShareOverlay .chat-modal-btn-primary');
-    await until(async () => /немає місця/.test(await page.locator('.chat-share-error').innerText()), 'the reason');
+    await page.tap('#chatShareTargetOverlay .chat-modal-btn-primary');
+    await until(async () => /немає місця/.test(await page.locator('.chat-share-target-error').innerText()), 'the reason');
     assert.ok(await kept(page) > 0);
     assert.equal(state.stored.length, 2);
     await context.close();

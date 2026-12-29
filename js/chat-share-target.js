@@ -13,7 +13,7 @@
     'use strict';
     var api = factory(root);
     if (typeof module === 'object' && module.exports) module.exports = api;
-    else root.ChatShare = api;
+    else root.ChatShareTarget = api;
 }(typeof window === 'undefined' ? globalThis : window, function (root) {
     'use strict';
 
@@ -189,22 +189,22 @@
     }
 
     function filesView(files, urls) {
-        var box = el('div', 'chat-share-files');
+        var box = el('div', 'chat-share-target-files');
         files.filter(function (item) { return item.file; }).forEach(function (item) {
             if (/^image\//.test(item.file.type)) {
                 var url = URL.createObjectURL(item.file);
                 urls.push(url);
-                var image = el('img', 'chat-share-photo');
+                var image = el('img', 'chat-share-target-photo');
                 image.alt = item.file.name;
                 image.src = url;
                 box.append(image);
-            } else box.append(el('span', 'chat-share-file', '📎 ' + item.file.name));
+            } else box.append(el('span', 'chat-share-target-file', '📎 ' + item.file.name));
         });
         return box;
     }
 
     function problemsView(files) {
-        var list = el('ul', 'chat-share-problems');
+        var list = el('ul', 'chat-share-target-problems');
         list.setAttribute('role', 'alert');
         files.filter(function (item) { return item.problem; }).forEach(function (item) {
             list.append(el('li', '', 'Не надішлемо «' + item.name + '». ' + item.problem));
@@ -224,15 +224,15 @@
         var sending = false;
         var chosen = false; // a failed try may have queued a part: it can only be repeated to the same chat
 
-        var overlay = el('div', 'chat-modal-overlay chat-share-overlay');
-        overlay.id = 'chatShareOverlay';
+        var overlay = el('div', 'chat-modal-overlay chat-share-target-overlay');
+        overlay.id = 'chatShareTargetOverlay';
         var dialog = el('div', 'chat-modal');
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-modal', 'true');
-        dialog.setAttribute('aria-labelledby', 'chatShareTitle');
+        dialog.setAttribute('aria-labelledby', 'chatShareTargetTitle');
         var title = el('h3', 'chat-modal-title', nothing ? 'Це не можна надіслати в чат' : 'Надіслати в чат');
-        title.id = 'chatShareTitle';
-        var body = el('div', 'chat-share-body');
+        title.id = 'chatShareTargetTitle';
+        var body = el('div', 'chat-share-target-body');
         var actions = el('div', 'chat-modal-actions');
         var cancel = button('chat-modal-btn-cancel', nothing ? 'Закрити' : 'Скасувати');
         var send = button('chat-modal-btn-primary', 'Надіслати');
@@ -243,15 +243,15 @@
         actions.append(cancel);
 
         var caption = el('textarea');
-        var error = el('p', 'chat-share-error');
+        var error = el('p', 'chat-share-target-error');
         var search = el('input');
         var list = el('div', 'chat-forward-list');
         if (!nothing) {
-            caption.id = 'chatShareCaption';
+            caption.id = 'chatShareTargetCaption';
             caption.rows = 2;
             caption.value = text;
             caption.placeholder = good.length ? 'Можна залишити порожнім' : '';
-            search.id = 'chatShareSearch';
+            search.id = 'chatShareTargetSearch';
             search.type = 'search';
             search.placeholder = 'Пошук чату';
             search.autocomplete = 'off';
@@ -289,7 +289,7 @@
             rows.forEach(function (channel) {
                 var item = el('button', 'chat-forward-item', (channel.isDm ? '' : '# ') + channelName(channel));
                 item.type = 'button';
-                item.dataset.shareTo = String(channel.id);
+                item.dataset.shareTargetTo = String(channel.id);
                 item.setAttribute('aria-pressed', String(String(channel.id) === targetId));
                 box.append(item);
             });
@@ -322,7 +322,7 @@
                 drawChannels();
             } catch (err) {
                 console.error('[Chat share] Chats not loaded:', err);
-                var again = button('chat-share-again', 'Спробувати ще раз');
+                var again = button('chat-share-target-again', 'Спробувати ще раз');
                 again.addEventListener('click', loadChannels);
                 list.replaceChildren(el('div', 'chat-forward-note', 'Не вдалося завантажити чати. Файли збережено на телефоні.'), again);
             }
@@ -382,10 +382,10 @@
                 drawChannels();
             });
             list.addEventListener('click', function (event) {
-                var item = event.target.closest('[data-share-to]');
+                var item = event.target.closest('[data-share-target-to]');
                 if (!item || sending || chosen) return;
-                targetId = item.dataset.shareTo;
-                list.querySelectorAll('[data-share-to]').forEach(function (other) {
+                targetId = item.dataset.shareTargetTo;
+                list.querySelectorAll('[data-share-target-to]').forEach(function (other) {
                     other.setAttribute('aria-pressed', String(other === item));
                 });
                 refresh();

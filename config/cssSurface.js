@@ -209,7 +209,7 @@ const CSS_SURFACE = [
         reason: 'Event header, sheet and live event cards, linked directly by chat.html.'
     },
     {
-        file: 'css/chat-share.css',
+        file: 'css/chat-share-target.css',
         owner: 'chat',
         category: 'page-scoped',
         status: 'active',

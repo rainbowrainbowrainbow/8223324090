@@ -2106,10 +2106,10 @@
         });
     }
 
-    // Photos, a file or text from the phone's «Поділитися» (js/chat-share.js) go through the same outbox.
+    // Photos, a file or text from the phone's «Поділитися» (js/chat-share-target.js) go through the same outbox.
     function _openSharedToChat() {
-        if (typeof ChatShare === 'undefined') return;
-        ChatShare.open({
+        if (typeof ChatShareTarget === 'undefined') return;
+        ChatShareTarget.open({
             userId: _currentUserId,
             loadChannels: async function () { return _listedChannels(await _api('GET', '/channels')); },
             channelTime: _channelSortTime,

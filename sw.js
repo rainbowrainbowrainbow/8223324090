@@ -516,7 +516,7 @@ self.addEventListener('fetch', (event) => {
 // SHARED TO THE CHAT (chat-manifest.json share_target)
 // ==========================================
 // Android posts what the person shared to CHAT_SHARE_PATH. It waits on this device under its own
-// cache name (not cleared by a release or by the sign-in screen) until js/chat-share.js has the
+// cache name (not cleared by a release or by the sign-in screen) until js/chat-share-target.js has the
 // chosen chat; that script removes it after sending or cancelling, js/auth.js on sign-out.
 // Nothing is sent from here.
 
@@ -554,7 +554,7 @@ async function receiveChatShare(request) {
         try {
             const partial = (await cache.keys()).filter((entry) => new URL(entry.url).pathname.startsWith(prefix));
             await Promise.all(partial.map((entry) => cache.delete(entry)));
-        } catch (_) { /* js/chat-share.js removes leftovers by age */ }
+        } catch (_) { /* js/chat-share-target.js removes leftovers by age */ }
         return Response.redirect('/chat?source=chat-app&share=failed', 303);
     }
 }

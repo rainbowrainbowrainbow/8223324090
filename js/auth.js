@@ -1158,7 +1158,7 @@ function logout() {
     showLoginScreen();
 }
 
-// What a phone shared into the chat (sw.js receiveChatShare, js/chat-share.js) waits on this device and
+// What a phone shared into the chat (sw.js receiveChatShare, js/chat-share-target.js) waits on this device and
 // belongs to one account. This is the only place that decides whose it is:
 // - sign-out deletes everything;
 // - a sign-in, an opened chat and an expired session bind it to that account; files of another account

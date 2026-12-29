@@ -15,6 +15,8 @@ const { FIELDS, FOLLOW_ALL_RIGHT, GROUP_RIGHTS, allowedFields, canOpenEventCard,
 const { PERSONAL_RULE_CODES } = require('./personal');
 const { EVENT_TIMES_SQL, describeChange, isCancelled, isOver, isQaBooking, loadEventBooking, loadEventTexts, trackedSnapshot } = require('./eventData');
 
+const { ARCHIVE_RULE, archivePastEventChats, countDueChannels } = require('../eventChatArchive');
+
 const log = createLogger('ChatEventCards');
 
 const KINDS = Object.freeze({
@@ -24,7 +26,7 @@ const KINDS = Object.freeze({
 const UNSEEN_RULE = 'chat_card_unseen_task';
 // Only the server writes these: a hand-made one must not look like a change made by a manager.
 const SERVER_ONLY_EVENTS = Object.freeze(['booking.card_changed', 'booking.kitchen_ready']);
-const RULE_CODES = Object.freeze([KINDS.booking_change.rule, UNSEEN_RULE, KINDS.kitchen_ready.rule, 'chat_card_cleaning', ...PERSONAL_RULE_CODES]);
+const RULE_CODES = Object.freeze([KINDS.booking_change.rule, UNSEEN_RULE, KINDS.kitchen_ready.rule, 'chat_card_cleaning', 'chat_card_feedback', ARCHIVE_RULE, ...PERSONAL_RULE_CODES]);
 const MERGE_WINDOW_MS = 30 * 60_000;
 const RESYNC_MINUTES = 5;
 const HOUR_MS = 3_600_000;
@@ -457,7 +459,17 @@ async function markSeen(db, user, cardId, revision) {
 async function loadCardRules(db) {
     const { rows } = await db.query('SELECT code, is_active FROM rule_definitions WHERE code = ANY($1)', [RULE_CODES]);
     const active = new Map(rows.map(row => [row.code, row.is_active === true]));
-    return RULE_CODES.filter(code => active.has(code)).map(code => ({ code, active: active.get(code) }));
+    const rules = RULE_CODES.filter(code => active.has(code)).map(code => ({ code, active: active.get(code) }));
+    // How many old chats would go at once: the person sees the number before switching on.
+    const archive = rules.find(rule => rule.code === ARCHIVE_RULE && !rule.active);
+    if (archive) archive.backlog = await countDueChannels(db);
+    return rules;
+}
+
+/** Old event chats are archived only after somebody has seen how many there are. */
+async function backlogConfirmed(db, code, active, backlog) {
+    if (code !== ARCHIVE_RULE || active !== true || await isRuleActive(db, code)) return true;
+    return Number.isInteger(backlog) && backlog >= await countDueChannels(db);
 }
 
 async function setCardRule(db, code, active) {
@@ -556,12 +568,14 @@ async function checkChatEventCards(deps = {}) {
     await closeNeedlessTasks(db);
     await require('./records').sweepRecords(db);
     await require('./cleaning').checkCleaningCards(db, deps);
+    await require('./eventFeedback').askAboutEvents(db, deps);
+    await archivePastEventChats(db);
     // Changes whose event was never applied, for example because the card was switched off meanwhile.
     await db.query(`DELETE FROM chat_event_changes WHERE changed_at < NOW() - interval '7 days'`);
 }
 
 module.exports = {
-    KINDS, RULE_CODES, SERVER_ONLY_EVENTS, announceBooking, announceBookingSoon, announceCard, applyBookingChange, applyKitchenReady, checkChatEventCards,
+    KINDS, RULE_CODES, SERVER_ONLY_EVENTS, announceBooking, announceBookingSoon, announceCard, applyBookingChange, backlogConfirmed, applyKitchenReady, checkChatEventCards,
     deliverCard, dueAt, eventView, findGeneralChannelId, isQaBooking, isRuleActive, loadCardBooking, loadChannelBooking, loadCardRules, markSeen, mergeChanges, queueBookingCardChange,
     runCardAction, setCardRule, viewCards, viewChannelEvent
 };

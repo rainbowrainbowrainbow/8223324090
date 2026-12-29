@@ -687,6 +687,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -1786,6 +1791,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -2845,6 +2855,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -3900,6 +3915,11 @@
         },
         {
           "action": "chat.event_card.follow_all",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_feedback.view",
           "before": false,
           "after": false
         },
@@ -4968,6 +4988,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -6027,6 +6052,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -7082,6 +7112,11 @@
         },
         {
           "action": "chat.event_card.follow_all",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_feedback.view",
           "before": false,
           "after": false
         },
@@ -8156,6 +8191,11 @@
         },
         {
           "action": "chat.event_card.follow_all",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_feedback.view",
           "before": false,
           "after": false
         },
@@ -9264,6 +9304,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -10343,6 +10388,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -11398,6 +11448,11 @@
         },
         {
           "action": "chat.event_card.follow_all",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_feedback.view",
           "before": false,
           "after": false
         },
@@ -12481,6 +12536,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -13556,6 +13616,11 @@
         },
         {
           "action": "chat.event_card.follow_all",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_feedback.view",
           "before": false,
           "after": false
         },
@@ -14664,6 +14729,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -15744,6 +15814,11 @@
         },
         {
           "action": "chat.event_card.follow_all",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_feedback.view",
           "before": false,
           "after": false
         },
@@ -16847,6 +16922,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -17290,6 +17370,11 @@
         },
         {
           "capability": "action:chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_feedback.view",
           "before": false,
           "after": true
         },
@@ -18082,6 +18167,11 @@
         },
         {
           "action": "chat.event_card.follow_all",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_feedback.view",
           "before": false,
           "after": false
         },
@@ -19270,6 +19360,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -20410,6 +20505,11 @@
         },
         {
           "action": "chat.event_card.follow_all",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_feedback.view",
           "before": false,
           "after": false
         },
@@ -21573,6 +21673,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -21996,6 +22101,11 @@
         },
         {
           "capability": "action:chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_feedback.view",
           "before": false,
           "after": true
         },
@@ -22803,6 +22913,11 @@
         },
         {
           "action": "chat.event_card.follow_all",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "chat.event_feedback.view",
           "before": false,
           "after": false
         },
@@ -24021,6 +24136,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -24429,6 +24549,11 @@
         },
         {
           "capability": "action:chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_feedback.view",
           "before": false,
           "after": true
         },
@@ -25315,6 +25440,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -25733,6 +25863,11 @@
         },
         {
           "capability": "action:chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_feedback.view",
           "before": false,
           "after": true
         },
@@ -26634,6 +26769,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -27067,6 +27207,11 @@
         },
         {
           "capability": "action:chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_feedback.view",
           "before": false,
           "after": true
         },
@@ -27993,6 +28138,11 @@
           "after": false
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -28471,6 +28621,11 @@
         },
         {
           "capability": "action:chat.event_card.contacts",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_feedback.view",
           "before": false,
           "after": true
         },
@@ -29457,6 +29612,11 @@
           "after": true
         },
         {
+          "action": "chat.event_feedback.view",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -29960,6 +30120,11 @@
         },
         {
           "capability": "action:chat.event_card.follow_all",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.event_feedback.view",
           "before": false,
           "after": true
         },

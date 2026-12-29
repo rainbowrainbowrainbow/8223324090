@@ -13,6 +13,7 @@ const SEEDS = {
     '528_chat_cleaning_card_rule': ['chat_card_cleaning'],
     '530_chat_personal_card_rules': ['chat_personal_deposit', 'chat_personal_shift_start'],
     '533_chat_daily_card_rules': ['chat_daily_handover', 'chat_daily_summary'],
+    '537_chat_event_finish_rules': ['chat_card_feedback', 'chat_event_archive'],
     '540_schedule_wishes_rule': ['chat_personal_schedule_wishes']
 };
 

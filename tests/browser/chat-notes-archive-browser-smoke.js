@@ -327,15 +327,12 @@ async function checkArchive(page, state, name, isPhone) {
 
     // A refused restore says why and leaves the list as it was.
     state.fail.add('POST /api/chat/channels/7/restore');
-    const confirmRestore = async () => {
-        await page.click('[data-archive-restore="7"]');
-        await page.locator('button:visible', { hasText: /^Відновити$/ }).last().click();
-    };
-    await confirmRestore();
+    // One press, no question before it (owner decision, 2026-12-29).
+    await page.click('[data-archive-restore="7"]');
     await page.getByText('Помилка сервера').first().waitFor();
     assert.equal(await page.locator('[data-archive-restore="7"]').isEnabled(), true);
     state.fail.clear();
-    await confirmRestore();
+    await page.click('[data-archive-restore="7"]');
     await page.waitForFunction(() => document.getElementById('chatHeaderName').textContent.includes('Новорічні ялинки 2025'));
     assert.equal(await page.locator('#chatChannelsList .chat-channel-item[data-channel-id="7"]').count(), 1);
 

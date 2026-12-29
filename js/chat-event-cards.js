@@ -23,6 +23,8 @@
         chat_card_unseen_task: 'Задача, якщо не натиснули «Бачив»',
         chat_card_kitchen_ready: 'Картка, коли кухня готова',
         chat_card_cleaning: 'Картка «Прибрати кімнату» після свята',
+        chat_card_feedback: 'Питання команді після свята: як усе пройшло',
+        chat_event_archive: 'Чат свята в архів через 7 днів після свята',
         chat_personal_shift_start: 'Особисто: початок зміни',
         chat_personal_deposit: 'Особисто: клієнт заплатив завдаток',
         chat_personal_schedule_wishes: 'Особисто: побажання до графіка'
@@ -168,7 +170,7 @@
 
     /**
      * deps: api(method, path, body), notify(text, type), grow(element, change) runs a change of height and keeps the feed in place,
-     *       header (element for the strip), messages (the feed), canSetRules().
+     *       header (element for the strip), messages (the feed), canSetRules(), confirm(text) before old chats go to the archive.
      */
     function create(deps) {
         var win = deps.window || window;
@@ -458,10 +460,18 @@
         };
     }
 
+    /** «1 чат», «3 чати», «12 чатів». */
+    function chatsText(count) {
+        var last = count % 100 > 10 && count % 100 < 15 ? 0 : count % 10;
+        return count + (last === 1 ? ' чат' : last > 1 && last < 5 ? ' чати' : ' чатів');
+    }
+
     /** The switches in the settings of a chat. `list`: { path, title, label(rule), body } for another list than the one of the general chat. */
     async function bindRules(box, deps, list) {
         list = Object.assign({ path: BASE + '/rules', title: 'Повідомлення від CRM', label: function (rule) { return RULE_LABELS[rule.code]; } }, list);
+        var backlog = {};
         var draw = function (rules) {
+            rules.forEach(function (rule) { backlog[rule.code] = rule.backlog; });
             box.innerHTML = !rules.length ? '' : '<div class="chat-info-section-label">' + list.title + '</div>' + rules.map(function (rule) {
                 return '<div class="chat-event-rule"><label for="rule_' + rule.code + '">' + list.label(rule) + '</label><label class="chat-mute-toggle">' +
                     '<input type="checkbox" id="rule_' + rule.code + '" data-rule="' + rule.code + '"' + (rule.active ? ' checked' : '') + '><span class="chat-mute-slider"></span></label></div>';
@@ -481,12 +491,23 @@
             if (!input.dataset.rule) return;
             var active = input.checked;
             input.disabled = true;
+            var code = input.dataset.rule;
+            var body = { active: active };
             try {
-                await deps.api('PATCH', list.path + '/' + input.dataset.rule, { active: active });
-                deps.notify(active ? 'Увімкнено' : 'Вимкнено', 'success');
+                if (active && backlog[code] !== undefined) {
+                    // The number is asked for again: the settings may have been open for a while.
+                    backlog[code] = ((await deps.api('GET', list.path)).rules.find(function (rule) { return rule.code === code; }) || {}).backlog || 0;
+                    body.backlog = backlog[code];
+                    if (body.backlog && !await deps.confirm('Одразу підуть в архів ' + chatsText(body.backlog) + ' свят, які минули понад 7 днів тому. Нічого не видаляється, кожен чат можна повернути з архіву.')) {
+                        input.checked = false;
+                        return;
+                    }
+                }
+                await deps.api('PATCH', list.path + '/' + code, body);
+                deps.notify(!active ? 'Вимкнено' : code === 'chat_card_feedback' ? 'Увімкнено. Питаємо лише про свята, що закінчаться відтепер' : 'Увімкнено', 'success');
             } catch (error) {
                 input.checked = !active;
-                deps.notify('Не вдалося змінити налаштування. Спробуйте ще раз.', 'error');
+                deps.notify(error.status === 409 ? error.message : 'Не вдалося змінити налаштування. Спробуйте ще раз.', 'error');
             } finally {
                 input.disabled = false;
             }
@@ -494,5 +515,5 @@
         await load();
     }
 
-    return { cardHtml: cardHtml, bindRules: bindRules, create: create, hasCard: hasCard, headerHtml: headerHtml, moment: moment, sheetHtml: sheetHtml };
+    return { cardHtml: cardHtml, bindRules: bindRules, chatsText: chatsText, create: create, hasCard: hasCard, headerHtml: headerHtml, moment: moment, sheetHtml: sheetHtml };
 }));

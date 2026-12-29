@@ -50,7 +50,7 @@ focused route tests in the same pack.
 | `/api/checkbox/webhook` | `routes/checkbox-webhook.js` | Checkbox provider webhook |
 | `/api/v1/checkbox/webhook` | `routes/checkbox-webhook.js` | Checkbox provider webhook v1 raw-body alias |
 | `/api/chat` | `routes/chat.js` | chat |
-| `/api/chat-cards` | `routes/chat-event-cards.js` | Event cards of the chat, cut per viewer: header, change card, «Бачив», kitchen «Готово», switches |
+| `/api/chat-cards` | `routes/chat-event-cards.js` | Event cards of the chat, cut per viewer: header, change card, «Бачив», kitchen «Готово», switches, the question after an event and its answers |
 | `/api/chat-personal` | `routes/chat-personal.js` | Cards of the personal «CRM» conversation, answered to their owner only: announcement, start of shift, deposit, wishes for the schedule; «Ознайомився», the answer to a question |
 | `/api/chat-daily` | `routes/chat-daily.js` | Shared cards of the day in one chosen chat, cut per viewer: morning summary, handover of the shift, «Передав», «Прийняв», switches |
 | `/api/event-guest-chat` | `routes/event-guest-chat.js` | Managers: guest links, confirmation, revocation and the guest chat of an event |

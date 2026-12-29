@@ -1,0 +1,83 @@
+/* Answers of the team after an event: booking page and customer card (js/event-feedback.js). */
+
+.event-feedback {
+    margin-top: 16px;
+    color: inherit;
+    font-size: 15px;
+    line-height: 1.45;
+}
+
+.event-feedback[hidden] {
+    display: none;
+}
+
+.event-feedback h4 {
+    margin: 0 0 8px;
+    font-size: 16px;
+}
+
+.event-feedback h5 {
+    margin: 12px 0 4px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.event-feedback ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.event-feedback li {
+    padding: 8px 0;
+    border-top: 1px solid var(--gray-200, #e2e8f0);
+}
+
+.event-feedback p {
+    margin: 4px 0 0;
+    overflow-wrap: anywhere;
+}
+
+.event-feedback .is-good {
+    color: #047857;
+}
+
+.event-feedback .is-problem {
+    color: #b91c1c;
+}
+
+.event-feedback button {
+    min-height: 44px;
+    margin-top: 8px;
+    padding: 8px 14px;
+    border: 1px solid var(--gray-300, #cbd5e1);
+    border-radius: 12px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.booking-summary-shell > .event-feedback {
+    padding: 16px;
+    border: 1px solid var(--gray-200, #e2e8f0);
+    border-radius: 14px;
+    margin: 0 0 16px;
+    background: #fff;
+    color: #0f172a;
+}
+
+body.dark-mode .event-feedback .is-good {
+    color: #6ee7b7;
+}
+
+body.dark-mode .event-feedback .is-problem {
+    color: #fca5a5;
+}
+
+@media print {
+    .event-feedback {
+        display: none;
+    }
+}

@@ -1402,6 +1402,13 @@ const ACTION_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/chat-event-cards.js', 'GET /api/chat-cards', null, 'The card is in the general chat of this person; its fields follow the other rights.')],
         notes: 'ACCESS-2026-12-28-chat-event-card. Adds a message, never a field and never «Бачив».'
     }),
+    action({
+        key: 'chat.event_feedback.view', label: 'Відповіді команди після свята', group: 'chat',
+        defaultRoles: [...MANAGER_UP, 'admin', 'art_director'], risk: 'high', accessFixStream: 'S5',
+        backendConsumers: [source('services/chatCards/eventFeedback.js', "'chat.event_feedback.view'", { enforces: true })],
+        apiConsumers: [api('routes/chat-event-cards.js', 'GET /api/chat-cards/feedback', null, 'The list is empty without the right.')],
+        notes: 'ACCESS-2026-12-29-event-feedback. Only bookings this person may see. Everybody reads their own answer on their card.'
+    }),
     // access-fix:S5 — end
     // access-fix:S6a — begin
     // Server guards (AC-21, AC-22 API side, AC-24). Defaults keep today's effective

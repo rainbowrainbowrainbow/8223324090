@@ -6468,6 +6468,7 @@
         grow: _growMessage,
         header: document.getElementById('chatEventHeader'),
         messages: _messagesEl,
+        confirm: function (text) { return confirmModal(text, { okText: 'Увімкнути' }); },
         canSetRules: function () { return typeof canAccess === 'function' && canAccess('manage_settings') === true; }
     }) : null;
 
@@ -6500,7 +6501,6 @@
     var _archive = window.ChatArchive ? window.ChatArchive.create({
         api: _api,
         notify: _notifyChat,
-        confirm: function (text) { return confirmModal(text, { okText: 'Відновити' }); },
         onRestored: async function (channelId) {
             await _loadChannels({ showLoading: false, reselect: false });
             var channel = _findChannelById(_channels, channelId);

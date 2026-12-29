@@ -1568,6 +1568,7 @@
         renderWarnings(summaryModeSection(data, 'warnings', mode) ? data.warnings : []);
         renderDocument(data);
         renderArrivalEditor(data, { edit: params.get('editArrival') === '1' });
+        if (businessContext === 'event_genix') window.EventFeedback?.show(el('bookingSummaryFeedback'), { booking: data.bookingId || id });
         setState('');
         const subscriptionDate = summaryArrival(data).date || data.event?.date || '';
         if (typeof ParkWS !== 'undefined') {

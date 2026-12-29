@@ -45,14 +45,14 @@
             return '<li class="chat-archive-card">' +
                 '<div class="chat-archive-name">' + esc(channel.name) + '</div>' +
                 (channel.description ? '<div class="chat-archive-desc">' + esc(channel.description) + '</div>' : '') +
-                (since ? '<div class="chat-note-meta">' + esc(since) + '</div>' : '') +
+                (since ? '<div class="chat-note-meta">' + esc(since) + (channel.afterEvent ? ' · сам, через 7 днів після свята' : '') + '</div>' : '') +
                 (channel.canRestore ? '<button type="button" class="chat-modal-btn chat-archive-restore" data-archive-restore="' + esc(channel.id) + '"' +
                     (busyId ? ' disabled' : '') + ' aria-label="Відновити канал ' + esc(channel.name) + '">' + (busy ? 'Відновлюю…' : 'Відновити') + '</button>' : '') +
             '</li>';
         }).join('') + '</ul>';
     }
 
-    /** deps: api(method, path), notify(text, type), confirm(text), onRestored(channelId). */
+    /** deps: api(method, path), notify(text, type), onRestored(channelId). One press returns a chat: nothing is lost by it. */
     function create(deps) {
         var view = null;
         var channels = null;
@@ -84,7 +84,6 @@
         async function restore(id) {
             var channel = (channels || []).find(function (item) { return String(item.id) === String(id); });
             if (!channel || busyId) return;
-            if (!await deps.confirm('Відновити канал «' + channel.name + '»? Історія, файли й учасники залишаться ті самі.') || busyId) return;
             busyId = id;
             renderList();
             var result = null;

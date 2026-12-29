@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Cards of CRM records in the chat: a booking, a customer or a product somebody shared, and a room to clean.
- * Spec: docs/specs/chat-record-cards.md. Access: docs/access-decisions/ACCESS-2026-12-29-chat-record-cards.md
+ * Cards of CRM records in the chat: a booking, a customer or a product somebody shared, a room to clean and
+ * the question after an event. Spec: docs/specs/chat-record-cards.md. Access: docs/access-decisions/ACCESS-2026-12-29-chat-record-cards.md
  *
  * The message stores { recordCard: { kind } } and a neutral text. Which record it is stays in chat_record_cards;
  * what is on the card is read from the record for every viewer at the moment they ask.
@@ -19,7 +19,7 @@ const log = createLogger('ChatRecordCards');
 
 // The only words of a card that the message itself holds: list, push, search and forwards show them.
 const TEXTS = Object.freeze({
-    booking: 'Картка бронювання', customer: 'Картка клієнта', product: 'Картка товару', cleaning: 'Потрібне прибирання'
+    booking: 'Картка бронювання', customer: 'Картка клієнта', product: 'Картка товару', cleaning: 'Потрібне прибирання', event_feedback: 'Як пройшло свято?'
 });
 const SHARED_KINDS = Object.freeze(['booking', 'customer', 'product']);
 const MAX_CARDS_PER_REQUEST = 50;
@@ -162,6 +162,7 @@ async function loadOwnCards(db, user, messageIds) {
 
 async function viewRecord(db, user, card, events) {
     if (card.kind === 'cleaning') return require('./cleaning').viewCleaning(db, user, card, events);
+    if (card.kind === 'event_feedback') return require('./eventFeedback').viewFeedback(db, user, card, events);
     const type = RECORDS[card.kind];
     const record = type && await type.load(db, card.record_id);
     if (!record) return CLOSED;
@@ -215,7 +216,7 @@ async function announceRecord(kind, recordId, db = database()) {
     await announceMessages(db, kind === 'customer'
         ? `(card.kind = 'customer' AND card.record_id = $1::text)
             OR (card.kind = 'booking' AND card.record_id IN (SELECT b.id FROM bookings b WHERE b.customer_id = $1::int))`
-        : 'card.kind = $2 AND card.record_id = $1', kind === 'customer' ? [String(recordId)] : [String(recordId), kind]);
+        : kind === 'booking' ? "card.kind IN ($2, 'event_feedback') AND card.record_id = $1" : 'card.kind = $2 AND card.record_id = $1', kind === 'customer' ? [String(recordId)] : [String(recordId), kind]);
 }
 
 function announceRecordSoon(kind, recordId) {

@@ -50,6 +50,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/chat-event-cards.css` | chat | `page-scoped` | active | Event header, sheet «Свято» and change cards, linked directly by `chat.html`. |
 | `css/chat-share-target.css` | chat | `page-scoped` | active | Window that picks a chat for photos, files and text shared from the phone, linked directly by `chat.html`. |
 | `css/chat-personal.css` | chat | `page-scoped` | active | Personal «CRM» conversation: its cards and announcement windows, linked directly by `chat.html`. |
+| `css/event-feedback.css` | chat | `feature-shared` | active | Answers of the team after an event, linked directly by `booking-summary.html` and `customers.html`. |
 | `css/chat-share.css` | chat | `feature-shared` | active | The window «У чат» of a booking, a customer and a product, linked directly by `booking-summary.html`, `customers.html` and `programs.html`. |
 | `css/chat-album.css` | chat | `page-scoped` | active | Photo albums in messages and in the composer, «Медіа» of a chat and the search filters, linked directly by `chat.html`. |
 | `css/chat-write.css` | chat | `feature-shared` | active | The «Написати» button beside a person, linked directly by `dashboard.html`, `profile.html`, `staff.html` and `tasks.html`. |

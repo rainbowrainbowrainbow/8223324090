@@ -295,7 +295,10 @@ async function checkNotes(page, state, name, isPhone) {
 
 async function openDrawer(page) {
     if (await page.locator('#chatToggleSidebar').isVisible()) {
-        await page.click('#chatToggleSidebar');
+        // On a phone the list opens by itself when somebody else archives the open chat.
+        // Its button is then under the list, so press it only while the list is closed.
+        const open = await page.evaluate(() => document.getElementById('chatSidebar').classList.contains('open'));
+        if (!open) await page.click('#chatToggleSidebar');
         await page.waitForFunction(() => {
             const el = document.getElementById('chatSidebar');
             return el.classList.contains('open') && el.getAnimations().every(a => a.playState !== 'running');

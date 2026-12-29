@@ -7,6 +7,7 @@ const { randomBytes } = require('node:crypto');
 const { Pool } = require('pg');
 const { assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
 const requirePlaywright = require('../helpers/playwright');
+const { dismissPushBanner } = require('../helpers/push-banner');
 
 async function verifyTeamDrilldowns(page, origin, db, manager, primary, co, evidence, engine) {
     const prefix = 'Перевірка навантаження';
@@ -147,6 +148,7 @@ async function run() {
             colorScheme: 'dark', serviceWorkers: 'block'
         });
         await context.route('https://**/*', route => route.abort());
+        await dismissPushBanner(context);
         await context.addInitScript(session => {
             for (const [key, value] of Object.entries({
                 pzp_token: session.token,

@@ -373,6 +373,9 @@ body .sidebar-nav.sidebar-nav {
     border-radius: 12px;
 }
 
+/* The name and avatar are painted again while a page starts; a press must stay on the button itself. */
+.sidebar-nav .sbn-profile > * { pointer-events: none; }
+
 .sidebar-nav .sbn-avatar {
     display: grid;
     flex: none;

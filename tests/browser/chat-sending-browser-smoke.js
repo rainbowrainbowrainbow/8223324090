@@ -295,7 +295,8 @@ async function checkAttachment(page, baseUrl, label, state, query) {
     if (short.cut) {
         await page.click('.chat-file-preview-name');
         const full = await preview();
-        assert.ok(!full.cut && full.height >= short.height && full.free >= 0, `${label}: a tap shows the whole name: ${JSON.stringify(full)}`);
+        // While the strip slides in, the same height reads as 44 or 44.000015: allow a rounding error only.
+        assert.ok(!full.cut && full.height >= short.height - 0.01 && full.free >= 0, `${label}: a tap shows the whole name: ${JSON.stringify(full)}`);
         await assertReachable(page, '#chatSendBtn', `${label}: full name`);
         await shot(page, `${label}-6-attachment-full-name`);
     }

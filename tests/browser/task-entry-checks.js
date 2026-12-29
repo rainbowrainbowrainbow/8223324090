@@ -1,5 +1,6 @@
 'use strict';
 const { chooseSidebarBusiness, openProfileMenu, signOut } = require('../helpers/sidebar-shell');
+const { dismissPushBanner } = require('../helpers/push-banner');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { requirePlaywright } = require('./timeline-room-summary-browser-smoke');
@@ -58,6 +59,16 @@ async function verifyPinnedTaskTabs({ origin, session }, context, engine) {
         await park.keyboard.press('Escape');
         await card(park).waitFor({ state: 'hidden' });
         await pin(park);
+        // The card of the person is painted again several times while a page starts. WebKit drops a click
+        // when the text under the pointer is replaced before the release, so the press belongs to the button.
+        const personName = await park.locator('#sidebarIdentityName').boundingBox();
+        await park.mouse.move(personName.x + personName.width / 2, personName.y + personName.height / 2);
+        await park.mouse.down();
+        await park.evaluate(() => { const name = document.getElementById('sidebarIdentityName'); name.textContent = name.textContent; });
+        await park.mouse.up();
+        await park.locator('#sidebarProfileMenu').waitFor({ state: 'visible' });
+        await park.keyboard.press('Escape');
+        await park.locator('#sidebarProfileMenu').waitFor({ state: 'hidden' });
         await park.getByRole('button', { name: '+ Нова задача', exact: true }).click();
         await park.locator('#cabinetTaskTitle').fill('Unsaved new Park task');
         await park.locator('#cabinetTaskDate').fill('2099-11-26');
@@ -157,8 +168,10 @@ async function verifyTaskEntry({ origin, session, evidence }) {
             };
         });
         await context.route('https://**/*', route => route.abort());
+        await dismissPushBanner(context);
         const pinContext = await browser.newContext({ timezoneId: 'Europe/Kyiv', serviceWorkers: 'block' });
         await pinContext.route('https://**/*', route => route.abort());
+        await dismissPushBanner(pinContext);
         try {
             await verifyPinnedTaskTabs({ origin, session }, pinContext, engine);
         } catch (error) {

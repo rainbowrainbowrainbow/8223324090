@@ -251,7 +251,7 @@ async function runViewport(chromium, fixture, device) {
         await settle();
         await shot(page, label + '-confirm');
         const during = await scrolled(page);
-        await page.locator('.confirm-overlay button').filter({ hasText: /Прибрати|Видалити|Так|Підтвердити/ }).last().click();
+        await page.locator('.confirm-overlay button').filter({ hasText: /^\s*Прибрати\s*$/ }).click();
         await page.waitForFunction(() => document.querySelectorAll('.chat-info-member').length === 30);
         await settle();
         const after = await scrolled(page);
@@ -291,7 +291,8 @@ async function runViewport(chromium, fixture, device) {
         assert.equal(await page.locator('.chat-emoji-picker').count(), 0, label + ': a click outside closes it');
 
         // 23. A direct chat has the same button.
-        await openChat(page, 'Анна Тестова');
+        // The list and the header shorten the surname of a person.
+        await openChat(page, 'Анна Т.');
         await page.click('#chatPinBtn');
         await page.waitForSelector('.chat-pinned-item');
         await settle();

@@ -222,6 +222,11 @@ independent reviewer.
 - A lesson or a series of lessons is not a party either (the owner left this to the coordinator).
   It is recognised by the kind of the record, never by the name: `lessonBookingSql` in
   `services/educationLessonBooking.js`. A party of the same family counts as before.
+  A lesson does count as a party when a person marked a child in "Чиє свято?", when another catalog
+  program (a quest) is attached to it, or when it was turned into a quest, animation, show or
+  pinata: the server keeps the old lesson block there. A masterclass or an own category with a
+  lesson block stays a lesson. "Nobody's birthday", a second teacher, an extra host, a menu and a
+  visit do not turn a lesson into a party.
 - Several cards with the same valid phone inside the Park are one family for the calls
   (`services/customerFamily.js`): one card in the queue with a hint about the other one, one answer
   for the same child, one conversation in the results. Links and records stay on card and child

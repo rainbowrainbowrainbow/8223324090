@@ -169,15 +169,24 @@ async function loadRows(query, { businessContext, today, leadDays, family }) {
  * What counts as a party, for the queue, for "warm" and for the results: a root booking that
  * still stands and is neither a lesson nor a plain game zone visit. A visit has no code of its own in bookings,
  * only the name typed by a manager; with a menu or with anything else attached it is a party.
+ * A lesson is a party when a person marked whose birthday it is, or when another catalog program is
+ * attached. A second teacher repeats the program of the lesson, an extra host is not a program.
  */
 function partySql(alias, contextParam) {
     const visit = row => `COALESCE(${row}.program_name, '') ~ '${GAME_ZONE_NAME}'`;
+    const attached = `SELECT 1 FROM bookings part WHERE part.linked_to = ${alias}.id
+                AND LOWER(BTRIM(part.status)) IN ('confirmed', 'preliminary') AND NOT ${visit('part')}`;
     return `LOWER(BTRIM(${alias}.status)) IN ('confirmed', 'preliminary') AND NULLIF(BTRIM(${alias}.linked_to), '') IS NULL
-        AND ${sameBusinessSql(alias, contextParam)} AND NOT (${lessonBookingSql(alias)})
+        AND ${sameBusinessSql(alias, contextParam)}
+        AND (NOT (${lessonBookingSql(alias)})
+            OR EXISTS (SELECT 1 FROM booking_children marked WHERE marked.booking_id = ${alias}.id AND marked.is_birthday
+                AND marked.business_context = ${contextParam} AND marked.customer_id = ${alias}.customer_id)
+            OR EXISTS (${attached} AND NULLIF(BTRIM(part.program_id), '') IS NOT NULL AND part.program_id <> 'anim_extra'
+                AND part.program_id IS DISTINCT FROM ${alias}.program_id AND ${sameBusinessSql('part', contextParam)}
+                AND NOT (${lessonBookingSql('part')})))
         AND NOT (${visit(alias)} AND COALESCE(UPPER(BTRIM(${alias}.program_code)), '') <> 'KITCHEN'
             AND COALESCE(${alias}.extra_data #>> '{bookingWorkspace,scenario}', '') NOT IN ('kitchen_only', 'event_kitchen')
-            AND NOT EXISTS (SELECT 1 FROM bookings part WHERE part.linked_to = ${alias}.id
-                AND LOWER(BTRIM(part.status)) IN ('confirmed', 'preliminary') AND NOT ${visit('part')}))`;
+            AND NOT EXISTS (${attached}))`;
 }
 
 /** One family has one party a day, however many bookings (animation, kitchen, room) it takes. */

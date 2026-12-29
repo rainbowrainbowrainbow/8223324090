@@ -33,7 +33,7 @@
    and the bot shows records of Park to accounts that work in Park. One check stands
    before every sender (`services/outgoingCompany.js`): the company of the rule, event or record has to own the group,
    otherwise nothing is sent. One temporary exception, `STANDARD_NOTICE_PAIRS` in that file: notices the CRM writes itself
-   about bookings, tasks, deposits and events of the older second company still go to the common group, as before, until the
+   about bookings, tasks, deposits and events of the three older companies still go to the common group, as before, until the
    owner decides where they belong. Free texts, own rules, manual events and designs of another company are refused, and a new
    company is not added to the list.
 7. **Backups and cleaning of old records** touch every business, so they need the same right in each of them.

@@ -117,7 +117,8 @@ const STANDARD_NOTICES = ['routes/bookings.js', 'routes/leads.js', 'routes/tasks
 
 test('the exception for standard notices stays short', () => {
     const { STANDARD_NOTICE_PAIRS } = require('../services/outgoingCompany');
-    assert.deepEqual(STANDARD_NOTICE_PAIRS, [{ company: 'dar', groupOf: 'event_genix' }], 'A new company is not added here');
+    assert.deepEqual(STANDARD_NOTICE_PAIRS, ['dar', 'maysternya_doli', 'crm'].map(company => ({ company, groupOf: 'event_genix' })),
+        'A new company is not added here');
     const marked = all.filter(({ source }) => /\bstandardNotice\b/.test(source)).map(({ file }) => file).sort();
     assert.deepEqual(marked, STANDARD_NOTICES, 'Only a notice written by the CRM itself is a standard one');
     const automation = all.find(item => item.file === 'services/bookingAutomation.js').source;

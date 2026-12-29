@@ -10,6 +10,7 @@ const https = require('node:https');
 const { EventEmitter } = require('node:events');
 const { DAY, createTwoCompanies } = require('../helpers/two-companies');
 
+const OLD_COMPANIES = ['dar', 'maysternya_doli', 'crm'];
 const PARK_GROUP = '-100800001';
 const SECOND_GROUP = '-100800002';
 const OWN_GROUP = '-100800003';
@@ -105,15 +106,16 @@ test('a rule stored before writes only for its own company', async () => {
     await f.db.query("DELETE FROM automation_rules WHERE name = 'Synthetic stored'");
 });
 
-// Until the owner decides where they go, the standard notices of the CRM about the older company stay in the common group.
+// Until the owner decides where they go, the standard notices of the CRM about the older companies stay in the common group.
 test('standard notices of bookings and their digest go where they went, a new company gets nothing', async () => {
     const notify = company => chatsOf(() => telegram.notifyTelegram('create', booking(company), { username: 'synthetic', businessContext: company }));
-    for (const company of ['event_genix', 'dar']) assert.deepEqual((await notify(company)).chats, [PARK_GROUP], company);
-    for (const company of ['maysternya_doli', 'synthetic_new']) {
-        const { chats } = await chatsOf(() => telegram.sendTelegramMessage(PARK_GROUP, 'Synthetic', { company, standardNotice: true }));
-        assert.deepEqual(chats, [], company);
+    for (const company of ['event_genix', ...OLD_COMPANIES]) assert.deepEqual((await notify(company)).chats, [PARK_GROUP], company);
+    const send = options => chatsOf(() => telegram.sendTelegramMessage(PARK_GROUP, 'Synthetic', options));
+    assert.deepEqual((await send({ company: 'synthetic_new', standardNotice: true })).chats, []);
+    for (const company of OLD_COMPANIES) {
+        assert.deepEqual((await send({ company, standardNotice: true })).chats, [PARK_GROUP], company);
+        assert.deepEqual((await send({ company })).chats, [], `${company}: a free text`);
     }
-    assert.deepEqual((await notify('maysternya_doli')).chats, []);
 
     await f.db.query("INSERT INTO settings (key, value) VALUES ('notification_digest_mode', '1hour') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value");
     const { queueNotification } = require('../../services/notificationDigest');
@@ -145,7 +147,7 @@ test('a common rule keeps its notices, an own rule and a new company do not reac
     const clear = () => f.db.query("DELETE FROM rule_definitions WHERE code = 'synthetic-out'");
     await t.test('common rule', async () => {
         await store(null);
-        for (const payload of [{ business_context: 'event_genix' }, {}, { business_context: 'dar' }]) {
+        for (const payload of [{ business_context: 'event_genix' }, {}, ...OLD_COMPANIES.map(company => ({ business_context: company }))]) {
             assert.equal((await run(payload)).chats.length, 4, JSON.stringify(payload));
         }
         assert.deepEqual((await run({ business_context: 'synthetic_new' })).chats, []);
@@ -153,10 +155,12 @@ test('a common rule keeps its notices, an own rule and a new company do not reac
         await clear();
     });
     await t.test('own rule', async () => {
-        for (const args of [['dar'], [null, { business_context: 'dar' }], [null, {}, actions.map(action => ({ ...action, businessContext: 'dar' }))]]) {
-            await store(...args);
-            assert.deepEqual((await run({ business_context: 'dar' })).chats, []);
-            await clear();
+        for (const company of OLD_COMPANIES) {
+            for (const args of [[company], [null, { business_context: company }], [null, {}, actions.map(action => ({ ...action, businessContext: company }))]]) {
+                await store(...args);
+                assert.deepEqual((await run({ business_context: company })).chats, [], company);
+                await clear();
+            }
         }
     });
     await t.test('own rule of bookings', async () => {

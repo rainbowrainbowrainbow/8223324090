@@ -19,7 +19,9 @@ const PARK_GROUP_SETTINGS = ['telegram_chat_id', 'telegram_animator_chat_id', 'c
 // Only notices the CRM writes itself (bookings, tasks, deposits, common events) use it, with `standardNotice`.
 // Texts, own rules, manual events and designs never do, and a new company is not added here.
 const STANDARD_NOTICE_PAIRS = Object.freeze([
-    { company: 'dar', groupOf: DEFAULT_BUSINESS_CONTEXT }
+    { company: 'dar', groupOf: DEFAULT_BUSINESS_CONTEXT },
+    { company: 'maysternya_doli', groupOf: DEFAULT_BUSINESS_CONTEXT },
+    { company: 'crm', groupOf: DEFAULT_BUSINESS_CONTEXT }
 ]);
 const TEXT_METHODS = /^(send|copy|forward|editMessage(Text|Caption|Media)$)/;
 

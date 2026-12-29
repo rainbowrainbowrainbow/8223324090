@@ -142,6 +142,8 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
             for (const text of rows.flatMap(textValues)) {
                 if (forbidden.has(text.trim()) && !COMMON_WORDS.has(text.trim())) found.push(`${table}: ${text}`);
                 if (/закревськ|zakrev|майстерн|(?<![a-z0-9])(?:\+?38)?0\d{9}(?!\d)|@[a-z0-9-]+\.[a-z]{2,}/i.test(text)) found.push(`${table}: ${text}`);
+                // Rates and prices also hide in captions, for example "Markup (+15%)".
+                if (/\d\s*%|×\s*\d|\d\s*(?:грн|₴)/i.test(text)) found.push(`${table}: rate or price in "${text.slice(0, 120)}"`);
                 for (const word of text.toLowerCase().split(/[^\p{L}']+/u)) {
                     if (people.has(word)) found.push(`${table}: person "${word}" in ${text.slice(0, 80)}`);
                 }

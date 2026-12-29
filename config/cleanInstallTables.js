@@ -32,7 +32,8 @@ const ADJUST = Object.freeze({
     finance_categories: ["DELETE FROM finance_categories WHERE business_context IS DISTINCT FROM 'event_genix'"],
     // The settings screen can only update these rows, so they stay with neutral values.
     graduation_settings: [`UPDATE graduation_settings
-        SET value = CASE WHEN key IN ('coefficient', 'markup') THEN 1 ELSE 0 END`],
+        SET value = CASE WHEN key IN ('coefficient', 'markup') THEN 1 ELSE 0 END,
+            label = CASE key WHEN 'markup' THEN 'Надбавка (множник)' WHEN 'kickback_rate' THEN 'Відсоток відкату' ELSE label END`],
     level_thresholds: ["UPDATE level_thresholds SET title = 'Герой команди' WHERE title ILIKE '%парк%'"],
     onboarding_templates: ["DELETE FROM onboarding_templates WHERE items::text ILIKE '%парк%'"],
     quick_replies: ["DELETE FROM quick_replies WHERE category IN ('general', 'info')"],

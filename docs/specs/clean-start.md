@@ -23,6 +23,31 @@ Each business that buys the CRM gets its own copy: the same code, its own databa
 - Payments, invoices, company legal details, keys, bots and hosting settings. They are set by hand for each copy.
 - Cleaning a database that already works. The script never does that.
 
+## Closed in a prepared copy
+
+The copy registers its company, because chat, HR and training open only for a member of a registered company. In that mode older code keeps closed the sections whose records have no company owner, so that one company cannot read another's. They answer 403 with a `*_not_migrated` code. Preparation does not cause or change this: the same happens in any database after its company is registered. Checked by calling every route of these routers as the owner.
+
+| Section | Closed | Still open | Guard |
+| --- | --- | --- | --- |
+| Recurring bookings | everything | - | `routes/recurring.js` |
+| Booking templates | everything | - | `routes/booking-templates.js` |
+| Contractors, procurement | everything | - | `routes/contractors.js`, `routes/procurement.js` |
+| Warehouse photo intake | everything | the rest of the warehouse | `routes/warehouse.js` |
+| Salary report in finance | `GET /finance/report/salary` | other finance reports | `routes/finance.js` |
+| Payroll | generating, settlement, installments, payments and reversals, closing a period, editing schemes | preview, schemes list, export, freelance pay | `routes/payroll.js` |
+| HR salary | commit, reverse, period lock, installments, adjustments (bonuses, deductions), depremium templates and summary, bulk profile changes | salary view and reconciliation, pay profiles | `routes/hr.js` |
+| HR shifts | shift list and templates, bulk and copy-week through `/hr/shifts`, replacement, auto-assign, availability | the schedule page and its own shift editing | `routes/hr.js` |
+| HR attendance | unclosed shifts, close by plan, cancel absence, confirm after shift | clock in and out, mark absent, correction, OCR | `routes/hr.js` |
+| HR people | leave requests, reserve pool, certifications, ratings, KPI, discipline log, costumes, daily report and its export, editing professions and their checklists | staff cards, documents, medical book, onboarding, structure | `routes/hr.js` |
+| Staff | editing or deleting through `/staff/:id`, face check-in and check-out, unlinking an account, bulk PDF, account statistics, `/staff/payroll`, schedule OCR | list, adding, schedule, check-in journal | `routes/staff.js` |
+
+To open a section, one of these is needed:
+
+1. Give its tables a company owner (`business_context`), filter every query by it, then replace the guard. This is safe for any number of companies.
+2. Decide that a database with exactly one registered company may open these sections, because there is nobody to separate. One rule in `services/legacyBusinessSurface.js`; it must close again when a second company appears. It also affects the first business's own database, so it needs the owner's decision and an access review.
+
+Payroll, salary and their permissions are Red in `AGENTS.md` and need separate approval either way.
+
 ## Run
 
 ```bash

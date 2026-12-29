@@ -1146,15 +1146,31 @@ async function importAssistantTranscript(userId, payload = {}) {
 }
 
 /**
- * Edit a message (only owner can edit).
+ * Edit a message (only owner can edit). Mentions the new text no longer has leave in the same statement, together
+ * with their reminders; their people come back as `unmentionedUserIds`. A mention added by an edit tells nobody.
  */
-async function editMessage(messageId, userId, newContent) {
+async function editMessage(original, userId, newContent) {
+    const messageId = original.id;
+    const logins = mentionedLogins(newContent);
+    const removedLogins = mentionedLogins(original.content).filter(login => !logins.includes(login));
+    const shift = mentionsShift(newContent);
+    // While «@зміна» stays, a person taken out by name is still called when on shift.
+    const onShift = shift && removedLogins.length ? await loadMembersOnShift(pool, original.channel_id) : [];
     const result = await pool.query(`
-        UPDATE chat_messages SET content = $1, edited_at = NOW()
-        WHERE id = $2 AND user_id = $3 AND deleted_at IS NULL
-          AND COALESCE(content_type, 'text') NOT IN ('gif', 'sticker', 'poll')
-        RETURNING *
-    `, [newContent, messageId, userId]);
+        WITH edited AS (
+            UPDATE chat_messages SET content = $1, edited_at = NOW()
+            WHERE id = $2 AND user_id = $3 AND deleted_at IS NULL
+              AND COALESCE(content_type, 'text') NOT IN ('gif', 'sticker', 'poll')
+            RETURNING *
+        ), unmentioned AS (
+            DELETE FROM chat_mentions mention USING edited, users person
+            WHERE mention.message_id = edited.id AND person.id = mention.user_id
+              AND person.username <> ALL($4::text[])
+              AND (NOT $5::boolean OR (person.username = ANY($6::text[]) AND person.id <> ALL($7::int[])))
+            RETURNING mention.user_id
+        )
+        SELECT edited.*, ARRAY(SELECT user_id FROM unmentioned) AS unmentioned_user_ids FROM edited
+    `, [newContent, messageId, userId, logins, shift, removedLogins, onShift]);
     if (result.rows.length === 0) return null;
     const msg = result.rows[0];
     const full = await pool.query(`
@@ -1166,7 +1182,7 @@ async function editMessage(messageId, userId, newContent) {
         ${REPLY_JOIN}
         WHERE cm.id = $1
     `, [msg.id]);
-    return mapMessageRow(full.rows[0]);
+    return { message: mapMessageRow(full.rows[0]), unmentionedUserIds: msg.unmentioned_user_ids.map(Number) };
 }
 
 /**
@@ -1304,34 +1320,48 @@ async function joinChannel(channelId, userId) {
     );
 }
 
+async function findDM(ids) {
+    const existing = await pool.query('SELECT * FROM chat_channels WHERE is_dm = true AND dm_user_ids = $1', [ids]);
+    return existing.rows[0] || null;
+}
+
+/**
+ * Creates the dialog together with both members, so nobody finds it without them. Of several first presses at once
+ * one creates it; the others wait on the unique slug, insert nothing and get null.
+ */
+async function createDM(ids, createdBy) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const created = await client.query(`
+            INSERT INTO chat_channels (slug, name, description, is_default, is_dm, dm_user_ids, created_by)
+            VALUES ($1, 'DM', '', false, true, $2, $3)
+            ON CONFLICT (slug) DO NOTHING
+            RETURNING *
+        `, [`dm-${ids[0]}-${ids[1]}`, ids, createdBy]);
+        if (created.rows[0]) {
+            await client.query(
+                'INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2), ($1, $3) ON CONFLICT DO NOTHING',
+                [created.rows[0].id, ids[0], ids[1]]
+            );
+        }
+        await client.query('COMMIT');
+        return created.rows[0] || null;
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
 /**
  * Get or create a DM channel between two users.
  */
 async function getOrCreateDM(userId1, userId2) {
     const ids = [Math.min(userId1, userId2), Math.max(userId1, userId2)];
-    // Check if DM already exists
-    const existing = await pool.query(
-        `SELECT * FROM chat_channels WHERE is_dm = true AND dm_user_ids = $1`,
-        [ids]
-    );
-    let ch;
-    if (existing.rows.length > 0) {
-        ch = existing.rows[0];
-    } else {
-        // Create DM channel
-        const slug = 'dm-' + ids[0] + '-' + ids[1];
-        const result = await pool.query(`
-            INSERT INTO chat_channels (slug, name, description, is_default, is_dm, dm_user_ids, created_by)
-            VALUES ($1, $2, '', false, true, $3, $4)
-            RETURNING *
-        `, [slug, 'DM', ids, userId1]);
-        ch = result.rows[0];
-        // Auto-join both users
-        await pool.query(
-            'INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2), ($1, $3) ON CONFLICT DO NOTHING',
-            [ch.id, ids[0], ids[1]]
-        );
-    }
+    const ch = await findDM(ids) || await createDM(ids, userId1) || await findDM(ids);
+    if (!ch) throw new Error(`Direct chat ${ids.join('-')} was neither found nor created`);
 
     // Resolve other user's name for the DM channel
     const otherId = ids[0] === userId1 ? ids[1] : ids[0];

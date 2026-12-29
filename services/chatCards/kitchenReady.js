@@ -101,6 +101,10 @@ async function setServingReady(db, { user, bookings, key, ready }) {
     return { status: 200, ready };
 }
 
+/** The event is cancelled: if it ever comes back the same day, the kitchen says «Готово» again. */
+const withdrawReadyMarks = (client, bookingId) => client.query(
+    'UPDATE kitchen_ready_marks SET ready_at = NULL, updated_at = NOW() WHERE booking_id = $1 AND ready_at IS NOT NULL', [bookingId]);
+
 /**
  * A manager moved a serving in the queue. `before` are the servings of the event with their marks, `after` is the event
  * with the new time. «Готово» moves along; two servings that become one stay ready only when both were.
@@ -120,4 +124,4 @@ async function moveReadyMark(client, before, after, from, to) {
                 AND other.serving_time = $3 AND other.closed_at IS NULL)`, [after.id, from, to]);
 }
 
-module.exports = { canMarkReady, listServings, loadServings, moveReadyMark, servingKey, setServingReady };
+module.exports = { canMarkReady, listServings, loadServings, moveReadyMark, servingKey, setServingReady, withdrawReadyMarks };

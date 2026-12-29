@@ -20,8 +20,11 @@ async function syncBookingPreparationTasks(client, row, { businessContext, actor
     if (row.program_id === 'mk_tshirt' && row.status !== 'preliminary') {
         await syncBookingTshirtSizesTask(client, row, { businessContext, actor });
     }
-    if (businessContext !== DEFAULT_BUSINESS_CONTEXT || (!preparationProgram(row) && !preparationProgram(previous))) return;
+    if (businessContext !== DEFAULT_BUSINESS_CONTEXT) return;
     const cancelled = row.status === 'cancelled';
+    // Every way of cancelling an event with a menu comes through here, inside its transaction.
+    if (cancelled) await require('./chatCards/kitchenReady').withdrawReadyMarks(client, row.id);
+    if (!preparationProgram(row) && !preparationProgram(previous)) return;
     const reopened = row.status === 'preliminary';
     if (!cancelled && !reopened && (!previous || (previous.date === row.date && previous.time === row.time
         && previous.program_id === row.program_id && previous.pinata_mode === row.pinata_mode))) return;

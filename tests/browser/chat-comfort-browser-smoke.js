@@ -60,6 +60,9 @@ async function serve() {
 const DEVICES = {
     phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     small: { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true },
+    side: { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true },
+    sideSmall: { viewport: { width: 667, height: 375 }, isMobile: true, hasTouch: true },
+    tablet: { viewport: { width: 820, height: 1180 }, hasTouch: true },
     computer: { viewport: { width: 1280, height: 800 } }
 };
 
@@ -314,6 +317,13 @@ Object.assign(CHECKS, {
             await page.waitForTimeout(200);
             assert.equal(await page.locator('#chatMentionJump').isVisible(), false);
             assert.deepEqual(await rows(), ['2']);
+            // The author edits the mention out: the sign goes without opening that chat.
+            const edited = (people) => live(page, 'chat:edit', { channelId: 2, message: { id: 2001, channelId: 2, content: 'без згадки' }, unmentionedUserIds: people });
+            await edited([3]);
+            await page.waitForTimeout(200);
+            assert.deepEqual(await rows(), ['2'], 'somebody else was taken out');
+            await edited([ME]);
+            await page.waitForFunction(() => !document.querySelector('.chat-channel-mention'));
         }
     },
 
@@ -590,6 +600,69 @@ Object.assign(CHECKS, {
             const input = await box(page, '#chatInput');
             assert.ok(hint.bottom <= input.top + 1 && hint.left >= 0, name + ': the hint is above the text');
             await shot(page, 'shift-hint-' + name);
+        }
+    }
+});
+
+Object.assign(CHECKS, {
+    async 'a phone on its side keeps the search field whole beside the tabs'(run) {
+        for (const device of ['side', 'sideSmall']) {
+            const page = await run({ device });
+            await page.locator('#chatBackBtn, .chat-back-btn, button:has-text("Чати")').first().click();
+            await page.waitForTimeout(400);
+            const width = await page.locator('#chatSearchInput').evaluate((el) => el.getBoundingClientRect().width);
+            assert.ok(width > 300, `${device}: ${width}`);
+            assert.equal(await page.locator('.chat-filter-strip').evaluate((el) => el.getBoundingClientRect().right <= innerWidth), true);
+            await shot(page, 'tabs-' + device);
+        }
+    },
+
+    async 'chats opened in «Непрочитані» stay under the finger until the tab is changed'(run) {
+        const UNREAD = [{ id: 4, name: 'Кухня' }, { id: 5, name: 'Аніматори' }, { id: 6, name: 'Рецепція' }];
+        for (const [device, dark] of [['phone', false], ['tablet', false], ['computer', false], ['computer', true]]) {
+            const channels = [...ROOMS().map((room) => ({ ...room, unreadCount: 0 })), ...UNREAD.map((room) => ({ ...room, type: 'group', unreadCount: 2, lastReadSeq: 0, isDm: false }))];
+            const messages = Object.fromEntries(UNREAD.map(({ id }) => [id, [message(1, 'Нове', { channelId: id }), message(2, 'Ще одне', { channelId: id })]]));
+            const page = await run({ messages, channels, device, dark });
+            const name = `${device}${dark ? '-dark' : ''}`;
+            const back = async () => { if (device === 'phone') { await page.locator('#chatBackBtn, .chat-back-btn, button:has-text("Чати")').first().click(); await page.waitForTimeout(400); } };
+            const listed = () => page.locator('.chat-channel-item:visible').evaluateAll((rows) => rows.map((row) => [row.dataset.channelId, Math.round(row.getBoundingClientRect().top)]));
+            await back();
+            await page.locator('.chat-filter-chip', { hasText: 'Непрочитані' }).click();
+            const before = await listed();
+            assert.equal(before.length, 3, name);
+            for (const [id] of before) {
+                await page.locator(`.chat-channel-item[data-channel-id="${id}"]`).click();
+                await page.waitForFunction((want) => new URL(location.href).searchParams.get('channel') === want || document.querySelector('.chat-channel-item.active')?.dataset.channelId === want, id);
+                await page.waitForTimeout(300);
+                await back();
+                assert.deepEqual(await listed(), before, `${name}: nothing moved after chat ${id}`);
+            }
+            assert.equal(await page.locator('.chat-channel-item.has-unread').count(), 0, name + ': all are read');
+            await shot(page, 'unread-kept-' + name);
+            await page.locator('.chat-filter-chip', { hasText: 'Усі' }).click();
+            await page.locator('.chat-filter-chip', { hasText: 'Непрочитані' }).click();
+            assert.deepEqual(await listed(), [], name + ': a new visit starts clean');
+        }
+    },
+
+    async 'ready tabs sort the list'(run) {
+        const channels = [...ROOMS(), { id: 4, name: 'Свято 14:30 · Тест', type: 'group', linkedEntityType: 'booking', unreadCount: 2, isDm: false }];
+        for (const [device, dark] of [['phone', false], ['phone', true], ['small', false], ['computer', false]]) {
+            const page = await run({ channels, device, dark });
+            const name = `${device}${dark ? '-dark' : ''}`;
+            if (device !== 'computer') await page.locator('#chatBackBtn, .chat-back-btn, button:has-text("Чати")').first().click();
+            await page.waitForTimeout(400);
+            await shot(page, 'tabs-all-' + name);
+            for (const [tab, count] of [['Особисті', 1], ['Канали', 2], ['Свята', 1], ['Непрочитані', 1], ['Усі', 4]]) {
+                const chip = page.locator('.chat-filter-chip', { hasText: tab });
+                await chip.click();
+                assert.equal(await page.locator('.chat-channel-item:visible').count(), count, name + ': ' + tab);
+                await page.waitForTimeout(100);
+                const fits = await chip.evaluate((el) => { const r = el.getBoundingClientRect(); const s = el.parentNode.getBoundingClientRect(); return r.left >= s.left - 1 && r.right <= s.right + 1; });
+                assert.ok(fits, name + ': the whole tab is seen');
+                if (tab === 'Свята') await shot(page, 'tabs-events-' + name);
+            }
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, name + ': no sideways scroll');
         }
     }
 });

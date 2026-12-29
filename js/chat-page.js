@@ -541,6 +541,7 @@
     var _taskOwnerCandidates = null;
     var CHAT_LAST_ACTIVE_CHANNEL_KEY = 'chatLastActiveChannelId';
     var _inboxFilter = 'all';
+    var _unreadTabKeeps = new Set(); // chats opened in «Непрочитані» stay there after they were read, until the tab is changed
 
     // Emoji data (Telegram categories)
     var EMOJI_CATEGORIES = [
@@ -1516,6 +1517,13 @@
         return true;
     }
 
+    // Trial of ready tabs over the list: every chat is in exactly one of the three.
+    function _chatTab(channel) {
+        if (!channel) return '';
+        if (channel.isDm || _isAssistantDialogChannel(channel)) return 'personal';
+        return channel.type === 'booking' || channel.linkedEntityType === 'booking' ? 'events' : 'channels';
+    }
+
     function _applyInboxFilters() {
         var q = '';
         var search = document.getElementById('chatSearchInput');
@@ -1525,7 +1533,10 @@
         document.querySelectorAll('.chat-channel-item').forEach(function (el) {
             var text = el.textContent.toLowerCase();
             var hasUnread = el.classList.contains('has-unread');
-            var matchesFilter = activeFilter === 'all' || (activeFilter === 'unread' && hasUnread) || (activeFilter === 'action' && hasUnread);
+            var id = el._ch && String(el._ch.id);
+            var isOpen = Boolean(id && _currentChannel && String(_currentChannel.id) === id);
+            if (activeFilter === 'unread' && isOpen && hasUnread) _unreadTabKeeps.add(id);
+            var matchesFilter = activeFilter === 'all' || (activeFilter === 'unread' && (hasUnread || _unreadTabKeeps.has(id))) || _chatTab(el._ch) === activeFilter;
             var visible = (!q || text.includes(q)) && matchesFilter;
             el.style.display = visible ? '' : 'none';
             if (visible) visibleCount++;
@@ -1641,6 +1652,7 @@
     function _initChatWorkspaceUI() {
         document.querySelectorAll('[data-chat-filter]').forEach(function (btn) {
             btn.addEventListener('click', function () {
+                if (btn.dataset.chatFilter !== _inboxFilter) _unreadTabKeeps.clear();
                 _inboxFilter = btn.dataset.chatFilter || 'all';
                 document.querySelectorAll('[data-chat-filter]').forEach(function (other) {
                     var active = other === btn;
@@ -1648,6 +1660,7 @@
                     other.setAttribute('aria-pressed', active ? 'true' : 'false');
                 });
                 _applyInboxFilters();
+                btn.scrollIntoView({ block: 'nearest', inline: 'center' });
             });
         });
         document.addEventListener('click', function (event) {
@@ -6734,6 +6747,7 @@
         try { window.dispatchEvent(new CustomEvent('chat:channel-selected', { detail: { id: channel.id, isDm: !!channel.isDm } })); } catch (_) { /* ignore */ }
         var openReadSeq = channel.lastReadSeq;
         var openUnread = Number(channel.unreadCount) || 0;
+        if (_inboxFilter === 'unread' && openUnread) _unreadTabKeeps.add(String(channel.id));
         var openingToken = {};
         _openingToken = openingToken;
         _openedAs = openingToken;
@@ -9985,6 +9999,8 @@
         var channelId = payload.channelId != null ? payload.channelId : (message && message.channelId);
         var edited = message || { id: payload.messageId, content: payload.content };
         _noteChannelEdit(channelId, edited);
+        // The edit took this person's mention out, so nothing calls them there any more.
+        if ((payload.unmentionedUserIds || []).some(function (id) { return String(id) === String(_currentUserId); })) _mentionsSeen([edited.id]);
         if (!_currentChannel || String(channelId) !== String(_currentChannel.id)) return;
         _applyMessageEdit(edited.id, edited.content, edited.editedAt);
     }

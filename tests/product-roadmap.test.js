@@ -233,4 +233,15 @@ test('the overlay loads, filters, reports a wrong file and closes with Back', as
     await settle();
     assert.match(find('.rm-tool-note').textContent, /не файл дорожньої карти/);
     assert.equal(document.querySelectorAll('.rm-sheet').length, 1, 'the map on the screen stays');
+
+    // Larger than the server takes: said in Ukrainian, and nothing is sent (no answer is left for a request).
+    const large = JSON.stringify({ ...sample('Назва'), extra: 'ї'.repeat(600 * 1024) });
+    for (const file of [{ size: large.length, text: async () => large }, { size: 11 * 1024 * 1024, text: () => assert.fail('must not be read') }]) {
+        find('[data-tool="upload"]').click();
+        const field = find('input[type="file"]');
+        Object.defineProperty(field, 'files', { value: [file] });
+        field.dispatchEvent(new window.Event('change', { bubbles: true }));
+        await settle();
+        assert.match(find('.rm-tool-note').textContent, /Файл завеликий: карта має бути до 1 МБ/);
+    }
 });

@@ -289,9 +289,21 @@ body.dark-mode {
     display: flex;
     gap: var(--space-xs);
     margin-top: var(--space-sm);
+    flex-wrap: wrap;
+}
+
+/* A finger moves the row of tabs; a mouse gets a second row instead. */
+@media (pointer: coarse) {
+    .chat-filter-strip {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding: 3px;
+        scrollbar-width: none;
+    }
 }
 
 .chat-filter-chip {
+    flex: none;
     min-height: 28px;
     padding: 0 var(--space-md);
     border: 1px solid var(--chat-border);
@@ -1274,6 +1286,33 @@ body.dark-mode .chat-bubble-username.role-cashier {
 
     .chat-plus-menu .chat-plus-narrow {
         display: flex;
+    }
+}
+
+/* A tablet with the CRM menu open: menu, chat list and chat side by side leave the text box a few letters wide. */
+@media (min-width:769px) and (max-width:1000px) and (min-height:501px) {
+    html:not([data-crm-sidebar="rail"]) .chat-layout {
+        --chat-sidebar-width: 280px;
+    }
+
+    html:not([data-crm-sidebar="rail"]) .chat-input-row > :is(#chatFileBtn, #chatEmojiToggle) {
+        display: none;
+    }
+
+    html:not([data-crm-sidebar="rail"]) .chat-plus-menu .chat-plus-narrow {
+        display: flex;
+    }
+
+    html:not([data-crm-sidebar="rail"]) .chat-input-row .chat-input[placeholder="Написати повідомлення..."]::placeholder {
+        font-size: 14px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    /* The bell of a muted chat must not squeeze the chat name out. */
+    html:not([data-crm-sidebar="rail"]) .chat-header:has(.muted-bell) {
+        gap: 4px;
+        padding-inline: 8px;
     }
 }
 
@@ -7114,9 +7153,10 @@ body:has(#authServiceWorkerUpdatePrompt) .toast-container {
     top: calc(var(--update-prompt-top) + 76px);
 }
 
-@media (max-width: 374px) {
+/* On a phone the buttons of the notice go to a second line. */
+@media (max-width: 480px) {
     body:has(#authServiceWorkerUpdatePrompt) .toast-container {
-        top: calc(var(--update-prompt-top) + 112px);
+        top: calc(var(--update-prompt-top) + 98px);
     }
 }
 /* ==== end of stream D ==== */
@@ -7546,6 +7586,7 @@ body.dark-mode .chat-forward-item[aria-pressed="true"] {
     }
 
     .chat-filter-strip {
+        grid-column: 1 / -1;
         margin-top: 0;
     }
 }

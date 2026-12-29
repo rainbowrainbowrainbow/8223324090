@@ -358,6 +358,62 @@ describe('silence for a time', () => {
     });
 });
 
+describe('the tabs over the list', () => {
+    it('put every chat in one place, «Усі» shows all', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        const rooms = [
+            channel(1, { type: 'group' }), channel(2, { type: 'dm', isDm: true, dmOtherUserId: OTHER }), channel(3, { type: 'booking' }),
+            channel(4, { type: 'group', linkedEntityType: 'booking', unreadCount: 2 }), channel(5, { type: 'assistant', listed: true })
+        ];
+        chat.route('GET', /\/channels$/, rooms);
+        await chat.feed.loadChannels();
+        await chat.flush();
+        const shown = (tab) => {
+            chat.doc.querySelector(`[data-chat-filter="${tab}"]`).click();
+            return [...chat.doc.querySelectorAll('.chat-channel-item')].filter((row) => row.style.display !== 'none').map((row) => Number(row.dataset.channelId)).sort();
+        };
+        assert.deepEqual([...chat.doc.querySelectorAll('[data-chat-filter]')].map((b) => b.textContent), ['Усі', 'Особисті', 'Канали', 'Свята', 'Непрочитані']);
+        assert.deepEqual(['all', 'personal', 'channels', 'events', 'unread'].map(shown), [[1, 2, 3, 4, 5], [2, 5], [1], [3, 4], [4]]);
+        assert.equal(chat.doc.querySelectorAll('[data-chat-filter][aria-pressed="true"]').length, 1);
+    });
+});
+
+describe('the «Непрочитані» tab', () => {
+    it('keeps every chat opened in it until the tab is changed', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        const rooms = [channel(1, { type: 'group' }), channel(2, { type: 'group', unreadCount: 3 }), channel(3, { type: 'group', unreadCount: 1 })];
+        rooms.forEach((room) => chat.serve(room, [message(room.id * 10, 1, { channelId: room.id })]));
+        chat.route('GET', /\/channels$/, rooms);
+        await chat.feed.loadChannels();
+        await chat.flush();
+        const tab = (name) => chat.doc.querySelector(`[data-chat-filter="${name}"]`).click();
+        const row = (id) => chat.doc.querySelector(`.chat-channel-item[data-channel-id="${id}"]`);
+        const shown = () => [1, 2, 3].filter((id) => row(id).style.display !== 'none');
+        const press = async (id) => { row(id).click(); await chat.flush(); };
+        tab('unread');
+        assert.deepEqual(shown(), [2, 3]);
+        await press(2);
+        assert.equal(chat.receive.currentChannel().id, 2);
+        assert.equal(row(2).classList.contains('has-unread'), false, 'it is read');
+        assert.deepEqual(shown(), [2, 3], 'the list did not move under the finger');
+        await press(2);
+        assert.deepEqual([chat.receive.currentChannel().id, shown()], [2, [2, 3]]);
+        await press(3);
+        assert.equal(row(3).classList.contains('has-unread'), false, 'it is read');
+        assert.deepEqual(shown(), [2, 3], 'the second chat did not push the first one out');
+        await press(2);
+        await press(3);
+        assert.deepEqual([chat.receive.currentChannel().id, shown()], [3, [2, 3]]);
+        tab('unread');
+        assert.deepEqual(shown(), [2, 3], 'the same tab again changes nothing');
+        tab('all');
+        tab('unread');
+        assert.deepEqual(shown(), []);
+    });
+});
+
 describe('«До моєї зміни»', () => {
     const { nextShiftStart } = require('../services/chatMute');
     const part = (start, end) => ({ start, end });

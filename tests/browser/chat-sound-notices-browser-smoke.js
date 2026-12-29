@@ -9,7 +9,7 @@
 const assert = require('node:assert/strict');
 const { PHONE, UA, createStaticServer, openContext, requirePlaywright, shot } = require('./chat-app-install-browser-smoke');
 
-const SIZES = [1920, 1024, 390, 320];
+const SIZES = [1920, 1280, 1024, 820, 390, 320];
 const CHANNEL = { id: 1, name: 'Загальний', type: 'group', unreadCount: 0, memberCount: 3, isDm: false, muted: false };
 const json = (route, payload) => route.fulfill({
     status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(payload)
@@ -22,9 +22,10 @@ async function openAt(browser, baseUrl, width, extra = {}) {
     const opened = await openContext(browser, baseUrl, { ...view, ...extra });
     const channel = { ...CHANNEL };
     await opened.context.route('**/api/chat/channels', (route) => json(route, [channel]));
+    await opened.context.route('**/api/chat/mute-times', (route) => json(route, { hour: null, tomorrow: null, shift: null }));
     await opened.context.route('**/api/chat/channels/1/mute', (route) => {
         channel.muted = !!JSON.parse(route.request().postData() || '{}').muted;
-        return json(route, { success: true, muted: channel.muted });
+        return json(route, { success: true, muted: channel.muted, mutedUntil: null });
     });
     return opened;
 }
@@ -57,6 +58,10 @@ async function checkChat(browser, baseUrl, width) {
     const { context, page, state } = await openAt(browser, baseUrl, width);
     await openChannel(page, baseUrl);
     const name = `chat-${width}`;
+    // A tablet with the CRM menu open once left the field one word wide.
+    const field = await page.$eval('#chatInput', (el) => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height }));
+    assert.ok(field.width >= 190 && field.height <= 48, `${name}: room to write, ${JSON.stringify(field)}`);
+    await shot(page, name);
 
     // Items 3 and 4: nothing about sounds or the push check is left in the chat menu.
     await page.click('#chatMoreBtn');
@@ -66,6 +71,7 @@ async function checkChat(browser, baseUrl, width) {
     assert.equal(await page.locator('#chatSettingsBtn, #chatSoundBtn').count(), 0, `${name}: no gear or sound button`);
     await shot(page, `${name}-more`);
     await page.locator('#chatMoreMute').click();
+    await page.locator('.chat-mute-popup [data-period="always"]').click();
 
     await page.waitForFunction(() => document.querySelector('#chatMuteBtn')?.classList.contains('muted-bell'));
     await page.keyboard.press('Escape');

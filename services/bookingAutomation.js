@@ -299,6 +299,18 @@ async function handleContractorCallback(action, bookingId, contractorId, callbac
         const status = action === 'ctr_accept' ? 'accepted' : 'rejected';
         const statusText = action === 'ctr_accept' ? '✅ Прийнято' : '❌ Відхилено';
 
+        // The answer counts only from the chat where this contractor receives orders.
+        const contractorResult = await pool.query('SELECT name, telegram_chat_id FROM contractors WHERE id = $1', [contractorId]);
+        const contractor = contractorResult.rows[0];
+        if (!contractor?.telegram_chat_id || String(contractor.telegram_chat_id) !== String(chatId)) {
+            await telegramRequest('answerCallbackQuery', {
+                callback_query_id: callbackQueryId,
+                text: 'Ця кнопка лише для підрядника',
+                show_alert: true
+            });
+            return;
+        }
+
         // Update notification status
         const updateResult = await pool.query(
             `UPDATE contractor_notifications SET status = $1, responded_at = NOW()
@@ -316,9 +328,7 @@ async function handleContractorCallback(action, bookingId, contractorId, callbac
             return;
         }
 
-        // Get contractor name
-        const contractorResult = await pool.query('SELECT name FROM contractors WHERE id = $1', [contractorId]);
-        const contractorName = contractorResult.rows[0]?.name || 'Підрядник';
+        const contractorName = contractor.name || 'Підрядник';
 
         // Answer callback
         await telegramRequest('answerCallbackQuery', {

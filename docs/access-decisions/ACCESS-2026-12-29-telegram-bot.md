@@ -1,0 +1,45 @@
+# ACCESS-2026-12-29-telegram-bot — work commands of the Park bot follow the CRM account
+
+- Area: Telegram bot of Park (`services/bot.js`, `routes/telegram.js`) · Severity: High
+- Red: no (access in code, pre-approved by the owner on 2026-12-28); no account, role or record of a real person is changed
+- Decided: 2026-12-29, by the coordinator as a prepared proposal; **not confirmed by the owner yet**, so the branch joins a release only after the owner's answer
+- Source: implementation branch `claude/bot-commands-access`, on top of `claude/company-data-isolation`
+
+## Decision
+
+1. **Who is writing** (`services/telegramWorkAccess.js`). The person is the active CRM account linked to the permanent
+   Telegram number of the sender: the number recorded at the first contact, or the link confirmed in the CRM profile.
+   A Telegram name counts only while no number is recorded, because a name can pass to another person.
+2. **What the person may do** is what the same account may do in Park in the CRM. No new right and no role list.
+3. **Where.** A private chat with the bot, or a group chosen in the CRM settings as a group of Park. Other groups get no records.
+
+| Command or button | Needs |
+|---|---|
+| `/today`, `/tomorrow` | person of Park, own booking visibility; the total needs `view_revenue` |
+| `/programs`, `/find` | person of Park; only products of Park |
+| `/alltasks` | person of Park, the visibility of the task list |
+| `/tasks`, `/streak` | linked account; the own records |
+| `/done` | the same right to finish the task as in the CRM |
+| `/stats` | `view_revenue` |
+| `/price` | `products.manage` |
+| training answer buttons | `training.manage` |
+| automatic order buttons | `warehouse.procurement.manage` |
+| warehouse photo and its buttons | the right to change the warehouse page |
+| team mood button | group of Park or person of Park |
+| contractor buttons | the chat where this contractor receives orders |
+
+4. **The group of Park** keeps the shared lists for members without a linked account: products, `/tasks`, `/alltasks`
+   (shared work tasks only) and the own events by `/today`. Money and changes always need the right of the person.
+   Personal tasks are not shown in a group.
+5. **Unchanged:** `/start`, `/start cert_…`, `/start ctr_…`, `/cert`, `/menu`, `/help`, ratings, questions of guests,
+   task buttons (they already check the owner of the task) and the animator buttons (tied to their group).
+
+## Who can see or do what
+
+- People without a linked, active account: a short refusal instead of an answer in a private chat.
+- Linked people of Park: the same as in the CRM; people without `view_revenue` or `products.manage` lose those commands.
+- People who work only in another business: own tasks only.
+
+## Rollback
+
+Revert the commit of the branch. There is no migration and no stored setting.

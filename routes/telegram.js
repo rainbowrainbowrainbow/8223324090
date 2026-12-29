@@ -18,6 +18,7 @@ const { captureTelegramLead } = require('../services/telegramLeadCapture');
 const { authenticateToken } = require('../middleware/auth');
 const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const warehousePhotoIntake = require('../services/warehousePhotoIntake');
+const { loadTelegramWorkAccess } = require('../services/telegramWorkAccess');
 const {
     animatorCallbackData,
     animatorTelegramRequest,
@@ -207,6 +208,19 @@ async function ensureTaskCallbackStatus(taskId, allowedStatuses, expectedStatus,
     }
 
     return task;
+}
+
+const CALLBACK_REFUSAL = 'Ця кнопка лише для працівників із потрібним правом у CRM';
+
+function telegramWorkAccess(chat, from) {
+    return loadTelegramWorkAccess({ chatId: chat?.id, senderId: from?.id || null, username: from?.username || null });
+}
+
+// Work buttons follow the rights of the CRM account of the person who presses them.
+async function ensureCallbackAccess(callback, allows) {
+    if (allows(await telegramWorkAccess(callback.message?.chat, callback.from))) return true;
+    await answerCallback(callback.id, CALLBACK_REFUSAL, { show_alert: true });
+    return false;
 }
 
 async function resolveTaskCallbackActorUser(callbackFrom = {}) {
@@ -557,11 +571,18 @@ router.post('/webhook', async (req, res) => {
                 return res.sendStatus(200);
             }
 
-            await handleBotCommand(botChatId, botThreadId, update.message.text, fromUsername);
+            await handleBotCommand(botChatId, botThreadId, update.message.text, fromUsername, update.message.from?.id || null);
         }
 
         if (update.message && hasWarehousePhotoInput(update.message)) {
             try {
+                const access = await telegramWorkAccess(update.message.chat, update.message.from);
+                if (!access.canManageWarehouse()) {
+                    if (access.personal) {
+                        await sendTelegramMessage(update.message.chat.id, '🔒 Фото для складу приймаємо лише від працівників складу.', { parse_mode: 'HTML' });
+                    }
+                    return res.sendStatus(200);
+                }
                 const result = await warehousePhotoIntake.createTelegramPhotoIntake(update.message);
                 if (result.ok && result.intake) {
                     await sendWarehouseIntakeReply(req, update.message, result.intake);
@@ -594,6 +615,7 @@ router.post('/webhook', async (req, res) => {
             if (data.startsWith('wh_intake_confirm:')) {
                 const intakeId = safeParseInt(data.split(':')[1]);
                 if (!intakeId) { await answerCallback(id, 'Невалідний запит'); return res.sendStatus(200); }
+                if (!await ensureCallbackAccess(update.callback_query, access => access.canManageWarehouse())) return res.sendStatus(200);
                 const cbFrom = update.callback_query.from || {};
                 const actor = await resolveActorName(
                     cbFrom.username || null,
@@ -622,6 +644,7 @@ router.post('/webhook', async (req, res) => {
             } else if (data.startsWith('wh_intake_cancel:')) {
                 const intakeId = safeParseInt(data.split(':')[1]);
                 if (!intakeId) { await answerCallback(id, 'Невалідний запит'); return res.sendStatus(200); }
+                if (!await ensureCallbackAccess(update.callback_query, access => access.canManageWarehouse())) return res.sendStatus(200);
                 const cbFrom = update.callback_query.from || {};
                 const actor = await resolveActorName(
                     cbFrom.username || null,
@@ -801,6 +824,7 @@ router.post('/webhook', async (req, res) => {
                         await answerCallback(id, 'Невалідний ID');
                         return res.sendStatus(200);
                     }
+                    if (!await ensureCallbackAccess(update.callback_query, access => access.can('training.manage'))) return res.sendStatus(200);
                     const isApprove = data.startsWith('training_approve_');
                     const { categorizeContent } = require('../services/training');
                     const newStatus = isApprove ? 'approved' : 'rejected';
@@ -957,6 +981,7 @@ router.post('/webhook', async (req, res) => {
                     return res.sendStatus(200);
                 }
                 try {
+                    if (!await ensureCallbackAccess(update.callback_query, access => access.reads)) return res.sendStatus(200);
                     await pool.query(
                         'INSERT INTO team_pulse (business_context, date, score) VALUES ($1, CURRENT_DATE, $2)',
                         [DEFAULT_BUSINESS_CONTEXT, score]
@@ -978,6 +1003,7 @@ router.post('/webhook', async (req, res) => {
                     return res.sendStatus(200);
                 }
                 try {
+                    if (!await ensureCallbackAccess(update.callback_query, access => access.can('warehouse.procurement.manage'))) return res.sendStatus(200);
                     const isApprove = action === 'order_approve';
                     const newStatus = isApprove ? 'approved' : 'rejected';
                     const actorName = update.callback_query.from?.first_name || 'manager';

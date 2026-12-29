@@ -53,9 +53,9 @@ function installDbMock() {
             const updated = state.notificationUpdates === 1;
             return { rowCount: updated ? 1 : 0, rows: updated ? [{ id: 1 }] : [] };
         }
-        if (/SELECT name FROM contractors/i.test(text)) {
+        if (/SELECT name, telegram_chat_id FROM contractors/i.test(text)) {
             state.contractorLookups++;
-            return { rows: [{ name: 'Test Contractor' }] };
+            return { rows: [{ name: 'Test Contractor', telegram_chat_id: '7001' }] };
         }
         if (/INSERT INTO history/i.test(text)) {
             state.historyInserts++;
@@ -102,6 +102,13 @@ describe('contractor inline callbacks', () => {
         dbMock.restore();
     });
 
+    it('takes an answer only from the chat of the contractor', async () => {
+        await bookingAutomation.handleContractorCallback('ctr_accept', 'booking-1', 42, 'cb-other', 7002, 8001);
+        assert.equal(dbMock.state.notificationUpdates, 0);
+        assert.equal(dbMock.state.historyInserts, 0);
+        assert.match(answerCalls(telegram.calls).at(-1).body.text, /лише для підрядника/);
+    });
+
     it('processes contractor response once and removes accept/reject buttons', async () => {
         const chatId = 7001;
         const messageId = 8001;
@@ -120,7 +127,7 @@ describe('contractor inline callbacks', () => {
         await bookingAutomation.handleContractorCallback('ctr_reject', 'booking-1', 42, 'cb-stale', chatId, messageId);
 
         assert.equal(dbMock.state.historyInserts, 1);
-        assert.equal(dbMock.state.contractorLookups, 1);
+        assert.equal(dbMock.state.contractorLookups, 2);
         assert.equal(answerCalls(telegram.calls).at(-1).body.callback_query_id, 'cb-stale');
         assert.ok(answerCalls(telegram.calls).at(-1).body.text);
     });

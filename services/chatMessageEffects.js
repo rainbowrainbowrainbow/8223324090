@@ -5,6 +5,7 @@
  * at its time: the booking card, mention notifications, the bot's answer and the link preview.
  * The message is already delivered, so a failed step is logged and never affects the others.
  */
+const { isSilentMessage } = require('../js/chat-ui-helpers');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('ChatMessageEffects');
@@ -56,7 +57,8 @@ function notifyMentioned({ channelId, message, mentionedUserIds }) {
             seq: message.seq,
             threadRootId: message.threadRootId || null,
             mentionedBy: message.username,
-            content: message.content
+            content: message.content,
+            ...(isSilentMessage(message) ? { silent: true } : {})
         });
     }
 }

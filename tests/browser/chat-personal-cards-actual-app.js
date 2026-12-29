@@ -95,6 +95,15 @@ async function run() {
         await form.getByLabel('Офіціант', { exact: true }).check();
         await fits(hr, 'form desktop');
         await shot(hr, '01-form-1280');
+        // The server accepts it, but the answer is lost: a second press must not send it again.
+        await hr.route('**/api/team-announcements', async route => {
+            if (route.request().method() !== 'POST') return route.continue();
+            await route.fetch();
+            return route.abort();
+        });
+        await form.getByRole('button', { name: 'Надіслати', exact: true }).click();
+        await form.getByText(/Не надіслалось/).waitFor({ timeout: 40000 });
+        await hr.unroute('**/api/team-announcements');
         await form.getByRole('button', { name: 'Надіслати', exact: true }).click();
         const list = hr.locator('.ta-dialog[open]').filter({ hasText: TITLE });
         await list.getByText('Ознайомились 0 з 2').waitFor();
@@ -103,6 +112,7 @@ async function run() {
         await fits(hr, 'list desktop');
         await shot(hr, '02-progress-1280');
         await until(async () => (await db.query('SELECT 1 FROM chat_personal_cards WHERE delivered_at IS NOT NULL')).rows.length === 2, 'delivery');
+        assert.equal((await db.query('SELECT 1 FROM team_announcements WHERE title = $1', [TITLE])).rows.length, 1, 'one announcement');
         pass('hr publishes for two roles and sees who has not pressed');
 
         // ---- Read ----
@@ -152,7 +162,14 @@ async function run() {
         await phone.goBack();
         await reading.waitFor({ state: 'detached' });
         await phone.locator('.chat-personal-card').first().waitFor();
-        pass('a reader sees no progress; Back closes only the window');
+        const bubble = phone.locator('.chat-message', { has: phone.locator('.chat-personal-card') }).first();
+        await bubble.locator('.chat-event-head').click({ button: 'right' });
+        const menu = phone.locator('#chatContextMenu');
+        await menu.getByText('Копіювати', { exact: true }).waitFor();
+        await shot(phone, '16-menu-390');
+        for (const name of ['reply', 'thread', 'dm', 'profile']) assert.equal(await menu.locator(`[data-action="${name}"]`).isVisible(), false, name + ' is not offered');
+        await phone.keyboard.press('Escape');
+        pass('a reader sees no progress and no way to answer; Back closes only the window');
 
         // ---- Remind ----
         await db.query("UPDATE chat_personal_cards SET delivered_at = delivered_at - INTERVAL '11 minutes'");

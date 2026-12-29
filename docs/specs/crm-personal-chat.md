@@ -24,6 +24,7 @@ A new kind (wishes for the schedule, questions after an event) is one server ent
 - «Нове оголошення» and the list «Оголошення» live under the header of «CRM». The dashboard block is gone.
 - A published announcement goes to every working person of the chosen roles except its author, at once or at its start.
   The people are fixed at that moment; who joins later finds it in the list.
+- When the answer is lost, pressing «Надіслати» again repeats the same attempt (`request_key`) and sends nothing twice.
 - The reader presses «Ознайомився». The publisher sees how many did, who did not, and «Нагадати» writes only to those,
   at most once in 10 minutes.
 - «Прибрати» archives it: open cards say that it was taken back and lose its text.

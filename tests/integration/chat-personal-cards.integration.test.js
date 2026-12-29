@@ -91,6 +91,29 @@ test('personal messages from the CRM', { skip: !enabled }, async t => {
         assert.equal(shown.canAcknowledge, true);
     });
 
+    await t.test('an attempt repeated after a lost answer returns the same announcement', async () => {
+        const count = async title => Number((await db.query('SELECT COUNT(*) FROM team_announcements WHERE title = $1', [title])).rows[0].count);
+        const body = { title: 'SYNTHETIC_ONCE', body: 'x', audienceRoles: ['cook'], requestKey: 'announcement-attempt-1' };
+        const send = (person, extra = {}) => api(person, 'POST', '/api/team-announcements', { ...body, ...extra });
+        const answers = await Promise.all([send(people.hr), send(people.hr), send(people.hr)]);
+        const [{ data: { announcement } }] = answers;
+        assert.deepEqual(answers.map(item => item.data.announcement.id), [announcement.id, announcement.id, announcement.id]);
+        assert.deepEqual(answers.map(item => item.status).sort(), [200, 200, 201]);
+        await delivered(people.cook);
+        assert.equal((await send(people.hr)).data.announcement.id, announcement.id);
+        await run();
+        assert.equal(await count('SYNTHETIC_ONCE'), 1);
+        assert.equal((await messagesOf(people.cook)).length, 1);
+        // A key belongs to its author, and a new attempt is a new announcement.
+        assert.notEqual((await send(root)).data.announcement.id, announcement.id);
+        assert.equal((await send(people.hr, { requestKey: 'announcement-attempt-2' })).status, 201);
+        assert.equal(await count('SYNTHETIC_ONCE'), 3);
+        assert.equal((await send(people.hr, { requestKey: 'bad key' })).status, 400);
+        await db.query("UPDATE team_announcements SET archived_at = NOW() WHERE title = 'SYNTHETIC_ONCE'");
+        await db.query("DELETE FROM chat_personal_cards WHERE user_id = $1", [people.cook.id]);
+        await db.query('DELETE FROM chat_messages WHERE channel_id = $1', [(await crmChat(people.cook))[0].id]);
+    });
+
     await t.test('nobody else opens the conversation or the card, chat managers included', async () => {
         const [card] = await cardsOf(people.waiter, 'announcement');
         // Even a membership row written by mistake opens nothing.

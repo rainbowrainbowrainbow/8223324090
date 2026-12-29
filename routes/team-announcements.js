@@ -72,14 +72,14 @@ router.post('/', requireAction('team.announcements.publish'), async (req, res) =
     const businessScope = resolveBusinessScope(req);
     if (!requireWritableBusinessScope(req, res, businessScope)) return;
     try {
-        const announcement = await teamAnnouncements.createAnnouncement(pool, {
+        const { announcement, repeated } = await teamAnnouncements.createAnnouncement(pool, {
             businessContext: businessScope.activeContext,
             input: req.body || {},
             actorId: req.user.id
         });
-        log.info('Team announcement published', { id: announcement.id, businessContext: announcement.businessContext });
+        log.info(repeated ? 'Team announcement sent again by its author, nothing new' : 'Team announcement published', { id: announcement.id, businessContext: announcement.businessContext });
         await deliverNow();
-        return res.status(201).json({ success: true, announcement });
+        return res.status(repeated ? 200 : 201).json({ success: true, announcement });
     } catch (err) {
         return sendError(res, err, 'Не вдалося опублікувати оголошення');
     }

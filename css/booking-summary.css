@@ -98,6 +98,10 @@ body.booking-summary-page {
     transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
 
+#bookingSummaryShare[hidden] {
+    display: none;
+}
+
 .booking-summary-btn:disabled {
     cursor: wait;
     opacity: 0.58;
@@ -940,6 +944,14 @@ body.booking-summary-page {
 
     #bookingSummaryPrint {
         grid-column: 1 / span 2;
+    }
+
+    #bookingSummaryShare {
+        min-height: 44px;
+    }
+
+    #bookingSummaryShare:not([hidden]) + #bookingSummaryPrint {
+        grid-column: auto;
     }
 
     .booking-summary-shell {

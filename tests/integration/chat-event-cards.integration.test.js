@@ -41,7 +41,7 @@ test('event cards of the chat', { skip: !enabled }, async t => {
 
     await t.test('everything is off after the migration and only settings managers switch it', async () => {
         const rules = await api(root, 'GET', '/api/chat-cards/rules');
-        assert.deepEqual(rules.data.rules.map(item => item.active), [false, false, false]);
+        assert.deepEqual(rules.data.rules.map(item => item.active), [false, false, false, false]);
         assert.equal((await api(people.waiter, 'GET', '/api/chat-cards/rules')).status, 403);
         assert.equal((await api(people.waiter, 'PATCH', '/api/chat-cards/rules/chat_card_booking_changed', { active: true })).status, 403);
         assert.equal((await api(root, 'PATCH', '/api/chat-cards/rules/chat_booking_changed', { active: true })).status, 400, 'other rules are out of reach');

@@ -1,0 +1,53 @@
+'use strict';
+
+// Pure parts of the record cards. The running app: tests/integration/chat-record-cards.integration.test.js
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { classifyMigration } = require('../scripts/production-block-policy');
+const { mayBeLimited } = require('../services/chatCards/visibility');
+const { pickClientMetadata } = require('../services/chatMessageMetadata');
+const { cardHtml } = require('../js/chat-record-cards');
+
+const moment = value => 'о ' + String(value).slice(11, 16);
+const field = (key, value) => ({ key, label: key, value });
+
+test('the migrations are one additive schema and one seed that is off', () => {
+    for (const [file, kind] of [['527_chat_record_cards.sql', 'schema'], ['528_chat_cleaning_card_rule.sql', 'seed']]) {
+        const sql = fs.readFileSync(path.join(__dirname, '../db/migrations', file), 'utf8');
+        assert.match(sql, new RegExp('^-- MIGRATION_KIND: ' + kind));
+        const verdict = classifyMigration('db/migrations/' + file, sql);
+        assert.deepEqual([verdict.kind, verdict.red], [kind, false], file + ': the release controller lets it through');
+        assert.doesNotMatch(sql, /is_active[^;]*VALUES[^;]*true/s);
+    }
+});
+
+test('a client cannot write a card, and the push asks who may have one', () => {
+    assert.equal(pickClientMetadata({ recordCard: { kind: 'booking', id: 'BK-1' } }), null);
+    assert.equal(mayBeLimited({ metadata: { recordCard: { kind: 'cleaning' } } }), true);
+    assert.equal(mayBeLimited({ metadata: {} }), false);
+});
+
+test('a card shows what the server sent and nothing it did not', () => {
+    const booking = cardHtml({ kind: 'booking', state: 'active', fields: [field('date', '10 травня'), field('time', '14:00–16:00'), field('room', 'Зал <1>'), field('menu', 'Довге меню')] }, {}, moment);
+    assert.match(booking, /10 травня · 14:00–16:00/);
+    assert.match(booking, /Зал &lt;1&gt;/);
+    assert.doesNotMatch(booking, /Довге меню|Відкрити бронювання|undefined/, 'no link without a right, the menu is in the sheet');
+    const customer = cardHtml({ kind: 'customer', state: 'active', url: '/customers?open=5', fields: [field('name', 'Вигадана'), field('phone', '+38 (000) 000')] }, {}, moment);
+    assert.match(customer, /href="tel:\+38000000"/);
+    assert.match(customer, /href="\/customers\?open=5"/);
+    for (const kind of ['booking', 'customer', 'product', 'cleaning']) {
+        for (const state of ['closed', 'gone', 'cancelled']) assert.doesNotMatch(cardHtml({ kind, state }, {}, moment), /undefined|<button|<a /, kind + state);
+    }
+});
+
+test('«Прибрано» is one button, busy while it saves, and gone when the room is clean', () => {
+    const open = { kind: 'cleaning', state: 'open', room: 'Зал 1', until: '2031-05-10T14:15:00Z', canPress: true };
+    assert.match(cardHtml(open, {}, moment), /Прибрати: Зал 1[\s\S]*До 17:15[\s\S]*data-record-action="cleaned">/);
+    assert.match(cardHtml(open, { busy: true }, moment), /disabled[\s\S]*Зберігаю…/);
+    assert.match(cardHtml(open, { error: 'Не збереглось' }, moment), /role="alert">Не збереглось/);
+    const done = cardHtml({ kind: 'cleaning', state: 'done', room: 'Зал 1', doneAt: '2031-05-10T17:20:00Z', doneBy: 'Роман' }, {}, moment);
+    assert.match(done, /Прибрано[\s\S]*Зал 1 · о 17:20 · Роман/);
+    assert.doesNotMatch(done, /<button/);
+});

@@ -209,6 +209,13 @@ const CSS_SURFACE = [
         reason: 'Event header, sheet and live event cards, linked directly by chat.html.'
     },
     {
+        file: 'css/chat-share.css',
+        owner: 'chat',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'The window «У чат» of a booking, a customer and a product, linked directly by booking-summary.html, customers.html and programs.html.'
+    },
+    {
         file: 'css/chat-write.css',
         owner: 'chat',
         category: 'feature-shared',

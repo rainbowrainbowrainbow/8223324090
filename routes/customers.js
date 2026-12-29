@@ -95,6 +95,8 @@ const log = createLogger('Customers');
 // All customer routes require authentication
 router.use(authenticateToken);
 router.use(requirePageCapability('/customers'));
+// A customer card in the chat follows every save.
+router.use(require('../services/chatCards/records').announceSaved('customer'));
 router.use((req, res, next) => installRevenueResponseShaper(
     req,
     res,

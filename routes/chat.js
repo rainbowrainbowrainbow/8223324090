@@ -48,6 +48,7 @@ const {
 const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
 const { canSeeCardMessage, mayBeLimited, visibleCardSql } = require('../services/chatCards/visibility');
+const { resolveShared, storeCard } = require('../services/chatCards/records');
 const eventChatChoice = require('../services/eventChatChoice');
 const { loadChatShiftStatus } = require('../services/chatShiftStatus');
 const { MUTE_PERIODS, loadMuteTimes } = require('../services/chatMute');
@@ -645,8 +646,15 @@ router.post('/channels/:id/messages', async (req, res) => {
         }
         const forwardedId = forwardedSourceId(metadata);
         metadata = keepUrgentMention(req.user, pickClientMetadata(metadata));
+        // «У чат»: the client names a record, the server checks that this person may open it and writes the message.
+        let shared = null;
+        if (req.body.recordCard !== undefined) {
+            shared = await resolveShared(require('../db').pool, req.user, req.body.recordCard);
+            if (!shared) return res.status(404).json({ error: 'Запис не знайдено або він вам недоступний.' });
+            ({ text: content, metadata } = shared);
+        }
         // Built-in sticker/GIF: the client names a catalog ID, the server decides the rest.
-        const catalogMediaId = req.body.catalogMediaId;
+        const catalogMediaId = shared ? null : req.body.catalogMediaId;
         let catalogContentType = null;
         if (catalogMediaId !== undefined && catalogMediaId !== null) {
             const catalogMessage = resolveCatalogMessage(req.body.contentType, catalogMediaId);
@@ -664,7 +672,7 @@ router.post('/channels/:id/messages', async (req, res) => {
         // For everyone: a new sticker is a catalog ID or an emoji, never an outside image link.
         // GIPHY GIF links stay valid for old clients; old messages keep rendering as stored.
         let contentType = catalogContentType
-            || resolveClientMessageContentType(req.body.contentType, content.trim(), { allowExternalSticker: false });
+            || (shared ? 'text' : resolveClientMessageContentType(req.body.contentType, content.trim(), { allowExternalSticker: false }));
         if (!contentType) {
             return res.status(400).json({ error: 'Invalid GIF or sticker content' });
         }
@@ -702,7 +710,7 @@ router.post('/channels/:id/messages', async (req, res) => {
 
         // A forwarded message repeats its source: the text, the author and the channel come from the
         // database. Without access to the source it is sent as the sender's own text, with no label.
-        const forwardedSource = await loadForwardedSource(pool, req.user, forwardedId, chat.getMessageById);
+        const forwardedSource = shared ? null : await loadForwardedSource(pool, req.user, forwardedId, chat.getMessageById);
         if (forwardedSource) {
             const sourceText = String(forwardedSource.content || '').trim();
             const sameMedia = catalogMediaId && forwardedSource.metadata?.catalogMedia?.id === catalogMediaId;
@@ -721,7 +729,8 @@ router.post('/channels/:id/messages', async (req, res) => {
             replyQuote,
             clientMessageId: clientKey,
             metadata: metadata || null,
-            contentType
+            contentType,
+            ...(shared ? { withStored: (client, row) => storeCard(client, row.id, shared) } : {})
         });
         // A concurrent request stored this key first: same answer, no second broadcast.
         if (duplicate) return res.status(200).json(message);

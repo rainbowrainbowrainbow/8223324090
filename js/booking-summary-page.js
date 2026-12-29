@@ -113,6 +113,14 @@
         button.hidden = !summaryCanExportPdf();
     }
 
+    function syncSummaryShare() {
+        const button = el('bookingSummaryShare');
+        if (!button) return;
+        const id = currentSummary?.bookingId || currentSummaryRequest.id;
+        button.dataset.shareId = id || '';
+        button.hidden = !currentSummary || !id || !window.ChatShare?.available(currentSummaryRequest.businessContext);
+    }
+
 
     function summaryArrivalGroupId(summary = currentSummary) {
         return String(summary?.group?.id || currentSummaryRequest.groupId || '').trim();
@@ -1556,6 +1564,7 @@
 
         currentSummary = data;
         syncSummaryPdfAccess();
+        syncSummaryShare();
         renderWarnings(summaryModeSection(data, 'warnings', mode) ? data.warnings : []);
         renderDocument(data);
         renderArrivalEditor(data, { edit: params.get('editArrival') === '1' });
@@ -1623,6 +1632,7 @@
     document.addEventListener('DOMContentLoaded', () => {
         syncSummaryPdfAccess();
         window.addEventListener('crm:authenticated-runtime-ready', syncSummaryPdfAccess, { once: true });
+        window.addEventListener('crm:authenticated-runtime-ready', syncSummaryShare, { once: true });
         bindActions();
         loadSummary().catch(err => {
             console.error('[booking-summary] load failed', err);

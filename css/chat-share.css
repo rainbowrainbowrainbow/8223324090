@@ -1,0 +1,171 @@
+/* «У чат» on a booking, a customer and a product: the window where a chat is chosen (js/chat-share.js). */
+
+.chat-share-dialog {
+    box-sizing: border-box;
+    width: min(440px, calc(100vw - 24px));
+    max-height: min(640px, calc(100dvh - 24px));
+    margin: auto;
+    padding: 16px;
+    border: 1px solid var(--gray-200, #e2e8f0);
+    border-radius: 16px;
+    background: #fff;
+    color: var(--gray-900, #0f172a);
+    font-size: 15px;
+}
+
+.chat-share-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.chat-share-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.55);
+}
+
+.chat-share-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.chat-share-head h2 {
+    margin: 0;
+    font-size: 18px;
+    line-height: 1.3;
+}
+
+.chat-share-close {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+    font-size: 26px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.chat-share-search {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 46px;
+    padding: 8px 12px;
+    border: 1px solid var(--gray-300, #cbd5e1);
+    border-radius: 12px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+}
+
+.chat-share-search[hidden],
+.chat-share-status:empty,
+.chat-share-list:empty {
+    display: none;
+}
+
+.chat-share-status {
+    margin: 0;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.chat-share-status.is-error {
+    color: #b91c1c;
+}
+
+.chat-share-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--primary-700, #047857);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.chat-share-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    list-style: none;
+}
+
+.chat-share-target {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.chat-share-target span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.chat-share-target small {
+    flex: none;
+    color: var(--gray-500, #64748b);
+}
+
+.chat-share-target:hover {
+    background: rgba(16, 185, 129, 0.12);
+}
+
+.chat-share-target:disabled {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+.chat-share-dialog :focus-visible {
+    outline: 2px solid var(--primary-700, #047857);
+    outline-offset: -2px;
+}
+
+body.dark-mode .chat-share-dialog,
+[data-theme="dark"] .chat-share-dialog {
+    border-color: #334155;
+    background: #1e293b;
+    color: #f1f5f9;
+}
+
+body.dark-mode .chat-share-search,
+[data-theme="dark"] .chat-share-search {
+    border-color: #475569;
+}
+
+body.dark-mode .chat-share-target small,
+[data-theme="dark"] .chat-share-target small {
+    color: #cbd5e1;
+}
+
+body.dark-mode .chat-share-link,
+[data-theme="dark"] .chat-share-link {
+    color: #6ee7b7;
+}
+
+body.dark-mode .chat-share-status.is-error,
+[data-theme="dark"] .chat-share-status.is-error {
+    color: #fca5a5;
+}

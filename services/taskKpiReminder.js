@@ -88,7 +88,7 @@ const OPEN_SQL = "COALESCE(t.status, 'todo') NOT IN ('done','archived','cancelle
 
 async function findDueTasks(db, now) {
     const result = await db.query(
-        `SELECT t.id, t.title, t.deadline, t.category, t.subcategory, t.business_context,
+        `SELECT t.id, t.title, t.deadline AT TIME ZONE 'UTC' AS deadline, t.category, t.subcategory, t.business_context,
                 t.owner_user_id, mu.id AS manager_user_id,
                 ou.username AS owner_username, COALESCE(NULLIF(ou.name, ''), ou.username) AS owner_name,
                 ou.telegram_chat_id AS owner_telegram_chat_id,
@@ -110,8 +110,8 @@ async function findDueTasks(db, now) {
             AND t.deadline IS NOT NULL
             AND (t.task_kind = 'checklist' OR t.checklist_template_key IS NOT NULL
                  OR t.control_policy->>'kpi_reminder' = 'true')
-            AND t.deadline > $1::timestamptz
-            AND t.deadline <= $1::timestamptz + ($2 || ' minutes')::interval
+            AND t.deadline > ($1::timestamptz AT TIME ZONE 'UTC')
+            AND t.deadline <= ($1::timestamptz AT TIME ZONE 'UTC') + ($2 || ' minutes')::interval
             AND t.created_at <= t.deadline - ($2 || ' minutes')::interval
           ORDER BY t.deadline ASC
           LIMIT ${MAX_TASKS_PER_TICK}`,
@@ -144,7 +144,7 @@ async function finishClaim(db, task, recipientUserId, kind, channel, status, mes
 /** Still open and the deadline is the one the claim was made for. */
 async function taskStillDue(db, task) {
     const result = await db.query(
-        `SELECT 1 FROM tasks t WHERE t.id = $1 AND ${OPEN_SQL} AND t.deadline = $2::timestamptz`,
+        `SELECT 1 FROM tasks t WHERE t.id = $1 AND ${OPEN_SQL} AND t.deadline = ($2::timestamptz AT TIME ZONE 'UTC')`,
         [task.id, task.deadline]
     );
     return result.rows.length === 1;

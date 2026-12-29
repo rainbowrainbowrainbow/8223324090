@@ -10,6 +10,7 @@ const { runMigrations } = require('../../db/migrate');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true';
 const SEEDS = {
+    '525_chat_event_card_rules': ['chat_card_booking_changed', 'chat_card_kitchen_ready', 'chat_card_unseen_task'],
     '528_chat_cleaning_card_rule': ['chat_card_cleaning'],
     '530_chat_personal_card_rules': ['chat_personal_deposit', 'chat_personal_shift_start'],
     '533_chat_daily_card_rules': ['chat_daily_handover', 'chat_daily_summary'],

@@ -4262,9 +4262,10 @@
         document.addEventListener(name, _messageOutside, true);
     });
     function _dismissMessage() { _closeMessageSurface(false); }
-    function _resetChatMenus() {
+    function _resetChatMenus(feedOnly) {
         _dismissMessage();
-        _closeChatMoreMenu(false);
+        // «Ще» hangs on the header: the feed moving under it (photos of an album load) is no reason to close it.
+        if (feedOnly !== true) _closeChatMoreMenu(false);
         _closeStatusPicker(false);
         _closeWallpaperPicker();
         _closePlusMenu(false);
@@ -4276,7 +4277,7 @@
         if (e.target.closest && e.target.closest('#chatMoreMenu,#chatStatusPicker,.chat-wallpaper-popup,#chatPlusMenu')) return;
         if (_messageSurface && _messageSurface.sameScroll(e.target)) return;
         if (_plusScrollGuard && _plusScrollGuard(e.target)) return;
-        _resetChatMenus();
+        _resetChatMenus(e.target === _messagesEl);
     }, true);
     ['resize', 'orientationchange', 'pagehide', 'chat:channel-selected'].forEach(function (name) {
         window.addEventListener(name, _resetChatMenus);

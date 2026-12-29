@@ -272,6 +272,9 @@ async function checkMoreMenu(page, label, kind) {
     // Mouse/touch open (no hover needed).
     await page.click('#chatMoreBtn');
     await page.waitForSelector('#chatMoreMenu:not([hidden])');
+    // The feed scrolls by itself when sent photos load. The menu hangs on the header, so it stays.
+    await page.evaluate(() => document.getElementById('chatMessages').dispatchEvent(new Event('scroll')));
+    assert.equal(await shown(page, 'chatMoreMenu'), true, `${label}: a scroll of the feed leaves the more menu open`);
     await page.mouse.click(5, 5);
     await page.waitForSelector('#chatMoreMenu', { state: 'hidden' });
 }

@@ -298,7 +298,8 @@ async function withLeadApp(options, run) {
     const calls = {
         createTask: [],
         createOrLoadDepositHandoff: [],
-        attachAccountantTask: []
+        attachAccountantTask: [],
+        telegram: []
     };
 
     installMock('../db', { pool: fixture.pool });
@@ -321,7 +322,7 @@ async function withLeadApp(options, run) {
         requirePageCapability: () => (_req, _res, next) => next()
     });
     installMock('../services/leadNotifier', { notifyNewLead: async () => {} });
-    installMock('../services/telegram', { sendTelegramMessage: async () => {} });
+    installMock('../services/telegram', { sendTelegramMessage: async (chatId, text) => { calls.telegram.push(text); } });
     installMock('../services/maysternyaBookingWebhook', {
         createMaysternyaBotBooking: async () => ({}),
         createMaysternyaAvailabilityResponse: async () => ({}),
@@ -418,6 +419,20 @@ test('deal to deposit_received creates exactly one accountant banquet deposit ta
         assert.match(accountantTasks[0].description, /Client Deposit/);
         assert.match(accountantTasks[0].description, /2099-07-20/);
         assert.match(accountantTasks[0].description, /Booking is not linked yet/);
+    });
+});
+
+test('the deposit notice shows the name and the category as plain text', async t => {
+    const before = process.env.BOSS_TELEGRAM_ID;
+    process.env.BOSS_TELEGRAM_ID = '910001';
+    t.after(() => { if (before === undefined) delete process.env.BOSS_TELEGRAM_ID; else process.env.BOSS_TELEGRAM_ID = before; });
+    const leadOverrides = { client_name: 'Synthetic <b>bold</b> & Co', quality_category: '<i>birthday</i>' };
+    await withLeadApp({ oldStage: 'deal', leadOverrides }, async ({ request, calls }) => {
+        assert.equal((await request({ pipeline_stage: 'deposit_received' })).status, 200);
+        for (let i = 0; i < 50 && !calls.telegram.length; i += 1) await new Promise(resolve => setTimeout(resolve, 10));
+        assert.equal(calls.telegram.length, 1);
+        assert.match(calls.telegram[0], /Synthetic &lt;b&gt;bold&lt;\/b&gt; &amp; Co/);
+        assert.doesNotMatch(calls.telegram[0], /<[a-z/]/);
     });
 });
 

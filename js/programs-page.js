@@ -290,9 +290,9 @@ const PRODUCT_TAB_STORAGE_KEY = 'pzp_products_active_tab_park_zakrevsky';
 const PRODUCT_BUSINESS_CONTEXTS = {
     event_genix: {
         id: 'event_genix',
-        label: 'Парк Закревського',
-        title: 'Продукти Парку Закревського',
-        subtitle: 'Операційний продуктовий блок: послуги, кухня та каталоги парку.',
+        label: window.CrmCompany?.name || 'Компанія',
+        title: window.CrmCompany?.productsTitle || 'Продукти',
+        subtitle: window.CrmCompany?.productsSubtitle || 'Операційний продуктовий блок: послуги, кухня та каталоги.',
         tabs: [
             { id: 'programs', route: '#programs', name: 'Програми' },
             { id: 'cake', route: '#kitchen-cakes', name: 'Торти' },

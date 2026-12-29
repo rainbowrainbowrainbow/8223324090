@@ -144,7 +144,7 @@
     }
 
     function currentContext() {
-        return contextApi()?.current?.() || { key: 'event_genix', productName: 'Таймлайн ПАРК', storagePrefix: 'pzp' };
+        return contextApi()?.current?.() || { key: 'event_genix', productName: window.CrmCompany?.timelineName || 'Таймлайн', storagePrefix: 'pzp' };
     }
 
     function currentContextKey() {

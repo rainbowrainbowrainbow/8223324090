@@ -8,6 +8,7 @@ const {
 } = require('./bookingPackage');
 const { buildBanquetPreorderStatus } = require('./banquetPreorderRules');
 const { depositMoneyState } = require('./depositMoneyState');
+const { companyTexts } = require('./companyCard');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     businessContextCatalog,
@@ -96,13 +97,6 @@ const BANQUET_SUMMARY_MODE_CONTRACTS = Object.freeze({
         showEmptyResponsible: true,
         exportBlocking: 'warnings_only'
     })
-});
-
-const EVENT_GENIX_VENUE = Object.freeze({
-    name: 'Розважальний центр "Парк Закревського Періоду"',
-    addressLine1: 'м.Київ вул. Закревського 61/2',
-    addressLine2: 'ТРЦ "Закревський", 3й поверх',
-    phone: '0 800 753 553'
 });
 
 function cleanText(value, max = 500) {
@@ -357,7 +351,13 @@ function businessContextLabel(context) {
 function venueForContext(businessContext, warnings) {
     const context = normalizeBusinessContext(businessContext || DEFAULT_BUSINESS_CONTEXT);
     if (context === DEFAULT_BUSINESS_CONTEXT) {
-        return { ...EVENT_GENIX_VENUE };
+        const company = companyTexts();
+        return {
+            name: company.venueName,
+            addressLine1: company.venueLine1,
+            addressLine2: company.venueLine2,
+            phone: company.venuePhone
+        };
     }
     warnings.push({
         code: 'venue_neutral_fallback',

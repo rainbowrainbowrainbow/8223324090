@@ -2,7 +2,11 @@ const fs = require('fs');
 const path = require('path');
 const pkg = require('../../package.json');
 const eventCardsHelper = require('../../js/event-cards');
+const { companyPageData } = require('../../services/companyPage');
+// The server puts the company card into the page before js/invite-config.js runs.
+globalThis.CrmCompany = companyPageData();
 const inviteConfig = require('../../js/invite-config');
+delete globalThis.CrmCompany;
 const inviteShare = require('../../js/invite-share');
 
 function runInviteChecks(context) {
@@ -330,7 +334,7 @@ check('Invite lower flow focuses on guest visit details instead of generic servi
     && inviteHtml.includes('const configTips = INVITE_CONFIG.visit?.tips || {};')
     && inviteHtml.includes("const tips = configTips[cardKey] || configTips['holiday-party'] || fallbackTips['holiday-party'];")
     && !inviteHtml.includes('const INVITE_VISIT_TIPS = {')
-    && !inviteHtml.includes('м. Лісова / м. Чернігівська')
+    && !inviteHtml.replace(/<script>window\.CrmCompany=.*<\/script>/, '').includes('м. Лісова / м. Чернігівська')
     && !inviteHtml.includes('вул. Закревського 31/2, 3 поверх')
     && inviteConfig.location?.rows?.some(row => row.label === 'Адреса' && row.value === 'вул. Закревського 61/2, 3 поверх')
     && bookingSummaryBrowserSmokeCode.includes("addressLine1: 'вул. Закревського 61/2, 3 поверх'")

@@ -5,6 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const { renderVersionedHtml } = require('../middleware/versionedHtml');
+const { companyPageData } = require('../services/companyPage');
 
 const {
     BOOKING_PACKAGE_SCHEMA_VERSION,
@@ -418,6 +419,7 @@ async function renderBookingSummaryFixture(summary, { mode = summary?.mode || 'c
     window.URL.createObjectURL = () => 'blob:fixture';
     window.URL.revokeObjectURL = () => {};
     window.print = () => {};
+    window.CrmCompany = companyPageData(true);
     window.eval(read('js', 'booking-summary-page.js'));
     window.document.dispatchEvent(new window.Event('DOMContentLoaded', { bubbles: true }));
 
@@ -4071,7 +4073,7 @@ test('banquet summary PDF export has clean server endpoint and distinct modes', 
     assert.doesNotMatch(summaryCss, /\.banquet-final-brand/);
     assert.doesNotMatch(summaryCss, /@media print[\s\S]*\.banquet-final-brand/);
     assert.match(pdfService, /BANQUET_LOGO_PATH/);
-    assert.match(pdfService, /doc\.image\(BANQUET_LOGO_PATH/);
+    assert.match(pdfService, /doc\.image\(logo,/);
     assert.doesNotMatch(pdfService, /\.text\('EG'/);
     assert.doesNotMatch(pdfService, /BANQUET_TOP_PLATE/);
     assert.doesNotMatch(pdfService, /BANQUET_CORNER_IMAGE/);

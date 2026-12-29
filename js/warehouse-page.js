@@ -23,7 +23,7 @@ const CAT_MAP = {};
 CATEGORIES.forEach(c => { CAT_MAP[c.id] = c; });
 
 const OWNER_LABELS = {
-    park: 'Парк Закревського',
+    park: window.CrmCompany?.name || 'Компанія',
     dar: 'Дар',
     shared: 'Спільне'
 };

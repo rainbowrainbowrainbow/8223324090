@@ -807,7 +807,7 @@
     window._openTTSModal = async function() {
         if (typeof formModal !== 'function') return;
         const result = await formModal('🎙️ Озвучити текст', [
-            { key: 'text', label: 'Текст для озвучки', type: 'textarea', required: true, placeholder: 'Ласкаво просимо до Парку Закревського Періоду!' },
+            { key: 'text', label: 'Текст для озвучки', type: 'textarea', required: true, placeholder: `Ласкаво просимо до ${window.CrmCompany?.brandOf || 'нас'}!` },
             { key: 'name', label: 'Назва файлу', placeholder: 'Привітання' },
             { key: 'voice', label: 'Голос', type: 'select', defaultValue: 'Rachel', options: [
                 { value: 'Rachel', label: 'Жіночий, спокійний (Rachel)' },

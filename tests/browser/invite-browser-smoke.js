@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 
+const { renderVersionedHtml } = require('../../middleware/versionedHtml');
+
 const ROOT = path.join(__dirname, '..', '..');
 const HEADLESS = process.env.INVITE_BROWSER_SMOKE_HEADLESS !== 'false';
 const INVITE_PATH = '/invite?date=2026-06-25&time=15:00&end=15:30&program=Паперове%20Неон-шоу&room=Поні&card=show-program';
@@ -73,7 +75,7 @@ function createStaticServer() {
                 'Content-Type': contentType(filePath),
                 'Cache-Control': 'no-store'
             });
-            res.end(body);
+            res.end(filePath.endsWith('.html') ? renderVersionedHtml(body) : body);
         });
     });
 

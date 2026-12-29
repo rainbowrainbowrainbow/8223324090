@@ -2835,14 +2835,12 @@ async function fetchCustomers() {
     }
 
     try {
-        const res = await fetch(customerApiUrl(`/api/customers?${params}`), {
-            headers: { 'Authorization': `Bearer ${token}` },
-            signal: customersRequestController?.signal
-        });
-        if (res.status === 401) {
-            window.location.href = '/';
-            return false;
-        }
+        const url = customerApiUrl(`/api/customers?${params}`);
+        const options = { headers: { 'Authorization': `Bearer ${token}` }, signal: customersRequestController?.signal };
+        let res = await fetch(url, options);
+        // Renews an expired key in place; opens the login form only for a refused session.
+        if (res.status === 401) res = await apiFetchWithAuthRetry(url, { ...options, authBusinessScope: false });
+        if (!res) throw customerUserError('Не вдалося завантажити клієнтів.');
         const data = await res.json().catch(() => ({}));
         if (requestSeq !== customersRequestSeq) return false;
         if (res.status === 403) throw customerUserError('Немає доступу до клієнтів цього бізнесу.');
@@ -2928,13 +2926,11 @@ async function fetchStats() {
 async function fetchCustomerTags() {
     const token = localStorage.getItem('pzp_token');
     try {
-        const res = await fetch(customerApiUrl('/api/customers/tags'), {
-            headers: { 'Authorization': `Bearer ${token}` }
-        });
-        if (res.status === 401) {
-            window.location.href = '/';
-            return;
-        }
+        const url = customerApiUrl('/api/customers/tags');
+        const options = { headers: { 'Authorization': `Bearer ${token}` } };
+        let res = await fetch(url, options);
+        if (res.status === 401) res = await apiFetchWithAuthRetry(url, { ...options, authBusinessScope: false });
+        if (!res) throw new Error('Session is not confirmed');
         const data = await res.json().catch(() => ({}));
         CrmState.tags = Array.isArray(data.tags) ? data.tags : [];
         CrmState.predefinedTags = Array.isArray(data.predefined) ? data.predefined : [];

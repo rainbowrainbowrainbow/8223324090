@@ -1019,8 +1019,7 @@ async function initAuth() {
 
     AppState.currentUser = user;
     await hydrateBusinessOperatingProfile(user);
-    const permissions = await hydrateActionPermissions(user);
-    if (!permissions) throw new Error('Не вдалося завантажити права доступу');
+    if (!await requireActionPermissions(user)) return false;
     if (typeof enforceCurrentPageAccess === 'function' && !enforceCurrentPageAccess(user)) return false;
     if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
     else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
@@ -1146,6 +1145,7 @@ async function initArtDirectorPage() {
     try {
         authed = await initAuth();
     } catch (error) {
+        if (handleTransientAuthSessionBootstrap({ error: error, retry: () => window.location.reload(), containerId: 'main-content' })) return;
         const page = document.querySelector('.artdir-page');
         if (page) page.innerHTML = `<div class="artdir-empty" role="alert">${escapeHtml(error.message || 'Не вдалося відкрити Art Director. Оновіть сторінку.')}</div>`;
         return;

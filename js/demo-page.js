@@ -306,7 +306,7 @@ async function initAuth() {
     else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
     const ADMIN_ROLES = ['creator', 'director', 'vice_director', 'senior_manager', 'manager'];
     isAdminUser = ADMIN_ROLES.includes(user.role);
-    if (isAdminUser && typeof hydrateActionPermissions === 'function') await hydrateActionPermissions(user);
+    if (isAdminUser && !await requireActionPermissions(user)) return false;
     canManageSettings = resolveManageSettingsAccess();
     const userEl = document.getElementById('currentUser');
     if (userEl) userEl.textContent = user.name;

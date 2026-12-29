@@ -212,7 +212,7 @@ test('Art bootstrap hydrates the server profile before its two existing initial 
     try {
         const order = [];
         h.w.hydrateBusinessOperatingProfile = async () => { order.push('profile'); return h.w.fixtureProfile; };
-        h.w.hydrateActionPermissions = async () => { order.push('permissions'); return {}; };
+        h.w.requireActionPermissions = async () => { order.push('permissions'); return {}; };
         await h.w.initArtDirectorPage();
         assert.deepEqual(order, ['profile', 'permissions']);
         assert.deepEqual(h.calls.map(call => call.url), ['/api/art-director/overview', '/api/art-director/templates']);

@@ -214,6 +214,14 @@ async function verifySalary(page, origin, evidence) {
     await page.locator('.auth-session-bootstrap-error').waitFor();
     assert.equal(new URL(page.url()).pathname, '/profile');
     await page.unroute('**/api/auth/business-profile?*');
+    // A server fault is an outage too: the page stays, and one click brings it back.
+    await page.route('**/api/auth/business-profile?*', route => route.fulfill({ status: 500, json: { error: 'Internal server error' } }));
+    await page.reload();
+    await page.locator('.auth-session-bootstrap-error').waitFor();
+    assert.equal(new URL(page.url()).pathname, '/profile');
+    await page.unroute('**/api/auth/business-profile?*');
+    await page.locator('[data-auth-session-retry]').click();
+    await panel.getByText('За цей місяць розрахунку ще немає.', { exact: true }).waitFor();
     await page.unroute('**/api/auth/profile/me/salary?*');
 }
 

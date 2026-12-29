@@ -51,6 +51,9 @@
         } catch (err) {
             console.error('Status load error:', err);
             document.getElementById('overallText').textContent = 'Не вдалося завантажити статус';
+            const incidents = document.getElementById('incidentsList');
+            incidents.innerHTML = '<p>Немає відповіді від сервера.</p><button type="button" class="btn-page-primary">Повторити</button>';
+            incidents.querySelector('button').addEventListener('click', loadStatus);
             document.getElementById('overallBanner').className = 'overall-banner major_outage';
         }
     }

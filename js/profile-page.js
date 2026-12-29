@@ -988,24 +988,6 @@ async function apiDelete(path) {
 // ==========================================
 // PAGE INIT
 // ==========================================
-// A dropped request says nothing about the session: try once more, like the permissions request does.
-async function hydrateProfileBusinessContext(user) {
-    try {
-        return await hydrateBusinessOperatingProfile(user);
-    } catch (error) {
-        if (!(error instanceof TypeError)) throw error;
-        await new Promise(resolve => setTimeout(resolve, 250));
-        return hydrateBusinessOperatingProfile(user);
-    }
-}
-
-// A network failure is not a refused session: offer a retry instead of the login page.
-function profileBootstrapFailure(error) {
-    const known = typeof getApiAuthSessionFailure === 'function' ? getApiAuthSessionFailure() : null;
-    if (known || !(error instanceof TypeError)) return known;
-    return { kind: 'transient', transient: true, stage: 'business-profile', status: null, reason: 'network' };
-}
-
 async function initProfilePage() {
     // Dark mode
     if (localStorage.getItem('pzp_dark_mode') !== 'false') {
@@ -1030,15 +1012,15 @@ async function initProfilePage() {
             return;
         }
         if (typeof AppState !== 'undefined') AppState.currentUser = user;
-        if (typeof hydrateBusinessOperatingProfile === 'function') await hydrateProfileBusinessContext(user);
+        if (typeof hydrateBusinessOperatingProfile === 'function') await hydrateBusinessOperatingProfile(user);
         if (!user.accessContext || user.accessContext.status === 'ready') {
-            if (typeof hydrateActionPermissions === 'function') await hydrateActionPermissions(user);
+            if (!await requireActionPermissions(user)) return;
             window.WorkingRole?.hydrate?.();
         }
         currentUserId = user.id;
     } catch (e) {
         if (typeof handleTransientAuthSessionBootstrap === 'function'
-            && handleTransientAuthSessionBootstrap({ failure: profileBootstrapFailure(e), retry: () => window.location.reload(), containerId: 'main-content' })) {
+            && handleTransientAuthSessionBootstrap({ error: e, retry: () => window.location.reload(), containerId: 'main-content' })) {
             return;
         }
         window.location.href = '/';

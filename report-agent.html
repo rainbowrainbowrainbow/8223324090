@@ -319,9 +319,10 @@
                 return;
             }
             AppState.currentUser = user;
-        } catch {
+        } catch (error) {
             if (typeof handleTransientAuthSessionBootstrap === 'function'
                 && handleTransientAuthSessionBootstrap({
+                    error,
                     retry: () => window.location.reload(),
                     containerId: 'main-content'
                 })) {

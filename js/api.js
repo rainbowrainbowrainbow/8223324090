@@ -1881,9 +1881,13 @@ async function apiGetBusinessOperatingProfile(options = {}) {
         authUser: options.user
     });
     if (!response) return null;
-    const payload = await response.json();
+    // A gateway answers an outage with HTML: keep the HTTP status instead of a parser error.
+    const payload = await response.json().catch(error => {
+        if (response.ok) throw error;
+        return {};
+    });
     if (!response.ok && !(response.status === 403 && payload.businessProfile && payload.user)) {
-        throw apiErrorFromPayload(payload, 'Не вдалося завантажити профіль бізнесу');
+        throw apiErrorFromPayload({ ...payload, status: response.status }, 'Не вдалося завантажити профіль бізнесу');
     }
     return payload;
 }

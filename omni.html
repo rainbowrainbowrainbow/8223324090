@@ -2564,14 +2564,16 @@
         async function api(path, opts = {}) {
             try {
                 const { requestBusinessContext = getOmniBusinessContext(), ...fetchOptions } = opts;
-                const res = await fetch(omniApiUrl(path, requestBusinessContext), {
+                const url = omniApiUrl(path, requestBusinessContext);
+                const request = {
                     ...fetchOptions,
                     headers: { ...getHeaders(), 'X-Business-Context': requestBusinessContext, ...(opts.headers || {}) }
-                });
+                };
+                let res = await fetch(url, request);
                 if (res.status === 401) {
-                    localStorage.removeItem('pzp_token');
-                    window.location.href = '/';
-                    return { success: false, error: 'Сесія закінчилась' };
+                    // Renews an expired key in place; opens the login form only for a refused session.
+                    res = await apiFetchWithAuthRetry(url, { ...request, authBusinessScope: false });
+                    if (!res || res.status === 401) return { success: false, error: 'Не вдалося підтвердити сесію. Спробуйте ще раз.' };
                 }
                 let body = null;
                 try { body = await res.json(); } catch {}

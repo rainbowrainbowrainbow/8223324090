@@ -351,7 +351,7 @@
 
         try {
             const user = await apiVerifyToken();
-            if (!user) throw new Error('Invalid token');
+            if (!user) throw Object.assign(new Error('Invalid token'), { status: 401 });
             if (typeof AppState !== 'undefined') AppState.currentUser = user;
             const userEl = el('currentUser');
             if (userEl) userEl.textContent = user.name || user.username || '';
@@ -361,7 +361,7 @@
             return true;
         } catch (error) {
             if (typeof handleTransientAuthSessionBootstrap === 'function'
-                && handleTransientAuthSessionBootstrap({ retry: () => window.location.reload(), containerId: 'main-content' })) {
+                && handleTransientAuthSessionBootstrap({ error: error, retry: () => window.location.reload(), containerId: 'main-content' })) {
                 return false;
             }
             document.getElementById('mainApp')?.classList.add('hidden');

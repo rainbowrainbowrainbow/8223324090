@@ -340,7 +340,7 @@
     });
     window.addEventListener('afterprint', () => { sheetsRoot.innerHTML = ''; });
 
-    (async () => {
+    const start = async () => {
         try {
             use((await call('/settings')).settings);
             draw();
@@ -349,7 +349,10 @@
                 localStorage.setItem('pzp_auth_return_route_v1', JSON.stringify({ route: '/round-settings', at: Date.now(), reason: 'round-settings' }));
                 return location.assign('/');
             }
-            root.innerHTML = `<p role="alert">${esc(error.message)}</p>`;
+            root.innerHTML = `<p role="alert">${esc(error.message)}</p>${error.status === 403 ? '' : '<button type="button" class="lr-primary" data-retry>Повторити</button>'}`;
+            const retry = root.querySelector('[data-retry]');
+            if (retry) retry.onclick = () => { retry.disabled = true; void start(); };
         }
-    })();
+    };
+    void start();
 }());

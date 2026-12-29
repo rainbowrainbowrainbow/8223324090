@@ -1185,10 +1185,10 @@
 
         try {
             const user = await apiVerifyToken();
-            if (!user) throw new Error('Auth check failed');
+            if (!user) throw Object.assign(new Error('Auth check failed'), { status: 401 });
             if (typeof AppState !== 'undefined') AppState.currentUser = user;
             // The month workspace gates its tabs by action capabilities, so load them before the shell appears.
-            if (typeof hydrateActionPermissions === 'function') await hydrateActionPermissions(user);
+            if (!await requireActionPermissions(user)) return false;
             if (typeof showAuthenticatedPageShell === 'function') {
                 showAuthenticatedPageShell();
             } else {
@@ -1201,7 +1201,7 @@
         } catch (err) {
             console.error('[afisha-page] auth bootstrap failed', err);
             if (typeof handleTransientAuthSessionBootstrap === 'function'
-                && handleTransientAuthSessionBootstrap({ retry: () => window.location.reload(), containerId: 'main-content' })) {
+                && handleTransientAuthSessionBootstrap({ error: err, retry: () => window.location.reload(), containerId: 'main-content' })) {
                 return false;
             }
             if (typeof clearAuthenticatedPageShell === 'function') clearAuthenticatedPageShell();

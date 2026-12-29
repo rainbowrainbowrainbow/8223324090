@@ -1,0 +1,285 @@
+/* The personal «CRM» conversation: its cards, the line with announcements and the two announcement windows.
+   The card shell, buttons and sheet come from chat-event-cards.css. */
+
+/* Only the CRM writes here, so nothing offers to answer. The server refuses it as well. */
+body.is-crm-chat .chat-input-area,
+body.is-crm-chat .chat-message .chat-bot-badge,
+body.is-crm-chat .chat-message [data-action="reply"],
+body.is-crm-chat .chat-swipe-reply-icon {
+    display: none;
+}
+
+.chat-personal-bar[hidden] {
+    display: none;
+}
+
+.chat-personal-bar {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    padding: 8px 20px;
+    border-bottom: 1px solid var(--chat-border);
+    background: var(--chat-surface);
+}
+
+.chat-personal-bar .chat-event-btn {
+    flex: 0 1 auto;
+    min-height: 44px;
+    font-size: 14px;
+}
+
+.chat-personal-text {
+    padding-top: 10px;
+    font-size: 15px;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.chat-personal-card strong {
+    overflow-wrap: anywhere;
+}
+
+.chat-personal-more {
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--chat-mention-color);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.chat-personal-card h4 {
+    margin: 0;
+    padding-top: 12px;
+    color: var(--chat-text-muted);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.chat-personal-rows {
+    padding-top: 8px;
+}
+
+.chat-personal-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 44px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--chat-border-soft);
+    color: var(--chat-text);
+    text-decoration: none;
+}
+
+.chat-personal-row-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.chat-personal-row small {
+    display: block;
+    color: var(--chat-text-muted);
+    font-size: 13px;
+}
+
+.chat-personal-row small.is-alert {
+    color: #b91c1c;
+}
+
+.chat-personal-row svg {
+    flex: none;
+    color: var(--chat-text-muted);
+}
+
+.chat-personal-row:focus-visible,
+.chat-personal-more:focus-visible,
+.ta-archive:focus-visible,
+.ta-waiting summary:focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: -2px;
+}
+
+/* ---- Windows «Оголошення» and «Нове оголошення» ---- */
+
+.ta-dialog p,
+.ta-dialog h3,
+.ta-dialog ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ta-list {
+    display: grid;
+    gap: 20px;
+}
+
+.ta-item {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--chat-border);
+    overflow-wrap: anywhere;
+}
+
+.ta-item h3 {
+    color: inherit;
+    font-size: 16px;
+}
+
+.ta-body {
+    white-space: pre-line;
+}
+
+.ta-note {
+    color: var(--chat-text-muted);
+    font-size: 13px;
+}
+
+.ta-state {
+    padding: 2px 8px;
+    border-radius: 8px;
+    background: var(--chat-surface-muted);
+    color: var(--chat-text-muted);
+    font-size: 13px;
+}
+
+.ta-dialog .ta-progress {
+    padding-top: 4px;
+    font-weight: 600;
+}
+
+.ta-waiting summary {
+    min-height: 44px;
+    padding-top: 12px;
+    cursor: pointer;
+}
+
+.ta-waiting li {
+    padding: 3px 0;
+}
+
+.ta-archive {
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--chat-text-muted);
+    font: inherit;
+    font-size: 14px;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.ta-form,
+.ta-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.ta-form {
+    gap: 14px;
+}
+
+.ta-field > label,
+.ta-field legend {
+    padding: 0;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.ta-form .chat-event-error {
+    padding: 0;
+    font-size: 14px;
+}
+
+.ta-form .chat-event-error:empty {
+    display: none;
+}
+
+.ta-field input[type="text"],
+.ta-field input[type="datetime-local"],
+.ta-field textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 46px;
+    padding: 10px 12px;
+    border: 1px solid var(--chat-border);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 16px;
+}
+
+.ta-field textarea {
+    resize: vertical;
+}
+
+.ta-field [aria-invalid="true"] {
+    border-color: #b91c1c;
+}
+
+.ta-field input:focus-visible,
+.ta-field textarea:focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: 1px;
+}
+
+.ta-choice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    cursor: pointer;
+}
+
+.ta-choice input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    accent-color: var(--primary-700);
+}
+
+.ta-roles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 0 12px;
+    max-height: 240px;
+    overflow-y: auto;
+    padding: 4px 12px;
+    border: 1px solid var(--chat-border);
+    border-radius: 10px;
+}
+
+.ta-roles[hidden] {
+    display: none;
+}
+
+.ta-dates {
+    display: grid;
+    gap: 14px;
+}
+
+@media (max-width: 640px) {
+    .chat-personal-bar {
+        padding-inline: 14px;
+    }
+}
+
+body.dark-mode .chat-personal-row small.is-alert {
+    color: #fca5a5;
+}
+
+body.dark-mode .ta-dialog {
+    color-scheme: dark;
+}

@@ -1330,7 +1330,7 @@ function cardsIn(harness, selector = '#dashboardGrid') {
 test('cards sit in «Зараз» and role tiers; the role tier caps at 6 with «Ще N →» and loads hidden cards only on demand (D-22)', async () => {
     const harness = loadDashboardHarness({ role: 'creator' });
     harness.dom.window.resolveCapability = () => ({ allowed: true, source: 'role' });
-    const roleWidgets = ['team_tasks', 'my_schedule', 'leads_new', 'funnel', 'team_online', 'staff_today', 'reports_today', 'announcements'];
+    const roleWidgets = ['team_tasks', 'my_schedule', 'leads_new', 'funnel', 'team_online', 'staff_today', 'reports_today', 'finance_today'];
     harness.api.setConfig({ widgets: ['my_focus', ...roleWidgets, 'alerts'], layout: {} });
     harness.api.renderWidgets();
     await flushHydration();
@@ -1342,7 +1342,7 @@ test('cards sit in «Зараз» and role tiers; the role tier caps at 6 with �
     assert.equal(toggle.getAttribute('aria-expanded'), 'false');
     let counts = widgetRequestCounts(harness.requests);
     assert.equal(counts['/api/dashboard/widgets/reports_today?businessContext=event_genix'] || 0, 0, 'hidden cards make no request');
-    assert.equal(counts['/api/dashboard/widgets/announcements?businessContext=event_genix'] || 0, 0);
+    assert.equal(counts['/api/dashboard/widgets/finance_today?businessContext=event_genix'] || 0, 0);
 
     harness.api.toggleRoleTier();
     await flushHydration();

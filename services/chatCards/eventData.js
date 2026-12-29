@@ -11,6 +11,11 @@ function parseExtra(value) {
     try { return JSON.parse(value) || {}; } catch { return {}; }
 }
 
+function isQaBooking(row) {
+    const extra = parseExtra(row?.extra_data);
+    return Boolean(extra.disposableQa || extra.disposable_qa);
+}
+
 function text(value) {
     return String(value ?? '').replace(/\s+/g, ' ').trim();
 }
@@ -134,4 +139,4 @@ async function loadEventTexts(db, booking) {
     return texts;
 }
 
-module.exports = { EVENT_TIMES_SQL, isOver, describeChange, isCancelled, loadEventBooking, loadEventTexts, parseExtra, trackedSnapshot };
+module.exports = { EVENT_TIMES_SQL, isOver, describeChange, isCancelled, isQaBooking, loadEventBooking, loadEventTexts, parseExtra, trackedSnapshot };

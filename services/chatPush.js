@@ -59,6 +59,8 @@ function senderLabel(name) {
 }
 
 /** « в Кухня» for a channel, empty for a direct message. */
+const isCrmChannel = channel => (channel?.linked_entity_type || channel?.linkedEntityType) === 'crm_personal';
+
 function placeLabel(channel) {
     if (channel && (channel.is_dm || channel.isDm)) return '';
     // Channels linked to bookings/leads can be named after a client: keep those names off the lock screen.
@@ -83,7 +85,7 @@ function buildChatPushPayload({ channelId, channel = null, senderName = '', send
     return {
         v: 1,
         kind: 'chat',
-        title: `${shortText(senderName, MAX_NAME_LENGTH) || 'Колега'}${placeLabel(channel)}`,
+        title: isCrmChannel(channel) ? 'CRM' : `${shortText(senderName, MAX_NAME_LENGTH) || 'Колега'}${placeLabel(channel)}`,
         body: preview || (isDm ? DM_PUSH_BODY : CHAT_PUSH_BODY),
         ...(AVATAR_PATH.test(senderAvatar || '') ? { icon: senderAvatar } : {}),
         tag: id ? `chat-${id}` : 'chat',

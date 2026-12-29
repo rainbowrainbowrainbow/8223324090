@@ -216,6 +216,13 @@ const CSS_SURFACE = [
         reason: 'Window that picks a chat for shared phone files, linked directly by chat.html.'
     },
     {
+        file: 'css/chat-personal.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Personal «CRM» conversation: its cards and announcement windows, linked directly by chat.html.'
+    },
+    {
         file: 'css/chat-write.css',
         owner: 'chat',
         category: 'feature-shared',
@@ -256,13 +263,6 @@ const CSS_SURFACE = [
         category: 'shared-large',
         status: 'active-large',
         reason: 'Shared dark-mode overrides across authenticated CRM pages.'
-    },
-    {
-        file: 'css/dashboard-announcements.css',
-        owner: 'dashboard',
-        category: 'page-scoped',
-        status: 'active',
-        reason: 'Dashboard team announcements widget, publish modal and list modal.'
     },
     {
         file: 'css/dashboard-day.css',

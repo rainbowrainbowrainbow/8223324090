@@ -398,10 +398,10 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     // access-fix:S6a end
     // access-fix:dashboard — begin
     'team.announcements.publish': actionContract('team.announcements.publish', {
-        frontendScenario: '«Нове оголошення» and archive appear in the dashboard announcements widget for publishers only',
+        frontendScenario: '«Нове оголошення», the reading progress and «Нагадати» appear in the «CRM» conversation for publishers only',
         backendScenario: 'creator/hr publish and archive in one writable business; other roles get 403; readers see only their audience',
         mutation: true, allowStatus: 201,
-        testFiles: ['tests/team-announcements.test.js']
+        testFiles: ['tests/team-announcements.test.js', 'tests/integration/chat-personal-cards.integration.test.js']
     }),
     // access-fix:dashboard — end
     // access-fix:legacy-roles — begin

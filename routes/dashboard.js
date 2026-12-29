@@ -32,7 +32,6 @@ const {
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const { legacyBusinessSurfaceAccess } = require('../services/legacyBusinessSurface');
 const dashboardSignals = require('../services/dashboardSignals');
-const teamAnnouncements = require('../services/teamAnnouncements');
 
 const log = createLogger('Dashboard');
 const SALES_LEAD_TYPE_FILTER = "COALESCE(lead_type, 'quality') = 'quality'";
@@ -1225,17 +1224,6 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                     expenses: dashboardNumber(expenses, 'total'), bookings: dashboardNumber(bookingCount, 'count'),
                     date: finToday, meta: { ...meta, notCalculated: ['profit'], metricContracts: { revenue: 'compatibility alias for bookingValue: SUM confirmed bookings.price, not payments or profit',
                         expenses: 'SUM recorded expense transactions for selected date and business', profit: 'not calculated from booking prices; field omitted' } } };
-                break;
-            }
-
-            case 'announcements': {
-                // П-5 = C, D-06: internal team announcements of the active business for my roles,
-                // not the park speaker promo table `announcements`.
-                data = await teamAnnouncements.loadDashboardWidget(pool, {
-                    user: req.user,
-                    businessScope,
-                    canPublish: canUseAction(req.user, teamAnnouncements.PUBLISH_ACTION)
-                });
                 break;
             }
 

@@ -21,7 +21,9 @@
     var RULE_LABELS = {
         chat_card_booking_changed: 'Картка, коли свято змінилось',
         chat_card_unseen_task: 'Задача, якщо не натиснули «Бачив»',
-        chat_card_kitchen_ready: 'Картка, коли кухня готова'
+        chat_card_kitchen_ready: 'Картка, коли кухня готова',
+        chat_personal_shift_start: 'Особисто: початок зміни',
+        chat_personal_deposit: 'Особисто: клієнт заплатив завдаток'
     };
     var NOTES = {
         superseded: 'Свято змінилось ще раз. Новіша картка нижче.',
@@ -452,7 +454,7 @@
 
     async function bindRules(box, deps) {
         var draw = function (rules) {
-            box.innerHTML = '<div class="chat-info-section-label">Картки свят</div>' + rules.map(function (rule) {
+            box.innerHTML = '<div class="chat-info-section-label">Повідомлення від CRM</div>' + rules.map(function (rule) {
                 return '<div class="chat-event-rule"><label for="rule_' + rule.code + '">' + RULE_LABELS[rule.code] + '</label><label class="chat-mute-toggle">' +
                     '<input type="checkbox" id="rule_' + rule.code + '" data-rule="' + rule.code + '"' + (rule.active ? ' checked' : '') + '><span class="chat-mute-slider"></span></label></div>';
             }).join('');

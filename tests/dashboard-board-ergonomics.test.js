@@ -160,7 +160,7 @@ test('retired widgets are gone from the client registry and role defaults come o
         assert.equal(registry.isKnown(retired), false, `${retired} has no client renderer`);
         assert.equal(internals.canUseWidgetForRole(retired, 'creator'), false);
     }
-    assert.ok(registry.isKnown('announcements'), 'announcements stays registered for saved layouts until its rebuild');
+    assert.equal(registry.isKnown('announcements'), false, 'announcements reach each person in the CRM conversation, not on the dashboard');
 
     const pageJs = read('js/dashboard-page.js');
     const widgetJs = dashboardWidgetSourceText();

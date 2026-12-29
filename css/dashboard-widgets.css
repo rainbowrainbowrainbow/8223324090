@@ -258,8 +258,7 @@ body.dark-mode .dashboard-page .dashboard-btn:not(.primary):not(.danger) { color
 }
 
 .dashboard-widget-grid > .widget-card[data-widget="weather"] .widget-body,
-.dashboard-widget-grid > .widget-card[data-widget="currency"] .widget-body,
-.dashboard-widget-grid > .widget-card[data-widget="announcements"] .widget-body {
+.dashboard-widget-grid > .widget-card[data-widget="currency"] .widget-body {
     min-height: 0;
 }
 

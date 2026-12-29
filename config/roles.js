@@ -11,23 +11,23 @@
 // day_timeline (D-38) and afisha_today (D-39): admin, animator, marketer, leaders and managers (П-6, П-7).
 const DEFAULT_WIDGETS = {
     // Executive — full overview
-    creator:        ['personal_tasker', 'quick_stats', 'my_focus', 'funnel', 'director_pnl', 'staff_today', 'event_risk_summary', 'team_tasks', 'task_health', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'leads_new', 'catalogs', 'weather', 'currency', 'announcements'],
-    director:       ['director_pnl', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'leads_new', 'weather', 'currency', 'announcements'],
-    vice_director:  ['operations', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'weather', 'announcements'],
+    creator:        ['personal_tasker', 'quick_stats', 'my_focus', 'funnel', 'director_pnl', 'staff_today', 'event_risk_summary', 'team_tasks', 'task_health', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'leads_new', 'catalogs', 'weather', 'currency'],
+    director:       ['director_pnl', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'leads_new', 'weather', 'currency'],
+    vice_director:  ['operations', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'weather'],
     // Management
-    senior_manager: ['quick_stats', 'my_focus', 'funnel', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'team_online', 'leads_new', 'weather', 'announcements'],
-    manager:        ['staff_today', 'event_risk_summary', 'exceptions', 'my_focus', 'funnel', 'tasks', 'nearest_event', 'day_timeline', 'bookings_today', 'my_schedule', 'leads_new', 'weather', 'announcements'],
+    senior_manager: ['quick_stats', 'my_focus', 'funnel', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'team_online', 'leads_new', 'weather'],
+    manager:        ['staff_today', 'event_risk_summary', 'exceptions', 'my_focus', 'funnel', 'tasks', 'nearest_event', 'day_timeline', 'bookings_today', 'my_schedule', 'leads_new', 'weather'],
     // Specialists
     accountant:     ['finance_today', 'tasks', 'quick_stats', 'currency', 'weather'],
-    art_director:   ['content_pipeline', 'tasks', 'my_schedule', 'nearest_event', 'day_timeline', 'bookings_today', 'weather', 'announcements'],
-    marketer:       ['funnel', 'leads_new', 'afisha_today', 'tasks', 'quick_stats', 'weather', 'announcements'],
+    art_director:   ['content_pipeline', 'tasks', 'my_schedule', 'nearest_event', 'day_timeline', 'bookings_today', 'weather'],
+    marketer:       ['funnel', 'leads_new', 'afisha_today', 'tasks', 'quick_stats', 'weather'],
     it_specialist:  ['tasks', 'alerts', 'team_online', 'weather'],
-    hr:             ['hr_overview', 'staff_today', 'tasks', 'team_online', 'my_schedule', 'announcements', 'weather'],
+    hr:             ['hr_overview', 'staff_today', 'tasks', 'team_online', 'my_schedule', 'weather'],
     // Operations
-    admin:          ['event_risk_summary', 'exceptions', 'tasks', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'my_schedule', 'weather', 'announcements'],
+    admin:          ['event_risk_summary', 'exceptions', 'tasks', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'my_schedule', 'weather'],
     security:       ['my_schedule', 'tasks', 'alerts', 'weather'],
     // Programs
-    senior_instructor: ['day_timeline', 'my_schedule', 'tasks', 'nearest_event', 'bookings_today', 'weather', 'announcements'],
+    senior_instructor: ['day_timeline', 'my_schedule', 'tasks', 'nearest_event', 'bookings_today', 'weather'],
     instructor:     ['day_timeline', 'my_schedule', 'tasks', 'nearest_event', 'bookings_today', 'weather'],
     // Kitchen
     head_chef:      ['tasks', 'my_schedule', 'nearest_event', 'bookings_today', 'weather'],
@@ -44,7 +44,7 @@ const DEFAULT_WIDGETS = {
     dishwasher:     ['my_schedule', 'tasks', 'weather'],
     waiter:         ['my_schedule', 'tasks', 'weather'],
     // Fallback
-    _default:       ['my_focus', 'tasks', 'my_schedule', 'weather', 'announcements'],
+    _default:       ['my_focus', 'tasks', 'my_schedule', 'weather'],
 };
 
 // «Мої віджети»: the side panel opened from the edge tab on every page (js/crm-day-panel.js).
@@ -54,8 +54,8 @@ const LEADER_PANEL_WIDGETS = ['my_focus', 'quick_stats', 'funnel', 'exceptions']
 const FRONT_DESK_PANEL_WIDGETS = ['my_focus', 'exceptions', 'nearest_event', 'bookings_today'];
 const PROGRAM_PANEL_WIDGETS = ['my_focus', 'my_schedule', 'nearest_event', 'day_timeline'];
 const KITCHEN_LEAD_PANEL_WIDGETS = ['my_focus', 'my_schedule', 'nearest_event', 'bookings_today'];
-const DUTY_PANEL_WIDGETS = ['my_focus', 'my_schedule', 'alerts', 'announcements'];
-const FIELD_PANEL_WIDGETS = ['my_focus', 'my_schedule', 'nearest_event', 'announcements'];
+const DUTY_PANEL_WIDGETS = ['my_focus', 'my_schedule', 'alerts', 'weather'];
+const FIELD_PANEL_WIDGETS = ['my_focus', 'my_schedule', 'nearest_event', 'weather'];
 const DEFAULT_PANEL_WIDGETS = {
     creator:        LEADER_PANEL_WIDGETS,
     director:       LEADER_PANEL_WIDGETS,
@@ -65,7 +65,7 @@ const DEFAULT_PANEL_WIDGETS = {
     marketer:       ['my_focus', 'funnel', 'leads_new', 'afisha_today'],
     accountant:     ['my_focus', 'finance_today', 'quick_stats', 'currency'],
     art_director:   ['my_focus', 'day_timeline', 'nearest_event', 'my_schedule'],
-    hr:             ['my_focus', 'hr_overview', 'staff_today', 'announcements'],
+    hr:             ['my_focus', 'hr_overview', 'staff_today'],
     it_specialist:  ['my_focus', 'alerts', 'team_online', 'my_schedule'],
     admin:          FRONT_DESK_PANEL_WIDGETS,
     reception:      FRONT_DESK_PANEL_WIDGETS,

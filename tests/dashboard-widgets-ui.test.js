@@ -13,8 +13,8 @@ const { DASHBOARD_WIDGET_SCRIPTS, evalDashboardWidgetScripts } = require('./help
 
 const ROOT = path.join(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-// announcements.js / day.js / afisha.js belong to other streams.
-const RENDERER_FILES = DASHBOARD_WIDGET_SCRIPTS.filter(file => !/\/(announcements|day|afisha)\.js$/.test(file));
+// day.js / afisha.js belong to other streams.
+const RENDERER_FILES = DASHBOARD_WIDGET_SCRIPTS.filter(file => !/\/(day|afisha)\.js$/.test(file));
 
 function createWindow({ canViewRevenue = true } = {}) {
     const dom = new JSDOM('<!doctype html><body><div id="w"></div></body>', {
@@ -80,7 +80,7 @@ test('D-24: renderers carry no inline styles, colour literals or emoji, and data
 
 test('D-24/D-25: every registered widget renders with the shared primitives and without clickable divs', () => {
     const win = createWindow();
-    const types = win.DashboardWidgets.registry.types().filter(type => type !== 'announcements');
+    const types = win.DashboardWidgets.registry.types();
     for (const type of Object.keys(SAMPLE_DATA)) assert.ok(types.includes(type), `${type} is registered`);
     for (const type of types) {
         const container = render(win, type, SAMPLE_DATA[type] || {});

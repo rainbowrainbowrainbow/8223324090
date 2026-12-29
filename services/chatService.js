@@ -105,7 +105,7 @@ function mapMessageRow(row) {
         deletedAt: row.deleted_at || null,
         createdAt: row.created_at,
         username: row.username,
-        displayName: row.display_name || row.username,
+        displayName: row.is_bot && row.metadata?.personalCard ? 'CRM' : row.display_name || row.username,
         avatarUrl: row.avatar_url || null,
         metadata: deleted ? null : messageMetadata(row, quoteHidden),
         threadRootId: row.thread_root_id || null,
@@ -137,7 +137,7 @@ function mapChannelRow(row) {
         lastMessageContentType: row.last_message_content_type || null,
         lastMessageUserId: row.last_message_user_id || null,
         lastMessageUsername: row.last_message_username || null,
-        lastMessageDisplayName: row.last_message_display_name || row.last_message_username || null
+        lastMessageDisplayName: row.type === 'crm' ? row.name : row.last_message_display_name || row.last_message_username || null
     };
 }
 
@@ -465,6 +465,9 @@ async function findExistingClientMessage(channelId, userId, clientMessageId, db 
  * Manual blocks come from admins and directors; automatic moderation is off.
  */
 async function getActiveChatBlock(channelId, userId, db = pool) {
+    // Only the CRM writes in a personal «CRM» conversation, whatever way of sending is tried.
+    const personal = await db.query("SELECT 1 FROM chat_channels WHERE id = $1 AND type = 'crm'", [channelId]);
+    if (personal.rows.length) return { readOnly: true, mutedUntil: null, reason: null };
     try {
         const result = await db.query(
             `SELECT muted_until, reason ${activeChatBlockSql({ channel: '$1', user: '$2' })}
@@ -923,7 +926,7 @@ async function ensureDefaultMemberships(userId) {
         INSERT INTO chat_channel_members (channel_id, user_id)
         SELECT c.id, $1 FROM chat_channels c WHERE c.is_default = true
           AND COALESCE(c.is_archived, false) = false AND COALESCE(c.is_dm, false) = false
-          AND c.type IS DISTINCT FROM 'assistant' AND c.type IS DISTINCT FROM 'booking'
+          AND c.type IS DISTINCT FROM 'assistant' AND c.type IS DISTINCT FROM 'crm' AND c.type IS DISTINCT FROM 'booking'
           AND c.linked_booking_id IS NULL AND c.linked_entity_id IS NULL
         ON CONFLICT (channel_id, user_id) DO NOTHING
     `, [userId]);
@@ -1529,13 +1532,13 @@ async function searchMessages(userId, query, channelId, filters = {}) {
  */
 // `beforeInsert(client)` runs first in the transaction and may refuse the message.
 // `withStored(client, message)` runs in the same transaction, before anybody can read the message.
-async function sendBotMessage(channelId, content, { contentType = 'system', metadata = null, clientMessageId = null, beforeInsert = null, withStored = null } = {}) {
+async function sendBotMessage(channelId, content, { contentType = 'system', metadata = null, clientMessageId = null, beforeInsert = null, withStored = null, sender = null } = {}) {
     const messageKey = normalizeClientMessageId(clientMessageId);
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
-        // Prefer openclaw user, fallback to first admin
-        const botUser = await client.query("SELECT id FROM users WHERE username = 'openclaw' OR role = 'admin' ORDER BY (username = 'openclaw') DESC, id LIMIT 1");
+        // The account asked for, then openclaw, then the first admin.
+        const botUser = await client.query("SELECT id FROM users WHERE username IN ('openclaw', $1) OR role = 'admin' ORDER BY (username = $1) DESC, (username = 'openclaw') DESC, id LIMIT 1", [sender || 'openclaw']);
         const botUserId = botUser.rows[0]?.id || 1;
         // A keyed message is posted once per channel, however often the caller repeats it.
         await lockClientMessageKey(client, channelId, botUserId, messageKey);

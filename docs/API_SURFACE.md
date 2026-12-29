@@ -50,6 +50,7 @@ focused route tests in the same pack.
 | `/api/v1/checkbox/webhook` | `routes/checkbox-webhook.js` | Checkbox provider webhook v1 raw-body alias |
 | `/api/chat` | `routes/chat.js` | chat |
 | `/api/chat-cards` | `routes/chat-event-cards.js` | Event cards of the chat, cut per viewer: header, change card, «Бачив», kitchen «Готово», switches |
+| `/api/chat-personal` | `routes/chat-personal.js` | Cards of the personal «CRM» conversation, answered to their owner only: announcement, start of shift, deposit; «Ознайомився» |
 | `/api/event-guest-chat` | `routes/event-guest-chat.js` | Managers: guest links, confirmation, revocation and the guest chat of an event |
 | `/api/guest-chat` | `routes/guest-chat.js` | Public guest surface: single-use link, then a session bound to one event guest chat |
 | `/api/content` | `routes/content.js` | content |
@@ -125,7 +126,7 @@ focused route tests in the same pack.
 | `/api/svitlana` | `routes/svitlana.js` | svitlana |
 | `/api/tasks` | `routes/tasks.js` | tasks |
 | `/api/task-templates` | `routes/task-templates.js` | task-templates |
-| `/api/team-announcements` | `routes/team-announcements.js` | internal team announcements (owner/HR publish, audience by role) |
+| `/api/team-announcements` | `routes/team-announcements.js` | team announcements sent to each person in the «CRM» conversation (owner/HR publish, audience by role, who has read, reminders) |
 | `/api/telegram` | `routes/telegram.js` | telegram |
 | `/api/timeline` | `routes/timeline-resources.js` | timeline resources and informational promotion periods |
 | `/api/training` | `routes/training.js` | training |

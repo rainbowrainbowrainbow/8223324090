@@ -131,7 +131,7 @@ test('the server keeps at most four known, permitted widgets; null returns the s
     assert.equal(canAccessDashboardWidget({ id: 21, role: 'cook' }, 'finance_today'), false);
     assert.deepEqual(
         await put(['finance_today', 'nope', 7, 'my_focus', 'my_focus', 'my_schedule', 'nearest_event', 'announcements', 'weather']),
-        ['my_focus', 'my_schedule', 'nearest_event', 'announcements']
+        ['my_focus', 'my_schedule', 'nearest_event', 'weather']
     );
     assert.deepEqual(await put([]), [], 'an empty panel is a valid choice');
     assert.equal(await put(null), undefined);

@@ -113,7 +113,7 @@ test('the common senders ask the check before anything is sent', () => {
 
 // Files that may mark a message as a standard notice: its text is written by the CRM, not by a person or an own rule.
 const STANDARD_NOTICES = ['routes/bookings.js', 'routes/leads.js', 'routes/tasks.js', 'services/bookingAutomation.js', 'services/eventBus.js',
-    'services/graduationOpsAutomation.js', 'services/outgoingCompany.js', 'services/taskEngine.js', 'services/telegram.js'];
+    'services/graduationOpsAutomation.js', 'services/outgoingCompany.js', 'services/scheduler.js', 'services/taskEngine.js', 'services/telegram.js'];
 
 test('the exception for standard notices stays short', () => {
     const { STANDARD_NOTICE_PAIRS } = require('../services/outgoingCompany');

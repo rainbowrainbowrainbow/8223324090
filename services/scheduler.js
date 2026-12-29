@@ -40,7 +40,7 @@ const {
     DEFAULT_BUSINESS_CONTEXT,
     pushBusinessContextCondition
 } = require('./businessContext');
-const { STANDARD_NOTICE_PAIRS } = require('./outgoingCompany');
+const { STANDARD_NOTICE_PAIRS, companyGroup } = require('./outgoingCompany');
 const { isCustomerChildrenStorageMissing } = require('./customerChildren');
 const {
     DEFAULT_TASK_BUSINESS_CONTEXT,
@@ -2409,16 +2409,29 @@ async function checkCertExpiryReminders() {
         const chatId = await getConfiguredChatId();
         if (!chatId) return skipSchedulerTracking();
 
-        let text = `📜 Сертифікати: термін спливає\n\n`;
+        // A company with an own group gets its part there, the others stay in one message for the common group.
+        const parts = new Map([[DEFAULT_BUSINESS_CONTEXT, []]]);
         for (const cert of result.rows) {
+            const company = cert.business_context && await companyGroup(cert.business_context) ? cert.business_context : DEFAULT_BUSINESS_CONTEXT;
+            parts.set(company, [...(parts.get(company) || []), cert]);
+        }
+        const certExpiryText = certs => certs.reduce((text, cert) => {
             const daysLeft = Math.ceil((new Date(cert.expires_at) - new Date(todayStr)) / 86400000);
             const urgency = daysLeft <= 3 ? '🔴' : daysLeft <= 7 ? '🟡' : '🟢';
             const scope = cert.business_context ? ` · ${cert.business_context}` : '';
-            text += `${urgency} ${cert.staff_name} — ${cert.cert_name}${scope} (${daysLeft} дн.)\n`;
-        }
+            return `${text}${urgency} ${cert.staff_name} — ${cert.cert_name}${scope} (${daysLeft} дн.)\n`;
+        }, '📜 Сертифікати: термін спливає\n\n');
 
-        const delivery = await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT, plainText: true });
-        if (!delivery?.ok) return skipSchedulerTracking();
+        const common = parts.get(DEFAULT_BUSINESS_CONTEXT);
+        parts.delete(DEFAULT_BUSINESS_CONTEXT);
+        if (common.length) {
+            const delivery = await sendTelegramMessage(chatId, certExpiryText(common), { company: DEFAULT_BUSINESS_CONTEXT, plainText: true });
+            if (!delivery?.ok) return skipSchedulerTracking();
+        }
+        for (const [company, certs] of parts) {
+            const delivery = await sendTelegramMessage(chatId, certExpiryText(certs), { company, standardNotice: true, plainText: true });
+            if (!delivery?.ok) log.warn('Cert expiry reminder of a company was not sent', { company });
+        }
         certExpirySentToday = todayStr;
         await setLastSent('cert_expiry_reminder', todayStr);
         log.info(`Cert expiry reminders: ${result.rows.length} certs expiring soon`);

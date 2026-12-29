@@ -44,6 +44,13 @@ async function listTelegramDirectory(db) {
     return rows.map(row => ({ ...row, key: telegramAddressKey(row.chatId, row.threadId) }));
 }
 
+// A group chosen for another company (services/outgoingCompany.js) takes nothing from Park.
+async function refuseCompanyGroup(db, chatId) {
+    const { rowCount } = await db.query(
+        "SELECT 1 FROM settings WHERE starts_with(key, 'telegram_directory_company_') AND split_part(value, ':', 1) = $1", [String(chatId)]);
+    if (rowCount) throw Object.assign(Error('Цю групу вибрано для іншої компанії.'), { statusCode: 400 });
+}
+
 async function setTelegramRoute(db, feature, value) {
     if (!Object.hasOwn(ROUTES, feature)) throw Object.assign(Error('Невідома функція Telegram'), { statusCode: 400 });
     if (value === null) {
@@ -55,9 +62,10 @@ async function setTelegramRoute(db, feature, value) {
     if (!target || !(await listTelegramDirectory(db)).some(item => item.key === value)) {
         throw Object.assign(Error('Оберіть групу та тему зі списку Telegram'), { statusCode: 400 });
     }
+    await refuseCompanyGroup(db, target.chatId);
     await db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
         [ROUTES[feature], value]);
     return { ...target, source: 'telegram_directory' };
 }
 
-module.exports = { parseTelegramAddress, listTelegramDirectory, getTelegramRoute, getLegacyCertificateBatchChatId, setTelegramRoute, telegramAddressKey };
+module.exports = { parseTelegramAddress, listTelegramDirectory, getTelegramRoute, getLegacyCertificateBatchChatId, setTelegramRoute, refuseCompanyGroup, telegramAddressKey };

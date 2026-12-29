@@ -36,7 +36,7 @@ const { eventBusinessSql, isBookingRuleEvent, legacyConfigBusinessSql, storedBoo
 const { ensureBookingCleaningTask } = require('./bookingCleaningTask');
 const { bookingPreparationOperation, ensureDayOfBookingPreparation } = require('./bookingDayPreparation');
 const { formatChatSystemMessage } = require('./chatSystemMessage');
-const { DEFAULT_BUSINESS_CONTEXT, isParkRule, ruleActionWritesToPark, sendsStandardNotices } = require('./outgoingCompany');
+const { DEFAULT_BUSINESS_CONTEXT, companyGroup, isParkRule, ruleActionWritesToPark, sendsStandardNotices } = require('./outgoingCompany');
 const {
     MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING,
     buildMachineTaskControlMetaPatch
@@ -379,7 +379,9 @@ async function executeAction(action, payload, event, rule) {
     // A common rule of Park about an event of the CRM is a standard notice, a rule of the other company is not.
     const standardNotice = isParkRule(rule);
     if (company && ruleActionWritesToPark(action) && company !== DEFAULT_BUSINESS_CONTEXT
-        && !(standardNotice && sendsStandardNotices(company))) {
+        && !(standardNotice && sendsStandardNotices(company)
+            // A company with an own group gets the notice there and nothing in the chat or the print queue of Park.
+            && (['send_telegram', 'escalate'].includes(type) || !(await companyGroup(company))))) {
         log.info(`Action ${type} skipped: the event belongs to another company`);
         return;
     }

@@ -59,3 +59,21 @@
 
 Tests that expect `403` for a role the registry grants cite this id. Change it only with a new owner decision
 (add a dated section below; never rewrite history).
+
+## Addition: an own notice group per company
+
+- Decided: 2026-12-29, by the owner: every company of `STANDARD_NOTICE_PAIRS` gets its own Telegram group
+- Source: implementation branch `claude/company-telegram-groups`, on top of `claude/company-data-isolation`
+
+1. A person of Park who may change the Telegram routes chooses the group in the settings («Маршрути Telegram»).
+   Stored as `settings.telegram_directory_company_<company>`; no migration.
+2. While no group is chosen, the notices go to the group of Park as before.
+3. After the choice the standard notices of the company go only to its group and the exception of point 6 stops for it.
+   Its cards for the chat and the print queue of Park are no longer created.
+4. A group of Park, a group of another company and a recipient of the poster are refused. The bot sends a test message
+   before the choice is saved.
+5. The bot gives no work commands in the group of a company: those stay with the groups of Park.
+6. When Telegram gives the group a new number (it becomes a supergroup), the setting follows the number from the answer of
+   Telegram and the notice is sent again. A number of Park or of another company is never taken over. The general settings
+   refuse the group of a company as a group of Park.
+7. Rollback: choose the group of Park again, or revert the commit; the stored setting is then ignored.

@@ -355,8 +355,8 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
     await t.test('a lesson becomes a party when a person marks the child, joins a program or turns it into a quest', async () => {
         const lesson = { mode: 'education_lesson', title: 'QA', teacherId: '1', teacherName: 'QA Teacher' };
         const asLesson = { educationLesson: lesson, bookingWorkspace: { lesson } };
-        const set = (id, { extra = asLesson, code = 'LESSON', category = 'education', programId = null } = {}) => db.query(
-            'UPDATE bookings SET extra_data = $2::jsonb, program_code = $3, category = $4, program_id = $5 WHERE id = $1', [id, extra && JSON.stringify(extra), code, category, programId]);
+        const set = (id, { extra = asLesson, code = 'LESSON', category = 'education', programId = null, label = 'Заняття' } = {}) => db.query(
+            'UPDATE bookings SET extra_data = $2::jsonb, program_code = $3, category = $4, program_id = $5, label = $6 WHERE id = $1', [id, extra && JSON.stringify(extra), code, category, programId, label]);
         const day = addDays(real, 19);
         const pupil = async (fields, date = day) => {
             const f = await family([kid('Alpha', 20)]);
@@ -374,6 +374,14 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         await party(marked.f, false, 'marked as nobody\'s birthday');
         await mark({ childIds: [Number((await marked.f.rows())[0].id)], notBirthday: false });
         await party(marked.f, true, 'marked with the child');
+
+        const visit = await family([kid('Alpha', 20)]);
+        const visitId = await visit.booking(day, { program: 'Ігрова зона 2 год' });
+        const markVisit = choice => tx(client => saveBookingChildren(client, { bookingId: visitId, businessContext: PARK, customerId: visit.id, choice }));
+        await markVisit({ childIds: [], notBirthday: true });
+        await party(visit, false, 'a visit that is nobody\'s birthday');
+        await markVisit({ childIds: [Number((await visit.rows())[0].id)], notBirthday: false });
+        await party(visit, true, 'a visit marked with the child');
 
         // 2. A joined program. A second teacher, an extra host, a menu, a visit, a lesson or a cancelled quest is not one.
         const quest = { extra: {}, code: 'КВ1', category: 'quest', programId: 'kv1' };
@@ -393,15 +401,16 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         await party(joined.f, true, 'quest');
 
         // 3. Turned into a quest: the old lesson block stays in the record.
-        const turned = { ...quest, extra: asLesson };
+        const turned = { ...quest, extra: asLesson, label: 'КВ1(60)' };
         for (const category of ['quest', 'animation', 'show', 'pinata']) await party((await pupil({ ...turned, category })).f, true, category);
         for (const category of ['masterclass', 'custom', 'education', null]) await party((await pupil({ ...turned, category })).f, false, `still a lesson: ${category}`);
+        for (const label of ['Заняття', 'Контроль', null]) await party((await pupil({ ...turned, label })).f, false, `a lesson made from a quest program: ${label}`);
         // The same through the real booking API, with what the form sends.
         const saved = await pupil();
         const { rows: [before] } = await db.query("UPDATE bookings SET room = 'Марвел', room_resource_id = 'room-marvel' WHERE id = $1 RETURNING *", [saved.id]);
         const response = await authRequest('PUT', `/api/bookings/${saved.id}`, {
             date: before.date, time: before.time, lineId: before.line_id, room: before.room, status: 'confirmed',
-            programId: 'kv1', programCode: 'КВ1', programName: 'QA Quest', label: 'КВ1', category: 'quest', duration: 60, price: 0, hosts: 1,
+            programId: 'kv1', programCode: 'КВ1', programName: 'QA Quest', label: 'КВ1(60)', category: 'quest', duration: 60, price: 0, hosts: 1,
             customerId: saved.f.id, extraData: { bookingWorkspace: { lesson: null } }
         });
         assert.equal(response.status, 200, JSON.stringify(response.data));

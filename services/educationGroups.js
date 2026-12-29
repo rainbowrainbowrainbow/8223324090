@@ -1,6 +1,7 @@
 'use strict';
 
 const { pool } = require('../db');
+const { activeBirthdayChildSql } = require('./customerBirthdaySegments');
 
 class EducationGroupError extends Error {
     constructor(message, status = 400) {
@@ -260,7 +261,9 @@ async function enrollChild(context, groupId, input) {
         if (end && end < start) throw new EducationGroupError('endDate precedes startDate');
         const child = await db.query(
             `SELECT cc.id FROM customer_children cc JOIN customers c ON c.id = cc.customer_id
-             WHERE cc.id = $1 AND cc.business_context = $2 AND COALESCE(c.business_context, 'event_genix') = $2`,
+             WHERE cc.id = $1 AND cc.business_context = $2 AND COALESCE(c.business_context, 'event_genix') = $2
+               AND ${activeBirthdayChildSql('cc')}
+             FOR KEY SHARE OF cc`,
             [childId, context]
         );
         if (!child.rowCount) throw new EducationGroupError('Child not found in this business', 404);

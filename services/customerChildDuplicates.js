@@ -12,14 +12,21 @@
 
 const { randomUUID } = require('node:crypto');
 const { DEFAULT_BUSINESS_CONTEXT, normalizeBusinessContext } = require('./businessContext');
-const { isUsableChildName } = require('./childNames');
 const { activeBirthdayChildSql } = require('./customerBirthdaySegments');
-const { childIdentityName, editedRowSource, mapCustomerChildRow, rememberCardRemovals } = require('./customerChildren');
+const { childIdentityName, editedRowSource, mapCustomerChildRow, rememberCardRemovals, showHiddenCopies } = require('./customerChildren');
 
 const LEAD_KIND = 'lead_celebrant';
 const LEGACY_KIND = 'legacy_customer_child';
 const DUPLICATE_SUFFIX = '_duplicate';
-const KNOWN_CHILD_REFERENCES = new Set(['education_group_members', 'education_attendance']);
+// A row used in any of these is never hidden. The last two come with the birthday call queue.
+const KNOWN_CHILD_REFERENCES = new Set(['education_group_members', 'education_attendance', 'birthday_calls', 'booking_children']);
+// Words typed instead of a name: two such rows may well be twins.
+const PLACEHOLDER_NAMES = new Set([
+    'дитина', 'дитинка', 'діти', 'іменинник', 'іменинниця', 'син', 'синок', 'донька', 'дочка', 'доня',
+    'хлопчик', 'дівчинка', 'малюк', 'малюка', 'близнюк', 'близнюки', 'двійня', 'ребенок', 'мальчик',
+    'девочка', 'сын', 'именинник', 'именинница', 'child', 'kid', 'boy', 'girl', 'test', 'тест'
+]);
+
 class ChildDuplicatesError extends Error {
     constructor(code, message) {
         super(message);
@@ -44,7 +51,7 @@ function childFacts(raw) {
         nameKey: childIdentityName(row),
         // Raw tags on purpose: mapping drops tags it does not recognise.
         dietary: Boolean((raw.dietary_tags || []).length || row.dietaryNote),
-        inEducation: raw.in_education === true,
+        inUse: raw.in_use === true,
         // Any trace of a person's work or of a pending decision.
         touched: row.needsReview || ['manual_review', 'manualReview', 'previous_manual_review', 'previous_source_kind', 'duplicate_cleanup']
             .some(key => Object.hasOwn(payload, key))
@@ -54,10 +61,14 @@ function childFacts(raw) {
 /** Only an untouched copy made by a sync may be hidden. An unknown source kind counts as a person's row. */
 function isPlainCopy(child) {
     return [LEAD_KIND, LEGACY_KIND].includes(child.sourceKind)
-        && !child.touched && !child.dietary && !child.inEducation && !child.bookingId;
+        && !child.touched && !child.dietary && !child.inUse && !child.bookingId;
 }
 
-const isUsableName = child => isUsableChildName(child.nameKey, child.name);
+function isUsableName(child) {
+    const words = child.nameKey.replace(/\d+/g, '').split(' ').filter(Boolean);
+    return /\p{L}/u.test(child.nameKey) && !/[,;\r\n]/.test(child.name || '')
+        && !words.every(word => PLACEHOLDER_NAMES.has(word));
+}
 
 /** Decides one group of rows with the same name and birthday: `{ keep, hide }` or `{ doubt }`. */
 function decideGroup(group, card) {
@@ -133,24 +144,28 @@ function summarizePlan(plan) {
     };
 }
 
-async function assertSupportedSchema(client) {
+/** Checks the schema and returns the tables that point at children: the call queue may not be installed. */
+async function childReferenceTables(client) {
     const { rows } = await client.query(`
-        SELECT DISTINCT c.conrelid::regclass::text AS name
-        FROM pg_constraint c
+        SELECT DISTINCT t.relname AS name
+        FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
         WHERE c.contype = 'f' AND c.confrelid = 'public.customer_children'::regclass`);
-    const unknown = rows.map(row => row.name).filter(name => !KNOWN_CHILD_REFERENCES.has(name));
+    const tables = rows.map(row => row.name);
+    const unknown = tables.filter(name => !KNOWN_CHILD_REFERENCES.has(name));
     if (unknown.length) {
         throw new ChildDuplicatesError('UNKNOWN_CHILD_REFERENCE', `Unknown tables point at children, review the rules first: ${unknown.join(', ')}`);
     }
     const removals = await client.query("SELECT to_regclass('public.customer_child_removals') IS NOT NULL AS ready");
     if (!removals.rows[0].ready) throw new ChildDuplicatesError('MIGRATION_MISSING', 'Migration 519 is not applied');
+    return tables;
 }
 
 async function loadChildRows(client, context, customerIds = null) {
+    // Only names from KNOWN_CHILD_REFERENCES get here. All of them use child_id.
+    const uses = (await childReferenceTables(client)).map(table => `EXISTS (SELECT 1 FROM ${table} used WHERE used.child_id = cc.id)`);
     const { rows } = await client.query(`
         SELECT cc.*,
-               (EXISTS (SELECT 1 FROM education_group_members m WHERE m.child_id = cc.id)
-                OR EXISTS (SELECT 1 FROM education_attendance a WHERE a.child_id = cc.id)) AS in_education
+               (${uses.join(' OR ') || 'FALSE'}) AS in_use
         FROM customer_children cc
         JOIN customers c ON c.id = cc.customer_id
          AND COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = cc.business_context
@@ -186,7 +201,6 @@ const READ_ONLY = 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY';
 async function reportChildDuplicates(pool, { businessContext = null } = {}) {
     const only = businessContext === null ? null : requireContext(businessContext);
     return withClient(pool, READ_ONLY, async client => {
-        await assertSupportedSchema(client);
         const contexts = only ? [only] : (await client.query(
             'SELECT DISTINCT business_context AS name FROM customer_children ORDER BY 1'
         )).rows.map(row => row.name);
@@ -228,7 +242,6 @@ async function cleanChildDuplicates(pool, { businessContext, maxRows, maxFamilie
     const runId = randomUUID();
     return withClient(pool, 'BEGIN', async client => {
         await takeRunLock(client);
-        await assertSupportedSchema(client);
         const draft = planChildDuplicates(await loadChildRows(client, context));
         assertPlanWithinLimits(draft, maxRows, maxFamilies);
         const customerIds = [...new Set(draft.certain.map(item => item.customerId))];
@@ -239,7 +252,7 @@ async function cleanChildDuplicates(pool, { businessContext, maxRows, maxFamilie
 
         for (const { customerId, child, keep } of plan.certain) {
             // Without this the next save of the lead would add the child again.
-            const [removalId = null] = await rememberCardRemovals(client, { id: customerId, ctx: context, rows: [child], duplicateOf: keep.id });
+            const [removalId = null] = await rememberCardRemovals(client, { id: customerId, ctx: context, rows: [child] });
             const updated = await client.query(
                 `UPDATE customer_children
                  SET source_payload = source_payload || jsonb_build_object(
@@ -308,19 +321,11 @@ async function restoreChildDuplicates(pool, { businessContext, runId, maxRows, a
         if (!apply) return { mode: 'restore-preview', ...summary, rows: rows.length, changesPerformed: false };
 
         assertWithinLimit(rows.length, maxRows, 'rows');
-        for (const row of rows) {
-            await client.query(
-                `UPDATE customer_children
-                 SET source_kind = source_payload #>> '{duplicate_cleanup,source_kind}',
-                     updated_at = (source_payload #>> '{duplicate_cleanup,updated_at}')::timestamptz,
-                     source_payload = source_payload - 'manual_review' - 'duplicate_cleanup'
-                 WHERE id = $1`, [row.id]);
-            await client.query(
-                `DELETE FROM customer_child_removals
-                 WHERE id = $1 AND customer_id = $2 AND business_context = $3 AND lead_id = $4`,
-                [row.cleanup.removal_id, row.customer_id, context, row.lead_id]);
+        let restoredRows = 0;
+        for (const [customerId, copies] of Map.groupBy(rows, row => row.customer_id)) {
+            restoredRows += await showHiddenCopies(client, { id: customerId, ctx: context, rows: copies });
         }
-        return { mode: 'restore', ...summary, restoredRows: rows.length, changesPerformed: rows.length > 0 };
+        return { mode: 'restore', ...summary, restoredRows, changesPerformed: restoredRows > 0 };
     });
 }
 

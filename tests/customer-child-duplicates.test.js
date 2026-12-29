@@ -9,7 +9,7 @@ let nextId = 0;
 const row = (fields = {}) => ({
     id: String(++nextId), business_context: 'event_genix', customer_id: 1, lead_id: 10, booking_id: null,
     name: 'Fixture Dana', birthday: '2018-01-02', age_snapshot: null, note: null, source_kind: 'lead_celebrant',
-    source_payload: {}, sort_order: 0, dietary_tags: [], dietary_note: null, in_education: false, ...fields
+    source_payload: {}, sort_order: 0, dietary_tags: [], dietary_note: null, in_use: false, ...fields
 });
 const plan = (...rows) => planChildDuplicates(rows);
 const decided = (...rows) => {
@@ -21,7 +21,7 @@ const decided = (...rows) => {
 
 test('a plain copy is hidden and the row with data of its own stays', () => {
     for (const own of [
-        { dietary_tags: ['nuts'] }, { dietary_tags: ['невідомий тег'] }, { dietary_note: 'fixture' }, { booking_id: 'BK-1' }, { in_education: true },
+        { dietary_tags: ['nuts'] }, { dietary_tags: ['невідомий тег'] }, { dietary_note: 'fixture' }, { booking_id: 'BK-1' }, { in_use: true },
         { source_kind: 'customer_api' }, { source_kind: 'manual_review' }, { source_kind: 'something_new' },
         { source_payload: { needs_review: true } }, { source_payload: { previous_manual_review: {} } }
     ]) {

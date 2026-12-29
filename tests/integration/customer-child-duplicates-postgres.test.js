@@ -33,7 +33,7 @@ async function createDatabase(t) {
     pool = new Pool({ connectionString: url.href });
     // Real child and education tables around minimal parents.
     await pool.query(`
-        CREATE TABLE staff (id INT PRIMARY KEY);
+        CREATE TABLE staff (id INT PRIMARY KEY, name TEXT);
         CREATE TABLE leads (id INT PRIMARY KEY, business_context TEXT, celebrants JSONB);
         CREATE TABLE customers (id INT PRIMARY KEY, name TEXT, phone TEXT, child_name TEXT, child_birthday DATE,
             business_context TEXT, lead_id INT, total_bookings INT DEFAULT 0, total_spent INT DEFAULT 0, archived_at TIMESTAMPTZ);
@@ -168,7 +168,7 @@ test('a hidden duplicate does not return with lead or card saves', { timeout: 60
     for (let round = 0; round < 2; round += 1) {
         await saveLead(pool, 1, [DANA], 11);
         await saveLead(pool, 1, [{ ...DANA, note: 'round ' + round }], 10);
-        await saveLead(pool, 1, [{ ...DANA, note: 'other lead ' + round }], 11);
+        await saveLead(pool, 1, [{ ...DANA, ageSnapshot: 7 + round }], 11);
         assert.deepEqual(await shown(pool, 1), [first]);
         await saveLead(pool, 2, [{ ...DANA, note: 'new ' + round }], 20);
         assert.deepEqual(await shown(pool, 2), [edited]);
@@ -189,10 +189,12 @@ test('a hidden duplicate does not return with lead or card saves', { timeout: 60
     assert.deepEqual(await shown(pool, 1), []);
 });
 
-test('a lead that drops the kept child does not take away a child the other lead still lists', { timeout: 60000 }, async t => {
+test('a lead that drops or corrects the kept child gives the child of the other lead back', { timeout: 60000 }, async t => {
     const { pool } = await createDatabase(t);
-    const kept = await addChild(pool, 1);
-    await addChild(pool, 1, { lead: 11 });
+    await addChild(pool, 1);
+    const copy = await addChild(pool, 1, { lead: 11 });
+    await addChild(pool, 2);
+    await addChild(pool, 2, { lead: 21 });
     const sameLead = await addChild(pool, 3);
     await addChild(pool, 3);
     await cleanChildDuplicates(pool, APPROVED);
@@ -200,11 +202,87 @@ test('a lead that drops the kept child does not take away a child the other lead
     await saveLead(pool, 1, [{ name: 'Fixture Other' }], 10);
     await saveLead(pool, 1, [DANA], 11);
     const rows = (await listCustomerChildren(1, PARK, { pool })).filter(child => !child.superseded);
-    assert.deepEqual(rows.map(child => [child.name, child.needsReview]).sort(), [['Fixture Dana', true], ['Fixture Other', false]]);
-    assert.ok(rows.some(child => String(child.id) === kept));
+    assert.deepEqual(rows.map(child => [child.name, child.needsReview]).sort(), [['Fixture Dana', false], ['Fixture Other', false]]);
+    assert.ok(rows.some(child => String(child.id) === copy));
+    await saveLead(pool, 1, [], 11);
+    assert.equal((await shown(pool, 1)).length, 1, 'both leads dropped the child');
+
+    await saveLead(pool, 2, [{ ...DANA, birthday: '2018-01-12' }], 20);
+    const birthdays = (await listCustomerChildren(2, PARK, { pool })).filter(child => !child.superseded).map(child => child.birthday);
+    assert.deepEqual(birthdays.sort(), ['2018-01-02', '2018-01-12']);
 
     await saveLead(pool, 3, [], 30);
     assert.ok(!(await shown(pool, 3)).includes(sameLead), 'one lead alone may still remove its child');
+});
+
+const NUTS = 'fixture nut allergy';
+const notesOnCard = async (pool, id) => (await listCustomerChildren(id, PARK, { pool }))
+    .filter(child => !child.superseded).map(child => child.note).filter(Boolean).sort();
+
+test('an allergy written into any lead at any time is visible on the card', { timeout: 60000 }, async t => {
+    const { pool } = await createDatabase(t);
+    // Without the cleanup: written later, and another lead changes its own note.
+    await saveLead(pool, 1, [DANA], 10);
+    await saveLead(pool, 1, [DANA], 11);
+    await saveLead(pool, 1, [{ ...DANA, note: NUTS }], 11);
+    await saveLead(pool, 1, [{ ...DANA, note: 'dogs' }], 10);
+    assert.deepEqual(await notesOnCard(pool, 1), ['dogs', NUTS]);
+
+    // After the cleanup: written into the lead of a hidden copy, then into the kept one.
+    const both = async (id, note = null) => { await addChild(pool, id, { note }); await addChild(pool, id, { lead: id * 10 + 1, note }); };
+    await both(2); await both(3, NUTS); await both(4, NUTS); await both(5); await both(6);
+    // One lead that lists the child twice.
+    await addChild(pool, 7, { note: NUTS }); await addChild(pool, 7, { note: NUTS });
+    await addChild(pool, 8); await addChild(pool, 8);
+    assert.equal((await cleanChildDuplicates(pool, APPROVED)).hiddenRows, 7);
+
+    await saveLead(pool, 2, [{ ...DANA, note: NUTS }], 21);
+    assert.deepEqual(await notesOnCard(pool, 2), [NUTS]);
+    await saveLead(pool, 2, [{ ...DANA, note: 'dogs' }], 20);
+    assert.deepEqual(await notesOnCard(pool, 2), ['dogs', NUTS]);
+
+    await saveLead(pool, 3, [{ ...DANA, note: 'dogs' }], 30);
+    assert.deepEqual(await notesOnCard(pool, 3), ['dogs', NUTS], 'the other lead still says it');
+    await saveLead(pool, 4, [], 40);
+    assert.deepEqual(await notesOnCard(pool, 4), [NUTS]);
+
+    // The card already says the same, then stops.
+    await saveLead(pool, 5, [{ ...DANA, note: NUTS }], 50);
+    await saveLead(pool, 5, [{ ...DANA, note: NUTS }], 51);
+    await saveLead(pool, 5, [DANA], 50);
+    assert.deepEqual(await notesOnCard(pool, 5), [NUTS]);
+
+    // The kept row was replaced by a manual review.
+    await pool.query("UPDATE customer_children SET source_payload = source_payload || '{\"manual_review\":{\"superseded\":true}}', source_kind = 'manual_review_source' WHERE customer_id = 6 AND lead_id = 60");
+    await addChild(pool, 6, { kind: 'manual_child_review', lead: null });
+    await saveLead(pool, 6, [{ ...DANA, note: NUTS }], 61);
+    assert.deepEqual(await notesOnCard(pool, 6), [NUTS]);
+
+    await saveLead(pool, 7, [{ ...DANA, note: 'dogs' }, { ...DANA, note: NUTS }], 70);
+    assert.ok((await notesOnCard(pool, 7)).includes(NUTS));
+    await saveLead(pool, 8, [DANA, { ...DANA, note: NUTS }], 80);
+    assert.deepEqual(await notesOnCard(pool, 8), [NUTS]);
+});
+
+test('a note written later does not bring back a child a person removed, or a note a person erased', { timeout: 60000 }, async t => {
+    const { pool } = await createDatabase(t);
+    for (const id of [1, 2]) { await addChild(pool, id, { note: NUTS }); await addChild(pool, id, { lead: id * 10 + 1, note: NUTS }); }
+    const { runId } = await cleanChildDuplicates(pool, APPROVED);
+    await saveCard(pool, 1, []);
+    for (const lead of [11, 10, 11]) await saveLead(pool, 1, [{ ...DANA, note: 'later ' + lead }], lead);
+    assert.deepEqual(await shown(pool, 1), []);
+
+    const [kept] = await shown(pool, 2);
+    await saveCard(pool, 2, [{ ...DANA, id: Number(kept), dietaryNote: 'moved here' }]);
+    await saveLead(pool, 2, [{ ...DANA, note: NUTS }], 21);
+    await saveLead(pool, 2, [{ ...DANA, note: NUTS }], 20);
+    assert.deepEqual(await shown(pool, 2), [kept]);
+
+    // A copy that came back by itself is no longer part of the undo.
+    await saveLead(pool, 2, [{ ...DANA, note: 'new words' }], 21);
+    assert.equal((await shown(pool, 2)).length, 2);
+    const undone = await restoreChildDuplicates(pool, { businessContext: PARK, runId, maxRows: 100, apply: true });
+    assert.deepEqual([undone.restoredRows, undone.removedSince, undone.changedSince], [0, 1, 0]);
 });
 
 // The real Telegram jobs with a recording sender: who would be named on this day.
@@ -255,64 +333,68 @@ test('Telegram never names a hidden copy: child removed or birthday corrected af
     assert.deepEqual(await remindedNames(pool, 1, 2), []);
 });
 
-test('a new lead with a child the card already shows adds no second row', { timeout: 60000 }, async t => {
+test('a hidden copy comes back when no visible row shows its child any more', { timeout: 60000 }, async t => {
     const { pool } = await createDatabase(t);
-    await saveLead(pool, 1, [DANA], 10);
-    const [first] = await shown(pool, 1);
-    for (let round = 0; round < 2; round += 1) await saveLead(pool, 1, [{ ...DANA, name: 'dana  FIXTURE' }], 11);
-    assert.deepEqual(await shown(pool, 1), [first]);
+    // The lead held three rows; now it names the child once, without a birthday.
+    await addChild(pool, 1, { birthday: '2019-02-02' }); await addChild(pool, 1); await addChild(pool, 1);
+    await cleanChildDuplicates(pool, APPROVED);
+    await saveLead(pool, 1, [{ name: DANA.name }], 10);
+    assert.ok((await shown(pool, 1)).length > 0);
 
-    // The second lead drops the child and lists it again.
-    await saveLead(pool, 1, [], 11);
-    await saveLead(pool, 1, [DANA], 11);
-    assert.deepEqual(await shown(pool, 1), [first]);
-
-    // The first lead drops it while the second still lists it: the child stays, marked for a person.
-    await saveLead(pool, 1, [], 10);
-    assert.deepEqual((await listCustomerChildren(1, PARK, { pool })).map(child => [String(child.id), child.needsReview]), [[first, true]]);
-
-    // A person removes the child: no lead brings it back.
-    await saveCard(pool, 1, []);
-    await saveLead(pool, 1, [DANA], 11);
-    await saveLead(pool, 1, [DANA], 10);
-    assert.deepEqual(await shown(pool, 1), []);
-
-    // Both leads drop a child nobody touched: it goes, as before.
-    await saveLead(pool, 2, [DANA], 20);
-    await saveLead(pool, 2, [DANA], 21);
+    // The kept row of the first run was itself hidden by a second run, then both later leads drop the child.
+    await saveLead(pool, 2, [DANA, DANA], 20);
+    await cleanChildDuplicates(pool, APPROVED);
+    await addChild(pool, 2, { lead: 21, note: 'dogs' });
+    await cleanChildDuplicates(pool, APPROVED);
+    assert.equal((await shown(pool, 2)).length, 1);
     await saveLead(pool, 2, [], 21);
-    await saveLead(pool, 2, [], 20);
-    assert.deepEqual(await shown(pool, 2), []);
+    assert.equal((await shown(pool, 2)).length > 0, true);
 });
 
-test('a new lead still adds a child whenever it may be another one or says something new', { timeout: 60000 }, async t => {
+test('education groups never take a hidden copy and keep a child already enrolled', { timeout: 60000 }, async t => {
     const { pool } = await createDatabase(t);
-    const cases = [
-        [DANA, { ...DANA, name: 'Fixture Diana' }], // a twin
-        [DANA, { ...DANA, birthday: '2019-01-02' }],
-        [DANA, { name: DANA.name }],
-        [{ ...DANA, name: 'Дитина' }, { ...DANA, name: 'Дитина' }], // no real name
-        [DANA, { ...DANA, note: 'new words from the parents' }]
-    ];
-    for (const [index, [known, listed]] of cases.entries()) {
-        const id = index + 1;
-        await saveLead(pool, id, [known], id * 10);
-        await saveLead(pool, id, [listed], id * 10 + 1);
-        assert.equal((await shown(pool, id)).length, 2, 'case ' + id);
-    }
-    // Another family and another business never match.
-    await saveLead(pool, 9, [DANA], 90);
-    await saveLead(pool, 20, [DANA], 201, 'dar');
-    assert.deepEqual([(await shown(pool, 9)).length, (await shown(pool, 20, 'dar')).length], [1, 1]);
-    // One lead that lists the child twice keeps both rows, as before.
-    await saveLead(pool, 10, [DANA, DANA], 100);
-    assert.equal((await shown(pool, 10)).length, 2);
-    // A row edited or added on the card counts too, and is not changed by the new lead.
-    await saveCard(pool, 11, [{ ...DANA, note: 'card', dietaryNote: 'fixture allergy' }]);
-    const before = (await snapshot(pool)).customer_children;
-    await saveLead(pool, 11, [{ ...DANA, note: 'card' }], 111);
-    await saveLead(pool, 11, [DANA], 112);
-    assert.deepEqual((await snapshot(pool)).customer_children, before);
+    const kept = await addChild(pool, 1);
+    const copy = await addChild(pool, 1, { lead: 11 });
+    await cleanChildDuplicates(pool, APPROVED);
+    const ids = ['../../db', '../../services/educationGroups', '../../routes/education-groups'].map(id => require.resolve(id));
+    const cached = ids.map(id => require.cache[id]);
+    t.after(() => ids.forEach((id, index) => { if (cached[index]) require.cache[id] = cached[index]; else delete require.cache[id]; }));
+    require.cache[ids[0]] = { id: ids[0], filename: ids[0], loaded: true, exports: { ...cached[0]?.exports, pool } };
+    delete require.cache[ids[1]]; delete require.cache[ids[2]];
+    const groups = require('../../services/educationGroups');
+    await assert.rejects(groups.enrollChild(PARK, 1, { childId: copy, startDate: '2026-01-01' }), { status: 404 });
+    const member = await groups.enrollChild(PARK, 1, { childId: kept, startDate: '2026-01-01' });
+
+    const router = require('../../routes/education-groups');
+    const search = router.stack.find(layer => layer.route?.path === '/children/search').route.stack.at(-1).handle;
+    const response = { status() { return this; }, json(body) { this.body = body; return this; }, setHeader() {}, set() { return this; } };
+    const user = { id: 1, role: 'director', business_context: PARK, businessContexts: [PARK] };
+    await search({ query: { q: 'Dana', businessContext: PARK }, headers: {}, body: {}, user, businessContext: PARK }, response);
+    assert.deepEqual(response.body.children?.map(child => String(child.id)), [kept], JSON.stringify(response.body));
+
+    // A child enrolled before its row was hidden stays in the group and can still leave it.
+    await pool.query("UPDATE customer_children SET source_payload = '{\"manual_review\":{\"superseded\":true}}' WHERE id = $1", [kept]);
+    assert.match(JSON.stringify(await groups.getGroup(PARK, 1)), /Fixture Dana/);
+    assert.ok(await groups.endMembership(PARK, 1, member.id, '2026-02-01'));
+});
+
+test('a child with a birthday call or a marked party is never hidden, with or without those tables', { timeout: 60000 }, async t => {
+    const { pool } = await createDatabase(t);
+    // The child columns of migration 520 of the birthday call queue.
+    await pool.query(`
+        CREATE TABLE birthday_calls (id BIGSERIAL PRIMARY KEY, child_id BIGINT REFERENCES customer_children(id) ON DELETE SET NULL);
+        CREATE TABLE booking_children (id BIGSERIAL PRIMARY KEY, child_id BIGINT REFERENCES customer_children(id) ON DELETE SET NULL);`);
+    const use = (table, child) => pool.query(`INSERT INTO ${table} (child_id) VALUES ($1)`, [child]);
+    const pair = async id => [await addChild(pool, id), await addChild(pool, id, { lead: id * 10 + 1 })];
+    const [called, party, split, plain] = [await pair(1), await pair(2), await pair(3), await pair(4)];
+    await use('birthday_calls', called[1]);
+    await use('booking_children', party[1]);
+    await use('birthday_calls', split[0]); await use('booking_children', split[1]);
+
+    assert.deepEqual((await reportChildDuplicates(pool)).businesses[PARK].doubtfulByReason, { several_rows_with_own_data: 1 });
+    assert.equal((await cleanChildDuplicates(pool, APPROVED)).hiddenRows, 3);
+    assert.deepEqual([await shown(pool, 1), await shown(pool, 2), await shown(pool, 3), await shown(pool, 4)],
+        [[called[1]], [party[1]], split, [plain[0]]]);
 });
 
 test('unsafe situations stop the run without a trace', { timeout: 60000 }, async t => {

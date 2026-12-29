@@ -78,6 +78,9 @@
 .ac-season-autumn { --ac-accent: #a34a12; --ac-soft: #fdf3e8; --ac-title: #5a2708; }
 
 .ac-hero { position: relative; height: 141mm; }
+/* Another company has no cover of its own yet: the pictures carry the sign of the first business. */
+.ac-hero--plain { background: var(--ac-soft); }
+.ac-hero--plain .ac-hero-text { color: var(--ac-accent); }
 .ac-hero > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ac-hero-text { position: absolute; left: 13mm; top: 34mm; width: 88mm; color: var(--ac-title); }
 .ac-hero-text h2 { margin: 0; font-size: 28pt; font-weight: 900; line-height: 1.08; color: inherit; }

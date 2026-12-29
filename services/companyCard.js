@@ -93,8 +93,8 @@ function companyTexts(card) {
         postSign: name,
         marketerOf: `компанії ${quoted}, яка проводить дитячі свята`,
         hashtag: `#${name.replace(/[^\p{L}\p{N}_]/gu, '')}`,
-        // The seasonal certificate pictures have the first business's sign drawn in.
-        certificateArt: false,
+        // The seasonal pictures of certificates and catalog covers have the first business's sign drawn in.
+        seasonArt: false,
         receiptBot: ''
     };
     const byAddress = address === FIRST.CARD.address ? FIRST.ADDRESS_TEXTS : {

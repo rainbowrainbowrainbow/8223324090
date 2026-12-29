@@ -14,7 +14,7 @@ The card is the record the auto catalogs already use: `settings` key `catalog_co
 
 ## Who may change it
 
-Holders of `manage_settings` in Park's own settings, as with the company working hours. Once the full card is saved, the "Company" panel of the auto catalogs asks for the same right, because it edits the same record. Until then it works as before (`catalogs.manage`).
+Holders of `manage_settings` in Park's own settings, as with the company working hours. Once the full card is saved, the "Company" panel of the auto catalogs asks for the same right, because it edits the same record. Until then it works as before (`catalogs.manage`). A catalog editor without that right sees the details and an explanation instead of the form. Recorded in `docs/access-decisions/ACCESS-2026-12-29-company-card.md`.
 
 ## Steps
 
@@ -39,7 +39,7 @@ Holders of `manage_settings` in Park's own settings, as with the company working
 - the application address `eventgenix.app` in the install page, its QR code, the push check and secret Santa links; the notice that catalogs belong to Park in `services/businessModuleRegistry.js`;
 - animator names in `js/settings.js` and `index.html`; fallback programs and costumes in browser code;
 - the internal word «ПАРК» in the cash desk (red) and in refusal messages such as `middleware/businessScopeGuard.js`;
-- artwork: own certificate backgrounds (another company gets a plain one, because the present pictures carry the first business's sign), catalog covers, seasonal mascots;
+- artwork: own certificate backgrounds and catalog covers (another company gets plain ones, because the present pictures carry the first business's sign), seasonal mascots;
 - the training seed, sales scripts in `data/` and `landing/`: they belong to the seller of the CRM.
 
 **Red, only listed.** Each needs the owner's separate approval:

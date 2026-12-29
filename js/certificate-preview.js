@@ -44,7 +44,7 @@
 
     // Without these pictures the certificate gets the plain gradient below.
     function hasSeasonArt() {
-        return window.CrmCompany?.certificateArt === true;
+        return window.CrmCompany?.seasonArt === true;
     }
 
     function loadBackground(season) {

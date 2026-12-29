@@ -75,7 +75,7 @@ function getKieJobRecord(taskId) {
 
 // ─── Auto catalogs (live prices, nothing stored) ─────────────
 // Once the whole company card is saved, these three fields change every page and print of the CRM,
-// so they need the right that manages the card (docs/specs/company-card.md).
+// so they need the right that manages the card (docs/access-decisions/ACCESS-2026-12-29-company-card.md).
 function canEditCatalogCompany(user) {
     return resolveCapability(user, 'catalogs.manage', { type: 'action' }).allowed
         && (!companyCardSaved() || resolveCapability(user, 'manage_settings', { type: 'action' }).allowed);
@@ -90,7 +90,9 @@ router.get('/auto/:type', async (req, res) => {
         res.set('Cache-Control', 'no-store');
         // The browser does not receive this action with the session, so the answer carries it.
         const canEditCompany = canEditCatalogCompany(req.user);
-        res.json({ success: true, catalog, canEditCompany });
+        // A catalog editor who lost the panel to the saved card is told where the details changed to.
+        const companyInSettings = !canEditCompany && resolveCapability(req.user, 'catalogs.manage', { type: 'action' }).allowed;
+        res.json({ success: true, catalog, canEditCompany, companyInSettings });
     } catch (err) {
         log.error('GET /auto/:type error', err);
         res.status(500).json({ success: false, error: 'Internal server error' });
@@ -99,7 +101,8 @@ router.get('/auto/:type', async (req, res) => {
 
 router.put('/auto/company', requireAction('catalogs.manage'), async (req, res) => {
     if (!canEditCatalogCompany(req.user)) {
-        return res.status(403).json({ success: false, error: 'Дані компанії змінює той, хто керує налаштуваннями.' });
+        return res.status(403).json({ success: false, code: 'company_in_settings',
+            error: 'Дані компанії тепер змінюють у налаштуваннях CRM.' });
     }
     try {
         const company = await saveCatalogCompany(pool, req.body);

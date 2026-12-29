@@ -124,7 +124,7 @@
         const date = new Date(catalog.generatedAt).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' });
         return pages.map((blocks, index) => `<section class="ac-page ac-layout-${options.template} ac-season-${options.season} ac-type-${catalog.id}">
             ${index === 0
-                ? `<header class="ac-hero"><img src="/images/catalog-covers/${options.season}.webp" alt=""><div class="ac-hero-text"><strong class="ac-hero-company">${escapeHtml(company.name)}</strong><h2>${escapeHtml(catalog.title)}</h2><p>${escapeHtml(catalog.subtitle)}</p></div></header>`
+                ? `<header class="ac-hero${window.CrmCompany?.seasonArt ? '' : ' ac-hero--plain'}">${window.CrmCompany?.seasonArt ? `<img src="/images/catalog-covers/${options.season}.webp" alt="">` : ''}<div class="ac-hero-text"><strong class="ac-hero-company">${escapeHtml(company.name)}</strong><h2>${escapeHtml(catalog.title)}</h2><p>${escapeHtml(catalog.subtitle)}</p></div></header>`
                 : `<header class="ac-head"><strong>${escapeHtml(catalog.title)}</strong><span>${escapeHtml(company.name)}</span></header>`}
             <div class="ac-body">${blocks.map(block => `<h3 class="ac-group">${escapeHtml(block.title)}${block.continued ? ' <small>(продовження)</small>' : ''}</h3>
                 <div class="ac-row">${block.items.map(item => itemHtml(catalog, item, block, options)).join('')}</div>`).join('')}</div>
@@ -266,6 +266,12 @@
 
     function companyPanelHtml() {
         const company = state.catalog.company || {};
+        if (state.catalog.companyInSettings) {
+            return `<div class="ac-panel-head"><h4 tabindex="-1">Компанія на аркуші</h4>
+                    <p>${[company.name, company.address, company.phone].filter(Boolean).map(escapeHtml).join('<br>')}</p>
+                    <p>Ці дані тепер спільні для всієї CRM, тому їх змінюють у налаштуваннях, у розділі «Компанія». Якщо тут помилка, скажіть власнику або директору.</p></div>
+                <button type="button" class="ac-print ac-done" data-ac="panel-done">Зрозуміло</button>`;
+        }
         const field = (name, label, limit, required = '') => `<label>${label}
             <input type="text" id="autoCatalogCompany_${name}" name="${name}" maxlength="${limit}" ${required} value="${escapeHtml(company[name])}"></label>`;
         return `<form><div class="ac-panel-head"><h4 tabindex="-1">Компанія на аркуші</h4>
@@ -297,6 +303,13 @@
                 message = 'Збережено.';
             } else if (response?.status === 400 && body?.error) {
                 message = body.error;
+            } else if (response?.status === 403 && body?.code === 'company_in_settings') {
+                // The card was saved in the settings while this panel was open.
+                if (request !== requestId) return;
+                Object.assign(state.catalog, { canEditCompany: false, companyInSettings: true });
+                renderPanel();
+                dialog().querySelector('.ac-panel h4').focus();
+                return;
             } else if (response?.status === 403) {
                 message = 'Немає права змінювати дані компанії.';
             }
@@ -309,7 +322,7 @@
         const element = dialog();
         element.querySelector('[data-ac="print"]').disabled = !hasItems();
         element.querySelector('[data-ac="items"]').disabled = !state.catalog?.groups.length;
-        element.querySelector('[data-ac="company"]').hidden = !state.catalog?.canEditCompany;
+        element.querySelector('[data-ac="company"]').hidden = !state.catalog?.canEditCompany && !state.catalog?.companyInSettings;
         element.querySelector('.ac-pages').innerHTML = hasItems() ? renderPages(state.catalog, state.options) : '';
         if (state.catalog) {
             const message = state.catalog.groups.length
@@ -323,7 +336,8 @@
         const response = await apiFetch(`/api/catalogs/auto/${id}`);
         const body = response?.ok ? await response.json() : null;
         if (!body?.catalog) throw new Error('Не вдалося завантажити каталог. Спробуйте ще раз.');
-        return { ...body.catalog, canEditCompany: body.canEditCompany === true };
+        return { ...body.catalog, canEditCompany: body.canEditCompany === true,
+            companyInSettings: body.companyInSettings === true };
     }
 
     async function openAutoCatalog(id) {

@@ -139,6 +139,7 @@ function browser(t, apiFetch) {
     window.HTMLDialogElement.prototype.showModal = function() { this.open = true; };
     window.HTMLDialogElement.prototype.close = function() { this.open = false; this.dispatchEvent(new window.Event('close')); };
     window.apiFetch = apiFetch;
+    window.CrmCompany = { seasonArt: true };
     window.eval(script);
     return window;
 }
@@ -187,6 +188,11 @@ test('opening a catalog escapes data, switches templates and hides prices', asyn
     assert.ok(dialog.querySelector('.ac-layout-price'));
     change('season', control => { control.value = 'autumn'; });
     assert.match(dialog.querySelector('.ac-hero img').src, /autumn\.webp$/);
+    // The covers carry the sign of the first business, so another company gets a plain one.
+    window.CrmCompany = { seasonArt: false };
+    change('season', control => { control.value = 'winter'; });
+    assert.equal(dialog.querySelector('.ac-hero--plain img'), null);
+    assert.ok(dialog.querySelector('.ac-hero--plain h2'));
 });
 
 test('a failed or empty catalog explains itself and cannot be printed', async t => {
@@ -281,4 +287,33 @@ test('company details are saved from the dialog only with the catalog permission
     assert.deepEqual(requests, [['/api/catalogs/auto/company', { name: 'Веселка', address: 'Адреса', phone: '1' }]]);
     assert.equal(doc.querySelector('.ac-hero-company').textContent, 'Веселка');
     assert.equal(doc.querySelector('.ac-foot span').textContent, 'Адреса · 1');
+});
+
+test('a catalog editor is told that the company details moved to the settings', async t => {
+    const company = { name: 'Назва <b>', address: '', phone: '1' };
+    let answer = { companyInSettings: true, canEditCompany: false };
+    const window = browser(t, async (url, options) => (options?.method === 'PUT'
+        ? Response.json({ success: false, code: 'company_in_settings' }, { status: 403 })
+        : Response.json({ catalog: { ...catalog([{ title: 'А', items: [item(1)] }]), company }, ...answer })));
+    const doc = window.document;
+    const panel = () => doc.querySelector('.ac-panel');
+    const open = async () => {
+        window.AutoCatalog.open('pinata');
+        await settle();
+        doc.querySelector('[data-ac="company"]').click();
+    };
+    await open();
+    assert.equal(doc.querySelector('[data-ac="company"]').hidden, false);
+    assert.equal(panel().querySelector('form, input'), null);
+    assert.match(panel().textContent, /Назва <b>[\s\S]*змінюють у налаштуваннях, у розділі «Компанія»/);
+    panel().querySelector('[data-ac="panel-done"]').click();
+    assert.equal(panel().hidden, true);
+
+    // The card is saved in the settings while the editor still has the form open.
+    answer = { canEditCompany: true };
+    await open();
+    panel().querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    assert.equal(panel().querySelector('form'), null);
+    assert.match(panel().textContent, /змінюють у налаштуваннях/);
 });

@@ -111,7 +111,7 @@ test('empty fields are left out and Clarity needs an own code', async () => {
     assert.deepEqual(inviteConfig().location.rows, []);
     assert.equal(inviteConfig().location.mapUrl, '');
     assert.equal(companyPageData(true).logo, 'none');
-    assert.equal(companyPageData().certificateArt, false, 'the pictures carry the sign of the first business');
+    assert.equal(companyPageData().seasonArt, false, 'the pictures carry the sign of the first business');
 });
 
 test('a changed phone changes only the wording made of the phone', async () => {
@@ -172,4 +172,42 @@ test('only holders of the settings right manage the card', () => {
     assert.match(routes, /'\/settings\/company-card',[\s\S]{0,120}requireParkSettings\);/);
     assert.match(routes, /router\.get\('\/settings\/company-card', requireSettingsManagement,/);
     assert.match(routes, /router\.put\('\/settings\/company-card', requireSettingsManagement,/);
+});
+
+test('a saved card moves the catalog panel to holders of the settings right (docs/access-decisions/ACCESS-2026-12-29-company-card.md)', async t => {
+    const db = settings();
+    const ids = ['../db', '../middleware/auth', '../services/legacyBusinessSurface', '../routes/catalogs'].map(id => require.resolve(id));
+    const auth = require('../middleware/auth');
+    const saved = ids.map(id => require.cache[id]);
+    const mock = (id, exports) => { require.cache[id] = { id, filename: id, loaded: true, exports }; };
+    mock(ids[0], { pool: { query: (sql, params) => (/settings/.test(sql) ? db.query(sql, params) : { rows: [] }) } });
+    mock(ids[1], { ...auth, authenticateToken: (req, _res, next) => { req.user = { id: 1, username: 'u', role: req.headers['x-role'] }; next(); } });
+    mock(ids[2], { requireLegacyBusinessSurface: () => (_req, _res, next) => next() });
+    delete require.cache[ids[3]];
+    const app = express();
+    app.use(express.json());
+    app.use('/api/catalogs', require('../routes/catalogs'));
+    const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+    t.after(async () => {
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        ids.forEach((id, index) => { if (saved[index]) require.cache[id] = saved[index]; else delete require.cache[id]; });
+    });
+    const call = async (role, name) => {
+        const response = await fetch(`http://127.0.0.1:${server.address().port}/api/catalogs/auto/${name ? 'company' : 'menu'}`, {
+            method: name ? 'PUT' : 'GET', headers: { 'x-role': role, 'content-type': 'application/json' }, body: name && JSON.stringify({ name })
+        });
+        return { status: response.status, ...await response.json() };
+    };
+    const view = async role => { const { canEditCompany, companyInSettings } = await call(role); return [canEditCompany, companyInSettings]; };
+
+    assert.equal((await call('admin', 'Перша')).status, 200, 'as before while no card is saved');
+    assert.deepEqual([await view('admin'), await view('viewer')], [[true, false], [false, false]]);
+
+    await card.saveCompanyCard(db, OTHER);
+    const refused = await call('admin', 'Друга');
+    assert.deepEqual([refused.status, refused.code], [403, 'company_in_settings']);
+    assert.deepEqual([await view('admin'), await view('director'), await view('viewer')], [[false, true], [true, false], [false, false]]);
+    assert.equal((await call('director', 'Третя')).status, 200);
+    assert.equal(card.companyTexts().name, 'Третя');
 });

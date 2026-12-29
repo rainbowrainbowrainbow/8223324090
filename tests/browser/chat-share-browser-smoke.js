@@ -382,8 +382,11 @@ async function sharedWhileSignedOut(browser, baseUrl) {
     await share('давно.png', 20);
     await signIn('taras');
     await until(async () => await kept(page) === 0, 'an old photo of nobody is deleted');
+    // Bytes that an interrupted deletion left without a description are nobody's and go away.
+    await page.evaluate(async (at) => (await caches.open('genix-chat-share')).put(`/__chat-share/${at.toString(36)}-abc/0`, new Response('x')), Date.now() - 2 * 60 * 1000);
     await openChat();
     assert.equal(await page.locator(DIALOG).count(), 0);
+    assert.equal(await kept(page), 0);
     await context.close();
 }
 
@@ -416,7 +419,8 @@ async function fullPhoneLosesNothing(browser, baseUrl) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await until(() => state.stored.length === 2, 'sent after the reload');
     await until(async () => await kept(page) === 0, 'deleted once sent');
-    assert.deepEqual(state.stored.map((one) => [one.channelId, one.name]), [[2, 'a.png'], [2, 'b.png']]);
+    // Any order: each photo has its own retry after a broken connection.
+    assert.deepEqual(state.stored.map((one) => `${one.channelId} ${one.name}`).sort(), ['2 a.png', '2 b.png']);
 
     // Even the chosen chat cannot be written down: nothing is sent, nothing is lost, and the person knows why.
     await shareFromPhone(page, { files: [photo('c.png')] });

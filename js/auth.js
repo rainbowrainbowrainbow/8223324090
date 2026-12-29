@@ -1064,6 +1064,8 @@ async function login(username, password) {
     AppState.currentUser = data.user;
     const bootstrapSession = captureAuthBootstrapSession(data.user || AppState.currentUser);
     try {
+        // The page leaves right after the sign-in, and that would stop a deletion halfway.
+        if (typeof sharedChatFilesSettled === 'function') await sharedChatFilesSettled();
         const authenticatedUser = data.user || AppState.currentUser;
         if (!isAuthBootstrapSessionCurrent(bootstrapSession, authenticatedUser)) {
             return { success: true, pending: true };
@@ -1182,6 +1184,11 @@ function bindSharedChatFiles(userId, { reported = false } = {}) {
     return chatShareBinding;
 }
 
+/** Never holds a sign-in for long, even when the phone's storage does not answer. */
+function sharedChatFilesSettled() {
+    return Promise.race([chatShareBinding, new Promise((resolve) => setTimeout(resolve, 1500))]);
+}
+
 async function claimSharedChatFiles(userId, reported) {
     const cache = await caches.open(CHAT_SHARE_CACHE);
     const stored = await cache.match(CHAT_SHARE_ACCOUNT_PATH);
@@ -1204,6 +1211,12 @@ async function claimSharedChatFiles(userId, reported) {
         await Promise.all(entries.filter((entry) => entry.startsWith(share[1])).map((entry) => cache.delete(entry)));
         dropped = dropped || recent;
     }
+    // Files left without a description by an interrupted deletion; a share being received now is younger.
+    await Promise.all(entries.map((entry) => {
+        const file = /^(\/__chat-share\/([0-9a-z]+)-[0-9a-z]+\/)\d+$/.exec(entry);
+        return file && !entries.includes(`${file[1]}meta`) && Date.now() - parseInt(file[2], 36) > 60 * 1000
+            ? cache.delete(entry) : null;
+    }));
     const next = { id: userId, dropped: dropped && !reported };
     if (account.id !== next.id || (account.dropped === true) !== next.dropped) {
         await cache.put(CHAT_SHARE_ACCOUNT_PATH, new Response(JSON.stringify(next)));

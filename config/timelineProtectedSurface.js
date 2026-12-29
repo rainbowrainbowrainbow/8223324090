@@ -62,11 +62,11 @@ const PROTECTED_TIMELINE_BLOCKS = [
         file: 'js/booking.js',
         start: "function bookingDetailSafeRender(section, booking = {}, renderFn, fallback = '')",
         end: 'function selectedBanquetCandidateRole(bookingId)',
-        sha256: '676cdf33e483eafe1ec19eb55b0da62823eb8b72ba9f549a76b477b37671055e',
+        sha256: '2ff864f940256399cab7d1f764a7b76d49cf4144489d5015c1bda188ba9d9623',
         approval: {
-            approvedBy: 'Product owner (explicit EDU-CARD-PRESENTATION approval)',
-            approvedOn: '2026-10-09',
-            reason: 'Education-only canonical presentation removes duplicate core fields and empty package content; identity, sources, Park and nonempty paid data remain unchanged.'
+            approvedBy: 'Product owner (explicit CHAT-SHARE-BUTTON approval)',
+            approvedOn: '2026-12-29',
+            reason: 'One more button, «У чат», in the menu «Ще» next to «Чат команди»; identity, sources, fields, prices, saving and modal ownership remain unchanged.'
         },
         requiredNeedles: [
             "function bookingDetailSafeRender(section, booking = {}, renderFn, fallback = '')",

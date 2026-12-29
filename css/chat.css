@@ -7572,6 +7572,7 @@ body.dark-mode .chat-forward-item[aria-pressed="true"] {
     }
 
     .chat-filter-strip {
+        grid-column: 1 / -1;
         margin-top: 0;
     }
 }

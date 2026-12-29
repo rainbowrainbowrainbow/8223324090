@@ -60,6 +60,8 @@ async function serve() {
 const DEVICES = {
     phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     small: { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true },
+    side: { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true },
+    sideSmall: { viewport: { width: 667, height: 375 }, isMobile: true, hasTouch: true },
     computer: { viewport: { width: 1280, height: 800 } }
 };
 
@@ -602,6 +604,18 @@ Object.assign(CHECKS, {
 });
 
 Object.assign(CHECKS, {
+    async 'a phone on its side keeps the search field whole beside the tabs'(run) {
+        for (const device of ['side', 'sideSmall']) {
+            const page = await run({ device });
+            await page.locator('#chatBackBtn, .chat-back-btn, button:has-text("Чати")').first().click();
+            await page.waitForTimeout(400);
+            const width = await page.locator('#chatSearchInput').evaluate((el) => el.getBoundingClientRect().width);
+            assert.ok(width > 300, `${device}: ${width}`);
+            assert.equal(await page.locator('.chat-filter-strip').evaluate((el) => el.getBoundingClientRect().right <= innerWidth), true);
+            await shot(page, 'tabs-' + device);
+        }
+    },
+
     async 'ready tabs sort the list'(run) {
         const channels = [...ROOMS(), { id: 4, name: 'Свято 14:30 · Тест', type: 'group', linkedEntityType: 'booking', unreadCount: 2, isDm: false }];
         for (const [device, dark] of [['phone', false], ['phone', true], ['small', false], ['computer', false]]) {

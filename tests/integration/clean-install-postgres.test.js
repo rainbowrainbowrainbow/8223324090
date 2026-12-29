@@ -1,0 +1,213 @@
+'use strict';
+
+// The isolated runner starts the application once on TEST_DATABASE_URL: that is the ordinary,
+// already filled database. The clean copies are disposable databases created next to it.
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { Pool } = require('pg');
+const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
+const { CLEAR } = require('../../config/cleanInstallTables');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const SCRIPT = path.join(ROOT, 'scripts', 'prepare-clean-install.js');
+const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true';
+const COMPANY = 'Clean Copy Test Company';
+const OWNER = {
+    BOOTSTRAP_CREATOR_USERNAME: 'clean_owner',
+    BOOTSTRAP_CREATOR_PASSWORD: crypto.randomBytes(16).toString('hex'),
+    BOOTSTRAP_CREATOR_NAME: 'Clean Copy Owner'
+};
+// Runs the same steps as initializeDatabaseWithSchemaFence in server.js.
+const STARTUP = `
+    const { pool, initDatabase } = require('./db');
+    const { runMigrations } = require('./db/migrate');
+    (async () => { await initDatabase(); await runMigrations(pool); await initDatabase(); })()
+        .then(() => pool.end(), error => { console.error(error.message); process.exit(1); });`;
+
+// Reviewed: ordinary words that a cleared row and a neutral reference row happen to share.
+const COMMON_WORDS = new Set([
+    'kleshnya', 'guardian', 'system', 'Ігроман', 'Картопля фрі', 'Інструктор батутів', 'Шеф-повар', 'Бармен',
+    'Офіціант', 'Охорона', 'Новачок', 'Спеціаліст', 'Анімація', 'Інше', 'Ціни', 'Офіс'
+]);
+
+const quote = name => `"${name.replace(/"/g, '""')}"`;
+
+async function tableNames(pool) {
+    const { rows } = await pool.query(
+        "SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY 1");
+    return rows.map(row => row.name);
+}
+
+async function fingerprint(pool) {
+    const result = {};
+    for (const name of await tableNames(pool)) {
+        const { rows: [row] } = await pool.query(
+            `SELECT COUNT(*)::int AS count, md5(COALESCE(string_agg(t::text, E'\\n' ORDER BY t::text), '')) AS hash
+               FROM public.${quote(name)} t`);
+        result[name] = `${row.count}:${row.hash}`;
+    }
+    return result;
+}
+
+async function readTables(pool, names) {
+    const result = {};
+    for (const name of names) {
+        const { rows } = await pool.query(`SELECT to_jsonb(t) AS row FROM public.${quote(name)} t`);
+        if (rows.length) result[name] = rows.map(({ row }) => row);
+    }
+    return result;
+}
+
+/** Every text value inside a row, including values nested in JSON. */
+function textValues(value) {
+    if (typeof value === 'string') return [value];
+    if (value && typeof value === 'object') return Object.values(value).flatMap(textValues);
+    return [];
+}
+
+describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts/run-isolated-postgres-tests.js' }, () => {
+    const suffix = crypto.randomBytes(6).toString('hex');
+    const cleanName = `clean_install_test_${suffix}`;
+    const brokenName = `clean_install_broken_test_${suffix}`;
+    let ordinaryUrl;
+    let ordinary;
+    let clean;
+
+    const urlFor = name => Object.assign(new URL(ordinaryUrl), { pathname: `/${name}` }).toString();
+    const run = (args, database, env = {}) => spawnSync(process.execPath, args, {
+        cwd: ROOT,
+        encoding: 'utf8',
+        timeout: 120_000,
+        env: {
+            ...process.env, LOG_LEVEL: 'error', DATABASE_URL: urlFor(database),
+            BOOTSTRAP_CREATOR_USERNAME: '', BOOTSTRAP_CREATOR_PASSWORD: '', BOOTSTRAP_CREATOR_NAME: '', ...env
+        }
+    });
+    const prepare = (database, named = database) => run(
+        [SCRIPT, `--database=${named}`, `--company=${COMPANY}`], database, OWNER);
+
+    before(async () => {
+        ordinaryUrl = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL, {
+            ...process.env, DATABASE_URL: ''
+        }).url.toString();
+        ordinary = new Pool({ connectionString: ordinaryUrl, max: 2 });
+        for (const name of [cleanName, brokenName]) await ordinary.query(`CREATE DATABASE ${quote(name)}`);
+        clean = new Pool({ connectionString: urlFor(cleanName), max: 2 });
+        const result = prepare(cleanName);
+        assert.equal(result.status, 0, result.stderr);
+    });
+
+    after(async () => {
+        await clean?.end();
+        if (!ordinary) return;
+        for (const name of [cleanName, brokenName]) {
+            await ordinary.query(`DROP DATABASE IF EXISTS ${quote(name)} WITH (FORCE)`);
+        }
+        await ordinary.end();
+    });
+
+    it('leaves none of the first business\'s data in any table', async () => {
+        const source = await readTables(ordinary, CLEAR);
+        for (const name of ['staff', 'products', 'price_rules', 'decisions', 'timeline_resources']) {
+            assert.ok(source[name]?.length, `the ordinary database must have rows in ${name}, or this test proves nothing`);
+        }
+        const nameColumns = /(^|_)(name|title|label|username|phone|email|telegram|instagram|address|question|decision)s?($|_)/i;
+        const forbidden = new Set();
+        for (const rows of Object.values(source)) {
+            for (const row of rows) {
+                for (const [column, value] of Object.entries(row)) {
+                    if (nameColumns.test(column)) textValues(value).forEach(text => text.trim().length > 3 && forbidden.add(text.trim()));
+                }
+            }
+        }
+        assert.ok(forbidden.size > 300, `only ${forbidden.size} source values were collected`);
+
+        // People are searched word by word, so a name inside a longer text is found too.
+        const people = new Set([...source.staff, ...source.contractors]
+            .flatMap(row => [row.name, row.display_name])
+            .flatMap(name => String(name || '').toLowerCase().split(/[^\p{L}']+/u))
+            // One staff card is named after its department.
+            .filter(word => word.length > 3 && word !== 'охорона'));
+        assert.ok(people.size > 50, `only ${people.size} name parts were collected`);
+
+        // schema_migrations keeps the file names of released migrations.
+        const target = await readTables(clean, (await tableNames(clean)).filter(name => name !== 'schema_migrations'));
+        const found = [];
+        for (const [table, rows] of Object.entries(target)) {
+            for (const text of rows.flatMap(textValues)) {
+                if (forbidden.has(text.trim()) && !COMMON_WORDS.has(text.trim())) found.push(`${table}: ${text}`);
+                if (/закревськ|zakrev|майстерн|(?<![a-z0-9])(?:\+?38)?0\d{9}(?!\d)|@[a-z0-9-]+\.[a-z]{2,}/i.test(text)) found.push(`${table}: ${text}`);
+                for (const word of text.toLowerCase().split(/[^\p{L}']+/u)) {
+                    if (people.has(word)) found.push(`${table}: person "${word}" in ${text.slice(0, 80)}`);
+                }
+            }
+            for (const row of rows) {
+                for (const [column, value] of Object.entries(row)) {
+                    // price_coins are points of the in-app game, not money.
+                    if (column !== 'price_coins' && /price|amount|cost|salary|rate($|_)|budget/i.test(column) && Number(value) > 0) {
+                        found.push(`${table}.${column} = ${value}`);
+                    }
+                }
+            }
+        }
+        assert.deepEqual([...new Set(found)], []);
+    });
+
+    it('creates one company whose owner has working access', async () => {
+        const { rows } = await clean.query(`
+            SELECT u.username, u.role, o.name AS company, om.role AS company_role, b.context_key, b.access_mode, bm.role AS business_role
+              FROM users u
+              JOIN organization_memberships om ON om.user_id = u.id
+              JOIN organizations o ON o.id = om.organization_id
+              JOIN business_memberships bm ON bm.user_id = u.id
+              JOIN businesses b ON b.id = bm.business_id`);
+        assert.deepEqual(rows, [{
+            username: OWNER.BOOTSTRAP_CREATOR_USERNAME, role: 'creator', company: COMPANY, company_role: 'owner',
+            context_key: 'event_genix', access_mode: 'membership', business_role: 'creator'
+        }]);
+        const { rows: people } = await clean.query(
+            "SELECT username FROM users WHERE username NOT IN ('guardian', 'system') ORDER BY 1");
+        assert.deepEqual(people.map(row => row.username), [OWNER.BOOTSTRAP_CREATOR_USERNAME]);
+    });
+
+    it('has every migration and does not refill after a restart', async () => {
+        const migrations = 'SELECT version FROM schema_migrations ORDER BY 1';
+        assert.deepEqual((await clean.query(migrations)).rows, (await ordinary.query(migrations)).rows);
+        const before = await fingerprint(clean);
+        const result = run(['-e', STARTUP], cleanName);
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(await fingerprint(clean), before);
+    });
+
+    it('stops on a database that has data and changes nothing', async () => {
+        const name = new URL(ordinaryUrl).pathname.slice(1);
+        for (const [pool, database, named, message] of [
+            [ordinary, name, name, /not empty/],
+            [clean, cleanName, cleanName, /not empty/],
+            [ordinary, name, cleanName, /--database names/]
+        ]) {
+            const before = await fingerprint(pool);
+            const result = prepare(database, named);
+            assert.notEqual(result.status, 0);
+            assert.match(result.stderr, message);
+            assert.deepEqual(await fingerprint(pool), before);
+        }
+    });
+
+    it('does not let the application start on a half-prepared database', async () => {
+        const pool = new Pool({ connectionString: urlFor(brokenName), max: 1 });
+        try {
+            await pool.query('CREATE TABLE settings (key VARCHAR(100) PRIMARY KEY, value TEXT)');
+            await pool.query("INSERT INTO settings VALUES ('installation_profile', 'clean:preparing')");
+            const result = run(['-e', STARTUP], brokenName);
+            assert.notEqual(result.status, 0);
+            assert.match(result.stderr, /did not finish/);
+            assert.ok(!(await tableNames(pool)).includes('staff'));
+        } finally {
+            await pool.end();
+        }
+    });
+});

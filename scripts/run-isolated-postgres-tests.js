@@ -93,6 +93,7 @@ const MODES = {
     hr: ['tests/integration/hr-disposable.integration.test.js', 'tests/integration/staff-substitution-actual-db.integration.test.js'],
     'staff-deletion': ['tests/integration/park-hr-staff-deletion-migrated.test.js'],
     'job-instructions': ['tests/integration/job-instructions.test.js'],
+    'clean-install': ['tests/integration/clean-install-postgres.test.js'],
     permissions: [
         'tests/integration/permission-capabilities.integration.test.js',
         'tests/integration/timeline-membership-postgres.test.js',
@@ -107,7 +108,9 @@ const MODES = {
         'tests/integration/business-general-chat.test.js',
         'tests/integration/work-readiness-workflow.test.js',
         'tests/integration/baseline-access-qa-lifecycle.test.js',
-        'tests/integration/game-zone-classification.test.js'
+        'tests/integration/game-zone-classification.test.js',
+        // A new seeded table must be classified for clean copies: the clean-install mode is not run in CI.
+        'tests/integration/clean-install-postgres.test.js'
     ],
     payroll: [
         'tests/integration/payroll-profiles.integration.test.js',
@@ -676,6 +679,7 @@ function runsAgainstDatabaseOnly(testFile) {
         || testFile.includes('customer-birthday-segments-postgres.test')
         || testFile.includes('customer-merge-preview-postgres.test')
         || testFile.includes('customer-data-quality-postgres.test')
+        || testFile.includes('clean-install-postgres.test')
         || testFile.includes('legacy-upload-backfill.integration');
 }
 

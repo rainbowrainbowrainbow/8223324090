@@ -158,6 +158,12 @@ starts serving authenticated routes.
 | `financeCategoriesSeed` | `db/index.js` | finance | seed-if-empty | Seeds finance categories only if empty. |
 | `greetingCacheStartupDelete` | `server.js` | kleshnya | startup-data-delete | Clears daily greeting cache on startup. |
 
+In a copy prepared by `scripts/prepare-clean-install.js` (`settings` key
+`installation_profile`), `productsSeed`, `staffAndScheduleSeed`,
+`automationRulesSeed` and `contractorZhenyaSeed` do not run. A new seed, here or
+in a migration, needs its table listed in `config/cleanInstallTables.js`; see
+`docs/specs/clean-start.md`.
+
 These hooks are not a template for new data changes. New seed/data-fix/cleanup
 work belongs in migrations with the governance metadata from
 `DB_MIGRATION_GOVERNANCE.md`.

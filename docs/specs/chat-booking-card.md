@@ -19,6 +19,9 @@ Owner decisions: 2026-12-28 (document «Чат як Telegram», sections 3, 5, 1
 2. Fields come only from `GET /api/chat-cards`, computed for the viewer on every request
    (`services/chatCards/access.js`). A field the viewer may not see is absent, and is not hinted at.
 3. Live events (`chat:card-changed`) carry ids only. The client asks again.
+   What changed never travels through the event queue, which every login can read: `booking.card_changed` and
+   `booking.kitchen_ready` carry the id of a row (`chat_event_changes`, `kitchen_ready_marks`), the server takes the
+   values from there, and a hand-made event cannot write into a card. While a card is switched off, no event is stored.
 4. One function decides who may open a card: `canOpenEventCard`. Open = may already read the booking, or is
    on the event, or works a non-freelance shift on the event date. To narrow it, edit that function only.
 5. Fields are five rights in the registry: `chat.event_card.place`, `.program`, `.menu`, `.sum`, `.contacts`.

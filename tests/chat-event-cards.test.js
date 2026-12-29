@@ -59,12 +59,14 @@ test('a change says what was and what is, in words people read', async () => {
 test('only a real change of an ordinary confirmed event is queued, without contacts', async () => {
     const queued = async (before, after) => {
         const calls = [];
-        await queueBookingCardChange({ query: async (sql, params) => { calls.push({ sql, params }); return { rows: [{}], rowCount: 1 }; } }, before, after, { id: 5 });
+        await queueBookingCardChange({ query: async (sql, params) => { calls.push({ sql, params }); return { rows: [{ id: '7' }], rowCount: 1 }; } }, before, after, { id: 5 });
         return calls;
     };
     const changed = await queued(booking(), booking({ room: 'B', notes: 'SYNTHETIC_NOTE', group_name: 'SYNTHETIC_GROUP' }));
     assert.equal(changed.length > 0, true);
     assert.doesNotMatch(JSON.stringify(changed), /SYNTHETIC_/);
+    const event = changed.find(call => /outbox_events/.test(call.sql));
+    assert.deepEqual(JSON.parse(event.params[3]), { booking_id: 'BK-1', business_context: 'event_genix', change_id: 7 }, 'the event only names the row');
     for (const [name, before, after] of [
         ['nothing changed', booking(), booking()], ['only a note', booking(), booking({ notes: 'x' })],
         ['preliminary', booking({ status: 'preliminary' }), booking({ status: 'preliminary', room: 'B' })],

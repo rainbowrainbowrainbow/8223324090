@@ -48,15 +48,20 @@ function isQaBooking(row) {
 /**
  * Called inside the booking transaction. Publishes its own event, so `booking.changed`, its rules and Telegram
  * stay as they are. The row comparison is exact; names are resolved later.
+ * Every login can read the event queue, so the event only names a row of chat_event_changes, which nothing but
+ * this file reads. While the card is switched off nothing is stored at all.
  */
 async function queueBookingCardChange(client, before, after, actor) {
     if (before?.status !== 'confirmed' || after?.status !== 'confirmed' || after.linked_to || after.skip_notification
         || after.business_context !== DEFAULT_BUSINESS_CONTEXT || isQaBooking(after)) return;
     const [left, right] = [trackedSnapshot(before), trackedSnapshot(after)];
     if (JSON.stringify(left) === JSON.stringify(right)) return;
+    if (!await isRuleActive(client, KINDS.booking_change.rule)) return;
+    const stored = await client.query(
+        `INSERT INTO chat_event_changes (booking_id, before, after, changed_by_user_id, changed_at) VALUES ($1, $2, $3, $4, clock_timestamp()) RETURNING id`,
+        [after.id, JSON.stringify(left), JSON.stringify(right), positiveId(actor?.id)]);
     await require('../eventBus').publishInTransaction(client, 'booking.card_changed', {
-        booking_id: after.id, business_context: after.business_context,
-        changed_by_user_id: positiveId(actor?.id), changed_at: Date.now(), before: left, after: right
+        booking_id: after.id, business_context: after.business_context, change_id: Number(stored.rows[0].id)
     }, 'booking', after.id, `booking_card_changed_${after.id}_${crypto.randomUUID()}`);
 }
 
@@ -103,11 +108,15 @@ async function applyBookingChange(payload, event, deps = {}) {
         const applied = await client.query('SELECT id FROM chat_event_cards WHERE booking_id = $1 AND $2 = ANY(event_keys)',
             [payload.booking_id, eventKey]);
         if (applied.rows[0]) return [applied.rows[0].id];
+        // Taken in the same transaction that writes the card, so a failed attempt finds it again.
+        const stored = (await client.query('DELETE FROM chat_event_changes WHERE id = $1 AND booking_id = $2 RETURNING *',
+            [positiveId(payload.change_id), payload.booking_id])).rows[0];
+        if (!stored) return [];
         const booking = await loadEventBooking(client, payload.booking_id);
         if (isCancelled(booking) || isQaBooking(booking)) return [];
-        const change = await describeChange(client, payload.before, payload.after);
+        const change = await describeChange(client, stored.before, stored.after);
         const current = await openCard(client, booking.id, 'booking_change');
-        const changedAt = new Date(Number(payload.changed_at) || Date.now());
+        const changedAt = new Date(stored.changed_at);
         const unseen = current && (await client.query(
             'SELECT 1 FROM chat_event_card_people WHERE card_id = $1 AND required AND seen_at IS NULL LIMIT 1', [current.id])).rows.length > 0;
         const recent = current && changedAt - new Date(current.changed_at) < MERGE_WINDOW_MS;
@@ -116,7 +125,7 @@ async function applyBookingChange(payload, event, deps = {}) {
         const base = current && (recent || unseen) ? current.changes : {};
         const changes = late ? mergeChanges(change, base) : mergeChanges(base, change);
         const visible = Object.keys(changes).length > 0;
-        const author = positiveId(payload.changed_by_user_id);
+        const author = positiveId(stored.changed_by_user_id);
         const newest = late ? new Date(current.changed_at) : changedAt;
         const due = dueAt(newest, booking.starts_at);
         if (current && (!visible || recent)) {
@@ -148,12 +157,16 @@ async function applyKitchenReady(payload, event, deps = {}) {
         await lockBooking(client, payload.booking_id);
         const booking = await loadEventBooking(client, payload.booking_id);
         if (isCancelled(booking) || isQaBooking(booking)) return null;
-        const current = await openCard(client, booking.id, 'kitchen_ready', payload.serving_time);
+        const mark = (await client.query(
+            'SELECT serving_time, ready_by_user_id FROM kitchen_ready_marks WHERE id = $1 AND booking_id = $2 AND ready_at IS NOT NULL',
+            [positiveId(payload.mark_id), booking.id])).rows[0];
+        if (!mark) return null; // taken back before the card was made
+        const current = await openCard(client, booking.id, 'kitchen_ready', mark.serving_time);
         if (current) return current.id;
         const created = await client.query(
             `INSERT INTO chat_event_cards (booking_id, kind, serving_time, changed_by_user_id, event_keys)
              VALUES ($1, 'kitchen_ready', $2, $3, ARRAY[$4]) RETURNING id`,
-            [booking.id, payload.serving_time, positiveId(payload.ready_by_user_id), `queue:${event.id}`]);
+            [booking.id, mark.serving_time, mark.ready_by_user_id, `queue:${event.id}`]);
         return created.rows[0].id;
     });
     if (!cardId) return;
@@ -162,9 +175,14 @@ async function applyKitchenReady(payload, event, deps = {}) {
 }
 
 async function runCardAction(action, payload, event) {
-    if (action.card === 'booking_change') return applyBookingChange(payload, event);
-    if (action.card === 'kitchen_ready') return applyKitchenReady(payload, event);
-    throw new Error(`Unknown event card: ${action.card}`);
+    const apply = { booking_change: applyBookingChange, kitchen_ready: applyKitchenReady }[action.card];
+    if (!apply) throw new Error(`Unknown event card: ${action.card}`);
+    try {
+        await apply(payload, event);
+    } catch (error) {
+        // The queue shows this text to every login, and a database message may quote a value of the event.
+        throw new Error(`Event card failed: ${error.code || error.name}${error.table ? ` in ${error.table}` : ''}`);
+    }
 }
 
 /** The active chat of an event, or null. Never created here: the manager decides whether there is one. */
@@ -528,10 +546,12 @@ async function checkChatEventCards(deps = {}) {
     await refreshOpenCards(db);
     await createUnseenTasks(db);
     await closeNeedlessTasks(db);
+    // Changes whose event was never applied, for example because the card was switched off meanwhile.
+    await db.query(`DELETE FROM chat_event_changes WHERE changed_at < NOW() - interval '7 days'`);
 }
 
 module.exports = {
-    RULE_CODES, announceBooking, announceBookingSoon, announceCard, applyBookingChange, applyKitchenReady, checkChatEventCards,
-    deliverCard, dueAt, eventView, isQaBooking, loadCardBooking, loadChannelBooking, loadCardRules, markSeen, mergeChanges, queueBookingCardChange,
+    KINDS, RULE_CODES, announceBooking, announceBookingSoon, announceCard, applyBookingChange, applyKitchenReady, checkChatEventCards,
+    deliverCard, dueAt, eventView, isQaBooking, isRuleActive, loadCardBooking, loadChannelBooking, loadCardRules, markSeen, mergeChanges, queueBookingCardChange,
     runCardAction, setCardRule, viewCards, viewChannelEvent
 };

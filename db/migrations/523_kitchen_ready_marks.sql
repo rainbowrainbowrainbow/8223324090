@@ -3,6 +3,8 @@
 -- ROLLBACK: Restore the previous application; it ignores the table. Keep the table, it records when the kitchen was ready.
 
 CREATE TABLE IF NOT EXISTS kitchen_ready_marks (
+    -- The only thing an event says about a mark.
+    id BIGSERIAL NOT NULL UNIQUE,
     booking_id VARCHAR(50) NOT NULL,
     serving_time VARCHAR(5) NOT NULL,
     ready_at TIMESTAMPTZ,

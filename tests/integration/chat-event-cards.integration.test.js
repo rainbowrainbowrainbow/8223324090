@@ -8,7 +8,7 @@ const { WebSocket } = require('ws');
 const { createEventCardFixture, SECRET, future, menu, until, pause } = require('../helpers/chat-event-cards-fixture');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true';
-const ROLES = ['waiter', 'animator', 'cook', 'cleaning', 'manager', 'admin', 'art_director', 'security', 'reception'];
+const ROLES = ['waiter', 'animator', 'cook', 'cleaning', 'manager', 'admin', 'art_director', 'security', 'reception', 'dishwasher'];
 
 test('event cards of the chat', { skip: !enabled }, async t => {
     const f = await createEventCardFixture([...ROLES, 'waiter', 'animator'], { offDuty: ['manager', 'admin', 'art_director', ROLES.length] });
@@ -49,6 +49,9 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         await change(id, { room: 'ROOM_B' });
         await relayed(id);
         assert.deepEqual(await openCards(id), []);
+        assert.deepEqual((await db.query("SELECT event_type FROM outbox_events WHERE aggregate_id = $1 AND event_type = 'booking.card_changed'", [id])).rows, [],
+            'a switched-off card leaves no event');
+        assert.deepEqual((await db.query('SELECT 1 FROM chat_event_changes WHERE booking_id = $1', [id])).rows, []);
     });
 
     for (const code of ['chat_card_booking_changed', 'chat_card_unseen_task', 'chat_card_kitchen_ready']) await rule(code, true);
@@ -288,6 +291,40 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         const after = mine(await queue(people.cook));
         assert.deepEqual([after.time, Boolean(after.readyAt)], ['15:20', true]);
         assert.equal((await see(people.waiter, card.id)).servingTime, '15:20');
+    });
+
+    // The event queue can be read by every login, so what changed must never travel through it.
+    await t.test('what changed stays in the closed tables: not in events, logs or anything else', async () => {
+        const id = await addBooking();
+        await change(id, { room: 'ROOM_B', price: 987654, extra_data: JSON.stringify(menu(2, 'SYNTHETIC_HIDDEN_DISH')) });
+        const card = await until(async () => { const row = await cardOf(id); return row?.synced_at && row; }, 'the card');
+        await relayed(id);
+        const hidden = /987\s?654|SYNTHETIC_HIDDEN_DISH/;
+        for (const name of ['dishwasher', 'security', 'cleaning', 'reception', 'animator', 'offShift']) {
+            for (const path of ['/api/events?event_type=booking.card_changed&limit=500', '/api/events?limit=500', '/api/events/dead-letter']) {
+                const answer = await api(people[name], 'GET', path);
+                assert.doesNotMatch(JSON.stringify(answer.data), hidden, `${name}: ${path}`);
+            }
+        }
+        const { rows: tables } = await db.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1");
+        const holders = [];
+        for (const { tablename } of tables) {
+            const found = await db.query(`SELECT 1 FROM "${tablename}" AS whole_row WHERE whole_row::text ~ '987.?654|SYNTHETIC_HIDDEN_DISH' LIMIT 1`);
+            if (found.rows.length) holders.push(tablename);
+        }
+        assert.deepEqual(holders, ['bookings', 'chat_event_cards'], 'the booking and the closed card are the only places');
+        assert.equal((await see(people.waiter, card.id)).changes.length, 3, 'who may see it still does');
+    });
+
+    await t.test('a hand-made event cannot write into a card', async () => {
+        const id = await addBooking({ date: today });
+        const publish = (event_type, payload) => api(people.dishwasher, 'POST', '/api/events/publish', { event_type, payload: { booking_id: id, ...payload } });
+        await publish('booking.card_changed', { changed_at: Date.now(), before: { room: 'ROOM_A' }, after: { room: 'SYNTHETIC_FORGED' } });
+        await publish('booking.card_changed', { change_id: 999999999 });
+        await publish('booking.kitchen_ready', { serving_time: '15:00' });
+        await until(async () => (await db.query("SELECT 1 FROM event_queue WHERE payload->>'booking_id' = $1 AND status = 'pending'", [id])).rows.length === 0, 'hand-made events');
+        assert.deepEqual(await openCards(id), []);
+        assert.deepEqual(await openCards(id, 'kitchen_ready'), []);
     });
 
     await t.test('an event of another business never becomes a card', async () => {

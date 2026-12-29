@@ -1,5 +1,5 @@
 -- MIGRATION_KIND: mixed
--- SAFETY: Additive and idempotent. Creates three new tables and three rules that are switched off. No existing row is read, updated or deleted, so nobody gets a message or a task after the release.
+-- SAFETY: Additive and idempotent. Creates four new tables and three rules that are switched off. No existing row is read, updated or deleted, so nobody gets a message or a task after the release.
 -- ROLLBACK: Set is_active = false for the rules chat_card_booking_changed, chat_card_unseen_task and chat_card_kitchen_ready, then restore the previous application. Keep the tables: they hold who has seen which change.
 
 CREATE TABLE IF NOT EXISTS chat_event_cards (
@@ -44,6 +44,17 @@ CREATE TABLE IF NOT EXISTS chat_event_card_people (
     PRIMARY KEY (card_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS chat_event_card_people_user ON chat_event_card_people (user_id, card_id);
+
+-- What one save of a booking changed, until its event is applied to a card. Events are readable for every login,
+-- so they carry only the id of a row here. Never sent to a client.
+CREATE TABLE IF NOT EXISTS chat_event_changes (
+    id BIGSERIAL PRIMARY KEY,
+    booking_id VARCHAR(50) NOT NULL,
+    before JSONB NOT NULL,
+    after JSONB NOT NULL,
+    changed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 INSERT INTO rule_definitions (code, name, trigger_event, conditions, actions, is_active, priority, business_context)
 VALUES

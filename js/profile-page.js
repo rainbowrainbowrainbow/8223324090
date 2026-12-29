@@ -1014,7 +1014,7 @@ async function initProfilePage() {
         if (typeof AppState !== 'undefined') AppState.currentUser = user;
         if (typeof hydrateBusinessOperatingProfile === 'function') await hydrateBusinessOperatingProfile(user);
         if (!user.accessContext || user.accessContext.status === 'ready') {
-            if (!await requireActionPermissions(user)) return;
+            if (typeof requireActionPermissions === 'function' && !await requireActionPermissions(user)) return;
             window.WorkingRole?.hydrate?.();
         }
         currentUserId = user.id;

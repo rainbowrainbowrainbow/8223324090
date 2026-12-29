@@ -55,6 +55,7 @@ window.apiHasStoredAuthSession=()=>true;
 window.apiVerifyToken=async()=>AppState.currentUser;
 window.hydrateBusinessOperatingProfile=async()=>{};
 window.hydrateActionPermissions=async()=>({});
+window.requireActionPermissions=window.hydrateActionPermissions;
 window.enforceCurrentPageAccess=()=>true;
 window.bindLogoutButton=()=>{};
 window.formatPrice=v=>new Intl.NumberFormat('uk-UA',{maximumFractionDigits:2}).format(Number(v))+' ₴';

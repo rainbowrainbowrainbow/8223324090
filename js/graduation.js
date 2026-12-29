@@ -707,9 +707,6 @@
         const detail = document.getElementById('gradMastDetail');
         if (detail) detail.textContent = [graduationEventDate?.split('-').reverse().join('.') || 'Дата не вибрана',
             graduationStartTime, formatDuration(totals.totalDuration), 'Дітей — ' + totals.kids].filter(Boolean).join(' · ');
-        const money = value => Number(value).toLocaleString('uk-UA', {
-            minimumFractionDigits: 2, maximumFractionDigits: 2
-        }) + ' ₴';
 
         let html = `
         <div class="grad-workspace">
@@ -831,15 +828,15 @@
                 ${canViewRevenue ? `
                 <div class="grad-summary-item">
                     <span class="grad-summary-label">У середньому до знижки · 1 дитина</span>
-                    <span class="grad-summary-value">${money(totals.grossTotal / totals.kids)}</span>
+                    <span class="grad-summary-value">${formatPrice(totals.grossTotal / totals.kids)}</span>
                 </div>
                 <div class="grad-summary-item">
                     <span class="grad-summary-label">У середньому після знижки · 1 дитина</span>
-                    <span class="grad-summary-value">${money(totals.totalAll / totals.kids)}</span>
+                    <span class="grad-summary-value">${formatPrice(totals.totalAll / totals.kids)}</span>
                 </div>
                 <div class="grad-summary-item">
                     <span class="grad-summary-label">Разом · ${totals.kids} діт.</span>
-                    <span class="grad-summary-value grad-summary-main">${money(totals.totalAll)}</span>
+                    <span class="grad-summary-value grad-summary-main">${formatPrice(totals.totalAll)}</span>
                 </div>` : ''}
                 <div class="grad-summary-item">
                     <span class="grad-summary-label">⏱️ Тривалість</span>
@@ -2614,9 +2611,12 @@
         renderCurrentTab();
     }
 
+    // Kopecks are shown when there are any: the total on screen is the total that is saved.
     function formatPrice(val) {
-        if (!val) return '0 ₴';
-        return Math.round(val).toLocaleString('uk-UA') + ' ₴';
+        const amount = Math.round((Number(val) || 0) * 100) / 100;
+        return amount.toLocaleString('uk-UA', {
+            minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2
+        }) + ' ₴';
     }
 
     function formatDuration(min) {

@@ -37,6 +37,13 @@ const visibleExecutionSql = `(
         AND COALESCE(event.payload->>'businessContext', ${legacyRuleBusinessSql('booking')}) = ${legacyRuleBusinessSql('booking')}
         AND ${legacyRuleBusinessSql('booking')} = ANY($1::text[]))
 )`;
+// The business of an event: of its stored booking first, else what the event itself says.
+// A booking event of an unknown business stays closed.
+const visibleEventSql = (table, parameter) => `COALESCE(COALESCE(
+    (SELECT ${legacyRuleBusinessSql('booking')} FROM bookings booking
+        WHERE booking.id = COALESCE(${table}.payload->>'booking_id', ${table}.payload->>'bookingId')),
+    ${table}.payload->>'business_context', ${table}.payload->>'businessContext'
+) = ANY(${parameter}::text[]), ${table}.event_type NOT LIKE 'booking.%')`;
 const FINANCIAL_EVENT_TOKENS = new Set([
     'amount', 'billing', 'budget', 'cashflow', 'commission', 'cost', 'debt',
     'discount', 'expense', 'fee', 'finance', 'financial', 'gross', 'income',
@@ -332,16 +339,20 @@ router.post('/publish', requirePlainEventPayload, async (req, res) => {
     }
 });
 
+// The queue holds times, programs and people of every event. No screen reads it: like the rules and
+// their log, it is a tool of whoever manages the system settings.
+const queueAccess = [requireSettingsManagement, checkLegacyRuleScope];
+
 // GET /api/events — list events
-router.get('/', shapeReadOnlyEventRevenueText, async (req, res) => {
+router.get('/', queueAccess, shapeReadOnlyEventRevenueText, async (req, res) => {
     try {
         const { status, event_type, limit: lim } = req.query;
         let query = 'SELECT * FROM event_queue';
-        const conditions = [];
-        const params = [];
+        const params = [req.legacyRuleScope.selectedContexts];
+        const conditions = [visibleEventSql('event_queue', '$1')];
         if (status) { params.push(status); conditions.push(`status = $${params.length}`); }
         if (event_type) { params.push(event_type); conditions.push(`event_type = $${params.length}`); }
-        if (conditions.length) query += ' WHERE ' + conditions.join(' AND ');
+        query += ' WHERE ' + conditions.join(' AND ');
         query += ` ORDER BY created_at DESC LIMIT ${parseInt(lim) || 50}`;
         const result = await pool.query(query, params);
         res.json(result.rows);
@@ -352,7 +363,7 @@ router.get('/', shapeReadOnlyEventRevenueText, async (req, res) => {
 });
 
 // GET /api/events/overview — queue dashboard
-router.get('/overview', checkLegacyRuleScope, shapeReadOnlyEventRevenueText, async (req, res) => {
+router.get('/overview', queueAccess, shapeReadOnlyEventRevenueText, async (req, res) => {
     try {
         const [queue, deadLetter, rules, executions] = await Promise.all([
             pool.query(`SELECT
@@ -393,12 +404,12 @@ router.get('/overview', checkLegacyRuleScope, shapeReadOnlyEventRevenueText, asy
 });
 
 // POST /api/events/:id/retry — retry failed event
-router.post('/:id/retry', async (req, res) => {
+router.post('/:id/retry', queueAccess, async (req, res) => {
     try {
         const queued = await pool.query(
             `SELECT event_type, payload, output, error, last_error, idempotency_key, terminal_reason
-             FROM event_queue WHERE id = $1 AND status = 'failed'`,
-            [req.params.id]
+             FROM event_queue WHERE id = $1 AND status = 'failed' AND ${visibleEventSql('event_queue', '$2')}`,
+            [req.params.id, req.legacyRuleScope.selectedContexts]
         );
         if (queued.rows.length === 0) {
             return res.status(404).json({ error: 'Подію не знайдено або вона не в статусі failed' });
@@ -421,9 +432,11 @@ router.post('/:id/retry', async (req, res) => {
 });
 
 // GET /api/events/dead-letter — dead letter queue
-router.get('/dead-letter', shapeReadOnlyEventRevenueText, async (req, res) => {
+router.get('/dead-letter', queueAccess, shapeReadOnlyEventRevenueText, async (req, res) => {
     try {
-        const result = await pool.query('SELECT * FROM event_dead_letter ORDER BY moved_at DESC LIMIT 50');
+        const result = await pool.query(`SELECT * FROM event_dead_letter
+            WHERE ${visibleEventSql('event_dead_letter', '$1')}
+            ORDER BY moved_at DESC LIMIT 50`, [req.legacyRuleScope.selectedContexts]);
         res.json(result.rows);
     } catch (err) {
         log.error('Dead letter error', err);

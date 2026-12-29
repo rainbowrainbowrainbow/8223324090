@@ -1488,8 +1488,30 @@ async function run() {
         // The worker's trampoline row renders only while that department group is expanded.
         const showDualTrampolineRef = async () => {
             const toggle = page.locator('#scheduleBody [data-schedule-group-toggle="trampoline"]');
-            if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+            // The table may be drawn again right after the toggle is read, so look until the block is there.
+            const until = Date.now() + 15_000;
+            while (!await dualTrampolineRef.isVisible() && Date.now() < until) {
+                if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+                await dualTrampolineRef.waitFor({ timeout: 1_000 }).catch(() => {});
+            }
             await dualTrampolineRef.waitFor();
+        };
+        // The whole cell is a button, so Playwright accepts a click anywhere in it. While the row still moves, the click
+        // lands beside the block and opens the day plan instead of the card. Click once the block itself is under the point.
+        const clickDualTrampolineRef = async () => {
+            await showDualTrampolineRef();
+            await dualTrampolineRef.scrollIntoViewIfNeeded();
+            await page.waitForFunction(selector => new Promise(resolve => {
+                const place = () => {
+                    const node = document.querySelector(selector);
+                    const box = node?.getBoundingClientRect();
+                    const hit = box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                    return hit && node.contains(hit) ? `${box.x}:${box.y}:${box.width}:${box.height}` : null;
+                };
+                const first = place();
+                setTimeout(() => resolve(first !== null && first === place()), 200);
+            }), `#scheduleBody [data-schedule-staff-row="${dual.id}"][data-schedule-department="trampoline"] [data-schedule-freelance-ref="${target.id}"]`);
+            await dualTrampolineRef.click();
         };
         for (const [route, width] of [['/staff', 1440], ['/staff', 320]]) {
             await setWidth(width);
@@ -1499,7 +1521,7 @@ async function run() {
             assert.equal(await dualBlock.count(), 0);
             await showDualTrampolineRef();
             assert.equal(await dualTrampolineRef.count(), 1);
-            await dualTrampolineRef.click();
+            await clickDualTrampolineRef();
             await openFreelanceDayPlan();
             assert.equal(await page.locator('#schSegmentsList .is-active').getAttribute('data-segment-id'), String(target.id));
             await assertFits();
@@ -1549,8 +1571,7 @@ async function run() {
         await page.waitForFunction(() => document.querySelector('#schModalOverlay')?.contains(document.activeElement));
         await page.keyboard.press('Escape');
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
-        await showDualTrampolineRef();
-        await dualTrampolineRef.click();
+        await clickDualTrampolineRef();
         await openFreelanceDayPlan();
         const scheduleStatus = page.locator('#schStatus');
         await selectScheduleStatus(page, 'dayoff');
@@ -1585,8 +1606,7 @@ async function run() {
             (staff_id, record_date, clock_in, status, business_context)
             VALUES ($1, $2, ($2::date + time '09:00') AT TIME ZONE 'Europe/Kyiv', 'present', 'event_genix')`,
         [dual.id, future]);
-        await showDualTrampolineRef();
-        await dualTrampolineRef.click();
+        await clickDualTrampolineRef();
         await openFreelanceDayPlan();
         await openPeriod(cards.nth(1));
         await cancelButton.press('Enter');

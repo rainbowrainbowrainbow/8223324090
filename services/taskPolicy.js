@@ -140,23 +140,40 @@ function inTaskTeamScope(user, task = {}) {
     return Array.isArray(ids) && ownerId > 0 && ids.includes(ownerId);
 }
 
-function buildTaskVisibilityScope(user, params, alias = 't') {
-    const perms = getPermissions(user);
-
+// Everybody who is personally on the task: executor, observer, co-assignee.
+function buildTaskParticipantMatches(user, params, alias) {
     const userId = normalizeUserId(user);
     const tokenRefs = userNameTokens(user).map(token => pushParam(params, token));
     const legacyMatch = buildLegacyOwnerMatch(alias, tokenRefs);
     const typedOwnMatch = userId ? `${alias}.owner_user_id = ${pushParam(params, userId)}` : 'FALSE';
     const observerMatch = buildTaskObserverMatch(user, params, alias);
     const coAssigneeMatch = buildTaskCoAssigneeMatch(user, params, alias);
-    const ownMatch = `(${typedOwnMatch} OR ${legacyMatch})`;
-    const ownOrObserverMatch = `(${typedOwnMatch} OR ${legacyMatch} OR ${observerMatch} OR ${coAssigneeMatch})`;
-    const privacyMatch = `(COALESCE(${alias}.visibility, 'team') = 'team' OR ${ownOrObserverMatch})`;
+    const participantMatch = `(${typedOwnMatch} OR ${legacyMatch} OR ${observerMatch} OR ${coAssigneeMatch})`;
+    return {
+        hasIdentity: Boolean(userId || tokenRefs.length),
+        legacyMatch,
+        observerMatch,
+        coAssigneeMatch,
+        participantMatch,
+        privacyMatch: `(COALESCE(${alias}.visibility, 'team') = 'team' OR ${participantMatch})`
+    };
+}
+
+// The privacy half of buildTaskVisibilityScope, for screens that show the work of the whole
+// team: team tasks stay, a private task is there only for the people who are on it.
+function buildTaskPrivacyMatch(user, params, alias = 't') {
+    return buildTaskParticipantMatches(user, params, alias).privacyMatch;
+}
+
+function buildTaskVisibilityScope(user, params, alias = 't') {
+    const perms = getPermissions(user);
+    const { hasIdentity, legacyMatch, observerMatch, coAssigneeMatch, participantMatch, privacyMatch }
+        = buildTaskParticipantMatches(user, params, alias);
 
     if (perms.taskVisibility === 'all') return `AND ${privacyMatch}`;
 
     if (perms.taskVisibility === 'department') {
-        const userIdRef = pushParam(params, userId || 0);
+        const userIdRef = pushParam(params, normalizeUserId(user) || 0);
         const departmentUsers = buildTaskTeamMemberQuery(user, params, userIdRef);
         return `AND ${privacyMatch} AND (
             ${alias}.owner_user_id = ${userIdRef}
@@ -167,8 +184,8 @@ function buildTaskVisibilityScope(user, params, alias = 't') {
         )`;
     }
 
-    if (!userId && !tokenRefs.length) return 'AND 1 = 0';
-    return `AND ${ownOrObserverMatch}`;
+    if (!hasIdentity) return 'AND 1 = 0';
+    return `AND ${participantMatch}`;
 }
 
 function ownsTask(user, task = {}) {
@@ -337,6 +354,7 @@ module.exports = {
     buildTaskOwnerMatch,
     buildTaskTeamMemberQuery,
     buildTaskTeamScopeFlag,
+    buildTaskPrivacyMatch,
     buildTaskVisibilityScope,
     attachTaskTeamScope,
     inTaskTeamScope,

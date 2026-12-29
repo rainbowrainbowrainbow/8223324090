@@ -26,6 +26,7 @@ const { businessBookingSql, businessBookingIdSql } = require('../services/financ
 const { readReceivedMoney } = require('../services/financeReceivedMoney');
 const { PARK_CONTEXT, getParkWeekLoad } = require('../services/weekLoad');
 const { activeTaskSql, overdueTaskSql } = require('../services/dashboardSignals');
+const { buildTaskPrivacyMatch } = require('../services/taskPolicy');
 const {
     taskCompletedSql,
     taskPeriodDeadlineSql,
@@ -118,6 +119,12 @@ function scopedBookingParams(user, params = [], alias = 'b') {
     const queryParams = [...params];
     const visibility = getVisibleBookingScope(user, queryParams, alias);
     return { params: queryParams, sql: visibility.sql, condition: visibility.condition };
+}
+
+// The Center shows the work of the whole team; a private task only to the people who are on it.
+function visibleTaskParams(user, params, alias) {
+    const taskParams = [...params];
+    return { sql: buildTaskPrivacyMatch(user, taskParams, alias), params: taskParams };
 }
 
 function sendAdmissionTicketError(res, error, operation) {
@@ -317,6 +324,8 @@ router.get('/overview', async (req, res) => {
             };
         }
 
+        const taskScope = visibleTaskParams(req.user, [monthStart, today], 't');
+
         // Run all queries in parallel
         const [
             kpiToday, kpiWeek, kpiMonth,
@@ -335,7 +344,7 @@ router.get('/overview', async (req, res) => {
                 COUNT(*) FILTER (WHERE ${overdueTaskSql('t', '$2::date')}) AS overdue,
                 COUNT(*) FILTER (WHERE ${activeTaskSql('t')} AND (${taskWorkloadDateSql('t', '$2::date')}) = $2::date) AS due_today,
                 COUNT(*) AS total
-                FROM tasks t WHERE ${notRoundTestSql('t')}`, [monthStart, today])
+                FROM tasks t WHERE ${notRoundTestSql('t')} AND ${taskScope.sql}`, taskScope.params)
         ]);
 
         const kpi = {
@@ -854,8 +863,8 @@ router.get('/tasks', async (req, res) => {
     try {
         const { assignee, status } = req.query;
         const today = formatDateISO(getKyivNow());
-        const conditions = [notRoundTestSql('t')];
         const params = [];
+        const conditions = [notRoundTestSql('t'), buildTaskPrivacyMatch(req.user, params, 't')];
 
         if (assignee) {
             params.push(assignee);
@@ -1009,6 +1018,7 @@ router.get('/briefing', async (req, res) => {
         const from = formatDateISO(weekStart);
         const to = formatDateISO(weekEnd);
         const bookingsScope = scopedBookingParams(req.user, [from, to]);
+        const taskScope = visibleTaskParams(req.user, [from, to], 'tasks');
 
         const [bookingsRes, tasksRes, expiringDiscounts, staffRes] = await Promise.all([
             pool.query(`
@@ -1022,13 +1032,13 @@ router.get('/briefing', async (req, res) => {
             pool.query(`
                 SELECT id, title, status, priority, assigned_to, date, deadline
                 FROM tasks
-                WHERE archived_at IS NULL AND ${notRoundTestSql('tasks')}
+                WHERE archived_at IS NULL AND ${notRoundTestSql('tasks')} AND ${taskScope.sql}
                   AND (
                     ${activeTaskSql('tasks')}
                     OR (${taskCompletedSql('tasks')} AND ((date >= $1 AND date <= $2) OR (deadline::date >= $1::date AND deadline::date <= $2::date)))
                   )
                 ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, date
-            `, [from, to]),
+            `, taskScope.params),
             pool.query(`
                 SELECT COALESCE(public_code,code) AS code, name, valid_until
                 FROM discount_codes
@@ -1095,6 +1105,7 @@ router.get('/operations/today', async (req, res) => {
         const yesterday = formatDateISO(yesterdayDate);
         const nowMinutes = now.getHours() * 60 + now.getMinutes();
         const bookingsScope = scopedBookingParams(req.user, [today]);
+        const taskScope = visibleTaskParams(req.user, [today], 'tasks');
 
         const [
             bookingsRes,
@@ -1237,7 +1248,7 @@ router.get('/operations/today', async (req, res) => {
                     business_context
                 FROM tasks
                 WHERE COALESCE(status, 'todo') NOT IN ('done', 'completed', 'cancelled', 'archived')
-                  AND archived_at IS NULL AND ${notRoundTestSql('tasks')}
+                  AND archived_at IS NULL AND ${notRoundTestSql('tasks')} AND ${taskScope.sql}
                   AND (
                     (${taskSafeDateSql('tasks.date')}) = $1::date
                     OR $1::date BETWEEN (${taskPeriodStartSql('tasks')}) AND (${taskPeriodEndSql('tasks')})
@@ -1250,7 +1261,7 @@ router.get('/operations/today', async (req, res) => {
                     COALESCE(deadline, (${taskPeriodDeadlineSql('tasks')}) AT TIME ZONE 'UTC') ASC NULLS LAST,
                     updated_at DESC
                 LIMIT 24
-            `, [today]).catch(err => {
+            `, taskScope.params).catch(err => {
                 log.warn('Operations center tasks read failed', err.message);
                 return { rows: [] };
             }),

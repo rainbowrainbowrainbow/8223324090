@@ -107,6 +107,9 @@
             return shell('kitchen', '<strong>' + (ready ? 'Кухня готова' : 'Кухня ще не готова') + '</strong><p>Видача ' + esc(card.servingTime) +
                 (card.room ? ' · ' + esc(card.room) : '') + '</p>', '<div class="chat-event-actions">' + ABOUT + '</div>', !ready);
         }
+        if (card.kind === 'kitchen_ready' && card.state === 'superseded') {
+            return shell('kitchen', '<p>Кухня натиснула «Готово» ще раз. Новіша картка нижче.</p>', '', true);
+        }
         if (card.state !== 'open') return shell('change', '<p>' + (NOTES[card.state] || NOTES.closed) + '</p>', '', true);
         var event = values(card.event);
         var changed = 'Змінено ' + moment(card.changedAt, now) + (card.changedBy ? ' · ' + esc(card.changedBy) : '');

@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
+const { MAX_RUNNING } = require('../../services/globalMessageSearch');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true';
 
@@ -105,5 +106,29 @@ test('messages in the global search', { skip: !enabled }, async t => {
             lock.release();
         }
         assert.equal((await find(waiter, 'SYNTHSWAN')).length, 1, 'and it works again');
+    });
+
+    await t.test('many searches at once take a few connections, and the rest of the CRM answers', async () => {
+        const lock = await db.connect();
+        try {
+            await lock.query('BEGIN');
+            await lock.query('LOCK TABLE chat_messages IN ACCESS EXCLUSIVE MODE');
+            const many = Promise.all(Array.from({ length: 30 }, () => api(waiter, 'GET', '/api/search/messages?q=SYNTHSWAN')));
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            const { rows: [{ busy }] } = await db.query(
+                "SELECT COUNT(*)::int AS busy FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%SELECT cm.%'");
+            assert.equal(busy, MAX_RUNNING);
+            const started = Date.now();
+            assert.equal((await api(waiter, 'GET', '/api/search?q=SYNTHSWAN')).status, 200);
+            assert.ok(Date.now() - started < 1000, 'the main search does not wait for a connection');
+            const statuses = (await many).map(answer => answer.status);
+            assert.equal(statuses.filter(status => status === 504).length, MAX_RUNNING);
+            assert.equal(statuses.filter(status => status === 503).length, 30 - MAX_RUNNING, 'the others are told soon');
+        } finally {
+            await lock.query('ROLLBACK');
+            lock.release();
+        }
+        const after = await Promise.all(Array.from({ length: 12 }, () => find(waiter, 'SYNTHSWAN')));
+        assert.ok(after.every(hits => hits.length === 1), 'every place is free again, and a short queue is not refused');
     });
 });

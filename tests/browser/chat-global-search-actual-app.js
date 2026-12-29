@@ -76,6 +76,114 @@ async function run() {
         await page.waitForTimeout(300);
         await page.screenshot({ path: path.join(OUTPUT, `01-search-${name}.png`) });
     };
+    // ---- Photos that get their height only after the jump ----
+    const { rows: [album] } = await db.query("INSERT INTO chat_channels (slug, name, is_default, type) VALUES ($1, 'Фото зі свят', false, 'general') RETURNING id", ['photos-' + f.suffix]);
+    for (const person of f.actors) await db.query('INSERT INTO chat_channel_members (channel_id, user_id, last_read_seq) VALUES ($1, $2, 121)', [album.id, person.id]);
+    const { rows: photos } = await db.query(
+        `INSERT INTO chat_messages (channel_id, user_id, seq, content, metadata, created_at)
+         SELECT $1, CASE WHEN n % 2 = 0 THEN $2::int ELSE $3::int END, n, 'Рядок ' || n,
+                CASE WHEN n BETWEEN 50 AND 59 OR n BETWEEN 62 AND 70 OR n BETWEEN 90 AND 120
+                     THEN jsonb_build_object('file', jsonb_build_object('type', 'image', 'name', 'z', 'url', '/images/slow-' || n || '.png')) END,
+                NOW() - make_interval(mins => 300 - n)
+           FROM generate_series(1, 121) n RETURNING id, seq`, [album.id, manager.id, waiter.id]);
+    const target = photos.find(row => Number(row.seq) === 60).id;
+    await db.query('UPDATE chat_messages SET reply_to = $2 WHERE channel_id = $1 AND seq = 121', [album.id, target]);
+    await db.query('INSERT INTO chat_pinned (channel_id, message_id, pinned_by) VALUES ($1, $2, $3)', [album.id, target, manager.id]);
+
+    const photosStillLoading = async (name, page) => {
+        // Every photo waits until the test lets it go; then they come one after another.
+        let held = [];
+        let free = false;
+        await page.route('**/images/slow-*', async route => {
+            if (!free) await new Promise(resolve => held.push(resolve));
+            await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#8ab"/></svg>' }).catch(() => {});
+        });
+        const letGo = async () => {
+            for (let quiet = 0; quiet < 6;) {
+                const next = held.shift();
+                if (next) { next(); quiet = 0; } else quiet += 1;
+                await page.waitForTimeout(next ? 60 : 100);
+            }
+            free = true;
+            await page.waitForTimeout(400);
+        };
+        const feed = page.locator('#chatMessages');
+        const message = page.locator(`#chatMessages .chat-message[data-message-id="${target}"]`);
+        // How far the message is from the middle of the feed.
+        const off = () => message.evaluate(el => {
+            const box = el.getBoundingClientRect();
+            const list = document.getElementById('chatMessages').getBoundingClientRect();
+            return Math.round(Math.abs(box.top + box.height / 2 - list.top - list.height / 2));
+        });
+        const atEnd = () => feed.evaluate(list => list.scrollHeight - list.scrollTop - list.clientHeight);
+        const start = async link => {
+            free = false;
+            held = [];
+            await page.goto(`${f.origin}/chat?channelId=${album.id}${link ? `&messageId=${target}&seq=60` : ''}`, { waitUntil: 'domcontentloaded' });
+            if (!link) { await feed.getByText('Рядок 121').waitFor(); await declineNotifications(page); }
+        };
+        const stays = async what => {
+            await page.locator(`#chatMessages .chat-message[data-message-id="${target}"].search-highlight`).waitFor();
+            await letGo();
+            assert.ok(await feed.evaluate(list => [...list.querySelectorAll('img[src*="slow-"]')].filter(img => img.naturalHeight).length) > 5, 'photos did load');
+            const far = await off();
+            if (far > 3) await page.screenshot({ path: path.join(OUTPUT, `failed-photos-${name}.png`) });
+            assert.ok(far <= 3, `${name}, ${what}: the message is ${far} px from the middle`);
+        };
+        for (let turn = 0; turn < 3; turn += 1) { await start(true); await stays('a link'); }
+        await page.screenshot({ path: path.join(OUTPUT, `07-photos-${name}.png`) });
+        await start(false);
+        await feed.locator(`[data-reply-to="${target}"]`).first().click();
+        await stays('a quote');
+        await start(false);
+        await page.locator('#chatPinnedText').click();
+        await page.locator(`.chat-pinned-item[data-message-id="${target}"] [data-pinned-jump]`).click();
+        await stays('a pinned message');
+        console.log(`PASS ${name}: a jump holds its message while photos load`);
+
+        // Whoever scrolls is not brought back.
+        await start(true);
+        await message.waitFor();
+        await page.waitForTimeout(900);
+        assert.ok(await off() <= 3, 'reached before any photo');
+        const box = await feed.boundingBox();
+        const middle = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+        if (name === '390') {
+            const session = await page.context().newCDPSession(page);
+            const finger = (type, y) => session.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: middle.x, y }] });
+            const from = Math.round(box.y + 60);
+            await finger('touchStart', from);
+            for (let moved = 20; moved <= 420; moved += 20) { await finger('touchMove', from + moved); await page.waitForTimeout(16); }
+            await finger('touchEnd');
+        } else {
+            await page.mouse.move(middle.x, middle.y);
+            await page.mouse.wheel(0, -500);
+        }
+        await page.waitForTimeout(300);
+        assert.ok(await off() > 300, 'the person went up, ' + await off());
+        await letGo();
+        assert.ok(await off() > 300, 'and stays where they went');
+
+        // A list moved with no wheel and no touch at all, as a screen reader does it.
+        await start(true);
+        await message.waitFor();
+        await page.waitForTimeout(900);
+        await feed.evaluate(list => list.scrollBy({ top: -500, behavior: 'instant' }));
+        await page.waitForTimeout(200);
+        await letGo();
+        assert.ok(await off() > 300, 'the same with no wheel and no touch');
+
+        // Going to the end lets the message go, and the end holds as before.
+        await start(true);
+        await message.waitFor();
+        await page.waitForTimeout(900);
+        await page.locator('#chatScrollBottom').click();
+        await letGo();
+        assert.ok(await atEnd() < 8, 'the end stays the end, off by ' + await atEnd());
+        console.log(`PASS ${name}: a person who scrolls or goes to the end is left there`);
+        await page.context().close();
+    };
+
     try {
         for (const [name, viewport, mobile, dark] of [['390', { width: 390, height: 844 }, true, false], ['1280-dark', { width: 1280, height: 800 }, false, true]]) {
             const page = await open(viewport, mobile, dark);
@@ -169,6 +277,9 @@ async function run() {
             assert.deepEqual(await hits.locator('.search-result-title').allTextContents(), ['Полуниця є, вершки теж.']);
             console.log(`PASS ${name}: slow, failed, silent and late chats leave the rest in place`);
             await page.context().close();
+        }
+        for (const [name, viewport, mobile] of [['390', { width: 390, height: 844 }, true], ['1280', { width: 1280, height: 800 }, false]]) {
+            await photosStillLoading(name, await open(viewport, mobile, false));
         }
         assert.deepEqual(errors, [], 'no errors on the pages');
     } finally {

@@ -10,6 +10,9 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const LIMIT = 5;
 // Longer than this is not worth waiting for: the database stops, and the page says that the chats did not answer.
 const TIMEOUT_MS = 4000;
+// This search reads whole chats, and the connections to the database are shared with the rest of the CRM.
+const MAX_RUNNING = 3;
+const TURN_MS = 2000;
 const BEFORE = 30;
 const LENGTH = 120;
 const DATE = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: 'numeric', month: 'short', year: 'numeric' });
@@ -29,9 +32,39 @@ function messageHref(message) {
     return `/chat?${params}`;
 }
 
+let running = 0;
+const waiting = [];
+
+/** Runs at most MAX_RUNNING searches at once. The others wait a little for their turn. */
+async function inTurn(work, waitMs = TURN_MS) {
+    if (running < MAX_RUNNING) running += 1;
+    else {
+        // Whoever finishes hands over the place, so `running` stays as it is.
+        await new Promise((resolve, reject) => {
+            const turn = () => { clearTimeout(timer); resolve(); };
+            const timer = setTimeout(() => {
+                waiting.splice(waiting.indexOf(turn), 1);
+                reject(Object.assign(new Error('Too many searches in chats'), { code: 'SEARCH_BUSY' }));
+            }, waitMs);
+            waiting.push(turn);
+        });
+    }
+    try {
+        return await work();
+    } finally {
+        const next = waiting.shift();
+        if (next) next();
+        else running -= 1;
+    }
+}
+
 /** The chats are of the Park only; whoever has no chat gets nothing, whatever was asked. */
 async function searchOwnMessages(db, user, query, businessContext) {
     if (businessContext !== DEFAULT_BUSINESS_CONTEXT) return [];
+    return inTurn(() => findOwnMessages(db, user, query));
+}
+
+async function findOwnMessages(db, user, query) {
     const userId = user.id || user.userId;
     const allowed = await require('./parkChatAccess').loadReadableParkChatChannelIds(db, user);
     if (!allowed.size) return [];
@@ -58,4 +91,4 @@ async function searchOwnMessages(db, user, query, businessContext) {
     });
 }
 
-module.exports = { excerpt, messageHref, searchOwnMessages };
+module.exports = { MAX_RUNNING, excerpt, inTurn, messageHref, searchOwnMessages };

@@ -16,7 +16,8 @@ about members, the moderator) makes no sound, no banner and no push. It is not i
   automatic message mentions anybody.
 - «Кухня готова», for the people its card is for (`chat_event_card_people`): there is no task and no reminder behind it. Not for
   the person who pressed «Готово» and not for the rest of the chat. The live event goes in two copies, only the copy of the
-  called people has no `automatic`. The coordinator decided this on 2026-12-29; it is easy to change.
+  called people has no `automatic`. «Готово» taken back and pressed
+  again is a new call and rings again; a double press or a repeated event is not. The coordinator decided this on 2026-12-29; it is easy to change.
 - Personal chats, the cards of the conversation «CRM» and the answers of the assistant to a question.
 
 ## What stays quiet on purpose

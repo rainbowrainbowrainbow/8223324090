@@ -208,6 +208,14 @@ async function run() {
         assert.doesNotMatch(await cook.locator('.chat-event-sheet').innerText(), /₴|Піратська|\+380/);
         await waiter.getByText('Кухня ще не готова').waitFor();
         pass('«Готово» is one state in the queue, the sheet and the card');
+        await cook.locator('.chat-event-sheet[open]').getByRole('button', { name: 'Готово', exact: true }).tap();
+        await waiter.getByText('Кухня натиснула «Готово» ще раз. Новіша картка нижче.').waitFor({ timeout: 20000 });
+        await ready.waitFor();
+        assert.equal(await ready.count(), 1, 'one card says ready, the older one points to it');
+        await ready.scrollIntoViewIfNeeded();
+        await shot(waiter, '13b-kitchen-again-390');
+        await fits(waiter, 'kitchen card again');
+        pass('«Готово» pressed again after it was taken back brings a new card');
 
         // ---- A cancelled event says only that ----
         await db.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [booking]);

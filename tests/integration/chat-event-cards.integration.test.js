@@ -294,7 +294,9 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         assert.equal(moved.status, 200, JSON.stringify(moved.data));
         const after = mine(await queue(people.cook));
         assert.deepEqual([after.time, Boolean(after.readyAt)], ['15:20', true]);
-        assert.equal((await see(people.waiter, card.id)).servingTime, '15:20');
+        await relayed(id);
+        assert.equal((await see(people.waiter, card.id)).state, 'superseded');
+        assert.equal((await see(people.waiter, (await cardOf(id, 'kitchen_ready')).id)).servingTime, '15:20');
     });
 
     await t.test('«Кухня готова» counts and rings for its people, not for who pressed; a change stays quiet', async () => {
@@ -335,6 +337,51 @@ test('event cards of the chat', { skip: !enabled }, async t => {
             const gone = await until(() => events[name].find(event => event.type === 'chat:delete' && Number(event.payload.messageId) === Number(message.message_id)), 'deleted for ' + name);
             assert.equal(gone.payload.automatic, quiet[name], name + ': only who counted it takes it off');
         }
+    });
+
+    await t.test('«Готово» taken back and pressed again rings again; a double press and a repeated event do not', async () => {
+        const id = await addBooking({ date: today, time: '17:00' });
+        const chat = Number(await addEventChat(id, [people.manager, people.reception]));
+        const events = await listen(people.reception, chat);
+        const serving = (await api(people.manager, 'GET', '/api/chat-cards/channel/' + chat)).data.event.servings[0];
+        const press = async ready => assert.equal((await api(people.manager, 'PUT', `/api/chat-cards/channel/${chat}/ready`, { key: serving.key, ready })).status, 200);
+        const posted = async () => (await db.query(
+            `SELECT message.message_id, card.id, card.close_reason FROM chat_event_card_messages message JOIN chat_event_cards card ON card.id = message.card_id
+              WHERE card.booking_id = $1 AND card.kind = 'kitchen_ready' AND message.channel_id = $2 ORDER BY message.message_id`, [id, chat])).rows;
+        const rung = () => events.filter(event => event.type === 'chat:message' && event.payload.message?.metadata?.card?.kind === 'kitchen_ready' && !event.payload.message.automatic).length;
+        const unread = async () => (await api(people.reception, 'GET', '/api/chat/channels')).data.find(row => Number(row.id) === chat).unreadCount;
+        const settled = async count => {
+            await until(async () => (await posted()).length === count && rung() === count, `${count} kitchen messages`);
+            await relayed(id);
+            await pause(300);
+            assert.deepEqual([(await posted()).length, rung(), await unread()], [count, count, count]);
+        };
+        const again = async () => {
+            const { rows: [event] } = await db.query(`SELECT q.id, o.payload FROM outbox_events o JOIN event_queue q ON q.idempotency_key = o.idempotency_key
+                WHERE o.aggregate_id = $1 AND o.event_type = 'booking.kitchen_ready' ORDER BY o.id LIMIT 1`, [id]);
+            await require('../../services/chatCards/cards').applyKitchenReady(event.payload, event, { db });
+        };
+        await Promise.all([press(true), press(true)]);
+        await settled(1);
+        await press(true);
+        await again();
+        await settled(1);
+
+        await press(false);
+        await press(true);
+        await settled(2);
+        const [first, second] = await posted();
+        assert.deepEqual([first.close_reason, second.close_reason], ['superseded', null]);
+        assert.deepEqual([(await see(people.reception, first.id)).state, (await see(people.reception, second.id)).state], ['superseded', 'ready']);
+        // The event of the first press comes once more after the second one.
+        await again();
+        await press(true);
+        await settled(2);
+
+        await press(false);
+        await relayed(id);
+        assert.equal((await see(people.reception, second.id)).state, 'withdrawn');
+        assert.equal(rung(), 2, 'taking it back is silent');
     });
 
     await t.test('an event cancelled and brought back the same day has no old «Готово»', async () => {

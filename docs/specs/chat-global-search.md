@@ -12,6 +12,10 @@ Owner, idea 37 of «Чат як Telegram»: first what matters more, the rest as
 - Customers and bookings never wait for the chats: they are shown at once, «Шукаю в чатах…» holds the place of the last block.
   The database stops the question after 4 seconds, the page after 6. Then, or after an error, the block says that the chats did
   not answer and offers to ask again. An answer to an older question is dropped.
+- At most three such searches run at once in one server process; the others wait up to 2 seconds for a turn and then get 503, which
+  the page shows as «Чати зараз не відповіли». The connections to the database are shared with the rest of the CRM.
+- The opened message stays in the middle while photos around it load. The same holds for a link, a quote, a pinned message and
+  the next mention (`_jumpToMessage`). It ends as soon as the person scrolls, sends something or goes to the end.
 - Measured locally with 300,000 messages in 20 chats of one person: the rest about 0.01 s, the chats 0.6 to 1.7 s.
 
 Check: `npm run test:integration:chat-global-search`, `npm run test:browser:chat-global-search`.

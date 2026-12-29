@@ -201,8 +201,9 @@ router.get('/messages', async (req, res) => {
         res.json({ messages: await searchOwnMessages(pool, req.user, q, businessContext), query: q });
     } catch (err) {
         const late = err.code === '57014';
+        const busy = err.code === 'SEARCH_BUSY';
         log.error('Search in messages failed:', late ? 'took too long' : err.message);
-        res.status(late ? 504 : 500).json({ error: 'Search in messages failed' });
+        res.status(late ? 504 : busy ? 503 : 500).json({ error: 'Search in messages failed' });
     }
 });
 

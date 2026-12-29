@@ -20,7 +20,11 @@ const ROOT = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const PAGES = fs.readdirSync(ROOT).filter(name => name.endsWith('.html'));
 const PNG = `data:image/png;base64,${Buffer.from('89504e470d0a1a0a00', 'hex').toString('base64')}`;
-const FIRST_COMPANY = /Закревськ|ПАРК\b|Парк Розваг|w841e2emn0|nattussi|753.?553|75.35.53|EGen_Park|banquet-logo|logo_element/;
+// Any letter case, and «_» or «-» where a hashtag or an address has no space. «\b» does not know Cyrillic letters.
+const FIRST_COMPANY = /закревськ|zakrevsk|(?<!\p{L})парк(?!\p{L})|w841e2emn0|nattussi|753.?553|75.35.53|EGen_Park|banquet-logo|logo_element/iu;
+// The plain word also names a kind of business here, or belongs to the cash desk: listed in docs/specs/company-card.md.
+const WORD_STAYS = new Set(['cashier-payments.html', 'index.html', 'reports.html']);
+const firstCompanyIn = (name, html) => FIRST_COMPANY.exec(WORD_STAYS.has(name) ? html.replace(/(?<![\p{L}])парк(?![\p{L}_ ]*закревськ)(?!\p{L})/giu, '') : html)?.[0];
 const OTHER = { name: 'Агенція <Веселка>', address: 'вул. Прикладна 1', phone: '000 111', website: 'veselka.example', email: 'a@veselka.example', clarityId: 'abc123xyz' };
 
 function settings(initial = {}) {
@@ -83,7 +87,7 @@ test('another company sees nothing of the first one on pages, prints and message
     await card.saveCompanyCard(db, { ...OTHER, logo: PNG });
     for (const name of PAGES) {
         const html = renderVersionedHtml(read(name));
-        assert.doesNotMatch(html, FIRST_COMPANY, name);
+        assert.equal(firstCompanyIn(name, html), undefined, name);
         assert.doesNotMatch(html, /<!-- company:/, name);
     }
     assert.doesNotMatch(JSON.stringify([businessContextCatalog(), venue(), catalogPages(), inviteConfig(), card.companyTexts()]), FIRST_COMPANY);
@@ -105,7 +109,7 @@ test('empty fields are left out and Clarity needs an own code', async () => {
     for (const name of PAGES) {
         const html = renderVersionedHtml(read(name));
         assert.ok(!html.includes('clarity.ms'), name);
-        assert.doesNotMatch(html, FIRST_COMPANY, name);
+        assert.equal(firstCompanyIn(name, html), undefined, name);
     }
     assert.doesNotMatch(catalogPages(), /📞/);
     assert.deepEqual(inviteConfig().location.rows, []);
@@ -155,13 +159,13 @@ test('a page already served is rendered again after the card changes', async t =
 
 test('company data lives only in the settings and in one server file', () => {
     // Named in docs/specs/company-card.md: chat is the next step, the rest needs the owner's approval.
-    const later = new Set(['js/chat-page.js', 'js/graduation.js', 'routes/graduation.js', 'services/graduationDiplomas.js', 'routes/finance.js']);
+    const later = new Set(['js/chat-page.js', 'js/graduation.js', 'routes/graduation.js', 'services/graduationDiplomas.js', 'services/graduationBusinessReadiness.js', 'routes/finance.js']);
     const files = [...PAGES, ...['js', 'js/components', 'services', 'routes', 'lib', 'middleware'].flatMap(dir =>
         fs.readdirSync(path.join(ROOT, dir)).filter(name => name.endsWith('.js')).map(name => `${dir}/${name}`)), 'server.js'];
     // Some files write Cyrillic as \\uXXXX.
     const decoded = file => read(file).replace(/\\u([0-9a-f]{4})/gi, (_match, code) => String.fromCharCode(parseInt(code, 16)));
     const found = files.filter(file => !later.has(file)
-        && /Закревськ|Таймлайн ПАРК|w841e2emn0|nattussi|0800 75 35 53|EGen_Park/.test(decoded(file)));
+        && (decoded(file).includes('Таймлайн ПАРК') || /закревськ|zakrevskogo|Бізнес: Парк|\|\| 'Парк'|w841e2emn0|nattussi|0800 75 35 53|EGen_Park/iu.test(decoded(file))));
     assert.deepEqual(found, []);
     const readers = files.filter(file => read(file).includes('firstCompanyTexts'));
     assert.deepEqual(readers, ['services/companyCard.js']);

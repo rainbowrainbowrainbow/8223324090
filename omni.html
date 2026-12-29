@@ -2982,7 +2982,7 @@
             if (activeViewFilter === 'mine') params.set('mine', 'true');
             if (activeViewFilter === 'reply') params.set('needsReply', 'true');
             if (searchQuery) params.set('search', searchQuery);
-            $('omniBusinessLabel').textContent = 'Бізнес: ' + ({ event_genix: 'Парк', dar: 'Дар', maysternya_doli: 'Майстерня долі', crm: 'CRM продажі' }[context] || context);
+            $('omniBusinessLabel').textContent = 'Бізнес: ' + ({ event_genix: window.CrmCompany?.shortName || 'Компанія', dar: 'Дар', maysternya_doli: 'Майстерня долі', crm: 'CRM продажі' }[context] || context);
             if (!conversations.length) renderConversations();
             const res = await api('/conversations?' + params);
             if (requestSeq !== conversationsRequestSeq || epoch !== workspaceEpoch || context !== getOmniBusinessContext()) return;
@@ -3958,7 +3958,7 @@
 
         function omniBusinessContextLabel() {
             const context = getOmniBusinessContext();
-            const labels = { event_genix: 'Парк' };
+            const labels = { event_genix: window.CrmCompany?.shortName || 'Компанія' };
             return labels[context] || context.replace(/[_-]+/g, ' ');
         }
 

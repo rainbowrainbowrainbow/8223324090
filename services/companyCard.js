@@ -93,6 +93,8 @@ function companyTexts(card) {
         postSign: name,
         marketerOf: `компанії ${quoted}, яка проводить дитячі свята`,
         hashtag: `#${name.replace(/[^\p{L}\p{N}_]/gu, '')}`,
+        hashtagHint: `#${name.replace(/[^\p{L}\p{N}_]/gu, '')}`,
+        departmentTo: '',
         // The seasonal pictures of certificates and catalog covers have the first business's sign drawn in.
         seasonArt: false,
         receiptBot: ''

@@ -27,7 +27,8 @@ Holders of `manage_settings` in Park's own settings, as with the company working
 | Printed: auto catalogs, saved catalogs, public catalog link, certificate picture, banquet sheet on screen and PDF | `services/autoCatalog.js`, `js/designs-page.js`, `services/publicCatalogPage.js`, `js/certificate-preview.js`, `services/banquetSummary.js`, `services/banquetSummaryPdf.js`, `js/booking-summary-page.js` |
 | Guest invitation | `js/invite-config.js` |
 | Telegram texts and prompts | `services/bot.js`, `services/report-bot.js`, `services/guardian.js`, `routes/telegram.js`, `js/settings.js` |
-| Post drafts and prompt | `routes/content.js`, `lib/marketing-agent.js`, `content.html` |
+| Post drafts, hashtag hints and prompt | `routes/content.js`, `lib/marketing-agent.js`, `content.html` |
+| Business label in communications | `omni.html` |
 | Privacy policy, terms, data deletion | the three pages |
 | Settings: section "Company" next to the working hours | `index.html`, `js/settings.js`, `routes/settings.js` |
 
@@ -39,6 +40,7 @@ Holders of `manage_settings` in Park's own settings, as with the company working
 - the application address `eventgenix.app` in the install page, its QR code, the push check and secret Santa links; the notice that catalogs belong to Park in `services/businessModuleRegistry.js`;
 - animator names in `js/settings.js` and `index.html`; fallback programs and costumes in browser code;
 - the internal word «ПАРК» in the cash desk (red) and in refusal messages such as `middleware/businessScopeGuard.js`;
+- the word «Парк» as a kind of business or an internal label: timeline modes (`index.html`, `js/timeline-context.js`, `js/timeline-settings-page.js`, `js/settings.js`), the report template and the stored hashtag «СШ-Парк» (`reports.html`, `js/reports-page.js`), task context «Робота: Парк» (`js/my-day-impact-icons.js`, `services/myDayImpactCatalog.js`), the lead note (`routes/leads.js`), the `park` key in `js/dashboard-widgets/registry.js` and `js/global-task-timer.js`, location rounds (`js/location-round.js`, `js/round-settings.js`, `services/locationRoundReminders.js`), sound and search hints, the pinata source in a booking (`js/booking.js`), the brand guide (`js/guidebook-materials.js`), access names and refusals about staff accounts;
 - artwork: own certificate backgrounds and catalog covers (another company gets plain ones, because the present pictures carry the first business's sign), seasonal mascots;
 - the training seed, sales scripts in `data/` and `landing/`: they belong to the seller of the CRM.
 
@@ -46,7 +48,7 @@ Holders of `manage_settings` in Park's own settings, as with the company working
 
 - the invoice in `routes/finance.js`: legal entity name and address;
 - graduation: prices and rates in `js/graduation.js`; names, address, phone in `routes/graduation.js`; the sign in `services/graduationDiplomas.js`;
-- payment and cash desk labels and settings.
+- payment and cash desk labels and settings (`cashier-payments.html`, `js/cashier-payments-page.js`, `services/payments/`).
 
 ## Done when
 

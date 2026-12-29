@@ -5999,7 +5999,7 @@ async function saveParkProfessionDepartment(event) {
         if (state !== professionWorkspaceState || context !== salaryAccessContext()) return;
         renderProfessions();
         renderProfessionWorkspace();
-        setProfessionWorkspaceBanner('Відділ у Парк збережено.', 'ready');
+        setProfessionWorkspaceBanner(`Відділ${window.CrmCompany?.departmentTo || ''} збережено.`, 'ready');
     } finally {
         button.disabled = false;
     }
@@ -7067,7 +7067,7 @@ function renderAccountCenter() {
                     <strong>${escapeHtml(u.name || u.username || 'Без імені')}</strong>
                     <span>${escapeHtml(u.username || '')}</span>
                 </span>
-                <span class="hr-account-cell hr-account-cell--role"><strong>${escapeHtml(ROLE_LABELS[u.role] || u.role || 'Без ролі')}</strong><span>${escapeHtml(formatAccountBusinessBadges(u) || 'Парк')}</span></span>
+                <span class="hr-account-cell hr-account-cell--role"><strong>${escapeHtml(ROLE_LABELS[u.role] || u.role || 'Без ролі')}</strong><span>${escapeHtml(formatAccountBusinessBadges(u) || window.CrmCompany?.shortName || 'Компанія')}</span></span>
                 <span class="hr-account-cell hr-account-cell--link"><strong>${escapeHtml(staff)}</strong><span>${linkStatus === 'inactive' ? 'звʼязок неактивний' : (linkStatus === 'linked' ? escapeHtml(u.staff_department || 'HR linked') : 'не привʼязано')}</span></span>
                 <span class="hr-account-signals">
                     <span class="hr-account-badge ${active ? 'is-active' : ''}">${active ? 'active' : 'inactive'}</span>
@@ -7355,7 +7355,7 @@ function renderAccountDetailPanel() {
         access: `<div class="hr-account-detail-grid">
             ${accountDetailCard('Основна роль', ROLE_LABELS[user.role] || user.role || 'Не задано')}
             ${accountDetailCard('Додаткові ролі', normalizeAccountArray(user.extra_roles || user.extraRoles).map(role => ROLE_LABELS[role] || role).join(', ') || 'Немає')}
-            ${accountDetailCard('Бізнес-контексти', formatAccountBusinessBadges(user) || 'Парк', true)}
+            ${accountDetailCard('Бізнес-контексти', formatAccountBusinessBadges(user) || window.CrmCompany?.shortName || 'Компанія', true)}
             ${accountDetailCard('Ручні сторінки', normalizeAccountArray(user.page_allowlist || user.pageAllowlist).join(', ') || 'Немає', true)}
             ${accountDetailCard('Ручний allow', normalizeAccountArray(user.action_allowlist || user.actionAllowlist).join(', ') || 'Немає', true)}
             ${accountDetailCard('Ручний deny', normalizeAccountArray(user.action_denylist || user.actionDenylist).join(', ') || 'Немає', true)}
@@ -7658,7 +7658,7 @@ function prefillAccountOnboardingFromStaff(staffId) {
     const role = accountOnboardingRoleForStaff(staff);
     const summary = accountOnboardingEl('accountOnboardingAccessSummary');
     if (summary) summary.textContent = !staff ? '' : role
-        ? `Бізнес: Парк · CRM-роль: ${ROLE_LABELS[role] || role}`
+        ? `Бізнес: ${window.CrmCompany?.shortName || 'Компанія'} · CRM-роль: ${ROLE_LABELS[role] || role}`
         : 'Для основної посади в картці не визначено CRM-роль. Перевірте посаду в картці працівника або зверніться до HR.';
 }
 

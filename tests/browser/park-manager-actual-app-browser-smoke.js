@@ -250,6 +250,9 @@ async function run() {
                 await page.locator('#bookingPanel').waitFor({ state: 'hidden' });
                 const block = page.locator(`.booking-block[data-booking-id="${bookingId}"]:not(.status-hidden)`).first();
                 await block.waitFor({ state: 'visible' });
+                // In the room view the short banquet card opens only after its data has arrived for the block;
+                // an earlier click opens the full details straight away.
+                if (row.view === 'rooms') await page.locator(`.booking-block.has-timeline-banquet-preview-trigger[data-booking-id="${bookingId}"]`).first().waitFor();
                 // The fixed bottom panel can cover a block that is technically inside
                 // the viewport. Bring it clear first, as a person would, so the click
                 // itself does not scroll and the comparison below stays strict.

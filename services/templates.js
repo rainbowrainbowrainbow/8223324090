@@ -280,5 +280,6 @@ module.exports = {
     formatCertificateNotification,
     formatBatchCertificateNotification,
     formatTaskNotification,
+    escapeTelegramText: esc,
     truncate
 };

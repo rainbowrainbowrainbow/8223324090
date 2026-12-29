@@ -1,6 +1,6 @@
 'use strict';
 
-// «Поділитися» into the chat: the worker keeps what the phone sent, js/chat-share.js turns it into
+// «Поділитися» into the chat: the worker keeps what the phone sent, js/chat-share-target.js turns it into
 // chat outbox entries. Real clicks: tests/browser/chat-share-browser-smoke.js.
 
 const { describe, it } = require('node:test');
@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const share = require('../js/chat-share');
+const share = require('../js/chat-share-target');
 const { CHAT_UPLOAD_TYPES, MAX_CHAT_UPLOAD_BYTES, validateChatUploadFile } = require('../services/chatUploadStorage');
 
 const ROOT = path.join(__dirname, '..');

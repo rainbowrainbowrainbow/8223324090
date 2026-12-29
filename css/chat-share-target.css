@@ -1,6 +1,6 @@
-/* Window that picks a chat for photos, files and text shared from the phone (js/chat-share.js). */
+/* Window that picks a chat for photos, files and text shared from the phone (js/chat-share-target.js). */
 
-.chat-share-overlay .chat-modal {
+.chat-share-target-overlay .chat-modal {
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
@@ -10,13 +10,13 @@
     padding: 20px;
 }
 
-.chat-share-body {
+.chat-share-target-body {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
 }
 
-.chat-share-files {
+.chat-share-target-files {
     display: flex;
     gap: 8px;
     margin-bottom: 12px;
@@ -24,7 +24,7 @@
     overflow-x: auto;
 }
 
-.chat-share-photo {
+.chat-share-target-photo {
     flex: none;
     width: 72px;
     height: 72px;
@@ -32,7 +32,7 @@
     object-fit: cover;
 }
 
-.chat-share-file {
+.chat-share-target-file {
     max-width: 100%;
     color: var(--chat-text);
     font-size: 14px;
@@ -40,7 +40,7 @@
     overflow-wrap: anywhere;
 }
 
-.chat-share-problems {
+.chat-share-target-problems {
     margin: 0 0 12px;
     padding: 10px 12px;
     border: 1px solid var(--danger);
@@ -52,12 +52,12 @@
     overflow-wrap: anywhere;
 }
 
-.chat-share-problems li + li {
+.chat-share-target-problems li + li {
     margin-top: 8px;
 }
 
-.chat-share-overlay .chat-modal-field textarea,
-.chat-share-overlay .chat-modal-field input {
+.chat-share-target-overlay .chat-modal-field textarea,
+.chat-share-target-overlay .chat-modal-field input {
     width: 100%;
     min-height: 44px;
     box-sizing: border-box;
@@ -71,44 +71,44 @@
     resize: none;
 }
 
-.chat-share-overlay .chat-modal-field textarea:focus,
-.chat-share-overlay .chat-modal-field input:focus {
+.chat-share-target-overlay .chat-modal-field textarea:focus,
+.chat-share-target-overlay .chat-modal-field input:focus {
     border-color: var(--primary);
     outline: none;
 }
 
-.chat-share-overlay .chat-modal-field textarea[aria-invalid="true"] {
+.chat-share-target-overlay .chat-modal-field textarea[aria-invalid="true"] {
     border-color: var(--danger);
 }
 
 /* The window scrolls as a whole: a list with its own scroll would be too small on a phone. */
-.chat-share-overlay .chat-forward-list {
+.chat-share-target-overlay .chat-forward-list {
     max-height: none;
     margin-top: 8px;
     padding: 2px;
     overflow: visible;
 }
 
-.chat-share-error {
+.chat-share-target-error {
     margin: 8px 0 0;
     color: var(--danger);
     font-size: 14px;
 }
 
-.chat-share-error:empty {
+.chat-share-target-error:empty {
     display: none;
 }
 
-.chat-share-overlay .chat-modal-actions {
+.chat-share-target-overlay .chat-modal-actions {
     flex: none;
     margin-top: 14px;
 }
 
-.chat-share-overlay .chat-modal-btn {
+.chat-share-target-overlay .chat-modal-btn {
     min-height: 44px;
 }
 
-.chat-share-overlay .chat-modal-btn:disabled {
+.chat-share-target-overlay .chat-modal-btn:disabled {
     opacity: .5;
     cursor: default;
 }

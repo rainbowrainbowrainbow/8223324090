@@ -2059,8 +2059,14 @@ function assertCrmBusinessWritableRequest(url, method = 'GET') {
     }, 'Read-only business scope');
 }
 
+// A page cannot open before these answer. js/auth.js offers a retry when the server stays silent.
+const API_PAGE_BOOTSTRAP_PATHS = new Set(['/api/auth/verify', '/api/auth/business-profile', '/api/auth/permissions']);
+
 function apiNativeFetch(url, options) {
-    return globalThis.fetch(url, options);
+    const request = globalThis.fetch(url, options);
+    if (typeof window !== 'undefined' && typeof window.watchSilentPageBootstrap === 'function'
+        && API_PAGE_BOOTSTRAP_PATHS.has(crmBusinessRequestPath(url))) window.watchSilentPageBootstrap(request);
+    return request;
 }
 
 function apiNetworkShouldUseAuthRetry(url, options = {}) {

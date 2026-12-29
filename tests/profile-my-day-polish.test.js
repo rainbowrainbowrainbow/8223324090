@@ -213,6 +213,33 @@ test('closing a task by going back drops its linked date without waiting for the
     assert.equal(vm.runInContext('myDayLinkedDate', ctx), null);
 });
 
+test('the profile asks for rights only in a ready business and does not open without them', async () => {
+    for (const [status, answer, asked, opened] of [['ready', {}, 1, 1], ['ready', null, 1, 0], ['no_membership', {}, 0, 0]]) {
+        const ctx = loadProfile();
+        ctx.addEventListener = () => {};
+        ctx.location = { search: '?tab=myday', pathname: '/profile', hash: '', href: 'https://crm.test/profile?tab=myday', origin: 'https://crm.test' };
+        ctx.history = { state: {}, replaceState() {}, pushState() {} };
+        ctx.localStorage.setItem('pzp_dark_mode', 'false');
+        ctx.AppState = {};
+        const main = { appendChild() {} };
+        ctx.document.getElementById = id => (id === 'main-content' ? main : null);
+        ctx.document.createElement = () => ({});
+        ctx.qa = { status, answer, asked: 0, opened: 0 };
+        await vm.runInContext(`
+            apiVerifyToken = async () => ({ id: 1, accessContext: { status: qa.status } });
+            hydrateBusinessOperatingProfile = async () => {};
+            requireActionPermissions = async () => { qa.asked += 1; return qa.answer; };
+            showAuthenticatedPageShell = canOpenOrganizationSettings = () => false;
+            syncProfileTabToUrl = applyProfileControlViewFromUrl = applyProfilePeriodFromUrl = () => {};
+            loadProfileData = async () => { qa.opened += 1; };
+            renderProfile = loadProfileControlCount = () => {};
+            initProfilePage();
+        `, ctx);
+        assert.deepEqual([ctx.qa.asked, ctx.qa.opened], [asked, opened], `${status} ${answer ? 'with' : 'without'} rights`);
+        assert.equal(/Вибрати бізнес/.test(main.innerHTML || ''), status !== 'ready');
+    }
+});
+
 test('a lost connection during a security change says that the outcome is unknown', async () => {
     const ctx = loadProfile();
     ctx.fetch = async () => { throw new TypeError('Failed to fetch'); };

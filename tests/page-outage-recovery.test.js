@@ -103,6 +103,66 @@ test('rights that did not load stop the page with a retry; an ended session is l
     }
 });
 
+test('a silent server gets a retry card without losing the request; a slow answer opens the page', async () => {
+    const watch = ({ ready = false, card = false } = {}) => {
+        const state = { timers: [], removed: 0, drawn: [], ready };
+        const context = load(['watchSilentPageBootstrap'], {
+            PAGE_BOOTSTRAP_SILENCE_MS: 15000,
+            window: { location: { reload() {} } },
+            document: { querySelector: () => (card ? {} : null) },
+            isAuthenticatedRuntimeReady: () => state.ready,
+            ensureAuthSessionRecoverySurface: () => ({ remove() { state.removed += 1; } }),
+            renderAuthSessionBootstrapError: options => state.drawn.push(options),
+            setTimeout: (run, ms) => state.timers.push({ run, ms }),
+            clearTimeout: id => { state.timers[id - 1] = null; }
+        });
+        state.start = request => context.watchSilentPageBootstrap(request);
+        return state;
+    };
+    for (const outcome of ['resolve', 'reject']) {
+        const page = watch();
+        let settle;
+        page.start(new Promise((resolve, reject) => { settle = { resolve, reject }[outcome]; }));
+        assert.equal(page.timers[0].ms, 15000);
+        page.timers[0].run();
+        assert.equal(page.drawn.length, 1);
+        assert.equal(page.drawn[0].failure.reason, 'silence');
+        assert.equal(typeof page.drawn[0].retry, 'function');
+        assert.equal(page.removed, 0);
+        settle(new Error('late'));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.equal(page.removed, 1, 'any answer hands the page back to its own code');
+    }
+    const quick = watch();
+    quick.start(Promise.resolve({}));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(quick.timers[0], null);
+    const open = watch({ ready: true });
+    open.start(new Promise(() => {}));
+    assert.equal(open.timers.length, 0, 'a page in use is never covered');
+    const late = watch({ card: true });
+    late.start(new Promise(() => {}));
+    late.timers[0].run();
+    assert.equal(late.drawn.length, 0, 'an existing card stays the only one');
+});
+
+test('only the three startup checks are watched, so a save is never touched', () => {
+    const api = read('js/api.js');
+    const start = api.indexOf('const API_PAGE_BOOTSTRAP_PATHS');
+    const watched = [];
+    const request = Promise.resolve({});
+    const window = { location: { origin: 'https://crm.test' }, watchSilentPageBootstrap: value => { assert.equal(value, request); watched.push(1); } };
+    const context = vm.createContext({ URL, window, fetch: () => request });
+    const helper = api.indexOf('function crmBusinessRequestPath(');
+    vm.runInContext(api.slice(helper, api.indexOf('\n}\n', helper) + 3) + api.slice(start, api.indexOf('\n}\n', start) + 3), context);
+    for (const [url, count] of [['/api/auth/verify?businessContext=x', 1], ['/api/auth/business-profile', 1], ['/api/auth/permissions', 1],
+        ['/api/bookings', 0], ['/api/auth/login', 0], ['/api/auth/refresh', 0]]) {
+        watched.length = 0;
+        assert.equal(context.apiNativeFetch(url, { method: 'POST' }), request);
+        assert.equal(watched.length, count, url);
+    }
+});
+
 const PAGE_SOURCES = [
     ...fs.readdirSync(ROOT).filter(name => name.endsWith('.html')),
     ...fs.readdirSync(path.join(ROOT, 'js')).filter(name => name.endsWith('.js')).map(name => 'js/' + name)

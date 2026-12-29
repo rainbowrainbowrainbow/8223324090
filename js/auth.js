@@ -1767,6 +1767,9 @@ function authSessionFailureMessage(failure = {}) {
     if (failure?.reason === 'refresh-watchdog-timeout') {
         return 'Сервер довго не відповідає на оновлення сесії. Дані входу збережено — повторіть спробу трохи пізніше або оновіть сторінку вручну.';
     }
+    if (failure?.reason === 'silence') {
+        return 'Сервер довго не відповідає. Чекаємо далі: щойно він відповість, сторінка відкриється сама. Або натисніть «Повторити».';
+    }
     if (failure?.stage === 'page-bootstrap') {
         return failure.status
             ? 'Сервер не відповів як слід. Повторно входити не потрібно — натисніть «Повторити».'
@@ -2292,6 +2295,30 @@ function pageBootstrapFailure(error) {
     return { kind: 'transient', transient: true, stage: 'page-bootstrap', status: status || null, reason: status ? 'http' : 'network' };
 }
 
+const PAGE_BOOTSTRAP_SILENCE_MS = 15000;
+
+// A server that neither answers nor fails would leave an empty page. Offer a retry over it, but never cut
+// the request: a slow answer removes the card and the page opens as usual.
+function watchSilentPageBootstrap(request) {
+    if (isAuthenticatedRuntimeReady()) return;
+    let shown = null;
+    const timer = setTimeout(() => {
+        if (isAuthenticatedRuntimeReady() || document.querySelector('[data-auth-session-retry], [data-permission-retry]')) return;
+        shown = ensureAuthSessionRecoverySurface();
+        renderAuthSessionBootstrapError({
+            target: shown,
+            failure: { kind: 'transient', transient: true, stage: 'page-bootstrap', status: null, reason: 'silence' },
+            retry: () => window.location.reload()
+        });
+    }, PAGE_BOOTSTRAP_SILENCE_MS);
+    const settled = () => {
+        clearTimeout(timer);
+        shown?.remove();
+    };
+    Promise.resolve(request).then(settled, settled);
+}
+window.watchSilentPageBootstrap = watchSilentPageBootstrap;
+
 // Draws the retry card and returns true when the session itself was not refused.
 // A page passes the caught error; false means that the page may open the login form.
 function handleTransientAuthSessionBootstrap(options = {}) {
@@ -2302,6 +2329,8 @@ function handleTransientAuthSessionBootstrap(options = {}) {
         || (typeof isApiAuthSessionFailureTransient === 'function'
             && isApiAuthSessionFailureTransient(failure));
     if (!isTransient) return false;
+    // A defect in the page looks like an outage to the person; keep the real reason for the developer.
+    if (options.error) globalThis.console?.warn?.('[Auth] Page did not open:', options.error);
 
     resetAuthenticatedRuntimeReady();
     if (options.showShell !== false) showAuthenticatedPageShell({ markRuntimeReady: false });

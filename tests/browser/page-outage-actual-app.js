@@ -58,7 +58,7 @@ async function run() {
             throw new Error(`${label}: no visible «Повторити» at ${page.url()} (${error.message.split('\n')[0]})`);
         });
         const state = await page.evaluate(() => ({ path: location.pathname, token: Boolean(localStorage.getItem('pzp_token')),
-            login: [...document.querySelectorAll('#loginScreen, #loginOverlay')].some(node => node.getClientRects().length > 0),
+            login: [...document.querySelectorAll('#loginScreen, #loginOverlay')].some(node => node.checkVisibility({ opacityProperty: true, visibilityProperty: true })),
             text: document.body.innerText }));
         assert.equal(state.path, address === '/shop' ? '/profile' : address, label);
         assert.equal(state.token, true, label + ': the session is kept');
@@ -149,6 +149,52 @@ async function run() {
             });
         }
     }
+    // The server accepts the request and says nothing: a retry appears, and the late answer still opens the page.
+    for (const [index, address] of [...Object.keys(PAGES), '/customers', '/omni', '/dashboard'].entries()) {
+        const size = SIZES[index % 2];
+        for (const pattern of [VERIFY, PROFILE, RIGHTS]) add(`silence ${address} ${pattern} ${size.name}`, async () => {
+            const context = await open(f.root, size);
+            const page = await context.newPage();
+            let answer;
+            let asked = 0;
+            const held = new Promise(resolve => { answer = resolve; });
+            await page.route(pattern, async route => { asked += 1; await held; await route.continue(); });
+            await page.goto(f.origin + address, { waitUntil: 'domcontentloaded' });
+            const opened = () => typeof isAuthenticatedRuntimeReady === 'function' && isAuthenticatedRuntimeReady();
+            if (pattern !== VERIFY && !PAGES[address]?.includes(pattern)) {
+                // Some pages do not wait for this answer: then the page is simply open and nothing covers it.
+                await page.waitForFunction(selector => (typeof isAuthenticatedRuntimeReady === 'function' && isAuthenticatedRuntimeReady())
+                    || document.querySelector(selector), RETRY);
+                if (await page.evaluate(opened)) {
+                    await page.waitForTimeout(16000);
+                    assert.equal(await page.locator('#authSessionRecovery').count(), 0, 'an open page is not covered');
+                    await context.close();
+                    return;
+                }
+            }
+            await staysWithRetry(page, address, `silence ${address} ${pattern}`);
+            assert.match(await page.locator('#authSessionRecovery').innerText(), /довго не відповідає/);
+            assert.equal(asked, 1, 'the waiting request is not repeated');
+            if (pattern === PROFILE) await page.screenshot({ path: path.join(OUTPUT, `silence${address.replace('/', '-')}-${size.name}.png`) });
+            answer();
+            await page.locator(RETRY).first().waitFor({ state: 'detached' });
+            await page.waitForFunction(opened);
+            assert.equal(new URL(page.url()).pathname, address === '/shop' ? '/profile' : address);
+            await context.close();
+        });
+    }
+    add('slow answer', async () => {
+        const context = await open(f.root, SIZES[1]);
+        const page = await context.newPage();
+        await page.route(PROFILE, async route => { await new Promise(resolve => setTimeout(resolve, 6000)); await route.continue(); });
+        await page.addInitScript(() => new MutationObserver(() => {
+            if (document.querySelector('[data-auth-session-retry]')) window.qaCard = true;
+        }).observe(document, { childList: true, subtree: true }));
+        await page.goto(f.origin + '/tasks', { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => typeof isAuthenticatedRuntimeReady === 'function' && isAuthenticatedRuntimeReady());
+        assert.equal(await page.evaluate(() => Boolean(window.qaCard)), false, 'a slow answer shows no card');
+        await context.close();
+    });
     // A refused session and a signed-out browser still get the login form and nothing else.
     const refused = Object.keys(PAGES).concat('/customers', '/omni');
     add('refused session', async () => {

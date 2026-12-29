@@ -69,6 +69,7 @@ const {
 const { normalizeStaffCompanyStructurePayload } = require('../services/staffDisplayGroups');
 const { curateProfessionCatalogRows } = require('../services/professions');
 const { canAccessParkStaffAccounts, requireParkStaffAccounts } = require('../services/legacyBusinessSurface');
+const { loadAccountManagerScope } = require('../services/accountBusinessScope');
 const { canManageStaffPayrollRules } = require('../services/parkHrPayrollAccess');
 const {
     QA_CREATOR_ROLE,
@@ -161,8 +162,12 @@ function accountMaxRoleLevel(account = {}) {
     return accountRoles(account).reduce((max, role) => Math.max(max, roleLevel(role)), -1);
 }
 
+function isAccountManager(actor) {
+    return Boolean(actor) && canUseAction(actor, 'manage_accounts') && ACCOUNT_MANAGER_ROLES.includes(actor.role);
+}
+
 function actorCanManageRoleSet(actor, primaryRole, extraRoles = []) {
-    if (!actor || !canUseAction(actor, 'manage_accounts') || !ACCOUNT_MANAGER_ROLES.includes(actor.role)) return false;
+    if (!isAccountManager(actor)) return false;
     if (actor.role === 'creator') return true;
     const maxTargetLevel = normalizeRoleSet([primaryRole], extraRoles).reduce(
         (max, role) => Math.max(max, roleLevel(role)),
@@ -172,7 +177,7 @@ function actorCanManageRoleSet(actor, primaryRole, extraRoles = []) {
 }
 
 function actorCanManageTarget(actor, target) {
-    if (!actor || !target || !canUseAction(actor, 'manage_accounts') || !ACCOUNT_MANAGER_ROLES.includes(actor.role)) return false;
+    if (!target || !isAccountManager(actor)) return false;
     if (actor.role === 'creator') return true;
     return accountMaxRoleLevel(target) < roleLevel('director');
 }
@@ -342,11 +347,51 @@ function shouldActivateAfterPasswordReset(body = {}) {
     return truthyResetFlag(body.activateOnReset) || truthyResetFlag(body.activate) || truthyResetFlag(body.reactivate);
 }
 
-function decorateManagedAccount(row = {}, actor = null) {
+// Every business of an account must be managed by the actor before the account changes;
+// one shared business is enough to see it.
+function accountManagerScope(db, actor) {
+    return loadAccountManagerScope(db, actor, {
+        unrestricted: canCreateAccount(actor, 'creator'),
+        canManage: isAccountManager,
+        // An organization owner or administrator already grants access to these businesses.
+        organizationBusinesses: listGrantableAccountBusinesses
+    });
+}
+
+function accountNotFoundError() {
+    return Object.assign(new Error('Акаунт не знайдено'), { statusCode: 404, code: 'account_not_found' });
+}
+
+async function assertAccountInManagerScope(db, actor, userId, { write = false } = {}) {
+    const scope = await accountManagerScope(db, actor);
+    if (scope.unrestricted) return { scope, businesses: null, manages: true };
+    const businesses = (await scope.loadBusinesses([userId])).get(Number(userId));
+    if (!scope.sees(businesses)) throw accountNotFoundError();
+    const manages = scope.manages(businesses);
+    if (write && !manages) {
+        throw Object.assign(new Error('Ця людина має доступ і до іншого бізнесу, яким ви не керуєте. Зверніться до власника CRM.'),
+            { statusCode: 403, code: 'account_business_scope_denied' });
+    }
+    return { scope, businesses, manages };
+}
+
+function assertGrantedBusinessesInScope(scope, contexts) {
+    if (scope.covers(contexts)) return;
+    throw Object.assign(new Error('Доступ можна надати лише до бізнесу, яким ви керуєте'),
+        { statusCode: 403, code: 'account_business_scope_denied' });
+}
+
+// Accounts whose changes the actor may read in the history; null means all.
+async function visibleAccountIds(scope) {
+    if (scope.unrestricted) return null;
+    return [...await scope.loadBusinesses()].filter(([, businesses]) => scope.sees(businesses)).map(([id]) => id);
+}
+
+function decorateManagedAccount(row = {}, actor = null, inManagerScope = true) {
     const systemStatus = accountSystemStatus(row);
     const protectedAccount = Boolean(systemStatus);
-    const canMutate = !protectedAccount && canMutateSensitiveAccount(actor, row);
-    const canToggle = !protectedAccount && canToggleAccount(actor, row);
+    const canMutate = inManagerScope && !protectedAccount && canMutateSensitiveAccount(actor, row);
+    const canToggle = inManagerScope && !protectedAccount && canToggleAccount(actor, row);
     const hasStaff = Number.isInteger(Number(row.staff_id)) && Number(row.staff_id) > 0;
     const linkActive = row.profile_active !== false && row.staff_active !== false;
     return {
@@ -393,7 +438,11 @@ router.get('/', requireAction('manage_accounts'), async (req, res) => {
              ORDER BY COALESCE(u.is_active, true) DESC, lower(COALESCE(NULLIF(u.name, ''), u.username)), u.id`,
             [canAccessParkStaffAccounts(req)]
         );
-        res.json(result.rows.map(row => decorateManagedAccount(row, req.user)));
+        const scope = await accountManagerScope(pool, req.user);
+        const businesses = await scope.loadBusinesses();
+        res.json(result.rows
+            .filter(row => scope.sees(businesses.get(Number(row.id))))
+            .map(row => decorateManagedAccount(row, req.user, scope.manages(businesses.get(Number(row.id))))));
     } catch (err) {
         log.error('List users error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -494,9 +543,9 @@ router.get('/link-conflicts', requireAction('manage_accounts'), requireParkStaff
     }
 });
 
-async function listGrantableAccountBusinesses(actor) {
+async function listGrantableAccountBusinesses(actor, db = pool) {
     try {
-        const { organizations } = await getOrganizationManagement(pool, actor);
+        const { organizations } = await getOrganizationManagement(db, actor);
         return organizations.flatMap(organization => organization.businesses)
             .filter(business => business.status === 'active' && business.accessMode === 'membership')
             .map(business => ({ key: business.contextKey, label: business.label }));
@@ -746,8 +795,9 @@ router.get('/:id/workspace', requireAction('manage_accounts'), async (req, res) 
             [userId, canAccessParkStaffAccounts(req)]
         );
         if (!result.rows.length) return res.status(404).json({ success: false, error: 'Акаунт не знайдено' });
-        const user = decorateManagedAccount(result.rows[0], req.user);
-        const history = await listAccountSecurityEvents(userId, 20);
+        const { scope, manages } = await assertAccountInManagerScope(pool, req.user, userId);
+        const user = decorateManagedAccount(result.rows[0], req.user, manages);
+        const history = await listAccountSecurityEvents(userId, 20, await visibleAccountIds(scope));
         const workReadiness = canAccessParkStaffAccounts(req)
             ? await require('../services/accountWorkReadiness').loadAccountWorkReadiness(pool, {
                 userId, businessContext: req.user?.activeBusinessMembership?.businessContext || DEFAULT_BUSINESS_CONTEXT
@@ -766,6 +816,7 @@ router.get('/:id/workspace', requireAction('manage_accounts'), async (req, res) 
             }
         });
     } catch (err) {
+        if (err.statusCode === 404) return res.status(404).json({ success: false, code: err.code, error: err.message });
         log.error('Account workspace error', err);
         res.status(500).json({ success: false, error: 'Не вдалося завантажити картку акаунта' });
     }
@@ -781,7 +832,11 @@ router.get('/:id/effective-access', requireAction('manage_accounts'), async (req
         }
         const business = typeof req.query.business === 'string' && /^[a-z][a-z0-9_]{1,63}$/.test(req.query.business)
             ? req.query.business : null;
-        const effectiveAccess = await explainEffectiveAccess(pool, userId, business);
+        const { scope, businesses, manages } = await assertAccountInManagerScope(pool, req.user, userId);
+        const shared = manages ? null : [...businesses].filter(context => scope.contexts.has(context));
+        const effectiveAccess = await explainEffectiveAccess(pool, userId,
+            shared && !shared.includes(business) ? shared[0] : business);
+        if (shared) effectiveAccess.businessOptions = effectiveAccess.businessOptions.filter(item => shared.includes(item.key));
         res.json({ success: true, effectiveAccess });
     } catch (err) {
         if (err.statusCode === 404) return res.status(404).json({ success: false, code: err.code, error: err.message });
@@ -798,13 +853,16 @@ router.get('/:id/access-history', requireAction('manage_accounts'), async (req, 
             return res.status(400).json({ success: false, error: 'Некоректний account id' });
         }
         const direction = ['target', 'actor', 'all'].includes(req.query.direction) ? req.query.direction : 'target';
+        const { scope } = await assertAccountInManagerScope(pool, req.user, userId);
         const history = await listAccessHistory(pool, userId, {
+            visibleUserIds: await visibleAccountIds(scope),
             direction,
             limit: req.query.limit,
             accessOnly: req.query.accessOnly === '1' || req.query.accessOnly === 'true'
         });
         res.json({ success: true, direction, history });
     } catch (err) {
+        if (err.statusCode === 404) return res.status(404).json({ success: false, code: err.code, error: err.message });
         log.error('Access history error', err);
         res.status(500).json({ success: false, error: 'Не вдалося завантажити історію доступу' });
     }
@@ -838,6 +896,7 @@ router.patch('/:id/profile', requireAction('manage_accounts'), async (req, res) 
             throw err;
         }
         const current = target.rows[0];
+        await assertAccountInManagerScope(client, req.user, current.id, { write: true });
         assertAccountMutable(current, 'profile_update');
         if (!canMutateSensitiveAccount(req.user, current)) {
             const err = new Error('Цей акаунт не можна редагувати з поточного рівня доступу');
@@ -1080,6 +1139,7 @@ async function updateAccountAccess(req, res) {
             throw err;
         }
         const current = target.rows[0];
+        const { scope: managerScope } = await assertAccountInManagerScope(client, req.user, current.id, { write: true });
         assertAccountMutable(current, 'access_update');
         if (!canMutateSensitiveAccount(req.user, current)) {
             const err = new Error('Цей акаунт не можна змінити з поточного рівня доступу');
@@ -1162,6 +1222,8 @@ async function updateAccountAccess(req, res) {
             prospectiveAccount.business_contexts = normalizedBusinessContexts;
             prospectiveAccount.default_business_context = normalizedDefaultBusinessContext || oldDefaultBusinessContext;
         }
+        assertGrantedBusinessesInScope(managerScope, normalizeStoredArray(prospectiveAccount.business_contexts)
+            .filter(context => !oldBusinessContexts.includes(context)));
         assertNoCapabilityConflicts(prospectiveAccount.page_allowlist, prospectiveAccount.page_denylist, CAPABILITY_TYPES.PAGE);
         assertNoCapabilityConflicts(prospectiveAccount.action_allowlist, prospectiveAccount.action_denylist);
         assertSelfAccountAccessSafe(req.user, prospectiveAccount);
@@ -1296,6 +1358,7 @@ router.post('/:id/reset-password', requireAction('manage_accounts'), async (req,
             err.statusCode = 404;
             throw err;
         }
+        await assertAccountInManagerScope(client, req.user, target.rows[0].id, { write: true });
         assertAccountMutable(target.rows[0], 'password_reset');
         if (!canMutateSensitiveAccount(req.user, target.rows[0])) {
             const err = new Error('Цей акаунт не можна змінити з поточного рівня доступу');
@@ -1393,6 +1456,7 @@ router.patch('/:id/active', requireAction('manage_accounts'), async (req, res) =
             err.statusCode = 404;
             throw err;
         }
+        await assertAccountInManagerScope(client, req.user, target.rows[0].id, { write: true });
         assertAccountMutable(target.rows[0], 'active_status_update');
 
         if (!canToggleAccount(req.user, target.rows[0])) {
@@ -1556,6 +1620,10 @@ async function createAccount(req, res, { passwordQaRequest = false, passwordQaFo
         }
         if (!passwordQaRun && !canCreateAccount(req.user, primaryRole, normalizedExtraRoles)) {
             throw Object.assign(new Error('Не можна створити акаунт з таким рівнем доступу'), { statusCode: 403 });
+        }
+        // With an active membership the organization's own rule below decides.
+        if (!passwordQaRun && !activateMembership) {
+            assertGrantedBusinessesInScope(await accountManagerScope(client, req.user), normalizedBusinessContexts);
         }
         if (operation && activateMembership) await lockOrganizationOwnership(client);
         const saved = await lockAccountCreationOperation(client, operation);

@@ -153,6 +153,21 @@ function createFakePool() {
         if (text.startsWith('SELECT u.id, u.username, u.name, u.role,') && text.includes('LEFT JOIN LATERAL')) {
             return { rows: state.users.map(user => ({ ...user })), rowCount: state.users.length };
         }
+        if (text === 'SELECT context_key FROM businesses ORDER BY id'
+            || text.startsWith('SELECT o.id, o.name, o.slug, om.role AS organization_role')) {
+            // No business registry and no organizations: accounts keep their recorded businesses.
+            return { rows: [], rowCount: 0 };
+        }
+        if (/^SELECT id, (username, )?role, is_active\b.* FROM users WHERE id = \$1$/.test(text)) {
+            const user = state.users.find(item => item.id === Number(params[0]));
+            return { rows: user ? [{ ...user }] : [], rowCount: user ? 1 : 0 };
+        }
+        if (text.startsWith('SELECT account_user.id, account_user.business_contexts AS recorded')) {
+            const wanted = params.find(Array.isArray);
+            const rows = state.users.filter(user => !wanted || wanted.includes(user.id))
+                .map(user => ({ id: user.id, recorded: user.business_contexts || [], current: [] }));
+            return { rows, rowCount: rows.length };
+        }
         if (text === "SELECT context_key FROM businesses WHERE access_mode = 'membership'") {
             return { rows: [], rowCount: 0 };
         }

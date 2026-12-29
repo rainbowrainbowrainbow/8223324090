@@ -94,7 +94,9 @@ const MODES = {
     'staff-deletion': ['tests/integration/park-hr-staff-deletion-migrated.test.js'],
     'job-instructions': ['tests/integration/job-instructions.test.js'],
     'data-visibility': ['tests/integration/private-data-visibility.integration.test.js'],
+    'company-isolation': ['tests/integration/company-data-isolation.integration.test.js'],
     permissions: [
+        'tests/integration/company-data-isolation.integration.test.js',
         'tests/integration/private-data-visibility.integration.test.js',
         'tests/integration/permission-capabilities.integration.test.js',
         'tests/integration/timeline-membership-postgres.test.js',

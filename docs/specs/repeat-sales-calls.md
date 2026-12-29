@@ -219,6 +219,16 @@ independent reviewer.
   it is recognised by the program name, only when the name is nothing but the game zone (or room)
   and a duration: "Ігрова зона, 2 години". Any other word makes it a party ("День народження в
   ігровій зоні"), and so does a menu or another program attached to the booking.
+- A lesson or a series of lessons is not a party either (the owner left this to the coordinator).
+  It is recognised by the kind of the record, never by the name: `lessonBookingSql` in
+  `services/educationLessonBooking.js`. A party of the same family counts as before.
+  A lesson does count as a party when a person marked a child in "Чиє свято?", when another catalog
+  program (a quest) is attached to it, or when it was turned into a quest, animation, show or
+  pinata: the server keeps the old lesson block there, but the label is the program's own. A
+  lesson made from a quest program has the label "Заняття" or "Контроль" and stays a lesson, and so
+  does a masterclass or an own category with a lesson block. A child marked in "Чиє свято?" makes a
+  game zone visit a party too. "Nobody's birthday", a second teacher, an extra host, a menu and a
+  visit do not turn a lesson into a party.
 - Several cards with the same valid phone inside the Park are one family for the calls
   (`services/customerFamily.js`): one card in the queue with a hint about the other one, one answer
   for the same child, one conversation in the results. Links and records stay on card and child

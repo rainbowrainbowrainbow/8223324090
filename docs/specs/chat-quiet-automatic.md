@@ -14,7 +14,16 @@ about members, the moderator) makes no sound, no banner and no push. It is not i
 - Messages of people, also replies under an automatic message.
 - An automatic message that mentions this very person (a row in `chat_mentions`): counts and rings for that person only. Today no
   automatic message mentions anybody.
+- «Кухня готова», for the people its card is for (`chat_event_card_people`): there is no task and no reminder behind it. Not for
+  the person who pressed «Готово» and not for the rest of the chat. The live event goes in two copies, only the copy of the
+  called people has no `automatic`. The coordinator decided this on 2026-12-29; it is easy to change.
 - Personal chats, the cards of the conversation «CRM» and the answers of the assistant to a question.
+
+## What stays quiet on purpose
+
+- «Прибрано»: the task on the tasks page reminds of it.
+- «Бачив» (the change card): the rule `chat_card_unseen_task` makes a task when nobody has looked. The settings of the general
+  chat say beside the switch that both belong together, and that nobody will be reminded while that rule is off.
 
 ## How
 

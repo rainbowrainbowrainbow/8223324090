@@ -14,9 +14,9 @@ const {
     buildChatUploadBlobFallbackHandler,
     MAX_CHAT_VIDEO_UPLOAD_BYTES
 } = require('../services/chatUploadStorage');
-const { fanOutChatMessage } = require('../services/chatMessageFanout');
+const { broadcastInTwo, fanOutChatMessage } = require('../services/chatMessageFanout');
 const albums = require('../services/chatAlbums');
-const { isAutomaticMessage } = require('../services/chatAutomatic');
+const { isAutomaticMessage, kitchenCallReaders, loudCopy } = require('../services/chatAutomatic');
 const { FORWARD_MAX, copyMessage, forwardMessages } = require('../services/chatForwarding');
 const { MEDIA_KINDS, listChannelMedia } = require('../services/chatMediaList');
 const { getChatFeatures } = require('../config/chatPilot');
@@ -1545,7 +1545,7 @@ router.delete('/messages/:id', async (req, res) => {
         } catch (previewErr) {
             log.warn('Chat preview after delete failed', previewErr);
         }
-        broadcastToChannel(deleted.channel_id, 'chat:delete', {
+        const event = {
             channelId: deleted.channel_id,
             messageId: deleted.id,
             seq: deleted.seq,
@@ -1554,7 +1554,10 @@ router.delete('/messages/:id', async (req, res) => {
             threadRootId: deleted.thread_root_id || null,
             threadReplyCount: deleted.thread_root_reply_count ?? null,
             preview
-        });
+        };
+        // Whoever the message called has counted it, so for them the count goes down.
+        const called = new Set(await kitchenCallReaders(require('../db').pool, deleted).catch(() => []));
+        broadcastInTwo(broadcastToChannel, deleted.channel_id, 'chat:delete', event, loudCopy(event), called);
 
         res.json({ success: true });
     } catch (err) {

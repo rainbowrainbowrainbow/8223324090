@@ -11,6 +11,12 @@ let searchFlatResults = [];
 let searchLastQuery = '';
 let searchApiError = '';
 let searchApiRunId = 0;
+let searchEntities = null;
+let searchMessages = [];
+// '' nothing to say, 'loading', 'failed'
+let searchMessagesState = '';
+let searchRequests = null;
+const SEARCH_MESSAGES_WAIT_MS = 6000;
 
 const SEARCH_ENTITY_ORDER = ['assistant', 'navigation', 'customers', 'bookings', 'tasks', 'staff', 'messages'];
 
@@ -388,21 +394,42 @@ function normalizeApiResults(results) {
         bookings: Array.isArray(results.bookings) ? results.bookings : [],
         customers: Array.isArray(results.customers) ? results.customers : [],
         tasks: Array.isArray(results.tasks) ? results.tasks : [],
-        staff: Array.isArray(results.staff) ? results.staff : [],
-        messages: Array.isArray(results.messages) ? results.messages : []
+        staff: Array.isArray(results.staff) ? results.staff : []
     };
 }
 
-function updateSearchState(query, apiResults = null) {
+function updateSearchState(query) {
     const navigation = buildNavigationResults(query, query ? 10 : 8);
     const assistant = buildAssistantSuggestion(query, navigation);
     searchResults = {
         assistant: assistant ? [assistant] : [],
         navigation,
-        ...normalizeApiResults(apiResults)
+        ...normalizeApiResults(searchEntities),
+        messages: searchMessages
     };
-    buildFlatResults();
+    keepSelection(buildFlatResults);
     renderSearchResults();
+}
+
+// Results come in two parts: what the person has chosen stays chosen when the other part arrives.
+function keepSelection(rebuild) {
+    // The first line is chosen by nobody: it is simply the best result so far.
+    const chosen = searchSelectedIdx > 0 && searchFlatResults[searchSelectedIdx];
+    rebuild();
+    const same = chosen ? searchFlatResults.findIndex(item => item.type === chosen.type && item.id === chosen.id && item.href === chosen.href) : -1;
+    searchSelectedIdx = same >= 0 ? same : Math.min(searchSelectedIdx, Math.max(searchFlatResults.length - 1, 0));
+}
+
+function forgetSearchData() {
+    searchRequests?.abort();
+    searchRequests = null;
+    searchApiRunId += 1;
+    searchApiError = '';
+    searchEntities = null;
+    searchMessages = [];
+    searchMessagesState = '';
+    searchFlatResults = [];
+    searchSelectedIdx = 0;
 }
 
 function openSearch(initialValue = '') {
@@ -410,7 +437,8 @@ function openSearch(initialValue = '') {
     if (!modal) return;
     modal.classList.remove('hidden');
     searchOpen = true;
-    searchApiError = '';
+    clearTimeout(searchDebounceTimer);
+    forgetSearchData();
     const input = document.getElementById('searchInput');
     if (input) {
         input.value = String(initialValue || '');
@@ -418,7 +446,6 @@ function openSearch(initialValue = '') {
         input.focus();
         input.select?.();
     }
-    searchSelectedIdx = 0;
     searchLastQuery = String(initialValue || '').trim();
     updateSearchState(searchLastQuery);
 }
@@ -453,7 +480,7 @@ document.addEventListener('keydown', (event) => {
             event.preventDefault();
             searchSelectedIdx = Math.max(searchSelectedIdx - 1, 0);
             highlightSearchResult();
-        } else if (event.key === 'Enter') {
+        } else if (event.key === 'Enter' && !event.target.closest?.('.search-chats-retry')) {
             event.preventDefault();
             navigateToResult(searchFlatResults[searchSelectedIdx]);
         }
@@ -464,33 +491,77 @@ function onSearchInput(value) {
     clearTimeout(searchDebounceTimer);
     const query = String(value || '').trim();
     searchLastQuery = query;
-    searchApiError = '';
+    forgetSearchData();
+    if (query.length < 2) {
+        updateSearchState(query);
+        return;
+    }
+    searchMessagesState = 'loading';
     updateSearchState(query);
 
-    if (query.length < 2) return;
-
-    const runId = ++searchApiRunId;
-    searchDebounceTimer = setTimeout(async () => {
-        try {
-            const headers = typeof getAuthHeaders === 'function' ? getAuthHeaders(false) : {};
-            let searchUrl = `/api/search?q=${encodeURIComponent(query)}&limit=10`;
-            if (window.TimelineBusinessContext?.appendApiContext) {
-                searchUrl = window.TimelineBusinessContext.appendApiContext(searchUrl);
-            } else if (window.CrmBusinessContext?.apiUrl) {
-                searchUrl = window.CrmBusinessContext.apiUrl(searchUrl);
-            }
-            const response = await fetch(searchUrl, { headers });
-            if (!response.ok) throw new Error(`Search error ${response.status}`);
-            const data = await response.json();
-            if (runId !== searchApiRunId || query !== searchLastQuery) return;
-            updateSearchState(query, data.results);
-        } catch (err) {
-            if (runId !== searchApiRunId) return;
-            console.error('Search failed:', err);
-            searchApiError = 'Пошук даних тимчасово недоступний. Навігація по CRM все одно працює.';
-            updateSearchState(query);
-        }
+    const requests = searchRequests = new AbortController();
+    const runId = searchApiRunId;
+    searchDebounceTimer = setTimeout(() => {
+        // Two questions at once: customers and bookings never wait for the chats.
+        void loadSearchEntities(query, runId, requests.signal);
+        void loadSearchMessages(query, runId, requests.signal);
     }, 180);
+}
+
+async function askSearch(path, query, signal) {
+    let url = `${path}${path.includes('?') ? '&' : '?'}q=${encodeURIComponent(query)}`;
+    if (window.TimelineBusinessContext?.appendApiContext) url = window.TimelineBusinessContext.appendApiContext(url);
+    else if (window.CrmBusinessContext?.apiUrl) url = window.CrmBusinessContext.apiUrl(url);
+    const headers = typeof getAuthHeaders === 'function' ? getAuthHeaders(false) : {};
+    const response = await fetch(url, { headers, signal });
+    if (!response.ok) throw new Error(`Search error ${response.status}`);
+    return response.json();
+}
+
+async function loadSearchEntities(query, runId, signal) {
+    let failed = '';
+    let found = null;
+    try {
+        found = (await askSearch('/api/search?limit=10', query, signal)).results;
+    } catch (err) {
+        if (runId !== searchApiRunId) return;
+        console.error('Search failed:', err);
+        failed = 'Пошук даних тимчасово недоступний. Навігація по CRM все одно працює.';
+    }
+    if (runId !== searchApiRunId) return;
+    searchEntities = found;
+    searchApiError = failed;
+    updateSearchState(query);
+}
+
+async function loadSearchMessages(query, runId, signal) {
+    const own = new AbortController();
+    const stop = () => own.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    const late = setTimeout(stop, SEARCH_MESSAGES_WAIT_MS);
+    let found = [];
+    let state = '';
+    try {
+        const data = await askSearch('/api/search/messages', query, own.signal);
+        found = Array.isArray(data.messages) ? data.messages : [];
+    } catch (err) {
+        if (runId === searchApiRunId) console.warn('Search in chats failed:', err);
+        state = 'failed';
+    } finally {
+        clearTimeout(late);
+        signal.removeEventListener('abort', stop);
+    }
+    if (runId !== searchApiRunId) return;
+    searchMessages = found;
+    searchMessagesState = state;
+    updateSearchState(query);
+}
+
+function retrySearchMessages() {
+    if (searchMessagesState !== 'failed' || !searchRequests) return;
+    searchMessagesState = 'loading';
+    updateSearchState(searchLastQuery);
+    void loadSearchMessages(searchLastQuery, searchApiRunId, searchRequests.signal);
 }
 
 function resultGroupFor(item) {
@@ -518,8 +589,12 @@ function renderSearchResults() {
         return;
     }
 
+    const chats = searchMessagesNote();
     if (searchFlatResults.length === 0) {
-        container.innerHTML = '<div class="search-empty">Нічого не знайдено. Спробуйте назву сторінки або коротку команду: “відкрий фінанси”.</div>';
+        // While an answer is still on its way, «nothing found» would be too early.
+        const waiting = searchMessagesState === 'loading' || (searchLastQuery.length > 1 && !searchEntities && !searchApiError);
+        container.innerHTML = (waiting ? ''
+            : '<div class="search-empty">Нічого не знайдено. Спробуйте назву сторінки або коротку команду: “відкрий фінанси”.</div>') + chats;
         return;
     }
 
@@ -557,12 +632,21 @@ function renderSearchResults() {
         </div>`;
         flatIdx++;
     }
+    html += chats;
 
     if (searchApiError) {
         html += `<div class="search-warning">${searchEscapeHtml(searchApiError)}</div>`;
     }
 
     container.innerHTML = html;
+}
+
+/** The place of the last block while the chats are asked, or when they did not answer. */
+function searchMessagesNote() {
+    if (!searchMessagesState) return '';
+    const text = searchMessagesState === 'loading' ? 'Шукаю в чатах…'
+        : `Чати зараз не відповіли.${searchEntities ? ' Решта результатів на місці.' : ''} <button type="button" class="search-chats-retry" onclick="retrySearchMessages()">Спробувати ще раз</button>`;
+    return `<div class="search-group-label">${SEARCH_GROUP_LABELS.messages}</div><div class="search-chats-note" role="status">${text}</div>`;
 }
 
 function highlightSearchResult() {

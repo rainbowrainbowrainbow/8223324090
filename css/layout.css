@@ -3173,6 +3173,29 @@ body.dark-mode .search-header-icon {
     font-weight: 900;
 }
 
+.search-chats-note {
+    padding: 6px 12px 10px;
+    color: var(--gray-500);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.search-chats-retry {
+    display: block;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--primary);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+body.dark-mode .search-chats-note {
+    color: #CBD5E1;
+}
+
 .search-warning {
     margin: 8px 10px 2px;
     padding: 10px 12px;

@@ -15,7 +15,7 @@ const { attachPolls } = require('./chatPolls');
 const { canSeeCardMessage, limitedCardSql, visibleCardSql } = require('./chatCards/visibility');
 const { departmentLabel, staffPositionSql } = require('./staffPosition');
 const { mutedSql } = require('./chatMute');
-const { isAutomaticMessage, quietMessageSql } = require('./chatAutomatic');
+const { automaticMessageSql, forReader, isAutomaticMessage, quietMessageSql } = require('./chatAutomatic');
 const { activeChatBlockSql } = require('./chatBlock');
 const { lockChatQueue, nextChatSeq } = require('./chatSeq');
 const { loadChatShiftStatus } = require('./chatShiftStatus');
@@ -294,7 +294,7 @@ async function getChannelMessages(channelId, userId, { before, limit = 50, feedO
         reactions: reactionsMap[row.id] || []
     })), userId);
 
-    return messages.reverse(); // Return oldest-first for display
+    return (await forReader(pool, messages, userId)).reverse(); // Return oldest-first for display
 }
 
 // --- Catch-up after a realtime gap -------------------------------------------
@@ -343,7 +343,7 @@ async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit 
         ORDER BY cm.seq ASC
         LIMIT $3`, [channelId, safeAfter, safeLimit + 1, userId]);
     const hasMore = fresh.rows.length > safeLimit;
-    const messages = await attachPolls(pool, fresh.rows.slice(0, safeLimit).map(mapChangedRow), userId);
+    const messages = await forReader(pool, await attachPolls(pool, fresh.rows.slice(0, safeLimit).map(mapChangedRow), userId), userId);
     const threadRoots = fresh.rows.slice(0, safeLimit).map(row => row.thread_root_id);
 
     let changed = [];
@@ -1487,6 +1487,24 @@ async function archiveChannel(channelId) {
 const kyivDayStartSql = (param, plusDays) =>
     `(($${param}::date + ${plusDays})::timestamp AT TIME ZONE 'Europe/Kyiv' AT TIME ZONE current_setting('TimeZone'))`;
 
+/** The database itself stops a query that takes longer than `timeoutMs`; without a limit it is an ordinary query. */
+async function queryWithin(timeoutMs, sql, params) {
+    if (!timeoutMs) return pool.query(sql, params);
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN READ ONLY');
+        await client.query("SELECT set_config('statement_timeout', $1, true)", [String(timeoutMs)]);
+        const result = await client.query(sql, params);
+        await client.query('COMMIT');
+        return result;
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
 /**
  * Search messages across channels the user has access to. An empty query finds everything
  * the filters allow; dateFrom and dateTo are days (YYYY-MM-DD) in Kyiv, both included.
@@ -1529,10 +1547,10 @@ async function searchMessages(userId, query, channelId, filters = {}) {
     } else if (filters.type === 'mentions') {
         extraFilters += " AND cm.content ~ '@\\w+'";
     }
-    if (filters.skipAutomatic) extraFilters += ` AND NOT ${quietMessageSql('cm', '$1')}`;
+    if (filters.skipAutomatic) extraFilters += ` AND NOT ${automaticMessageSql('cm')}`;
     params.push(filters.limit || 50);
 
-    const result = await pool.query(`
+    const result = await queryWithin(filters.timeoutMs, `
         SELECT cm.*, u.username, u.name AS display_name,
                    (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, c.name AS channel_name, c.slug AS channel_slug,
             ${REPLY_FIELDS}

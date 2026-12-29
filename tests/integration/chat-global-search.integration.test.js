@@ -26,9 +26,9 @@ test('messages in the global search', { skip: !enabled }, async t => {
          VALUES ($1, $2, (SELECT COALESCE(MAX(seq), 0) + 1 FROM chat_messages WHERE channel_id = $1), $3, $4, $5, CASE WHEN $6::boolean THEN NOW() END, $7) RETURNING id, seq`,
         [channel, person.id, content, bot, root, deleted, planned])).rows[0];
     const find = async (person, query, context) => {
-        const found = await api(person, 'GET', '/api/search?limit=10&q=' + encodeURIComponent(query), undefined, context);
+        const found = await api(person, 'GET', '/api/search/messages?q=' + encodeURIComponent(query), undefined, context);
         assert.equal(found.status, 200, JSON.stringify(found.data));
-        return found.data.results.messages;
+        return found.data.messages;
     };
     const word = 'SYNTHFLAMINGO';
 
@@ -70,8 +70,8 @@ test('messages in the global search', { skip: !enabled }, async t => {
         assert.deepEqual(seen.map(hit => hit.id), [reply.id, limited.id]);
         assert.match(seen[0].href, new RegExp(`threadRootId=${limited.id}$`));
         assert.deepEqual(await find(manager, 'SYNTHHERON'), [], 'the card and its thread are not for this person');
-        const elsewhere = await api(f.root, 'GET', '/api/search?businessContext=dar&q=SYNTHHERON', undefined, 'dar');
-        assert.deepEqual(elsewhere.data?.results?.messages || [], []);
+        const elsewhere = await api(f.root, 'GET', '/api/search/messages?businessContext=dar&q=SYNTHHERON', undefined, 'dar');
+        assert.deepEqual(elsewhere.data?.messages || [], []);
     });
 
     await t.test('five newest, and signs of a pattern are ordinary letters', async () => {
@@ -82,5 +82,28 @@ test('messages in the global search', { skip: !enabled }, async t => {
         }
         assert.deepEqual((await find(waiter, 'SYNTHSTORK')).map(hit => hit.title), [7, 6, 5, 4, 3].map(i => `SYNTHSTORK ${i}`));
         assert.deepEqual(await find(waiter, 'SYNTH%STORK'), []);
+    });
+
+    await t.test('a slow chat holds back nothing and is stopped', async () => {
+        const hall = await newChannel([manager, waiter]);
+        await write(hall, manager, 'SYNTHSWAN');
+        // Nobody can read chat_messages meanwhile: the slowest chat there can be.
+        const lock = await db.connect();
+        try {
+            await lock.query('BEGIN');
+            await lock.query('LOCK TABLE chat_messages IN ACCESS EXCLUSIVE MODE');
+            const slow = api(waiter, 'GET', '/api/search/messages?q=SYNTHSWAN');
+            const started = Date.now();
+            const rest = await api(waiter, 'GET', '/api/search?q=SYNTHSWAN');
+            assert.equal(rest.status, 200);
+            assert.equal(rest.data.results.messages, undefined);
+            assert.ok(Date.now() - started < 3000, 'the rest does not wait');
+            assert.equal((await slow).status, 504);
+            assert.ok(Date.now() - started < 10000, 'stopped by the database');
+        } finally {
+            await lock.query('ROLLBACK');
+            lock.release();
+        }
+        assert.equal((await find(waiter, 'SYNTHSWAN')).length, 1, 'and it works again');
     });
 });

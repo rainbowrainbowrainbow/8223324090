@@ -6,7 +6,7 @@
  * Every way of sending calls it after its own transaction, and never for a repeated request.
  */
 const { createLogger } = require('../utils/logger');
-const { isAutomaticMessage } = require('./chatAutomatic');
+const { isAutomaticMessage, loudCopy } = require('./chatAutomatic');
 
 const log = createLogger('ChatMessageFanout');
 
@@ -34,6 +34,13 @@ async function storeMentions({ channelId, message, senderId }) {
     }
 }
 
+/** One event for the chat; the people it calls get their own copy of it instead. */
+function broadcastInTwo(broadcastToChannel, channelId, liveEvent, payload, loud, called, excludeUserId) {
+    if (!called.size) return broadcastToChannel(channelId, liveEvent, payload, ...(excludeUserId ? [excludeUserId] : []));
+    broadcastToChannel(channelId, liveEvent, payload, excludeUserId, { has: id => !called.has(id) });
+    return broadcastToChannel(channelId, liveEvent, loud, excludeUserId, called);
+}
+
 /**
  * The live event leaves before the first await. The push waits for the mentions, because a mentioned
  * person gets another push, also in a muted chat. The promise ends when mentions are known; push
@@ -48,21 +55,26 @@ async function storeMentions({ channelId, message, senderId }) {
  * @param {object} [event.live]    extra fields of the live event
  * @param {boolean} [event.pushOnlyMentioned] one of several messages sent by one press: only the mentioned get a push
  * @param {number[]} [event.onlyUserIds] the whole audience of a limited message; nobody else is told
+ * @param {number[]} [event.callUserIds] an automatic message is for these people: it rings and counts for them, and only for them
  */
-async function fanOutChatMessage({ via, channelId, message, senderId, actor, mentionedUserIds = [], live = {}, onlyUserIds = null, pushOnlyMentioned = false }) {
+async function fanOutChatMessage({ via, channelId, message, senderId, actor, mentionedUserIds = [], live = {}, onlyUserIds = null, pushOnlyMentioned = false, callUserIds = [] }) {
     const path = SENDING_PATHS[via];
     if (!path) throw new Error(`Unknown chat sending path: ${via}`);
 
     const { broadcastToChannel, sendToUser } = require('./websocket');
+    const liveEvent = path.liveEvent || 'chat:message';
     const payload = { channelId, ...live, message };
-    if (onlyUserIds) for (const userId of onlyUserIds) sendToUser(String(userId), path.liveEvent || 'chat:message', payload);
-    else broadcastToChannel(channelId, path.liveEvent || 'chat:message', payload, ...(path.skipsAuthor ? [String(senderId)] : []));
+    const automatic = isAutomaticMessage(message);
+    const called = new Set(automatic ? callUserIds.map(Number) : []);
+    const loud = called.size ? { ...payload, message: loudCopy(message) } : payload;
+    if (onlyUserIds) for (const userId of onlyUserIds) sendToUser(String(userId), liveEvent, called.has(Number(userId)) ? loud : payload);
+    else broadcastInTwo(broadcastToChannel, channelId, liveEvent, payload, loud, called, path.skipsAuthor ? String(senderId) : undefined);
 
     const mentioned = path.storesMentions ? await storeMentions({ channelId, message, senderId }) : mentionedUserIds;
-    // An automatic message rings no phone, except for the people it mentions.
-    const onlyMentioned = pushOnlyMentioned || isAutomaticMessage(message);
-    const pushTo = onlyMentioned ? mentioned : onlyUserIds;
-    if (path.push && !(onlyMentioned && !mentioned.length)) {
+    // An automatic message rings no phone, except for the people it mentions or calls.
+    const chosen = pushOnlyMentioned || automatic ? [...new Set([...mentioned, ...called])] : null;
+    const pushTo = chosen || onlyUserIds;
+    if (path.push && !(chosen && !chosen.length)) {
         require('./chatPush').sendPushToChannel(channelId, senderId, message.displayName || message.username, message,
             { mentionedUserIds: mentioned, urgent: message.metadata?.urgentMention === true, ...(pushTo ? { onlyUserIds: pushTo } : {}) });
     }
@@ -71,4 +83,4 @@ async function fanOutChatMessage({ via, channelId, message, senderId, actor, men
     else if (mentioned.length) notifyMentioned({ channelId, message, mentionedUserIds: mentioned });
 }
 
-module.exports = { SENDING_PATHS, fanOutChatMessage };
+module.exports = { SENDING_PATHS, broadcastInTwo, fanOutChatMessage };

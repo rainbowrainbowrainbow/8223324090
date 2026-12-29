@@ -80,7 +80,7 @@ router.get('/', async (req, res) => {
         const canSearchStaff = businessContext === DEFAULT_BUSINESS_CONTEXT && canAccessPage(req.user, '/staff');
 
         // Search across visible bookings/tasks and page-authorized CRM surfaces.
-        const [bookings, customers, tasks, staff, messages] = await Promise.all([
+        const [bookings, customers, tasks, staff] = await Promise.all([
             pool.query(`
                 SELECT b.id, b.date, b.time, b.label, b.program_name, b.status, b.line_id, b.group_name, b.price
                 FROM bookings b
@@ -121,13 +121,7 @@ router.get('/', async (req, res) => {
                   AND (name ILIKE $1 OR phone ILIKE $1 OR position ILIKE $1)
                 ORDER BY name
                 LIMIT $2
-            `, [pattern, limit]) : Promise.resolve({ rows: [] }),
-
-            // The chat is an addition here: its failure must not take away customers and bookings.
-            searchOwnMessages(pool, req.user, q, businessContext).catch(err => {
-                log.error('Search in messages failed:', err.message);
-                return [];
-            })
+            `, [pattern, limit]) : Promise.resolve({ rows: [] })
         ]);
 
         res.json({
@@ -175,8 +169,7 @@ router.get('/', async (req, res) => {
                     subtitle: [r.position, r.department, r.phone].filter(Boolean).join(' | '),
                     href: `/staff?highlight=${encodeURIComponent(r.id)}`,
                     meta: { department: r.department, roleType: r.role_type }
-                })),
-                messages
+                }))
             },
             query: q,
             meta: {
@@ -188,11 +181,28 @@ router.get('/', async (req, res) => {
                 linkedRouteParity: 'exact-visible-result-or-no-result',
                 businessContext
             },
-            total: bookings.rows.length + customers.rows.length + tasks.rows.length + staff.rows.length + messages.length
+            total: bookings.rows.length + customers.rows.length + tasks.rows.length + staff.rows.length
         });
     } catch (err) {
         log.error('Search error:', err.message);
         res.status(500).json({ error: 'Search failed' });
+    }
+});
+
+// GET /api/search/messages?q=text: the person's own chats. Apart from the rest, so a slow chat holds back nothing else.
+router.get('/messages', async (req, res) => {
+    try {
+        const q = String(req.query.q || '').trim();
+        if (q.length < 2) return res.json({ messages: [], query: q });
+        const timelineContext = timelineContextFromRequest(req);
+        if (!requireTimelineContext(req, res, timelineContext)) return;
+        const businessContext = normalizeBusinessContext(timelineContext);
+        if (!requireBusinessContext(req, res, businessContext)) return;
+        res.json({ messages: await searchOwnMessages(pool, req.user, q, businessContext), query: q });
+    } catch (err) {
+        const late = err.code === '57014';
+        log.error('Search in messages failed:', late ? 'took too long' : err.message);
+        res.status(late ? 504 : 500).json({ error: 'Search in messages failed' });
     }
 });
 

@@ -254,6 +254,10 @@ async function deliverCard(cardId, deps = {}) {
         .map(row => Number(row.channel_id));
     const generalIds = [...audience].filter(([, person]) => person.inGeneral).map(([id]) => id);
 
+    // Nobody is reminded of a ready dish in any other way, so this card rings for its people. They are the same as in kitchenCallSql.
+    const calls = card.kind === 'kitchen_ready';
+    const calledIn = limited => [...audience].filter(([id, person]) => person.inGeneral === limited && id !== Number(card.changed_by_user_id)).map(([id]) => id);
+
     const savePeople = async client => {
         const ids = [...audience.keys()];
         await client.query(
@@ -276,7 +280,7 @@ async function deliverCard(cardId, deps = {}) {
         });
         if (!message.duplicate) {
             // Nobody is the sender: the account the bot writes with may belong to a person who needs the push.
-            await fanOut({ via: 'card', channelId, message, senderId: 0, ...(limited ? { onlyUserIds: generalIds } : {}) });
+            await fanOut({ via: 'card', channelId, message, senderId: 0, ...(limited ? { onlyUserIds: generalIds } : {}), ...(calls ? { callUserIds: calledIn(limited) } : {}) });
         }
     };
     if (eventChannelId && !known.includes(eventChannelId)) await post(eventChannelId, false);

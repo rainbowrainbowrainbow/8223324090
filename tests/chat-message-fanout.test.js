@@ -84,15 +84,17 @@ function installMocks() {
         storeMentions: async (_db, event) => { storedMentions.push(event.messageId); return [8]; }
     });
     mock('../services/websocket', {
-        broadcastToChannel: (channelId, type, payload, exclude) => log.push(
+        broadcastToChannel: (channelId, type, payload, exclude, audience) => log.push(
             [`live ${type} to ${channelId}`, payload.rootMessageId && `root ${payload.rootMessageId}`,
-                payload.message?.poll && 'with poll', exclude && `except ${exclude}`].filter(Boolean).join(', ')),
+                payload.message?.poll && 'with poll', exclude && `except ${exclude}`,
+                audience && !payload.message.automatic && 'loud', audience && `for ${[7, 8].filter(id => audience.has(id))}`].filter(Boolean).join(', ')),
         sendToUser: (userId, type) => log.push(`personal ${type} to ${userId}`),
         getOnlineUserIds: () => [], getLastSeen: () => null
     });
     mock('../services/chatPush', {
-        sendPushToChannel: async (channelId, senderId, name, _text, { mentionedUserIds = [] } = {}) => log.push(
-            [`push ${channelId} from ${senderId} ${name}`, mentionedUserIds.length && `mention ${mentionedUserIds}`].filter(Boolean).join(', ')),
+        sendPushToChannel: async (channelId, senderId, name, _text, { mentionedUserIds = [], onlyUserIds = null } = {}) => log.push(
+            [`push ${channelId} from ${senderId} ${name}`, mentionedUserIds.length && `mention ${mentionedUserIds}`,
+                onlyUserIds && _text.isBot && !mentionedUserIds.length && !_text.metadata.personalCard && `only ${onlyUserIds}`].filter(Boolean).join(', ')),
         initChatPush: () => {}, getPublicVapidKey: () => '', checkSubscription: async () => ({}), sendTestPush: async () => ({}),
         getPushStatus: async () => ({}), isPushSubscription: () => true
     });
@@ -202,12 +204,16 @@ describe('who is told about a new chat message', () => {
 
     it('an automatic message is live for everybody and rings only for the people it mentions', async () => {
         const { fanOutChatMessage } = require('../services/chatMessageFanout');
-        const message = stored(500, 1, { isBot: true, metadata: { card: { id: 1 } } });
+        const message = stored(500, 1, { isBot: true, automatic: true, metadata: { card: { id: 1 } } });
         const tell = extra => fanOutChatMessage({ via: 'card', channelId: 1, message, senderId: 0, ...extra });
         await tell();
         assert.deepEqual(log.splice(0), ['live chat:message to 1']);
         await tell({ mentionedUserIds: [8] });
         assert.deepEqual(log.splice(0), ['live chat:message to 1', 'push 1 from 0 User 1, mention 8', 'personal chat:mention to 8']);
+        await tell({ callUserIds: [7] });
+        assert.deepEqual(log.splice(0), ['live chat:message to 1, for 8', 'live chat:message to 1, loud, for 7', 'push 1 from 0 User 1, only 7'], 'called: rings for them alone');
+        await tell({ callUserIds: [7], onlyUserIds: [7, 8] });
+        assert.deepEqual(log.splice(0), ['personal chat:message to 7', 'personal chat:message to 8', 'push 1 from 0 User 1, only 7']);
         await tell({ message: { ...message, metadata: { personalCard: { id: 1 } } }, onlyUserIds: [8] });
         assert.deepEqual(log, ['personal chat:message to 8', 'push 1 from 0 User 1'], 'a card of the conversation «CRM» rings');
     });

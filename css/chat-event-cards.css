@@ -461,6 +461,10 @@ p.chat-event-seen {
     flex: none;
 }
 
+.chat-event-rules .chat-event-rule-note {
+    margin: -4px 60px 8px 0;
+}
+
 body.dark-mode .chat-event-error,
 body.dark-mode .chat-event-strip.is-cancelled {
     color: #fca5a5;

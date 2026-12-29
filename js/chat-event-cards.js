@@ -470,12 +470,24 @@
     async function bindRules(box, deps, list) {
         list = Object.assign({ path: BASE + '/rules', title: 'Повідомлення від CRM', label: function (rule) { return RULE_LABELS[rule.code]; } }, list);
         var backlog = {};
+        // The change card comes without a sound: only the task reminds of a change nobody has looked at.
+        var quietNote = function () {
+            var note = box.querySelector('[data-rule-note]');
+            var tasks = box.querySelector('[data-rule="chat_card_unseen_task"]');
+            if (!note || !tasks) return;
+            note.innerHTML = 'Приходить без звуку. Вмикайте разом із перемикачем нижче: задача нагадає тому, хто не натиснув «Бачив».' +
+                (tasks.checked ? '' : ' <strong>Зараз він вимкнений, і про непомічену зміну ніхто не нагадає.</strong>');
+        };
         var draw = function (rules) {
+            var withTasks = rules.some(function (rule) { return rule.code === 'chat_card_unseen_task'; });
             rules.forEach(function (rule) { backlog[rule.code] = rule.backlog; });
             box.innerHTML = !rules.length ? '' : '<div class="chat-info-section-label">' + list.title + '</div>' + rules.map(function (rule) {
+                var noted = withTasks && rule.code === 'chat_card_booking_changed';
                 return '<div class="chat-event-rule"><label for="rule_' + rule.code + '">' + list.label(rule) + '</label><label class="chat-mute-toggle">' +
-                    '<input type="checkbox" id="rule_' + rule.code + '" data-rule="' + rule.code + '"' + (rule.active ? ' checked' : '') + '><span class="chat-mute-slider"></span></label></div>';
+                    '<input type="checkbox" id="rule_' + rule.code + '" data-rule="' + rule.code + '"' + (rule.active ? ' checked' : '') + (noted ? ' aria-describedby="rule_note"' : '') +
+                    '><span class="chat-mute-slider"></span></label></div>' + (noted ? '<p class="chat-event-note chat-event-rule-note" id="rule_note" data-rule-note role="status"></p>' : '');
             }).join('');
+            quietNote();
         };
         var load = async function () {
             box.innerHTML = '<p class="chat-event-note" role="status">Завантажую налаштування карток…</p>';
@@ -504,9 +516,11 @@
                     }
                 }
                 await deps.api('PATCH', list.path + '/' + code, body);
+                quietNote();
                 deps.notify(!active ? 'Вимкнено' : code === 'chat_card_feedback' ? 'Увімкнено. Питаємо лише про свята, що закінчаться відтепер' : 'Увімкнено', 'success');
             } catch (error) {
                 input.checked = !active;
+                quietNote();
                 deps.notify(error.status === 409 ? error.message : 'Не вдалося змінити налаштування. Спробуйте ще раз.', 'error');
             } finally {
                 input.disabled = false;

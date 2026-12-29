@@ -1,13 +1,15 @@
 'use strict';
 
 /**
- * Messages in the search of the whole CRM (GET /api/search): the last block, only from chats this person reads now.
+ * Messages in the search of the whole CRM (GET /api/search/messages, asked for apart from the rest): the last block, only from chats this person reads now.
  * Automatic messages of shared chats stay out: the booking or the task itself is already among the results.
  * Spec: docs/specs/chat-global-search.md
  */
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 
 const LIMIT = 5;
+// Longer than this is not worth waiting for: the database stops, and the page says that the chats did not answer.
+const TIMEOUT_MS = 4000;
 const BEFORE = 30;
 const LENGTH = 120;
 const DATE = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: 'numeric', month: 'short', year: 'numeric' });
@@ -34,7 +36,7 @@ async function searchOwnMessages(db, user, query, businessContext) {
     const allowed = await require('./parkChatAccess').loadReadableParkChatChannelIds(db, user);
     if (!allowed.size) return [];
     const found = (await require('./chatService').searchMessages(userId, query, null,
-        { allowedChannelIds: [...allowed], skipAutomatic: true, limit: LIMIT }))
+        { allowedChannelIds: [...allowed], skipAutomatic: true, limit: LIMIT, timeoutMs: TIMEOUT_MS }))
         .filter(message => allowed.has(Number(message.channelId)));
     if (!found.length) return [];
     // A personal chat has no name of its own: it is called by the other person.

@@ -107,6 +107,7 @@ test('cross-entity search and workspace shortcuts cannot bypass booking/task vis
     assert.match(search, /buildTaskVisibilityScope\(req\.user, taskParams, 't'\)/, 'task search should use canonical task scope');
     assert.match(search, /staff: staff\.rows\.map/, 'staff results should remain inside the typed results payload');
 
+    assert.doesNotMatch(search.slice(0, search.indexOf("router.get('/messages'")), /searchOwnMessages\(/, 'customers and bookings never wait for the chats');
     const searchClient = read('js/search.js');
     assert.match(searchClient, /SEARCH_ENTITY_ORDER = \['assistant', 'navigation', 'customers', 'bookings', 'tasks', 'staff', 'messages'\]/, 'messages of chats are the last block');
     assert.match(searchClient, /Array\.isArray\(results\.staff\) \? results\.staff : \[\]/, 'frontend search should include staff results only when API returns them');

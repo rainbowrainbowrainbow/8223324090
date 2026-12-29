@@ -867,8 +867,27 @@ function buildCanonicalAdjustmentLines(adjustments = {}) {
         }
     }));
     if (normalized.tip) result.push(line('bonus', 'adjustment', 'HR tips', normalized.tip, { source: 'salary_adjustments' }));
-    if (normalized.deduction) result.push(line('deduction', 'adjustment', 'HR deduction', normalized.deduction, { source: 'salary_adjustments' }));
-    if (normalized.penalty) result.push(line('deduction', 'adjustment', 'HR depremium', normalized.penalty, { source: 'salary_adjustments' }));
+    // "From premium" is taken from the month's bonuses first (never from tips);
+    // what they do not cover is taken from the salary.
+    const fromPremium = {
+        deduction: Math.min(toNumber(adjustments.premium_deduction, 0), normalized.deduction),
+        penalty: Math.min(toNumber(adjustments.premium_penalty, 0), normalized.penalty)
+    };
+    const premiumSourced = fromPremium.deduction + fromPremium.penalty;
+    const premiumCovered = Math.min(premiumSourced, Math.max(normalized.bonus + normalized.kpiBonus, 0));
+    const premiumShortage = premiumSourced - premiumCovered;
+    const salaryDeduction = normalized.deduction - fromPremium.deduction;
+    const salaryPenalty = normalized.penalty - fromPremium.penalty;
+    if (salaryDeduction) result.push(line('deduction', 'adjustment', 'HR deduction', salaryDeduction, { source: 'salary_adjustments' }));
+    if (salaryPenalty) result.push(line('deduction', 'adjustment', 'HR depremium', salaryPenalty, { source: 'salary_adjustments' }));
+    if (premiumCovered) result.push(line('deduction', 'adjustment', 'Депреміювання з премії', premiumCovered, {
+        source: 'salary_adjustments',
+        meta: { deductionSource: 'premium' }
+    }));
+    if (premiumShortage) result.push(line('deduction', 'adjustment', 'Депреміювання: залишок із зарплати', premiumShortage, {
+        source: 'salary_adjustments',
+        meta: { deductionSource: 'premium', takenFrom: 'salary' }
+    }));
     if (normalized.zrs) result.push(line('zrs', 'zrs', 'ZRS from HR', normalized.zrs, { source: 'salary_adjustments' }));
     return result;
 }
@@ -3692,7 +3711,10 @@ async function fetchTimeMetrics(month, periodOptions = {}, db = pool) {
 async function fetchAdjustments(month, db = pool, staffId = null) {
     try {
         const result = await db.query(`
-            SELECT staff_id, type, COALESCE(SUM(amount), 0)::numeric AS total
+            SELECT staff_id, type, COALESCE(SUM(amount), 0)::numeric AS total,
+                   COALESCE(SUM(amount) FILTER (
+                       WHERE type IN ('penalty', 'deduction') AND deduction_source = 'premium'
+                   ), 0)::numeric AS premium_total
             FROM salary_adjustments
             WHERE month = $1 AND COALESCE(status, 'applied') = 'applied'
               ${staffId === null ? '' : 'AND staff_id = $2'}
@@ -3708,6 +3730,8 @@ async function fetchAdjustments(month, db = pool, staffId = null) {
                 map.get(row.staff_id).zrs += toNumber(row.total, 0);
             } else {
                 map.get(row.staff_id)[type] = toNumber(row.total, 0);
+                const premiumTotal = toNumber(row.premium_total, 0);
+                if (premiumTotal) map.get(row.staff_id)[`premium_${type}`] = premiumTotal;
             }
         }
         return map;

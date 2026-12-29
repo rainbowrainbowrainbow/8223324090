@@ -607,6 +607,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": false
@@ -1701,6 +1706,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": false
@@ -2755,6 +2765,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": false
@@ -3805,6 +3820,11 @@
         },
         {
           "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
           "before": false,
           "after": false
         },
@@ -4868,6 +4888,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": false
@@ -5922,6 +5947,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": false
@@ -6972,6 +7002,11 @@
         },
         {
           "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
           "before": false,
           "after": false
         },
@@ -8041,6 +8076,11 @@
         },
         {
           "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
           "before": false,
           "after": false
         },
@@ -9144,6 +9184,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": false
@@ -10218,6 +10263,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": false
@@ -11268,6 +11318,11 @@
         },
         {
           "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
           "before": false,
           "after": false
         },
@@ -12346,6 +12401,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": false
@@ -13416,6 +13476,11 @@
         },
         {
           "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
           "before": false,
           "after": false
         },
@@ -14519,6 +14584,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": false
@@ -15594,6 +15664,11 @@
         },
         {
           "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
           "before": false,
           "after": false
         },
@@ -16688,6 +16763,11 @@
         },
         {
           "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
           "before": false,
           "after": false
         },
@@ -17926,6 +18006,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": true
@@ -19105,6 +19190,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": false
@@ -20240,6 +20330,11 @@
         },
         {
           "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
           "before": false,
           "after": false
         },
@@ -21394,6 +21489,11 @@
         },
         {
           "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
           "before": false,
           "after": false
         },
@@ -22627,6 +22727,11 @@
           "after": false
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": false
@@ -23832,6 +23937,11 @@
         },
         {
           "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
           "before": false,
           "after": false
         },
@@ -25121,6 +25231,11 @@
         },
         {
           "action": "payroll.adjustments.approve",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
           "before": false,
           "after": false
         },
@@ -26437,6 +26552,11 @@
           "action": "payroll.adjustments.approve",
           "before": false,
           "after": true
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
         },
         {
           "action": "hr.discipline.view",
@@ -27791,6 +27911,11 @@
           "action": "payroll.adjustments.approve",
           "before": false,
           "after": true
+        },
+        {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": false
         },
         {
           "action": "hr.discipline.view",
@@ -29252,6 +29377,11 @@
           "after": true
         },
         {
+          "action": "payroll.depremium.approvers.manage",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "hr.discipline.view",
           "before": false,
           "after": true
@@ -29755,6 +29885,11 @@
         },
         {
           "capability": "action:payroll.adjustments.approve",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:payroll.depremium.approvers.manage",
           "before": false,
           "after": true
         },

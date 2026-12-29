@@ -48,7 +48,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
         const adjustmentStatus = { applied: 'Враховано', pending: 'Очікує погодження', pending_review: 'Очікує погодження',
             rejected: 'Відхилено', voided: 'Скасовано' };
         const types = { bonus: 'Премія', kpi_bonus: 'Бонус за показниками', tip: 'Чайові', deduction: 'Утримання',
-            penalty: 'Штраф', advance: 'Аванс', zrs: 'ЗРС' };
+            penalty: 'Депреміювання', advance: 'Аванс', zrs: 'ЗРС' };
         const units = { hour: 'год', day: 'зміну', shift: 'зміну', month: 'місяць', piece: 'роботу' };
         const installments = { advance: 'Аванс', final: 'Фінальна зарплата' };
         const detail = data.detail || {};
@@ -79,6 +79,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
         };
         const adjustmentRow = row => [
             [profileEmployeeDateText(row.date), types[row.type] || 'Коригування', row.reason,
+                row.deductionSource === 'premium' ? 'з премії' : '',
                 row.status === 'applied' ? '' : adjustmentStatus[row.status] || 'Статус не визначено'].filter(Boolean).join(' · '),
             signedMoney(row)
         ];

@@ -8,6 +8,7 @@
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { activeBirthdayChildSql } = require('./customerBirthdaySegments');
 const { childIdentityName } = require('./customerChildren');
+const { familyCustomerIds } = require('./customerFamily');
 
 const MAX_CHILDREN = 20;
 
@@ -32,16 +33,16 @@ function normalizeBookingChildren(value) {
     return { notBirthday: false, childIds: [...new Set(ids)] };
 }
 
-/** Runs inside the booking transaction. Only children of the booking's own customer are accepted. */
+/** Runs inside the booking transaction. Only children of the booking's own family are accepted. */
 async function saveBookingChildren(client, { bookingId, businessContext, customerId, choice, userId = null }) {
     if (choice === undefined || !customerId) return;
     let children = [];
     if (choice.childIds.length) {
         const { rows } = await client.query(
             `SELECT cc.id, cc.name, cc.birthday::text AS birthday FROM customer_children cc
-             WHERE cc.id = ANY($1::bigint[]) AND cc.customer_id = $2 AND cc.business_context = $3
+             WHERE cc.id = ANY($1::bigint[]) AND cc.customer_id = ANY($2::int[]) AND cc.business_context = $3
                AND ${activeBirthdayChildSql('cc')}`,
-            [choice.childIds, customerId, businessContext]
+            [choice.childIds, await familyCustomerIds(client, { businessContext, customerId }), businessContext]
         );
         if (rows.length !== choice.childIds.length) {
             throw new BookingChildrenError('Список дітей на картці змінився. Виберіть клієнта ще раз і вкажіть, чиє свято.',
@@ -92,6 +93,7 @@ async function loadBookingChildrenQuestion(query, { customerId, bookingId = null
         if (same) same.childIds.push(Number(row.id));
         else children.push({ childIds: [Number(row.id)], name: row.name, birthday: row.birthday });
     }
+    const own = new Set(children.flatMap(child => child.childIds));
     const { rows: links } = bookingId ? await query.query(
         `SELECT link.child_id, link.is_birthday FROM booking_children link
          JOIN bookings b ON b.id = link.booking_id AND b.customer_id = link.customer_id
@@ -102,7 +104,7 @@ async function loadBookingChildrenQuestion(query, { customerId, bookingId = null
     return {
         children,
         choice: links.length ? {
-            notBirthday: links.some(link => !link.is_birthday), childIds: links.map(link => Number(link.child_id)).filter(Boolean)
+            notBirthday: links.some(link => !link.is_birthday), childIds: links.map(link => Number(link.child_id)).filter(id => own.has(id))
         } : null
     };
 }

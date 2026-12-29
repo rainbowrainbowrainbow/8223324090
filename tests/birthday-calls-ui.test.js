@@ -27,7 +27,7 @@ const queue = (extra = {}) => ({
     enabled: true, canManage: false, today: '2026-12-29', leadDays: 30, questions: [], done: [], neverCall: [],
     missingBirthdays: { total: 0, items: [] },
     calls: [{ key: '5:2027-01-20', customerId: 5, name: '<b>QA</b> Family', phone: '+380000000001', temperature: 'warm',
-        lastParty: null, neverCall: false, history: [], entries: [entry('11', 'Alpha'), entry('12', 'Beta')] }], ...extra
+        lastParty: null, neverCall: false, otherCards: [], history: [], entries: [entry('11', 'Alpha'), entry('12', 'Beta')] }], ...extra
 });
 
 function callsPage(answers) {
@@ -70,6 +70,22 @@ test('an answer is saved for the chosen child only and names are escaped', async
     assert.deepEqual(sent.filter(([method]) => method === 'POST'), [['POST', '/answers', {
         customerId: 5, neverCall: false, answers: [{ key: '11', result: 'refused', refusalReason: 'at_home' }]
     }]], 'a second tap writes nothing');
+});
+
+test('"never call" is not offered as a checkbox again and is lifted by its own button; the other card is named', async () => {
+    const data = queue();
+    Object.assign(data.calls[0], { neverCall: true, otherCards: [{ customerId: 6, name: '<i>QA</i> Second' }] });
+    const { window, sent, panel } = callsPage(url => (url.endsWith('/state') ? { enabled: true } : data));
+    window.HTMLElement.prototype.scrollIntoView = () => {};
+    await settle();
+    await window.CustomerBirthdayCalls.load();
+    panel.querySelector('[data-bcalls="result"][data-value="refused"]').click();
+    assert.equal(panel.querySelector('[data-bcalls-never]'), null);
+    assert.equal(panel.querySelector('.bcalls-other i'), null);
+    assert.equal(panel.querySelector('[data-bcalls="card"][data-value="6"]').textContent, '<i>QA</i> Second');
+    panel.querySelector('.bcalls-card [data-bcalls="allow"]').click();
+    await settle();
+    assert.deepEqual(sent.filter(([method]) => method === 'POST'), [['POST', '/allow', { customerId: 5 }]]);
 });
 
 test('"Чиє свято?" keeps the choice when the customer card is drawn again', async () => {

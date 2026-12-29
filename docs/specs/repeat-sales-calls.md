@@ -212,7 +212,17 @@ independent reviewer.
   next day. API: `/api/customers/birthday-calls`.
 - Screen: "Клієнти → Дзвінки". While the switch is off the tab is visible only to people who can
   turn it on, and they see the warm and cold counts first. "Чиє свято?" is hidden too.
-- Warm also counts a past game zone visit, not only a party with a program.
+- A game zone visit is not a party (decided by the coordinator, easy to change): it does not take a
+  child out of the queue, is not credited to a call and does not make a family warm. The one place
+  for this rule is `partySql` in `services/birthdayCalls.js`. Bookings have no code for a visit, so
+  it is recognised by the program name ("Ігрова зона", "ігрова кімната" in any form). The same
+  booking with a menu, or with another program attached, is a party.
+- Several cards with the same valid phone inside the Park are one family for the calls
+  (`services/customerFamily.js`): one card in the queue with a hint about the other one, one answer
+  for the same child, one conversation in the results. Links and records stay on card and child
+  ids, the cards are neither merged nor changed. The phone is only a safeguard.
+- "Never call" belongs to the family. It is written on each of its current cards, also counts from
+  an archived card, and only "Дозволити дзвінки" lifts it. No answer does.
 - A failed "Чиє свято?" save never undoes the booking: the manager gets a message and can choose
   again by editing the booking. Until then the queue asks whose party it is.
 - Any party the family books within 60 days is credited, including one marked "not a birthday".

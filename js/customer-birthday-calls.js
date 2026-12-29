@@ -75,7 +75,7 @@ window.CustomerBirthdayCalls = (() => {
             const open = card.entries.filter(entry => entry.open);
             state.draft = {
                 key: card.key, picked: new Set((open.length ? open : card.entries).map(entry => entry.key)),
-                result: null, days: 3, reason: null, never: card.neverCall
+                result: null, days: 3, reason: null, never: false
             };
         }
         return state.draft;
@@ -121,8 +121,8 @@ window.CustomerBirthdayCalls = (() => {
         if (draft.result === 'refused') {
             details = `<div class="bcalls-details"><b>Чому відмовились?</b><div class="bcalls-chips">
                 ${Object.entries(REASONS).map(([key, label]) => `<button type="button" class="bcalls-chip" data-bcalls="reason" data-value="${key}" aria-pressed="${draft.reason === key}">${label}</button>`).join('')}</div>
-                <label class="bcalls-check"><input type="checkbox" data-bcalls-never ${draft.never ? 'checked' : ''}> Просили більше ніколи не дзвонити</label>
-                <p class="bcalls-note">Без цієї позначки CRM нагадає про родину наступного року.</p>
+                ${card.neverCall ? '' : `<label class="bcalls-check"><input type="checkbox" data-bcalls-never ${draft.never ? 'checked' : ''}> Просили більше ніколи не дзвонити</label>
+                <p class="bcalls-note">Без цієї позначки CRM нагадає про родину наступного року.</p>`}
                 <button type="button" class="btn-page-primary" data-bcalls="save" ${draft.reason ? '' : 'disabled'}>Записати відмову</button></div>`;
         }
         return `<div class="bcalls-answer">
@@ -145,6 +145,10 @@ window.CustomerBirthdayCalls = (() => {
         return `<article class="bcalls-card"><header><h3 tabindex="-1" id="bcallsFamily">${esc(card.name || 'Клієнт')}</h3>
             ${card.temperature === 'cold' ? '<span class="bcalls-tag">Ще не святкували</span>' : ''}</header>
             <div class="bcalls-contact">${phone}<button type="button" class="bcalls-link" data-bcalls="card" data-value="${card.customerId}">Картка клієнта</button></div>
+            ${card.otherCards.length ? `<div class="bcalls-other"><p class="bcalls-note">Є ще ${card.otherCards.length === 1 ? 'картка' : 'картки'} з цим номером. Дзвінок один на всіх.</p>
+                ${card.otherCards.map(other => `<button type="button" class="bcalls-link" data-bcalls="card" data-value="${other.customerId}">${esc(other.name || 'Клієнт')}</button>`).join('')}</div>` : ''}
+            ${card.neverCall ? `<div class="bcalls-other"><p class="bcalls-warn">Просили більше ніколи не дзвонити. Нова відповідь цього не змінить.</p>
+                <button type="button" class="btn-page-secondary" data-bcalls="allow" data-value="${card.customerId}">Дозволити дзвінки</button></div>` : ''}
             <ul class="bcalls-kids">${card.entries.map(entryHtml).join('')}</ul>
             ${talkHint(card)}${answerHtml(card)}${historyHtml(card)}</article>`;
     }
@@ -203,7 +207,7 @@ window.CustomerBirthdayCalls = (() => {
         return `<div class="bcalls-chips" role="group" aria-label="Період">${Object.entries(PERIODS).map(([key, label]) => `<button type="button" class="bcalls-chip" data-bcalls="period" data-value="${key}" aria-pressed="${state.period === key}">${label}</button>`).join('')}</div>
             <section class="bcalls-section"><p class="bcalls-big"><b>${r.parties}</b> ${plural(r.parties, 'свято', 'свята', 'свят').replace(/^\d+ /, '')} після ${plural(r.conversations, 'розмови', 'розмов', 'розмов')}</p>
                 <p>Вже святкували: ${share(r.warm)}<br>Ще не святкували: ${share(r.cold)}</p>
-                <p class="bcalls-note">Рахуємо свято, яке родина забронювала протягом 60 днів після розмови. Скасовані не рахуємо.${r.bookedBeforeCall ? ` Ще ${plural(r.bookedBeforeCall, 'родина забронювала', 'родини забронювали', 'родин забронювали')} без розмови, їх тут немає.` : ''}</p></section>
+                <p class="bcalls-note">Рахуємо свято, яке родина забронювала протягом 60 днів після розмови. Скасовані й візити в ігрову зону не рахуємо.${r.bookedBeforeCall ? ` Ще ${plural(r.bookedBeforeCall, 'родина забронювала', 'родини забронювали', 'родин забронювали')} без розмови, їх тут немає.` : ''}</p></section>
             ${r.items.length ? `<section class="bcalls-section"><h3>Які свята принесли дзвінки</h3><ul class="bcalls-rows">${r.items.map(item => `<li><div><b>${esc(item.name || 'Клієнт')}</b><span>розмова ${short(item.talkOn)} · бронь ${short(item.bookedOn)}${item.talkOn === item.bookedOn ? ', того ж дня' : `, через ${daysText(between(item.talkOn, item.bookedOn))}`} · свято ${short(item.partyOn)}</span></div>
                 <button type="button" class="bcalls-link" data-bcalls="card" data-value="${item.customerId}">Картка</button></li>`).join('')}</ul></section>` : ''}
             ${r.refusals.length ? `<section class="bcalls-section"><h3>Чому відмовляються</h3><ul class="bcalls-bars">${r.refusals.map(item => `<li><span>${esc(item.label)}</span><b>${item.count}</b><progress max="${most}" value="${item.count}" aria-hidden="true"></progress></li>`).join('')}</ul></section>` : ''}`;
@@ -288,8 +292,11 @@ window.CustomerBirthdayCalls = (() => {
             const url = new URL('/', window.location.origin);
             url.searchParams.set('businessContext', 'event_genix');
             url.searchParams.set('date', picked[0].birthdayOn);
-            url.searchParams.set('bookFor', card.customerId);
-            url.searchParams.set('partyFor', picked.flatMap(entry => entry.children.map(child => child.id)).filter(Boolean).join(','));
+            // With two cards of one family, the booking goes to the card that has the child.
+            const children = picked.flatMap(entry => entry.children);
+            const owner = children.some(child => child.customerId === card.customerId) ? card.customerId : children[0].customerId;
+            url.searchParams.set('bookFor', owner);
+            url.searchParams.set('partyFor', children.filter(child => child.customerId === owner).map(child => child.id).filter(Boolean).join(','));
             window.location.assign(url);
             return;
         }

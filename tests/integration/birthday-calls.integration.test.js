@@ -38,9 +38,9 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
             throw error;
         } finally { client.release(); }
     };
-    const family = async (children = [], { ctx = PARK } = {}) => {
+    const family = async (children = [], { ctx = PARK, phone: samePhone } = {}) => {
         const n = next++;
-        const phone = `+38000${String(Date.now()).slice(-4)}${String(n).padStart(3, '0')}`;
+        const phone = samePhone || `+38000${String(Date.now()).slice(-4)}${String(n).padStart(3, '0')}`;
         const id = (await db.query('INSERT INTO customers (name, phone, business_context) VALUES ($1, $2, $3) RETURNING id', [`QA Family ${n}`, phone, ctx])).rows[0].id;
         const lead = async () => (await db.query("INSERT INTO leads (client_name, phone, business_context) VALUES ('QA Lead', $1, $2) RETURNING id", [phone, ctx])).rows[0].id;
         const card = list => replaceCustomerChildren(id, list, ctx, { sourceKind: 'customer_api', source: 'customers.update', replaceAllForCustomer: true }, { pool: db });
@@ -59,8 +59,8 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         const queue = async (today = real, leadDays = 30) => {
             const all = await calls.getBirthdayCallQueue(db, { businessContext: ctx, today, leadDays });
             return {
-                cards: all.calls.filter(item => item.customerId === id), questions: all.questions.filter(item => item.customerId === id),
-                done: all.done.filter(item => item.customerId === id)
+                cards: all.calls.filter(item => [item.customerId, ...item.otherCards.map(card => card.customerId)].includes(id)), questions: all.questions.filter(item => item.customerId === id),
+                done: all.done.filter(item => [item.customerId, ...item.otherCards.map(card => card.customerId)].includes(id))
             };
         };
         // Names whose turn it is, card by card.
@@ -73,7 +73,7 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
             return answer(cards[0].entries.filter(entry => entry.open).map(entry => ({ key: entry.key, result, ...extra })), { today, neverCall });
         };
         const saved = async () => (await db.query('SELECT * FROM birthday_calls WHERE customer_id = $1 ORDER BY id', [id])).rows;
-        return { id, lead, card, sync, rows, booking, queue, due, answer, say, saved };
+        return { id, phone, lead, card, sync, rows, booking, queue, due, answer, say, saved };
     };
     const kid = (name, days, today) => ({ name, birthday: born(days, today) });
     const refuse = { refusalReason: 'at_home' };
@@ -186,6 +186,125 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         assert.deepEqual(await f.due(addDays(real, 1)), []);
         await calls.allowBirthdayCalls(db, { customerId: f.id });
         assert.deepEqual(await f.due(addDays(real, 1)), [['Beta']]);
+    });
+
+    await t.test('only "allow calls" lifts "never call"; no other answer does', async () => {
+        const f = await family([kid('Alpha', 9), kid('Beta', 28)]);
+        const [alpha, beta] = (await f.queue()).cards.map(card => card.entries[0].key);
+        await f.answer([{ key: alpha, result: 'no_answer' }]);
+        await f.answer([{ key: beta, result: 'refused', ...refuse }], { neverCall: true });
+        for (const answer of [{ result: 'no_answer' }, { result: 'wrong_number' }, { result: 'thinking', callbackOn: addDays(real, 1) }]) {
+            for (const key of [alpha, beta]) await f.answer([{ key, ...answer }]);
+            assert.deepEqual(await f.due(addDays(real, 1)), [], `${answer.result} keeps the family out`);
+        }
+        await calls.allowBirthdayCalls(db, { customerId: f.id });
+        assert.equal((await f.due(addDays(real, 1))).length, 2);
+    });
+
+    // Two cards of one family, written with the same number in different ways.
+    const twoCards = async (first, second, options = {}) => {
+        const one = await family(first);
+        return [one, await family(second, { phone: `0${one.phone.slice(4, 6)} ${one.phone.slice(6)}`, ...options })];
+    };
+
+    await t.test('two cards with one phone are one call and one answer for the same child', async () => {
+        const [one, two] = await twoCards([kid('Alpha', 20)], [kid('alpha', 20), kid('Beta', 25)]);
+        const { cards } = await one.queue();
+        assert.equal(cards.length, 1);
+        assert.deepEqual(cards[0].entries.map(entry => entry.names.length), [1, 1]);
+        assert.deepEqual([cards[0].customerId, ...cards[0].otherCards.map(card => card.customerId)].sort((a, b) => a - b), [one.id, two.id]);
+        await one.say('refused', refuse);
+        assert.deepEqual([await one.due(addDays(real, 1)), await two.due(addDays(real, 1))], [[], []]);
+        const owners = [...await one.saved(), ...await two.saved()];
+        assert.equal(owners.length, 3, 'a record for every child row');
+        const { rows: [{ count }] } = await db.query('SELECT COUNT(*)::int AS count FROM birthday_calls k JOIN customer_children c ON c.id = k.child_id WHERE c.customer_id <> k.customer_id');
+        assert.equal(count, 0, 'each record stays with its own card');
+        const results = await calls.getBirthdayCallResults(db, { from: real, to: real });
+        await two.booking(addDays(real, 19));
+        const after = await calls.getBirthdayCallResults(db, { from: real, to: real });
+        assert.equal(after.conversations, results.conversations);
+        assert.equal(after.parties, results.parties + 1, 'a party on the other card counts, once');
+    });
+
+    await t.test('one answer from two cards is one conversation', async () => {
+        const count = async () => (await calls.getBirthdayCallResults(db, { from: real, to: real })).conversations;
+        const before = await count();
+        const [one] = await twoCards([kid('Alpha', 20)], [kid('Alpha', 20)]);
+        await one.say('refused', refuse);
+        assert.equal(await count(), before + 1);
+    });
+
+    await t.test('"never call" on one card stops every card with that phone, in this business only', async () => {
+        const [one, two] = await twoCards([kid('Alpha', 20)], [kid('Beta', 20)]);
+        await one.say('refused', refuse, { neverCall: true });
+        const third = await family([kid('Gamma', 20)], { phone: one.phone });
+        assert.deepEqual([await one.due(), await two.due(), await third.due(addDays(real, 1))], [[], [], []]);
+        await calls.recordQueueEntries(db, { today: real, leadDays: 30 });
+        assert.equal((await third.saved()).length, 0);
+        const rows = [{ id: third.id, child_name: 'Gamma', child_birthday: born(20) }];
+        assert.deepEqual(await calls.filterBirthdayReminder(db, rows, { today: real, leadDays: 30 }), []);
+        await db.query("UPDATE customers SET phone = '+380000000999' WHERE id = $1", [one.id]);
+        assert.deepEqual(await two.due(addDays(real, 1)), [], 'a corrected phone does not lose the refusal');
+        const { rows: names } = await db.query('SELECT DISTINCT customer_id FROM customer_call_optouts WHERE customer_id = ANY($1::int[])', [[one.id, two.id, third.id]]);
+        assert.deepEqual(names.map(row => row.customer_id).sort((a, b) => a - b), [one.id, two.id]);
+        await calls.allowBirthdayCalls(db, { customerId: third.id });
+        assert.equal((await third.due(addDays(real, 1))).length, 1);
+        const [park, foreign] = await twoCards([kid('Alpha', 20)], [kid('Alpha', 20)], { ctx: 'maysternya_doli' });
+        await db.query("INSERT INTO customer_call_optouts (business_context, customer_id) VALUES ('maysternya_doli', $1)", [foreign.id]);
+        const { cards } = await park.queue();
+        assert.equal(cards.length, 1);
+        assert.deepEqual(cards[0].otherCards, []);
+    });
+
+    await t.test('an archived card still says "never call"; cards without a real phone stay apart', async () => {
+        const [one, two] = await twoCards([kid('Alpha', 20)], [kid('Alpha', 20)]);
+        await db.query("INSERT INTO customer_call_optouts (business_context, customer_id) VALUES ('event_genix', $1)", [one.id]);
+        await db.query('UPDATE customers SET archived_at = NOW() WHERE id = $1', [one.id]);
+        assert.deepEqual(await two.due(), []);
+        const blank = [await family([kid('Alpha', 20)], { phone: 'немає' }), await family([kid('Alpha', 20)], { phone: 'немає' })];
+        await blank[0].say('refused', refuse, { neverCall: true });
+        assert.equal((await blank[1].due()).length, 1);
+    });
+
+    await t.test('a party on one card answers for the child on the other', async () => {
+        const [one, two] = await twoCards([kid('Alpha', 20)], [kid('Alpha', 20), kid('Beta', 22)]);
+        const party = await one.booking(addDays(real, 21));
+        const { cards, questions } = await two.queue();
+        assert.deepEqual(cards, []);
+        const all = (await calls.getBirthdayCallQueue(db, { today: real, leadDays: 30 })).questions.filter(item => item.bookingId === party);
+        assert.equal(all.length, 1);
+        const beta = all[0].children.find(child => child.names[0] === 'Beta');
+        await tx(client => saveBookingChildren(client, { bookingId: party, businessContext: PARK, customerId: one.id, choice: { childIds: beta.childIds, notBirthday: false } }));
+        assert.deepEqual(await two.due(), [['Alpha']]);
+        assert.ok(questions.length <= 1);
+    });
+
+    await t.test('two people answering from two cards at once write one answer', async () => {
+        const [one, two] = await twoCards([kid('Alpha', 20)], [kid('Alpha', 20)]);
+        const key = (await one.queue()).cards[0].entries[0].key;
+        const saved = await Promise.allSettled([one, two].map(card => card.answer([{ key, result: 'no_answer' }])));
+        assert.ok(saved.some(item => item.status === 'fulfilled'), JSON.stringify(saved.map(item => String(item.reason))));
+        assert.deepEqual([...await one.saved(), ...await two.saved()].map(row => row.attempts), [1, 1]);
+    });
+
+    await t.test('a game zone visit is not a party: not for the queue, not for the results, not for "warm"', async () => {
+        for (const program of ['Ігрова зона', 'ІГРОВА ЗОНА, 2 години', 'Візит в ігрову кімнату']) {
+            const f = await family([kid('Alpha', 20)]);
+            await f.booking(addDays(real, -50), { program });
+            await f.booking(addDays(real, 21), { program });
+            const { cards, questions } = await f.queue();
+            assert.deepEqual([cards.length, cards[0]?.temperature, cards[0]?.lastParty, questions.length], [1, 'cold', null, 0], program);
+            await f.say('refused', refuse);
+            const items = async () => (await calls.getBirthdayCallResults(db, { from: real, to: real })).items.filter(item => item.customerId === f.id).length;
+            assert.equal(await items(), 0, program);
+            const root = await f.booking(addDays(real, 22), { program });
+            await f.booking(addDays(real, 22), { linkedTo: root, program: 'QA Quest' });
+            assert.equal(await items(), 1, 'a visit with a quest attached is a party');
+        }
+        const kitchen = await family([kid('Alpha', 20)]);
+        const id = await kitchen.booking(addDays(real, 21), { program: 'Ігрова зона' });
+        await db.query("UPDATE bookings SET program_code = 'KITCHEN' WHERE id = $1", [id]);
+        assert.deepEqual(await kitchen.due(), [], 'a banquet in the game zone is a party');
     });
 
     await t.test('"never call" and refusals move with merged cards', async () => {

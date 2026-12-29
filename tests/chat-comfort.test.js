@@ -37,7 +37,7 @@ describe('the «@» list', () => {
         await chat.receive.selectChannel(room);
         await chat.flush();
         type(chat, '@тест');
-        assert.equal(chat.doc.querySelectorAll('.chat-mention-item').length, 23);
+        assert.equal(chat.doc.querySelectorAll('.chat-mention-item:not(.is-shift)').length, 23);
     });
 });
 
@@ -301,5 +301,218 @@ describe('the keyboard', () => {
         assert.equal(editing(chat), true);
         press(chat, 'Escape');
         assert.deepEqual([editing(chat), chat.doc.getElementById('chatInput').value], [false, '']);
+    });
+});
+
+describe('silence for a time', () => {
+    const start = async (extra = {}) => {
+        const chat = loadChat();
+        await chat.ready;
+        const room = channel(7, { type: 'group', muted: false, ...extra });
+        chat.receive.setChannels([room]);
+        chat.serve(room, []);
+        const at = (hours) => new Date(Date.now() + hours * 3600000).toISOString();
+        chat.route('GET', /\/mute-times$/, { hour: at(1), tomorrow: at(9), shift: null });
+        chat.route('PUT', /\/channels\/7\/mute$/, (request) => jsonResponse(200, { muted: request.body.muted, mutedUntil: request.body.period ? at(1) : null }));
+        await chat.receive.selectChannel(room);
+        await chat.flush();
+        return { chat, room, bell: chat.doc.getElementById('chatMuteBtn'), sent: () => chat.sent('PUT', /mute$/).map((r) => r.body) };
+    };
+    const pick = async (chat, period) => { chat.doc.querySelector(`.chat-mute-choices [data-period="${period}"]`).click(); await chat.flush(); };
+
+    it('asks how long, says until when and ends by itself', async () => {
+        const { chat, room, bell, sent } = await start();
+        bell.click();
+        await chat.flush();
+        assert.deepEqual([...chat.doc.querySelectorAll('.chat-mute-choices button')].map((b) => b.dataset.period), ['hour', 'tomorrow', 'shift', 'always']);
+        await pick(chat, 'hour');
+        assert.deepEqual(sent(), [{ muted: true, period: 'hour' }]);
+        assert.equal(chat.doc.querySelector('.chat-mute-choices'), null);
+        assert.match(bell.title, /вимкнено до /);
+        assert.equal(bell.classList.contains('muted-bell'), true);
+        room.mutedUntil = new Date(Date.now() - 1000).toISOString();
+        chat.receive.currentChannel().mutedUntil = room.mutedUntil;
+        chat.doc.dispatchEvent(new chat.window.Event('visibilitychange'));
+        assert.deepEqual([room.muted, bell.classList.contains('muted-bell')], [false, false]);
+    });
+
+    it('keeps the silence without an end, and a tap on the bell turns it off', async () => {
+        const { chat, bell, sent } = await start();
+        bell.click();
+        await pick(chat, 'always');
+        assert.equal(/ до /.test(bell.title), false);
+        bell.click();
+        await chat.flush();
+        assert.deepEqual(sent(), [{ muted: true }, { muted: false }]);
+        assert.equal(bell.classList.contains('muted-bell'), false);
+    });
+
+    it('says when the schedule has no next shift', async () => {
+        const { chat, bell, sent } = await start();
+        bell.click();
+        await chat.flush();
+        await pick(chat, 'shift');
+        assert.deepEqual(sent(), []);
+        assert.match(chat.notices.at(-1).text, /немає твоєї наступної зміни\. Вибери інший строк/);
+        assert.ok(chat.doc.querySelector('.chat-mute-choices'), 'another time can be picked');
+    });
+});
+
+describe('«До моєї зміни»', () => {
+    const { nextShiftStart } = require('../services/chatMute');
+    const part = (start, end) => ({ start, end });
+    const next = (clock, rows) => {
+        const db = { query: async (sql) => ({ rows: /employee_profiles/.test(sql) ? [{ staff_id: 1 }] : rows }) };
+        return nextShiftStart(db, 5, new Date(`2026-12-29T${clock}:00+02:00`)).then((at) => at && at.toISOString());
+    };
+    const split = [
+        { shift_date: '2026-12-29', segments: [part('10:00', '13:00'), part('17:00', '21:00')] },
+        { shift_date: '2026-12-30', segments: [part('10:00', '18:00')] }
+    ];
+
+    it('ends at the next part of a split day', async () => {
+        assert.equal(await next('09:00', split), '2026-12-29T08:00:00.000Z');
+        assert.equal(await next('14:00', split), '2026-12-29T15:00:00.000Z', '17:00 today');
+        assert.equal(await next('18:00', split), '2026-12-30T08:00:00.000Z');
+    });
+
+    it('does not take a change of role inside one shift for a new shift', async () => {
+        const rows = [{ shift_date: '2026-12-29', segments: [part('10:00', '13:00'), part('13:00', '17:00')] }, split[1]];
+        assert.equal(await next('11:00', rows), '2026-12-30T08:00:00.000Z');
+        assert.equal(await next('18:00', []), null);
+    });
+});
+
+describe('a message without a sound', () => {
+    const hold = (chat) => chat.doc.getElementById('chatSendBtn').dispatchEvent(new chat.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const labels = (chat) => [...chat.doc.querySelectorAll('.chat-send-menu button')].map((b) => b.firstChild.textContent);
+
+    it('is offered on the send button and marked in what is sent', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        await chat.open(channel(7, { type: 'group' }), []);
+        type(chat, 'Тихо');
+        hold(chat);
+        assert.deepEqual(labels(chat), ['Без звуку', 'Пізніше']);
+        chat.doc.querySelector('.chat-send-menu button').click();
+        await chat.flush();
+        type(chat, 'Звичайно');
+        chat.doc.getElementById('chatSendBtn').click();
+        await chat.flush();
+        const bodies = chat.sent('POST', /channels\/7\/messages$/).map((r) => [r.body.content, Boolean(r.body.metadata && r.body.metadata.silent)]);
+        assert.deepEqual(bodies, [['Тихо', true], ['Звичайно', false]]);
+    });
+
+    it('a finger that slid while holding sends nothing and keeps the text', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        await chat.open(channel(7, { type: 'group' }), []);
+        const button = chat.doc.getElementById('chatSendBtn');
+        const waiting = [];
+        chat.window.setTimeout = (fn) => waiting.push(fn);
+        chat.window.clearTimeout = (id) => { if (id) waiting[id - 1] = () => {}; };
+        // As in a browser: a click follows the finger unless its lifting was cancelled.
+        const press = (slide, held) => {
+            const touch = (name, x) => {
+                const event = new chat.window.Event(name, { bubbles: true, cancelable: true });
+                Object.defineProperty(event, 'touches', { value: x === null ? [] : [{ clientX: x, clientY: 0 }] });
+                return button.dispatchEvent(event);
+            };
+            waiting.length = 0;
+            touch('touchstart', 0);
+            if (slide) touch('touchmove', slide);
+            if (held) waiting.splice(0).forEach((fn) => fn());
+            if (touch('touchend', null)) button.click();
+        };
+        const sent = () => chat.sent('POST', /channels\/7\/messages$/).length;
+        type(chat, 'Тихо');
+        press(25, true);
+        await chat.flush();
+        assert.deepEqual([sent(), chat.doc.getElementById('chatInput').value], [0, 'Тихо']);
+        press(4, true);
+        await chat.flush();
+        assert.equal(sent(), 0);
+        assert.ok(chat.doc.querySelector('.chat-send-menu'), 'a small slip still opens the choice');
+        press(4, false);
+        await chat.flush();
+        assert.equal(sent(), 1, 'an ordinary tap sends');
+    });
+
+    it('makes no sound on the page, an urgent one does', () => {
+        assert.equal(H.isSilentMessage({ metadata: { silent: true } }), true);
+        assert.equal(H.isSilentMessage({ metadata: { silent: true, urgentMention: true } }), false);
+        assert.equal(H.isSilentMessage({ metadata: { silent: 'yes' } }), false);
+        assert.equal(H.isSilentMessage({}), false);
+    });
+});
+
+describe('«@зміна»', () => {
+    it('is a word of its own', () => {
+        for (const text of ['@зміна', 'Агов, @Зміна!', '(@зміна)']) assert.equal(H.mentionsShift(text), true, text);
+        for (const text of ['зміна', '@змінам', '@зміна2', 'a@зміна', '@зміна_1', '', null]) assert.equal(H.mentionsShift(text), false, String(text));
+        assert.match(H.highlightMentions('Агов @зміна'), /<span class="chat-mention">@зміна<\/span>/);
+    });
+
+    const start = async (onShift, extra = {}) => {
+        const chat = loadChat();
+        await chat.ready;
+        chat.window.canAccess = (key) => key === 'chat.mentions.urgent';
+        const people = [{ id: ME, username: 'me' }, { id: OTHER, username: 'colleague', displayName: 'Олена Коваленко' }, { id: 12, username: 'third', displayName: 'Тест Третє' }];
+        chat.receive.setUsers(people);
+        const room = channel(7, { type: 'group', ...extra });
+        chat.receive.setChannels([room]);
+        chat.serve(room, []);
+        chat.route('GET', /\/channels\/7\/members$/, people);
+        chat.route('GET', /\/on-shift$/, { onShift });
+        await chat.receive.selectChannel(room);
+        await chat.flush();
+        return chat;
+    };
+    const hint = (chat) => chat.doc.getElementById('chatShiftHint');
+
+    it('is offered after the people and says how many it reaches', async () => {
+        // The author and a person outside this chat are on shift too: neither is counted.
+        const chat = await start({ [ME]: true, [OTHER]: true, 12: false, 77: true });
+        type(chat, '@зміна');
+        await chat.flush();
+        type(chat, '@');
+        const items = [...chat.doc.querySelectorAll('.chat-mention-item')];
+        assert.equal(items.at(-1).dataset.username, 'зміна');
+        assert.equal(items[0].classList.contains('active'), true, 'Enter still picks a person');
+        assert.match(items.at(-1).textContent, /1 людина зараз на зміні/);
+        items.at(-1).click();
+        await chat.flush();
+        assert.equal(chat.doc.getElementById('chatInput').value, '@зміна ');
+        assert.equal(hint(chat).hidden, false);
+        assert.equal(hint(chat).textContent, 'Хто отримає @зміна: 1 людина зараз на зміні');
+        type(chat, 'Привіт');
+        assert.equal(hint(chat).hidden, true);
+    });
+
+    it('says before sending that nobody is on shift', async () => {
+        const chat = await start({ [ME]: true, [OTHER]: false });
+        type(chat, 'Допоможіть @зміна');
+        await chat.flush();
+        assert.match(hint(chat).textContent, /Зараз на зміні нікого/);
+        assert.equal(hint(chat).classList.contains('is-empty'), true);
+        assert.equal(chat.doc.getElementById('chatUrgentRow').hidden, true, 'nobody to remind');
+    });
+
+    it('says so when it could not check who is on shift', async () => {
+        for (const answer of [() => jsonResponse(500, { error: 'down' }), { onShift: {}, unavailable: true }]) {
+            const chat = await start({ [OTHER]: true });
+            chat.route('GET', /\/on-shift$/, answer);
+            type(chat, 'Агов @зміна');
+            await chat.flush();
+            assert.match(hint(chat).textContent, /Не вдалося перевірити, хто зараз на зміні/);
+            assert.doesNotMatch(hint(chat).textContent, /нікого/);
+            assert.equal(chat.doc.getElementById('chatUrgentRow').hidden, false, 'the server still finds them');
+        }
+    });
+
+    it('is not offered in a personal chat', async () => {
+        const chat = await start({}, { type: 'dm', isDm: true, dmOtherUserId: OTHER });
+        type(chat, '@зм');
+        assert.equal(chat.doc.querySelector('.chat-mention-item.is-shift'), null);
     });
 });

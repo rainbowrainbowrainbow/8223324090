@@ -293,7 +293,7 @@ test('the chat «Ще» menu keeps one notification entry that names its state',
     const chat = source('js/chat-page.js');
     const paint = chat.slice(chat.indexOf('function _paintMuteState('), chat.indexOf("if (_muteBtn) {\n        _muteBtn.addEventListener".replace(/\n/g, chat.includes('\r\n') ? '\r\n' : '\n')));
     const button = doc.getElementById('chatMuteBtn');
-    const run = muted => new Function('document', '_muteBtn', `${paint}; _paintMuteState(${muted});`)(doc, button);
+    const run = muted => new Function('document', '_muteBtn', '_currentChannel', `${paint}; _paintMuteState();`)(doc, button, { muted });
     run(true);
     assert.equal(button.classList.contains('muted-bell'), true);
     assert.equal(doc.getElementById('chatMoreMute').textContent, 'Увімкнути сповіщення для цього чату');

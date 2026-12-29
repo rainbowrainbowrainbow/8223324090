@@ -14,8 +14,9 @@
 const crypto = require('node:crypto');
 
 const { createLogger } = require('../utils/logger');
-const { shortPersonName } = require('../js/chat-ui-helpers');
+const { isSilentMessage, shortPersonName } = require('../js/chat-ui-helpers');
 const { canSeeCardMessage, mayBeLimited } = require('./chatCards/visibility');
+const { mutedSql } = require('./chatMute');
 
 const log = createLogger('ChatPush');
 
@@ -76,7 +77,7 @@ function messagePreview(message) {
  * channel: { id, name, is_dm, linked_entity_type } — the row from chat_channels.
  * preview: the line from messagePreview, or '' for a person who hides the text.
  */
-function buildChatPushPayload({ channelId, channel = null, senderName = '', senderAvatar = '', preview = '' } = {}) {
+function buildChatPushPayload({ channelId, channel = null, senderName = '', senderAvatar = '', preview = '', silent = false } = {}) {
     const id = positiveInt(channelId ?? channel?.id);
     const isDm = Boolean(channel && (channel.is_dm || channel.isDm));
     return {
@@ -88,7 +89,8 @@ function buildChatPushPayload({ channelId, channel = null, senderName = '', send
         tag: id ? `chat-${id}` : 'chat',
         renotify: true,
         url: id ? `/chat.html?channelId=${id}` : '/chat.html',
-        channelId: id
+        channelId: id,
+        ...(silent ? { silent: true } : {})
     };
 }
 
@@ -407,7 +409,7 @@ function createChatPush(deps = {}) {
                 FROM push_subscriptions ps
                 JOIN chat_channel_members ccm ON ccm.user_id = ps.user_id
                 WHERE ccm.channel_id = $1 AND ps.user_id != $2 
-                  AND (ccm.muted IS NOT TRUE OR ps.user_id = ANY($3::int[]))
+                  AND (NOT ${mutedSql('ccm')} OR ps.user_id = ANY($3::int[]))
             `, [id, senderUserId, mentionedUserIds]);
             if (!subs.rows.length) return { sent: 0 };
             const channelResult = await pool.query(
@@ -423,8 +425,9 @@ function createChatPush(deps = {}) {
             const mentioned = new Set(mentionedUserIds.map(Number));
             const hiders = await loadTextHiders(pool, [...new Set(subs.rows.map((sub) => Number(sub.user_id)))]);
             const text = messagePreview(message);
+            const silent = isSilentMessage(message);
             const payloadFor = (userId) => {
-                const event = { ...about, preview: hiders.has(userId) ? '' : text };
+                const event = { ...about, silent, preview: hiders.has(userId) ? '' : text };
                 return JSON.stringify(mentioned.has(userId)
                     ? buildMentionPushPayload({ ...event, urgent }) : buildChatPushPayload(event));
             };

@@ -2259,6 +2259,18 @@ body.dark-mode #chatMessages [data-author-color] .chat-bubble-time {
     overflow-y: auto;
 }
 
+.chat-mute-popup { width: 320px; }
+.chat-schedule-option[aria-disabled="true"] { opacity: .6; }
+.chat-mute-choices { border-bottom: 1px solid var(--chat-border); }
+.chat-mute-popup .chat-mute-choices { border-bottom: 0; }
+.chat-mute-note { display: block; color: var(--chat-text-muted); }
+.chat-mute-note:empty { display: none; }
+.chat-shift-hint { padding: 2px 12px 6px; color: var(--chat-text-muted); font-size: 13px; }
+.chat-shift-hint.is-empty { color: var(--chat-text); font-weight: 700; }
+.chat-mention-item.is-shift { border-top: 1px solid var(--chat-border); }
+.chat-mention-item.is-shift .chat-mention-item-avatar { background: var(--primary); }
+.chat-send-btn { -webkit-touch-callout: none; user-select: none; }
+
 .chat-schedule-popup:focus,
 .chat-scheduled-popup:focus {
     outline: none;

@@ -30,6 +30,8 @@ function pickClientMetadata(raw) {
     if (raw.keepExpanded === true) picked.keepExpanded = true;
     // «Терміново»: the message route keeps it only for a person who may send an urgent mention.
     if (raw.urgentMention === true) picked.urgentMention = true;
+    // «Без звуку»: phones and open pages of the others show the message and make no sound.
+    if (raw.silent === true) picked.silent = true;
     return Object.keys(picked).length ? picked : null;
 }
 

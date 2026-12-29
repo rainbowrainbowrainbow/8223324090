@@ -33,6 +33,9 @@ for (const control of ['header', 'info panel']) {
             chat.doc.getElementById('_infoPanelMute').click();
         }
         await chat.flush();
+        assert.equal(chat.sent('PUT', /\/mute$/).length, 0, 'the time is asked first');
+        chat.doc.querySelector('.chat-mute-choices [data-period="always"]').click();
+        await chat.flush();
         const requests = chat.sent('PUT', /\/mute$/);
         assert.equal(requests.length, 1);
         assert.match(requests[0].url, /\/channels\/7\/mute$/);
@@ -60,6 +63,7 @@ test('the notification switch sends the opposite mute flag in both directions', 
     const toggle = chat.doc.getElementById('_infoPanelMute');
     for (const muted of [true, false]) {
         toggle.click();
+        if (muted) chat.doc.querySelector('.chat-mute-choices [data-period="always"]').click();
         await chat.flush();
         const request = chat.sent('PUT', /\/channels\/7\/mute$/).at(-1);
         assert.equal(request.body.muted, muted);

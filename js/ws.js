@@ -342,6 +342,7 @@ var ParkWS = (function () {
         var msg = payload && payload.message;
         var me = _currentUserRef();
         if (!msg || (me && me.id != null && String(msg.userId) === String(me.id))) return;
+        if (msg.metadata && msg.metadata.silent === true && msg.metadata.urgentMention !== true) return;
         var channelId = payload.channelId != null ? payload.channelId : msg.channelId;
         var replyToMe = !!(me && me.username && msg.replyUsername
             && String(msg.replyUsername).toLowerCase() === String(me.username).toLowerCase());
@@ -495,7 +496,7 @@ var ParkWS = (function () {
                 }
                 break;
             case 'chat:mention':
-                if (!_isChatPagePath(window.location.pathname)) _playMentionSound(message.payload);
+                if (!_isChatPagePath(window.location.pathname) && !(message.payload && message.payload.silent)) _playMentionSound(message.payload);
                 window.dispatchEvent(new CustomEvent('ws:chat', {
                     detail: { eventType: message.type, payload: message.payload }
                 }));
@@ -1089,6 +1090,10 @@ var ParkWS = (function () {
                 _chatState.known = new Set(Object.keys(data.channels || {}));
                 _chatState.dm = new Set((data.dmChannelIds || []).map(String));
                 _chatState.muted = new Set((data.mutedChannelIds || []).map(String));
+                // The nearest timed silence ends: count again, so its sound and badge come back by themselves.
+                clearTimeout(_chatUnmuteTimer);
+                var unmuteIn = data.nextUnmuteAt ? new Date(data.nextUnmuteAt).getTime() - Date.now() : NaN;
+                if (unmuteIn < 24 * 60 * 60 * 1000) _chatUnmuteTimer = setTimeout(_scheduleChatBadgeRefresh, Math.max(unmuteIn, 0) + 1000);
                 var hasSplit = Number.isSafeInteger(data.direct) && Number.isSafeInteger(data.groups);
                 _setChatBadge(data.total, null, {
                     direct: hasSplit ? data.direct : 0,
@@ -1101,6 +1106,8 @@ var ParkWS = (function () {
                 _setChatBadge(null, 'Не вдалося завантажити лічильник чату.');
             });
     }
+
+    var _chatUnmuteTimer = null;
 
     // The chat page is served at /chat and, as a static file, at /chat.html (push links use it).
     function _isChatPagePath(pathname) {

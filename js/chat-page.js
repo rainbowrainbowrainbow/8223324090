@@ -100,6 +100,7 @@
         var input = document.getElementById('chatInput');
         if (!input) return;
         _paintUrgentChoice(input.value);
+        _paintShiftHint(input.value);
         var length = input.value.trim().length;
         var tooLong = length > MESSAGE_TEXT_MAX;
         var long = _isLongMessageText(input.value.trim());
@@ -121,11 +122,45 @@
         var row = document.getElementById('chatUrgentRow');
         if (!row) return;
         var logins = typeof ChatUiHelpers !== 'undefined' ? ChatUiHelpers.mentionedLogins(text) : [];
-        var allowed = logins.length > 0 && !_pendingFile && !_editingMsg && !_selfDestructMode
+        var callsShift = typeof ChatUiHelpers !== 'undefined' && ChatUiHelpers.mentionsShift(text) && _shiftAudience() !== 0;
+        var allowed = (logins.length > 0 || callsShift) && !_pendingFile && !_editingMsg && !_selfDestructMode
             && typeof canAccess === 'function' && canAccess('chat.mentions.urgent') === true
-            && _chatUsers.some(function (u) { return logins.indexOf(u.username) !== -1; });
+            && (callsShift || _chatUsers.some(function (u) { return logins.indexOf(u.username) !== -1; }));
         row.hidden = !allowed;
         if (!allowed) document.getElementById('chatUrgentMention').checked = false;
+    }
+
+    // «@зміна»: how many people it reaches, before it is sent. Null while the members are unknown.
+    function _shiftAudience() {
+        if (_shiftFailed || !_isMemberListKnown()) return null;
+        return Object.keys(_shiftByUser).filter(function (id) {
+            return _shiftByUser[id] === true && id !== String(_currentUserId) && _memberIds.ids.has(id);
+        }).length;
+    }
+
+    function _shiftAudienceText() {
+        var count = _shiftAudience();
+        if (_shiftFailed) return 'не вдалося перевірити, хто зараз на зміні';
+        if (count === null) return 'усі з цього чату, хто зараз на зміні';
+        if (!count) return 'зараз на зміні нікого з цього чату';
+        return count + ' ' + _pluralize(count, 'людина', 'людини', 'людей') + ' зараз на зміні';
+    }
+
+    function _paintShiftHint(text) {
+        var hint = document.getElementById('chatShiftHint');
+        if (!hint) return;
+        var called = !_editingMsg && ChatUiHelpers.mentionsShift(text);
+        if (called && hint.hidden) {
+            // The count may be minutes old: ask again when somebody is about to rely on it.
+            _shiftLoadedAt = 0;
+            _refreshShifts();
+        }
+        hint.hidden = !called;
+        if (!called) return;
+        var count = _shiftAudience();
+        hint.classList.toggle('is-empty', count === 0);
+        var line = _shiftFailed ? 'Не вдалося перевірити, хто зараз на зміні. @зміна дійде тим, хто на зміні' : count === 0 ? 'Зараз на зміні нікого з цього чату: @зміна ніхто не отримає' : 'Хто отримає @зміна: ' + _shiftAudienceText();
+        if (hint.textContent !== line) hint.textContent = line;
     }
 
     function _composerUrgentMention() {
@@ -807,6 +842,7 @@
         var ch = _findChannel(msg.channelId);
         var replyToMe = !!(_currentUsername && msg.replyUsername
             && String(msg.replyUsername).toLowerCase() === String(_currentUsername).toLowerCase());
+        if (ChatUiHelpers.isSilentMessage(msg)) return;
         SoundEngine.incomingMessage({
             id: msg.id, channelId: msg.channelId, isDm: !!(ch && ch.isDm), isOwn: false,
             replyToMe: replyToMe, viewing: _isViewingChannel(msg.channelId), channelMuted: !!(ch && ch.muted)
@@ -2171,7 +2207,56 @@
         });
     }
 
+    // Holding «Надіслати» (a right click on a computer) offers how to send.
+    function _openSendMenu() {
+        var inputArea = document.querySelector('.chat-input-area');
+        if (_sendBtn.disabled || !inputArea || !_currentChannel || _editingMsg || _selfDestructMode) return false;
+        var popup = document.createElement('div');
+        popup.className = 'chat-schedule-popup chat-send-menu';
+        popup.setAttribute('aria-label', 'Як надіслати');
+        var add = function (label, note, onPick) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'chat-schedule-option';
+            btn.innerHTML = label + '<span class="chat-schedule-time">' + note + '</span>';
+            btn.addEventListener('click', function () { _closeSchedulePopup(true); onPick(); });
+            popup.appendChild(btn);
+        };
+        if (!_composerUrgentMention()) add('Без звуку', 'телефон не дзвенить', function () { _sendMessage({ silent: true }); });
+        // A file cannot wait: only a text can be sent later.
+        if (!_pendingFile && _currentChannel.sendCapable === undefined) add('Пізніше', 'вибрати час', _showScheduleDialog);
+        if (!popup.children.length) return false;
+        _openSchedulePopup(popup, inputArea, document.getElementById('chatInput'));
+        return true;
+    }
+
     if (_sendBtn) {
+        var _holdTimer = null;
+        var _heldSend = false;
+        var _holdFrom = null;
+        _sendBtn.addEventListener('touchstart', function (e) {
+            _heldSend = false;
+            _holdFrom = e.touches[0];
+            clearTimeout(_holdTimer);
+            _holdTimer = setTimeout(function () { _heldSend = _openSendMenu(); }, 500);
+        }, { passive: true });
+        _sendBtn.addEventListener('touchmove', function (e) {
+            var at = e.touches[0];
+            if (_heldSend || !_holdFrom || Math.hypot(at.clientX - _holdFrom.clientX, at.clientY - _holdFrom.clientY) <= 10) return;
+            clearTimeout(_holdTimer);
+            _heldSend = true; // the finger slid away: neither the menu nor an ordinary message
+        }, { passive: true });
+        ['touchend', 'touchcancel'].forEach(function (name) {
+            _sendBtn.addEventListener(name, function (e) {
+                clearTimeout(_holdTimer);
+                if (_heldSend && name === 'touchend') e.preventDefault(); // held or slid: lifting the finger sends nothing
+            });
+        });
+        _sendBtn.addEventListener('contextmenu', function (e) {
+            e.preventDefault();
+            clearTimeout(_holdTimer);
+            if (!_heldSend) _heldSend = _openSendMenu() && e.pointerType === 'touch';
+        });
         _sendBtn.addEventListener('click', _sendMessage);
     }
 
@@ -2350,6 +2435,7 @@
         var fields = {};
         if (caption) fields.caption = caption;
         if (opts.duration != null) fields.duration = String(opts.duration);
+        if (opts.silent) fields.silent = '1';
         if (reply) fields.replyTo = String(reply.id);
         if (reply && reply.quote) fields.replyQuote = reply.quote;
         var clientMessageId = _newClientMessageId(opts.prefix || 'file');
@@ -3820,16 +3906,87 @@
     setTimeout(_loadMyPreferences, 500);
 
     // The response belongs to the requested channel, even if another chat is now open.
-    async function _setChannelMuted(channelId, muted) {
-        var result = await _api('PUT', '/channels/' + channelId + '/mute', { muted: muted });
+    async function _setChannelMuted(channelId, muted, period) {
+        var result = await _api('PUT', '/channels/' + channelId + '/mute', period ? { muted: muted, period: period } : { muted: muted });
         if (!result || typeof result.muted !== 'boolean') throw new Error('Missing channel mute state');
         var listed = _findChannel(channelId);
-        if (listed) listed.muted = result.muted;
-        if (_isOpenChannel(channelId)) {
-            _currentChannel.muted = result.muted;
-            _paintMuteState(result.muted);
-        }
+        [listed, _isOpenChannel(channelId) ? _currentChannel : null].forEach(function (ch) {
+            if (ch) { ch.muted = result.muted; ch.mutedUntil = result.mutedUntil || null; }
+        });
+        if (_isOpenChannel(channelId)) _paintMuteState();
         _renderChannels();
+        return result;
+    }
+
+    // A silence for a time ends on the page at the same moment as on the server.
+    var _unmuteTimer = null;
+    function _watchTimedMutes() {
+        clearTimeout(_unmuteTimer);
+        var next = Infinity;
+        (_channels || []).concat(_currentChannel || []).forEach(function (ch) {
+            if (!ch.muted || !ch.mutedUntil) return;
+            var ends = new Date(ch.mutedUntil).getTime();
+            if (ends > Date.now()) { next = Math.min(next, ends); return; }
+            ch.muted = false;
+            ch.mutedUntil = null;
+            if (_isOpenChannel(ch.id)) _paintMuteState();
+        });
+        // A timer longer than about 24 days would fire at once.
+        if (next < Infinity) _unmuteTimer = setTimeout(_watchTimedMutes, Math.min(next - Date.now() + 500, 86400000));
+    }
+    document.addEventListener('visibilitychange', _watchTimedMutes); // a sleeping phone stops timers
+
+    // How long to be silent. `onDone` runs after a choice was saved.
+    function _muteChoices(channel, onDone) {
+        var box = document.createElement('div');
+        box.className = 'chat-mute-choices';
+        var add = function (period, label, note) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'chat-schedule-option';
+            btn.dataset.period = period;
+            btn.innerHTML = label + '<span class="chat-schedule-time">' + _esc(note || '') + '</span>';
+            btn.addEventListener('click', async function () {
+                if (btn.getAttribute('aria-disabled') === 'true') { showNotification(btn.dataset.why, 'info'); return; }
+                try {
+                    var result = await _setChannelMuted(channel.id, true, period === 'always' ? null : period);
+                    onDone();
+                    showNotification(result.mutedUntil ? 'Без звуку до ' + _kyivShort(new Date(result.mutedUntil)) : 'Звук цього чату вимкнено', 'success');
+                } catch (err) {
+                    console.error('[Chat] Mute error:', err);
+                    showNotification(err && err.code === 'no_next_shift' ? err.message : 'Не вдалося змінити сповіщення. Спробуйте ще раз', 'error');
+                }
+            });
+            box.appendChild(btn);
+            return btn;
+        };
+        add('hour', 'На годину');
+        add('tomorrow', 'До завтра');
+        var shift = add('shift', 'До моєї зміни');
+        add('always', 'Без строку');
+        _api('GET', '/mute-times').then(function (times) {
+            Object.keys(times || {}).forEach(function (period) {
+                var note = box.querySelector('[data-period="' + period + '"] .chat-schedule-time');
+                if (note && times[period]) note.textContent = 'до ' + _kyivShort(new Date(times[period]));
+            });
+            if (!times || times.shift) return;
+            shift.setAttribute('aria-disabled', 'true');
+            shift.dataset.why = 'У графіку немає твоєї наступної зміни. Вибери інший строк.';
+            shift.querySelector('.chat-schedule-time').textContent = 'у графіку немає';
+        }).catch(function () { /* the choices work without the times */ });
+        return box;
+    }
+
+    function _openMutePopup() {
+        var moreBtn = document.getElementById('chatMoreBtn');
+        var host = moreBtn && moreBtn.closest('.chat-more-wrapper');
+        if (!_currentChannel || !host) return;
+        var popup = document.createElement('div');
+        popup.className = 'chat-scheduled-popup chat-mute-popup';
+        popup.setAttribute('aria-label', 'На який час вимкнути звук чату');
+        popup.innerHTML = '<div class="chat-schedule-header">Вимкнути звук чату. Згадки приходитимуть</div>';
+        popup.appendChild(_muteChoices(_currentChannel, function () { _closeSchedulePopup(true); }));
+        _openSchedulePopup(popup, host, moreBtn);
     }
 
     async function _toggleChannelPinned(ch) {
@@ -3853,24 +4010,29 @@
 
     // One place for the mute state of the open chat: the crossed-out bell in the header
     // (shown only while muted) and the «Ще» entry, which always names what it will do.
-    function _paintMuteState(muted) {
+    function _paintMuteState() {
+        var muted = Boolean(_currentChannel && _currentChannel.muted);
+        var until = muted && _currentChannel.mutedUntil ? ' до ' + _kyivShort(new Date(_currentChannel.mutedUntil)) : '';
         var label = muted ? 'Увімкнути сповіщення для цього чату' : 'Вимкнути сповіщення для цього чату';
         if (_muteBtn) {
             _muteBtn.classList.toggle('active', !!muted);
             _muteBtn.classList.toggle('muted-bell', !!muted);
-            _muteBtn.title = muted ? 'Сповіщення вимкнено. ' + label : label;
+            _muteBtn.title = muted ? 'Сповіщення вимкнено' + until + '. ' + label : label;
             _muteBtn.setAttribute('aria-label', _muteBtn.title);
         }
         var menuItem = document.getElementById('chatMoreMute');
         if (menuItem) menuItem.textContent = label;
         var toggle = document.getElementById('_infoPanelMute');
         if (toggle) toggle.checked = !muted;
+        var note = document.getElementById('_infoPanelMuteNote');
+        if (note) note.textContent = until ? 'Без звуку' + until : '';
     }
     if (_muteBtn) {
         _muteBtn.addEventListener('click', async function () {
             if (!_currentChannel) return;
+            if (!_currentChannel.muted) { _openMutePopup(); return; }
             try {
-                await _setChannelMuted(_currentChannel.id, !_currentChannel.muted);
+                await _setChannelMuted(_currentChannel.id, false);
             } catch (err) {
                 console.error('[Chat] Mute error:', err);
                 if (typeof showNotification === 'function') showNotification('Не вдалося змінити сповіщення. Спробуйте ще раз', 'error');
@@ -5622,7 +5784,7 @@
         // ─── Mute toggle ───
         var isMuted = _currentChannel.muted || false;
         html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border-color);">' +
-            '<span>Сповіщення</span>' +
+            '<span>Сповіщення<small class="chat-mute-note" id="_infoPanelMuteNote"></small></span>' +
             '<label class="chat-mute-toggle">' +
                 '<input type="checkbox" id="_infoPanelMute" aria-label="Сповіщення цього чату"' + (isMuted ? '' : ' checked') + '>' +
                 '<span class="chat-mute-slider"></span>' +
@@ -5704,9 +5866,22 @@
         // Mute toggle
         var muteEl = body.querySelector('#_infoPanelMute');
         if (muteEl) {
+            _paintMuteState();
+            var muteRow = muteEl.closest('.chat-mute-toggle').parentNode;
             muteEl.addEventListener('change', async function() {
+                var opened = muteRow.nextElementSibling && muteRow.nextElementSibling.matches('.chat-mute-choices') ? muteRow.nextElementSibling : null;
+                if (opened) opened.remove();
+                if (!muteEl.checked) {
+                    // Still on until a time is chosen.
+                    muteEl.checked = true;
+                    if (!opened) {
+                        var choices = _muteChoices(infoChannel, function () { choices.remove(); });
+                        muteRow.after(choices);
+                    }
+                    return;
+                }
                 try {
-                    await _setChannelMuted(infoChannel.id, !muteEl.checked);
+                    await _setChannelMuted(infoChannel.id, false);
                 } catch(e) {
                     console.error('[Chat] Mute error:', e);
                     muteEl.checked = !muteEl.checked;
@@ -6245,6 +6420,7 @@
     // ==========================================
 
     function _renderChannels() {
+        _watchTimedMutes();
         var list = document.getElementById('chatChannelsList');
         if (!list) return;
 
@@ -6587,7 +6763,7 @@
         _dropMuteOverlay();
 
         // Set mute button state from channel data
-        _paintMuteState(!!channel.muted);
+        _paintMuteState();
 
         // Enable input only when the selected conversation can safely send.
         var inputEl = document.getElementById('chatInput');
@@ -7387,7 +7563,8 @@
     // SEND MESSAGE
     // ==========================================
 
-    async function _sendMessage() {
+    async function _sendMessage(options) {
+        var silent = Boolean(options && options.silent === true); // the button passes its click here
         var typedInput = document.getElementById('chatInput');
         if (typedInput && typedInput.value.trim().length > MESSAGE_TEXT_MAX) {
             showNotification(MESSAGE_TOO_LONG_TEXT, 'error');
@@ -7395,7 +7572,7 @@
         }
         // If there's a pending file, upload it instead
         if (_pendingFile) {
-            await _uploadFile();
+            await _uploadFile({ silent: silent });
             return;
         }
         if (_missingFile) {
@@ -7564,6 +7741,7 @@
 
         if (_composerKeepExpanded()) msgData.metadata = Object.assign({}, msgData.metadata, { keepExpanded: true });
         if (_composerUrgentMention()) msgData.metadata = Object.assign({}, msgData.metadata, { urgentMention: true });
+        if (silent) msgData.metadata = Object.assign({}, msgData.metadata, { silent: true });
 
         // Saved before the input is cleared: a reload, a crash or a failed request never loses the text.
         _sendInFlight = true;
@@ -9264,16 +9442,17 @@
         var filtered = matching.filter(function (u) { return _isMember(u) !== false; })
             .concat(isDm ? [] : matching.filter(function (u) { return _isMember(u) === false; }));
 
-        if (filtered.length === 0) {
+        var offersShift = !isDm && ChatUiHelpers.SHIFT_WORD.indexOf(query.toLocaleLowerCase('uk-UA')) === 0;
+        if (filtered.length === 0 && !offersShift) {
             _closeMentionPopup();
             return;
         }
 
         _mentionActiveIdx = 0;
-        _renderMentionPopup(filtered);
+        _renderMentionPopup(filtered, offersShift);
     }
 
-    function _renderMentionPopup(users) {
+    function _renderMentionPopup(users, offersShift) {
         var popup = document.getElementById('chatMentionPopup');
         if (!popup) return;
         popup.innerHTML = '';
@@ -9307,6 +9486,17 @@
             });
             popup.appendChild(item);
         });
+        // After the people when nothing is typed: «@» and Enter must not call the whole shift.
+        if (offersShift) {
+            var shift = document.createElement('div');
+            shift.className = 'chat-mention-item is-shift' + (users.length ? '' : ' active');
+            shift.dataset.username = ChatUiHelpers.SHIFT_WORD;
+            shift.innerHTML = '<div class="chat-mention-item-avatar" aria-hidden="true">@</div>' +
+                '<div><div class="chat-mention-item-name">@зміна</div>' +
+                '<div class="chat-mention-item-role">' + _esc(_shiftAudienceText()) + '</div></div>';
+            shift.addEventListener('click', function () { _pickMention(ChatUiHelpers.SHIFT_WORD); });
+            popup.appendChild(shift);
+        }
         popup.scrollTop = 0;
         _keepPopupInView(popup, { shrink: true });
     }
@@ -9439,7 +9629,7 @@
                 _onThreadReply(payload);
                 break;
             case 'chat:mention':
-                _soundMention(payload);
+                if (!payload.silent) _soundMention(payload);
                 var mentionedIn = _findChannel(payload.channelId);
                 if (mentionedIn && payload.messageId != null) {
                     _mentionMarks.add(mentionedIn, { id: payload.messageId, seq: payload.seq, threadRootId: payload.threadRootId });
@@ -11342,6 +11532,7 @@
     var SHIFT_REFRESH_MS = 5 * 60 * 1000;
     var _shiftByUser = {};
     var _shiftLoadedAt = 0;
+    var _shiftFailed = false; // the last check did not work: nobody knows who is on shift
 
     function _shiftText(userId) {
         var onShift = _shiftByUser[String(userId)];
@@ -11370,11 +11561,14 @@
         try {
             var resp = await _api('GET', '/on-shift');
             _shiftByUser = (resp && resp.onShift) || {};
+            _shiftFailed = Boolean(resp && resp.unavailable);
         } catch (e) {
             _shiftByUser = {}; // an old mark could already be wrong
-            _shiftLoadedAt = 0;
+            _shiftFailed = true;
         }
+        if (_shiftFailed) _shiftLoadedAt = 0;
         _renderShiftMarks();
+        _composerRefresh();
     }
     document.addEventListener('visibilitychange', _refreshShifts);
 

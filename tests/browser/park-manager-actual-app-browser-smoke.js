@@ -209,7 +209,17 @@ async function run() {
                 await checkpoint('room selected');
                 if (await page.locator('#bookingPrimaryAnimatorSelect').isVisible()) await page.locator('#bookingPrimaryAnimatorSelect').selectOption(fixture.lineId);
                 await page.locator('#customerSearch').fill(fixture.customerName);
-                await page.locator(`#customerSearchResults .customer-search-item[data-id="${fixture.customerId}"]`).click();
+                const [customerCard] = await Promise.all([
+                    page.waitForResponse(response => response.request().method() === 'GET'
+                        && new URL(response.url()).pathname === `/api/customers/${fixture.customerId}`),
+                    page.locator(`#customerSearchResults .customer-search-item[data-id="${fixture.customerId}"]`).click()
+                ]);
+                // The card can carry a number of children from the client's lead, and the form puts it into the
+                // empty field. Typing at that very moment makes 55 of 5 and 5, so let the form fill it first.
+                const card = await customerCard.json();
+                const leadChildren = (card.leadContext || card.lead_context)?.childrenCount;
+                if (leadChildren) await page.waitForFunction(expected =>
+                    document.getElementById('kidsCountInput').value === expected, String(leadChildren));
                 await checkpoint('customer selected');
                 if (await page.locator('#kidsCountInput').isVisible()) await page.locator('#kidsCountInput').fill('5');
                 if (row.view === 'rooms') {

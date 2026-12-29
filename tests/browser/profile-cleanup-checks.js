@@ -5,6 +5,20 @@ async function assertNoOverflow(page) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
 }
 
+// While any route is installed, Playwright's WebKit re-sends every request itself and now and then
+// drops a Blob from a multipart body: about 3 of 100 uploads arrived empty with a route installed,
+// none of 4800 without one. No page route may be left here, and the block on remote hosts is put back.
+async function withoutInterception(page, action) {
+    const remote = 'https://**/*';
+    await page.unrouteAll({ behavior: 'wait' });
+    await page.context().unroute(remote);
+    try {
+        return await action();
+    } finally {
+        await page.context().route(remote, route => route.abort());
+    }
+}
+
 async function verifySettings(page, origin, evidence) {
     let size = 0;
     let connected = false;
@@ -118,12 +132,12 @@ async function verifySettings(page, origin, evidence) {
         const save = page.locator('#profileAvatarUploadBtn:enabled');
         await save.scrollIntoViewIfNeeded();
         const prepared = await page.locator('#profileAvatarFileMeta').innerText();
-        const [uploaded] = await Promise.all([
+        const [uploaded] = await withoutInterception(page, () => Promise.all([
             page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/profile/avatar/upload'
                 && response.request().method() === 'POST'),
             save.click()
-        ]);
-        // WebKit once delivered an empty file here (CI run 52420155579) although the preview was drawn: say what was prepared.
+        ]));
+        // Say what was prepared and what was sent, in case the file ever arrives empty again.
         assert.ok(uploaded.ok(), uploaded.ok() ? '' : `avatar upload ${uploaded.status()}: ${await uploaded.text().catch(() => '')}; prepared: ${prepared}; sent: ${JSON.stringify(await uploaded.request().allHeaders().then(headers => headers['content-length'] || null).catch(() => null))}`);
         await headerAvatar.locator('img').waitFor();
         await page.reload();

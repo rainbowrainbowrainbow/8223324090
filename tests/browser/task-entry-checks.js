@@ -1,5 +1,6 @@
 'use strict';
 const { chooseSidebarBusiness, openProfileMenu, signOut } = require('../helpers/sidebar-shell');
+const { dismissPushBanner } = require('../helpers/push-banner');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { requirePlaywright } = require('./timeline-room-summary-browser-smoke');
@@ -157,8 +158,10 @@ async function verifyTaskEntry({ origin, session, evidence }) {
             };
         });
         await context.route('https://**/*', route => route.abort());
+        await dismissPushBanner(context);
         const pinContext = await browser.newContext({ timezoneId: 'Europe/Kyiv', serviceWorkers: 'block' });
         await pinContext.route('https://**/*', route => route.abort());
+        await dismissPushBanner(pinContext);
         try {
             await verifyPinnedTaskTabs({ origin, session }, pinContext, engine);
         } catch (error) {

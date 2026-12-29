@@ -491,6 +491,9 @@ async function trap(selector, name) {
             await page.goto(base+'/?businessContext=event_genix&timelineView=animators&date='+m.anchorDate,{waitUntil:'domcontentloaded'});
             await page.locator('#mainApp').waitFor({state:'visible'});
             await page.waitForFunction(()=>window.TimelineBusinessContext?.presentation?.().mode==='park');
+            // While it loads, the timeline clears and draws its rows again two or three times.
+            // A click in that gap is lost or lands on what moved up, so let the reads finish first.
+            await page.waitForLoadState('networkidle');
             await page.locator('.booking-block[data-booking-id="'+m.ids.controlBooking+'"]').first().click();
             await page.locator('#bookingModal').waitFor({state:'visible'});
             await check('park-canonical-card',async()=>{ assert.equal(await page.locator('.booking-lesson-detail').count(),0); assert.equal(await page.locator('#bookingDetails > .event-card-visual').isVisible(),true); });

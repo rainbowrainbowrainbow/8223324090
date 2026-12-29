@@ -10,6 +10,7 @@ const { verifyLocales, verifySalary, verifySettings } = require('./profile-clean
 const { benchmark } = require('./my-day-cleanup-benchmark');
 const { taskKpiNow } = require('../helpers/my-day-task-kpi-clock');
 const { trackPageErrors } = require('./page-error-tracker');
+const { dismissPushBanner } = require('../helpers/push-banner');
 // PRF-04 renames «КПД» to «Виконання задач»; accept both until the profile stream ships.
 const TASK_KPI_TITLE = /^(?:КПД за задачами|Виконання задач)$/;
 
@@ -202,6 +203,7 @@ async function verifyTaskDetailActions(browser, origin, session) {
     async function openFor(account) {
         const context = await browser.newContext({ viewport: { width: 360, height: 800 }, serviceWorkers: 'block' });
         await context.route('https://**/*', route => route.abort());
+        await dismissPushBanner(context);
         await context.addInitScript(({ token, user }) => {
             localStorage.setItem('pzp_token', token);
             localStorage.setItem('pzp_access_token', token);
@@ -430,6 +432,7 @@ async function run() {
             serviceWorkers: 'block'
         });
         await context.route('https://**/*', route => route.abort());
+        await dismissPushBanner(context);
         await context.addInitScript(session => {
             for (const [key, value] of Object.entries({
                 pzp_token: session.token,
@@ -1114,6 +1117,7 @@ async function run() {
         const secondDevice = await browser.newContext({ serviceWorkers: 'block' });
         try {
             await secondDevice.route('https://**/*', route => route.abort());
+            await dismissPushBanner(secondDevice);
             await secondDevice.addInitScript(session => {
                 for (const [key, value] of Object.entries({
                     pzp_token: session.token,

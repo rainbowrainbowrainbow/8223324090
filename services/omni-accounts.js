@@ -1708,7 +1708,10 @@ async function verifyTelegram(runtime, context = {}) {
       let outboundOk = null;
       if (context.mode === 'test' && runtime.defaultChatId) {
         try {
-          const sendResult = await httpsJson({
+          const company = context.businessContext || DEFAULT_BUSINESS_CONTEXT;
+          const refused = await require('./outgoingCompany').refuseOtherCompany({ company, chatId: runtime.defaultChatId,
+            botCompany: runtime.botToken === process.env.TELEGRAM_BOT_TOKEN ? null : company });
+          const sendResult = refused || await httpsJson({
             hostname: 'api.telegram.org',
             path: `/bot${runtime.botToken}/sendMessage`,
             method: 'POST',

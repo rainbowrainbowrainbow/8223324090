@@ -5,6 +5,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { authenticateToken, canUseAction, requireAction } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('Subscription');
@@ -35,6 +36,9 @@ async function ensureTable() {
 // GET /api/subscription/status
 // v39.8: Security — require authentication
 router.use(authenticateToken);
+router.use(requireParkRecords({
+    emptyRead: req => (req.path === '/status' ? { success: true, nextPaymentDate: null, daysUntilPayment: null, status: 'unknown' } : undefined)
+}));
 
 function requireSubscriptionAmountAccess(req, res, next) {
     if (!Object.prototype.hasOwnProperty.call(req.body || {}, 'amount')

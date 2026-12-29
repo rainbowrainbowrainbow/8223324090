@@ -4,6 +4,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { authenticateToken, canUseAction, requirePageCapability } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { createLogger } = require('../utils/logger');
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const costumeInventory = require('../services/costumeInventory');
@@ -653,7 +654,8 @@ router.get('/pinata-status', async (req, res) => {
                  ORDER BY date, time`,
                 [businessContext]
             ),
-            pool.query('SELECT * FROM pinata_designs WHERE is_active = true ORDER BY name'),
+            pool.query('SELECT * FROM pinata_designs WHERE is_active = true AND $1::boolean ORDER BY name',
+                [businessContext === DEFAULT_BUSINESS_CONTEXT]),
             businessContext === DEFAULT_BUSINESS_CONTEXT ? loadBookingPinataCatalog() : null
         ]);
         const needed   = upcoming.rowCount;
@@ -678,6 +680,10 @@ router.get('/pinata-status', async (req, res) => {
 });
 
 // GET /api/warehouse/pinata-designs
+router.use('/pinata-designs', requireParkRecords({
+    emptyRead: req => (req.path === '/' ? { success: true, designs: [] } : undefined)
+}));
+
 router.get('/pinata-designs', async (req, res) => {
     try {
         const r = await pool.query('SELECT * FROM pinata_designs WHERE is_active = true ORDER BY name');
@@ -821,6 +827,10 @@ router.post('/photo-intake/:id/cancel', requireWarehouseManage, async (req, res)
 });
 
 // COSTUMES — warehouse-owned entry point backed by the shared costume inventory.
+router.use('/costumes', requireParkRecords({
+    emptyRead: req => (req.path === '/' ? { success: true, data: [] } : undefined)
+}));
+
 router.get('/costumes', async (req, res) => {
     try {
         const data = await costumeInventory.listCostumes();

@@ -23,6 +23,8 @@ function botTaskOnDaySql(param) {
     return `(t.date = ${param}::text OR (${param}::text)::date BETWEEN (${taskPeriodStartSql('t')}) AND (${taskPeriodEndSql('t')}))`;
 }
 const { sendTelegramMessage, telegramRequest } = require('./telegram');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { businessRecipientSql } = require('./businessUserAccess');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('./bookingVisibility');
 const { buildCertificateCheckUrl, getCertificateEffectiveStatus } = require('./certificates');
@@ -670,7 +672,7 @@ async function sendBotMessage(chatId, threadId, text) {
         disable_notification: true
     };
     if (threadId) payload.message_thread_id = threadId;
-    return telegramRequest('sendMessage', payload);
+    return telegramRequest('sendMessage', payload, { company: DEFAULT_BUSINESS_CONTEXT });
 }
 
 // Helper: escape HTML for Telegram
@@ -691,6 +693,22 @@ function formatDate(date) {
     return `${y}-${m}-${d}`;
 }
 
+// Commands that show or change records of Park.
+const PARK_COMMANDS = new Set(['/today', '/tomorrow', '/programs', '/find', '/price', '/stats', '/done', '/alltasks']);
+
+// In a private chat the bot knows the account of the person. An account that works only in
+// another company gets no records of Park; groups and people without an account are as before.
+async function worksOutsidePark(chatId, fromUsername) {
+    if (!(Number(chatId) > 0)) return false;
+    const params = [fromUsername || null, String(chatId)];
+    const { condition } = businessRecipientSql(DEFAULT_BUSINESS_CONTEXT, params, 'account_user');
+    const { rows: [account] } = await pool.query(
+        `SELECT (TRUE ${condition}) AS park FROM users account_user
+         WHERE account_user.telegram_username = $1 OR account_user.telegram_chat_id::text = $2
+         ORDER BY park DESC LIMIT 1`, params);
+    return account?.park === false;
+}
+
 /**
  * Main command router — called from webhook handler
  * @param {string|number} fromUsername — Telegram username of sender (for /tasks)
@@ -701,6 +719,10 @@ async function handleBotCommand(chatId, threadId, text, fromUsername) {
     const args = trimmed.slice(command.length).trim();
 
     log.info(`Bot command: ${command} from chat ${chatId} (user: ${fromUsername || '?'})`);
+
+    if (PARK_COMMANDS.has(command) && await worksOutsidePark(chatId, fromUsername)) {
+        return sendBotMessage(chatId, threadId, '🔒 Ця команда доступна лише людям ПАРКУ.');
+    }
 
     switch (command) {
         case '/menu':

@@ -9,6 +9,7 @@ const { claimHermesIdempotencyKey, storeHermesIdempotencyResponse } = require('.
 const { pool } = require('../db');
 const { authenticateToken } = require('../middleware/auth');
 const { requireAction } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { createWriteRateLimiter } = require('../middleware/rateLimit');
 const { createLogger } = require('../utils/logger');
 const { executeMenuImagePaid, pollMenuImagePaid, draftChangedBeforeSubmission } = require('../services/menuImagePaidExecutor');
@@ -1548,7 +1549,8 @@ router.get('/program-icon-settings', requireAction('manage_settings'), async (re
     }
 });
 
-router.put('/program-icon-settings', requireAction('manage_settings'), async (req, res) => {
+// One setting for the whole CRM: everyone reads it, Park changes it.
+router.put('/program-icon-settings', requireAction('manage_settings'), requireParkRecords(), async (req, res) => {
     try {
         const result = await saveProgramIconSettings(req.body?.settings || req.body || {}, req.user.username);
         if (result.errors.length) {

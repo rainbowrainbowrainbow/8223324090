@@ -99,7 +99,15 @@ const MODES = {
     'job-instructions': ['tests/integration/job-instructions.test.js'],
     'data-visibility': ['tests/integration/private-data-visibility.integration.test.js'],
     'clean-install': ['tests/integration/clean-install-postgres.test.js'],
+    'company-isolation': [
+        'tests/integration/company-data-isolation.integration.test.js',
+        'tests/integration/company-records-isolation.integration.test.js',
+        'tests/integration/outgoing-company.integration.test.js'
+    ],
     permissions: [
+        'tests/integration/company-data-isolation.integration.test.js',
+        'tests/integration/company-records-isolation.integration.test.js',
+        'tests/integration/outgoing-company.integration.test.js',
         'tests/integration/private-data-visibility.integration.test.js',
         'tests/integration/permission-capabilities.integration.test.js',
         'tests/integration/timeline-membership-postgres.test.js',

@@ -59,7 +59,8 @@ async function manual({ rows = [task, ...hidden], bookings = { success: true, co
     };
     let route, status, body;
     vm.runInNewContext(endpoint, {
-        app: { get: (_, handler) => { route = handler; } },
+        app: { get: (_, ...handlers) => { route = handlers.at(-1); } },
+        requirePageCapability: page => page, requireParkRecords: () => 'park',
         require: name => deps[name], pool: taskPool(rows), log: { error: (_, err) => { throw err; } }
     });
     await route({}, { status(code) { status = code; return this; }, json(data) { body = data; } });

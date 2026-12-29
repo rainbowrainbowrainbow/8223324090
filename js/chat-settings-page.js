@@ -32,6 +32,8 @@
     }
 
     function _headers() {
+        // The shared headers carry the selected business as well.
+        if (typeof window.getAuthHeaders === 'function') return window.getAuthHeaders();
         var token = _authToken();
         return Object.assign(
             { 'Content-Type': 'application/json' },

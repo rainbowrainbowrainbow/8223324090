@@ -21,10 +21,10 @@ let frontlinePilotInstance;
 
 // --- Core modules ---
 const { pool, initDatabase } = require('./db');
-const { authenticateToken, requireAction } = require('./middleware/auth');
+const { authenticateToken, requireAction, requirePageCapability } = require('./middleware/auth');
 const { apiAuthBoundary } = require('./middleware/apiAuthBoundary');
 const { restrictPilotRoutes, createPilotAccess } = require('./middleware/frontlinePilot');
-const { businessScopeWriteGuard } = require('./middleware/businessScopeGuard');
+const { businessScopeWriteGuard, requireParkRecords } = require('./middleware/businessScopeGuard');
 const { rateLimiter, authAvailabilityRateLimiter, loginRateLimiter, refreshSessionLimiter, sensitiveActionLimiter, shopBuyLimiter, landingLeadLimiter } = require('./middleware/rateLimit');
 const { cacheControl, securityHeaders } = require('./middleware/security');
 const { requestIdMiddleware } = require('./middleware/requestId');
@@ -498,7 +498,8 @@ const settingsRouter = require('./routes/settings');
 app.use('/api', settingsRouter);
 
 // --- Daily digest endpoint (Task 6) ---
-app.get('/api/shifts/daily-digest', async (req, res) => {
+// It writes to the group of Park, so it needs what its button in the control centre needs.
+app.get('/api/shifts/daily-digest', requirePageCapability('/center'), requireParkRecords(), async (req, res) => {
     try {
         const { getKyivDateStr } = require('./services/booking');
         const { buildAndSendDigest } = require('./services/scheduler');

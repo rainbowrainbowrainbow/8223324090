@@ -178,9 +178,9 @@ function defaultDeliverers() {
             } catch (_) { /* stored; visible on next load */ }
             return message?.id ?? null;
         },
-        async telegram({ chatId, text, plainText = false }) {
+        async telegram({ chatId, text, plainText = false, company }) {
             const { sendTelegramMessage } = require('./telegram');
-            const result = await (plainText ? sendTelegramMessage(chatId, text, { plainText }) : sendTelegramMessage(chatId, text));
+            const result = await sendTelegramMessage(chatId, text, { company, ...(plainText ? { plainText } : {}) });
             if (result && result.ok === false) throw new Error(result.description || 'telegram send failed');
             return null;
         }
@@ -218,7 +218,7 @@ async function sendReminder(db, { task, recipient, channel, metadata, stillDue, 
         }
         const { text } = recipient;
         let messageId;
-        if (channel === 'telegram') messageId = await deliverers.telegram({ chatId: recipient.telegramChatId, text });
+        if (channel === 'telegram') messageId = await deliverers.telegram({ chatId: recipient.telegramChatId, text, company: task.business_context });
         else if (recipient.slug) messageId = await deliverers.general({ slug: recipient.slug, text, metadata });
         else messageId = await deliverers.crm({ userId: recipient.userId, text, metadata });
         await finishClaim(db, task, recipient.userId, recipient.kind, channel, 'sent', messageId);

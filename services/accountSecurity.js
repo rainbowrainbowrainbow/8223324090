@@ -78,15 +78,16 @@ async function recordAccountSecurityEvent({
     }
 }
 
-async function listAccountSecurityEvents(userId, limit = 12) {
+async function listAccountSecurityEvents(userId, limit = 12, visibleUserIds = null) {
     const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 12, 1), 50);
     const result = await pool.query(
         `SELECT id, actor_username, target_username, event_type, reason, details, ip_address, created_at
          FROM account_security_events
-         WHERE target_user_id = $1 OR actor_user_id = $1
+         WHERE (target_user_id = $1 OR actor_user_id = $1)
+           AND ($3::bigint[] IS NULL OR target_user_id IS NULL OR target_user_id = $1 OR target_user_id = ANY($3::bigint[]))
          ORDER BY created_at DESC, id DESC
          LIMIT $2`,
-        [userId, safeLimit]
+        [userId, safeLimit, visibleUserIds]
     );
     return result.rows;
 }

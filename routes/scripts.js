@@ -11,10 +11,12 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { requireAction, authenticateToken } = require('../middleware/auth'); 
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 
 // GET /api/scripts — all active scripts grouped by category
 // v39.8: Security — require authentication
 router.use(authenticateToken);
+router.use(requireParkRecords());
 router.get('/', async (req, res) => {
     try {
         const result = await pool.query(

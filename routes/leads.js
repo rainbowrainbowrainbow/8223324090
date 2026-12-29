@@ -38,7 +38,7 @@ const { redactRevenueFieldKeys } = require('../services/revenueAccessPolicy');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { buildTaskVisibilityScope } = require('../services/taskPolicy');
 const { getAssignableTaskOwner } = require('../services/taskExecution');
-const { businessUserAccessSql } = require('../services/businessUserAccess');
+const { businessRecipientSql, businessUserAccessSql } = require('../services/businessUserAccess');
 const {
     LEAD_OPEN_STAGES,
     LEAD_FINISHED_STAGES,
@@ -2819,6 +2819,11 @@ router.use(requirePageCapability('/sales-funnel', { readOnlyRoles: ['accountant'
 async function queryLeadAssignees(user, businessScope, { ids = null } = {}) {
     const params = [LEAD_ASSIGNEE_ROLES];
     const access = businessUserAccessSql(user, params, 'users', businessScope);
+    // The older access mode has no memberships: the businesses of the account decide there.
+    if (!access.membershipMode) {
+        const members = businessScope.selectedContexts.map(context => `(TRUE ${businessRecipientSql(context, params).condition})`);
+        access.condition = `AND (${members.join(' OR ')})`;
+    }
     // X-10: service/QA accounts are hidden, except the signed-in user, who can always take a lead.
     const currentUserId = Number(user?.id ?? user?.userId);
     params.push(Number.isSafeInteger(currentUserId) && currentUserId > 0 ? currentUserId : 0);
@@ -5313,7 +5318,7 @@ async function onDepositReceived(lead, user, options = {}) {
                 `💰 ${prefix}Завдаток отримано!\n` +
                 `Клієнт: ${lead.client_name}\n` +
                 `Подія: ${lead.quality_category || 'не вказано'} ${lead.event_date || ''}\n` +
-                `📋 Створено ${tasks.length} задач(і)`
+                `📋 Створено ${tasks.length} задач(і)`, { company: businessContext, standardNotice: true }
             );
         }
     } catch (e) { /* non-blocking */ }

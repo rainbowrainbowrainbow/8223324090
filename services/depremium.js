@@ -7,6 +7,7 @@ const {
 } = require('./hrPayrollPeriod');
 const { ACTION_PERMISSION_BY_KEY } = require('../config/permissionRegistry');
 const { activeStaffWhere } = require('./staffOperationalFilters');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 
 // A depremium lowers what an employee is paid. This module owns its whole path:
 // waiting for approval -> applied or rejected -> voided with a reason.
@@ -416,7 +417,7 @@ async function notifyDepremium(db, { kind, record, staff, settings, sendTelegram
     const sendTo = async (chatId, text) => {
         if (!chatId) return;
         try {
-            await sendTelegramMessage(chatId, text);
+            await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT });
         } catch (err) {
             log.warn('Depremium message failed:', err.message);
         }

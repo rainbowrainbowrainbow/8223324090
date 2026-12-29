@@ -456,7 +456,9 @@ test('staff account operations enforce Park ownership and payroll/operation perm
         assert.equal((await api(otherLink, { actor: owner, method: 'POST', body: { userId: foreignViewer.id } })).status, 403);
         const foreignUsers = await api('/api/users', { actor: foreign });
         assert.equal(foreignUsers.status, 200);
-        assert.equal(foreignUsers.data.find(row => row.id === viewer.id).staff_id, null);
+        // docs/access-decisions/ACCESS-2026-12-29-company-data-isolation.md
+        assert.equal(foreignUsers.data.some(row => row.id === viewer.id), false);
+        assert.ok(foreignUsers.data.some(row => row.id === foreign.id));
     });
 
     await t.test('staff creation is durable across ten concurrent repeats, and distinct actors see a duplicate candidate', async () => {

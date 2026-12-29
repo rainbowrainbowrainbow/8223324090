@@ -12,6 +12,7 @@ const multer = require('multer');
 const { createLogger } = require('../utils/logger');
 const { deliverAnnouncement } = require('../services/music-delivery');
 const { requireAction, authenticateToken } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
 const {
     downloadAudioFromUrlWithMetadata,
@@ -250,6 +251,9 @@ router.post('/library/generate-music/callback', express.json({ limit: '256kb' })
 
 // All music routes require authentication and sound-page-level access.
 router.use(authenticateToken);
+router.use(requireParkRecords({
+    emptyRead: req => (req.path === '/library' ? { sounds: [] } : undefined)
+}));
 // sound.access defaults: manager and above, art_director and the literal 'admin' role
 // (owner decision, stage 3). Accountants read through the /sound page.
 router.use(allowAccountantPageRead('/sound', requireAction('sound.access')));

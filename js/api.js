@@ -3654,13 +3654,17 @@ async function apiGetSetting(key) {
 
 async function apiSaveSetting(key, value) {
     try {
-        await apiNetworkFetch(`${API_BASE}/settings`, {
+        const response = await apiNetworkFetch(`${API_BASE}/settings`, {
             method: 'POST',
             headers: getAuthHeaders(),
             body: JSON.stringify({ key, value })
         });
+        if (response.ok) return { success: true };
+        const body = await response.json().catch(() => ({}));
+        return { success: false, error: body.error || '' };
     } catch (err) {
         console.error('saveSetting error:', err);
+        return { success: false, error: '' };
     }
 }
 

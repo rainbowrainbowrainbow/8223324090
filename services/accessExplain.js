@@ -517,18 +517,19 @@ function historyDirection(row, userId) {
  * Account history as "who · when · what changed" (AC-34).
  * direction: 'target' (changes made to this person), 'actor' (what this person changed), 'all'.
  */
-async function listAccessHistory(db, userId, { direction = 'target', limit = 50, accessOnly = false } = {}) {
+async function listAccessHistory(db, userId, { direction = 'target', limit = 50, accessOnly = false, visibleUserIds = null } = {}) {
     const id = Number(userId);
     const mode = ['target', 'actor', 'all'].includes(direction) ? direction : 'target';
     const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
     const { rows } = await db.query(
         `SELECT id, actor_user_id, actor_username, target_user_id, target_username, event_type, reason, details, created_at
          FROM account_security_events
-         WHERE (($2 IN ('target', 'all')) AND target_user_id = $1)
-            OR (($2 IN ('actor', 'all')) AND actor_user_id = $1)
+         WHERE ((($2 IN ('target', 'all')) AND target_user_id = $1)
+            OR (($2 IN ('actor', 'all')) AND actor_user_id = $1))
+           AND ($4::bigint[] IS NULL OR target_user_id IS NULL OR target_user_id = $1 OR target_user_id = ANY($4::bigint[]))
          ORDER BY created_at DESC, id DESC
          LIMIT $3`,
-        [id, mode, safeLimit * (accessOnly ? 3 : 1)]
+        [id, mode, safeLimit * (accessOnly ? 3 : 1), visibleUserIds]
     );
     return rows
         .filter(row => !accessOnly || ACCESS_EVENT_TYPES.has(row.event_type))

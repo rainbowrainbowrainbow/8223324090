@@ -20,9 +20,13 @@ const {
 
 const { SERVER_ONLY_EVENTS } = require('../services/chatCards/cards');
 
+const { includesParkRecords } = require('../middleware/businessScopeGuard');
+const { DEFAULT_BUSINESS_CONTEXT, canAccessBusinessContext } = require('../services/businessContext');
+const { ruleWritesToPark } = require('../services/outgoingCompany');
+
 const log = createLogger('EventQueue');
 const requireSettingsManagement = requireAction('manage_settings');
-const visibleRuleSql = (parameter = '$1') => `(trigger_event NOT LIKE 'booking.%' OR ${legacyConfigBusinessSql('conditions')} = ANY(${parameter}::text[]))`;
+const visibleRuleSql = (parameter = '$1') => `${legacyConfigBusinessSql('conditions')} = ANY(${parameter}::text[])`;
 const executionScopeJoin = `
     LEFT JOIN rule_definitions rule ON rule.id = rel.rule_id
     LEFT JOIN event_queue event ON rel.business_context IS NULL AND event.id = rel.event_id
@@ -302,6 +306,23 @@ function shapeEventRuleRevenue(req, res, next) {
     return next();
 }
 
+// Rules of events other than bookings run for the whole CRM, so only people of Park start them.
+// An event without such a rule is only stored in its own business.
+async function startsCommonRules(req, eventType) {
+    if (isBookingRuleEvent(eventType) || canAccessBusinessContext(req.user, DEFAULT_BUSINESS_CONTEXT)) return false;
+    const { rowCount } = await pool.query('SELECT 1 FROM rule_definitions WHERE trigger_event = $1 AND is_active LIMIT 1', [eventType]);
+    return rowCount > 0;
+}
+
+function refuseCommonRules(res) {
+    return res.status(403).json({ error: 'Такі правила налаштовує ПАРК.', code: 'park_records_only' });
+}
+
+function refuseParkDestination(res) {
+    return res.status(403).json({ code: 'park_records_only',
+        error: 'Чат, група Telegram і друк належать ПАРКУ. Оберіть для правила іншу дію.' });
+}
+
 // ============================================
 // Event Queue
 // ============================================
@@ -324,6 +345,7 @@ router.post('/publish', queueAccess, requirePlainEventPayload, async (req, res) 
         if (rejectFinancialEventWithoutRevenueAccess(
             req, res, event_type, { payload, idempotency_key }
         )) return;
+        if (await startsCommonRules(req, event_type)) return refuseCommonRules(res);
         // The business comes from the access of the person, never from the request.
         const context = req.legacyRuleScope.activeContext;
         if ([payload.business_context, payload.businessContext].some(stated => stated != null && stated !== context)) {
@@ -426,6 +448,7 @@ router.post('/:id/retry', queueAccess, async (req, res) => {
         }
         const queuedEvent = queued.rows[0];
         if (rejectFinancialEventWithoutRevenueAccess(req, res, queuedEvent.event_type, queuedEvent)) return;
+        if (await startsCommonRules(req, queuedEvent.event_type)) return refuseCommonRules(res);
         const event = await retryFailedEvent(req.params.id);
         if (!event) {
             return res.status(404).json({ error: 'Подію не знайдено або вона не в статусі failed' });
@@ -477,6 +500,9 @@ router.post('/rules', requireSettingsManagement, requireRuleContainers, requireR
         }
 
         const context = isBookingRuleEvent(trigger_event) ? req.legacyRuleScope.activeContext : null;
+        // Rules of other events run for the whole CRM, so only Park keeps them.
+        if (!context && !includesParkRecords(req)) return refuseCommonRules(res);
+        if (context && ruleWritesToPark(context, actions)) return refuseParkDestination(res);
         const result = await withLegacyBookingRuleWrite(pool, {
             source: 'booking_events', context, filters: conditions, actions: context ? actions : [], isActive: true
         }, client => client.query(
@@ -512,6 +538,7 @@ router.put('/rules/:id', requireSettingsManagement, requireRuleContainers, requi
             return res.status(400).json({ error: 'Створіть окреме правило для іншої групи подій.' });
         }
         const context = bookingRule ? req.legacyRuleScope.activeContext : null;
+        if (context && ruleWritesToPark(context, actions)) return refuseParkDestination(res);
         const result = await withLegacyBookingRuleWrite(pool, {
             source: 'booking_events', context, filters: conditions, actions: bookingRule ? actions : [],
             isActive: is_active !== false

@@ -4,12 +4,14 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { requireAction, authenticateToken } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { createLogger } = require('../utils/logger');
 const agent = require('../lib/marketing-agent');
 
 const log = createLogger('MarketingAPI');
 
 router.use(authenticateToken);
+router.use(requireParkRecords());
 
 // POST /api/marketing-agent/generate-plan
 router.post('/generate-plan', requireAction('marketing.ai.generate'), async (req, res) => {

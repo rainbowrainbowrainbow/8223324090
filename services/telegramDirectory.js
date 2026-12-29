@@ -60,4 +60,4 @@ async function setTelegramRoute(db, feature, value) {
     return { ...target, source: 'telegram_directory' };
 }
 
-module.exports = { listTelegramDirectory, getTelegramRoute, getLegacyCertificateBatchChatId, setTelegramRoute, telegramAddressKey };
+module.exports = { parseTelegramAddress, listTelegramDirectory, getTelegramRoute, getLegacyCertificateBatchChatId, setTelegramRoute, telegramAddressKey };

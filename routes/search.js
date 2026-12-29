@@ -15,6 +15,7 @@ const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { buildTaskVisibilityScope } = require('../services/taskPolicy');
+const { appendTaskBusinessScopeSql } = require('../services/taskBusinessScope');
 const {
     DEFAULT_TIMELINE_CONTEXT,
     timelineContextFromRequest,
@@ -70,11 +71,12 @@ router.get('/', async (req, res) => {
         const bookingLimitRef = pushParam(bookingParams, limit);
 
         const taskParams = [pattern];
-        const taskScope = buildTaskVisibilityScope(req.user, taskParams, 't');
+        const taskScope = `${buildTaskVisibilityScope(req.user, taskParams, 't')} ${appendTaskBusinessScopeSql(taskParams, businessContext, 't')}`;
         const taskLimitRef = pushParam(taskParams, limit);
 
         const canSearchCustomers = canAccessPage(req.user, '/customers');
-        const canSearchStaff = canAccessPage(req.user, '/staff');
+        // Staff cards belong to Park.
+        const canSearchStaff = businessContext === DEFAULT_BUSINESS_CONTEXT && canAccessPage(req.user, '/staff');
 
         // Search across visible bookings/tasks and page-authorized CRM surfaces.
         const [bookings, customers, tasks, staff] = await Promise.all([

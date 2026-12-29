@@ -751,7 +751,7 @@ async function notifyHermesScheduleApplySummary(db, changes = [], options = {}) 
     const sendMessage = options.sendTelegramMessage || sendTelegramMessage;
     const chatId = await getChatId();
     if (!chatId) return { sent: false, reason: 'chat_not_configured' };
-    await sendMessage(chatId, text.length > 3900 ? `${text.slice(0, 3870)}\n…` : text);
+    await sendMessage(chatId, text.length > 3900 ? `${text.slice(0, 3870)}\n…` : text, { company: HERMES_SCHEDULE_BUSINESS_CONTEXT });
     return { sent: true };
 }
 

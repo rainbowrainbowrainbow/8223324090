@@ -7,6 +7,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { authenticateToken, canUseAction, requireAction } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const {
     installRevenueResponseShaper,
     isFinancialFieldKey,
@@ -159,6 +160,8 @@ function shapePrintJobRevenue(req, res, next) {
 
 // All print routes require authentication
 router.use(authenticateToken);
+router.use(['/templates', '/routing'], requireParkRecords({ sharedRead: true }));
+router.use(['/jobs', '/overview'], requireParkRecords());
 router.use((req, res, next) => installRevenueResponseShaper(
     req,
     res,

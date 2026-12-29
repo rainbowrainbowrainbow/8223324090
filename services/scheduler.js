@@ -40,6 +40,7 @@ const {
     DEFAULT_BUSINESS_CONTEXT,
     pushBusinessContextCondition
 } = require('./businessContext');
+const { STANDARD_NOTICE_PAIRS } = require('./outgoingCompany');
 const { isCustomerChildrenStorageMissing } = require('./customerChildren');
 const {
     DEFAULT_TASK_BUSINESS_CONTEXT,
@@ -225,7 +226,7 @@ async function buildAndSendDigest(date, actor = null) {
 
     if (bookings.length === 0 && afishaEvents.length === 0) {
         const text = `📅 <b>${date}</b>\n\nНемає бронювань на цей день.`;
-        const result = await sendTelegramMessage(chatId, text, route ? { threadId: route.threadId } : undefined);
+        const result = await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT, ...(route ? { threadId: route.threadId } : {}) });
         return buildDigestSendResult(result, 0, {
             bookingVisibilityScope: bookingVisibility.scopeSource,
             privilegedSystemActor: !actor
@@ -316,7 +317,7 @@ async function buildAndSendDigest(date, actor = null) {
     }
     text += `━━━━━━━━━━━━━━━━━`;
 
-    const result = await sendTelegramMessage(chatId, text, { silent: false, ...(route ? { threadId: route.threadId } : {}) });
+    const result = await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT, silent: false, ...(route ? { threadId: route.threadId } : {}) });
     log.info(`Digest sent for ${date}: ${result?.ok ? 'OK' : 'FAIL'}`);
 
     if (result?.ok && result.result?.message_id) {
@@ -458,7 +459,7 @@ async function sendTomorrowReminder(todayStr, actor = null) {
         }
         text += `━━━━━━━━━━━━━━━━━`;
 
-        const sendResult = await sendTelegramMessage(chatId, text, { silent: false, ...(route ? { threadId: route.threadId } : {}) });
+        const sendResult = await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT, silent: false, ...(route ? { threadId: route.threadId } : {}) });
         log.info(`Tomorrow reminder sent for ${tomorrowStr}`);
 
         if (sendResult?.ok && sendResult.result?.message_id) {
@@ -563,7 +564,7 @@ async function checkAutoBackup() {
                     `📅 Дата: ${todayStr}\n` +
                     `⏰ Час: ${backupTime}\n` +
                     `❌ Причина: ${reason}\n\n` +
-                    `Перевірте: GET /api/backup/verify`
+                    `Перевірте: GET /api/backup/verify`, { company: DEFAULT_BUSINESS_CONTEXT }
                 );
             }
             const failure = new Error('Scheduled backup failed');
@@ -582,7 +583,7 @@ async function checkAutoBackup() {
             const chatId = await getConfiguredChatId();
             if (chatId && !err?.backupAlertSent) {
                 await sendTelegramMessage(chatId,
-                    `🚨 <b>БЕКАП — КРИТИЧНА ПОМИЛКА</b>\n\n❌ Код: ${err?.code || 'BACKUP_SCHEDULER_FAILED'}`
+                    `🚨 <b>БЕКАП — КРИТИЧНА ПОМИЛКА</b>\n\n❌ Код: ${err?.code || 'BACKUP_SCHEDULER_FAILED'}`, { company: DEFAULT_BUSINESS_CONTEXT }
                 );
             }
         } catch { /* prevent infinite loop */ }
@@ -1041,7 +1042,7 @@ async function checkBirthdayGreetings() {
 
         text += `💡 <i>Зателефонуйте та запропонуйте святкування!</i>`;
 
-        await sendTelegramMessage(chatId, text, { silent: false });
+        await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT, silent: false });
         log.info(`Birthday greetings sent: ${result.rows.length} birthdays for ${todayStr}`);
     } catch (err) {
         if (!err.message.includes('does not exist')) {
@@ -1097,7 +1098,7 @@ async function checkBirthdayReminders() {
         }
         text += `💡 <i>Час запропонувати святкування!</i>`;
 
-        await sendTelegramMessage(chatId, text, { silent: true });
+        await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT, silent: true });
         log.info(`Birthday reminders (7d) sent: ${result.rows.length}`);
     } catch (err) {
         if (!err.message?.includes('does not exist')) {
@@ -1149,7 +1150,7 @@ async function checkDormantCustomers() {
         }
         text += `💡 <i>Зателефонуйте або надішліть пропозицію!</i>`;
 
-        await sendTelegramMessage(chatId, text, { silent: true });
+        await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT, silent: true });
         log.info(`Dormant customers alert sent: ${result.rows.length}`);
     } catch (err) {
         if (!err.message?.includes('does not exist')) {
@@ -1209,7 +1210,7 @@ async function checkUpcomingBookings() {
         }
         text += `💡 <i>Перевірте готовність!</i>`;
 
-        await sendTelegramMessage(chatId, text, { silent: true });
+        await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT, silent: true });
         log.info(`Upcoming bookings reminder sent: ${result.rows.length}`);
     } catch (err) {
         if (!err.message?.includes('does not exist')) {
@@ -1275,7 +1276,7 @@ async function checkSLABreach() {
                     `🎫 ${ticket.ticket_number}: ${ticket.subject}\n` +
                     `⏱ Час: ${elapsed} хв (ліміт: ${ticket.sla_resolve_minutes} хв)\n` +
                     `📌 Пріоритет: ${ticket.priority}\n` +
-                    `👤 Ескалація → ${escalateTo}`
+                    `👤 Ескалація → ${escalateTo}`, { company: DEFAULT_BUSINESS_CONTEXT }
                 );
             }
 
@@ -1536,7 +1537,7 @@ async function checkAutoReport() {
         text += `📋 Задачі: <b>${taskStats.done}/${taskStats.total}</b> виконано\n\n`;
         text += `🤖 <i>Event Genix — автозвіт</i>`;
 
-        await sendTelegramMessage(reportChatId, text, { silent: false });
+        await sendTelegramMessage(reportChatId, text, { company: DEFAULT_BUSINESS_CONTEXT, silent: false });
         log.info('Auto-report sent successfully');
     } catch (err) {
         log.error('checkAutoReport error', err);
@@ -1628,7 +1629,7 @@ async function checkHotLeads() {
             const chatId = await getConfiguredChatId();
             // Sent with parse_mode HTML: lead fields are escaped by the builder.
             const text = buildHotLeadsAlertText(hotLeads.rows);
-            await sendTelegramMessage(chatId, text, { silent: true }).catch(() => {});
+            await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT, silent: true }).catch(() => {});
         }
     } catch (err) {
         log.error('checkHotLeads error', err);
@@ -1764,7 +1765,7 @@ async function checkAutoReviewRequests() {
             };
 
             try {
-                const sendResult = await sendTelegramMessage(tgChatId, text, {
+                const sendResult = await sendTelegramMessage(tgChatId, text, { company: DEFAULT_BUSINESS_CONTEXT,
                     reply_markup: JSON.stringify(keyboard)
                 });
                 if (!sendResult?.ok) {
@@ -1815,7 +1816,7 @@ async function checkTeamPulseReminder() {
             ]]
         };
 
-        await sendTelegramMessage(chatId, text, {
+        await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT,
             reply_markup: JSON.stringify(keyboard)
         });
 
@@ -1866,7 +1867,7 @@ async function checkChatDailyDigest() {
             text += '\n';
         });
 
-        await sendTelegramMessage(chatId, text);
+        await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT });
         log.info(`[ChatDigest] Sent for ${today}`);
     } catch (err) {
         if (!err.message?.includes('does not exist')) {
@@ -2275,7 +2276,7 @@ async function checkAutoOrdering() {
                 ]]
             };
 
-            const msgResult = await sendTelegramMessage(chatId, text, {
+            const msgResult = await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT,
                 reply_markup: JSON.stringify(keyboard)
             });
 
@@ -2355,7 +2356,7 @@ async function checkBookingPushReminders() {
                     + `🕐 ${booking.time_start}\n`;
 
                 const targetChat = s.telegram_id || chatId;
-                const sendResult = await sendTelegramMessage(targetChat, text);
+                const sendResult = await sendTelegramMessage(targetChat, text, { company: DEFAULT_BUSINESS_CONTEXT });
                 if (sendResult && sendResult.ok !== false) {
                     sentMessages++;
                 }
@@ -2398,9 +2399,10 @@ async function checkCertExpiryReminders() {
             WHERE sc.expires_at IS NOT NULL
               AND sc.status = 'active'
               AND sc.category IS DISTINCT FROM 'medical_book'
+              AND COALESCE(sc.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = ANY($2)
               AND sc.expires_at BETWEEN $1::date AND $1::date + 14
             ORDER BY sc.expires_at ASC
-        `, [todayStr]);
+        `, [todayStr, [DEFAULT_BUSINESS_CONTEXT, ...STANDARD_NOTICE_PAIRS.map(pair => pair.company)]]);
 
         if (result.rows.length === 0) return;
 
@@ -2415,7 +2417,7 @@ async function checkCertExpiryReminders() {
             text += `${urgency} ${cert.staff_name} — ${cert.cert_name}${scope} (${daysLeft} дн.)\n`;
         }
 
-        const delivery = await sendTelegramMessage(chatId, text, { plainText: true });
+        const delivery = await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT, plainText: true });
         if (!delivery?.ok) return skipSchedulerTracking();
         certExpirySentToday = todayStr;
         await setLastSent('cert_expiry_reminder', todayStr);

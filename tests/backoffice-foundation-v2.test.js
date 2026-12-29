@@ -94,7 +94,7 @@ describe('backoffice foundation v2 contracts', () => {
         assert.match(centerRoute, /FROM products p[\s\S]*LEFT JOIN price_rules pr ON pr\.product_id = p\.id/);
         assert.match(centerRoute, /linkSource:\s*'price_rules\.product_id'/);
         assert.match(centerRoute, /const hasProductLinkUpdate/);
-        assert.match(centerRoute, /SELECT id FROM products WHERE id = \$1/);
+        assert.match(centerRoute, /SELECT id FROM products\s+WHERE id = \$1 AND \$\{pushBusinessScopeCondition\(/);
         assert.doesNotMatch(centerRoute, /priceCenterV2|pricingEngineV2/);
 
         assert.match(centerPage, /apiCenterPricePositions/);

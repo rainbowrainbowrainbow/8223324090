@@ -2,6 +2,7 @@
 
 const {
   BUSINESS_SCOPE_SINGLE,
+  DEFAULT_BUSINESS_CONTEXT,
   businessScopeModeFromRequest,
   isBusinessScopeReadOnly,
   resolveBusinessScope
@@ -49,7 +50,39 @@ function businessScopeWriteGuard(req, res, next) {
   return next();
 }
 
+// Records of tables without a business column belong to Park, like the event poster
+// and like an empty business_context in pushBusinessScopeCondition.
+function includesParkRecords(req) {
+  const scope = resolveBusinessScope(req);
+  return !scope.invalid && scope.selectedContexts.includes(DEFAULT_BUSINESS_CONTEXT);
+}
+
+/**
+ * Keeps Park-owned records inside Park.
+ * `sharedRead`  - the records are common reference data: everyone reads, only Park changes them.
+ * `emptyRead`   - `(req) => body` for reads made by common screens; the other business gets
+ *                 this empty answer instead of a refusal. `undefined` still refuses.
+ */
+function requireParkRecords({ sharedRead = false, emptyRead = null } = {}) {
+  return (req, res, next) => {
+    const reads = ['GET', 'HEAD'].includes(req.method);
+    // Common reference data also has pages without sign-in, such as the list of demonstrations.
+    if ((reads && sharedRead) || includesParkRecords(req)) return next();
+    if (reads && !resolveBusinessScope(req).invalid) {
+      const empty = emptyRead?.(req);
+      if (empty !== undefined) return res.json(empty);
+    }
+    return res.status(403).json({
+      success: false,
+      error: 'Ці дані належать ПАРК. Оберіть ПАРК, щоб працювати з ними.',
+      code: 'park_records_only'
+    });
+  };
+}
+
 module.exports = {
   businessScopeWriteGuard,
-  normalizedApiPath
+  includesParkRecords,
+  normalizedApiPath,
+  requireParkRecords
 };

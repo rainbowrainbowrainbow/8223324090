@@ -32,10 +32,11 @@ const { assertFinanceIncomeNotificationScope } = require('./financeIncomeNotific
 const { recordCompatibilityTelemetrySafe } = require('./businessCutover');
 const { createBookingActionOnce } = require('./bookingTaskOccurrence');
 const { legacyTaskOperation, managedBookingRule } = require('./bookingLegacyActions');
-const { isBookingRuleEvent, legacyConfigBusinessSql, storedBookingRuleContext, deletedBookingRuleContext } = require('./legacyBookingRuleScope');
+const { eventBusinessSql, isBookingRuleEvent, legacyConfigBusinessSql, storedBookingRuleContext, deletedBookingRuleContext } = require('./legacyBookingRuleScope');
 const { ensureBookingCleaningTask } = require('./bookingCleaningTask');
 const { bookingPreparationOperation, ensureDayOfBookingPreparation } = require('./bookingDayPreparation');
 const { formatChatSystemMessage } = require('./chatSystemMessage');
+const { DEFAULT_BUSINESS_CONTEXT, isParkRule, ruleActionWritesToPark, sendsStandardNotices } = require('./outgoingCompany');
 const {
     MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING,
     buildMachineTaskControlMetaPatch
@@ -62,6 +63,14 @@ function trustedQaRunPublicIdFromPayload(payload = {}) {
     if (!disposableQa || !isTrustedDisposableQaSource(disposableQa.source)) return null;
     const runId = String(disposableQa.runId || disposableQa.run_id || '').trim();
     return runId ? runId.slice(0, 100) : null;
+}
+
+// The company an event comes from: the record it points to, then its own mark. Events of the CRM itself have
+// neither and belong to Park.
+async function eventCompany(payload) {
+    const { rows } = await pool.query(`SELECT ${eventBusinessSql('event.payload')} AS company FROM (SELECT $1::jsonb AS payload) event`,
+        [JSON.stringify(payload || {})]);
+    return rows[0]?.company || DEFAULT_BUSINESS_CONTEXT;
 }
 
 async function bookingRuleContext(eventType, payload) {
@@ -363,6 +372,14 @@ function classifyEventProcessingError(event, err) {
 async function executeAction(action, payload, event, rule) {
     const type = action.type;
     const trustedQaRunPublicId = trustedQaRunPublicIdFromPayload(payload);
+    const company = ['create_task', 'log', 'event_card'].includes(type) ? null : await eventCompany(payload);
+    // A common rule of Park about an event of the CRM is a standard notice, a rule of the other company is not.
+    const standardNotice = isParkRule(rule);
+    if (company && ruleActionWritesToPark(action) && company !== DEFAULT_BUSINESS_CONTEXT
+        && !(standardNotice && sendsStandardNotices(company))) {
+        log.info(`Action ${type} skipped: the event belongs to another company`);
+        return;
+    }
 
     switch (type) {
         case 'create_task': {
@@ -439,7 +456,7 @@ async function executeAction(action, payload, event, rule) {
             const customerChatId = usesCustomerChat ? customerTelegramChatIdFromPayload(payload) : null;
             const chatId = action.chat_id || customerChatId || (!usesCustomerChat ? await getConfiguredChatId() : null);
             if (chatId && message) {
-                await sendTelegramMessage(chatId, message);
+                await sendTelegramMessage(chatId, message, { company, standardNotice });
                 log.info(usesCustomerChat ? 'Action: sent Telegram message to customer chat' : `Action: sent Telegram message to ${chatId}`);
             }
             break;
@@ -467,7 +484,7 @@ async function executeAction(action, payload, event, rule) {
                 const severity = action.severity || 'medium';
                 const icon = severity === 'high' ? '🔴' : severity === 'critical' ? '🚨' : '⚠️';
                 const msg = `${icon} <b>Ескалація</b>\n\nПодія: ${event.event_type}\nСерйозність: ${severity}\n${action.message || ''}`;
-                await sendTelegramMessage(chatId, msg);
+                await sendTelegramMessage(chatId, msg, { company, standardNotice });
             }
             break;
         }

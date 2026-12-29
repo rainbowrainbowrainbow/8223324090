@@ -1245,7 +1245,7 @@ describe('Communication Send Truth v1', () => {
         assert.equal(calls.length, 1);
         assert.equal(calls[0][0], '12345');
         assert.equal(calls[0][1], 'Привіт');
-        assert.deepEqual(calls[0][2], { skipThread: true, plainText: true, retries: 1 });
+        assert.deepEqual(calls[0][2], { company: 'event_genix', skipThread: true, plainText: true, retries: 1 });
     });
 
     it('sends Telegram inbox replies through the Майстерня bot bridge when configured', async () => {

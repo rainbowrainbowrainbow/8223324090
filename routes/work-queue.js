@@ -9,7 +9,9 @@ const { allowAccountantPageRead } = require('../middleware/accountant-page-read'
 const { buildWorkQueue } = require('../services/workQueue');
 const {
     resolveBusinessScope,
-    requireBusinessScope
+    requireBusinessScope,
+    requireWritableBusinessScope,
+    pushBusinessScopeCondition
 } = require('../services/businessContext');
 const {
     listReplyOwnerCandidates,
@@ -56,6 +58,37 @@ function workQueueBusinessScope(req, res) {
     if (!requireBusinessScope(req, res, scope)) return null;
     return scope;
 }
+
+// A task or a conversation of another business answers like one that does not exist.
+async function findInBusinessScope(req, table, id) {
+    const params = [id];
+    const condition = pushBusinessScopeCondition(params, resolveBusinessScope(req), 'record');
+    const { rows } = await pool.query(`SELECT 1 FROM ${table} record WHERE record.id = $1 AND ${condition}`, params);
+    return rows.length > 0;
+}
+
+function requireRecordInBusinessScope(table, notFound) {
+    return async (req, res, next, value) => {
+        try {
+            const scope = resolveBusinessScope(req);
+            const allowed = req.method === 'GET'
+                ? requireBusinessScope(req, res, scope)
+                : requireWritableBusinessScope(req, res, scope);
+            if (!allowed) return;
+            const id = parsePositiveInt(value);
+            if (id && !await findInBusinessScope(req, table, id)) {
+                return res.status(404).json({ success: false, ...notFound });
+            }
+            next();
+        } catch (err) {
+            next(err);
+        }
+    };
+}
+
+const CONVERSATION_NOT_FOUND = { error: 'Розмову не знайдено', code: 'CONVERSATION_NOT_FOUND' };
+router.param('conversationId', requireRecordInBusinessScope('conversations', CONVERSATION_NOT_FOUND));
+router.param('taskId', requireRecordInBusinessScope('tasks', { error: 'Task not found or not visible', code: 'TASK_NOT_VISIBLE' }));
 
 function parseConversationIds(value) {
     const raw = Array.isArray(value) ? value : [];
@@ -167,7 +200,7 @@ function conversationReplyValue(conversation = {}) {
 
 async function performReplyOwnerReassign(conversationId, ownerUserId, actor, options = {}) {
     const before = await getReplyActionSnapshot(conversationId);
-    const result = await reassignReplyExpectationOwner(conversationId, ownerUserId);
+    const result = await reassignReplyExpectationOwner(conversationId, ownerUserId, { businessContext: options.businessContext });
     const historyEvent = await logReplyActionEvent({
         conversationId,
         replyExpectedMessageId: before?.replyExpectedMessageId || result.conversation?.replyExpectedMessageId,
@@ -293,12 +326,17 @@ async function performReplyEscalate(conversationId, actor, options = {}) {
     return { ...result, historyEvent };
 }
 
-async function runBulkReplyAction(conversationIds, handler) {
+async function runBulkReplyAction(req, conversationIds, handler) {
     const applied = [];
     const failed = [];
 
     for (const conversationId of conversationIds) {
         try {
+            if (!await findInBusinessScope(req, 'conversations', conversationId)) {
+                throw Object.assign(new Error(CONVERSATION_NOT_FOUND.error), {
+                    code: CONVERSATION_NOT_FOUND.code, statusCode: 404
+                });
+            }
             const result = await handler(conversationId);
             applied.push({ conversationId, result });
         } catch (err) {
@@ -326,7 +364,9 @@ async function runBulkReplyAction(conversationIds, handler) {
 
 router.get('/reply-owners', async (req, res) => {
     try {
-        const users = await listReplyOwnerCandidates();
+        const scope = workQueueBusinessScope(req, res);
+        if (!scope) return;
+        const users = await listReplyOwnerCandidates({ businessContext: scope.activeContext });
         res.json({
             success: true,
             users,
@@ -345,12 +385,14 @@ router.get('/reply-owners', async (req, res) => {
 
 router.post('/replies/bulk/owner', async (req, res) => {
     try {
+        if (!requireWritableBusinessScope(req, res, resolveBusinessScope(req))) return;
         const conversationIds = parseConversationIds(req.body?.conversationIds || req.body?.conversation_ids);
         const ownerUserId = req.body?.ownerUserId ?? req.body?.owner_user_id;
         const sourceSurface = resolveSourceSurface(req.body || {});
-        const result = await runBulkReplyAction(conversationIds, conversationId =>
+        const result = await runBulkReplyAction(req, conversationIds, conversationId =>
             performReplyOwnerReassign(conversationId, ownerUserId, req.user, {
                 sourceSurface,
+                businessContext: resolveBusinessScope(req).activeContext,
                 bulk: true,
                 route: 'work_queue_reply_bulk_owner'
             })
@@ -363,10 +405,11 @@ router.post('/replies/bulk/owner', async (req, res) => {
 
 router.post('/replies/bulk/sla', async (req, res) => {
     try {
+        if (!requireWritableBusinessScope(req, res, resolveBusinessScope(req))) return;
         const conversationIds = parseConversationIds(req.body?.conversationIds || req.body?.conversation_ids);
         const replySlaAt = resolveReplySlaAt(req.body || {});
         const sourceSurface = resolveSourceSurface(req.body || {});
-        const result = await runBulkReplyAction(conversationIds, conversationId =>
+        const result = await runBulkReplyAction(req, conversationIds, conversationId =>
             performReplySlaMove(conversationId, replySlaAt, req.user, {
                 sourceSurface,
                 bulk: true,
@@ -381,9 +424,10 @@ router.post('/replies/bulk/sla', async (req, res) => {
 
 router.post('/replies/bulk/clear', async (req, res) => {
     try {
+        if (!requireWritableBusinessScope(req, res, resolveBusinessScope(req))) return;
         const conversationIds = parseConversationIds(req.body?.conversationIds || req.body?.conversation_ids);
         const sourceSurface = resolveSourceSurface(req.body || {});
-        const result = await runBulkReplyAction(conversationIds, conversationId =>
+        const result = await runBulkReplyAction(req, conversationIds, conversationId =>
             performReplyClear(conversationId, req.user, {
                 sourceSurface,
                 bulk: true,
@@ -431,7 +475,7 @@ router.patch('/replies/:conversationId/owner', async (req, res) => {
             conversationId,
             req.body?.ownerUserId ?? req.body?.owner_user_id,
             req.user,
-            { sourceSurface }
+            { sourceSurface, businessContext: resolveBusinessScope(req).activeContext }
         );
         res.json({ success: true, conversation: result.conversation, owner: result.owner, historyEvent: result.historyEvent });
     } catch (err) {

@@ -6,6 +6,7 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { authenticateToken, requireAction } = require('../middleware/auth');
+const { requireParkRecords } = require('../middleware/businessScopeGuard');
 
 const log = createLogger('Status');
 
@@ -65,6 +66,8 @@ router.get('/public', async (req, res) => {
 // ============================================
 
 // GET /api/status/components — all components (admin, auth required)
+router.use(['/components', '/incidents'], authenticateToken, requireParkRecords({ sharedRead: true }));
+
 router.get('/components', authenticateToken, requireAction('manage_settings'), async (req, res) => {
     try {
         const result = await pool.query('SELECT * FROM system_components ORDER BY sort_order');

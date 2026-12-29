@@ -58,6 +58,10 @@ test('records of Park are read only by people of Park', async t => {
         assert.ok(owners.includes(foreignManager.id));
     });
 
+    await t.test('the list of demonstrations opens without sign-in', async () => {
+        assert.equal((await fetch(`${f.origin}/api/demo/scenarios`)).status, 200);
+    });
+
     await t.test('screens shared by both companies still open in the other one', async () => {
         for (const path of ['/api/packages', '/api/loyalty/tiers', '/api/status/components', '/api/support/sla', '/api/print/templates',
             '/api/settings/language', '/api/reports/workflow-settings', '/api/omni/lead-assistant/settings', '/api/products/program-icon-settings',

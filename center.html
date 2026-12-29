@@ -1668,9 +1668,7 @@
         const badge = document.getElementById('birthdaysCount');
         if (section) {
             section.style.display = '';
-            fetch('/api/customers/birthdays?days=30', {
-                headers: { 'Authorization': 'Bearer ' + token }
-            })
+            fetch('/api/customers/birthdays?days=30', { headers: getAuthHeaders(false) })
             .then(r => r.json())
             .then(data => {
                 const items = data.birthdays || [];

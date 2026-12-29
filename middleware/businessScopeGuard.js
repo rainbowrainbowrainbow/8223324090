@@ -65,9 +65,10 @@ function includesParkRecords(req) {
  */
 function requireParkRecords({ sharedRead = false, emptyRead = null } = {}) {
   return (req, res, next) => {
-    if (includesParkRecords(req)) return next();
-    if (['GET', 'HEAD'].includes(req.method) && !resolveBusinessScope(req).invalid) {
-      if (sharedRead) return next();
+    const reads = ['GET', 'HEAD'].includes(req.method);
+    // Common reference data also has pages without sign-in, such as the list of demonstrations.
+    if ((reads && sharedRead) || includesParkRecords(req)) return next();
+    if (reads && !resolveBusinessScope(req).invalid) {
       const empty = emptyRead?.(req);
       if (empty !== undefined) return res.json(empty);
     }

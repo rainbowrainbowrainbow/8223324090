@@ -41,10 +41,10 @@ test('support retention and SLA configuration require manage_settings', () => {
     assert.match(support, /const \{ authenticateToken, requireAction \} = require\('\.\.\/middleware\/auth'\);/);
     assert.match(support, /router\.post\('\/sla', requireAction\('manage_settings'\), async/);
     assert.match(support, /router\.get\('\/retention', requireAction\('manage_settings'\), async/);
-    assert.match(support, /router\.put\('\/retention\/:id', requireAction\('manage_settings'\), async/);
+    assert.match(support, /router\.put\('\/retention\/:id', requireAction\('manage_settings'\), requireEveryBusiness\(pool, 'manage_settings'\), async/);
     assert.match(
         support,
-        /router\.post\('\/retention\/run', requireAction\('support\.retention\.run'\), requireAction\('manage_settings'\), async/
+        /router\.post\('\/retention\/run', requireAction\('support\.retention\.run'\), requireAction\('manage_settings'\), requireEveryBusiness\(pool, 'support\.retention\.run'\), async/
     );
     assert.match(support, /router\.get\('\/sla', async/);
     assert.doesNotMatch(support, /router\.get\('\/sla', requireAction\('manage_settings'\)/);
@@ -93,10 +93,10 @@ test('catalog, lead-assistant, and program-icon settings use manage_settings', (
 
     assert.match(omnichannel, /const \{ authenticateToken: auth, requireAction \} = require\('\.\.\/middleware\/auth'\);/);
     assert.match(omnichannel, /const manageLeadAssistantSettings = requireAction\('manage_settings'\);/);
-    assert.match(omnichannel, /router\.put\('\/lead-assistant\/settings', auth, manageLeadAssistantSettings, async/);
+    assert.match(omnichannel, /router\.put\('\/lead-assistant\/settings', auth, manageLeadAssistantSettings, requireParkRecords\(\), async/);
 
     assert.match(products, /const \{ authenticateToken \} = require\('\.\.\/middleware\/auth'\);/);
     assert.match(products, /const \{ requireAction \} = require\('\.\.\/middleware\/auth'\);/);
     assert.match(products, /router\.get\('\/program-icon-settings', requireAction\('manage_settings'\), async/);
-    assert.match(products, /router\.put\('\/program-icon-settings', requireAction\('manage_settings'\), async/);
+    assert.match(products, /router\.put\('\/program-icon-settings', requireAction\('manage_settings'\), requireParkRecords\(\), async/);
 });

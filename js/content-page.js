@@ -44,12 +44,20 @@ const ContentPage = (() => {
         const token = getToken();
         return { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) };
     }
+    // The posts belong to one business; in another one the empty calendar must say why it is empty.
+    let otherBusinessNoticeShown = false;
+    function showOtherBusinessNotice(message) {
+        if (otherBusinessNoticeShown) return;
+        otherBusinessNoticeShown = true;
+        notify(message, 'warning');
+    }
     async function api(url, opts = {}) {
         const headers = requestHeaders();
         try {
             const res = await fetch('/api/content' + url, { ...opts, headers });
             if (!res.ok) {
                 const err = await res.json().catch(() => ({}));
+                if (err.code === 'park_records_only') showOtherBusinessNotice(err.error);
                 throw new Error(err.error || `HTTP ${res.status}`);
             }
             return await res.json();

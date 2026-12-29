@@ -26,6 +26,7 @@ function webhookFixture({ owned = true, lookupFailure = false, operationalToken 
             };
             if (name === '../db') return { pool: { query: async () => ({ rows: [{ chat_id: 'fixture-chat', title: 'Fixture', type: 'private' }] }) } };
             if (name === './templates') return {};
+            if (name === './outgoingCompany') return { DEFAULT_BUSINESS_CONTEXT: 'event_genix', refuseOtherCompany: async () => null, sendsStandardNotices: () => true };
             if (name === './timelineBusinessScope') return {};
             if (name === '../utils/logger') return { createLogger: () => ({ info() {}, warn() {}, error() {} }) };
             if (name === 'https') return { request(options, callback) {
@@ -234,7 +235,7 @@ describe('Telegram retry queue runtime contract', () => {
         });
 
         assert.deepEqual(summary, { skipped: false, processed: 1, succeeded: 1, failed: 0, dropped: 0 });
-        assert.deepEqual(state.sends, [{ chatId: '12345', text: 'Retry message', options: { retries: 1 } }]);
+        assert.deepEqual(state.sends, [{ chatId: '12345', text: 'Retry message', options: { company: 'event_genix', standardNotice: true, retries: 1 } }]);
         assert.equal(state.updates.length, 1);
         assert.equal(state.updates[0].messageId, 9001);
         assert.equal(state.updates[0].bookingId, 77);

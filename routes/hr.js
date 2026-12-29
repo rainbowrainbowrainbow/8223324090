@@ -9356,7 +9356,7 @@ router.post('/salary/adjustment', requirePayrollAccrual, async (req, res) => {
                             `Причина: ${finalReason}`,
                             repeatIndex > 1 ? `Повторність: ${repeatIndex}-й зафіксований випадок` : null
                         ].filter(Boolean).join('\n');
-                        await sendTelegramMessage(tgId, msg);
+                        await sendTelegramMessage(tgId, msg, { company: DEFAULT_BUSINESS_CONTEXT });
                     }
                 } catch (e) { log.warn('Depremium TG notify failed:', e.message); }
             });

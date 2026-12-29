@@ -729,7 +729,7 @@ router.post('/:id/telegram', async (req, res) => {
 
         const finalCaption = caption || design.title || design.original_name;
 
-        await sendTelegramPhoto(chatId, stored.buffer, `🎨 ${finalCaption}`);
+        await sendTelegramPhoto(chatId, stored.buffer, `🎨 ${finalCaption}`, { company: DEFAULT_BUSINESS_CONTEXT });
         res.json({ success: true });
     } catch (err) {
         log.error('Error sending design to Telegram', err);

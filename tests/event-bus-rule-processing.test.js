@@ -94,6 +94,9 @@ function makePool() {
                 return { rows: [], rowCount: 1 };
             }
 
+            // The company of the event: none of its records names another one.
+            if (text.startsWith('SELECT COALESCE((') && text.includes('AS company')) return { rows: [{ company: null }], rowCount: 1 };
+
             throw new Error(`Unexpected event bus query: ${text}`);
         },
         connect() {

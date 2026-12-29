@@ -86,13 +86,13 @@ async function selectProductRequestRecipients(db = pool) {
   return result.rows;
 }
 
-function deliver(rows, text, kind) {
+function deliver(rows, text, kind, company) {
   if (!rows.length) {
     log.warn(`No recipients with telegram_chat_id for ${kind} notification`);
     return 0;
   }
   for (const row of rows) {
-    sendTelegramMessage(row.telegram_chat_id, text, { parse_mode: 'HTML' })
+    sendTelegramMessage(row.telegram_chat_id, text, { company, parse_mode: 'HTML' })
       .catch(e => log.warn(`${kind} notification failed: ${e.message}`));
   }
   return rows.length;
@@ -101,7 +101,7 @@ function deliver(rows, text, kind) {
 async function notifyNewLead(lead) {
   try {
     const businessContext = lead?.business_context || lead?.businessContext || DEFAULT_BUSINESS_CONTEXT;
-    return deliver(await selectLeadRecipients(businessContext), buildNewLeadText(lead), 'lead');
+    return deliver(await selectLeadRecipients(businessContext), buildNewLeadText(lead), 'lead', businessContext);
   } catch (err) {
     log.error('notifyNewLead error', err);
     return 0;
@@ -110,7 +110,7 @@ async function notifyNewLead(lead) {
 
 async function notifyProductRequest(request) {
   try {
-    return deliver(await selectProductRequestRecipients(), buildProductRequestText(request), 'product request');
+    return deliver(await selectProductRequestRecipients(), buildProductRequestText(request), 'product request', DEFAULT_BUSINESS_CONTEXT);
   } catch (err) {
     log.error('notifyProductRequest error', err);
     return 0;

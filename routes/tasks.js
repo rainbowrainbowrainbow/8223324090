@@ -193,6 +193,7 @@ const {
     checklistError, checklistId, checklistText, normalizeChecklistItems, insertChecklistItems,
     loadChecklistTask, lockChecklistItem, saveChecklistResult, attachChecklistRepair, linkExistingChecklistRepair, addRepairObservers, isGameArea, parkRepairOwner
 } = require('../services/taskChecklists');
+const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { sendTelegramMessage, getConfiguredChatId } = require('../services/telegram');
 const { formatTaskNotification } = require('../services/templates');
 const log = createLogger('Tasks');
@@ -242,7 +243,7 @@ async function notifyTaskAssignment(task, username) {
         if (!chatId) return { sent: false, reason: 'no_chat_id' };
         const text = formatTaskNotification('task_assigned', task, { username });
         if (!text) return { sent: false, reason: 'empty_template' };
-        const result = await sendTelegramMessage(chatId, text);
+        const result = await sendTelegramMessage(chatId, text, { company: task.business_context || task.businessContext || DEFAULT_BUSINESS_CONTEXT, standardNotice: true });
         return { sent: !!result?.ok, result };
     } catch (err) {
         log.error(`Task notification failed: ${err.message}`);

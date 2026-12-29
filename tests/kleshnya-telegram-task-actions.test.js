@@ -375,7 +375,7 @@ async function withTelegramRouteApp(state, run) {
             state.queries.push({ text, params });
             if (text.includes('INSERT INTO telegram_known_chats')) return { rows: [], rowCount: 1 };
             if (text.includes('SELECT id, status, owner_user_id, assigned_to, owner FROM tasks')) return { rows: [state.task] };
-            if (text.includes('SELECT id, username, name, role, extra_roles, telegram_chat_id')) return { rows: state.actorUser ? [state.actorUser] : [] };
+            if (text.includes('SELECT linked.* FROM')) return { rows: state.actorUser ? [state.actorUser] : [] };
             return { rows: [] };
         }
     };

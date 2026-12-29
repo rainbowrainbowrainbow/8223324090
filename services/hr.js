@@ -361,7 +361,7 @@ async function checkHrNoShow(options = {}) {
             const chatId = await context.getConfiguredChatId();
             if (chatId) {
                 const text = `⚠️ <b>HR: Не відмітились на роботі</b>\n\n${alerts.join('\n')}`;
-                await context.sendTelegramMessage(chatId, text);
+                await context.sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT });
             }
             for (const row of fresh) notified.add(Number(row.staff_id));
             const saved = await setLastSent(NO_SHOW_NOTICE_KEY,

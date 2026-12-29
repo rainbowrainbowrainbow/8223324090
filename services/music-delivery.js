@@ -4,6 +4,7 @@
  * Current: Telegram channel. Future: HTTP API to media player.
  */
 const { sendTelegramMessage, getConfiguredChatId } = require('./telegram');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('MusicDelivery');
 
@@ -39,7 +40,7 @@ async function _deliverViaTelegram(ann, zone, triggeredBy) {
             `⏱ ${ann.duration_seconds || 30} сек · ${trigLabel}` +
             (ann.voice_url ? `\n🎵 <a href="${ann.voice_url}">Аудіо</a>` : '');
 
-        await sendTelegramMessage(chatId, text);
+        await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT });
         return { success: true, mode: 'telegram', detail: `Чат ${chatId}` };
     } catch (err) {
         log.error('deliverViaTelegram error', err);

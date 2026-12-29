@@ -645,7 +645,7 @@ async function sendBotMessage(chatId, threadId, text) {
         disable_notification: true
     };
     if (threadId) payload.message_thread_id = threadId;
-    return telegramRequest('sendMessage', payload);
+    return telegramRequest('sendMessage', payload, { company: DEFAULT_BUSINESS_CONTEXT });
 }
 
 // Helper: escape HTML for Telegram

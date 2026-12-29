@@ -4261,7 +4261,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
                         if (chatId) {
                             await sendTelegramMessage(chatId,
                                 `⚠️ Бронювання ${insertResult.rows[0].id} (${b.date} ${b.time}): ` +
-                                `для аніматора "${b.secondAnimator}" не знайдено зміни в HR. Перевірте графік!`
+                                `для аніматора "${b.secondAnimator}" не знайдено зміни в HR. Перевірте графік!`, { company: businessContext, standardNotice: true }
                             );
                         }
                     }
@@ -4301,7 +4301,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
                         if (chatId) {
                             await sendTelegramMessage(chatId,
                                 `🏆 Клієнт <b>${c.name}</b> підвищено до tier <b>${newTier.name}</b>!\n` +
-                                `Бронювань: ${c.total_bookings} | Сума: ${c.total_spent} грн`
+                                `Бронювань: ${c.total_bookings} | Сума: ${c.total_spent} грн`, { company: businessContext, standardNotice: true }
                             );
                         }
                         log.info(`[Loyalty] Customer ${customerId} upgraded: ${c.current_tier_name || 'none'} → ${newTier.name}`);

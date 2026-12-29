@@ -12,6 +12,8 @@ const { placeActors } = require('../helpers/two-companies');
 
 const PARK_GROUP = -100700001;
 const OTHER_GROUP = -100700002;
+// More groups of Park: of the animators and one with a topic from the directory of the settings.
+const SECOND_GROUPS = [-100700003, -100700004];
 const STRANGER = { id: 990099, username: 'synthetic_guest', first_name: 'Guest' };
 const REFUSED = /^🔒/;
 const COMMANDS = ['/today', '/tomorrow', '/programs', '/find Synthetic', '/price SYNTHBOT 777', '/stats', '/tasks', '/done 1', '/alltasks', '/streak'];
@@ -50,6 +52,10 @@ test.before(async () => {
     }
     await f.db.query('UPDATE users SET is_active = false WHERE id = $1', [closed.id]);
     await f.db.query("INSERT INTO settings (key, value) VALUES ('telegram_chat_id', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [String(PARK_GROUP)]);
+
+    for (const [key, value] of [['telegram_animator_chat_id', String(SECOND_GROUPS[0])], ['telegram_directory_approval', `${SECOND_GROUPS[1]}:7`]]) {
+        await f.db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, value]);
+    }
 
     productId = 'synthetic-bot-product';
     for (const [id, code, context] of [[productId, 'SYNTHBOT', 'event_genix'], ['synthetic-bot-foreign', 'SYNTHDAR', 'dar']]) {
@@ -178,6 +184,56 @@ test('the group of Park keeps the shared lists; money and changes need the right
     assert.notEqual(await price(), 5);
     assert.equal(await taskStatus(taskIds.manager), 'todo');
     assert.match(await ask(people.director.tg, '/stats', PARK_GROUP), /Дохід/);
+});
+
+test('every group of Park from the settings works like the main one', async t => {
+    for (const group of SECOND_GROUPS) {
+        await t.test(String(group), async () => {
+            assert.match(await ask(people.director.tg, '/stats', group), /Дохід/);
+            assert.match(await ask(people.director.tg, '/alltasks', group), /SYNTHTASK manager/);
+            for (const command of ['/today', '/tasks', '/programs']) {
+                assert.doesNotMatch(await ask(people.director.tg, command, group), /🔒|Не вдалося перевірити доступ/, command);
+            }
+            assert.match(await ask(STRANGER, '/stats', group), REFUSED);
+            const { rows: [stock] } = await f.db.query("INSERT INTO warehouse_stock (name) VALUES ('Synthetic second') RETURNING id");
+            const { rows: [order] } = await f.db.query("INSERT INTO auto_order_requests (business_context, stock_id, quantity, current_stock, min_stock, status) VALUES ('event_genix', $1, 5, 1, 2, 'pending') RETURNING id", [stock.id]);
+            const status = async () => (await f.db.query('SELECT status FROM auto_order_requests WHERE id = $1', [order.id])).rows[0].status;
+            assert.match(await press(STRANGER, `order_approve:${order.id}`, group), /лише для працівників/);
+            assert.match(await press(people.director.tg, `order_approve:${order.id}`, OTHER_GROUP), /лише для працівників/);
+            assert.equal(await status(), 'pending');
+            await press(people.director.tg, `order_approve:${order.id}`, group);
+            assert.equal(await status(), 'ordered');
+        });
+    }
+});
+
+test('an old task button works by the permanent number, not by the name', async () => {
+    const { manager, closed } = people;
+    const add = async (owner, title) => (await f.db.query(
+        `INSERT INTO tasks (title, status, date, assigned_to, owner_user_id, business_context, visibility, task_mode)
+         VALUES ($1, 'todo', $2, $3, $4, 'event_genix', 'team', 'work') RETURNING id`, [title, kyivToday(), owner.username, owner.id])).rows[0].id;
+    const id = await add(manager, 'SYNTHTASK button');
+    await f.db.query("UPDATE users SET telegram_username = 'synthetic_button' WHERE id = $1", [manager.id]);
+    const namesake = { id: 990102, username: 'synthetic_button' };
+    for (const from of [namesake, STRANGER, people.animator.tg]) {
+        for (const data of [`task_ack:${id}`, `task_confirm:${id}`, `task_done:${id}`]) {
+            assert.match(await press(from, data, PARK_GROUP), /до іншого виконавця/, data);
+        }
+    }
+    assert.equal(await taskStatus(id), 'todo');
+    // The name was given up, the number stays.
+    await press({ ...manager.tg, username: 'synthetic_renamed' }, `task_done:${id}`, SECOND_GROUPS[0]);
+    assert.equal(await taskStatus(id), 'done');
+
+    const early = await add(manager, 'SYNTHTASK early');
+    await f.db.query('UPDATE users SET telegram_chat_id = NULL WHERE id = $1', [manager.id]);
+    await press({ id: manager.tg.id, username: 'Synthetic_Button' }, `task_done:${early}`);
+    assert.equal(await taskStatus(early), 'done', 'the name counts while no number is recorded');
+    await f.db.query('UPDATE users SET telegram_chat_id = $1, telegram_username = NULL WHERE id = $2', [manager.tg.id, manager.id]);
+
+    const off = await add(closed, 'SYNTHTASK closed');
+    assert.match(await press(closed.tg, `task_done:${off}`, PARK_GROUP), /до іншого виконавця/);
+    assert.equal(await taskStatus(off), 'todo');
 });
 
 test('the permanent number of the sender decides, the name counts only before the first contact', async () => {

@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHmac, timingSafeEqual } = require('node:crypto');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 
@@ -10,12 +11,12 @@ function telegramRequest(...args) {
   return require('./telegram').telegramRequest(...args);
 }
 
-function animatorTelegramRequest(method, body) {
+function animatorTelegramRequest(method, body, options = {}) {
   const { TELEGRAM_BOT_TOKEN, telegramRequest: request } = require('./telegram');
   // Park approvals belong to the operational bot already installed in the group.
   // The saved Omni inbox token may identify a different bot with no group access.
   if (!TELEGRAM_BOT_TOKEN) return Promise.resolve({ ok: false, reason: 'no_bot_token', description: 'No bot token configured' });
-  return request(method, body, { ownedToken: TELEGRAM_BOT_TOKEN });
+  return request(method, body, { company: options.company || DEFAULT_BUSINESS_CONTEXT, ownedToken: TELEGRAM_BOT_TOKEN });
 }
 
 function pushDefaultTimelineBusinessContext(...args) {
@@ -139,7 +140,7 @@ async function editCallbackMessageFinal(request, message, finalText, context) {
       text,
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: [] },
-    });
+    }, { company: DEFAULT_BUSINESS_CONTEXT });
   } catch (err) {
     log.warn(`${context} final message edit failed: ${err.message}`);
     await clearInlineKeyboard(request, message, context);

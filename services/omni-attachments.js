@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const https = require('node:https');
 const dns = require('node:dns');
 const { pool } = require('../db');
+const { DEFAULT_BUSINESS_CONTEXT, refuseOtherCompany } = require('./outgoingCompany');
 const MAX_BYTES = 10 * 1024 * 1024;
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
 const fail = (text, statusCode = 400) => Object.assign(new Error(text), { statusCode });
@@ -148,6 +149,9 @@ async function sendAttachment(channel, externalId, text, file, businessContext) 
   if (channel === 'telegram') {
     const { botToken } = await require('./omni-accounts').resolveOmniRuntimeConfig(channel, { businessContext });
     if (!botToken) throw fail('Telegram не підключено.', 409);
+    const company = businessContext || DEFAULT_BUSINESS_CONTEXT;
+    const refused = await refuseOtherCompany({ company, chatId: externalId, botCompany: company });
+    if (refused) throw fail('Цей чат належить іншій компанії.', 403);
     const photo = file.mime_type.startsWith('image/');
     const body = new FormData(); body.set('chat_id', externalId);
     if (text) body.set('caption', text);

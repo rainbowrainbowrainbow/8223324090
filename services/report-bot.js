@@ -17,6 +17,7 @@
  */
 
 const https = require('https');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const crypto = require('crypto');
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
@@ -288,7 +289,7 @@ async function createReport({ type, amount, description, category, submittedBy, 
             // Notify via MAIN bot (accountant is subscribed to main bot)
             try {
                 const { sendTelegramMessage } = require('./telegram');
-                sendTelegramMessage(accountant.rows[0].chat_id, notifText).catch(() => {});
+                sendTelegramMessage(accountant.rows[0].chat_id, notifText, { company: DEFAULT_BUSINESS_CONTEXT }).catch(() => {});
             } catch { /* main bot not available */ }
         }
 

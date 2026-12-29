@@ -303,6 +303,7 @@ function installRouteDependencyMocks(dbState) {
         }),
         // Rights of the presser are checked on a real database in telegram-bot-access.integration.test.js.
         installModuleMock('../services/telegramWorkAccess', {
+            findAccounts: async () => [{ id: 7, username: 'tester', is_active: true }],
             loadTelegramWorkAccess: async () => ({ personal: false, reads: true, can: () => true, canManageWarehouse: () => true })
         }),
         installModuleMock('../services/taskEngine', {

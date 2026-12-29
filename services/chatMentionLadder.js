@@ -8,6 +8,7 @@
  * in the database before anything is sent, and a send that fails is not tried again.
  */
 const { createLogger } = require('../utils/logger');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { settingsCache } = require('./cache');
 
 const log = createLogger('ChatMentionLadder');
@@ -92,7 +93,7 @@ function buildMentionTelegramText({ channel, senderName, origin }) {
 }
 
 function defaultTelegram(chatId, text) {
-    return require('./telegram').sendTelegramMessage(chatId, text, { skipThread: true, plainText: true, silent: false });
+    return require('./telegram').sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT, skipThread: true, plainText: true, silent: false });
 }
 
 async function checkChatMentionLadder(deps = {}) {

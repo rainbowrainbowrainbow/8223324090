@@ -51,7 +51,7 @@ router.get('/', requireAction('notes.use'), async (req, res) => {
             `SELECT qn.*, ${noteTextSql('qn')} AS note_text, COALESCE(u.name, u.username) AS author_name
              FROM quick_notes qn LEFT JOIN users u ON u.id = qn.user_id
              WHERE CASE WHEN qn.channel_id IS NULL
-                     THEN qn.user_id = $1 OR ($4::boolean AND NOT (qn.user_id = ANY($5::integer[]))
+                     THEN qn.user_id = $1 OR ($4::boolean AND (qn.user_id = ANY($5::integer[])) IS NOT TRUE
                         AND (qn.is_shared = true
                             OR (qn.visible_to_depts IS NOT NULL AND $2 = ANY(qn.visible_to_depts))))
                    WHEN qn.is_shared = true THEN qn.channel_id = ANY($3::integer[])

@@ -20,6 +20,7 @@ const {
 } = require('./taskBusinessScope');
 const { emitTaskAssignedToOwner } = require('./taskNotifications');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
+const { businessRecipientSql } = require('./businessUserAccess');
 const { logTaskActionEvent, TASK_ACTION_TYPES } = require('./taskActionHistory');
 const { isRoundTestTask } = require('./locationRoundTestMode');
 const { isTerminalStatus } = require('./taskAutomationPolicy');
@@ -55,7 +56,7 @@ function hermesOutboxOwnsTaskDelivery(result) {
     return Boolean(result?.event && !result?.reason);
 }
 
-async function resolveTaskOwnerSnapshot({ assigned_to, owner, owner_user_id, created_by_user_id, created_by }, options = {}) {
+async function resolveTaskOwnerSnapshot({ assigned_to, owner, owner_user_id, created_by_user_id, created_by, businessContext }, options = {}) {
     const query = options.pool || pool;
     const explicitId = Number(owner_user_id || 0);
     const initial = {
@@ -78,14 +79,18 @@ async function resolveTaskOwnerSnapshot({ assigned_to, owner, owner_user_id, cre
                 [explicitId]
             );
         } else if (lookupText && !systemActors.has(lookupText.toLowerCase())) {
+            // A name is looked up among people of the task's company; namesakes elsewhere are not its owners.
+            const params = [lookupText];
+            const member = businessContext ? businessRecipientSql(businessContext, params).condition : '';
             result = await query.query(
                 `SELECT id, username, name
                  FROM users
                  WHERE COALESCE(is_active, true) = true
                    AND (LOWER(username) = LOWER($1) OR LOWER(COALESCE(name, '')) = LOWER($1))
+                   ${member}
                  ORDER BY id
                  LIMIT 1`,
-                [lookupText]
+                params
             );
         } else if (Number.isInteger(createdById) && createdById > 0) {
             result = await query.query(
@@ -152,7 +157,8 @@ async function createTask(data, options = {}) {
         owner,
         owner_user_id,
         created_by_user_id,
-        created_by
+        created_by,
+        businessContext: taskBusinessContext
     }, { pool: query });
     const policy = control_policy || { reminder_minutes: [60, 30, 10], escalation_after_minutes: 120 };
     const duplicate = await findActiveDuplicateTask(query, {
@@ -437,15 +443,13 @@ async function sendPersonalNotification(text, task) {
     if (!assignee && !ownerUserId) return false;
 
     try {
-        const result = ownerUserId
-            ? await pool.query(
-                'SELECT telegram_chat_id FROM users WHERE id = $1 AND telegram_chat_id IS NOT NULL',
-                [ownerUserId]
-            )
-            : await pool.query(
-                'SELECT telegram_chat_id FROM users WHERE username = $1 AND telegram_chat_id IS NOT NULL',
-                [assignee]
-            );
+        // A name typed into a task may belong to a person of another company, who must not get its text.
+        const params = [ownerUserId || assignee];
+        const context = task.business_context || task.businessContext;
+        const member = context ? businessRecipientSql(context, params).condition : '';
+        const result = await pool.query(
+            `SELECT telegram_chat_id FROM users
+             WHERE ${ownerUserId ? 'id' : 'username'} = $1 AND telegram_chat_id IS NOT NULL ${member}`, params);
         if (result.rows.length > 0 && result.rows[0].telegram_chat_id) {
             const personalChatId = String(result.rows[0].telegram_chat_id);
             const buttons = getTaskInlineButtons(task);

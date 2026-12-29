@@ -18,6 +18,7 @@ const {
 } = require('../services/designStorage');
 const {
     DEFAULT_BUSINESS_CONTEXT,
+    canAccessBusinessContext,
     requireBusinessScope,
     requireWritableBusinessScope,
     resolveBusinessScope
@@ -703,6 +704,10 @@ router.post('/:id/telegram', async (req, res) => {
     try {
         const businessContext = requireDesignBusinessContext(req, res, { write: true });
         if (!businessContext) return;
+        // The common Telegram group belongs to Park.
+        if (!canAccessBusinessContext(req.user, DEFAULT_BUSINESS_CONTEXT)) {
+            return res.status(403).json({ code: 'park_records_only', error: 'Спільна група Telegram належить ПАРКУ. Завантажте макет і надішліть його у свій чат.' });
+        }
         const { id } = req.params;
         const { caption } = req.body;
 

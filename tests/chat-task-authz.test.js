@@ -252,7 +252,7 @@ describe('operations flow static contracts', () => {
         assert.match(wsClient, /engine\.taskEvent\(\{/);
         assert.match(wsClient, /function _shouldSignalTaskArrival/);
         assert.match(wsClient, /crm:tasks-updated/);
-        assert.match(kleshnya, /WHERE id = \$1 AND telegram_chat_id IS NOT NULL/);
+        assert.match(kleshnya, /WHERE \$\{ownerUserId \? 'id' : 'username'\} = \$1 AND telegram_chat_id IS NOT NULL/);
     });
 
     it('keeps lead/customer linking explicit and duplicate handling suggest-only', () => {

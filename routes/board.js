@@ -140,7 +140,7 @@ router.get('/notes', async (req, res) => {
              FROM quick_notes qn LEFT JOIN users u ON qn.user_id = u.id
              WHERE CASE WHEN qn.is_shared = true AND qn.channel_id IS NOT NULL THEN qn.channel_id = ANY($2::integer[])
                    ELSE qn.user_id = $1 OR (qn.is_shared = true AND $3::boolean
-                       AND NOT (qn.user_id = ANY($4::integer[]))) END
+                       AND (qn.user_id = ANY($4::integer[])) IS NOT TRUE) END
              ORDER BY qn.created_at DESC LIMIT 20`,
             [req.user.id, await loadNoteChannelIds(pool, req), board.open, board.foreignAuthors]
         );

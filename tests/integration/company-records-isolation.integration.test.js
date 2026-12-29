@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { DAY, MARK, createTwoCompanies } = require('../helpers/two-companies');
+const { insertSyntheticRows } = require('../helpers/synthetic-rows');
 
 let f;
 test.before(async () => { f = await createTwoCompanies(); });
@@ -154,5 +155,128 @@ test('records and settings of Park are changed only by people of Park', async t 
                 assert.notEqual(answer.status, 403, `${actor.role} ${method} ${path}: ${JSON.stringify(answer.data)}`);
             }
         }
+    });
+});
+
+test('messages of Park are sent only by people of Park', async t => {
+    const { db, api, root, rows, parkDirector, parkManager, foreignDirector, foreignManager, bothDirector } = f;
+    const count = async table => (await db.query(`SELECT count(*)::int AS total FROM ${table}`)).rows[0].total;
+
+    await t.test('the daily digest', async () => {
+        const events = await count('afisha');
+        for (const actor of [foreignDirector, foreignManager]) {
+            assert.equal((await api(actor, 'GET', '/api/shifts/daily-digest', undefined, 'dar')).data.code, 'park_records_only');
+        }
+        assert.equal(await count('afisha'), events);
+        for (const actor of [parkDirector, parkManager, bothDirector, root]) {
+            assert.ok((await api(actor, 'GET', '/api/shifts/daily-digest')).data.delivery, actor.role);
+        }
+    });
+
+    await t.test('events that start the common rules', async () => {
+        const body = { event_type: 'synthetic.event', payload: { title: MARK } };
+        const before = await count('event_queue');
+        assert.equal((await api(foreignDirector, 'POST', '/api/events/publish', body, 'dar')).status, 403);
+        assert.equal(await count('event_queue'), before);
+        assert.equal((await api(parkDirector, 'POST', '/api/events/publish', body)).status, 200);
+        const { rows: [failed] } = await db.query(`INSERT INTO event_queue (event_type, payload, status, idempotency_key)
+            VALUES ('synthetic.event', '{"business_context":"dar"}', 'failed', 'synthetic-failed') RETURNING id`);
+        assert.equal((await api(foreignDirector, 'POST', `/api/events/${failed.id}/retry`, {}, 'dar')).status, 403);
+    });
+
+    await t.test('own rules do not write to the chat, the group or the printer of Park', async () => {
+        const rule = (code, action) => ({ code, name: 'Synthetic', trigger_event: 'booking.created', conditions: {}, actions: [action] });
+        const park = [{ type: 'chat_message', channel_id: 1, template: MARK }, { type: 'send_telegram', template: MARK },
+            { type: 'escalate', message: MARK }, { type: 'create_print_job', template_code: 'synthetic' }];
+        const before = await count('rule_definitions');
+        for (const action of park) {
+            const answer = await api(foreignDirector, 'POST', '/api/events/rules', rule(`synthetic-${action.type}`, action), 'dar');
+            assert.equal(answer.data.code, 'park_records_only', action.type);
+        }
+        assert.equal(await count('rule_definitions'), before);
+        const own = await api(foreignDirector, 'POST', '/api/events/rules', rule('synthetic-own', { type: 'create_task', title: 'Synthetic' }), 'dar');
+        assert.equal(own.status, 200, JSON.stringify(own.data));
+        const update = await api(foreignDirector, 'PUT', `/api/events/rules/${own.data.rule.id}`, rule('synthetic-own', park[0]), 'dar');
+        assert.equal(update.data.code, 'park_records_only');
+        assert.equal((await api(parkDirector, 'POST', '/api/events/rules', rule('synthetic-park', park[0]))).status, 200);
+        await db.query("DELETE FROM rule_definitions WHERE code LIKE 'synthetic-%'");
+    });
+
+    await t.test('a design goes to the group of Park', async () => {
+        const { designs } = await insertSyntheticRows(db, { designs: { title: 'Synthetic', business_context: 'dar' } }, 'SYNTHDAR');
+        const send = async actor => (await api(actor, 'POST', `/api/designs/${designs.id}/telegram`, { caption: 'Synthetic' }, 'dar')).data;
+        assert.equal((await send(foreignDirector)).code, 'park_records_only');
+        assert.notEqual((await send(bothDirector)).code, 'park_records_only');
+    });
+
+    await t.test('an answer to a conversation of the other company is not found', async () => {
+        const answer = await api(foreignDirector, 'POST', `/api/omni/conversations/${rows.conversations.id}/send`, { text: 'Synthetic' }, 'dar');
+        assert.equal(answer.status, 404);
+    });
+
+    await t.test('personal messages and the bot keep to the company of the person', async () => {
+        const telegramPath = require.resolve('../../services/telegram');
+        const sent = [];
+        const telegram = require(telegramPath);
+        const original = { ...telegram };
+        const { pool } = require('../../db');
+        Object.assign(telegram, {
+            sendTelegramMessage: async (chat, text) => { sent.push([String(chat), text]); return { ok: true }; },
+            telegramRequest: async (_method, body) => { sent.push([String(body.chat_id), body.text]); return { ok: true }; }
+        });
+        for (const name of ['taskEngine', 'bot']) delete require.cache[require.resolve(`../../services/${name}`)];
+        try {
+            const { createTask } = require('../../services/taskEngine');
+            const { handleBotCommand } = require('../../services/bot');
+            const chats = new Map([[parkManager, '910001'], [foreignManager, '910002'], [bothDirector, '910003']]);
+            for (const [actor, chat] of chats) await db.query('UPDATE users SET telegram_chat_id = $1 WHERE id = $2', [chat, actor.id]);
+            let owner;
+            const receives = async (actor, businessContext) => {
+                sent.length = 0;
+                const task = await createTask({ title: 'Synthetic message', businessContext, assigned_to: actor.username, task_type: 'human',
+                    created_by: 'system' }, { skipHermesOutbox: true });
+                assert.ok([actor.id, null].includes(task.owner_user_id));
+                owner = task.owner_user_id;
+                await new Promise(resolve => setTimeout(resolve, 300));
+                return sent.some(([chat]) => chat === chats.get(actor));
+            };
+            assert.equal(await receives(parkManager, 'dar'), false);
+            assert.equal(owner, null, 'a person of the other company does not become the owner of the task');
+            assert.equal(await receives(parkManager, 'event_genix'), true);
+            assert.equal(await receives(foreignManager, 'dar'), true);
+            assert.equal(await receives(bothDirector, 'dar'), true);
+
+            const ask = async (actor, command) => { sent.length = 0; await handleBotCommand(Number(chats.get(actor)), null, command, null); return sent[0][1]; };
+            for (const command of ['/today', '/alltasks', '/stats', '/programs', '/find Synthetic', '/price none 1', '/done 999999']) {
+                assert.match(await ask(foreignManager, command), /лише людям ПАРКУ/, command);
+                assert.doesNotMatch(await ask(parkManager, command), /лише людям ПАРКУ/, command);
+                assert.doesNotMatch(await ask(bothDirector, command), /лише людям ПАРКУ/, command);
+            }
+        } finally {
+            Object.assign(telegram, original);
+            await pool.end();
+        }
+    });
+});
+
+test('lists keep the people and notes of their company', async t => {
+    const { db, api, root, parkDirector, parkManager, foreignDirector, foreignManager } = f;
+    await t.test('a shared note without an author stays on the board of Park', async () => {
+        await db.query("INSERT INTO quick_notes (text, is_shared, user_id) VALUES ('SYNTHNOAUTHOR', true, NULL)");
+        for (const path of ['/api/notes', '/api/board/notes']) {
+            for (const actor of [parkDirector, root]) assert.match(JSON.stringify((await api(actor, 'GET', path)).data), /SYNTHNOAUTHOR/, path);
+            assert.doesNotMatch(JSON.stringify((await api(foreignDirector, 'GET', path, undefined, 'dar')).data), /SYNTHNOAUTHOR/, path);
+        }
+    });
+    await t.test('people who take leads, in the older access mode too', async () => {
+        for (const mode of ['membership', 'compatibility']) {
+            await db.query('UPDATE businesses SET access_mode = $1', [mode]);
+            const ids = async (actor, business) => (await api(actor, 'GET', '/api/leads/assignees', undefined, business)).data.users.map(user => user.id);
+            const foreign = await ids(foreignDirector, 'dar');
+            assert.ok(foreign.includes(foreignManager.id) && !foreign.includes(parkManager.id), mode);
+            const park = await ids(parkDirector, 'event_genix');
+            assert.ok(park.includes(parkManager.id) && !park.includes(foreignManager.id), mode);
+        }
+        await db.query("UPDATE businesses SET access_mode = 'membership'");
     });
 });

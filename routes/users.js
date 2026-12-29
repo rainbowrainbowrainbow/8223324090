@@ -375,9 +375,9 @@ async function assertAccountInManagerScope(db, actor, userId, { write = false } 
     return { scope, businesses, manages };
 }
 
-function assertGrantedBusinessesInScope(scope, contexts) {
+function assertGrantedBusinessesInScope(scope, contexts, message = 'Доступ можна надати лише до бізнесу, яким ви керуєте') {
     if (scope.covers(contexts)) return;
-    throw Object.assign(new Error('Доступ можна надати лише до бізнесу, яким ви керуєте'),
+    throw Object.assign(new Error(message),
         { statusCode: 403, code: 'account_business_scope_denied' });
 }
 
@@ -1623,7 +1623,8 @@ async function createAccount(req, res, { passwordQaRequest = false, passwordQaFo
         }
         // With an active membership the organization's own rule below decides.
         if (!passwordQaRun && !activateMembership) {
-            assertGrantedBusinessesInScope(await accountManagerScope(client, req.user), normalizedBusinessContexts);
+            assertGrantedBusinessesInScope(await accountManagerScope(client, req.user), normalizedBusinessContexts,
+                'Новий акаунт працівника спершу отримує доступ до ПАРКУ, яким ви не керуєте. Попросіть власника CRM створити його.');
         }
         if (operation && activateMembership) await lockOrganizationOwnership(client);
         const saved = await lockAccountCreationOperation(client, operation);

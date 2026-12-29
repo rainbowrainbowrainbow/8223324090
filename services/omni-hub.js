@@ -1828,7 +1828,7 @@ async function sendManualMessage(conversationId, text, senderName, options = {})
   );
 
   if (convResult.rows.length === 0) {
-    throw new Error(`Conversation ${conversationId} not found`);
+    throw Object.assign(new Error(`Conversation ${conversationId} not found`), { statusCode: 404 });
   }
 
   const conversation = mapConversationRow(convResult.rows[0]);

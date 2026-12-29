@@ -21,6 +21,8 @@ const {
 const { SERVER_ONLY_EVENTS } = require('../services/chatCards/cards');
 
 const { includesParkRecords } = require('../middleware/businessScopeGuard');
+const { DEFAULT_BUSINESS_CONTEXT, canAccessBusinessContext } = require('../services/businessContext');
+const { getConfiguredChatId } = require('../services/telegram');
 
 const log = createLogger('EventQueue');
 const requireSettingsManagement = requireAction('manage_settings');
@@ -304,6 +306,27 @@ function shapeEventRuleRevenue(req, res, next) {
     return next();
 }
 
+// Rules of events other than bookings run for the whole CRM, so only Park starts them.
+function refuseCommonRules(res) {
+    return res.status(403).json({ error: 'Такі правила налаштовує ПАРК.', code: 'park_records_only' });
+}
+
+// The chat, the common Telegram group and the print queue belong to Park: a rule may write
+// there only when the person who saves it also works in Park.
+async function writesToPark(req, actions) {
+    if (canAccessBusinessContext(req.user, DEFAULT_BUSINESS_CONTEXT)) return false;
+    const list = Array.isArray(actions) ? actions : [];
+    if (list.some(action => ['chat_message', 'escalate', 'create_print_job'].includes(action?.type)
+        || (action?.type === 'send_telegram' && !action.chat_id && action.use_customer_chat !== true))) return true;
+    const chats = list.filter(action => action?.type === 'send_telegram' && action.chat_id).map(action => String(action.chat_id));
+    return chats.length > 0 && chats.includes(String(await getConfiguredChatId()));
+}
+
+function refuseParkDestination(res) {
+    return res.status(403).json({ code: 'park_records_only',
+        error: 'Чат, спільна група Telegram і друк належать ПАРКУ. Оберіть для правила іншу дію або чат своєї компанії.' });
+}
+
 // ============================================
 // Event Queue
 // ============================================
@@ -326,6 +349,7 @@ router.post('/publish', queueAccess, requirePlainEventPayload, async (req, res) 
         if (rejectFinancialEventWithoutRevenueAccess(
             req, res, event_type, { payload, idempotency_key }
         )) return;
+        if (!isBookingRuleEvent(event_type) && !includesParkRecords(req)) return refuseCommonRules(res);
         // The business comes from the access of the person, never from the request.
         const context = req.legacyRuleScope.activeContext;
         if ([payload.business_context, payload.businessContext].some(stated => stated != null && stated !== context)) {
@@ -428,6 +452,7 @@ router.post('/:id/retry', queueAccess, async (req, res) => {
         }
         const queuedEvent = queued.rows[0];
         if (rejectFinancialEventWithoutRevenueAccess(req, res, queuedEvent.event_type, queuedEvent)) return;
+        if (!isBookingRuleEvent(queuedEvent.event_type) && !includesParkRecords(req)) return refuseCommonRules(res);
         const event = await retryFailedEvent(req.params.id);
         if (!event) {
             return res.status(404).json({ error: 'Подію не знайдено або вона не в статусі failed' });
@@ -480,9 +505,8 @@ router.post('/rules', requireSettingsManagement, requireRuleContainers, requireR
 
         const context = isBookingRuleEvent(trigger_event) ? req.legacyRuleScope.activeContext : null;
         // Rules of other events run for the whole CRM, so only Park keeps them.
-        if (!context && !includesParkRecords(req)) {
-            return res.status(403).json({ error: 'Такі правила налаштовує ПАРК.', code: 'park_records_only' });
-        }
+        if (!context && !includesParkRecords(req)) return refuseCommonRules(res);
+        if (await writesToPark(req, actions)) return refuseParkDestination(res);
         const result = await withLegacyBookingRuleWrite(pool, {
             source: 'booking_events', context, filters: conditions, actions: context ? actions : [], isActive: true
         }, client => client.query(
@@ -517,6 +541,7 @@ router.put('/rules/:id', requireSettingsManagement, requireRuleContainers, requi
         if (bookingRule !== isBookingRuleEvent(existing.rows[0].trigger_event)) {
             return res.status(400).json({ error: 'Створіть окреме правило для іншої групи подій.' });
         }
+        if (await writesToPark(req, actions)) return refuseParkDestination(res);
         const context = bookingRule ? req.legacyRuleScope.activeContext : null;
         const result = await withLegacyBookingRuleWrite(pool, {
             source: 'booking_events', context, filters: conditions, actions: bookingRule ? actions : [],

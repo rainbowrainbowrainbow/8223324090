@@ -28,7 +28,7 @@ test('location rounds in test mode belong to one person', {
     skip: process.env.RUN_LOCATION_ROUNDS_INTEGRATION !== 'true'
 }, async t => {
     assert.equal(config.TEAM_ACCESS, false, 'the team stays off until the owner decides');
-    const f = await createParkWorkFixture(['admin', 'director', 'hr']);
+    const f = await createParkWorkFixture(['admin', 'director', 'hr', 'accountant']);
     const { db, root, api, origin, headers } = f;
     const [admin, director, second] = f.actors;
     const one = async (sql, params = []) => (await db.query(sql, params)).rows[0];
@@ -109,6 +109,55 @@ test('location rounds in test mode belong to one person', {
         const counts = async () => Object.fromEntries(await Promise.all(news.map(async name => [name, (await one(
             `SELECT count(*)::int AS n FROM ${name}${name === 'chat_messages' ? ` WHERE channel_id <> ${channel.id}` : ''}`)).n])));
         const before = await counts();
+
+        // The same for every page, counter and report that is built from tasks: nobody else may read a difference.
+        const month = today.slice(0, 7);
+        const READS = [
+            '/api/center/overview', '/api/center/workers', '/api/center/tasks', '/api/center/tasks?status=todo', '/api/center/tasks?status=done',
+            '/api/center/briefing', '/api/center/operations/today', '/api/board/stats',
+            '/api/tasks/overview', '/api/tasks/team-control', '/api/tasks/dedup-report', '/api/tasks/owners', '/api/tasks/control-completions',
+            '/api/search?q=' + encodeURIComponent('лампа'), '/api/search?q=' + encodeURIComponent('обхід'),
+            `/api/hr/report/monthly?month=${month}`,
+            '/api/dashboard/alerts', '/api/dashboard/widgets/my_focus', '/api/dashboard/widgets/team_tasks', '/api/dashboard/widgets/tasks',
+            '/api/dashboard/widgets/quick_stats', '/api/business/live-counters', '/api/work-queue',
+            '/api/auth/profile'
+        ];
+        // On a busy server the profile leaves out whole parts of itself, so only the titles are checked there.
+        const PARTIAL = '/api/auth/profile';
+        const seen = async () => {
+            const result = {};
+            for (const actor of f.actors) {
+                for (const route of READS) {
+                    const { status, data } = await api(actor, 'GET', route);
+                    assert.ok(status < 500, `${actor.role} ${route}: ${status}`);
+                    // Clocks, durations and the order of equal rows are not data about tasks.
+                    result[`${actor.username} ${route}`] = `${status} ` + JSON.stringify(data, (key, value) => (
+                        /^(generatedAt|generated_at|timestamp|serverTime|asOf|now|checkedAt|loadedAt|updatedAt|durationMs|.*Ms)$/.test(key) ? undefined
+                            : Array.isArray(value) ? [...value].sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1))
+                            : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value))
+                        .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'time');
+                }
+            }
+            return result;
+        };
+        // The tester is an employee too, so HR reports and KPI have a line for them.
+        const { rows: [staff] } = await db.query(
+            "INSERT INTO staff (id, name, department, position, role_type) VALUES ($1, 'Synthetic owner', 'admin', 'Synthetic QA', 'manager') RETURNING id", [1000000 + root.id]);
+        await db.query(`INSERT INTO employee_profiles (user_id, staff_id, full_name) VALUES ($1, $2, 'Synthetic owner')
+            ON CONFLICT (user_id) WHERE user_id IS NOT NULL DO UPDATE SET staff_id = EXCLUDED.staff_id, is_active = true`, [root.id, staff.id]);
+        const readBefore = await seen();
+        const reached = Object.entries(readBefore).filter(([, text]) => text.startsWith('200')).map(([key]) => key.split(' ')[1]);
+        // A route nobody may open would prove nothing.
+        assert.deepEqual(READS.filter(route => !reached.includes(route)).map(route => [route, ...f.actors.map(actor => readBefore[`${actor.username} ${route}`].slice(0, 120))]), []);
+        const readsNothingNew = async () => {
+            const after = await seen();
+            const different = Object.entries(after).filter(([key, text]) => !key.endsWith(PARTIAL) && text !== readBefore[key]).map(([key, text]) => {
+                const from = Math.max(0, text.split('').findIndex((char, index) => char !== readBefore[key][index]) - 60);
+                return { key, before: readBefore[key].slice(from, from + 160), after: text.slice(from, from + 160) };
+            });
+            assert.deepEqual(different, []);
+            for (const [key, text] of Object.entries(after)) assert.doesNotMatch(text, /Лампа над входом|Ранковий обхід|Відновити QR/, key);
+        };
         const posts = async () => (await db.query('SELECT content FROM chat_messages WHERE channel_id = $1 ORDER BY seq', [channel.id])).rows.map(row => row.content);
 
         let roundId;
@@ -166,6 +215,25 @@ test('location rounds in test mode belong to one person', {
                 assert.doesNotMatch(JSON.stringify(list.data), /Лампа над входом|Ранковий обхід|Відновити QR/);
             }
             assert.match(JSON.stringify((await api(root, 'GET', `/api/tasks?date=${today}&limit=200`)).data), /Ранковий обхід/);
+            await readsNothingNew();
+            // Two tasks with one title look like duplicates to the clean-up, and it returns the titles it archived.
+            const titles = (await db.query('SELECT id, title FROM tasks WHERE id = ANY($1::int[])', [ids()])).rows;
+            await db.query("UPDATE tasks SET title = 'Лампа над входом' WHERE id = ANY($1::int[])", [repairs]);
+            const deleted = [];
+            const cleaned = [];
+            for (const actor of f.actors) {
+                deleted.push((await api(actor, 'DELETE', `/api/tasks/${roundId}`)).status);
+                for (const dryRun of [true, false]) {
+                    const cleanup = await api(actor, 'POST', '/api/tasks/dedup-cleanup', { dryRun });
+                    cleaned.push(cleanup.status);
+                    if (cleanup.status === 200) assert.equal(dryRun ? cleanup.data.victims : cleanup.data.archived, 0, actor.role);
+                }
+            }
+            assert.ok(deleted.includes(404) && !deleted.includes(200), `somebody has the right to delete, and still cannot: ${deleted}`);
+            assert.ok(cleaned.includes(200), String(cleaned));
+            for (const { id, title } of titles) await db.query('UPDATE tasks SET title = $2 WHERE id = $1', [id, title]);
+            assert.equal((await one('SELECT count(*)::int AS n FROM tasks WHERE id = ANY($1::int[]) AND archived_at IS NULL', [ids()])).n, 4);
+            await untouched();
         });
 
         await t.test('the tasks cannot be given to or shared with anybody', async () => {
@@ -187,6 +255,23 @@ test('location rounds in test mode belong to one person', {
             await db.query('INSERT INTO task_observers (task_id, user_id) VALUES ($1, $2)', [id, admin.id]);
             await db.query('INSERT INTO task_co_assignees (task_id, user_id) VALUES ($1, $2)', [id, admin.id]);
             await untouched();
+        });
+
+        await t.test('nobody else notices an overdue or finished task', async () => {
+            const undo = (await db.query('SELECT id, status, workflow_state, deadline, date, completed_at, priority FROM tasks WHERE id = ANY($1::int[])', [ids()])).rows;
+            const restore = async () => {
+                for (const task of undo) {
+                    await db.query('UPDATE tasks SET status = $2, workflow_state = $3, deadline = $4, date = $5, completed_at = $6, priority = $7 WHERE id = $1',
+                        [task.id, task.status, task.workflow_state, task.deadline, task.date, task.completed_at, task.priority]);
+                }
+            };
+            await db.query("UPDATE tasks SET deadline = NOW() - interval '2 days', date = to_char(NOW() - interval '2 days', 'YYYY-MM-DD'), priority = 'urgent' WHERE id = ANY($1::int[])", [ids()]);
+            await readsNothingNew();
+            await restore();
+            await db.query("UPDATE tasks SET date = $2 WHERE id = $1", [repairs[0], today]);
+            await updateTaskStatus(repairs[0], 'done', root.user.username, { actor: root });
+            await readsNothingNew();
+            await restore();
         });
 
         const hours = await loadCompanyWorkingHours(pool);
@@ -240,6 +325,32 @@ test('location rounds in test mode belong to one person', {
             assert.deepEqual([settings.reminders.seniorUserId, settings.reminders.copyUserId, settings.reminders.seniorAfterMinutes], [null, null, 20]);
             await updateTaskStatus(repairs[1], 'done', root.user.username, { actor: root });
             await db.query("UPDATE tasks SET status = 'cancelled' WHERE id = $1", [repairs[2]]);
+        });
+
+        await t.test('an older version of the application stays silent too', async () => {
+            // These are the two writes the version before the rounds makes ahead of its messages; no row means no message.
+            const { rows: [plain] } = await db.query(
+                `INSERT INTO tasks (title, status, business_context, owner_user_id, created_by, task_kind, deadline)
+                 VALUES ('Звичайна задача', 'todo', 'event_genix', $1, 'qa', 'checklist', NOW()) RETURNING id`, [admin.id]);
+            const event = async (id, type) => (await db.query(
+                'INSERT INTO event_queue (event_type, payload, idempotency_key) VALUES ($1, $2, $3) ON CONFLICT (idempotency_key) DO NOTHING RETURNING id',
+                [type, JSON.stringify({ task_id: id, title: 'qa' }), `qa_${type}_${id}`])).rows;
+            const reminder = async id => (await db.query(
+                `INSERT INTO task_kpi_reminders (task_id, due_at, recipient_user_id, kind, channel, business_context)
+                 SELECT id, deadline AT TIME ZONE 'UTC', 0, 'owner', 'crm', business_context FROM tasks WHERE id = $1
+                 ON CONFLICT DO NOTHING RETURNING task_id`, [id])).rowCount;
+            for (const type of ['task.overdue', 'task.slot_missed']) {
+                for (const id of ids()) assert.equal((await event(id, type)).length, 0, `${type} ${id}`);
+                const passed = await event(plain.id, type);
+                assert.equal(passed.length, 1, 'an ordinary task still gets its message');
+                await db.query('DELETE FROM event_queue WHERE id = $1', [passed[0].id]);
+            }
+            assert.equal((await event('not a number', 'task.overdue')).length, 1);
+            await db.query("DELETE FROM event_queue WHERE payload->>'title' = 'qa'");
+            assert.equal(await reminder(roundId), 0);
+            assert.equal(await reminder(plain.id), 1);
+            await db.query('DELETE FROM task_kpi_reminders WHERE task_id = $1', [plain.id]);
+            await db.query('DELETE FROM tasks WHERE id = $1', [plain.id]);
         });
 
         await t.test('nothing reached anybody outside the closed chat', async () => {

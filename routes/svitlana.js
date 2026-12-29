@@ -101,7 +101,7 @@ router.post('/tasks/:id/done', requireSecret, async (req, res) => {
         const result = await pool.query(
             `UPDATE tasks
              SET status = 'done', completed_at = NOW(), updated_at = NOW()
-             WHERE id = $1 AND NOT (COALESCE(business_context, '') = 'event_genix'
+             WHERE id = $1 AND ${notRoundTestSql('tasks')} AND NOT (COALESCE(business_context, '') = 'event_genix'
                   AND COALESCE(source_module, '') = ANY($2::text[]))
              RETURNING id, title, status`,
             [parseInt(id), [PARK_SCHEDULE_DEADLINE_SOURCE, MANUAL_SCHEDULE_TASK_SOURCE]]
@@ -125,7 +125,7 @@ router.post('/tasks/:id/inprogress', requireSecret, async (req, res) => {
         const result = await pool.query(
             `UPDATE tasks
              SET status = 'in_progress', updated_at = NOW()
-             WHERE id = $1
+             WHERE id = $1 AND ${notRoundTestSql('tasks')}
              RETURNING id, title, status`,
             [parseInt(id)]
         );

@@ -1,7 +1,7 @@
 -- MIGRATION_KIND: mixed
--- SAFETY: Additive tables and nullable columns plus an idempotent seed of one disabled round rule and one closed chat. Existing tasks, rules, chats and people are not touched. The three triggers act only on tasks marked control_meta.locationRoundTest, and no existing task has this mark.
+-- SAFETY: Additive tables and nullable columns plus an idempotent seed of one disabled round rule and one closed chat. Existing tasks, rules, chats and people are not touched. The five triggers act only on tasks marked control_meta.locationRoundTest, and no existing task has this mark; for events and reminders of other tasks they add one lookup by id.
 -- DATA_SCOPE: One new row in chat_channels (slug 'location-rounds-test') and one in chat_channel_members, both for users.id = 4 with the login 'Sergey'; elsewhere the chat and the tester are not created and the section stays closed for everybody.
--- ROLLBACK: Disable the round rules in settings and roll back application code first. Keep the additive tables to preserve round history. The owner can archive the chat 'location-rounds-test'.
+-- ROLLBACK: Roll back application code only; the triggers stay and keep messages about test tasks from people. Before that, close the open test tasks, because older pages list them: UPDATE tasks SET status = 'archived', workflow_state = 'archived', archived_at = NOW(), archive_reason = 'location_round_test' WHERE control_meta->>'locationRoundTest' = 'true' AND archived_at IS NULL. Keep the additive tables to preserve round history. The owner can archive the chat 'location-rounds-test'.
 
 ALTER TABLE task_subtasks
     ADD COLUMN IF NOT EXISTS completed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -221,3 +221,29 @@ CREATE OR REPLACE TRIGGER location_round_test_co_assignees BEFORE INSERT ON task
 FOR EACH ROW EXECUTE FUNCTION keep_location_round_test_private();
 CREATE OR REPLACE TRIGGER location_round_test_observers BEFORE INSERT ON task_observers
 FOR EACH ROW EXECUTE FUNCTION keep_location_round_test_private();
+
+-- Messages about a test task stop here, in the database, so they also stop when an older version of the application is
+-- put back: it does not know the mark, posts overdue tasks to the general chat and reminds about checklists there.
+CREATE OR REPLACE FUNCTION skip_location_round_test_event() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM tasks WHERE id = CASE WHEN NEW.payload->>'task_id' ~ '^[0-9]{1,9}$' THEN (NEW.payload->>'task_id')::int END AND control_meta->>'locationRoundTest' = 'true') THEN
+        RETURN NULL;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER location_round_test_events BEFORE INSERT ON event_queue
+FOR EACH ROW WHEN (NEW.event_type LIKE 'task.%') EXECUTE FUNCTION skip_location_round_test_event();
+
+-- The team reminder is keyed by the deadline of the checklist itself; the reminders of the rounds never use that moment.
+CREATE OR REPLACE FUNCTION skip_location_round_test_reminder() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM tasks WHERE id = NEW.task_id AND control_meta->>'locationRoundTest' = 'true'
+               AND date_trunc('second', NEW.due_at) IN (date_trunc('second', deadline AT TIME ZONE 'UTC'), date_trunc('second', deadline::timestamptz))) THEN
+        RETURN NULL;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER location_round_test_reminders BEFORE INSERT ON task_kpi_reminders
+FOR EACH ROW EXECUTE FUNCTION skip_location_round_test_reminder();

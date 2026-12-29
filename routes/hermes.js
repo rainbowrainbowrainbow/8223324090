@@ -13,6 +13,7 @@ const {
     parseOptionalRevenueAmount
 } = require('../services/revenueAccessPolicy');
 const { createHermesScheduleRouter } = require('./hermes-schedule');
+const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const {
     buildTaskVisibilityScope,
     canMutateTask,
@@ -1688,7 +1689,7 @@ async function getHermesOwnerWorkloadDiagnostics(queryable, businessScope) {
                     COALESCE(t.priority, 'normal') AS priority
              FROM tasks t
              LEFT JOIN users u ON u.id = t.owner_user_id
-             WHERE t.owner_user_id IS NOT NULL
+             WHERE t.owner_user_id IS NOT NULL AND ${notRoundTestSql('t')}
                AND ${businessCondition}
          ),
          task_counts AS (

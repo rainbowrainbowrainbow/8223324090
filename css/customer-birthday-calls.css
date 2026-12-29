@@ -36,9 +36,16 @@
 .bcalls-progress progress { flex: 1; }
 
 .bcalls progress {
-    height: 8px;
-    accent-color: var(--primary);
+    appearance: none;
+    height: .5rem;
+    border: 0;
+    border-radius: 1rem;
+    overflow: hidden;
+    background: var(--gray-200);
 }
+.bcalls progress::-webkit-progress-bar { background: var(--gray-200); }
+.bcalls progress::-webkit-progress-value { background: var(--primary); }
+.bcalls progress::-moz-progress-bar { background: var(--primary); }
 
 .bcalls-chip {
     min-height: 44px;

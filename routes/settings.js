@@ -88,6 +88,7 @@ const {
 
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireParkRecords } = require('../middleware/businessScopeGuard');
+const { ruleWritesToPark } = require('../services/outgoingCompany');
 const { isSafeSettingReadKey } = require('../services/settingsAccessPolicy');
 const log = createLogger('Settings');
 const parkDarProductionAttestationLimiter = createWriteRateLimiter('park-dar-production-attestation', {
@@ -1159,6 +1160,11 @@ function automationRuleJson(value, array) {
     return parsed;
 }
 
+function refuseParkDestination(res) {
+    return res.status(403).json({ code: 'park_records_only',
+        error: 'Група Telegram і підрядники належать ПАРКУ. Оберіть для правила іншу дію.' });
+}
+
 router.get('/automation-rules', requireAction('settings.advanced.manage'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
     try {
         const result = await pool.query(
@@ -1184,6 +1190,7 @@ router.post('/automation-rules', requireAction('settings.advanced.manage'), requ
         const filters = automationRuleJson(trigger_condition, false);
         const entries = automationRuleJson(actions, true);
         const context = req.legacyRuleScope.activeContext;
+        if (ruleWritesToPark(context, entries)) return refuseParkDestination(res);
         const result = await withLegacyBookingRuleWrite(pool, {
             source: 'booking_settings', context, filters, actions: entries, isActive: true
         }, client => client.query(
@@ -1207,6 +1214,7 @@ router.put('/automation-rules/:id', requireAction('settings.advanced.manage'), r
         const filters = automationRuleJson(trigger_condition, false);
         const entries = automationRuleJson(actions, true);
         const context = req.legacyRuleScope.activeContext;
+        if (ruleWritesToPark(context, entries)) return refuseParkDestination(res);
         const existing = await pool.query(`SELECT id FROM automation_rules WHERE id=$1 AND ${legacyConfigBusinessSql('trigger_condition')}=$2`, [id, context]);
         if (!existing.rows.length) return res.status(404).json({ error: 'Правило більше не існує.' });
         const result = await withLegacyBookingRuleWrite(pool, {

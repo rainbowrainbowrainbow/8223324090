@@ -1652,8 +1652,8 @@ async function sendToChannel(channel, externalId, text, meta) {
         if (bridgeResult) return bridgeResult;
       }
       return sendTelegramMessage(externalId, text, businessContext === DEFAULT_BUSINESS_CONTEXT
-        ? { skipThread: true, plainText: true, retries: 1 }
-        : { skipThread: true, plainText: true, retries: 1, businessContext });
+        ? { company: businessContext, skipThread: true, plainText: true, retries: 1 }
+        : { company: businessContext, skipThread: true, plainText: true, retries: 1, businessContext });
     case 'viber':
       return sendViber(externalId, text, scopedMeta);
     case 'sms':

@@ -350,16 +350,16 @@ test('Telegram attachment transport sends one scoped multipart request', async t
   let calls = 0;
   t.mock.method(global, 'fetch', async (url, options) => {
     calls++; assert.equal(url, 'https://api.telegram.org/botfixture-dar/sendDocument');
-    assert.equal(options.body.get('chat_id'), 'fixture-recipient');
+    assert.equal(options.body.get('chat_id'), '700001');
     assert.equal(options.body.get('document').type, 'application/pdf');
     return { ok: true, json: async () => ({ ok: true, result: { message_id: 77 } }) };
   });
   const files = fresh('../services/omni-attachments');
   const file = { content: Buffer.from('%PDF-fixture'), mime_type: 'application/pdf', filename: 'fixture.pdf' };
-  assert.equal((await files.sendAttachment('telegram', 'fixture-recipient', '', file, 'dar')).messageId, 77);
+  assert.equal((await files.sendAttachment('telegram', '700001', '', file, 'dar')).messageId, 77);
   assert.equal(calls, 1);
   t.mock.method(global, 'fetch', async () => { throw new Error('fixture transport URL containing token'); });
-  const uncertain = await files.sendAttachment('telegram', 'fixture-recipient', '', file, 'dar');
+  const uncertain = await files.sendAttachment('telegram', '700001', '', file, 'dar');
   assert.equal(uncertain.uncertain, true); assert.doesNotMatch(uncertain.error, /token/);
 });
 

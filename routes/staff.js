@@ -777,7 +777,7 @@ async function notifyScheduleChange(staffId, date, status, shiftStart, shiftEnd,
         const text = `📅 Графік: ${mention} — ${date} → ${statusLabel}${timeInfo}`;
         const chatId = await getConfiguredChatId();
         if (chatId) {
-            sendTelegramMessage(chatId, text).catch(err => log.error('Schedule notify error', err));
+            sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT }).catch(err => log.error('Schedule notify error', err));
         }
     } catch (err) {
         log.error('notifyScheduleChange error', err);
@@ -821,7 +821,7 @@ async function notifyBulkScheduleChange(staffIdSet, count, changes = []) {
         const telegramText = text.length > 3900 ? `${text.slice(0, 3870)}\n…` : text;
         const chatId = await getConfiguredChatId();
         if (chatId) {
-            sendTelegramMessage(chatId, telegramText).catch(err => log.error('Bulk schedule notify error', err));
+            sendTelegramMessage(chatId, telegramText, { company: DEFAULT_BUSINESS_CONTEXT }).catch(err => log.error('Bulk schedule notify error', err));
         }
     } catch (err) {
         log.error('notifyBulkScheduleChange error', err);

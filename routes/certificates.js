@@ -3,6 +3,7 @@
  * v8.4: Certificate registry with Telegram alerts
  */
 const router = require('express').Router();
+const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { randomUUID } = require('crypto');
 const { pool, generateCertCode } = require('../db');
 const { authenticateToken, canUseAction, requireAction } = require('../middleware/auth');
@@ -519,7 +520,7 @@ router.post('/batch', async (req, res) => {
                     return;
                 }
                 const chatId = await getLegacyCertificateBatchChatId(pool) || await getConfiguredChatId();
-                if (chatId) await sendTelegramMessage(chatId, text);
+                if (chatId) await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT });
             } catch (err) {
                 log.error(`Telegram batch alert failed: ${err.message}`);
             }
@@ -646,7 +647,7 @@ router.patch('/:id/status', requireCertificateManage, async (req, res) => {
                     if (dirResult.rows.length > 0 && dirResult.rows[0].value) chatId = dirResult.rows[0].value;
                 } catch (e) { /* fallback */ }
                 if (!chatId) chatId = await getConfiguredChatId();
-                if (chatId) await sendTelegramMessage(chatId, text);
+                if (chatId) await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT });
             } catch (err) {
                 log.error(`Telegram status alert failed: ${err.message}`);
             }
@@ -831,7 +832,7 @@ router.post('/:id/send-image', requireCertificateManage, async (req, res) => {
             return res.status(400).json({ error: 'Telegram chat not configured' });
         }
 
-        const result = await sendTelegramPhoto(chatId, photoBuffer, caption);
+        const result = await sendTelegramPhoto(chatId, photoBuffer, caption, { company: DEFAULT_BUSINESS_CONTEXT });
         if (result && result.ok) {
             await pool.query('UPDATE certificates SET telegram_alert_sent = TRUE WHERE id = $1', [cert.id]);
             log.info(`Certificate ${cert.cert_code} image sent to Telegram by ${req.user.username}`);

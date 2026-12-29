@@ -6,6 +6,7 @@
  * Does NOT duplicate products (programs) — physical goods only
  */
 const router  = require('express').Router();
+const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const https   = require('https');
 const { pool }  = require('../db');
 const { uploadFromUrl, makeFilename } = require('../services/imageStorage');
@@ -508,8 +509,8 @@ router.post('/items/:id/telegram', requireAction('catalogs.manage'), async (req,
             || `${it.catalog_emoji || '🗂️'} *${it.name}*${it.subcategory ? ' (' + it.subcategory + ')' : ''}\n${it.description ? it.description + '\n' : ''}${it.price ? '💰 ' + it.price + ' ₴' : ''}`;
         const chatId = targetChatId || (await getConfiguredChatId());
         if (!chatId) return res.status(400).json({ error: 'chatId не знайдено' });
-        if (it.image_url) await sendTelegramPhoto(chatId, it.image_url, cap);
-        else await sendTelegramMessage(chatId, cap);
+        if (it.image_url) await sendTelegramPhoto(chatId, it.image_url, cap, { company: DEFAULT_BUSINESS_CONTEXT });
+        else await sendTelegramMessage(chatId, cap, { company: DEFAULT_BUSINESS_CONTEXT });
         res.json({ success: true });
     } catch (err) {
         log.error('POST /items/:id/telegram error', err);

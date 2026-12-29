@@ -134,7 +134,7 @@ async function editCallbackMessageFinal(message, finalText, context = 'callback'
             text,
             parse_mode: 'HTML',
             reply_markup: { inline_keyboard: [] }
-        });
+        }, { company: DEFAULT_BUSINESS_CONTEXT });
     } catch (err) {
         log.warn(`${context} final message edit failed: ${err.message}`);
         await clearInlineKeyboard(message, context);
@@ -172,7 +172,7 @@ async function sendWarehouseIntakeReply(req, message, intake) {
         }
     };
     if (message.message_thread_id) payload.message_thread_id = message.message_thread_id;
-    return telegramRequest('sendMessage', payload);
+    return telegramRequest('sendMessage', payload, { company: DEFAULT_BUSINESS_CONTEXT });
 }
 
 function hasWarehousePhotoInput(message) {
@@ -283,7 +283,7 @@ router.post('/notify', authenticateToken, requireParkRecords(), async (req, res)
             return res.json({ success: false, reason: 'no_bot_token' });
         }
         log.info(`Sending to chat ${chatId}, text length=${text.length}`);
-        const result = await sendTelegramMessage(chatId, text);
+        const result = await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT });
         const ok = result?.ok || false;
         if (!ok) {
             log.warn('Send failed', result);
@@ -427,7 +427,7 @@ router.post('/ask-animator', authenticateToken, async (req, res) => {
         if (threadId) askPayload.message_thread_id = threadId;
         let result;
         try {
-            result = await animatorTelegramRequest('sendMessage', askPayload);
+            result = await animatorTelegramRequest('sendMessage', askPayload, { company: DEFAULT_BUSINESS_CONTEXT });
         } catch (sendErr) {
             log.warn('Ask animator Telegram send failed', { requestId, message: sendErr.message });
             await pool.query('UPDATE pending_animators SET status = $1 WHERE id = $2', ['failed', requestId]).catch(() => {});
@@ -545,11 +545,11 @@ router.post('/webhook', async (req, res) => {
                             `🤝 <b>Вітаємо, ${name}!</b>\n\n`
                             + `Ви підключені як підрядник Парку Закревського Періоду.\n`
                             + `Тепер ви будете отримувати замовлення напряму в цей чат.\n\n`
-                            + `✅ Telegram підключено`, { parse_mode: 'HTML' });
+                            + `✅ Telegram підключено`, { company: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' });
                         log.info(`Contractor "${name}" linked via invite token ${token} (chat_id: ${botChatId})`);
                     } else {
                         await sendTelegramMessage(botChatId,
-                            '❌ Посилання недійсне або вже використане.', { parse_mode: 'HTML' });
+                            '❌ Посилання недійсне або вже використане.', { company: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' });
                     }
                 } catch (err) {
                     log.error('Contractor invite link error', err);
@@ -569,7 +569,7 @@ router.post('/webhook', async (req, res) => {
                     await sendTelegramMessage(
                         update.message.chat.id,
                         '📦 <b>Склад</b>\nФото отримано, але не вдалося створити чернетку. Спробуйте ще раз або додайте позицію у CRM вручну.',
-                        { parse_mode: 'HTML' }
+                        { company: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' }
                     );
                 }
             } catch (err) {
@@ -577,7 +577,7 @@ router.post('/webhook', async (req, res) => {
                 await sendTelegramMessage(
                     update.message.chat.id,
                     '📦 <b>Склад</b>\nФото не записано у склад. Я залишив запис без blind write; перевірте налаштування бота/vision у CRM.',
-                    { parse_mode: 'HTML' }
+                    { company: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' }
                 ).catch(() => {});
             }
             return res.sendStatus(200);
@@ -1015,7 +1015,7 @@ router.post('/webhook', async (req, res) => {
                                     + `${order.stock_name}: ${order.quantity} ${order.unit}\n`
                                     + `Від: Event Genix Park\n`
                                     + `Затверджено: ${actorName}`;
-                                await sendTelegramMessage(order.telegram_chat_id, orderText).catch(e => log.warn('Order notify failed', e.message));
+                                await sendTelegramMessage(order.telegram_chat_id, orderText, { company: DEFAULT_BUSINESS_CONTEXT }).catch(e => log.warn('Order notify failed', e.message));
                             }
                             await pool.query(
                                 `UPDATE auto_order_requests
@@ -1051,7 +1051,7 @@ router.post('/webhook', async (req, res) => {
                     if (handled) {
                         await sendTelegramMessage(update.message.chat.id,
                             '✅ <b>Дякую!</b> Твою відповідь збережено. Сергій розгляне її на цьому тижні.',
-                            { parse_mode: 'HTML' });
+                            { company: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' });
                     } else {
                         // v23.4.0: Lead capture — if not a training response, capture as lead
                         handleLeadCapture(update).catch(e => log.error('Lead capture failed', e));
@@ -1085,7 +1085,7 @@ async function handleLeadCapture(update) {
         await sendTelegramMessage(
             update.message.chat.id,
             '👋 Дякуємо за звернення!\nНаш менеджер зв\'яжеться з вами найближчим часом.\n\n🎉 <b>Парк Закревського Періоду</b>',
-            { parse_mode: 'HTML' }
+            { company: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' }
         );
     } catch (err) {
         log.error('handleLeadCapture error', err);

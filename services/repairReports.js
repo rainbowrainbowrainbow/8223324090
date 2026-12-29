@@ -177,7 +177,7 @@ async function runRepairReports(db, { now = new Date(), deliverers = {}, log = n
             try {
                 const metadata = { repairReport: { kind, date } };
                 if (test) await deliver.general({ slug: person.chat_slug, text, metadata });
-                else if (channel === 'telegram') await deliver.telegram({ chatId: person.telegram_chat_id, text, plainText: true });
+                else if (channel === 'telegram') await deliver.telegram({ chatId: person.telegram_chat_id, text, plainText: true, company: businessContext });
                 else await deliver.crm({ userId: person.id, text, metadata });
                 await finish(claim, 'sent');
                 stats.sent += 1;

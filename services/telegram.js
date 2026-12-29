@@ -13,6 +13,8 @@ const {
     timelineBusinessContextSql
 } = require('./timelineBusinessScope');
 
+const { DEFAULT_BUSINESS_CONTEXT, refuseOtherCompany } = require('./outgoingCompany');
+
 const log = createLogger('Telegram');
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
@@ -83,12 +85,21 @@ let webhookSet = false;
 let cachedBotUsername = null;
 
 async function telegramRequest(method, body, options = {}) {
+    const runtime = (options.ownedToken || options.operationalOnly) ? {} : await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
+    if (body?.chat_id !== undefined) {
+        const refused = await refuseOtherCompany({
+            company: options.company, recipientCompany: options.recipientCompany, chatId: body.chat_id, method,
+            // A company without an own bot writes through the bot of Park.
+            botCompany: runtime.botToken && runtime.botToken !== TELEGRAM_BOT_TOKEN
+                ? options.businessContext || options.business_context : null
+        });
+        if (refused) return refused;
+    }
     // Startup must configure the same operational bot that handles park approvals.
     // Keep the strict ownership check and lock below, even for that bot.
     if (options.operationalOnly && !TELEGRAM_BOT_TOKEN) {
         return { ok: false, reason: 'no_bot_token', description: 'No operational bot configured' };
     }
-    const runtime = (options.ownedToken || options.operationalOnly) ? {} : await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
     const token = options.ownedToken || runtime.botToken || TELEGRAM_BOT_TOKEN;
     // Legacy discovery/setup must never take over an inbox bot's update queue.
     if (!options.ownedToken && ['setWebhook', 'deleteWebhook', 'getUpdates'].includes(method)
@@ -273,12 +284,12 @@ async function sendTelegramMessage(chatId, text, options = {}) {
     return null;
 }
 
-async function editTelegramMessage(chatId, messageId, text) {
+async function editTelegramMessage(chatId, messageId, text, options = {}) {
     try {
         const threadId = await getConfiguredThreadId();
         const payload = { chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML' };
         if (threadId) payload.message_thread_id = threadId;
-        const result = await telegramRequest('editMessageText', payload);
+        const result = await telegramRequest('editMessageText', payload, options);
         if (result && result.ok) {
             log.info(`Message ${messageId} edited in ${chatId}`);
             return result;
@@ -322,6 +333,9 @@ function bookingTelegramBusinessContext(booking = {}, extra = {}) {
 
 async function notifyTelegram(type, booking, extra = {}) {
     try {
+        const businessContext = bookingTelegramBusinessContext(booking, extra);
+        // The group and its digest belong to Park.
+        if (businessContext !== DEFAULT_BUSINESS_CONTEXT) return;
         const text = formatBookingNotification(type, booking, extra);
         if (!text) {
             log.warn(`Notification skipped: formatBookingNotification returned empty for type="${type}"`);
@@ -331,7 +345,7 @@ async function notifyTelegram(type, booking, extra = {}) {
         // v22.18: Check digest mode — queue instead of sending instantly
         try {
             const { queueNotification } = require('./notificationDigest');
-            const queued = await queueNotification(text, booking.id || extra.bookingId, type);
+            const queued = await queueNotification(text, booking.id || extra.bookingId, type, businessContext);
             if (queued === 'queued') return; // Will be sent in digest batch
         } catch { /* digest not available, proceed with instant */ }
 
@@ -341,7 +355,6 @@ async function notifyTelegram(type, booking, extra = {}) {
             return;
         }
         const bookingId = booking.id || extra.bookingId;
-        const businessContext = bookingTelegramBusinessContext(booking, extra);
 
         if ((type === 'edit' || type === 'status_change') && bookingId) {
             const existing = await pool.query(
@@ -351,7 +364,7 @@ async function notifyTelegram(type, booking, extra = {}) {
             const existingMsgId = existing.rows[0]?.telegram_message_id;
 
             if (existingMsgId) {
-                const edited = await editTelegramMessage(chatId, existingMsgId, text);
+                const edited = await editTelegramMessage(chatId, existingMsgId, text, { company: businessContext });
                 if (edited && edited.ok) return;
                 await deleteTelegramMessage(chatId, existingMsgId);
             }
@@ -366,11 +379,11 @@ async function notifyTelegram(type, booking, extra = {}) {
             if (existingMsgId) {
                 await deleteTelegramMessage(chatId, existingMsgId);
             }
-            await sendTelegramMessage(chatId, text);
+            await sendTelegramMessage(chatId, text, { company: businessContext });
             return;
         }
 
-        const result = await sendTelegramMessage(chatId, text);
+        const result = await sendTelegramMessage(chatId, text, { company: businessContext });
         if (result && result.ok && result.result && bookingId) {
             await pool.query(
                 `UPDATE bookings SET telegram_message_id = $1 WHERE id = $2 AND ${timelineBusinessContextSql('', '$3')}`,
@@ -433,7 +446,7 @@ async function processRetryQueue(deps = {}) {
             summary.processed++;
             try {
                 if (item.messageId == null) {
-                    const result = await sendMessage(item.chatId, item.text, { retries: 1 });
+                    const result = await sendMessage(item.chatId, item.text, { company: item.businessContext, retries: 1 });
                     if (!result?.ok) throw new Error('Retry send failed');
                     if (item.bookingId && result.result?.message_id != null) {
                         // Delivery is final. From here on only retry the local write.
@@ -610,6 +623,8 @@ async function getTelegramChatId() {
  * Used for certificate image notifications.
  */
 async function sendTelegramPhoto(chatId, photoBuffer, caption, options = {}) {
+    const refused = await refuseOtherCompany({ company: options.company, recipientCompany: options.recipientCompany, chatId, method: 'sendPhoto' });
+    if (refused) return refused;
     // Circuit breaker check
     if (isCircuitOpen()) {
         const err = new Error(`Telegram circuit breaker is OPEN. sendPhoto blocked.`);
@@ -707,6 +722,8 @@ async function sendTelegramPhoto(chatId, photoBuffer, caption, options = {}) {
  * (reply_markup) are JSON-encoded. Resolves to the Bot API JSON answer.
  */
 async function sendTelegramAudio(fields, file, options = {}) {
+    const refused = await refuseOtherCompany({ company: options.company, chatId: fields?.chat_id, method: 'sendAudio' });
+    if (refused) return refused;
     if (isCircuitOpen()) {
         const err = new Error('Telegram circuit breaker is OPEN. sendAudio blocked.');
         err.code = 'ECIRCUITOPEN';

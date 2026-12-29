@@ -30,8 +30,10 @@
 6. **Outgoing messages.** The common Telegram group, the chat and the print queue belong to Park. Only people of Park send
    there on request: the daily digest (with the right to open the Control Center, where its button is), a design, events that
    start the common rules, and booking rules with such an action. A task text goes to a person of the task's company only,
-   and the bot shows records of Park to accounts that work in Park. Automatic notices about own records of another company
-   still go to the common group: where they should go is an open question to the owner.
+   and the bot shows records of Park to accounts that work in Park. One check stands
+   before every sender (`services/outgoingCompany.js`): the company of the rule, event or record has to own the group,
+   otherwise nothing is sent. So automatic notices about records of another company, and its rules stored before, no longer
+   reach the group of Park. That company gets such notices after it has an own bot and group.
 7. **Backups and cleaning of old records** touch every business, so they need the same right in each of them.
 
 | Who | Sees and changes |

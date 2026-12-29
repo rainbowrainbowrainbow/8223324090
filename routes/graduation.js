@@ -677,18 +677,25 @@ async function requireGraduationServiceReferences(selectedServices, businessCont
     return false;
 }
 
-async function requireGraduationCustomerReference(customerId, businessContext, res) {
-    if (!customerId) return true;
-    const result = await pool.query(
-        `SELECT id FROM customers
-         WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+/** Only an active card of this business can be linked; an archived one is never picked up again. */
+async function loadActiveGraduationCustomer(db, customerId, businessContext) {
+    if (!/^[1-9]\d{0,9}$/.test(String(customerId))) return null;
+    const result = await db.query(
+        `SELECT id, name, phone FROM customers
+         WHERE id = $1::bigint AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+           AND archived_at IS NULL
          LIMIT 1`,
         [customerId, businessContext]
     );
-    if (result.rows.length > 0) return true;
+    return result.rows[0] || null;
+}
+
+async function requireGraduationCustomerReference(customerId, businessContext, res) {
+    if (!customerId || await loadActiveGraduationCustomer(pool, customerId, businessContext)) return true;
     res.status(400).json({
         success: false,
-        error: 'Customer is not available in this business context',
+        field: 'customerId',
+        error: 'Клієнта не знайдено або його картку архівовано. Виберіть клієнта зі списку.',
         code: 'graduation_customer_context_mismatch'
     });
     return false;

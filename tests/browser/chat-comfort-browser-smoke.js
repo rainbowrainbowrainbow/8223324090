@@ -62,6 +62,7 @@ const DEVICES = {
     small: { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true },
     side: { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true },
     sideSmall: { viewport: { width: 667, height: 375 }, isMobile: true, hasTouch: true },
+    tablet: { viewport: { width: 820, height: 1180 }, hasTouch: true },
     computer: { viewport: { width: 1280, height: 800 } }
 };
 
@@ -613,6 +614,34 @@ Object.assign(CHECKS, {
             assert.ok(width > 300, `${device}: ${width}`);
             assert.equal(await page.locator('.chat-filter-strip').evaluate((el) => el.getBoundingClientRect().right <= innerWidth), true);
             await shot(page, 'tabs-' + device);
+        }
+    },
+
+    async 'chats opened in «Непрочитані» stay under the finger until the tab is changed'(run) {
+        const UNREAD = [{ id: 4, name: 'Кухня' }, { id: 5, name: 'Аніматори' }, { id: 6, name: 'Рецепція' }];
+        for (const [device, dark] of [['phone', false], ['tablet', false], ['computer', false], ['computer', true]]) {
+            const channels = [...ROOMS().map((room) => ({ ...room, unreadCount: 0 })), ...UNREAD.map((room) => ({ ...room, type: 'group', unreadCount: 2, lastReadSeq: 0, isDm: false }))];
+            const messages = Object.fromEntries(UNREAD.map(({ id }) => [id, [message(1, 'Нове', { channelId: id }), message(2, 'Ще одне', { channelId: id })]]));
+            const page = await run({ messages, channels, device, dark });
+            const name = `${device}${dark ? '-dark' : ''}`;
+            const back = async () => { if (device === 'phone') { await page.locator('#chatBackBtn, .chat-back-btn, button:has-text("Чати")').first().click(); await page.waitForTimeout(400); } };
+            const listed = () => page.locator('.chat-channel-item:visible').evaluateAll((rows) => rows.map((row) => [row.dataset.channelId, Math.round(row.getBoundingClientRect().top)]));
+            await back();
+            await page.locator('.chat-filter-chip', { hasText: 'Непрочитані' }).click();
+            const before = await listed();
+            assert.equal(before.length, 3, name);
+            for (const [id] of before) {
+                await page.locator(`.chat-channel-item[data-channel-id="${id}"]`).click();
+                await page.waitForFunction((want) => new URL(location.href).searchParams.get('channel') === want || document.querySelector('.chat-channel-item.active')?.dataset.channelId === want, id);
+                await page.waitForTimeout(300);
+                await back();
+                assert.deepEqual(await listed(), before, `${name}: nothing moved after chat ${id}`);
+            }
+            assert.equal(await page.locator('.chat-channel-item.has-unread').count(), 0, name + ': all are read');
+            await shot(page, 'unread-kept-' + name);
+            await page.locator('.chat-filter-chip', { hasText: 'Усі' }).click();
+            await page.locator('.chat-filter-chip', { hasText: 'Непрочитані' }).click();
+            assert.deepEqual(await listed(), [], name + ': a new visit starts clean');
         }
     },
 

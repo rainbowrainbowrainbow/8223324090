@@ -1308,6 +1308,12 @@ body.dark-mode .chat-bubble-username.role-cashier {
         white-space: nowrap;
         text-overflow: ellipsis;
     }
+
+    /* The bell of a muted chat must not squeeze the chat name out. */
+    html:not([data-crm-sidebar="rail"]) .chat-header:has(.muted-bell) {
+        gap: 4px;
+        padding-inline: 8px;
+    }
 }
 
 /* Little height is left above the keyboard: the text box grows less and the quote and the file take

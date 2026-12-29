@@ -341,7 +341,7 @@ test('П7-05 resolving one review keeps children confirmed earlier', async t => 
             if (/^\s*UPDATE customer_children/i.test(sql)) updates.push({ sql: String(sql), params });
             if (/SELECT \*\s+FROM customers/i.test(sql)) return { rows: [{ id: 4, name: 'QA Client', business_context: 'event_genix' }] };
             if (/AS issue_codes/i.test(sql)) return { rows: [childRow(2, { issue_codes: ['numeric_name'] })] };
-            if (/^\s*SELECT[\s\S]*FROM customer_children/i.test(sql)) return { rows: [childRow(1, { source_kind: 'manual_review' })] };
+            if (/^\s*SELECT[\s\S]*FROM customer_children/i.test(sql)) return { rows: [childRow(1, { source_kind: 'manual_review' }), childRow(2, { name: '7' })] };
             return { rows: [], rowCount: 0 };
         }
     });
@@ -349,8 +349,16 @@ test('П7-05 resolving one review keeps children confirmed earlier', async t => 
         sourceChildIds: [2], children: [{ name: 'QA Fixed' }]
     });
     assert.equal(res.status, 200, await res.clone().text());
-    assert.equal(updates.length, 1);
-    assert.deepEqual([...updates[0].params[0]], [2]);
+    assert.deepEqual(updates.map(({ params }) => [Number(params[0]), params[3]]), [[2, 'QA Fixed']]);
+});
+
+test('the card shows which child waits for a person', t => {
+    const { context } = page(t);
+    const html = context.renderCustomerChildrenValue({ children: [
+        { id: 1, name: 'QA One', birthday: '2018-01-02', needsReview: true }, { id: 2, name: 'QA Two', birthday: '2018-01-02' }
+    ] });
+    const cards = new JSDOM(html).window.document.querySelectorAll('.customer-child-card');
+    assert.deepEqual([...cards].map(card => card.textContent.includes('Потрібно уточнити')), [true, false]);
 });
 
 test('a child with a birthday shows the current age, not the old saved one (П7-11)', t => {

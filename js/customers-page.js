@@ -422,6 +422,7 @@ function customerChildBirthdayNeedsReview(child = {}) {
 function renderCustomerChildrenValue(customer = {}) {
     const children = customerChildrenForEdit(customer);
     if (!children.length) return '<div class="customer-children-empty">Дітей не вказано</div>';
+    const waiting = new Set((customer?.children || []).filter(child => child?.needsReview).map(child => Number(child.id)));
     return `<div class="customer-children-view" role="list">${children.map((child, index) => {
         const title = child.name || `#${index + 1}`;
         const dietaryTags = (child.dietaryTags || [])
@@ -431,6 +432,7 @@ function renderCustomerChildrenValue(customer = {}) {
         return `<div class="customer-child-card" role="listitem">
             <div class="customer-child-card-head">
                 <strong>${escapeHtml(title)}</strong>
+                ${waiting.has(child.id) && !customerChildBirthdayNeedsReview(child) ? '<span class="customer-child-review">Потрібно уточнити</span>' : ''}
             </div>
             <dl class="customer-child-facts">
                 <div>
@@ -746,6 +748,7 @@ function startChildrenReviewEditor(customerId) {
     if (!item) return;
     const sources = item.sources || [];
     const seedChildren = sources.map(source => normalizeCustomerChildForEdit({
+        id: source.id,
         name: source.name || source.originalText || '',
         birthday: source.birthday || '',
         ageSnapshot: source.ageSnapshot ?? '',
@@ -808,6 +811,7 @@ async function saveChildrenReviewEditor() {
                 sourceChildIds: editor.sourceChildIds,
                 reviewNote: document.getElementById('childrenReviewNote')?.value || editor.reviewNote || '',
                 children: children.map(child => ({
+                    id: child.id || null,
                     name: child.name,
                     birthday: child.birthday || null,
                     ageSnapshot: child.ageSnapshot === '' ? null : Number(child.ageSnapshot),
@@ -2147,7 +2151,7 @@ function hideCustomerDialog(modal) {
     if (!modal.classList.contains('hidden')) lifecycle.hide(modal);
 }
 
-const CUSTOMER_TABS = Object.freeze(['list', 'repeat', 'duplicates', 'nps', 'children-review', 'bulk']);
+const CUSTOMER_TABS = Object.freeze(['list', 'calls', 'repeat', 'duplicates', 'nps', 'children-review', 'bulk']);
 const CUSTOMER_TAB_ALIASES = Object.freeze({ rfm: 'repeat' });
 // Filter state key -> short URL parameter. The list keeps these in the address so F5 and shared links restore it.
 const CUSTOMER_URL_FILTER_PARAMS = Object.freeze({
@@ -4745,6 +4749,7 @@ async function importVcf(file) {
 // ==========================================
 
 const CUSTOMER_TOOL_DESCRIPTIONS = Object.freeze({
+    calls: { title: 'Дзвінки перед днем народження', text: 'Кому подзвонити сьогодні: спершу ті, хто вже святкував, потім нові родини.' },
     repeat: { title: 'Повторні продажі', text: 'Кому написати, щоб клієнт повернувся на нове свято.' },
     nps: { title: 'Відгуки', text: 'Оцінки клієнтів після свята.' },
     'children-review': { title: 'Уточнення даних дітей', text: 'Виправте записи, де дані дітей неповні або переплутані.' },
@@ -4754,6 +4759,7 @@ const CUSTOMER_TOOL_DESCRIPTIONS = Object.freeze({
 
 const CUSTOMER_TAB_PANELS = Object.freeze({
     list: 'tabList',
+    calls: 'tabCalls',
     repeat: 'tabRepeat',
     duplicates: 'tabDuplicates',
     nps: 'tabNps',
@@ -4815,6 +4821,7 @@ function isCustomerTabAllowed(tab) {
 }
 
 function loadCustomerTool(tab) {
+    if (tab === 'calls') window.CustomerBirthdayCalls?.load();
     if (tab === 'repeat') loadRepeatSales();
     if (tab === 'duplicates') loadDuplicates();
     if (tab === 'nps') loadNps();

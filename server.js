@@ -45,7 +45,7 @@ const { recordCompatibilityTelemetrySafe } = require('./services/businessCutover
 const { checkAfishaAnnouncements } = require('./services/afishaAnnouncementWorker');
 const { checkBookingTaskRules } = require('./services/bookingTaskRuleWorker');
 const { checkBookingPreparationTasks } = require('./services/bookingPreparationSync');
-const { checkAutoDigest, checkAutoReminder, checkAutoBackup, checkRecurringTasks, checkScheduledDeletions, checkRecurringAfisha, checkCertificateExpiry, checkReplyAutoEscalations, checkWorkDayTriggers, checkStreakUpdates, checkBirthdayGreetings, checkBirthdayReminders, checkDormantCustomers, checkUpcomingBookings, checkEventQueue, checkSLABreach, checkScheduledAnnouncements, checkTaskOverdue, checkCustomerRetention, checkAutoReport, checkHotLeads, checkScheduledChatMessages, checkExpiredChatMessages, checkAutoReviewRequests, checkTeamPulseReminder, checkAutoOrdering, checkBookingPushReminders, checkCertExpiryReminders, checkChatDailyDigest, checkRecurringAnnouncements, checkEventPipeline, checkNpsFollowUp, checkCleaningTasks, checkGraduationOpsAutomation, checkAttendanceReviewTasks, checkBirthdayTagSync } = require('./services/scheduler');
+const { checkAutoDigest, checkAutoReminder, checkAutoBackup, checkRecurringTasks, checkScheduledDeletions, checkRecurringAfisha, checkCertificateExpiry, checkReplyAutoEscalations, checkWorkDayTriggers, checkStreakUpdates, checkBirthdayGreetings, checkBirthdayReminders, checkDormantCustomers, checkUpcomingBookings, checkEventQueue, checkSLABreach, checkScheduledAnnouncements, checkTaskOverdue, checkCustomerRetention, checkAutoReport, checkHotLeads, checkScheduledChatMessages, checkExpiredChatMessages, checkAutoReviewRequests, checkTeamPulseReminder, checkAutoOrdering, checkBookingPushReminders, checkCertExpiryReminders, checkChatDailyDigest, checkRecurringAnnouncements, checkEventPipeline, checkNpsFollowUp, checkCleaningTasks, checkGraduationOpsAutomation, checkAttendanceReviewTasks, checkBirthdayCalls, checkBirthdayTagSync } = require('./services/scheduler');
 const { checkHrAutoClose, checkHrNoShow } = require('./services/hr');
 const { sendWeeklyTrainingPrompts, sendWeeklySummaryToDirector } = require('./services/training');
 const { createLogger } = require('./utils/logger');
@@ -995,6 +995,8 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkEventChats', checkEventChats, { dedup: null }), 60000));
         const { checkBusinessGeneralChat } = require('./services/businessGeneralChat');
         schedulerIntervals.push(setInterval(guardScheduler('checkBusinessGeneralChat', checkBusinessGeneralChat, { dedup: null }), 60000));
+        // Birthday calls: off until the owner turns them on in «Клієнти → Дзвінки».
+        schedulerIntervals.push(setInterval(guardScheduler('checkBirthdayCalls', checkBirthdayCalls, { dedup: null }), 10 * 60000));
         // Private previous-day attendance review tasks own durable source/date/owner idempotency.
         checkAttendanceReviewTasks().catch(err => log.error('Attendance review startup catch-up error', err));
         schedulerIntervals.push(setInterval(guardScheduler('checkAttendanceReviewTasks', checkAttendanceReviewTasks, { dedup: null }), 60000));

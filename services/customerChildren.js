@@ -593,7 +593,7 @@ async function applyCustomerChildrenEdit(client, { id, ctx, children, sourceKind
         if (row && customerChildContentKey(row) === customerChildContentKey(child)) continue;
         if (row) {
             const provenance = row.sourceKind === sourceKind
-                ? { previous_source_kind: row.sourcePayload.previous_source_kind, previous_source_payload: row.sourcePayload.previous_source_payload }
+                ? { previous_source_kind: row.sourcePayload.previous_source_kind, previous_source_payload: reviewedSourcePayload(row) }
                 : { previous_source_kind: row.sourceKind, previous_source_payload: row.sourcePayload };
             await client.query(
                 `UPDATE customer_children
@@ -617,6 +617,12 @@ async function applyCustomerChildrenEdit(client, { id, ctx, children, sourceKind
         });
         nextSortOrder += 1;
     }
+}
+
+/** A person has seen that the source dropped this child, so the mark must not return. */
+function reviewedSourcePayload(row) {
+    const previous = row.sourcePayload.previous_source_payload;
+    return row.sourcePayload.missing_in_source ? { ...jsonObject(previous, {}), missing_in_source: true } : previous;
 }
 
 const SOURCE_FIELDS = Object.freeze(['name', 'birthday', 'ageSnapshot', 'note']);
@@ -900,7 +906,8 @@ async function showHiddenCopies(client, { id, ctx, rows, listedOnly = false }) {
 
 /**
  * Marks a row whose child the source no longer lists. Rows deleted just before are
- * simply not found. A row is marked once: a card save clears the mark for good.
+ * simply not found. A row is marked once: a card save or a review answers the
+ * question until the source lists the child again.
  */
 async function markForReview(client, { id, ctx, row, sourceLeadId }) {
     const previous = jsonObject(row.sourcePayload.previous_source_payload, null);
@@ -931,8 +938,9 @@ async function updateEditedChild(client, { id, ctx, row, child }) {
     // A value erased in the lead does not erase it on a card people maintain.
     for (const field of SOURCE_FIELDS) after[field] = after[field] ?? before[field] ?? null;
     const { missing_in_source: marked, ...cardPayload } = row.sourcePayload;
+    const { missing_in_source: reviewed, ...previousPayload } = jsonObject(row.sourcePayload.previous_source_payload, {});
     if (marked) delete cardPayload.needs_review;
-    if (!marked && SOURCE_FIELDS.every(field => before[field] === after[field])) return;
+    if (!marked && !reviewed && SOURCE_FIELDS.every(field => before[field] === after[field])) return;
 
     const next = { ...row };
     for (const field of SOURCE_FIELDS) {
@@ -940,7 +948,7 @@ async function updateEditedChild(client, { id, ctx, row, child }) {
     }
     const payload = {
         ...cardPayload,
-        previous_source_payload: { ...jsonObject(row.sourcePayload.previous_source_payload, {}), source_child: after }
+        previous_source_payload: { ...previousPayload, source_child: after }
     };
     await updateSourceChild(client, { id, ctx, row, child: next, payload, sortOrder: row.sortOrder });
 }

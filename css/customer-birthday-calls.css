@@ -1,0 +1,230 @@
+/* «Клієнти → Дзвінки»: birthday call queue. */
+.std-tab[hidden] { display: none; }
+
+.bcalls {
+    display: grid;
+    gap: 16px;
+    margin-top: 12px;
+    color: var(--gray-800);
+}
+
+.bcalls h3 { margin: 0; font-size: 18px; }
+.bcalls p { margin: 0; }
+.bcalls ul { margin: 0; padding: 0; list-style: none; }
+
+.bcalls-note,
+.bcalls-item span,
+.bcalls-kid span,
+.bcalls-rows span,
+.bcalls-steps span,
+.bcalls-progress span {
+    color: var(--gray-500);
+    font-size: 14px;
+}
+
+.bcalls-chips,
+.bcalls-contact,
+.bcalls-other,
+.bcalls-progress,
+.bcalls-steps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.bcalls-progress { flex-wrap: nowrap; }
+.bcalls-progress progress { flex: 1; }
+
+.bcalls progress {
+    appearance: none;
+    height: .5rem;
+    border: 0;
+    border-radius: 1rem;
+    overflow: hidden;
+    background: var(--gray-200);
+}
+.bcalls progress::-webkit-progress-bar { background: var(--gray-200); }
+.bcalls progress::-webkit-progress-value { background: var(--primary); }
+.bcalls progress::-moz-progress-bar { background: var(--primary); }
+
+.bcalls-chip {
+    min-height: 44px;
+    padding: 8px 16px;
+    border: 1px solid var(--gray-300);
+    border-radius: 999px;
+    background: var(--white);
+    color: var(--gray-800);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.bcalls-chip[aria-pressed="true"],
+main.page-std .bcalls .bcalls-outcomes [aria-pressed="true"] {
+    border-color: var(--primary);
+    background: rgba(16, 185, 129, 0.14);
+}
+
+.bcalls-layout {
+    display: grid;
+    grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+.bcalls-layout.is-single { grid-template-columns: minmax(0, 1fr); }
+
+.bcalls-list {
+    display: grid;
+    gap: 8px;
+    max-height: 70vh;
+    overflow-y: auto;
+    padding: 2px;
+}
+
+.bcalls-item {
+    display: grid;
+    justify-items: start;
+    gap: 4px;
+    min-height: 44px;
+    padding: 12px;
+    border: 1px solid var(--gray-200);
+    border-radius: 12px;
+    background: var(--white);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.bcalls-item[aria-current="true"] { border-color: var(--primary); box-shadow: inset 4px 0 0 var(--primary); }
+
+.bcalls-card,
+.bcalls-section {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+    padding: 18px;
+    border: 1px solid var(--gray-200);
+    border-radius: 16px;
+    background: var(--white);
+    overflow-wrap: anywhere;
+}
+
+details.bcalls-section { display: block; padding: 6px 18px; }
+details.bcalls-section[open] { padding-bottom: 18px; }
+details.bcalls-section > * + * { margin-top: 8px; }
+.bcalls-empty { justify-items: center; padding: 36px 18px; text-align: center; }
+
+.bcalls-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bcalls-card h3 { font-size: 22px; outline: none; }
+
+.bcalls .bcalls-tag {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--gray-100);
+    color: var(--gray-700);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.bcalls .bcalls-warn { color: var(--gray-800); font-weight: 700; }
+.bcalls-dial { display: inline-flex; align-items: center; min-height: 48px; text-decoration: none; }
+
+.bcalls-link {
+    min-height: 44px;
+    padding: 0 8px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.bcalls-link:disabled { opacity: 0.5; cursor: default; }
+
+.bcalls-kid,
+.bcalls-rows li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--gray-200);
+}
+
+.bcalls-kid > div,
+.bcalls-rows li > div,
+.bcalls-rows label { display: grid; gap: 2px; min-width: 0; }
+
+.bcalls-hint {
+    display: grid;
+    gap: 4px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--gray-100);
+}
+
+.bcalls-answer,
+.bcalls-details { display: grid; gap: 12px; justify-items: start; }
+
+.bcalls-answer > div,
+.bcalls-details { width: 100%; }
+
+.bcalls-answer .bcalls-chips { margin: 8px 0; }
+
+.bcalls-outcomes {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+main.page-std .bcalls :is(.btn-page-primary, .btn-page-secondary) { min-height: 44px; }
+main.page-std .bcalls .bcalls-outcomes button { min-height: 48px; }
+
+.bcalls-field,
+.bcalls-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; }
+
+.bcalls input[type="date"],
+.bcalls input[type="number"] {
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--gray-300);
+    border-radius: 10px;
+    background: var(--white);
+    color: var(--gray-900);
+    font: inherit;
+    font-size: 16px;
+}
+
+.bcalls input[type="number"] { width: 90px; }
+.bcalls input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--primary); }
+
+.bcalls summary { min-height: 44px; line-height: 44px; font-weight: 700; cursor: pointer; }
+.bcalls-history li { padding: 4px 0; color: var(--gray-600); font-size: 14px; }
+
+.bcalls-question { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--gray-200); }
+
+.bcalls-big { font-size: 20px; }
+.bcalls-big b { font-size: 40px; }
+
+.bcalls-bars li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 6px 0; }
+.bcalls-bars progress { grid-column: 1 / -1; width: 100%; }
+
+.bcalls-steps { display: none; justify-content: space-between; }
+
+.bcalls :is(button, a, input, summary):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+@media (max-width: 900px) {
+    .bcalls-layout { grid-template-columns: minmax(0, 1fr); }
+    .bcalls-list { display: none; }
+    .bcalls-steps { display: flex; margin-bottom: 8px; }
+    .bcalls-outcomes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bcalls-dial { flex: 1 1 100%; justify-content: center; }
+}

@@ -2445,6 +2445,7 @@ function renderSelectedCustomerCard(customer = null) {
         syncBookingSelectedCustomerLayoutState(false);
         card.innerHTML = '';
         card.classList.add('hidden');
+        globalThis.BookingPartyChild?.reset();
         return;
     }
     card.__bookingSelectedCustomerContext = customer;
@@ -2473,6 +2474,7 @@ function renderSelectedCustomerCard(customer = null) {
         appendBookingKitchenContextToNotes(bookingSelectedCustomerContextFromCard(card), event.currentTarget || event.target);
     });
     bindBookingSelectedCustomerNoteToggles(card);
+    globalThis.BookingPartyChild?.mount(card, customer.id);
 }
 
 function bookingCustomerDateOnly(value) {
@@ -15421,6 +15423,7 @@ async function handleBookingSubmit(e) {
     try {
         if (leadSession !== AppState.leadConversionContext) return;
         const booking = buildBookingObject(formData, formData.program);
+        const partyAnswer = globalThis.BookingPartyChild?.answer(booking.customerId);
         if (leadSession?.leadId && Number(booking.customerId || 0) !== Number(leadSession.customerId || 0)) {
             const keep = await chooseLeadBookingAction('Залишити прив’язку ліда до вибраного клієнта?', [['yes', 'Залишити прив’язку']]);
             if (leadSession !== AppState.leadConversionContext) return;
@@ -15506,6 +15509,7 @@ async function handleBookingSubmit(e) {
                 if (updateResult?.conflictBookingId) revealHiddenBooking(updateResult.conflictBookingId);
                 unlockSubmitBtn(); return;
             }
+            globalThis.BookingPartyChild?.save(booking.id, partyAnswer);
             // Update stored updatedAt from server response
             if (editPath.kind === 'banquet_booking_set') {
                 AppState.editingBookingUpdatedAt = updateResult?.primaryBooking?.updatedAt || AppState.editingBookingUpdatedAt;
@@ -15743,6 +15747,7 @@ async function handleBookingSubmit(e) {
                 booking.id = createResult.id;
             }
             // History + Telegram handled by server
+            globalThis.BookingPartyChild?.save(booking.id, partyAnswer);
 
             const createdRecords = collectCreatedBookingRecords(createResult);
             const createdBookings = createdRecords.length

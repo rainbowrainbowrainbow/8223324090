@@ -1,7 +1,7 @@
 # Repeat sales: birthday call queue
 
-Status: concept chosen by the owner on 2026-12-28 ("Черга дзвінків"). Step 1 is done; the queue
-has no code yet.
+Status: concept chosen by the owner on 2026-12-28 ("Черга дзвінків"). The queue is
+built on `claude/repeat-sales-queue` and ships switched off. See "As built" at the end.
 
 ## Goal
 
@@ -157,8 +157,8 @@ Found by the third review of step 1 (not blocking it). Each starts with a failin
 
 Keep the child link in its own table and out of `services/booking.js` row
 mapping, `/api/bookings/detail/:id` and the booking detail modal. The booking
-form gains the "Чиє свято?" block, and create/update handlers save the link in
-the same transaction. No hash in `config/timelineProtectedSurface.js` should
+form gains the "Чиє свято?" block. The link is saved by its own request after the booking is
+saved, so the booking API and its payload do not change. No hash in `config/timelineProtectedSurface.js` should
 change. If one does, stop and ask the owner for exact approval.
 
 ## Out of scope
@@ -200,3 +200,38 @@ Integration tests on a disposable PostgreSQL database for every item above, the
 14 quick checks, `check:timeline-protected-surface` with unchanged hashes, real
 clicks at 390 px and desktop width in both themes, Full CI on the branch, and an
 independent reviewer.
+
+## As built
+
+- Migration 520 (tables only): `birthday_calls` (one row per child and birthday),
+  `birthday_call_events` (every attempt), `customer_call_optouts` (never call),
+  `booking_children` (whose party, or "not a birthday"). No settings are seeded, so 526 is not
+  used. `birthday_calls_enabled` and `birthday_calls_lead_days` (14-60, default 30) appear when
+  someone with `settings.advanced.manage` saves them on the screen.
+- Rules: `services/birthdayCalls.js`. Links: `services/bookingChildren.js`. Daily task:
+  `services/birthdayCallTasks.js`, from 09:00 Kyiv, one per day, unfinished ones are archived the
+  next day. API: `/api/customers/birthday-calls`.
+- Screen: "Клієнти → Дзвінки". While the switch is off the tab is visible only to people who can
+  turn it on, and they see the warm and cold counts first. "Чиє свято?" is hidden too.
+- A game zone visit is not a party (decided by the coordinator, easy to change): it does not take a
+  child out of the queue, is not credited to a call and does not make a family warm. The one place
+  for this rule is `partySql` in `services/birthdayCalls.js`. Bookings have no code for a visit, so
+  it is recognised by the program name, only when the name is nothing but the game zone (or room)
+  and a duration: "Ігрова зона, 2 години". Any other word makes it a party ("День народження в
+  ігровій зоні"), and so does a menu or another program attached to the booking.
+- Several cards with the same valid phone inside the Park are one family for the calls
+  (`services/customerFamily.js`): one card in the queue with a hint about the other one, one answer
+  for the same child, one conversation in the results. Links and records stay on card and child
+  ids, the cards are neither merged nor changed. The phone is only a safeguard.
+- A number on more than three active cards (the park's own number) or a stub of equal digits joins
+  nobody: each card is its own family and a refusal stays on it.
+- "Never call" belongs to the family. It is written on each of its current cards, also counts from
+  an archived card, and only "Дозволити дзвінки" lifts it. No answer does.
+- A failed "Чиє свято?" save never undoes the booking: the manager gets a message and can choose
+  again by editing the booking. Until then the queue asks whose party it is.
+- Any party the family books within 60 days is credited, including one marked "not a birthday".
+  A party that took place before the conversation is not, even when entered later.
+- Merging customer cards moves calls, attempts, opt-outs and links. An opt-out on either card wins.
+- Both Telegram messages to the team (7 days before and on the day) leave out "never call"
+  families, also while the calls are off.
+- Rollback: turn the switch off. If the code is reverted, keep the tables: nothing older reads them.

@@ -218,10 +218,16 @@ const MODES = {
         'tests/integration/customer-booking-metrics-postgres.test.js',
         'tests/integration/customer-birthday-segments-postgres.test.js',
         'tests/integration/customer-lead-business-isolation-postgres.test.js',
+        'tests/integration/children-review.integration.test.js',
+        'tests/integration/birthday-calls.integration.test.js',
         'tests/integration/customer-merge-preview-postgres.test.js',
         'tests/integration/customer-child-duplicates-postgres.test.js',
         'tests/integration/telegram-lead-capture-postgres.test.js',
         'tests/integration/customer-data-quality-postgres.test.js'
+    ],
+    'birthday-calls': [
+        'tests/integration/children-review.integration.test.js',
+        'tests/integration/birthday-calls.integration.test.js'
     ],
     'customer-data': [
         'tests/integration/customer-data-quality-postgres.test.js'

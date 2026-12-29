@@ -60,6 +60,11 @@ async function checkAttendanceReviewTasks() {
     return result;
 }
 
+async function checkBirthdayCalls() {
+    const result = await require('./birthdayCallTasks').runBirthdayCallTasks();
+    return result.created || result.archived ? result : skipSchedulerTracking();
+}
+
 const log = createLogger('Scheduler');
 const CUSTOMER_BIRTHDAY_TAGS_BACKFILL_SETTING_KEY = 'customer_birthday_tags_backfill_done';
 const CUSTOMER_TELEGRAM_ID_SQL = `NULLIF(BTRIM(COALESCE(
@@ -1007,6 +1012,7 @@ async function checkBirthdayGreetings() {
         const day = kyiv.getDate();
 
         const result = await queryCustomersByChildBirthday(month, day, { includeSpent: true });
+        result.rows = await require('./birthdayCalls').dropNeverCall(pool, result.rows);
 
         if (result.rows.length === 0) return;
 
@@ -1070,6 +1076,11 @@ async function checkBirthdayReminders() {
         const targetYear = futureDate.getFullYear();
         const targetDate = [targetYear, String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('-');
         const result = await queryCustomersByChildBirthday(month, day, { includeSpent: false, targetYear });
+        const birthdayCalls = require('./birthdayCalls');
+        const callSettings = await birthdayCalls.loadBirthdayCallSettings(pool);
+        result.rows = await birthdayCalls.dropNeverCall(pool, result.rows);
+        // With the calls on, the team already knows who booked, refused or must not be called.
+        if (callSettings.enabled) result.rows = await birthdayCalls.filterBirthdayReminder(pool, result.rows, { today: todayStr, leadDays: callSettings.leadDays });
 
         if (result.rows.length === 0) return;
 
@@ -2169,6 +2180,7 @@ module.exports = {
     checkCleaningTasks,
     checkGraduationOpsAutomation,
     checkAttendanceReviewTasks,
+    checkBirthdayCalls,
     checkBirthdayTagSync,
     classifyDigestSendFailure,
     buildDigestSendResult

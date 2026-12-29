@@ -317,6 +317,7 @@ async function runStartup({ flagValue, appUrl, omniMode = 'owner-false' } = {}) 
         'checkCleaningTasks',
         'checkGraduationOpsAutomation',
         'checkAttendanceReviewTasks',
+        'checkBirthdayCalls',
         'checkHrAutoClose',
         'checkHrNoShow',
         'checkBirthdayTagSync',

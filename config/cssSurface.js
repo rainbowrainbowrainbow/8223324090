@@ -232,6 +232,13 @@ const CSS_SURFACE = [
         reason: 'The window «У чат» of a booking, a customer and a product, linked directly by booking-summary.html, customers.html and programs.html.'
     },
     {
+        file: 'css/chat-album.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Photo albums, the media panel and the search filters, linked directly by chat.html.'
+    },
+    {
         file: 'css/chat-write.css',
         owner: 'chat',
         category: 'feature-shared',

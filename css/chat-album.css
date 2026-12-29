@@ -1,0 +1,390 @@
+/* Albums: the grid in a message, the chosen photos in the composer, «Медіа» and the search filters. */
+
+.chat-album {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 3px;
+    width: min(290px, 68vw);
+    overflow: hidden;
+    border-radius: 12px;
+    line-height: 0;
+}
+
+/* Three in a row, under the two bigger ones on top. */
+.chat-album-cell {
+    position: relative;
+    grid-column: span 2;
+    aspect-ratio: 1;
+    overflow: hidden;
+    background: var(--chat-surface-muted);
+}
+
+.chat-album-cell:nth-child(-n + 2) {
+    grid-column: span 3;
+}
+
+/* What is left of the last row is filled, so the grid has no holes. */
+.chat-album-cell:nth-child(3n):last-child {
+    grid-column: span 6;
+    aspect-ratio: 2;
+}
+
+.chat-album-cell:nth-child(3n):nth-last-child(2),
+.chat-album-cell:nth-child(3n):nth-last-child(2) + .chat-album-cell {
+    grid-column: span 3;
+}
+
+.chat-message.has-media .chat-album-cell .chat-attached-image,
+.chat-message.has-media.media-only .chat-album-cell .chat-attached-image,
+.chat-media-cell .chat-attached-image {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+    object-fit: cover;
+    cursor: zoom-in;
+}
+
+.chat-message.has-media .chat-album-cell .chat-attached-image.is-failed,
+.chat-media-cell .chat-attached-image.is-failed {
+    display: none;
+}
+
+.chat-message.has-media .chat-album-cell .chat-media-missing,
+.chat-media-cell .chat-media-missing {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    padding: 4px;
+    border: 0;
+    border-radius: 0;
+    font-size: 11px;
+    line-height: 1.2;
+    text-align: center;
+}
+
+.chat-album .chat-attached-image:focus-visible,
+.chat-media-cell .chat-attached-image:focus-visible {
+    outline: 3px solid var(--chat-accent);
+    outline-offset: -3px;
+}
+
+/* The caption takes the width of the photos and never stretches them. */
+.chat-message.media-album .chat-bubble {
+    width: fit-content;
+}
+
+.chat-message.media-album:not(.media-only) .chat-bubble > :is(.chat-bubble-content, .chat-own-line, .chat-reply-block, .chat-forwarded-badge) {
+    box-sizing: border-box;
+    max-width: min(290px, 68vw);
+}
+
+.chat-message.media-album:not(.media-only) .chat-album {
+    margin-bottom: 4px;
+}
+
+/* ---- the chosen photos in the composer ---- */
+.chat-album-strip {
+    display: flex;
+    flex: 1 1 auto;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px 2px;
+    overflow-x: auto;
+}
+
+.chat-album-strip-item {
+    position: relative;
+    flex: none;
+    width: 64px;
+    height: 64px;
+}
+
+.chat-album-strip-item img {
+    width: 100%;
+    height: 100%;
+    border-radius: 8px;
+    object-fit: cover;
+}
+
+/* The whole upper right quarter takes the touch, the mark itself stays small. */
+.chat-album-strip-remove {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: transparent;
+    font-size: 0;
+    cursor: pointer;
+}
+
+.chat-album-strip-remove::before {
+    content: "×";
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: rgba(15, 23, 42, 0.8);
+    color: #fff;
+    font: 700 16px/21px "Nunito", sans-serif;
+    text-align: center;
+}
+
+.chat-album-strip-add {
+    flex: none;
+    width: 64px;
+    height: 64px;
+    border: 1px dashed var(--chat-border);
+    border-radius: 8px;
+    background: var(--chat-surface);
+    color: var(--chat-text-muted);
+    font-size: 24px;
+    cursor: pointer;
+}
+
+.chat-album-strip-count {
+    flex: none;
+    color: var(--chat-text-muted);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.chat-album-strip button:focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: -2px;
+}
+
+/* ---- actions of the full-screen photo ---- */
+.chat-lightbox-actions {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    display: flex;
+    gap: 8px;
+}
+
+.chat-lightbox-action {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 22px;
+    background: rgba(40, 40, 40, 0.85);
+    color: #fff;
+    font: 600 14px "Nunito", sans-serif;
+    cursor: pointer;
+}
+
+/* ---- «Медіа» of the conversation ---- */
+#infoTab-media {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.chat-media-kinds {
+    display: flex;
+    flex: none;
+    gap: 6px;
+    padding: 10px 12px 6px;
+}
+
+.chat-media-kind {
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 0 6px;
+    border: 1px solid var(--chat-border);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.chat-media-kind[aria-pressed="true"] {
+    border-color: var(--chat-accent);
+    background: var(--chat-accent-soft);
+    font-weight: 700;
+}
+
+.chat-media-body {
+    flex: 1;
+    min-height: 0;
+    padding: 6px 12px 16px;
+    overflow-y: auto;
+}
+
+.chat-media-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+}
+
+.chat-media-cell {
+    display: block;
+    aspect-ratio: 1;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--chat-surface-muted);
+}
+
+.chat-media-cell--video {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.chat-media-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.chat-media-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-bottom: 1px solid var(--chat-border-soft);
+}
+
+.chat-media-main {
+    flex: 1;
+    min-width: 0;
+    padding: 9px 0;
+    color: var(--chat-text);
+    text-decoration: none;
+}
+
+.chat-media-name {
+    display: block;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-media-origin {
+    display: block;
+    color: var(--chat-text-muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.chat-media-jump {
+    flex: none;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--chat-accent);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.chat-media-note {
+    margin: 0;
+    padding: 20px 8px;
+    color: var(--chat-text-muted);
+    font-size: 14px;
+    text-align: center;
+}
+
+.chat-media-more {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 10px;
+    border: 1px solid var(--chat-border);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.chat-media-kinds button:focus-visible,
+.chat-media-body :is(button, a):focus-visible {
+    outline: 2px solid var(--chat-accent);
+    outline-offset: 2px;
+}
+
+/* Three tabs fit the narrow panel when each name stands under its picture. */
+.chat-info-tabs .chat-info-tab {
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+}
+
+/* ---- search filters ---- */
+.chat-search-filters {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--chat-border);
+    background: var(--chat-surface);
+}
+
+.chat-search-filters[hidden],
+.chat-search-days[hidden] {
+    display: none;
+}
+
+.chat-search-days {
+    display: flex;
+    flex: 1 1 100%;
+    gap: 12px;
+}
+
+.chat-search-filter {
+    flex: 1 1 130px;
+    min-width: 0;
+    max-width: 260px;
+    color: var(--chat-text-muted);
+    font-size: 12px;
+}
+
+/* 16px: an iPhone zooms the page into a smaller field. */
+.chat-search-filter :is(select, input) {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 2px;
+    padding: 0 10px;
+    border: 1px solid var(--chat-border);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 16px;
+}

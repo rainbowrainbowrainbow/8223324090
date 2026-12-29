@@ -9,7 +9,7 @@ const { JSDOM } = require('jsdom');
 const { parseMultipart } = require('./helpers/multipart-form');
 
 const ROOT = path.join(__dirname, '..');
-const SOURCES = ['js/ui.js', 'js/chat-outbox.js', 'js/chat-composer.js', 'js/chat-ui-helpers.js', 'js/chat-page.js']
+const SOURCES = ['js/ui.js', 'js/chat-outbox.js', 'js/chat-composer.js', 'js/chat-ui-helpers.js', 'js/chat-album.js', 'js/chat-page.js']
     .map((file) => ({ file, code: fs.readFileSync(path.join(ROOT, file), 'utf8') }));
 const chatHtml = fs.readFileSync(path.join(ROOT, 'chat.html'), 'utf8');
 

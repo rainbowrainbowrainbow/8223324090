@@ -1353,7 +1353,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         accessFixStream: 'S5',
         backendConsumers: [source('routes/chat.js', 'function canModerateChatMessages', { enforces: true })],
         frontendConsumers: [source('js/chat-page.js', "canAccess('chat.messages.moderate')", { enforces: true })],
-        apiConsumers: [api('routes/chat.js', "DELETE /api/chat/messages/:id (others' messages), PATCH /api/chat/messages/:id/important, announce-channel posts", null, 'Enforced by canModerateChatMessages.')],
+        apiConsumers: [api('routes/chat.js', "DELETE /api/chat/messages/:id and /photos/:name (others' messages), PATCH /api/chat/messages/:id/important, announce-channel posts", null, 'Enforced by canModerateChatMessages.')],
         notes: 'AC-20. Announce-channel posting is the separate chat.announcements.post right.'
     }),
     action({
@@ -1361,7 +1361,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         defaultRoles: ['creator', 'director', 'admin', 'senior_manager'], risk: 'high',
         accessFixStream: 'S5',
         backendConsumers: [source('services/chatAnnounceAccess.js', 'function canPostChatAnnouncements', { enforces: true })],
-        apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages, /upload, /schedule, /ephemeral and /poll, POST /api/chat/messages/:id/forward and /thread in announce channels', null, 'Enforced by canPostChatAnnouncements, again when a scheduled message is delivered; holders of chat.messages.moderate may also post.')],
+        apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages, /upload, /album-photos, /albums, /schedule, /ephemeral and /poll, POST /api/chat/messages/:id/forward and /thread in announce channels', null, 'Enforced by canPostChatAnnouncements, again when a scheduled message is delivered; holders of chat.messages.moderate may also post.')],
         notes: 'AC-20/AC-37. Replaces the senior_manager role literal; defaults keep who could post before (moderation holders plus senior_manager).'
     }),
     action({

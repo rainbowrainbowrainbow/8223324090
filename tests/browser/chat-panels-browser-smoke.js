@@ -222,7 +222,7 @@ async function runViewport(chromium, fixture, device) {
         await settle();
         assert.deepEqual([await shown(page, thread), await shown(page, panel)], [false, true], label + ': members replace the thread');
 
-        // 28. Both tabs whole, each with an icon and its label.
+        // 28. All tabs whole, each with an icon and its label.
         const tabs = await page.evaluate(() => {
             const box = document.querySelector('.chat-info-tabs').getBoundingClientRect();
             return [...document.querySelectorAll('.chat-info-tab')].map(tab => {
@@ -230,7 +230,7 @@ async function runViewport(chromium, fixture, device) {
                 return { text: tab.textContent.trim(), icon: !!tab.querySelector('svg').getClientRects().length, whole: r.left >= box.left && r.right <= box.right + 0.5 && tab.scrollWidth <= tab.clientWidth };
             });
         });
-        assert.deepEqual(tabs, ['Учасники', 'Нотатки'].map(text => ({ text, icon: true, whole: true })), label + ': tabs');
+        assert.deepEqual(tabs, ['Учасники', 'Нотатки', 'Медіа'].map(text => ({ text, icon: true, whole: true })), label + ': tabs');
         await shot(page, label + '-members');
 
         // 31. Removing a member moves nothing and updates the number in the header at once.
@@ -251,7 +251,7 @@ async function runViewport(chromium, fixture, device) {
         await settle();
         await shot(page, label + '-confirm');
         const during = await scrolled(page);
-        await page.locator('.confirm-overlay button').filter({ hasText: /Видалити|Так|Підтвердити/ }).last().click();
+        await page.locator('.confirm-overlay button').filter({ hasText: /Прибрати|Видалити|Так|Підтвердити/ }).last().click();
         await page.waitForFunction(() => document.querySelectorAll('.chat-info-member').length === 30);
         await settle();
         const after = await scrolled(page);

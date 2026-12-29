@@ -27,6 +27,7 @@
     <link rel="stylesheet" href="css/chat-event-cards.css?v=0.86.67">
     <link rel="stylesheet" href="css/chat-share-target.css?v=0.86.67">
     <link rel="stylesheet" href="css/chat-personal.css?v=0.86.67">
+    <link rel="stylesheet" href="css/chat-album.css?v=0.86.67">
     <link rel="stylesheet" href="css/pwa-hints.css?v=0.86.67">
     <link rel="stylesheet" href="css/dark-mode.css?v=0.86.67">
     <link rel="stylesheet" href="css/responsive.css?v=0.86.67">
@@ -188,6 +189,7 @@
                                 </button>
                                 <div class="chat-more-menu" id="chatMoreMenu" role="menu" aria-label="Ще" hidden>
                                     <button type="button" role="menuitem" data-chat-more-action="mute" id="chatMoreMute">Вимкнути сповіщення для цього чату</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="media">Медіа й файли</button>
                                     <button type="button" role="menuitem" data-chat-more-action="wallpaper">Фон чату</button>
                                     <button type="button" role="menuitem" data-chat-more-action="scheduled">Заплановані</button>
                                     <button type="button" role="menuitem" data-chat-more-action="saved">Збережені</button>
@@ -207,6 +209,7 @@
                         <span class="chat-search-bar-count" id="chatSearchMsgCount"></span>
                         <button type="button" class="chat-search-bar-close" id="chatSearchMsgClose" aria-label="Закрити пошук">&times;</button>
                     </div>
+                    <div class="chat-search-filters" id="chatSearchFilters" hidden></div>
                     <div class="chat-search-results" id="chatSearchResults" role="region" aria-label="Результати пошуку" hidden></div>
                     <div class="chat-event-header" id="chatEventHeader" hidden></div>
                     <div class="chat-personal-bar" id="chatPersonalBar" hidden></div>
@@ -258,7 +261,7 @@
                             <div class="chat-file-preview-content" id="chatFilePreviewContent"></div>
                             <button type="button" class="chat-reply-close" id="chatFilePreviewClose" aria-label="Прибрати файл">&times;</button>
                         </div>
-                        <input type="file" id="chatFileInput" style="display:none" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.mp3,.mp4,.ogg,.wav,.webm">
+                        <input type="file" id="chatFileInput" multiple style="display:none" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.mp3,.mp4,.ogg,.wav,.webm">
                         <!-- Long text: counter, limit error and the sender's choice to show it in full -->
                         <div class="chat-long-row" id="chatLongRow" hidden>
                             <label class="chat-keep-expanded" id="chatKeepExpandedLabel"><input type="checkbox" id="chatKeepExpanded"><span>Не згортати</span></label>
@@ -316,11 +319,13 @@
                     <div class="chat-info-tabs">
                         <button type="button" class="chat-info-tab active" data-tab="members" onclick="_switchInfoTab('members')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M15.5 4.7a3.5 3.5 0 0 1 0 6.6"/><path d="M17.5 14.3c2.4.7 4 2.7 4 5.7"/></svg><span>Учасники</span></button>
                         <button type="button" class="chat-info-tab" data-tab="notes" onclick="_switchInfoTab('notes')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><path d="M6 3H15l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M15 3v4h4"/><path d="M8.5 12h7"/><path d="M8.5 16h4.5"/></svg><span>Нотатки</span></button>
+                        <button type="button" class="chat-info-tab" data-tab="media" onclick="_switchInfoTab('media')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-4 4 4"/></svg><span>Медіа</span></button>
                     </div>
                     <div class="chat-info-tab-content" id="infoTab-members">
                         <div class="chat-info-panel-body" id="chatInfoPanelBody"></div>
                     </div>
                     <div class="chat-info-tab-content" id="infoTab-notes" style="display:none"></div>
+                    <div class="chat-info-tab-content" id="infoTab-media" style="display:none"></div>
                 </div>
 
                 <!-- Thread panel (slides from right) -->
@@ -408,6 +413,10 @@
                 </button>
             </div>
             <div class="chat-context-divider"></div>
+            <button type="button" class="chat-context-item chat-context-danger" data-action="delete-photo" style="display:none">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 9l6 6M15 9l-6 6"/></svg>
+                Видалити це фото
+            </button>
             <button type="button" class="chat-context-item chat-context-danger" data-action="delete">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                 Видалити
@@ -577,6 +586,9 @@
     <script src="js/team-announcements.js?v=0.86.67" defer></script>
     <script src="js/chat-personal-cards.js?v=0.86.67" defer></script>
     <script src="js/chat-daily-cards.js?v=0.86.67" defer></script>
+    <script src="js/chat-album.js?v=0.86.67" defer></script>
+    <script src="js/chat-media-panel.js?v=0.86.67" defer></script>
+    <script src="js/chat-search-filters.js?v=0.86.67" defer></script>
     <script src="js/chat-page.js?v=0.86.67" defer></script>
     <script src="js/ui.js?v=0.86.67"></script>
     <script src="js/alerts.js?v=0.86.67"></script>

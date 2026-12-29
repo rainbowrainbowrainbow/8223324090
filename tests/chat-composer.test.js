@@ -459,9 +459,9 @@ describe('composer layout: one row and a «+» menu', () => {
         assert.match(chatPage, /#chatEmojiToggle, #chatPlusWrap'\)\) return;/);
     });
 
-    it('one attachment per message: a new pick replaces the pending file', () => {
-        assert.match(chatPage, /_composerAttach\(_fileInput\.files\[0\]\)/);
-        assert.doesNotMatch(chatHtml, /id="chatFileInput"[^>]*multiple/);
+    it('several photos can be picked at once (the rules of an album: tests/chat-album.test.js)', () => {
+        assert.match(chatPage, /_composerAttach\(picked\)/);
+        assert.match(chatHtml, /id="chatFileInput"[^>]*multiple/);
     });
 });
 

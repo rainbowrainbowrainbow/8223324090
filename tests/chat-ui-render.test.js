@@ -10,6 +10,7 @@ const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const chatSource = read('js/chat-page.js');
 const uiSource = read('js/ui.js');
 const helpersSource = read('js/chat-ui-helpers.js');
+const albumSource = read('js/chat-album.js');
 const chatHtml = read('chat.html');
 
 function loadHooks() {
@@ -33,6 +34,7 @@ function loadHooks() {
     const context = dom.getInternalVMContext();
     vm.runInContext(uiSource, context, { filename: 'js/ui.js' });
     vm.runInContext(helpersSource, context, { filename: 'js/chat-ui-helpers.js' });
+    vm.runInContext(albumSource, context, { filename: 'js/chat-album.js' });
     vm.runInContext(chatSource, context, { filename: 'js/chat-page.js' });
     return { dom, hooks: window.__chatRenderSafetyHooks };
 }
@@ -111,8 +113,8 @@ describe('chat UI render fixes', () => {
 
     it('gives every channel panel tab an icon and a visible label', () => {
         const tabs = [...chatHtml.matchAll(/<button[^>]*class="chat-info-tab[ "][\s\S]*?<\/button>/g)].map((match) => match[0]);
-        assert.equal(tabs.length, 2);
-        ['Учасники', 'Нотатки'].forEach((label, i) => {
+        assert.equal(tabs.length, 3);
+        ['Учасники', 'Нотатки', 'Медіа'].forEach((label, i) => {
             assert.match(tabs[i], /<svg[^>]*aria-hidden="true"/);
             assert.ok(tabs[i].includes('<span>' + label + '</span>'), label);
         });

@@ -13,7 +13,7 @@ const {
     timelineBusinessContextSql
 } = require('./timelineBusinessScope');
 
-const { DEFAULT_BUSINESS_CONTEXT, companyGroup, ownNoticeGroup, refuseOtherCompany, sendsStandardNotices } = require('./outgoingCompany');
+const { DEFAULT_BUSINESS_CONTEXT, companyGroup, moveCompanyGroup, ownNoticeGroup, refuseOtherCompany, sendsStandardNotices } = require('./outgoingCompany');
 
 const log = createLogger('Telegram');
 
@@ -127,7 +127,7 @@ async function telegramRequest(method, body, options = {}) {
         return Promise.reject(err);
     }
 
-    return new Promise((resolve, reject) => {
+    const answer = await new Promise((resolve, reject) => {
         inFlightCount++;
         const data = body ? JSON.stringify(body) : '';
         const options = {
@@ -192,6 +192,12 @@ async function telegramRequest(method, body, options = {}) {
         if (body) req.write(data);
         req.end();
     });
+    // Telegram gives a group a new number when it becomes a supergroup. The group of a company follows it.
+    const movedTo = answer?.ok === false ? answer.parameters?.migrate_to_chat_id : null;
+    if (movedTo && !options.moved && /^send/.test(method) && await moveCompanyGroup(body.chat_id, movedTo, options.company)) {
+        return telegramRequest(method, { ...body, chat_id: String(movedTo), message_thread_id: undefined }, { ...options, moved: true });
+    }
+    return answer;
 }
 
 async function getConfiguredChatId() {

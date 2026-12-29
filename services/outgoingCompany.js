@@ -91,11 +91,39 @@ async function setCompanyGroup(db, company, value) {
             chat_id: target.chatId, ...(target.threadId ? { message_thread_id: target.threadId } : {}),
             text: `Сюди приходитимуть сповіщення CRM: ${BUSINESS_CONTEXTS[company].label}.`
         }, { company: await chatOwner(target.chatId, null) }).catch(() => null);
+        if (result?.parameters?.migrate_to_chat_id) {
+            throw groupError('Telegram змінив номер цієї групи. Напишіть у ній /menu, відкрийте налаштування знову й виберіть її ще раз.');
+        }
         if (!result?.ok) throw groupError('Бот не може писати в цю групу. Перевірте, чи його додано, і спробуйте ще раз.');
     }
     await db.query('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
         [companyGroupKey(company), value || '']);
     return target;
+}
+
+/** The group of a company got a new number from Telegram. False when it is not such a group or the number is taken. */
+async function moveCompanyGroup(oldChatId, newChatId, company) {
+    const target = parseTelegramAddress(`${newChatId}:`);
+    const groups = await companyGroups();
+    const moved = groups.find(group => group.chatId === String(oldChatId).trim());
+    if (!target) return false;
+    // Another message of the same company saved the number a moment ago.
+    if (!moved) return groups.some(group => group.company === company && group.chatId === target.chatId);
+    if (await isParkGroup(target.chatId) || groups.some(group => group !== moved && group.chatId === target.chatId)) {
+        log.warn('The new number of the group belongs to another company', { company: moved.company });
+        return false;
+    }
+    try {
+        await pool.query(`INSERT INTO telegram_known_chats (chat_id, title, type, updated_at)
+            SELECT $2::bigint, title, 'supergroup', NOW() FROM telegram_known_chats WHERE chat_id = $1::bigint ON CONFLICT (chat_id) DO NOTHING`,
+        [moved.chatId, target.chatId]);
+        await pool.query('UPDATE settings SET value = $2 WHERE key = $1', [companyGroupKey(moved.company), telegramAddressKey(target.chatId, null)]);
+    } catch (err) {
+        log.error('The new number of the group was not saved', { company: moved.company, code: err.code });
+        return false;
+    }
+    log.info('The group of a company got a new number', { company: moved.company });
+    return true;
 }
 
 async function listCompanyGroups() {
@@ -159,6 +187,6 @@ function ruleWritesToPark(company, actions) {
 }
 
 module.exports = {
-    DEFAULT_BUSINESS_CONTEXT, STANDARD_NOTICE_PAIRS, companyGroup, listCompanyGroups, ownNoticeGroup, setCompanyGroup, isParkGroup, isParkRule, isPersonalChat, refuseOtherCompany,
+    DEFAULT_BUSINESS_CONTEXT, PARK_GROUP_SETTINGS, STANDARD_NOTICE_PAIRS, companyGroup, listCompanyGroups, moveCompanyGroup, ownNoticeGroup, setCompanyGroup, isParkGroup, isParkRule, isPersonalChat, refuseOtherCompany,
     ruleActionWritesToPark, ruleWritesToPark, sendsStandardNotices
 };

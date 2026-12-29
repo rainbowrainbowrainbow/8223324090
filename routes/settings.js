@@ -88,7 +88,8 @@ const {
 
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireParkRecords } = require('../middleware/businessScopeGuard');
-const { ruleWritesToPark } = require('../services/outgoingCompany');
+const { PARK_GROUP_SETTINGS, ruleWritesToPark } = require('../services/outgoingCompany');
+const { parseTelegramAddress, refuseCompanyGroup } = require('../services/telegramDirectory');
 const { isSafeSettingReadKey } = require('../services/settingsAccessPolicy');
 const log = createLogger('Settings');
 const parkDarProductionAttestationLimiter = createWriteRateLimiter('park-dar-production-attestation', {
@@ -887,6 +888,7 @@ router.post('/settings', requireAction('settings.advanced.manage'), requireSetti
         if (typeof value !== 'string' || value.length > 1000) {
             return res.status(400).json({ error: 'Invalid setting value' });
         }
+        if (PARK_GROUP_SETTINGS.includes(key)) await refuseCompanyGroup(pool, parseTelegramAddress(value)?.chatId || value.trim());
         await pool.query(
             `INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2`,
             [key, value]
@@ -900,6 +902,7 @@ router.post('/settings', requireAction('settings.advanced.manage'), requireSetti
         });
         res.json({ success: true });
     } catch (err) {
+        if (err.statusCode === 400) return res.status(400).json({ error: err.message });
         res.status(500).json({ error: 'Internal server error' });
     }
 });

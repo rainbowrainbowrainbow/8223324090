@@ -73,4 +73,7 @@ Tests that expect `403` for a role the registry grants cite this id. Change it o
 4. A group of Park, a group of another company and a recipient of the poster are refused. The bot sends a test message
    before the choice is saved.
 5. The bot gives no work commands in the group of a company: those stay with the groups of Park.
-6. Rollback: choose the group of Park again, or revert the commit; the stored setting is then ignored.
+6. When Telegram gives the group a new number (it becomes a supergroup), the setting follows the number from the answer of
+   Telegram and the notice is sent again. A number of Park or of another company is never taken over. The general settings
+   refuse the group of a company as a group of Park.
+7. Rollback: choose the group of Park again, or revert the commit; the stored setting is then ignored.

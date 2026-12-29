@@ -16,6 +16,7 @@ const SECOND_GROUP = '-100800002';
 const OWN_GROUP = '-100800003';
 const sent = [];
 const blocked = new Set(); // groups where the bot may not write
+const moved = new Map(); // old number of a group -> the new one
 let f, telegram, request;
 
 // Everything the services write to api.telegram.org, whatever sender they use.
@@ -34,8 +35,10 @@ function answerTelegram(options, done) {
         }
         const response = new EventEmitter();
         done(response);
-        const ok = !blocked.has(sent.at(-1)?.chat);
-        response.emit('data', JSON.stringify(ok ? { ok, result: { message_id: sent.length } } : { ok, error_code: 403, description: 'bot was kicked' }));
+        const chat = sent.at(-1)?.chat;
+        const ok = !blocked.has(chat) && !moved.has(chat);
+        response.emit('data', JSON.stringify(moved.has(chat) ? { ok, error_code: 400, description: 'group chat was upgraded to a supergroup chat',
+            parameters: { migrate_to_chat_id: Number(moved.get(chat)) } } : ok ? { ok, result: { message_id: sent.length } } : { ok, error_code: 403, description: 'bot was kicked' }));
         response.emit('end');
     };
     return call;
@@ -308,6 +311,49 @@ test('the own group of a company takes its standard notices', async t => {
             assert.equal((await choose(company, null)).status, 200);
             assert.deepEqual((await notify(company)).chats, [PARK_GROUP], company);
         }
+    });
+
+    await t.test('a new number of the group is taken over and the notice is not lost', async () => {
+        const OLD = '-800021';
+        const NEW = '-100800021';
+        await db.query("INSERT INTO telegram_known_chats (chat_id, title, type) VALUES ($1, 'Synthetic moved', 'group')", [OLD]);
+        assert.equal((await choose('dar', `${OLD}:`)).status, 200);
+        moved.set(OLD, NEW);
+        assert.deepEqual((await notify('dar')).chats, [OLD, NEW]);
+        assert.equal(await stored('dar'), `${NEW}:`);
+        assert.equal((await db.query('SELECT title FROM telegram_known_chats WHERE chat_id = $1', [NEW])).rows[0].title, 'Synthetic moved');
+        assert.deepEqual((await notify('dar')).chats, [NEW], 'the next notice goes straight there');
+        // Two notices at the same moment: the second one finds the number already saved.
+        await db.query("UPDATE settings SET value = $1 WHERE key = 'telegram_directory_company_dar'", [`${OLD}:`]);
+        const both = await chatsOf(() => Promise.all([1, 2].map(() => telegram.sendTelegramMessage(PARK_GROUP, 'Synthetic', { company: 'dar', standardNotice: true }))));
+        assert.equal(both.chats.filter(chat => chat === NEW).length, 2);
+        const again = await choose('crm', `${OLD}:`);
+        assert.equal(again.status, 400);
+        assert.match(again.message, /змінив номер/);
+
+        // A number of Park or of another company is never taken over.
+        assert.equal((await choose('crm', `${TOPIC_GROUP}:9`)).status, 200);
+        for (const taken of [PARK_GROUP, NEW]) {
+            moved.set(TOPIC_GROUP, taken);
+            assert.equal((await notify('crm')).chats.includes(taken), false, taken);
+            assert.equal(await stored('crm'), `${TOPIC_GROUP}:9`);
+        }
+        // Only the groups of the companies follow a new number.
+        moved.set(PARK_GROUP, '-100800022');
+        assert.equal((await chatsOf(() => telegram.sendTelegramMessage(PARK_GROUP, 'Synthetic', { company: 'event_genix', retries: 1 }))).chats.includes('-100800022'), false);
+        moved.clear();
+        await choose('crm', null);
+    });
+
+    await t.test('the group of a company cannot become a group of Park in the settings', async () => {
+        for (const key of ['telegram_chat_id', 'auto_report_chat_id', 'backup_chat_id']) {
+            const { rows: [before] } = await db.query('SELECT value FROM settings WHERE key = $1', [key]);
+            const answer = await api(parkDirector, 'POST', '/api/settings', { key, value: '-100800021' }, 'event_genix');
+            assert.equal(answer.status, 400, `${key} ${JSON.stringify(answer.data)}`);
+            assert.match(answer.data.error, /іншої компанії/);
+            assert.equal((await db.query('SELECT value FROM settings WHERE key = $1', [key])).rows[0]?.value, before?.value);
+        }
+        assert.equal((await api(parkDirector, 'POST', '/api/settings', { key: 'telegram_chat_id', value: PARK_GROUP }, 'event_genix')).status, 200);
     });
 
     await t.test('a group that became a group of Park is not used for a company', async () => {

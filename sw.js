@@ -517,7 +517,8 @@ self.addEventListener('fetch', (event) => {
 // ==========================================
 // Android posts what the person shared to CHAT_SHARE_PATH. It waits on this device under its own
 // cache name (not cleared by a release or by the sign-in screen) until js/chat-share.js has the
-// chosen chat; that script removes it after sending or cancelling. Nothing is sent from here.
+// chosen chat; that script removes it after sending or cancelling, js/auth.js on sign-out.
+// Nothing is sent from here.
 
 const CHAT_SHARE_CACHE_NAME = 'genix-chat-share';
 const CHAT_SHARE_PATH = '/chat-share';
@@ -538,6 +539,9 @@ async function receiveChatShare(request) {
         };
         if (files.length || shared.title || shared.text || shared.url) {
             cache = await caches.open(CHAT_SHARE_CACHE_NAME);
+            // The account signed in now (js/auth.js bindSharedChatFiles); nobody else will be shown this.
+            const account = await cache.match(`${CHAT_SHARE_ENTRY_PATH}account`);
+            if (account) shared.owner = (await account.json()).id;
             // A file the chat cannot take is only named, never copied.
             await Promise.all(files.map((file, index) => (file.size > 0 && file.size <= CHAT_SHARE_MAX_FILE_BYTES
                 ? cache.put(prefix + index, new Response(file)) : null)));

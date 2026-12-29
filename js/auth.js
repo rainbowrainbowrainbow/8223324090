@@ -1151,7 +1151,64 @@ function logout() {
     window.dispatchEvent(new CustomEvent('crm:auth-cleared', { detail: { reason: 'logout' } }));
     clearAuthStorage({ revokeImpersonationRefresh: false, reason: 'logout' });
     clearPrivateClientCaches();
+    // Another tab signed out: it has deleted the shared files itself, or keeps them after an expired session.
+    if (typeof bindSharedChatFiles === 'function' && !crossTabLogoutInProgress) bindSharedChatFiles(null);
     showLoginScreen();
+}
+
+// What a phone shared into the chat (sw.js receiveChatShare, js/chat-share.js) waits on this device and
+// belongs to one account. This is the only place that decides whose it is:
+// - sign-out deletes everything;
+// - a sign-in, an opened chat and an expired session bind it to that account; files of another account
+//   are deleted, so the same person gets the photo back after an expired session and nobody else sees it;
+// - files shared while nobody was signed in go to the first person who signs in within 15 minutes.
+const CHAT_SHARE_CACHE = 'genix-chat-share';
+const CHAT_SHARE_ACCOUNT_PATH = '/__chat-share/account';
+const CHAT_SHARE_UNOWNED_TTL_MS = 15 * 60 * 1000;
+let chatShareBinding = Promise.resolve();
+
+/** null: signed out. Resolves to true when files of another account were just deleted. */
+function bindSharedChatFiles(userId, { reported = false } = {}) {
+    if (typeof caches === 'undefined') return Promise.resolve(false);
+    const signedOut = userId == null || userId === '';
+    // At once: the page may leave for the sign-in screen before the earlier steps are done.
+    if (signedOut) caches.delete(CHAT_SHARE_CACHE).catch(() => {});
+    chatShareBinding = chatShareBinding
+        .then(() => (signedOut ? caches.delete(CHAT_SHARE_CACHE).then(() => false) : claimSharedChatFiles(String(userId), reported)))
+        .catch((err) => {
+            console.error('[Auth] Shared files not bound:', err);
+            return false;
+        });
+    return chatShareBinding;
+}
+
+async function claimSharedChatFiles(userId, reported) {
+    const cache = await caches.open(CHAT_SHARE_CACHE);
+    const stored = await cache.match(CHAT_SHARE_ACCOUNT_PATH);
+    const account = stored ? await stored.json() : {};
+    let dropped = account.id === userId && account.dropped === true;
+    const entries = (await cache.keys()).map((request) => new URL(request.url).pathname);
+    for (const path of entries) {
+        const share = /^(\/__chat-share\/([0-9a-z]+)-[0-9a-z]+\/)meta$/.exec(path);
+        const description = share && await cache.match(path);
+        if (!description) continue;
+        const meta = await description.json();
+        if (meta.owner === userId) continue;
+        const recent = Date.now() - parseInt(share[2], 36) <= CHAT_SHARE_UNOWNED_TTL_MS;
+        if (!meta.owner && recent) {
+            await cache.put(path, new Response(JSON.stringify({ ...meta, owner: userId })));
+            continue;
+        }
+        // The description goes first: without it the rest is never shown.
+        await cache.delete(path);
+        await Promise.all(entries.filter((entry) => entry.startsWith(share[1])).map((entry) => cache.delete(entry)));
+        dropped = dropped || recent;
+    }
+    const next = { id: userId, dropped: dropped && !reported };
+    if (account.id !== next.id || (account.dropped === true) !== next.dropped) {
+        await cache.put(CHAT_SHARE_ACCOUNT_PATH, new Response(JSON.stringify(next)));
+    }
+    return dropped;
 }
 
 // Chat messages that are saved but not yet sent; the chat outbox (js/chat-outbox.js) keeps the count.
@@ -1417,6 +1474,16 @@ function clearImpersonationBackup(options = {}) {
     ].forEach(key => sessionStorage.removeItem(key));
 }
 
+// The session ended by itself: what waits on the phone stays for the same person only.
+function keepSharedChatFilesForLastAccount() {
+    // A newer sign-in decides itself.
+    if (localStorage.getItem(AUTH_LOGIN_INTENT_KEY)) return;
+    let last = null;
+    try { last = JSON.parse(localStorage.getItem(CONFIG.STORAGE.CURRENT_USER) || 'null'); } catch {}
+    const id = last?.id || last?.userId;
+    if (id) bindSharedChatFiles(id);
+}
+
 function clearAuthStorage(options = {}) {
     if (typeof window !== 'undefined') window.CrmBusinessContext?.clearTabPin?.();
     recordRedirectDiagnostic('auth-storage-clear', { storageClearReason: options.reason || 'auth-storage-clear' });
@@ -1425,6 +1492,7 @@ function clearAuthStorage(options = {}) {
     if (typeof setPermissionLifecycle === 'function') setPermissionLifecycle('idle');
     if (typeof AppState !== 'undefined' && AppState) AppState.currentUser = null;
     if (typeof resetAuthenticatedRuntimeReady === 'function') resetAuthenticatedRuntimeReady();
+    if (options.reason !== 'logout' && typeof keepSharedChatFilesForLastAccount === 'function') keepSharedChatFilesForLastAccount();
     localStorage.removeItem('pzp_token');
     localStorage.removeItem(AUTH_ACCESS_TOKEN_KEY);
     localStorage.removeItem(AUTH_REFRESH_TOKEN_KEY);
@@ -1465,6 +1533,8 @@ function rememberAuthSession(data = {}, options = {}) {
     } finally {
         endAuthTransition(transition);
     }
+    const accountId = data.user?.id || data.user?.userId;
+    if (accountId && typeof bindSharedChatFiles === 'function') bindSharedChatFiles(accountId);
     return true;
 }
 

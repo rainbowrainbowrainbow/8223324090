@@ -34,7 +34,7 @@ const { canViewTimelinePage } = require('../services/timelineContext');
 const { loadGameZoneAccess } = require('../services/gameZoneAccess');
 const { userBusinessModuleState } = require('../services/businessModuleRegistry');
 const { resolveCapability } = require('../services/accountAccessPolicy');
-const { canPostChatAnnouncements } = require('../services/chatAnnounceAccess');
+const { canPostChatAnnouncements, canPostToChannel } = require('../services/chatAnnounceAccess');
 const { keepUrgentMention } = require('../services/chatUrgentMentionAccess');
 
 const { requireAction, authenticateToken } = require('../middleware/auth');
@@ -594,6 +594,7 @@ router.get('/channels', async (req, res) => {
         const manageAll = canManageAllChatChannels(req.user);
         res.json(channels.filter(channel => allowed.has(Number(channel.id))).map(channel => ({
             ...channel,
+            canPost: canPostToChannel(req.user, channel),
             canManage: !isPrivateChatChannel(channel) && (manageAll || isChatChannelOwner(channel, userId))
         })));
     } catch (err) {
@@ -692,10 +693,8 @@ router.post('/channels/:id/messages', async (req, res) => {
         // v33.7.0: Announce mode — only admins can write
         const pool = require('../db').pool;
         const chAnnounce = await pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
-        if (chAnnounce.rows[0]?.is_announce === true) {
-            if (!canPostChatAnnouncements(req.user)) {
-                return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
-            }
+        if (!canPostToChannel(req.user, chAnnounce.rows[0])) {
+            return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
         }
 
         if (await respondIfChatBlocked(channelId, userId, res)) return;
@@ -787,7 +786,7 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
         if (existing) return await respondToUploadReplay(res, existing, channelId, req.file);
 
         const announce = await require('../db').pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
-        if (announce.rows[0]?.is_announce === true && !canPostChatAnnouncements(req.user)) {
+        if (!canPostToChannel(req.user, announce.rows[0])) {
             return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
         }
         if (await respondIfChatBlocked(channelId, userId, res)) return;

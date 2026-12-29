@@ -5,8 +5,9 @@
  * - Exactly once: the message keys come from the share id, and the chosen chat is written down
  *   before the first message is queued. A page closed halfway goes on with the same chat and the
  *   same keys, and the server keeps one copy per key.
- * - A share belongs to the first account that sees it; another account on this phone deletes it.
- * - It is deleted once its messages are in the chat outbox, on «Скасувати», or an hour later.
+ * - A share belongs to one account; js/auth.js bindSharedChatFiles decides whose it is and deletes it
+ *   on sign-out or when another account signs in.
+ * - It is deleted once its messages are in the chat outbox on the device, on «Скасувати», or an hour later.
  */
 (function (root, factory) {
     'use strict';
@@ -144,15 +145,33 @@
     }
 
     async function sendShare(chat, id, meta, files, channel) {
-        for (var entry of outboxEntries(id, meta, files)) await chat.queue(entry);
-        await removeShare(id);
-        // Not awaited: the messages are safe in the outbox, the window can close.
+        var entries = outboxEntries(id, meta, files);
+        for (var entry of entries) await chat.queue(entry);
+        var saved = chat.queueIsSaved();
+        if (saved) await removeShare(id);
+        // Not awaited: the messages are safe, the window can close.
         chat.deliver(channel);
+        if (!saved) removeOnceSent(chat, id, entries);
+    }
+
+    /**
+     * The phone has no room for the outbox, so it lives only as long as this page. The share stays
+     * until its messages have left the outbox; a reload before that sends them again under the same keys.
+     */
+    function removeOnceSent(chat, id, entries) {
+        var session = signOuts;
+        var timer = setInterval(function () {
+            if (session !== signOuts) { clearInterval(timer); return; }
+            if (entries.some(function (entry) { return chat.isQueued(entry.clientMessageId); })) return;
+            clearInterval(timer);
+            removeShare(id).catch(function (err) { console.error('[Chat share] Not removed:', err); });
+        }, 500);
     }
 
     // ---------- the window ----------
 
     var closeWindow = null; // closes the open window without an answer (sign-out)
+    var signOuts = 0; // work started before a sign-out must not show or delete anything after it
 
     function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -299,7 +318,7 @@
         async function loadChannels() {
             list.replaceChildren(el('div', 'chat-forward-note', 'Завантаження...'));
             try {
-                channels = (await chat.loadChannels()).filter(function (channel) { return channel.sendCapable !== false; });
+                channels = (await chat.loadChannels()).filter(function (channel) { return channel.canPost !== false; });
                 drawChannels();
             } catch (err) {
                 console.error('[Chat share] Chats not loaded:', err);
@@ -334,6 +353,15 @@
                     // Written down first: from here on the share can only go to this chat.
                     meta.target = { channelId: channel.id, caption: caption.value.trim() };
                     await writeMeta(id, meta);
+                } catch (err) {
+                    console.error('[Chat share] Choice not saved:', err);
+                    delete meta.target;
+                    sending = false;
+                    error.textContent = 'На телефоні немає місця. Звільніть трохи памʼяті й натисніть «Надіслати» ще раз.';
+                    refresh();
+                    return;
+                }
+                try {
                     await sendShare(chat, id, meta, good, channel);
                     finish('sent');
                 } catch (err) {
@@ -382,13 +410,10 @@
     // ---------- start ----------
 
     async function handle(chat, id) {
+        var session = signOuts;
         var meta = await readMeta(id);
         if (!meta) return true;
         if (meta.owner && meta.owner !== String(chat.userId)) { await removeShare(id); return true; }
-        if (!meta.owner) {
-            meta.owner = String(chat.userId);
-            await writeMeta(id, meta);
-        }
         var files = await readFiles(id, meta, chat.tooBig);
         if (meta.target) {
             // The page was closed between the choice and the outbox: finish the same sending.
@@ -397,6 +422,7 @@
             if (channel) { await sendShare(chat, id, meta, good, channel); return true; }
             delete meta.target;
         }
+        if (session !== signOuts) return false;
         return await askWhere(chat, id, meta, files) !== 'closed';
     }
 
@@ -421,6 +447,9 @@
             if (takeFailure() && typeof showNotification === 'function') {
                 showNotification('Не вдалося прийняти файли з телефона. Поділіться ними ще раз.', 'error');
             }
+            if (typeof bindSharedChatFiles === 'function' && await bindSharedChatFiles(chat.userId, { reported: true })) {
+                showNotification('Файли, якими поділилися з іншого акаунта, видалено. Якщо вони ваші, поділіться ними ще раз.', 'info');
+            }
             if (!(await waitingShares()).length) return;
             var locks = root.navigator && root.navigator.locks;
             // Two chat windows on one phone: the second waits, and finds nothing left to send.
@@ -433,12 +462,8 @@
 
     if (root.addEventListener) {
         root.addEventListener('crm:auth-cleared', function () {
-            if (!closeWindow) return;
-            closeWindow();
-            // Signing out is a decision too: nothing of this person stays on the phone.
-            waitingShares().then(function (shares) {
-                return Promise.all(shares.map(function (share) { return removeShare(share.id); }));
-            }).catch(function () {});
+            signOuts++;
+            if (closeWindow) closeWindow(); // js/auth.js logout deletes the files
         });
     }
 

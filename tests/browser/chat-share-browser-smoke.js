@@ -21,7 +21,8 @@ const PHONE = {
 const CHANNELS = [
     { id: 1, name: 'Загальний', type: 'group', unreadCount: 0, memberCount: 3, isDm: false, lastMessageAt: '2026-12-01T10:00:00Z' },
     { id: 2, name: 'Аніматори', type: 'group', unreadCount: 0, memberCount: 3, isDm: false, lastMessageAt: '2026-12-02T10:00:00Z' },
-    { id: 3, name: 'Лише читання', type: 'group', unreadCount: 0, memberCount: 3, isDm: false, sendCapable: false },
+    // canPost comes from routes/chat.js: tests/chat-announce-routes.test.js checks the real answer.
+    { id: 3, name: 'Лише оголошення', type: 'group', unreadCount: 0, memberCount: 3, isDm: false, canPost: false },
     ...Array.from({ length: 30 }, (_, index) => ({ id: 10 + index, name: `Свято ${index + 1}`, type: 'group', unreadCount: 0, memberCount: 2, isDm: false }))
 ];
 const photo = (name) => ({ name, mimeType: 'image/png', buffer: PICTURE });
@@ -50,6 +51,7 @@ async function serveChat(context, state) {
         if (pathname === '/api/chat/channels') return json(route, CHANNELS);
         const [, id, action] = /\/channels\/(\d+)\/(\w+)/.exec(pathname) || [];
         if (request.method() === 'POST' && ['upload', 'messages'].includes(action) && state.offline) return route.abort('failed');
+        if (action === 'upload' && state.refusal) return json(route, state.refusal, 403);
         if (action === 'upload') {
             const body = (request.postDataBuffer() || Buffer.alloc(0)).toString('utf8');
             const field = (name) => new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`).exec(body)?.[1];
@@ -93,7 +95,9 @@ async function shareFromPhone(page, { files = [], ...fields }) {
 }
 
 const kept = (page) => page.evaluate(async () => {
-    const names = (await (await caches.open('genix-chat-share')).keys()).map((request) => request.url);
+    // The note about the signed-in account is not somebody's file.
+    const names = (await (await caches.open('genix-chat-share')).keys()).map((request) => request.url)
+        .filter((url) => !url.endsWith('/__chat-share/account'));
     const outbox = await new Promise((resolve) => {
         const open = indexedDB.open('eg-chat-outbox', 1);
         open.onupgradeneeded = () => open.result.createObjectStore('items', { keyPath: 'key' });
@@ -270,15 +274,176 @@ async function interruptionsAndOtherPeople(browser, baseUrl) {
     await context.close();
 }
 
+/** Sign-in and sign-out by the real form, so every step a person takes is the one under test. */
+async function withAccounts(browser, baseUrl) {
+    const app = await openApp(browser, baseUrl, { loggedIn: false });
+    const { context, page, state } = app;
+    const people = {
+        olena: { id: 906, username: 'chat.app.qa', name: 'Chat App QA' },
+        taras: { id: 777, username: 'other.person', name: 'Other Person' }
+    };
+    const base = { role: 'admin', businessContexts: ['event_genix'], defaultBusinessContext: 'event_genix', activeBusinessContext: 'event_genix', pageAllowlist: ['/', '/chat', '/dashboard'] };
+    const user = () => ({ ...base, ...people[state.person] });
+    await context.route('**/api/auth/login', (route) => {
+        state.loggedIn = true;
+        return json(route, { user: user(), token: `t-${state.person}`, accessToken: `t-${state.person}`, refreshToken: `r-${state.person}` });
+    });
+    await context.route('**/api/auth/verify', (route) => (state.loggedIn ? json(route, { user: user() }) : json(route, { error: 'Access token required' }, 401)));
+    app.signIn = async (person) => {
+        state.person = person;
+        if (!await page.locator('#username').isVisible()) await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#username', { state: 'visible' });
+        await page.fill('#username', people[person].username);
+        await page.fill('#password', 'fixture');
+        await page.press('#password', 'Enter');
+        await page.waitForFunction((id) => JSON.parse(localStorage.getItem('pzp_current_user') || '{}').id === id, people[person].id);
+        await page.waitForSelector('#username', { state: 'hidden' });
+    };
+    app.openChat = async () => {
+        await page.goto(`${baseUrl}/chat?source=chat-app`, { waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('#chatInput:not([disabled])');
+        await page.waitForTimeout(700);
+    };
+    app.signOutOn = async (path) => {
+        await page.goto(baseUrl + path, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => typeof logout === 'function' && window.AppState?.currentUser);
+        state.loggedIn = false;
+        await page.evaluate(() => logout());
+        await page.waitForSelector('#username', { state: 'visible' });
+    };
+    return app;
+}
+
+async function signOutDeletesTheShare(browser, baseUrl) {
+    const { context, page, state, signIn, openChat, signOutOn } = await withAccounts(browser, baseUrl);
+    await signIn('olena');
+    // Olena leaves before the chat could show the window, then signs out on another page.
+    await context.route('**/api/auth/verify', async (route) => { await new Promise((resolve) => setTimeout(resolve, 3000)); return route.fallback(); }, { times: 1 });
+    await shareFromPhone(page, { files: [photo('Олена.png')] });
+    assert.ok(await kept(page) > 0);
+    await signOutOn('/dashboard');
+    await until(async () => await kept(page) === 0, 'sign-out on another page deletes the photo');
+    await signIn('taras');
+    await openChat();
+    assert.equal(await page.locator(DIALOG).count(), 0, 'the next person sees nothing');
+
+    // The window was open, the person went to another page and signed out there.
+    await shareFromPhone(page, { files: [photo('Тарас.png')] });
+    await page.waitForSelector('[data-share-to="2"]');
+    await signOutOn('/dashboard');
+    await until(async () => await kept(page) === 0, 'an undecided photo is deleted too');
+    assert.deepEqual(state.stored, []);
+    await context.close();
+}
+
+async function expiredSessionKeepsItForTheSamePerson(browser, baseUrl) {
+    const { context, page, state, signIn, openChat } = await withAccounts(browser, baseUrl);
+    const expire = async () => {
+        state.loggedIn = false;
+        await page.evaluate(() => { handleAuthError(new Response('', { status: 401 }), { refreshAttempted: true }); });
+        await page.waitForSelector('#username', { state: 'visible' });
+    };
+    await signIn('olena');
+    await shareFromPhone(page, { files: [photo('Олена.png')] });
+    await page.waitForSelector('[data-share-to="2"]');
+    await expire();
+    await signIn('olena');
+    await page.goto(`${baseUrl}/chat?source=chat-app`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.chat-share-photo[alt="Олена.png"]');
+
+    // The same again, but another person signs in, and the chat was never opened by Olena in between.
+    await expire();
+    await shareFromPhone(page, { files: [photo('після виходу сесії.png')] });
+    await page.waitForSelector('#username', { state: 'visible' });
+    await signIn('taras');
+    await until(async () => await kept(page) === 0, 'both photos are deleted at the sign-in of another person');
+    await openChat();
+    assert.equal(await page.locator(DIALOG).count(), 0);
+    assert.match(await page.locator('body').innerText(), /з іншого акаунта/, 'and the chat says why nothing came');
+    await context.close();
+}
+
+async function sharedWhileSignedOut(browser, baseUrl) {
+    const { context, page, signIn, openChat } = await withAccounts(browser, baseUrl);
+    const share = async (name, minutesAgo) => {
+        await shareFromPhone(page, { files: [photo(name)] });
+        await page.waitForSelector('#username', { state: 'visible' });
+        if (!minutesAgo) return;
+        await page.evaluate(async (at) => {
+            const cache = await caches.open('genix-chat-share');
+            for (const request of await cache.keys()) {
+                const path = new URL(request.url).pathname;
+                await cache.put(path.replace(/^\/__chat-share\/[0-9a-z]+-/, `/__chat-share/${at.toString(36)}-`), await cache.match(request));
+                await cache.delete(request);
+            }
+        }, Date.now() - minutesAgo * 60 * 1000);
+    };
+    // Nobody is signed in and nobody was: it goes to the person who signs in, for a quarter of an hour.
+    await share('давно.png', 20);
+    await signIn('taras');
+    await until(async () => await kept(page) === 0, 'an old photo of nobody is deleted');
+    await openChat();
+    assert.equal(await page.locator(DIALOG).count(), 0);
+    await context.close();
+}
+
+async function refusalSaysWhy(browser, baseUrl) {
+    const { context, page, state } = await openApp(browser, baseUrl);
+    state.refusal = { error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' };
+    await shareFromPhone(page, { files: [photo('а.png')] });
+    await page.waitForSelector('[data-share-to="2"]');
+    await pick(page, 2);
+    await page.tap('#chatShareOverlay .chat-modal-btn-primary');
+    await page.getByText('Цей канал тільки для оголошень').first().waitFor();
+    assert.equal(await page.getByText('Перевірте зʼєднання').count(), 0);
+    await context.close();
+}
+
+async function fullPhoneLosesNothing(browser, baseUrl) {
+    const { context, page, state } = await openApp(browser, baseUrl);
+    await context.addInitScript(() => {
+        IDBObjectStore.prototype.put = function () { throw new DOMException('full', 'QuotaExceededError'); };
+    });
+    await shareFromPhone(page, { files: [photo('a.png'), photo('b.png')] });
+    await page.waitForSelector('[data-share-to="2"]');
+    state.offline = true;
+    await pick(page, 2);
+    await page.tap('#chatShareOverlay .chat-modal-btn-primary');
+    await page.waitForSelector('.chat-message.is-outbox');
+    await page.waitForTimeout(700);
+    assert.ok(await kept(page) > 0, 'the photos stay while the queue is only in memory');
+    state.offline = false;
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await until(() => state.stored.length === 2, 'sent after the reload');
+    await until(async () => await kept(page) === 0, 'deleted once sent');
+    assert.deepEqual(state.stored.map((one) => [one.channelId, one.name]), [[2, 'a.png'], [2, 'b.png']]);
+
+    // Even the chosen chat cannot be written down: nothing is sent, nothing is lost, and the person knows why.
+    await shareFromPhone(page, { files: [photo('c.png')] });
+    await page.waitForSelector('[data-share-to="2"]');
+    await page.evaluate(() => { Cache.prototype.put = async () => { throw new DOMException('full', 'QuotaExceededError'); }; });
+    await pick(page, 2);
+    await page.tap('#chatShareOverlay .chat-modal-btn-primary');
+    await until(async () => /немає місця/.test(await page.locator('.chat-share-error').innerText()), 'the reason');
+    assert.ok(await kept(page) > 0);
+    assert.equal(state.stored.length, 2);
+    await context.close();
+}
+
 async function main() {
     const { chromium } = requirePlaywright();
     const { server, baseUrl } = await createStaticServer();
     const browser = await chromium.launch({ headless: process.env.CHAT_APP_SMOKE_HEADLESS !== 'false' });
     try {
-        for (const check of [photosReachTheChatOnce, textAndCancel, problemsAreExplained, signInKeepsThePhoto, interruptionsAndOtherPeople]) {
+        // Separate browser profiles, so the scenarios do not wait for each other.
+        const checks = [photosReachTheChatOnce, textAndCancel, problemsAreExplained, signInKeepsThePhoto, interruptionsAndOtherPeople,
+            signOutDeletesTheShare, expiredSessionKeepsItForTheSamePerson, sharedWhileSignedOut, refusalSaysWhy, fullPhoneLosesNothing];
+        const results = await Promise.allSettled(checks.map(async (check) => {
             await check(browser, baseUrl);
             console.log(`ok ${check.name}`);
-        }
+        }));
+        const failed = results.flatMap(({ reason }, index) => (reason ? [`${checks[index].name}: ${reason.stack}`] : []));
+        assert.deepEqual(failed, [], failed.join('\n'));
         console.log('Chat share smoke passed.');
     } finally {
         await browser.close();

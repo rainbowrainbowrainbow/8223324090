@@ -70,6 +70,7 @@ function startWorker({ failPut = () => false } = {}) {
     };
     return {
         network,
+        signedIn: (id) => { stores.set('genix-chat-share', new Map([['/__chat-share/account', new Response(JSON.stringify({ id }))]])); },
         kept: () => stores.get('genix-chat-share') || new Map(),
         activate: () => fire('activate', {}),
         clearPrivate: () => fire('message', { data: { type: 'CLEAR_PRIVATE_CACHES' } }),
@@ -109,6 +110,15 @@ describe('the worker receives a share', () => {
         assert.equal(meta.text, 'Привіт');
         assert.deepEqual(meta.files.map(({ name, size }) => [name, size]), [['a.jpg', 3], ['b.png', 4]]);
         assert.equal(worker.kept().size, 3);
+    });
+
+    it('writes down whose phone it was at that moment, if anybody was signed in', async () => {
+        const worker = startWorker();
+        await worker.share({ text: 'Привіт' });
+        assert.equal((await metaOf(worker)).owner, undefined);
+        worker.signedIn('906');
+        await worker.share({ text: 'Привіт' });
+        assert.equal((await metaOf(worker)).owner, '906');
     });
 
     it('names a too big file but does not copy it', async () => {

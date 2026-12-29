@@ -177,6 +177,7 @@ async function getChannels(userId, allowedChannelIds = null) {
     for (const ch of channels) {
         const row = result.rows.find(r => r.id === ch.id);
         ch.isDm = row.is_dm || false;
+        ch.isAnnounce = row.is_announce === true;
         ch.dmUserIds = row.dm_user_ids || null;
         ch.muted = row.muted || false;
         ch.mutedUntil = row.muted && !row.muted_forever ? row.muted_until : null;

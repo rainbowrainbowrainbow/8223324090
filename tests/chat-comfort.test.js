@@ -173,7 +173,7 @@ describe('mentions nobody looked at', () => {
             async query(sql, params) {
                 queries.push({ sql, params });
                 if (/FROM chat_mentions/.test(sql)) return { rows: [{ id: 14, channel_id: 1, seq: '4', thread_root_id: null }] };
-                if (/AS unread_count/.test(sql)) return { rows: [{ id: 1, name: 'А' }, { id: 2, name: 'Б' }] };
+                if (/AS unread_count/.test(sql)) return { rows: [{ id: 1, name: 'А', is_announce: true }, { id: 2, name: 'Б' }] };
                 return { rows: [] };
             }
         };
@@ -183,6 +183,7 @@ describe('mentions nobody looked at', () => {
         try {
             const list = await require('../services/chatService').getChannels(5);
             assert.deepEqual(list.map((ch) => ch.unreadMentions), [[{ id: 14, seq: 4, threadRootId: null }], []]);
+            assert.deepEqual(list.map((ch) => ch.isAnnounce), [true, false]);
             const asked = queries.filter((q) => /FROM chat_mentions/.test(q.sql));
             assert.equal(asked.length, 1);
             assert.deepEqual(asked[0].params, [5, [1, 2]]);

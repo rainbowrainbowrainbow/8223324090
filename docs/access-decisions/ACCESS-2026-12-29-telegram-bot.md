@@ -2,7 +2,7 @@
 
 - Area: Telegram bot of Park (`services/bot.js`, `routes/telegram.js`) · Severity: High
 - Red: no (access in code, pre-approved by the owner on 2026-12-28); no account, role or record of a real person is changed
-- Decided: 2026-12-29, by the coordinator as a prepared proposal; **not confirmed by the owner yet**, so the branch joins a release only after the owner's answer
+- Decided: 2026-12-29, by the owner: work commands are closed for people outside; the bot answers in the group of Park and to people with a linked Telegram
 - Source: implementation branch `claude/bot-commands-access`, on top of `claude/company-data-isolation`
 
 ## Decision
@@ -11,7 +11,7 @@
    Telegram number of the sender: the number recorded at the first contact, or the link confirmed in the CRM profile.
    A Telegram name counts only while no number is recorded, because a name can pass to another person.
 2. **What the person may do** is what the same account may do in Park in the CRM. No new right and no role list.
-3. **Where.** A private chat with the bot, or a group chosen in the CRM settings as a group of Park. Other groups get no records.
+3. **Where.** A private chat with the bot, or any group chosen in the CRM settings as a group of Park (`isParkGroup` in `services/outgoingCompany.js`). Other groups get no records.
 
 | Command or button | Needs |
 |---|---|
@@ -32,7 +32,7 @@
    (shared work tasks only) and the own events by `/today`. Money and changes always need the right of the person.
    Personal tasks are not shown in a group.
 5. **Unchanged:** `/start`, `/start cert_…`, `/start ctr_…`, `/cert`, `/menu`, `/help`, ratings, questions of guests,
-   task buttons (they already check the owner of the task) and the animator buttons (tied to their group).
+   the owner check of task buttons (the person is found by the rule of point 1) and the animator buttons (tied to their group).
 
 ## Who can see or do what
 

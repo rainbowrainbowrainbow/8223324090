@@ -1075,7 +1075,8 @@ async function dispatchDuePrintReminders(options = {}) {
             );
             chatId = tg.rows[0]?.telegram_chat_id || null;
         }
-        if (!chatId) chatId = await getConfiguredChatId();
+        // The common group belongs to Park.
+        if (!chatId && businessContext === DEFAULT_BUSINESS_CONTEXT) chatId = await getConfiguredChatId();
         if (!chatId) {
             await upsertAutomationState(query, context.quote.id, AUTOMATION_PRINT, {
                 bookingId: context.bookingId,
@@ -1098,7 +1099,7 @@ async function dispatchDuePrintReminders(options = {}) {
                 ? `PDF: ${artifactUrl}`
                 : 'Блокер: список дітей ще не заповнений, PDF не готовий.'
         ].join('\n');
-        await sendTelegramMessage(chatId, text, { silent: false });
+        await sendTelegramMessage(chatId, text, { company: businessContext, silent: false });
         await upsertAutomationState(query, context.quote.id, AUTOMATION_PRINT, {
             bookingId: context.bookingId,
             state: rosterReady ? 'sent' : 'blocked',

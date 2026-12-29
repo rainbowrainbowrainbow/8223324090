@@ -1,6 +1,7 @@
 'use strict';
 
 const { createCrmLocationConsoleTelegram } = require('./locationConsoleTelegramCrmAccess');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { isLocationConsoleCommand, isLocationConsoleCallback } = require('./locationConsoleTelegram');
 
 const botUsername = 'MySuperReport_bot';
@@ -17,8 +18,8 @@ function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, loca
     if (parkRozvagPilot && !/^\d{6,}:[A-Za-z0-9_-]+$/.test(pilotToken || '')) return null;
     // This webhook belongs to the legacy bot. The default transport can prefer the Omni inbox bot.
     const request = pilotToken
-        ? (method, payload) => telegramRequest(method, payload, { ownedToken: pilotToken })
-        : telegramRequest;
+        ? (method, payload) => telegramRequest(method, payload, { company: DEFAULT_BUSINESS_CONTEXT, ownedToken: pilotToken })
+        : (method, payload) => telegramRequest(method, payload, { company: DEFAULT_BUSINESS_CONTEXT });
 
 
     const handle = createCrmLocationConsoleTelegram({
@@ -46,7 +47,7 @@ function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, loca
         importer: stagingAudio.announcementImporter,
         isLibraryManager,
         sendAudio: typeof sendTelegramAudio === 'function' ? async (fields, file) => {
-            const response = await sendTelegramAudio(fields, file, pilotToken ? { ownedToken: pilotToken } : {});
+            const response = await sendTelegramAudio(fields, file, { company: DEFAULT_BUSINESS_CONTEXT, ...(pilotToken ? { ownedToken: pilotToken } : {}) });
             if (response?.ok !== true) throw new Error('Telegram console sendAudio was rejected.');
             return response.result;
         } : undefined,

@@ -1,6 +1,7 @@
 'use strict';
 
 const { DEFAULT_TASK_BUSINESS_CONTEXT } = require('./taskBusinessScope');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 
 const escapeText = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -43,7 +44,7 @@ async function sendParkTaskDigest(digest, { getConfiguredChatId, sendTelegramMes
     try {
         const chatId = await getConfiguredChatId();
         if (!chatId) return 'no_chat';
-        const result = await sendTelegramMessage(chatId, digest.text, { silent: false });
+        const result = await sendTelegramMessage(chatId, digest.text, { company: DEFAULT_BUSINESS_CONTEXT, silent: false });
         return result?.ok === true ? 'sent' : 'failed';
     } catch {
         return 'failed';

@@ -21,6 +21,7 @@ const {
 const { emitTaskAssignedToOwner } = require('./taskNotifications');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
 const { businessRecipientSql } = require('./businessUserAccess');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { logTaskActionEvent, TASK_ACTION_TYPES } = require('./taskActionHistory');
 const { isRoundTestTask } = require('./locationRoundTestMode');
 const { isTerminalStatus } = require('./taskAutomationPolicy');
@@ -404,6 +405,8 @@ async function sendTaskNotification(text, task, options = {}) {
         return { personalSent, groupSent: false, groupSkippedReason: 'personal_delivery_succeeded' };
     }
 
+    const company = task.business_context || task.businessContext || DEFAULT_BUSINESS_CONTEXT;
+    let result;
     const chatId = await getConfiguredChatId();
     if (!chatId) return { personalSent, groupSent: false, groupSkippedReason: 'group_chat_not_configured' };
 
@@ -427,10 +430,11 @@ async function sendTaskNotification(text, task, options = {}) {
             reply_markup: { inline_keyboard: buttons }
         };
         if (threadId) payload.message_thread_id = threadId;
-        await telegramRequest('sendMessage', payload);
+        result = await telegramRequest('sendMessage', payload, { company });
     } else {
-        await sendTelegramMessage(chatId, groupText);
+        result = await sendTelegramMessage(chatId, groupText, { company });
     }
+    if (result?.reason === 'other_company') return { personalSent, groupSent: false, groupSkippedReason: 'other_company' };
     return { personalSent, groupSent: true };
 }
 
@@ -459,9 +463,9 @@ async function sendPersonalNotification(text, task) {
                     text,
                     parse_mode: 'HTML',
                     reply_markup: { inline_keyboard: buttons }
-                });
+                }, { company: context || DEFAULT_BUSINESS_CONTEXT });
             } else {
-                await sendTelegramMessage(personalChatId, text);
+                await sendTelegramMessage(personalChatId, text, { company: context || DEFAULT_BUSINESS_CONTEXT });
             }
             return true;
         }

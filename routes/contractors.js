@@ -2,6 +2,7 @@
  * routes/contractors.js — Contractor CRUD + Leo v2: Ratings, Ghost Rate, Escalations (v18.4)
  */
 const router = require('express').Router();
+const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const crypto = require('crypto');
 const { pool } = require('../db');
 const { sendTelegramMessage } = require('../services/telegram');
@@ -409,7 +410,7 @@ router.post('/:id/test-message', async (req, res) => {
             + `Привіт, ${contractor.name}! Це тестове повідомлення від Event Genix.\n`
             + `Ваш зв'язок працює коректно ✅`;
 
-        const tgResult = await sendTelegramMessage(contractor.telegram_chat_id, text, { parse_mode: 'HTML' });
+        const tgResult = await sendTelegramMessage(contractor.telegram_chat_id, text, { company: DEFAULT_BUSINESS_CONTEXT, recipientCompany: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' });
         if (tgResult && tgResult.ok) {
             res.json({ success: true });
         } else {

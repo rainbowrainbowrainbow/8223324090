@@ -5,6 +5,7 @@
  * Modes: instant (default), 5min, 15min, 1hour
  */
 const { pool } = require('../db');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { sendTelegramMessage, getConfiguredChatId } = require('./telegram');
 const { createLogger } = require('../utils/logger');
 
@@ -37,7 +38,9 @@ async function getDigestMode() {
  * If mode is 'instant', sends immediately.
  * Otherwise, buffers and flushes at the configured interval.
  */
-async function queueNotification(text, bookingId, notificationType) {
+async function queueNotification(text, bookingId, notificationType, company) {
+    // The digest goes to the common group of Park.
+    if (company !== DEFAULT_BUSINESS_CONTEXT) return null;
     const mode = await getDigestMode();
 
     if (mode === 'instant') {
@@ -145,7 +148,7 @@ async function flushDigest() {
     }
 
     // Send grouped message
-    await sendTelegramMessage(chatId, digestText);
+    await sendTelegramMessage(chatId, digestText, { company: DEFAULT_BUSINESS_CONTEXT });
 
     // Mark as sent
     const ids = result.rows.map(r => r.id);

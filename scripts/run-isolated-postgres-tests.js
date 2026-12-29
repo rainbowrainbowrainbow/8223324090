@@ -97,11 +97,13 @@ const MODES = {
     'company-isolation': [
         'tests/integration/company-data-isolation.integration.test.js',
         'tests/integration/company-records-isolation.integration.test.js',
+        'tests/integration/outgoing-company.integration.test.js',
         'tests/integration/telegram-bot-access.integration.test.js'
     ],
     permissions: [
         'tests/integration/company-data-isolation.integration.test.js',
         'tests/integration/company-records-isolation.integration.test.js',
+        'tests/integration/outgoing-company.integration.test.js',
         'tests/integration/telegram-bot-access.integration.test.js',
         'tests/integration/private-data-visibility.integration.test.js',
         'tests/integration/permission-capabilities.integration.test.js',

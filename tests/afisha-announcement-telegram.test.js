@@ -16,7 +16,7 @@ test('Telegram sends to an explicit chat using plain text and only specifies a s
     await deliverTelegramAnnouncement({ ...recipient, threadId: 12 }, 'A & B', request);
     assert.deepEqual(requests[0], ['sendMessage', {
         chat_id: '-100123', text: 'A & B', link_preview_options: { is_disabled: true }
-    }, { businessContext: 'event_genix' }]);
+    }, { businessContext: 'event_genix', company: 'event_genix' }]);
     assert.equal(requests[1][1].message_thread_id, 12);
 });
 
@@ -84,7 +84,7 @@ test('default announcement transport uses the same operational bot token as anim
         return { ok: true, result: { message_id: 123 } };
     };
     assert.equal((await deliverTelegramAnnouncement(recipient, 'Afisha')).status, 'sent');
-    assert.deepEqual(requests[0].options, { ownedToken: 'unit-operational-token' });
+    assert.deepEqual(requests[0].options, { company: 'event_genix', ownedToken: 'unit-operational-token' });
     telegram.TELEGRAM_BOT_TOKEN = '';
     assert.equal((await deliverTelegramAnnouncement(recipient, 'Afisha')).status, 'failed');
     assert.equal(requests.length, 1);

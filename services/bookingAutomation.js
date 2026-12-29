@@ -227,10 +227,11 @@ async function executeTelegramGroup(action, booking) {
         log.warn('No Telegram chat configured, skipping group message');
         return;
     }
-    const result = await sendTelegramMessage(chatId, text, { parse_mode: 'HTML' });
+    const result = await sendTelegramMessage(chatId, text, { company: bookingBusinessContext(booking), parse_mode: 'HTML' });
     if (result && result.ok) {
         log.info(`Auto-telegram sent for booking ${booking.id}`);
     }
+    if (result?.reason === 'other_company') return false;
 }
 
 /**
@@ -275,7 +276,9 @@ async function executeNotifyContractor(action, booking, rule) {
         }
     };
 
-    const result = await telegramRequest('sendMessage', payload);
+    // The contractors are records of Park.
+    const result = await telegramRequest('sendMessage', payload,
+        { company: bookingBusinessContext(booking), recipientCompany: DEFAULT_BUSINESS_CONTEXT });
 
     if (result && result.ok) {
         // Log notification
@@ -288,6 +291,7 @@ async function executeNotifyContractor(action, booking, rule) {
     } else {
         log.warn(`Failed to notify contractor "${contractor.name}" for booking ${booking.id}`);
     }
+    if (result?.reason === 'other_company') return false;
 }
 
 /**
@@ -344,7 +348,7 @@ async function handleContractorCallback(action, bookingId, contractorId, callbac
             const notifText = action === 'ctr_accept'
                 ? `✅ <b>Підрядник ${contractorName}</b> прийняв замовлення для бронювання ${bookingId}`
                 : `❌ <b>Підрядник ${contractorName}</b> відхилив замовлення для бронювання ${bookingId}`;
-            await sendTelegramMessage(groupChatId, notifText, { parse_mode: 'HTML' });
+            await sendTelegramMessage(groupChatId, notifText, { company: await businessContextForBookingId(bookingId), parse_mode: 'HTML' });
         }
 
         // Log to history

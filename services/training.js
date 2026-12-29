@@ -3,6 +3,7 @@
  * Weekly Telegram prompts + summary to director
  */
 const { pool } = require('../db');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { sendTelegramMessage } = require('./telegram');
 const { createLogger } = require('../utils/logger');
 const { loadParkWorkParticipantIds } = require('./parkWorkModuleAccess');
@@ -48,7 +49,7 @@ async function sendWeeklyTrainingPrompts() {
         try {
             const message = `📚 <b>Навчання тижня #${week}</b>\n\nПривіт, ${s.name}! 👋\n\nНавчи мене чомусь новому про свою роботу. Поділись лайфхаком, правилом або порадою, яка допомагає тобі працювати краще.\n\n<i>Просто напиши відповідь у цей чат.</i>`;
 
-            await sendTelegramMessage(s.telegram_id, message);
+            await sendTelegramMessage(s.telegram_id, message, { company: DEFAULT_BUSINESS_CONTEXT });
 
             await pool.query(
                 `INSERT INTO training_prompts_sent (staff_id, telegram_id, week_number, year)
@@ -86,7 +87,7 @@ async function sendWeeklySummaryToDirector() {
     if (pendingResult.rows.length === 0) {
         await sendTelegramMessage(
             DIRECTOR_TELEGRAM_ID,
-            `📚 <b>Навчання тижня #${week}</b>\n\nНемає нових відповідей від персоналу цього тижня.`
+            `📚 <b>Навчання тижня #${week}</b>\n\nНемає нових відповідей від персоналу цього тижня.`, { company: DEFAULT_BUSINESS_CONTEXT }
         );
         return;
     }
@@ -121,7 +122,7 @@ async function sendWeeklySummaryToDirector() {
     summary += `\nПерегляд та рішення: /training на сайті`;
 
     try {
-        await sendTelegramMessage(DIRECTOR_TELEGRAM_ID, summary);
+        await sendTelegramMessage(DIRECTOR_TELEGRAM_ID, summary, { company: DEFAULT_BUSINESS_CONTEXT });
         log.info(`Weekly summary sent to director: ${pendingResult.rows.length} pending inputs`);
     } catch (err) {
         log.error('Failed to send weekly summary', err);

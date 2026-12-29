@@ -1,6 +1,7 @@
 'use strict';
 
 const { animatorTelegramRequest: operationalTelegramRequest } = require('./animator-telegram-approval');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { announcementDateRanges } = require('./afishaAnnouncementContent');
 
 const CONNECT_FAILURES = new Set(['ECIRCUITOPEN', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
@@ -23,7 +24,7 @@ async function deliverTelegramAnnouncement(recipient, text, options = {}) {
     try {
         const response = options.isPhoto
             ? await (options.sendPhoto || sendOperationalPhoto)(recipient, options.layout)
-            : await request('sendMessage', payload, { businessContext: recipient.businessContext });
+            : await request('sendMessage', payload, { businessContext: recipient.businessContext, company: recipient.businessContext || DEFAULT_BUSINESS_CONTEXT });
         if (response?.ok === true) {
             return { status: 'sent', messageId: response.result?.message_id ?? null };
         }
@@ -48,6 +49,7 @@ function sendOperationalPhoto(recipient, layout) {
     const { TELEGRAM_BOT_TOKEN, sendTelegramPhoto } = require('./telegram');
     if (!TELEGRAM_BOT_TOKEN) return { ok: false, description: 'No bot token configured' };
     return sendTelegramPhoto(recipient.chatId, layout.content, null, {
+        company: recipient.businessContext || DEFAULT_BUSINESS_CONTEXT,
         ownedToken: TELEGRAM_BOT_TOKEN, threadId: recipient.threadId,
         contentType: layout.content_type, silent: false
     });

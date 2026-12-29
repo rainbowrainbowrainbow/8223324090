@@ -5,18 +5,7 @@
 
 const { pool } = require('../db');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
-const { parseTelegramAddress } = require('./telegramDirectory');
-
-const PARK_GROUP_SETTINGS = ['telegram_animator_chat_id', 'telegram_directory_approval', 'telegram_directory_digest',
-    'telegram_directory_reminder', 'telegram_directory_certificate_batch'];
-
-async function isParkGroup(chatId) {
-    if (!(Number(chatId) < 0)) return false;
-    const { getConfiguredChatId } = require('./telegram');
-    if (String(await getConfiguredChatId()) === String(chatId)) return true;
-    const { rows } = await pool.query('SELECT value FROM settings WHERE key = ANY($1)', [PARK_GROUP_SETTINGS]);
-    return rows.some(({ value }) => (parseTelegramAddress(value)?.chatId || String(value)) === String(chatId));
-}
+const { isParkGroup } = require('./outgoingCompany');
 
 // The number of a Telegram account is permanent, its name is not. A name counts only
 // while no personal number is recorded for the CRM account.
@@ -75,4 +64,4 @@ async function loadTelegramWorkAccess({ chatId, senderId = null, username = null
     };
 }
 
-module.exports = { isParkGroup, loadTelegramWorkAccess };
+module.exports = { findAccounts, loadTelegramWorkAccess };

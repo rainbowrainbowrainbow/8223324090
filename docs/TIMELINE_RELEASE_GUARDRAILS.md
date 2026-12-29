@@ -7,7 +7,8 @@
 
 Сильні rails, які вже існують:
 - `package.json` є джерелом правди для `version` і `eventGenix.releaseLabel`.
-- `scripts/version-sync.js` синхронізує `package-lock.json`, HTML `?v=`, first-screen release text, latest changelog marker, `sw.js` cache names і `/api/version` contract.
+- `scripts/version-sync.js` синхронізує `package-lock.json`, first-screen release text, latest changelog marker, `sw.js` cache names і `/api/version` contract.
+- HTML `?v=` підставляє сервер (`middleware/versionedHtml.js`), у файлах сторінок стоїть `?v=__APP_VERSION__`.
 - `npm run check:version` ловить drift між локальними release markers.
 - `npm run version:smoke -- <live-url>` перевіряє production `/api/version` і login HTML.
 - `npm run check:service-worker-policy` тримає приватні CRM API поза offline cache.

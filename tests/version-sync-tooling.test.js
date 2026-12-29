@@ -6,8 +6,11 @@ const path = require('node:path');
 
 const {
     collectVersionedAssetFiles,
+    expectedAssetVersion,
+    replaceAssetVersions,
     shouldSkipVersionedAssetDir,
-    syncCheckboxStatusText
+    syncCheckboxStatusText,
+    versionedHtmlContractProblems
 } = require('../scripts/version-sync');
 
 function versionedAsset(ref, version) {
@@ -99,4 +102,35 @@ test('version sync rejects an incomplete marker pair instead of reporting a part
     ]) {
         assert.throws(() => syncCheckboxStatusText(onlyMarker, '1.0.1', 'Next patch'), /release package markers/);
     }
+});
+
+test('pages keep the token, scripts keep the number', () => {
+    const page = `<link href="${versionedAsset('css/a.css', '1.2.3')}"><script>load('${versionedAsset('/js/b.js', '1.2.2')}')</script>`;
+    const token = versionedAsset('', '__APP_VERSION__');
+    assert.equal(expectedAssetVersion('index.html', '1.2.4'), '__APP_VERSION__');
+    assert.equal(expectedAssetVersion('js/a.js', '1.2.4'), '1.2.4');
+
+    const synced = replaceAssetVersions(page, expectedAssetVersion('index.html', '1.2.4'));
+    assert.equal(synced.wrong, 2);
+    assert.equal(synced.text, `<link href="css/a.css${token}"><script>load('/js/b.js${token}')</script>`);
+    // A second run finds nothing, so a release leaves the pages alone.
+    assert.equal(replaceAssetVersions(synced.text, '__APP_VERSION__').wrong, 0);
+
+    // Nothing renders a script: the token there would reach the browser.
+    const script = replaceAssetVersions(`img.src = "/images/a.png${token}"`, expectedAssetVersion('js/a.js', '1.2.4'));
+    assert.equal(script.wrong, 1);
+    assert.equal(script.text, `img.src = "/images/a.png${versionedAsset('', '1.2.4')}"`);
+    // Other marks are not release numbers.
+    assert.equal(replaceAssetVersions(`<img src="a.png${versionedAsset('', 'brand-07')}">`, '__APP_VERSION__').total, 0);
+});
+
+test('version check rejects a server that can hand out a page past the version step', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const serve = 'app.use(versionedHtml.serveVersionedHtml(__dirname));';
+    const rootStatic = 'app.use(express.static(path.join(__dirname)));';
+    assert.deepEqual(versionedHtmlContractProblems(server), []);
+    assert.equal(versionedHtmlContractProblems(server.replace('versionedHtml.extendSendFile(app);', '')).length, 1);
+    assert.equal(versionedHtmlContractProblems(server.replace(serve, '')).length, 1);
+    assert.equal(versionedHtmlContractProblems(
+        server.replace(serve, '').replace(rootStatic, `${rootStatic}\n${serve}`)).length, 1);
 });

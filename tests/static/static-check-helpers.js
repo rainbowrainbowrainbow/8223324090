@@ -1,9 +1,12 @@
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
+const { renderVersionedHtml } = require('../../middleware/versionedHtml');
 
+// Pages are checked as the browser gets them: with the release number in the asset addresses.
 function readNormalizedText(filepath) {
-    return fs.readFileSync(filepath, 'utf8').replace(/\r\n?/g, '\n');
+    const text = fs.readFileSync(filepath, 'utf8').replace(/\r\n?/g, '\n');
+    return /\.html$/i.test(filepath) ? renderVersionedHtml(text) : text;
 }
 
 function createUiCheckContext({ root }) {

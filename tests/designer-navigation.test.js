@@ -4,9 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { renderVersionedHtml } = require('../middleware/versionedHtml');
 
 const ROOT = path.resolve(__dirname, '..');
-const DESIGNER_HTML = fs.readFileSync(path.join(ROOT, 'designer.html'), 'utf8');
+const DESIGNER_HTML = renderVersionedHtml(fs.readFileSync(path.join(ROOT, 'designer.html'), 'utf8'));
 const MATERIALS_JS = fs.readFileSync(path.join(ROOT, 'js/guidebook-materials.js'), 'utf8');
 const ART_HTML = fs.readFileSync(path.join(ROOT, 'art-director.html'), 'utf8');
 const DESIGNS_HTML = fs.readFileSync(path.join(ROOT, 'designs.html'), 'utf8');

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { renderVersionedHtml } = require('../middleware/versionedHtml');
 
 const repoRoot = path.resolve(__dirname, '..');
 const read = (...parts) => fs.readFileSync(path.join(repoRoot, ...parts), 'utf8');
@@ -26,7 +27,7 @@ test('booking drawer frontend sources do not contain mojibake markers', () => {
     assertCleanEncoding('js/booking.js', read('js', 'booking.js'));
     assertCleanEncoding('js/booking-form.js', read('js', 'booking-form.js'));
 
-    const html = read('index.html');
+    const html = renderVersionedHtml(read('index.html'));
     const start = html.indexOf('<aside id="bookingPanel"');
     const end = html.indexOf('</aside>', start);
     assert.ok(start >= 0, 'booking panel markup exists');
@@ -710,7 +711,7 @@ test('booking detail keeps canonical stale-banquet deposit visible and blocks or
 });
 
 test('booking drawer controls keep reliable hit targets and footer spacing', () => {
-    const html = read('index.html');
+    const html = renderVersionedHtml(read('index.html'));
     const bookingJs = read('js', 'booking.js');
     const appJs = read('js', 'app.js');
     const kitchenMenuImagesJs = read('js', 'kitchen-menu-images.js');

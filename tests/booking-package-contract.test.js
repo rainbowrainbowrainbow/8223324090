@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { renderVersionedHtml } = require('../middleware/versionedHtml');
 
 const {
     BOOKING_PACKAGE_SCHEMA_VERSION,
@@ -4555,7 +4556,7 @@ this.__setBookingClientMode = setBookingClientMode;`;
     assert.equal(dom.window.document.getElementById('bookingChangeCustomerBtn').classList.contains('hidden'), false);
 });
 test('booking workspace exposes adaptive event toggle, client, lead, kitchen, summary, and backend persistence', () => {
-    const html = read('index.html');
+    const html = renderVersionedHtml(read('index.html'));
     const bookingJs = read('js', 'booking.js');
     const bookingActivityScheduleJs = read('js', 'booking-activity-schedule.js');
     const bookingFormJs = read('js', 'booking-form.js');

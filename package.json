@@ -322,6 +322,8 @@
     "test:integration:chat-albums": "node scripts/run-isolated-postgres-tests.js chat-albums",
     "test:browser:chat-albums": "node scripts/run-isolated-postgres-tests.js chat-albums-browser",
     "test:integration:chat-multi-actions": "node scripts/run-isolated-postgres-tests.js chat-multi-actions",
+    "test:integration:chat-quiet-automatic": "node scripts/run-isolated-postgres-tests.js chat-quiet-automatic",
+    "test:browser:chat-quiet-automatic": "node scripts/run-isolated-postgres-tests.js chat-quiet-automatic-browser",
     "test:browser:chat-multi-actions": "node scripts/run-isolated-postgres-tests.js chat-multi-actions-browser",
     "clean-install:prepare": "node scripts/prepare-clean-install.js",
     "test:integration:clean-install:isolated": "node scripts/run-isolated-postgres-tests.js clean-install"

@@ -306,3 +306,20 @@ test('a server that answers the last try never shows the message', async () => {
         assert.equal(bar(), null);
     } finally { h.close(); }
 });
+
+test('automatic messages of shared chats leave the badge alone, a personal chat counts everything', async () => {
+    const h = harness();
+    try {
+        h.state.transport = async () => response(200, { total: 3, channels: { 1: 2, 2: 1 }, dmChannelIds: [2], mutedChannelIds: [] });
+        h.auth(); await settle();
+        const told = [];
+        h.w.showNotification = text => told.push(text);
+        const message = (id, channelId, extra) => ({ id, channelId, userId: 4, username: 'system', content: 'Synthetic', ...extra });
+        h.receive({ type: 'chat:message', payload: { channelId: 1, message: message(1, 1, { automatic: true }) } });
+        h.receive({ type: 'chat:message', payload: message(2, 1, { automatic: true }) });
+        assert.deepEqual([h.badge.textContent, told.length], ['3', 0]);
+        h.receive({ type: 'chat:message', payload: { channelId: 2, message: message(3, 2, { automatic: true }) } });
+        h.receive({ type: 'chat:message', payload: { channelId: 1, message: message(4, 1, {}) } });
+        assert.deepEqual([h.badge.textContent, told.length], ['5', 2]);
+    } finally { h.close(); }
+});

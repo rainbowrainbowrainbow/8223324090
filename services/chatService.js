@@ -15,6 +15,7 @@ const { attachPolls } = require('./chatPolls');
 const { canSeeCardMessage, limitedCardSql, visibleCardSql } = require('./chatCards/visibility');
 const { departmentLabel, staffPositionSql } = require('./staffPosition');
 const { mutedSql } = require('./chatMute');
+const { isAutomaticMessage, quietMessageSql } = require('./chatAutomatic');
 const { activeChatBlockSql } = require('./chatBlock');
 const { lockChatQueue, nextChatSeq } = require('./chatSeq');
 const { loadChatShiftStatus } = require('./chatShiftStatus');
@@ -24,7 +25,7 @@ const { mentionedLogins, mentionsShift, quotedPart, shortPersonName } = require(
 const log = createLogger('Chat');
 
 // Unread = messages after the member's read position that someone else wrote and
-// nobody deleted. `member` is the chat_channel_members alias, `userParam` the user.
+// nobody deleted, without the automatic ones of shared chats (chatAutomatic). `member` is the chat_channel_members alias, `userParam` the user.
 function unreadCountSql(member, userParam) {
     return `(SELECT COUNT(*) FROM chat_messages ur
             WHERE ur.channel_id = ${member}.channel_id
@@ -32,6 +33,7 @@ function unreadCountSql(member, userParam) {
               AND ur.deleted_at IS NULL
               AND ur.is_scheduled IS DISTINCT FROM TRUE
               AND ur.user_id <> ${userParam}
+              AND NOT ${quietMessageSql('ur', userParam)}
               AND ${visibleCardSql('ur', userParam)})`;
 }
 
@@ -102,6 +104,8 @@ function mapMessageRow(row) {
         replyAvatarUrl: quoteHidden ? null : row.reply_avatar_url || null,
         replyDeleted,
         isBot: row.is_bot || false,
+        // The pages leave it out of the sound and of the count, except in personal chats.
+        ...(isAutomaticMessage(row) ? { automatic: true } : {}),
         contentType: row.content_type || 'text',
         editedAt: row.edited_at || null,
         deletedAt: row.deleted_at || null,
@@ -1219,7 +1223,8 @@ async function deleteMessage(messageId, userId, canModerate) {
             FROM deleted WHERE root.id = deleted.thread_root_id
             RETURNING root.thread_reply_count
         )
-        SELECT deleted.*, (SELECT thread_reply_count FROM thread) AS thread_root_reply_count FROM deleted
+        SELECT deleted.*, (SELECT username FROM users WHERE id = deleted.user_id) AS username,
+               (SELECT thread_reply_count FROM thread) AS thread_root_reply_count FROM deleted
     `, [messageId, canModerate === true ? null : userId]);
     const deleted = result.rows[0] || null;
     await removeAlbumBlobs(pool, deleted);

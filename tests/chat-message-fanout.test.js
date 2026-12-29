@@ -200,6 +200,18 @@ describe('who is told about a new chat message', () => {
         });
     }
 
+    it('an automatic message is live for everybody and rings only for the people it mentions', async () => {
+        const { fanOutChatMessage } = require('../services/chatMessageFanout');
+        const message = stored(500, 1, { isBot: true, metadata: { card: { id: 1 } } });
+        const tell = extra => fanOutChatMessage({ via: 'card', channelId: 1, message, senderId: 0, ...extra });
+        await tell();
+        assert.deepEqual(log.splice(0), ['live chat:message to 1']);
+        await tell({ mentionedUserIds: [8] });
+        assert.deepEqual(log.splice(0), ['live chat:message to 1', 'push 1 from 0 User 1, mention 8', 'personal chat:mention to 8']);
+        await tell({ message: { ...message, metadata: { personalCard: { id: 1 } } }, onlyUserIds: [8] });
+        assert.deepEqual(log, ['personal chat:message to 8', 'push 1 from 0 User 1'], 'a card of the conversation «CRM» rings');
+    });
+
     for (const name of ['a normal message', 'a file', 'a forwarded file', 'a thread reply', 'a self-destruct message']) {
         it(`${name}: a repeated request tells nobody again`, async () => {
             duplicate = true;

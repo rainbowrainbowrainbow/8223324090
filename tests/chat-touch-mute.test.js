@@ -22,7 +22,7 @@ describe('own messages reach the author\'s other devices', () => {
     });
 
     it('own echoes never raise unread counts, badges or sounds', () => {
-        assert.match(chatPage, /if \(!isOwnMsg\) ch\.unreadCount/);
+        assert.match(chatPage, /if \(!isOwnMsg && !_isQuietMessage\(msg\)\) ch\.unreadCount/);
         assert.match(wsSource, /!isOwnChatMsg\) \{\s*_incrementChatBadge\(/);
     });
 });

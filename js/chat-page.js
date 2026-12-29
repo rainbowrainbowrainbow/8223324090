@@ -7106,6 +7106,7 @@
         // Load messages
         try {
             var messages = await _api('GET', '/channels/' + channel.id + '/messages');
+            if (sameChat() && _chatFeatureOn('openAtFirstUnread')) messages = await _withFirstUnread(channel.id, messages, openReadSeq, openUnread);
             if (!sameChat()) return;
             _showingCachedHistory = false;
             _renderMessages(messages || []);
@@ -8289,7 +8290,7 @@
         var holdView = _shouldHoldView(container, msg);
         container.insertBefore(msgEl, place);
         if (place) _regroup(place);
-        if (holdView) _noteNewWhileAway();
+        if (holdView) { if (!_isQuietMessage(msg)) _noteNewWhileAway(); }
         else container.scrollTop = container.scrollHeight;
 
         _addLinkPreviews(msgEl);
@@ -10009,13 +10010,13 @@
             // Delivered is not read: nobody is looking, or the person reads higher up.
             var openChannel = _findChannel(msg.channelId);
             if (openChannel && !isRepeat && _pendingReadSeq) {
-                openChannel.unreadCount = (Number(openChannel.unreadCount) || 0) + 1;
+                if (!_isQuietMessage(msg)) openChannel.unreadCount = (Number(openChannel.unreadCount) || 0) + 1;
                 _scheduleChannelsRender();
             }
         } else {
             var ch = _findChannel(msg.channelId);
             if (ch) {
-                if (!isOwnMsg) ch.unreadCount = (ch.unreadCount || 0) + 1;
+                if (!isOwnMsg && !_isQuietMessage(msg)) ch.unreadCount = (ch.unreadCount || 0) + 1;
                 _noteChannelLastMessage(msg);
                 _scheduleChannelsRender();
             } else {
@@ -10025,9 +10026,16 @@
             if (isOwnMsg) return;
         }
 
-        if (isRepeat) return;
+        if (isRepeat || _isQuietMessage(msg)) return;
         _soundIncoming(msg);
         _showIncomingNotice(msg.channelId, msg.id, false, msg.displayName || msg.username, Boolean(msg.metadata && msg.metadata.forwarded));
+    }
+
+    // Automatic messages of shared chats come without sound, banner and count (services/chatAutomatic.js).
+    function _isQuietMessage(msg) {
+        if (!msg || !msg.automatic) return false;
+        var ch = _findChannel(msg.channelId);
+        return !(ch && (ch.isDm || ch.type === 'assistant'));
     }
 
     // Only live deliveries, never history or catch-up. Keep private message text out of banners.
@@ -10391,7 +10399,7 @@
         if (payload.preview && typeof payload.preview === 'object') _applyChannelPreview(ch, payload.preview);
         else _scheduleChannelListRefresh();
         var othersMessage = payload.userId != null && String(payload.userId) !== String(_currentUserId);
-        if (othersMessage && ch.unreadCount > 0) {
+        if (othersMessage && ch.unreadCount > 0 && !_isQuietMessage(payload)) {
             if (payload.seq != null && ch.lastReadSeq != null) {
                 if (Number(payload.seq) > Number(ch.lastReadSeq)) ch.unreadCount -= 1;
             } else {
@@ -10910,14 +10918,30 @@
         _flushPendingRead();
     }
 
+    function _firstUnread(messages, readSeq) {
+        return (messages || []).find(function (m) {
+            return m && Number(m.seq) > readSeq && !m.deletedAt && !_isQuietMessage(m) && String(m.userId) !== String(_currentUserId);
+        });
+    }
+
+    // Many automatic messages may stand after the one a person wrote: the page goes back until it is there.
+    async function _withFirstUnread(channelId, messages, lastReadSeq, unreadCount) {
+        var readSeq = Number(lastReadSeq) || 0;
+        for (var pages = 0; pages < 5 && unreadCount && messages && messages.length && !_firstUnread(messages, readSeq)
+            && Number(messages[0].seq) > readSeq + 1; pages += 1) {
+            var older = await _api('GET', '/channels/' + channelId + '/messages?limit=100&before=' + messages[0].seq);
+            if (!older || !older.length) break;
+            messages = older.concat(messages);
+        }
+        return messages;
+    }
+
     // The divider stays where it was put until the conversation is opened again.
     function _placeUnreadDivider(messages, lastReadSeq, unreadCount) {
         var container = document.getElementById('chatMessages');
         if (!container || !unreadCount) return null;
         var readSeq = Number(lastReadSeq) || 0;
-        var first = (messages || []).find(function (m) {
-            return m && Number(m.seq) > readSeq && !m.deletedAt && String(m.userId) !== String(_currentUserId);
-        });
+        var first = _firstUnread(messages, readSeq);
         if (!first) return null;
         var el = container.querySelector('.chat-message[data-message-id="' + String(first.id).replace(/"/g, '') + '"]');
         if (!el) return null;

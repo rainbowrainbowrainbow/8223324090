@@ -6,6 +6,7 @@
  * Every way of sending calls it after its own transaction, and never for a repeated request.
  */
 const { createLogger } = require('../utils/logger');
+const { isAutomaticMessage } = require('./chatAutomatic');
 
 const log = createLogger('ChatMessageFanout');
 
@@ -58,8 +59,10 @@ async function fanOutChatMessage({ via, channelId, message, senderId, actor, men
     else broadcastToChannel(channelId, path.liveEvent || 'chat:message', payload, ...(path.skipsAuthor ? [String(senderId)] : []));
 
     const mentioned = path.storesMentions ? await storeMentions({ channelId, message, senderId }) : mentionedUserIds;
-    const pushTo = pushOnlyMentioned ? mentioned : onlyUserIds;
-    if (path.push && !(pushOnlyMentioned && !mentioned.length)) {
+    // An automatic message rings no phone, except for the people it mentions.
+    const onlyMentioned = pushOnlyMentioned || isAutomaticMessage(message);
+    const pushTo = onlyMentioned ? mentioned : onlyUserIds;
+    if (path.push && !(onlyMentioned && !mentioned.length)) {
         require('./chatPush').sendPushToChannel(channelId, senderId, message.displayName || message.username, message,
             { mentionedUserIds: mentioned, urgent: message.metadata?.urgentMention === true, ...(pushTo ? { onlyUserIds: pushTo } : {}) });
     }

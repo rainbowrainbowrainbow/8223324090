@@ -16,6 +16,7 @@ const {
 } = require('../services/chatUploadStorage');
 const { fanOutChatMessage } = require('../services/chatMessageFanout');
 const albums = require('../services/chatAlbums');
+const { isAutomaticMessage } = require('../services/chatAutomatic');
 const { FORWARD_MAX, copyMessage, forwardMessages } = require('../services/chatForwarding');
 const { MEDIA_KINDS, listChannelMedia } = require('../services/chatMediaList');
 const { getChatFeatures } = require('../config/chatPilot');
@@ -1549,6 +1550,7 @@ router.delete('/messages/:id', async (req, res) => {
             messageId: deleted.id,
             seq: deleted.seq,
             userId: deleted.user_id,
+            ...(isAutomaticMessage(deleted) ? { automatic: true } : {}),
             threadRootId: deleted.thread_root_id || null,
             threadReplyCount: deleted.thread_root_reply_count ?? null,
             preview

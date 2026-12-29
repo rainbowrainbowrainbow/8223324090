@@ -475,11 +475,15 @@ var ParkWS = (function () {
                 }));
                 // Update unread badge + show toast on non-chat pages.
                 // Own messages (sent from another device) are echoed too: never count them.
-                var chatMsgOwn = message.payload && message.payload.message;
+                // Some senders put the message itself into the event.
+                var chatMsgOwn = message.payload && (message.payload.message || message.payload);
                 var me = typeof AppState !== 'undefined' && AppState.currentUser;
                 var isOwnChatMsg = !!(chatMsgOwn && me && me.id != null && String(chatMsgOwn.userId) === String(me.id));
                 var chatMsgChannelId = message.payload && (message.payload.channelId != null
                     ? message.payload.channelId : (chatMsgOwn && chatMsgOwn.channelId));
+                // Automatic messages of shared chats come without sound, notice and count.
+                var isQuietChatMsg = !!(chatMsgOwn && chatMsgOwn.automatic) && !_chatState.dm.has(String(chatMsgChannelId));
+                if (isQuietChatMsg) break;
                 if (!_isChatPagePath(window.location.pathname) && !isOwnChatMsg) {
                     _incrementChatBadge(chatMsgChannelId);
                     _playIncomingChatSound(message.payload);

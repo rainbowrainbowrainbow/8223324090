@@ -3,6 +3,16 @@ const PUBLIC_STATIC_PAGE_EXCEPTIONS = [
         path: '/invite',
         owner: 'invite',
         reason: 'Invite/onboarding entrypoint must be reachable before a signed-in CRM session.'
+    },
+    {
+        path: '/round',
+        owner: 'tasks',
+        reason: 'Static shell without data: every read and action is checked by /api/location-rounds.'
+    },
+    {
+        path: '/round-settings',
+        owner: 'tasks',
+        reason: 'Static shell without data: every read and change is checked by /api/location-rounds.'
     }
 ];
 

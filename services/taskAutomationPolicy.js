@@ -3,6 +3,7 @@
 const { isPersonalTask } = require('../js/task-mode-policy');
 const { taskIsPersonalSql } = require('./taskModeSql');
 const { TASK_ACTION_TYPES } = require('./taskActionConstants');
+const { isRoundTestTask } = require('./locationRoundTestMode');
 
 const TASK_AUTOMATION_POLICY_VERSION = 'task_automation_policy_v1';
 const PARK_SCHEDULE_DEADLINE_SOURCE = 'park_schedule_deadline';
@@ -538,6 +539,10 @@ const CLOSED_TASK_HANDOVER = Object.freeze({ code: 'TASK_CLOSED_HANDOVER', messa
 
 /** The result of a closed task belongs to the person who had it, so nobody else may receive that task. */
 function assertTaskOpenForHandover(task) {
+    if (isRoundTestTask(task)) {
+        throw Object.assign(new Error('Це тестова задача обходу: передати її іншій людині не можна'),
+            { code: 'ROUND_TEST_TASK', statusCode: 409 });
+    }
     if (isTerminalOrArchived(task)) throw Object.assign(new Error(CLOSED_TASK_HANDOVER.message), CLOSED_TASK_HANDOVER);
 }
 

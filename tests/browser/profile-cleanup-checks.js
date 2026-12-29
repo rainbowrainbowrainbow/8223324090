@@ -117,12 +117,14 @@ async function verifySettings(page, origin, evidence) {
         assert.equal(await page.locator('#profileAvatarZoom, #profileAvatarPositionX, #profileAvatarPositionY').count(), 0);
         const save = page.locator('#profileAvatarUploadBtn:enabled');
         await save.scrollIntoViewIfNeeded();
+        const prepared = await page.locator('#profileAvatarFileMeta').innerText();
         const [uploaded] = await Promise.all([
             page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/profile/avatar/upload'
                 && response.request().method() === 'POST'),
             save.click()
         ]);
-        assert.ok(uploaded.ok());
+        // WebKit once delivered an empty file here (CI run 52420155579) although the preview was drawn: say what was prepared.
+        assert.ok(uploaded.ok(), uploaded.ok() ? '' : `avatar upload ${uploaded.status()}: ${await uploaded.text().catch(() => '')}; prepared: ${prepared}; sent: ${JSON.stringify(await uploaded.request().allHeaders().then(headers => headers['content-length'] || null).catch(() => null))}`);
         await headerAvatar.locator('img').waitFor();
         await page.reload();
         for (const avatar of [preview, headerAvatar]) {

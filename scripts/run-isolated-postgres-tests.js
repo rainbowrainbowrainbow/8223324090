@@ -170,6 +170,8 @@ const MODES = {
         'tests/integration/event-chat-backfill.integration.test.js',
         'tests/integration/chat-mention-ladder.integration.test.js',
         // Booking tasks share this CI step: the booking-task-rules mode is not run in CI.
+        'tests/integration/location-rounds.integration.test.js',
+        'tests/integration/location-rounds-test-mode.integration.test.js',
         'tests/integration/booking-task-rules-postgres.integration.test.js',
         'tests/integration/booking-shift-owner-postgres.integration.test.js',
         'tests/integration/task-outcomes-postgres.integration.test.js',
@@ -177,6 +179,11 @@ const MODES = {
         'tests/integration/automatic-task-repairs-postgres.integration.test.js',
         'tests/integration/recurring-task-recovery.integration.test.js'
     ],
+    'location-rounds': [
+        'tests/integration/location-rounds.integration.test.js',
+        'tests/integration/location-rounds-test-mode.integration.test.js'
+    ],
+    'location-rounds-browser': ['tests/browser/location-rounds-actual-app.js'],
     'chat-mention-ladder': ['tests/integration/chat-mention-ladder.integration.test.js'],
     'chat-guests': ['tests/integration/event-guest-chat.integration.test.js'],
     'chat-guests-browser': ['tests/browser/event-guest-chat-actual-app.js'],
@@ -885,6 +892,7 @@ async function runSuite(testDb, testFile, suiteMode) {
         RUN_MY_DAY_PARK_INTEGRATION: testFile.includes('my-day-park.integration') ? 'true' : 'false',
         RUN_MY_DAY_POSTGRES_INTEGRATION: testFile.includes('my-day-postgres.integration') ? 'true' : 'false',
         RUN_TASK_REMINDER_SOUND_INTEGRATION: testFile.includes('task-reminder-sound.integration') ? 'true' : 'false',
+        RUN_LOCATION_ROUNDS_INTEGRATION: testFile.includes('integration/location-rounds') ? 'true' : 'false',
         RUN_CHAT_MENTION_LADDER_INTEGRATION: testFile.includes('chat-mention-ladder.integration') ? 'true' : 'false',
         RUN_EVENT_CHAT_BACKFILL_INTEGRATION: testFile.includes('event-chat-backfill.integration') ? 'true' : 'false',
         RUN_TELEGRAM_CRM_FULLSTACK: testFile.includes('telegram-crm-fullstack.integration') ? 'true' : 'false',

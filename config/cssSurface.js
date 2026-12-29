@@ -548,6 +548,13 @@ const CSS_SURFACE = [
         reason: 'Park profile navigation, task cards and responsive disclosures.'
     },
     {
+        file: 'css/location-round.css',
+        owner: 'tasks',
+        category: 'shared',
+        status: 'active',
+        reason: 'Location round card, QR scan page and round settings.'
+    },
+    {
         file: 'css/global-task-timer.css',
         owner: 'tasks-my-day-time',
         category: 'feature-shared',

@@ -18,6 +18,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
+const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { canUseAction, pageCapabilityDecision, requireAction, requirePageCapability, authenticateToken } = require('../middleware/auth');
 const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
@@ -334,7 +335,7 @@ router.get('/overview', async (req, res) => {
                 COUNT(*) FILTER (WHERE ${overdueTaskSql('t', '$2::date')}) AS overdue,
                 COUNT(*) FILTER (WHERE ${activeTaskSql('t')} AND (${taskWorkloadDateSql('t', '$2::date')}) = $2::date) AS due_today,
                 COUNT(*) AS total
-                FROM tasks t`, [monthStart, today])
+                FROM tasks t WHERE ${notRoundTestSql('t')}`, [monthStart, today])
         ]);
 
         const kpi = {
@@ -402,7 +403,7 @@ router.get('/workers', async (req, res) => {
         const [lastTasks, lastBookings, lastHistory] = await Promise.all([
             pool.query(`
                 SELECT assigned_to AS name, MAX(updated_at) AS last_activity
-                FROM tasks WHERE assigned_to IS NOT NULL
+                FROM tasks WHERE assigned_to IS NOT NULL AND ${notRoundTestSql('tasks')}
                 GROUP BY assigned_to
             `).catch(() => ({ rows: [] })),
             pool.query(`
@@ -853,7 +854,7 @@ router.get('/tasks', async (req, res) => {
     try {
         const { assignee, status } = req.query;
         const today = formatDateISO(getKyivNow());
-        const conditions = [];
+        const conditions = [notRoundTestSql('t')];
         const params = [];
 
         if (assignee) {
@@ -867,7 +868,7 @@ router.get('/tasks', async (req, res) => {
             conditions.push(activeTaskSql('t'));
         }
 
-        const where = conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : '';
+        const where = 'WHERE ' + conditions.join(' AND ');
         params.push(today);
         const overdueSql = overdueTaskSql('t', `$${params.length}::date`);
         const result = await pool.query(
@@ -1021,7 +1022,7 @@ router.get('/briefing', async (req, res) => {
             pool.query(`
                 SELECT id, title, status, priority, assigned_to, date, deadline
                 FROM tasks
-                WHERE archived_at IS NULL
+                WHERE archived_at IS NULL AND ${notRoundTestSql('tasks')}
                   AND (
                     ${activeTaskSql('tasks')}
                     OR (${taskCompletedSql('tasks')} AND ((date >= $1 AND date <= $2) OR (deadline::date >= $1::date AND deadline::date <= $2::date)))
@@ -1236,7 +1237,7 @@ router.get('/operations/today', async (req, res) => {
                     business_context
                 FROM tasks
                 WHERE COALESCE(status, 'todo') NOT IN ('done', 'completed', 'cancelled', 'archived')
-                  AND archived_at IS NULL
+                  AND archived_at IS NULL AND ${notRoundTestSql('tasks')}
                   AND (
                     (${taskSafeDateSql('tasks.date')}) = $1::date
                     OR $1::date BETWEEN (${taskPeriodStartSql('tasks')}) AND (${taskPeriodEndSql('tasks')})

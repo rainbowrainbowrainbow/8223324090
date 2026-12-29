@@ -30,6 +30,7 @@ const MODES = {
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js'
     ],
+    'automatic-task-repairs': ['tests/integration/automatic-task-repairs-postgres.integration.test.js'],
     'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
     'lead-booking-browser': ['tests/browser/lead-booking-handoff.test.js'],
     'booking-day-task-browser': ['tests/browser/booking-day-task-actual-app.test.js'],
@@ -45,6 +46,7 @@ const MODES = {
     'frontline-pilot-isolation': ['tests/integration/frontline-pilot-isolation.integration.test.js'],
     'park-chat-browser': ['tests/browser/park-chat-private-uploads.js'],
     'task-outcome-chat-browser': ['tests/browser/task-outcome-chat-actual-app.js'],
+    'roadmap-browser': ['tests/browser/roadmap-profile-menu-actual-app.js'],
     'chat-recipient-browser': ['tests/browser/chat-recipient-actual-app.js'],
     'work-readiness': ['tests/integration/work-readiness-workflow.test.js'],
     'park-chat': ['tests/integration/park-chat-workflow.test.js'],
@@ -171,7 +173,9 @@ const MODES = {
         'tests/integration/booking-task-rules-postgres.integration.test.js',
         'tests/integration/booking-shift-owner-postgres.integration.test.js',
         'tests/integration/task-outcomes-postgres.integration.test.js',
-        'tests/integration/task-outcome-chat-postgres.integration.test.js'
+        'tests/integration/task-outcome-chat-postgres.integration.test.js',
+        'tests/integration/automatic-task-repairs-postgres.integration.test.js',
+        'tests/integration/recurring-task-recovery.integration.test.js'
     ],
     'chat-mention-ladder': ['tests/integration/chat-mention-ladder.integration.test.js'],
     'chat-guests': ['tests/integration/event-guest-chat.integration.test.js'],

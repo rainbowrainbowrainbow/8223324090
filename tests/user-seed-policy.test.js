@@ -1,5 +1,8 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const {
     isProductionLikeEnv,
     getDevSeedUser,
@@ -103,5 +106,35 @@ describe('user seed policy', () => {
         assert.match(LOGIN_IDENTITY_WHERE_SQL, /u\.username/);
         assert.match(LOGIN_IDENTITY_WHERE_SQL, /u\.login_aliases/);
         assert.match(LOGIN_IDENTITY_WHERE_SQL, /unnest/);
+    });
+});
+
+describe('public repository credential guard', () => {
+    const root = path.resolve(__dirname, '..');
+
+    // Report locations only: a failing run must not print the secret into public CI logs.
+    function trackedMatches(pattern) {
+        const result = spawnSync('git', ['grep', '-nIE', '-e', pattern], {
+            cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024
+        });
+        assert.ok(result.status === 0 || result.status === 1, `git grep failed: ${result.stderr}`);
+        return result.stdout.split('\n').filter(Boolean).map(line => line.split(':').slice(0, 2).join(':'));
+    }
+
+    it('keeps Telegram bot tokens and OpenRouter keys out of tracked files', () => {
+        assert.deepEqual(trackedMatches('[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}'), []);
+        assert.deepEqual(trackedMatches('sk-or-v1-[A-Za-z0-9]{20,}'), []);
+    });
+
+    it('keeps literal login passwords out of database bootstrap code', () => {
+        const files = ['db/index.js', 'db/userSeedPolicy.js', 'db/migrate.js',
+            ...fs.readdirSync(path.join(root, 'db', 'migrations')).map(file => `db/migrations/${file}`)];
+        const literalPassword = /\bpassword['"]?\s*:\s*['"`][^'"`]+['"`]|bcrypt\.hash(?:Sync)?\(\s*['"`]/;
+        const usableBcryptHash = /\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}/;
+        const offenders = files.filter(file => {
+            const source = fs.readFileSync(path.join(root, file), 'utf8');
+            return literalPassword.test(source) || usableBcryptHash.test(source);
+        });
+        assert.deepEqual(offenders, []);
     });
 });

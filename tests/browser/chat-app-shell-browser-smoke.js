@@ -415,14 +415,19 @@ async function checkColleague(browser, baseUrl, size, inApp) {
     await assertCard(['Написати', 'Задачі', 'Профіль'], 'CRM mode');
     await page.click('[data-profile-user]');
     await page.waitForURL(/\/profile\?/);
-    await page.waitForSelector('.profile-secondary-tabs');
+    // The section tabs belong to the own profile only and at most flash here; the name in the card is what stays.
+    const colleagueName = page.locator('.profile-identity-copy h1', { hasText: COLLEAGUE.displayName });
+    await colleagueName.waitFor();
     assert.equal(new URL(page.url()).searchParams.get('id'), '777', `${label}: the colleague's page`);
     assert.equal(context.pages().length, 1, `${label}: the app keeps one window`);
     assert.equal(await page.locator('#chatAppNav').count(), 1, `${label}: still the app`);
     await page.waitForTimeout(500);
     await shot(page, `shell-colleague-app-${size.name}-profile`);
     await crm.click();
-    await page.waitForFunction(() => !document.querySelector('.profile-secondary-tabs'), null, { polling: 50 });
+    await page.waitForURL((url) => !url.searchParams.has('id'));
+    await page.waitForSelector('#tabContent > *');
+    assert.equal(await colleagueName.count(), 0, `${label}: the colleague's card is gone`);
+    assert.equal(await page.locator('.profile-secondary-tabs').count(), 0, `${label}: no CRM sections`);
     const own = new URL(page.url()).searchParams;
     assert.deepEqual([own.get('id'), own.get('tab')], [null, 'myday'], `${label}: without CRM mode only the own My Day`);
     await page.goto(`${baseUrl}/profile?id=777`, { waitUntil: 'domcontentloaded' });

@@ -1,6 +1,7 @@
 'use strict';
 
 const { kyivWallTimeToUtc } = require('./kyivWallTime');
+const { isDecidedTaskForDate } = require('./taskAutomationPolicy');
 const { createTask } = require('./taskEngine');
 
 const MENU_ACTUAL_TASK_TITLE = 'Закрити меню по факту';
@@ -195,6 +196,7 @@ async function updateActiveTask(queryable, task, booking, businessContext, actor
             MENU_ACTUAL_TASK_SOURCE_MODULE,
             JSON.stringify({
                 bookingId: String(booking.id),
+                eventDate: cleanText(booking.date, 20),
                 sourceModule: MENU_ACTUAL_TASK_SOURCE_MODULE,
                 deadlineBasis: 'booking_event_end_europe_kyiv',
                 syncedBy: cleanText(actor?.username || actor?.name, 120) || 'system'
@@ -255,6 +257,8 @@ async function syncBanquetActualMenuTask(queryable, booking = {}, options = {}) 
 
     if (isActualAwaitingBooking(booking)) {
         const canonical = active[0] || null;
+        const decided = !canonical && tasks.find(task => isDecidedTaskForDate(task, cleanText(booking.date, 20)));
+        if (decided) return { action: 'noop', reason: 'closed_with_outcome', task: decided };
         const duplicates = active.slice(1);
         if (duplicates.length) await closeTasks(queryable, duplicates, 'cancelled', actor, 'duplicate_actual_menu_task');
         const task = canonical

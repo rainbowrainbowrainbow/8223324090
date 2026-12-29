@@ -318,7 +318,7 @@ async function checkVoiceFormat(browser, baseUrl) {
         assert.deepEqual(last, uploads[0], 'voice: the same file and key are sent after a reload');
         assert.equal(await player.locator('.chat-voice-duration').textContent(), '0:02');
 
-        await player.click();
+        await player.locator('.chat-voice-play-btn').click();
         await page.waitForSelector('text=Цей пристрій не може відтворити запис');
         await shot(page, 'voice-1-cannot-play');
         assert.equal(await player.locator('.chat-voice-play-btn.playing').count(), 0, 'voice: the play button returns to its place');

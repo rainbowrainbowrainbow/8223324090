@@ -91,7 +91,9 @@ function json(route, payload, status = 200) {
 }
 
 const LONG_CHANNEL = 'Дуже довга назва каналу відділу організації свят та позашкільних подій для всієї команди';
-const LONG_DM = 'Олександра-Вікторія Тестова-Довгопрізвищенко';
+// Stored family name first, as on staff cards; the chat shows people by the short name.
+const LONG_DM = 'Тестова-Довгопрізвищенко Олександра-Вікторія';
+const LONG_DM_SHORT = 'Олександра-Вікторія Т.';
 const CHANNELS = [
     { id: 1, name: LONG_CHANNEL, type: 'group', unreadCount: 0, memberCount: 3, isDm: false },
     { id: 3, name: LONG_DM, type: 'dm', unreadCount: 0, isDm: true, dmOtherUserId: 2 },
@@ -213,6 +215,16 @@ function headerReport(page) {
 
 const shown = (page, id) => page.evaluate(i => !!(document.getElementById(i) && document.getElementById(i).getClientRects().length), id);
 const activeId = page => page.evaluate(() => document.activeElement && (document.activeElement.id || document.activeElement.className));
+
+// A right click where the text is. On hover the quick actions may already lie over a short message;
+// they belong to the same message, so the menu must open from there as well.
+async function openMessageMenu(page, messageId) {
+    const text = page.locator(`.chat-message[data-message-id="${messageId}"] .chat-bubble-content`);
+    await text.scrollIntoViewIfNeeded();
+    const box = await text.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+    await page.waitForSelector('#chatContextMenu', { state: 'visible' });
+}
 
 async function checkHeader(page, label, kind) {
     const rep = await headerReport(page);
@@ -346,7 +358,7 @@ async function runViewport(chromium, fixture, device) {
         await page.waitForFunction(() => !document.getElementById('chatInfoPanel').classList.contains('open'));
 
         // 3. «Хто прочитав» in a channel, on our own message.
-        await page.click('.chat-message[data-message-id="1002"] .chat-bubble-content', { button: 'right' });
+        await openMessageMenu(page, 1002);
         await page.waitForSelector('.chat-context-menu [data-action="readers"]', { state: 'visible' });
         await page.waitForTimeout(400);
         const menuBox = await page.evaluate(() => {
@@ -387,7 +399,7 @@ async function runViewport(chromium, fixture, device) {
         await page.click('.chat-message[data-message-id="1003"] .chat-file-attachment', { button: 'right' });
         await page.click('.chat-context-menu [data-action="forward"]');
         await page.waitForSelector('#chatForwardOverlay .chat-forward-item');
-        await page.locator('#chatForwardOverlay .chat-forward-item', { hasText: LONG_DM.slice(0, 10) }).first().click();
+        await page.locator('#chatForwardOverlay .chat-forward-item', { hasText: 'Олександра-Вікторія' }).first().click();
         assert.ok(!state.writes.includes('POST /api/chat/messages/1003/forward'), `${label}: choosing a chat sends nothing`);
         await shot(page, `${label}-4b-forward-chosen`);
         await page.click('#chatForwardSend');
@@ -395,11 +407,11 @@ async function runViewport(chromium, fixture, device) {
         assert.ok(state.writes.includes('POST /api/chat/messages/1003/forward'), `${label}: a file without caption is forwarded through the file endpoint`);
 
         // 5. DM header: profile instead of members, no «Хто прочитав».
-        await openChat(page, LONG_DM.slice(0, 12));
+        await openChat(page, LONG_DM_SHORT);
         await checkHeader(page, label, 'dm');
         await shot(page, `${label}-5-dm-header`);
         await checkMoreMenu(page, label, 'dm');
-        await page.click('.chat-message[data-message-id="3002"] .chat-bubble-content', { button: 'right' });
+        await openMessageMenu(page, 3002);
         await page.waitForSelector('.chat-context-menu .chat-context-item[data-action="forward"]', { state: 'visible' });
         assert.equal(await page.locator('.chat-context-menu [data-action="readers"]').isVisible(), false, `${label}: DMs keep checkmarks, no readers list`);
         await page.keyboard.press('Escape');

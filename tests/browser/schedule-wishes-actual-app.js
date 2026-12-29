@@ -145,6 +145,7 @@ async function run() {
         const list = desktop.locator('#scheduleWishes');
         await list.locator('summary').waitFor();
         await period(desktop, 7);
+        await desktop.getByRole('button', { name: 'Розгорнути групу Аніматори' }).first().click();
         await desktop.locator(`.sch-cell[data-staff="${first.staffId}"][data-date="${day(3)}"] .sch-wish`).first().waitFor();
         assert.match(await list.locator('summary').innerText(), /Побажання на 1–15[\s\S]*просять вільні дні: 1 · усе підходить: 1 · не відповіли: 1/);
         await list.locator('summary').click();
@@ -160,8 +161,8 @@ async function run() {
         await desktop.locator('.sch-cell[data-date="' + day(15) + '"]').first().waitFor({ state: 'attached' });
         await desktop.locator('.sch-wish').first().scrollIntoViewIfNeeded();
         await desktop.waitForTimeout(300);
-        const cut = await desktop.locator('.sch-wish').evaluateAll(marks => marks.filter(mark => mark.scrollWidth > mark.closest('.sch-cell').clientWidth + 1).length);
-        assert.equal(cut, 0, 'the mark stays inside its cell');
+        const cut = await desktop.locator('.sch-wish').evaluateAll(marks => marks.map(mark => { const cell = mark.closest('.sch-cell'); return { text: mark.scrollWidth, mark: mark.clientWidth, cell: cell.clientWidth, padding: getComputedStyle(cell).padding }; }).filter(size => size.text > size.mark || size.mark > size.cell));
+        assert.deepEqual(cut, [], 'the mark stays inside its cell');
         await shot(desktop, '07-fifteen-days-1280');
 
         const mobile = await open(manager, '/staff?scheduleDate=' + from, PHONE, { dark: true });

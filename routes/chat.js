@@ -728,9 +728,9 @@ router.post('/channels/:id/messages', async (req, res) => {
             replyTo: replyTo || null,
             replyQuote,
             clientMessageId: clientKey,
+            ...(shared ? { withStored: (client, row) => storeCard(client, row.id, shared) } : {}),
             metadata: metadata || null,
-            contentType,
-            ...(shared ? { withStored: (client, row) => storeCard(client, row.id, shared) } : {})
+            contentType
         });
         // A concurrent request stored this key first: same answer, no second broadcast.
         if (duplicate) return res.status(200).json(message);

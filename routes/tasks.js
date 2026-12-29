@@ -2008,6 +2008,29 @@ router.get('/shift-assignees', requireTaskRouteCapability('create'), async (req,
     }
 });
 
+// GET /api/tasks/create-status?key= — did the caller's own create request with this key go through?
+// A page left before the answer asks this to drop the draft of a task that was saved.
+router.get('/create-status', requireTaskRouteCapability('create'), async (req, res) => {
+    try {
+        const businessScope = requireTaskWriteScope(req, res);
+        if (!businessScope) return;
+        const idempotencyKey = normalizeDirectTaskCreateIdempotencyKey(req.query.key);
+        if (!idempotencyKey) {
+            return res.status(400).json({ success: false, error: 'Invalid idempotency key', code: 'TASK_CREATE_IDEMPOTENCY_INVALID' });
+        }
+        const userId = normalizeUserId(req.user);
+        const businessContext = activeTaskBusinessContext(businessScope);
+        // The create request holds this lock until its commit: wait for one still running.
+        await pool.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [
+            `task_create_idempotency:${userId}:${businessContext}:${idempotencyKey}`
+        ]);
+        const existing = await findDirectTaskCreateReplay(pool, { userId, idempotencyKey, businessContext });
+        res.json({ success: true, taskId: existing?.id || null });
+    } catch (error) {
+        sendTaskActionError(res, error);
+    }
+});
+
 // GET /api/tasks/owners — active assignable users for typed task ownership
 router.get('/owners', async (req, res) => {
     try {

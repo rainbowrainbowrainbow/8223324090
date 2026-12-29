@@ -1,6 +1,6 @@
--- MIGRATION_KIND: mixed
--- SAFETY: Additive and idempotent. Creates four new tables and three rules that are switched off. No existing row is read, updated or deleted, so nobody gets a message or a task after the release.
--- ROLLBACK: Set is_active = false for the rules chat_card_booking_changed, chat_card_unseen_task and chat_card_kitchen_ready, then restore the previous application. Keep the tables: they hold who has seen which change.
+-- MIGRATION_KIND: schema
+-- SAFETY: Additive and idempotent. Creates four new tables. No existing row is read, updated or deleted.
+-- ROLLBACK: Restore the previous application. Keep the tables: they hold who has seen which change. The rules come with 525.
 
 CREATE TABLE IF NOT EXISTS chat_event_cards (
     id BIGSERIAL PRIMARY KEY,
@@ -55,13 +55,3 @@ CREATE TABLE IF NOT EXISTS chat_event_changes (
     changed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
-INSERT INTO rule_definitions (code, name, trigger_event, conditions, actions, is_active, priority, business_context)
-VALUES
- ('chat_card_booking_changed', 'Картка в чаті: свято змінилось', 'booking.card_changed', '{}'::jsonb,
-  '[{"type":"event_card","card":"booking_change"}]'::jsonb, false, 0, 'event_genix'),
- ('chat_card_unseen_task', 'Задача, якщо зміну у святі не переглянули', 'booking.card_unseen', '{}'::jsonb,
-  '[]'::jsonb, false, 0, 'event_genix'),
- ('chat_card_kitchen_ready', 'Картка в чаті: кухня готова', 'booking.kitchen_ready', '{}'::jsonb,
-  '[{"type":"event_card","card":"kitchen_ready"}]'::jsonb, false, 0, 'event_genix')
-ON CONFLICT (code) DO NOTHING;

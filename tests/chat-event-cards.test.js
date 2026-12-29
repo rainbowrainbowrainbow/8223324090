@@ -85,3 +85,13 @@ test('a client cannot write a card into a message, and a serving key hides the b
     assert.notEqual(servingKey('BK-1', '15:00', 'a'), servingKey('BK-1', '15:30', 'a'));
     assert.notEqual(servingKey('BK-1', '15:00', 'a'), servingKey('BK-1', '15:00', 'b'), 'other dishes, another key');
 });
+
+test('the release controller accepts the migrations of the cards', () => {
+    const { classifyMigration } = require('../scripts/production-block-policy');
+    const kinds = { '522_chat_event_cards.sql': 'schema', '523_kitchen_ready_marks.sql': 'schema', '525_chat_event_card_rules.sql': 'seed' };
+    for (const [file, kind] of Object.entries(kinds)) {
+        const path = `db/migrations/${file}`;
+        const result = classifyMigration(path, require('node:fs').readFileSync(require('node:path').join(__dirname, '..', path), 'utf8'));
+        assert.deepEqual([result.kind, result.red, Boolean(result.safety && result.rollback)], [kind, false, true], file);
+    }
+});

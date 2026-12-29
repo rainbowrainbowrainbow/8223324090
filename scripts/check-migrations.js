@@ -44,6 +44,7 @@ const RESERVED_MIGRATIONS = new Map([
     [522, '522_chat_event_cards.sql'],
     [523, '523_kitchen_ready_marks.sql'],
     [524, '524_chat_member_muted_until.sql'],
+    [525, '525_chat_event_card_rules.sql'],
     // 518 was reserved by the depremium test mode, which will not be released.
     [518, '518_depremium_test_records.sql'],
     [519, '519_customer_child_removals.sql'],

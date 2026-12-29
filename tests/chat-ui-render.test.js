@@ -69,7 +69,7 @@ describe('chat UI render fixes', () => {
         }
     });
 
-    it('never renders a literal {label} in booking cards, replies or list previews', () => {
+    it('never renders a literal {label} in messages, replies or list previews', () => {
         const { dom, hooks } = loadHooks();
         try {
             const el = hooks.createMessageEl({
@@ -82,7 +82,7 @@ describe('chat UI render fixes', () => {
             }, false);
             assert.doesNotMatch(el.textContent, /\{label\}/);
             assert.doesNotMatch(el.textContent, /\|\s*$/m);
-            assert.equal(el.querySelectorAll('.chat-booking-preview .chat-bp-row').length, 2); // date row + program row
+            assert.equal(el.querySelector('.chat-booking-preview'), null, 'a booking is drawn only by the shared card (js/chat-record-cards.js)');
 
             const preview = hooks.channelPreviewText({ lastMessageAt: '2026-12-17T09:00:00Z', lastMessageContent: 'Бронь | {label}', lastMessageUsername: 'x' });
             assert.doesNotMatch(preview, /\{label\}/);

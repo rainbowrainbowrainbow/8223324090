@@ -5389,7 +5389,7 @@
     // only rewrote the text, so a deleted photo or sticker stayed on screen.
     function _showMessageDeleted(msgEl) {
         if (!msgEl) return;
-        msgEl.classList.remove('has-poll', 'has-media', 'media-only', 'emoji-only', 'media-image', 'media-gif', 'media-sticker', 'media-voice', 'media-file', 'media-video');
+        msgEl.classList.remove('has-poll', 'has-media', 'media-only', 'emoji-only', 'media-image', 'media-gif', 'media-sticker', 'media-voice', 'media-file', 'media-video', 'has-event-card');
         msgEl.classList.add('is-deleted');
         var bubble = msgEl.querySelector('.chat-bubble');
         if (!bubble) return;
@@ -5399,7 +5399,7 @@
         if (fileLine) fileLine.remove();
         var edited = bubble.querySelector('.chat-bubble-edited');
         if (edited) edited.remove();
-        bubble.querySelectorAll('.chat-poll, .chat-file-attachment, .chat-gif-message, .chat-sticker-message, .chat-voice-player, .chat-video-attachment, .chat-link-preview, .chat-booking-preview, .chat-reactions, .chat-msg-actions, .chat-forwarded-badge, .chat-reply-block').forEach(function (node) {
+        bubble.querySelectorAll('.chat-poll, .chat-file-attachment, .chat-gif-message, .chat-sticker-message, .chat-voice-player, .chat-video-attachment, .chat-link-preview, .chat-event-card, .chat-reactions, .chat-msg-actions, .chat-forwarded-badge, .chat-reply-block').forEach(function (node) {
             node.remove();
         });
         var contentEl = bubble.querySelector('.chat-bubble-content');
@@ -7090,21 +7090,6 @@
         // Online dot
         var onlineDotHtml = '<span class="chat-online-dot" data-user-id="' + _esc(String(msg.userId)) + '"></span>';
 
-        // v33.7.0: Booking preview card
-        var bookingPreviewHtml = '';
-        if (msg.metadata && msg.metadata.bookingPreview && !msg.deletedAt) {
-            var bk = msg.metadata.bookingPreview;
-            var bkSt = bk.status === 'confirmed' ? 'Підтверджено' : bk.status === 'cancelled' ? 'Скасовано' : 'Очікує';
-            bookingPreviewHtml =
-                '<div class="chat-booking-preview">' +
-                '<div class="chat-bp-header"><span class="chat-bp-id">' + _esc(bk.id) + '</span><span class="chat-bp-status">' + bkSt + '</span></div>' +
-                '<div class="chat-bp-row">' + _esc(bk.date) + ' о ' + _esc(bk.time || '') + '</div>' +
-                _bookingRow(bk.programName) +
-                _bookingRow(bk.label) +
-                (bk.price ? '<div class="chat-bp-price">' + _esc(bk.price) + ' ₴</div>' : '') +
-                '</div>';
-        }
-
         // Stream D: KPI reminder card. The open link re-reads the task state on the target page
         // (a finished task shows «Вже виконано», never a repeated button).
         var taskReminderHtml = '';
@@ -7145,7 +7130,6 @@
                 _renderFileAttachment(msg, voiceTime ? stampHtml : '') +
                 (hasPoll ? '<div class="chat-poll"></div>' : '') +
                 (hideContent ? '' : '<div class="chat-bubble-content">' + content + '</div>') +
-                bookingPreviewHtml +
                 taskReminderHtml +
                 (_eventCards ? _eventCards.messageHtml(msg) : '') +
                 _renderLinkPreview(msg) +
@@ -9675,25 +9659,6 @@
                 if (impEl) impEl.classList.toggle('important', payload.important);
                 break;
             }
-            case 'chat:booking-preview': {
-                var bpEl = _bubbleById(payload.messageId);
-                if (bpEl && !bpEl.querySelector('.chat-booking-preview') && payload.bookingPreview) {
-                    var bubble = bpEl.querySelector('.chat-bubble-content');
-                    if (bubble) {
-                        var bk = payload.bookingPreview;
-                        var bkSt = bk.status === 'confirmed' ? 'Підтверджено' : bk.status === 'cancelled' ? 'Скасовано' : 'Очікує';
-                        var html = '<div class="chat-booking-preview">' +
-                            '<div class="chat-bp-header"><span class="chat-bp-id">' + _esc(bk.id) + '</span><span class="chat-bp-status">' + bkSt + '</span></div>' +
-                            '<div class="chat-bp-row">' + _esc(bk.date) + ' о ' + _esc(bk.time || '') + '</div>' +
-                            _bookingRow(bk.programName) +
-                            _bookingRow(bk.label) +
-                            (bk.price ? '<div class="chat-bp-price">' + _esc(bk.price) + ' ₴</div>' : '') +
-                            '</div>';
-                        bubble.insertAdjacentHTML('afterend', html);
-                    }
-                }
-                break;
-            }
         }
     }
 
@@ -11299,11 +11264,6 @@
     function _clean(text) {
         if (typeof ChatUiHelpers !== 'undefined') return ChatUiHelpers.stripPlaceholders(text);
         return text;
-    }
-
-    function _bookingRow(text) {
-        var clean = _clean(text == null ? '' : String(text));
-        return clean ? '<div class="chat-bp-row">' + _esc(clean) + '</div>' : '';
     }
 
     function _esc(str) {

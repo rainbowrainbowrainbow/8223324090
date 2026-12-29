@@ -173,6 +173,14 @@ async function run() {
         await shot(waiter, '26-number-in-text-390');
         pass('a number in a text gets the shared card and keeps the text');
 
+        // ---- A deleted message takes its card away from every open page ----
+        const removed = await manager.locator('.chat-message:has([data-record-card])').nth(4).getAttribute('data-message-id');
+        assert.equal((await f.api(people.manager, 'DELETE', '/api/chat/messages/' + removed)).status, 200);
+        await waiter.locator(`.chat-message.is-deleted[data-message-id="${removed}"]`).waitFor();
+        assert.equal(await waiter.locator(`[data-record-card="${removed}"]`).count(), 0, 'the card is gone');
+        assert.match(await waiter.locator(`.chat-message[data-message-id="${removed}"] .chat-bubble-content`).innerText(), /видалено/i);
+        pass('a deleted message leaves no card');
+
         // ---- «Прибрано» ----
         await db.query("UPDATE staff_schedule SET shift_start = '00:00', shift_end = '23:59', profession_key = 'cleaner' WHERE date = $1 AND staff_id = $2", [f.today, people.cleaning.staffId]);
         await f.rule('chat_card_cleaning', true);

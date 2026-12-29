@@ -126,7 +126,7 @@
     /**
      * The message menu as data: which actions one message offers, in menu order.
      * `message` is {kind, isOwn, isDeleted, isForwarded, hasThread},
-     * `chat` is {isDm, canModerate, writeBlocked}.
+     * `chat` is {isDm, canModerate, writeBlocked, readOnly}; in a read-only chat nothing offers to answer.
      * The server checks every action again; this list only decides what is shown.
      */
     function messageMenuActions(message, chat) {
@@ -138,16 +138,17 @@
         if (message.kind === 'sticker' || message.kind === 'gif') {
             return ['reply', 'forward'].concat(canDelete ? ['delete'] : []);
         }
+        var canAnswer = !chat.readOnly;
         return [
             ['copy', true],
-            ['reply', true],
+            ['reply', canAnswer],
             ['edit', own && message.kind !== 'poll' && !message.isForwarded && !chat.writeBlocked],
             ['pin', canPinMessage(own, chat)],
             ['react', true],
-            ['profile', !own],
-            ['dm', inChannel && !own],
+            ['profile', !own && canAnswer],
+            ['dm', inChannel && !own && canAnswer],
             // Two people need no new thread in their own chat; one that exists stays reachable.
-            ['thread', inChannel || !!message.hasThread],
+            ['thread', canAnswer && (inChannel || !!message.hasThread)],
             ['forward', true],
             ['readers', inChannel && own],
             ['bookmark', true],

@@ -73,11 +73,14 @@ async function run() {
         assert.equal(await total(), before);
         console.log('PASS nothing is sent while every switch is off');
 
-        // The migration gives the owner account one closed chat; the fixture owner stands for it.
-        const sql = fs.readFileSync(MIGRATION, 'utf8').replace("id = 4 AND username = 'Sergey'", `id = ${f.root.id}`);
-        await f.db.query(sql);
-        await f.db.query(sql);
-        const { rows: chats } = await f.db.query("SELECT id FROM chat_channels WHERE slug = 'task-outcomes-test'");
+        // Schema upgrade is inert. Create a separate synthetic owner channel through the app.
+        await f.db.query(fs.readFileSync(MIGRATION, 'utf8'));
+        assert.equal((await f.db.query("SELECT id FROM chat_channels WHERE slug = 'task-outcomes-test'")).rowCount, 0);
+        const ownerChannel = await call(f.root, 'POST', '/api/chat/channels', { name: 'Рішення по задачах (тест) ' + f.suffix });
+        await call(f.root, 'PATCH', '/api/chat/channels/' + ownerChannel.id, { taskOutcomesEnabled: true });
+        const { rows: chats } = await f.db.query('SELECT id FROM chat_channels WHERE id=$1 AND NOT is_default', [ownerChannel.id]);
+        assert.deepEqual((await f.db.query('SELECT user_id FROM chat_channel_members WHERE channel_id=$1', [ownerChannel.id])).rows,
+            [{ user_id: f.root.id }]);
         assert.equal(chats.length, 1);
         const testChat = chats[0].id;
         assert.ok((await channelsOf(f.root)).includes(testChat));

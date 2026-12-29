@@ -668,14 +668,15 @@ async function sendToUser(userId, eventType, data) {
  * @param {object} data - Event payload
  * @param {string|null} [excludeUserId] - User ID to exclude
  */
-async function broadcastToChannel(channelId, eventType, data, excludeUserId) {
+async function broadcastToChannel(channelId, eventType, data, excludeUserId, audience = null) {
     const parsedChannelId = _parseChannelId(channelId);
     if (!parsedChannelId) return 0;
     return _dispatch({
         type: eventType, payload: data || {}, meta: { timestamp: new Date().toISOString() }
     }, {
         channelId: parsedChannelId, excludeUserId,
-        authorize: (user, snapshot) => canReceiveEvent(user, snapshot.type, snapshot.payload, { delivery: 'channel', channelId: parsedChannelId })
+        authorize: (user, snapshot) => (!audience || audience.has(Number(user.id)))
+            && canReceiveEvent(user, snapshot.type, snapshot.payload, { delivery: 'channel', channelId: parsedChannelId })
     });
 }
 

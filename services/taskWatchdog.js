@@ -1,5 +1,6 @@
 'use strict';
 
+const { notRoundTestSql } = require('./locationRoundTestMode');
 const { taskActiveUntil } = require('./taskPeriod');
 const { canonicalTaskDue, rescheduleTask } = require('./taskReschedule');
 
@@ -1396,7 +1397,7 @@ function buildWatchdogTaskQuery(ownerIds, options = {}) {
                 WHERE h.task_id = t.id
                   AND h.actor_user_id = t.owner_user_id
             ) last_owner_action ON TRUE
-            WHERE t.owner_user_id = ANY($1::int[])${resolvedFilter}
+            WHERE t.owner_user_id = ANY($1::int[]) AND ${notRoundTestSql('t')}${resolvedFilter}
             ORDER BY COALESCE(t.deadline, t.remind_at, t.updated_at, t.created_at) ASC NULLS LAST
             LIMIT $2
         `,

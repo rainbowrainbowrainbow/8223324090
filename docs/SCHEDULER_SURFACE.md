@@ -344,3 +344,14 @@ request in `routes/catalogs.js`; polling and apply remain separate operations.
 No periodic catalog image job, provider catch-up, or regeneration on image age
 is registered. Existing images and historical settings/scheduler records are
 retained. See `docs/CATALOG_IMAGE_GENERATION.md`.
+
+## Location rounds inside checkRecurringTasks
+
+`checkRecurringTasks` also creates the daily location round (`services/locationRounds.js`), sends its reminders
+(`services/locationRoundReminders.js`) and the repair reports (`services/repairReports.js`). The round rule and both reports are
+off until somebody enables them on `/round-settings`. A reminder is claimed in `task_kpi_reminders` and a report in
+`repair_report_deliveries` before sending, so a restart or a second worker never repeats a message.
+
+While `TEAM_ACCESS` in `config/locationRounds.js` is false, all of it belongs to one tester: tasks are private to that person and
+every message goes only to the closed chat stored in `location_round_settings.test_channel_id`. Without the tester or the chat
+nothing is created or sent. Coverage: `tests/integration/location-rounds.integration.test.js`.

@@ -1496,8 +1496,9 @@ async function searchMessages(userId, query, channelId, filters = {}) {
 /**
  * Send a system/bot message (no user auth needed).
  */
+// `beforeInsert(client)` runs first in the transaction and may refuse the message.
 // `withStored(client, message)` runs in the same transaction, before anybody can read the message.
-async function sendBotMessage(channelId, content, { contentType = 'system', metadata = null, clientMessageId = null, withStored = null } = {}) {
+async function sendBotMessage(channelId, content, { contentType = 'system', metadata = null, clientMessageId = null, beforeInsert = null, withStored = null } = {}) {
     const messageKey = normalizeClientMessageId(clientMessageId);
     const client = await pool.connect();
     try {
@@ -1511,6 +1512,10 @@ async function sendBotMessage(channelId, content, { contentType = 'system', meta
         if (existingId) {
             await client.query('COMMIT');
             return { ...await loadFullMessage(pool, existingId), duplicate: true };
+        }
+        if (beforeInsert && await beforeInsert(client) !== true) {
+            await client.query('ROLLBACK');
+            return null;
         }
         const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
         const seq = seqResult.rows[0].seq;

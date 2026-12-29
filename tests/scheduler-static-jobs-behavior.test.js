@@ -274,6 +274,10 @@ describe('static-only scheduler job behavior coverage', () => {
             second_half_create_day: 4, second_half_due_day: 15, due_time: '23:59:00', updated_at: null
         }]), { once: false });
         onQuery('park schedule groups', queryIncludes('FROM park_schedule_task_rule_groups'), () => rows(), { once: false });
+        // Location rounds share the tick; no rule is due here.
+        for (const table of ['UPDATE location_round_scans', 'FROM location_round_rules', 'FROM location_round_tasks round', 'FROM repair_report_settings']) {
+            onQuery(table, queryIncludes(table), () => rows(), { once: false });
+        }
         const scheduler = loadScheduler();
 
         await scheduler.checkRecurringTasks({ now: state.kyivDate.getTime() });

@@ -170,6 +170,7 @@ test('board counts a two-host booking once and fetches its value only with reven
         return { rows: [{ total: included.length, confirmed: included.filter(b => b.status === 'confirmed').length }] };
     } };
     vm.runInNewContext(board, {
+        notRoundTestSql: require('../services/locationRoundTestMode').notRoundTestSql,
         router: { get: (_, fn) => { handler = fn; } }, pool,
         getKyivDateStr: () => to, getKyivDate: () => new Date(to), resolveBusinessScope: () => dar,
         requireBusinessScope, pushBusinessScopeCondition, businessBookingSql,

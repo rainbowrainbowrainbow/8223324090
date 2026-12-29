@@ -97,6 +97,7 @@ focused route tests in the same pack.
 | `/api/products` | `routes/products.js` | products |
 | `/api/quests` | `routes/quests.js` | quests |
 | `/api/quiz` | `routes/quiz.js` | quiz |
+| `/api/location-rounds` | `routes/location-rounds.js` | Authenticated daily location rounds: QR scan, item closing, repairs from an item, the journal, and `manage_settings` rules, codes, presence, reminders and repair reports. While `TEAM_ACCESS` in `config/locationRounds.js` is false, every route except `/access` (a yes/no answer) refuses everybody but the tester stored in `location_round_settings.test_user_id`. |
 | `/api/recurring` | `routes/recurring.js` | recurring |
 | `/api/report-bot` | `routes/report-bot.js` | report-bot |
 | `/api/reports` | `routes/reports.js` | reports |

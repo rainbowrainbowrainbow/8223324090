@@ -21,6 +21,7 @@ const {
 const { emitTaskAssignedToOwner } = require('./taskNotifications');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
 const { logTaskActionEvent, TASK_ACTION_TYPES } = require('./taskActionHistory');
+const { isRoundTestTask } = require('./locationRoundTestMode');
 const { isTerminalStatus } = require('./taskAutomationPolicy');
 const { normalizeExplicitTaskMode, DEFAULT_TASK_MODE, LEGACY_PERSONAL_CATEGORY } = require('../js/task-mode-policy');
 const { isParkScheduleTask } = require('./parkScheduleTaskProgress');
@@ -619,6 +620,7 @@ async function notifyTaskAssigned(task) {
  * Notify about task status change
  */
 async function notifyTaskStatusChanged(task, oldStatus, newStatus, actor) {
+    if (isRoundTestTask(task)) return;
     const statusIcons = { todo: '⬜', in_progress: '🔄', done: '✅' };
     const statusNames = { todo: 'Очікує', in_progress: 'В роботі', done: 'Завершено' };
 

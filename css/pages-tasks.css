@@ -2466,6 +2466,12 @@ body.dark-mode .task-card-subtask-item.is-blocked-attention {
     text-align: start;
 }
 .task-center-header :is(#taskCenterCreateLink, #taskCenterCreateSchedule)[hidden] { display: none; }
+#taskCenterRoundSettings:not([hidden]) {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    text-decoration: none;
+}
 .task-center-quick-filters > button { min-block-size: 44px; padding-inline: .65rem; border-radius: .55rem; }
 .task-center-navigation .task-center-tools-toggle { width: auto; }
 @media (max-width: 760px) {

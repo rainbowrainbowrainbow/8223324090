@@ -386,6 +386,7 @@ app.use('/api/telegram', require('./routes/telegram'));
 app.use('/api/backup', require('./routes/backup'));
 app.use('/api/products', require('./routes/products'));
 app.use('/api/tasks', require('./routes/tasks'));
+app.use('/api/location-rounds', require('./routes/location-rounds'));
 app.use('/api/secret-santa', require('./routes/secret-santa'));
 mountParkProfileBoundaries(app);
 app.use('/api/my-day', require('./routes/my-day'));
@@ -635,6 +636,12 @@ app.get('/graduation', (req, res) => {
 app.get('/content', (req, res) => {
     res.sendFile(path.join(__dirname, 'content.html'));
 });
+app.get('/round', (req, res) => {
+    res.sendFile(path.join(__dirname, 'round.html'));
+});
+app.get('/round-settings', (req, res) => {
+    res.sendFile(path.join(__dirname, 'round-settings.html'));
+});
 app.get('/checkin', (req, res) => {
     res.sendFile(path.join(__dirname, 'checkin.html'));
 });
@@ -760,7 +767,7 @@ app.get('/catalog/:slug/:token', async (req, res) => {
         const catalog = cat.rows[0];
         const { escapeHtml: esc, renderPublicCatalogPages } = require('./services/publicCatalogPage');
         const pagesHtml = renderPublicCatalogPages(pages.rows);
-        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.86.66"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
+        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.86.67"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
     } catch (err) {
         res.status(500).send('Помилка сервера');
     }

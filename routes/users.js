@@ -69,6 +69,7 @@ const {
 const { normalizeStaffCompanyStructurePayload } = require('../services/staffDisplayGroups');
 const { curateProfessionCatalogRows } = require('../services/professions');
 const { canAccessParkStaffAccounts, requireParkStaffAccounts } = require('../services/legacyBusinessSurface');
+const { telegramLinkedSql } = require('../services/telegramCrmIdentity');
 const { loadAccountManagerScope } = require('../services/accountBusinessScope');
 const { canManageStaffPayrollRules } = require('../services/parkHrPayrollAccess');
 const {
@@ -422,7 +423,7 @@ router.get('/', requireAction('manage_accounts'), async (req, res) => {
         const result = await pool.query(
             `SELECT u.id, u.username, u.name, u.role, u.extra_roles, u.page_allowlist, u.page_denylist, u.action_allowlist, u.action_denylist,
                     u.business_contexts, u.default_business_context, u.is_active, u.created_at, u.last_seen_at,
-                    u.password_changed_at, u.session_revoked_at,
+                    u.password_changed_at, u.session_revoked_at, ${telegramLinkedSql('u')} AS telegram_connected,
                     ep.staff_id, ep.id AS profile_id, ep.full_name AS profile_name, ep.is_active AS profile_active,
                     s.name AS staff_name, s.department AS staff_department, s.position AS staff_position,
                     s.role_type AS staff_role_type, s.is_active AS staff_active

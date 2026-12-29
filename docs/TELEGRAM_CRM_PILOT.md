@@ -28,6 +28,11 @@ business membership/module/action policy. It never uses a machine account's role
 Never pass sender headers from text or model output. Event timestamps and draft
 binding versions prevent old commands crossing a new binding.
 
+Every active employee can connect the own Telegram in the profile through the same tables and steps. Accounts
+outside the pilot use the Park bot, whose webhook claims the link itself. A confirmed link gives only the work
+commands of `services/bot.js` under the rights of the account; the task lane, notifications and Second Brain
+still require `pilot_enabled`. See `docs/access-decisions/ACCESS-2026-12-29-telegram-bot.md`.
+
 ## User flow
 
 Optional first-login prompt links to `/profile?tab=settings#telegram-crm`. Skipping

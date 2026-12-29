@@ -18,6 +18,7 @@ const { captureTelegramLead } = require('../services/telegramLeadCapture');
 const { authenticateToken } = require('../middleware/auth');
 const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const warehousePhotoIntake = require('../services/warehousePhotoIntake');
+const { createTelegramCrmIdentity, managedTelegramLinkSql } = require('../services/telegramCrmIdentity');
 const { loadTelegramWorkAccess } = require('../services/telegramWorkAccess');
 const {
     animatorCallbackData,
@@ -223,6 +224,20 @@ async function ensureCallbackAccess(callback, allows) {
     return false;
 }
 
+async function claimProfileLink(message) {
+    let text = '✅ Готово. Поверніться у профіль CRM і підтвердьте, що це ваш Telegram.';
+    try {
+        await createTelegramCrmIdentity({ pool }).claim({
+            token: message.text.slice('/start crm_'.length).trim(), senderId: message.from?.id,
+            username: message.from?.username, privateChat: message.chat.type === 'private', parkBot: true
+        });
+    } catch (err) {
+        if (!(err.statusCode >= 400 && err.statusCode < 500)) log.error('Telegram profile link error', { code: err.code });
+        text = err.statusCode >= 400 && err.statusCode < 500 ? err.message : 'Не вдалося підключити Telegram. Спробуйте ще раз.';
+    }
+    await sendTelegramMessage(message.chat.id, text);
+}
+
 async function resolveTaskCallbackActorUser(callbackFrom = {}) {
     const fromUsername = callbackFrom.username || null;
     const fromTelegramId = callbackFrom.id ? String(callbackFrom.id) : null;
@@ -233,8 +248,12 @@ async function resolveTaskCallbackActorUser(callbackFrom = {}) {
            FROM users
           WHERE COALESCE(is_active, true) = true
             AND (
-                ($1::text IS NOT NULL AND telegram_username = $1)
-                OR ($2::text IS NOT NULL AND telegram_chat_id::text = $2)
+                EXISTS (SELECT 1 FROM telegram_crm_bindings binding WHERE binding.user_id = users.id
+                    AND binding.verified_at IS NOT NULL AND binding.telegram_user_id::text = $2)
+                OR (NOT ${managedTelegramLinkSql('users.id')} AND (
+                    ($1::text IS NOT NULL AND telegram_username = $1)
+                    OR ($2::text IS NOT NULL AND telegram_chat_id::text = $2)
+                ))
             )
           ORDER BY id
           LIMIT 1`,
@@ -540,9 +559,16 @@ router.post('/webhook', async (req, res) => {
             if (update.message.chat.type === 'private' && fromUsername) {
                 // Try to link by telegram_username
                 pool.query(
-                    'UPDATE users SET telegram_chat_id = $1 WHERE telegram_username = $2 AND telegram_chat_id IS NULL',
+                    `UPDATE users SET telegram_chat_id = $1 WHERE telegram_username = $2 AND telegram_chat_id IS NULL
+                       AND NOT ${managedTelegramLinkSql('users.id')}`,
                     [botChatId, fromUsername]
                 ).catch(e => log.warn('Chat ID reg failed', e.message));
+            }
+
+            // One-time link from the CRM profile. The person confirms it in the CRM afterwards.
+            if (update.message.text.startsWith('/start crm_')) {
+                await claimProfileLink(update.message);
+                return res.sendStatus(200);
             }
 
             // v12.6: Handle contractor deep link /start ctr_XXXXX

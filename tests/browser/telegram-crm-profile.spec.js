@@ -13,11 +13,14 @@ function playwrightTest() {
 const { test, expect } = playwrightTest();
 const root = path.resolve(__dirname, '../..');
 const script = fs.readFileSync(path.join(root,'js/telegram-crm-profile.js'),'utf8');
+// The page loads js/ui.js before the profile panel: the exact password helpers come from there.
+const uiSource = fs.readFileSync(path.join(root,'js/ui.js'),'utf8').replace(/\r\n/g,'\n');
+const passwordHelpers = uiSource.slice(uiSource.indexOf('const multilinePasswordValues'), uiSource.indexOf('\n}\n', uiSource.indexOf('function bindExactPasswordField(')) + 3);
 const css = fs.readFileSync(path.join(root,'css/telegram-crm-profile.css'),'utf8');
 
-async function setup(page, { mobile=false, disabled=false, connected=false, botUsername='d1wdd_bot' } = {}) {
+async function setup(page, { mobile=false, disabled=false, connected=false, botUsername='d1wdd_bot', pilot=true, linked=false } = {}) {
     if (mobile) await page.setViewportSize({width:375,height:812});
-    let status = connected ? 'connected' : 'preassigned', claimed = false;
+    let status = connected ? 'connected' : pilot ? 'preassigned' : 'disconnected', claimed = false;
     const calls = [];
     await page.route('https://fixture.example/**', async route => {
         const url = new URL(route.request().url());
@@ -25,20 +28,21 @@ async function setup(page, { mobile=false, disabled=false, connected=false, botU
         const body = route.request().postDataJSON(); calls.push({path:url.pathname,method:route.request().method(),body});
         const result = {success:true};
         if (url.pathname.endsWith('/link')) {
-            if (status === 'connected' && body.password !== 'fixture-password') return route.fulfill({status:401,json:{success:false,code:'TELEGRAM_REAUTH_REQUIRED',error:'Підтвердьте поточний пароль CRM.'}});
+            if ((status === 'connected' || !pilot) && body.password !== 'fixture-password') return route.fulfill({status:401,json:{success:false,code:'TELEGRAM_REAUTH_REQUIRED',error:'Підтвердьте поточний пароль CRM.'}});
             Object.assign(result,{requestId:'f8324453-fdc3-4b5d-b92b-4f7f98baafbb',browserProof:'q'.repeat(43),url:'https://t.me/FixtureBot?start=crm_'+'x'.repeat(43)});
         } else if (url.pathname.endsWith('/link/status')) {
             claimed=true; Object.assign(result,{status:'awaiting_confirmation',telegramId:'10001',username:'fixture_user'});
         } else if (url.pathname.endsWith('/link/confirm')) {
             expect(claimed).toBe(true); status='connected';
         } else if (url.pathname.endsWith('/disconnect')) {
-            expect(body.password).toBe('fixture-password'); status='disconnected';
-        } else Object.assign(result,{status,mode:disabled?'off':'write',pilotEnabled:true,botUsername,telegramId:status==='connected'?'10001':null,proposedTelegramId:status==='preassigned'?'10001':null,username:status==='connected'?'fixture_user':null});
+            expect(body.password).toBe('fixture-password'); status='disconnected'; linked=false;
+        } else Object.assign(result,{status,mode:disabled?'off':'write',pilotEnabled:pilot,linked:linked||status==='connected',botUsername,telegramId:status==='connected'?'10001':null,proposedTelegramId:status==='preassigned'?'10001':null,username:status==='connected'?'fixture_user':null});
         return route.fulfill({json:result});
     });
     await page.goto('https://fixture.example/profile');
     await page.addStyleTag({content:css});
     await page.evaluate(()=>{ window.AppState={currentUser:{id:1}}; window.getAuthHeaders=()=>({'Content-Type':'application/json',Authorization:'Bearer fixture'}); });
+    await page.addScriptTag({content:passwordHelpers});
     await page.addScriptTag({content:script});
     await page.evaluate(()=>window.TelegramCrmProfile.mount(document.getElementById('panel')));
     return calls;
@@ -59,7 +63,7 @@ test('mobile keyboard flow requires CRM and Telegram confirmation then allows im
     await page.screenshot({path:'../telegram-profile-link-mobile.png',fullPage:true});
     await page.getByRole('button',{name:'Це мій Telegram — підключити'}).click();
     await expect(page.getByText('Підтверджено',{exact:true})).toBeVisible();
-    await expect(page.getByLabel('Telegram ID',{exact:true})).toHaveValue('10001');
+    await expect(page.locator('#telegramCrmId')).toHaveText('Telegram ID: 10001');
     await expect(page.getByText('@fixture_user',{exact:true})).toBeVisible();
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
     expect(overflow).toBe(false);
@@ -106,9 +110,36 @@ test('untrusted or unavailable bot names cannot become navigation links',async({
 
 test('off switch still allows disconnect and never renders untrusted text as markup',async({page})=>{
     await setup(page,{disabled:true});
-    await expect(page.getByRole('button',{name:'Підключити Telegram',exact:true})).toHaveCount(0);
+    await expect(page.getByText('Задачі в Telegram тимчасово вимкнені. CRM працює як звичайно.')).toBeVisible();
+    await expect(page.getByRole('button',{name:'Підключити Telegram',exact:true})).toBeVisible();
     await expect(page.getByRole('button',{name:'Від’єднати Telegram',exact:true})).toBeVisible();
     await page.screenshot({path:'../telegram-profile-desktop.png',fullPage:true});
+});
+
+for (const mobile of [true,false]) test(`an employee outside the pilot connects and disconnects (${mobile?'mobile':'desktop'})`,async({page})=>{
+    if (!mobile) await page.setViewportSize({width:1280,height:800});
+    await setup(page,{mobile,pilot:false});
+    await expect(page.getByText('Не підключено',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Від’єднати Telegram',exact:true})).toHaveCount(0);
+    await page.getByRole('button',{name:'Підключити Telegram',exact:true}).click();
+    await page.getByLabel('Поточний пароль CRM (обов’язково)').fill('fixture-password');
+    await page.getByRole('button',{name:'Отримати посилання'}).click();
+    await expect(page.getByRole('link',{name:'Відкрити Telegram'})).toBeVisible();
+    await page.getByRole('button',{name:'Я вже натиснув Start'}).click();
+    await page.getByRole('button',{name:'Це мій Telegram — підключити'}).click();
+    await expect(page.getByRole('status')).toContainText('Робочі команди бота доступні');
+    await expect(page.getByRole('link',{name:'Мої задачі в Telegram'})).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
+    await page.getByRole('button',{name:'Від’єднати Telegram',exact:true}).click();
+    await page.getByLabel('Поточний пароль CRM (обов’язково)').fill('fixture-password');
+    await page.getByRole('button',{name:'Від’єднати Telegram зараз'}).click();
+    await expect(page.getByText('Не підключено',{exact:true})).toBeVisible();
+});
+
+test('a Telegram known from older notifications can be disconnected',async({page})=>{
+    await setup(page,{pilot:false,linked:true});
+    await expect(page.getByText('Бот уже знає ваш Telegram',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Від’єднати Telegram',exact:true})).toBeVisible();
 });
 
 test('optional onboarding can be skipped without changing account or navigating',async({page})=>{

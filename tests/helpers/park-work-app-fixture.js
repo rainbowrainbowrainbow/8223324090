@@ -46,7 +46,7 @@ async function createParkWorkFixture(roles = ['waiter', 'instructor', 'hr']) {
             [id, staff.id, `Synthetic work ${role}`]);
             const login = await request('POST', '/api/auth/login', { username, password });
             assert.equal(login.status, 200, `login synthetic ${role}`);
-            actors.push({ id, staffId: staff.id, username, token: login.data.token, user: login.data.user, role });
+            actors.push({ id, staffId: staff.id, username, token: login.data.token, user: login.data.user, role, password });
         }
         const headers = (actor, context = 'event_genix') => ({ authorization: 'Bearer ' + actor.token, 'x-business-context': context });
         const api = async (actor, method, path, body, context = 'event_genix') => {

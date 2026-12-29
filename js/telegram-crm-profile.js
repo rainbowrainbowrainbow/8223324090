@@ -114,7 +114,7 @@
             flow.replaceChildren();
             const form = element('form', '', { method: 'post', action: `/api/auth/telegram-crm/${disconnect ? 'disconnect' : 'link'}`, 'aria-labelledby': 'telegramCrmHeading' });
             const help = element('p', disconnect
-                ? 'Від’єднання одразу закриє доступ до CRM через бота та скасує старі чернетки.'
+                ? 'Від’єднання одразу закриє робочі команди бота, особисті повідомлення CRM у Telegram і старі чернетки.'
                 : 'Підтвердьте пароль CRM. Потім відкрийте Telegram і поверніться в цю вкладку. Старий Telegram працює до підтвердження нового.', { id: 'telegramCrmHelp' });
             const label = element('label', 'Поточний пароль CRM (обов’язково)', { for: 'telegramCrmPassword' });
             const input = element('input', '', { id: 'telegramCrmPassword', name: 'password', type: 'password', autocomplete: 'current-password', required: '', 'aria-invalid': 'false', 'aria-describedby': 'telegramCrmHelp' });
@@ -178,7 +178,7 @@
                     await request('/link/confirm', { requestId: state.requestId, browserProof: state.browserProof });
                     pending.delete(userId);
                     await refresh();
-                    status.textContent = 'Telegram підтверджено. У боті доступні ваші задачі CRM.';
+                    status.textContent = binding.pilotEnabled ? 'Telegram підтверджено. У боті доступні ваші задачі CRM.' : 'Telegram підтверджено. Робочі команди бота доступні.';
                     heading.focus();
                 }, flow);
             } else {
@@ -197,30 +197,30 @@
             const data = await request();
             if (currentUserId() !== userId || !root.isConnected) return;
             binding = data;
-            root.hidden = !data.pilotEnabled && !data.telegramId && !data.proposedTelegramId;
-            if (root.hidden) return;
             status.textContent = '';
             actions.hidden = false;
             info.replaceChildren(); actions.replaceChildren(); flow.replaceChildren();
             const labels = { connected: 'Підтверджено', preassigned: 'Попередньо внесено — потрібне підтвердження', disconnected: 'Не підключено' };
-            info.append(element('p', labels[data.status] || 'Не підключено', { class: 'telegram-crm-connection-status' }));
+            const recorded = data.linked === true && data.status !== 'connected';
+            info.append(element('p', recorded ? 'Бот уже знає ваш Telegram' : labels[data.status] || 'Не підключено', { class: 'telegram-crm-connection-status' }));
+            if (!data.pilotEnabled && data.status !== 'connected') info.append(element('p', recorded
+                ? 'Можна підтвердити його або від’єднати.'
+                : 'Підключіть Telegram, щоб користуватися робочими командами бота. Права ті самі, що й у CRM.'));
             const id = data.telegramId || data.proposedTelegramId;
             if (id) {
                 info.append(element('p', `${data.telegramId ? 'Telegram ID' : 'Попередньо внесений Telegram ID'}: ${id}`, { id: 'telegramCrmId' }));
             }
             if (data.username) info.append(element('p', `@${data.username}`));
-            if (!data.pilotEnabled) info.append(element('p', 'Підключення CRM через бота поки доступне учасникам пілоту.'));
-            else if (data.mode === 'off') info.append(element('p', 'Пілот тимчасово вимкнений. CRM працює як звичайно.'));
-            else {
-                if (data.status === 'connected' && /^[A-Za-z0-9_]{5,32}$/.test(data.botUsername || '')) {
-                    actions.append(element('a', 'Мої задачі в Telegram', {
-                        href: `https://t.me/${data.botUsername}?start=crm_tasks`, target: '_blank',
-                        rel: 'noopener noreferrer', referrerpolicy: 'no-referrer'
-                    }));
-                }
-                button(data.telegramId ? 'Змінити Telegram' : 'Підключити Telegram', startConnection);
+            const tasksInBot = data.pilotEnabled && data.mode !== 'off';
+            if (data.pilotEnabled && !tasksInBot) info.append(element('p', 'Задачі в Telegram тимчасово вимкнені. CRM працює як звичайно.'));
+            if (tasksInBot && data.status === 'connected' && /^[A-Za-z0-9_]{5,32}$/.test(data.botUsername || '')) {
+                actions.append(element('a', 'Мої задачі в Telegram', {
+                    href: `https://t.me/${data.botUsername}?start=crm_tasks`, target: '_blank',
+                    rel: 'noopener noreferrer', referrerpolicy: 'no-referrer'
+                }));
             }
-            if (data.telegramId || data.proposedTelegramId) button('Від’єднати Telegram', () => passwordForm(true));
+            button(data.telegramId ? 'Змінити Telegram' : 'Підключити Telegram', startConnection);
+            if (data.telegramId || data.proposedTelegramId || recorded) button('Від’єднати Telegram', () => passwordForm(true));
             if (pending.has(userId)) showPending();
         }
         await run(refresh);

@@ -43,3 +43,22 @@
 ## Rollback
 
 Revert the commit of the branch. There is no migration and no stored setting.
+
+## Addition: every employee connects the own Telegram
+
+- Decided: 2026-12-29, by the coordinator as a prepared proposal; **not confirmed by the owner yet**
+- Red for a release: account linking is authentication under `AGENTS.md`, so the release needs the owner's exact approval
+- Source: implementation branch `claude/telegram-link-all`, on top of `claude/bot-commands-access`
+
+1. **Who.** Every active account connects its own Telegram in the CRM profile. The task pilot keeps its list of people:
+   connecting does not open pilot tasks (`pilot_enabled` is still required there) and does not turn notifications on.
+2. **How.** Current CRM password, a one-time link for 10 minutes, `Start` in a private chat with the bot,
+   confirmation in the same CRM tab.
+3. **One Telegram, one account.** A number that belongs to another active account is refused. A closed account
+   cannot connect and does not hold its number.
+4. **Disconnecting** needs the password and closes the bot at once. After a connection or a disconnection in the
+   profile the number or name recorded earlier for notifications no longer identifies the account.
+5. **Who sees what.** The employee sees the own number and name. People with `manage_accounts` see only
+   whether Telegram is connected.
+6. **Rollback.** Revert the commit; no migration. Links confirmed by people outside the pilot stay stored
+   but give nothing, because the previous code requires `pilot_enabled`.

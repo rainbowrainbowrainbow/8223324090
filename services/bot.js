@@ -25,6 +25,7 @@ function botTaskOnDaySql(param) {
 const { sendTelegramMessage, telegramRequest } = require('./telegram');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { loadTelegramWorkAccess } = require('./telegramWorkAccess');
+const { managedTelegramLinkSql } = require('./telegramCrmIdentity');
 const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
 const { buildTaskVisibilityScope, canChangeTaskStatus } = require('./taskPolicy');
 const { createLogger } = require('../utils/logger');
@@ -588,7 +589,8 @@ async function handleStart(chatId, threadId, fromUsername, senderId) {
     if (personal && fromUsername) {
         try {
             await pool.query(
-                'UPDATE users SET telegram_chat_id = $1 WHERE telegram_username = $2 AND telegram_chat_id IS NULL',
+                `UPDATE users SET telegram_chat_id = $1 WHERE telegram_username = $2 AND telegram_chat_id IS NULL
+                   AND NOT ${managedTelegramLinkSql('users.id')}`,
                 [chatId, fromUsername]
             );
         } catch (e) { /* ignore */ }
@@ -665,7 +667,7 @@ function formatDate(date) {
 }
 
 const REFUSAL = {
-    linked: '🔒 Ця команда лише для працівників із під\'єднаним акаунтом CRM.',
+    linked: '🔒 Ця команда лише для працівників із під\'єднаним акаунтом CRM. Під\'єднати Telegram можна у своєму профілі CRM.',
     park: '🔒 Ця команда доступна лише людям ПАРКУ.',
     rights: '🔒 У вашому акаунті CRM немає такого права.'
 };

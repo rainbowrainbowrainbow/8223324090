@@ -70,6 +70,7 @@ async function loadStaffAccountAccess(staffId) {
         return `<article class="hr-account-detail-card">
             <span>Логін</span><strong>${escapeHtml(user.username || '')}</strong>
             <span>${user.is_active === false ? 'Акаунт деактивовано — вхід заборонено' : 'Акаунт активний'}</span>
+            <span>${user.telegram_connected === true ? 'Telegram підключено' : 'Telegram не підключено'}</span>
             <div class="hr-account-detail-actions">
                 ${window.BusinessMembershipManager?.canManage(AppState.currentUser) ? `<a class="btn-secondary" href="/hr?tab=accounts&open=organization-members&assignAccount=${id}#organizationMembersTitle">Керувати доступом</a>` : ''}
                 <button type="button" class="btn-secondary" onclick="copyStaffAccountLogin(${id}, this)">Скопіювати логін</button>

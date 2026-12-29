@@ -5,6 +5,7 @@
 
 const { pool } = require('../db');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { managedTelegramLinkSql } = require('./telegramCrmIdentity');
 const { parseTelegramAddress } = require('./telegramDirectory');
 
 const PARK_GROUP_SETTINGS = ['telegram_animator_chat_id', 'telegram_directory_approval', 'telegram_directory_digest',
@@ -19,18 +20,18 @@ async function isParkGroup(chatId) {
 }
 
 // The number of a Telegram account is permanent, its name is not. A name counts only
-// while no personal number is recorded for the CRM account.
+// while no personal number is recorded, and neither counts once the link is managed in the CRM profile.
 async function findAccounts(senderId, username) {
     if (!senderId && !username) return [];
     const { rows } = await pool.query(
         `SELECT linked.* FROM (
             SELECT id, username, name, role, is_active, extra_roles, page_allowlist, page_denylist,
                    action_allowlist, action_denylist, business_contexts, default_business_context,
-                   ($1::text IS NOT NULL AND (telegram_chat_id::text = $1 OR EXISTS (
+                   ($1::text IS NOT NULL AND ((telegram_chat_id::text = $1 AND NOT ${managedTelegramLinkSql('users.id')}) OR EXISTS (
                        SELECT 1 FROM telegram_crm_bindings binding
                        WHERE binding.user_id = users.id AND binding.telegram_user_id::text = $1
-                         AND binding.verified_at IS NOT NULL AND binding.pilot_enabled))) AS by_number,
-                   ($2::text IS NOT NULL AND COALESCE(telegram_chat_id, 0) <= 0
+                         AND binding.verified_at IS NOT NULL))) AS by_number,
+                   ($2::text IS NOT NULL AND COALESCE(telegram_chat_id, 0) <= 0 AND NOT ${managedTelegramLinkSql('users.id')}
                        AND LOWER(LTRIM(BTRIM(telegram_username), '@')) = LOWER($2)) AS by_name
             FROM users
          ) linked

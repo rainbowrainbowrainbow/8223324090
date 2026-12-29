@@ -4,7 +4,9 @@
 
     var PHOTOS = '.chat-attached-image, .chat-attached-gif';
     var SWIPE_PX = 40;
-    var view = null; // { overlay, photos, index, source, image, note, counter }
+    var view = null; // { overlay, photos, index, source, image, note, counter, actions }
+    // photo -> [{ label, run }]: what the page lets this person do with the photo on the screen.
+    var actionsFor = function () { return []; };
 
     function button(className, label, text) {
         var node = document.createElement('button');
@@ -19,9 +21,11 @@
         return !photo.classList.contains('is-failed') && photo.dataset.privateState !== 'failed';
     }
 
-    // The main feed and an open thread are separate galleries: the same message can be drawn in both.
+    // An album is a gallery of its own, so is the «Медіа» panel. The main feed and an open thread
+    // are separate too: the same message can be drawn in both.
     function photosAround(photo) {
-        var scope = photo.closest('#chatThreadRoot, #chatThreadMessages')
+        var own = photo.closest('.chat-album, #infoTab-media');
+        var scope = own ? [own] : photo.closest('#chatThreadRoot, #chatThreadMessages')
             ? document.querySelectorAll('#chatThreadRoot, #chatThreadMessages')
             : document.querySelectorAll('#chatMessages');
         var list = [];
@@ -40,7 +44,12 @@
         var photo = view.photos[view.index];
         var alt = photo.dataset.privateAlt || photo.alt;
         view.image.alt = alt || 'Зображення';
-        if (view.counter) view.counter.textContent = (view.index + 1) + ' / ' + view.photos.length;
+        if (view.counter) view.counter.textContent = (view.index + 1) + (photo.closest('.chat-album') ? ' з ' : ' / ') + view.photos.length;
+        view.actions.replaceChildren.apply(view.actions, actionsFor(photo).map(function (action) {
+            var node = button('chat-lightbox-action', action.label, action.label);
+            node.addEventListener('click', action.run);
+            return node;
+        }));
         if (photo.dataset.chatPrivateSrc && photo.dataset.privateState !== 'ready') {
             // A photo above the visible part of the feed is not downloaded yet: ask for it now.
             view.image.removeAttribute('src');
@@ -129,7 +138,8 @@
         var note = document.createElement('span');
         note.className = 'chat-lightbox-note';
         note.setAttribute('role', 'status');
-        view = { overlay: overlay, photos: photos, index: photos.indexOf(photo), source: photo, image: image, note: note, counter: null };
+        view = { overlay: overlay, photos: photos, index: photos.indexOf(photo), source: photo, image: image, note: note, counter: null, actions: document.createElement('div') };
+        view.actions.className = 'chat-lightbox-actions';
 
         closeButton.addEventListener('click', close);
         overlay.addEventListener('click', function (event) { if (event.target === overlay) close(); });
@@ -153,6 +163,7 @@
             view.counter.setAttribute('aria-live', 'polite');
             overlay.appendChild(view.counter);
         }
+        overlay.appendChild(view.actions);
         listenForSwipe(overlay);
         document.addEventListener('keydown', onKeydown, true);
         document.addEventListener('chat-private-image', onPrivateImage);
@@ -169,5 +180,9 @@
         if (usable(photo)) open(photo);
     });
 
-    window.ChatLightbox = Object.freeze({ open: open, close: close });
+    window.ChatLightbox = Object.freeze({
+        open: open,
+        close: close,
+        setActions: function (find) { actionsFor = find; }
+    });
 }());

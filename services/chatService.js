@@ -10,6 +10,7 @@ const {
     storeChatUploadBlob
 } = require('./chatUploadStorage');
 const { isListedChatChannel } = require('./chatListing');
+const { removeAlbumBlobs } = require('./chatAlbums');
 const { attachPolls } = require('./chatPolls');
 const { canSeeCardMessage, visibleCardSql } = require('./chatCards/visibility');
 const { departmentLabel, staffPositionSql } = require('./staffPosition');
@@ -444,6 +445,12 @@ async function findClientMessageRowId(db, channelId, userId, clientMessageId) {
     return dup.rows[0]?.id ?? null;
 }
 
+/** Takes the lock of a client id; true when its message is already stored. */
+async function isClientMessageStored(client, channelId, userId, clientMessageId) {
+    await lockClientMessageKey(client, channelId, userId, clientMessageId);
+    return Boolean(await findClientMessageRowId(client, channelId, userId, clientMessageId));
+}
+
 async function loadFullMessage(db, messageId) {
     const full = await db.query(FULL_MESSAGE_SQL, [messageId]);
     return full.rows[0] ? mapMessageRow(full.rows[0]) : null;
@@ -661,6 +668,8 @@ async function sendFileMessage(channelId, userId, content, contentType, metadata
 
 /**
  * Send a file message and persist the upload blob in the same transaction.
+ * An album brings `upload.attach(client, messageId)` instead of a file: it hands the stored photos
+ * over to the message and returns the metadata that names them.
  */
 async function sendFileMessageWithUpload(channelId, userId, content, contentType, metadata, upload = {}, {
     database = pool, authorize
@@ -715,6 +724,12 @@ async function sendFileMessageWithUpload(channelId, userId, content, contentType
                 'UPDATE chat_messages SET metadata = $1 WHERE id = $2',
                 [JSON.stringify(nextMetadata), msg.id]
             );
+        }
+
+        if (upload.attach) {
+            const attached = await upload.attach(client, msg.id);
+            await client.query('UPDATE chat_messages SET metadata = $1 WHERE id = $2',
+                [JSON.stringify({ ...metadata, ...attached }), msg.id]);
         }
 
         await client.query(
@@ -1205,6 +1220,7 @@ async function deleteMessage(messageId, userId, canModerate) {
         SELECT deleted.*, (SELECT thread_reply_count FROM thread) AS thread_root_reply_count FROM deleted
     `, [messageId, canModerate === true ? null : userId]);
     const deleted = result.rows[0] || null;
+    await removeAlbumBlobs(pool, deleted);
     // v38.4.0: Clean up uploaded file on message delete
     const file = deleted?.metadata?.file;
     if (file?.storageProvider === 'postgres' && file?.storageKey) {
@@ -1460,11 +1476,16 @@ async function archiveChannel(channelId) {
     );
 }
 
+// The start of a calendar day in Kyiv, as created_at keeps it: without a zone, in the zone of the database.
+const kyivDayStartSql = (param, plusDays) =>
+    `(($${param}::date + ${plusDays})::timestamp AT TIME ZONE 'Europe/Kyiv' AT TIME ZONE current_setting('TimeZone'))`;
+
 /**
- * Search messages across channels the user has access to.
+ * Search messages across channels the user has access to. An empty query finds everything
+ * the filters allow; dateFrom and dateTo are days (YYYY-MM-DD) in Kyiv, both included.
  */
 async function searchMessages(userId, query, channelId, filters = {}) {
-    const params = [userId, '%' + query.replace(/[%_]/g, '\\$&') + '%'];
+    const params = [userId, '%' + query.replace(/[\\%_]/g, '\\$&') + '%'];
     let extraFilters = '';
     let paramIdx = 3;
 
@@ -1485,12 +1506,12 @@ async function searchMessages(userId, query, channelId, filters = {}) {
         paramIdx++;
     }
     if (filters.dateFrom) {
-        extraFilters += ' AND cm.created_at >= $' + paramIdx;
+        extraFilters += ' AND cm.created_at >= ' + kyivDayStartSql(paramIdx, 0);
         params.push(filters.dateFrom);
         paramIdx++;
     }
     if (filters.dateTo) {
-        extraFilters += ' AND cm.created_at <= $' + paramIdx;
+        extraFilters += ' AND cm.created_at < ' + kyivDayStartSql(paramIdx, 1);
         params.push(filters.dateTo);
         paramIdx++;
     }
@@ -1512,6 +1533,7 @@ async function searchMessages(userId, query, channelId, filters = {}) {
         JOIN chat_channel_members ccm ON ccm.channel_id = cm.channel_id AND ccm.user_id = $1
         ${REPLY_JOIN}
         WHERE cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE AND cm.content ILIKE $2${extraFilters}
+          AND (cm.expires_at IS NULL OR cm.expires_at > NOW())
           AND ${visibleCardSql('cm', '$1')}
         ORDER BY cm.created_at DESC
         LIMIT 50
@@ -1797,5 +1819,6 @@ module.exports = {
     lockClientMessageKey,
     findClientMessageRowId,
     findExistingClientMessage,
+    isClientMessageStored,
     getActiveChatBlock
 };

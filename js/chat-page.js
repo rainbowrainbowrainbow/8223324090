@@ -323,6 +323,7 @@
         _composerSaveTimer = setTimeout(_composerSaveCurrent, 400);
     }
 
+    // `file` is one File or an album: { name, album: [File, …] } (js/chat-album.js).
     function _composerShowFile(file, missingFile) {
         _pendingFile = file || null;
         if (_pendingFile) _showFilePreview(_pendingFile);
@@ -954,6 +955,7 @@
             var failure = new Error(err.error || 'API error');
             failure.status = resp.status;
             failure.code = err.code;
+            failure.payload = err;
             throw failure;
         }
         var data = await resp.json();
@@ -1751,6 +1753,10 @@
                 _openScheduledList();
                 return;
             }
+            if (btn.dataset.chatMoreAction === 'media') {
+                _openMediaPanel();
+                return;
+            }
             if (btn.dataset.chatMoreAction === 'saved') {
                 _openSavedPanel();
                 return;
@@ -2290,26 +2296,34 @@
         if (_fileMenuBtn) _fileMenuBtn.addEventListener('click', function () { _fileInput.click(); });
         _fileInput.addEventListener('change', function () {
             if (!_fileInput.files || !_fileInput.files[0]) return;
-            if (!_composerAttach(_fileInput.files[0])) _fileInput.value = '';
+            // A copy: the list of the field empties together with it.
+            var picked = Array.from(_fileInput.files);
+            _fileInput.value = '';
+            _composerAttach(picked);
         });
     }
 
     // Picked, dropped or pasted: one way into the composer, with the same size limit.
-    function _composerAttach(file) {
-        var tooBig = _uploadTooBigMessage(file);
-        if (tooBig) {
-            showNotification(tooBig, 'error');
-            return false;
-        }
-        _composerShowFile(file);
+    // Several photos make an album, and photos join the photos that are already there.
+    function _composerAttach(files) {
+        var picked = ChatAlbum.pick(_pendingFile, files, _uploadTooBigMessage);
+        if (picked.notes.length) showNotification(picked.notes.join(' '), 'error');
+        if (picked.pending === _pendingFile) return false;
+        _composerShowFile(picked.pending);
         _composerSaveSoon();
         return true;
     }
 
     // Ctrl+V with a screenshot or a copied file. Copied text stays text, even when the
     // program that copied it (Word, Excel) adds a picture of it.
+    function _pastedFiles(data) {
+        if (!data || Array.prototype.indexOf.call(data.types || [], 'text/plain') !== -1) return [];
+        if (data.files && data.files.length > 1) return Array.from(data.files);
+        var file = _pastedFile(data);
+        return file ? [file] : [];
+    }
+
     function _pastedFile(data) {
-        if (!data || Array.prototype.indexOf.call(data.types || [], 'text/plain') !== -1) return null;
         var file = data.files && data.files[0];
         if (!file) {
             var item = Array.prototype.find.call(data.items || [], function (one) { return one.kind === 'file'; });
@@ -2332,10 +2346,10 @@
         // Another field (search, a dialog, a thread) keeps its own paste.
         if (target !== input && target && target.closest && target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
         if (!_currentChannel || !input || input.disabled || input.offsetParent === null) return;
-        var file = _pastedFile(e.clipboardData);
-        if (!file) return;
+        var files = _pastedFiles(e.clipboardData);
+        if (!files.length) return;
         e.preventDefault();
-        if (_composerAttach(file)) input.focus();
+        if (_composerAttach(files)) input.focus();
     });
     if (_filePreviewClose) {
         _filePreviewClose.addEventListener('click', function () {
@@ -2348,10 +2362,31 @@
 
     function _hideFilePreview() {
         _filePreviewToken++;
+        _releaseAlbumStrip();
         _missingFile = '';
         if (_filePreview) _filePreview.style.display = 'none';
         if (_filePreviewContent) _filePreviewContent.replaceChildren();
         if (_fileInput) _fileInput.value = '';
+    }
+
+    var _releaseAlbumStrip = function () {};
+
+    function _showAlbumPreview(album) {
+        _filePreviewToken++;
+        _missingFile = '';
+        _releaseAlbumStrip();
+        if (!_filePreview || !_filePreviewContent) return;
+        _releaseAlbumStrip = ChatAlbum.drawStrip(_filePreviewContent, album.album, {
+            onAdd: function () { if (_fileInput) _fileInput.click(); },
+            onRemove: function (index) {
+                if (_pendingFile !== album) return;
+                _composerShowFile(ChatAlbum.pack(album.album.filter(function (_, at) { return at !== index; })));
+                _composerSaveSoon();
+                var next = _filePreviewContent.querySelector('button');
+                if (next) next.focus();
+            }
+        });
+        _filePreview.style.display = 'flex';
     }
 
     // Icon, name cut at the end (a tap opens it in full), and a second line the caller fills.
@@ -2371,8 +2406,10 @@
     }
 
     function _showFilePreview(file) {
+        if (file.album) { _showAlbumPreview(file); return; }
         var token = ++_filePreviewToken;
         _missingFile = '';
+        _releaseAlbumStrip();
         if (!_filePreview || !_filePreviewContent) return;
         var name = file.name || 'Файл';
         _drawFilePreview(name).textContent = _fileTypeLabel(name, file.type) + ' · ' + _formatFileSize(file.size);
@@ -2438,7 +2475,7 @@
         var channel = opts.channel || _currentChannel;
         if (!file || !channel || _queueingFiles.indexOf(file) !== -1) return;
         var reply = opts.replyTo !== undefined ? opts.replyTo : _replyTo;
-        var tooBig = _uploadTooBigMessage(file);
+        var tooBig = file.album ? '' : _uploadTooBigMessage(file); // photos of an album were checked one by one
         if (tooBig) {
             showNotification(tooBig, 'error');
             return;
@@ -2451,29 +2488,31 @@
         if (opts.silent) fields.silent = '1';
         if (reply) fields.replyTo = String(reply.id);
         if (reply && reply.quote) fields.replyQuote = reply.quote;
-        var clientMessageId = _newClientMessageId(opts.prefix || 'file');
+        var clientMessageId = _newClientMessageId(opts.prefix || (file.album ? 'album' : 'file'));
 
         _queueingFiles.push(file);
         try {
             // Keep the bytes, not a link to the picked file: a phone may drop that file
             // as soon as the file field is cleared.
-            var kept;
-            try {
-                kept = new File([await _readFileBytes(file)], file.name || 'file', { type: file.type || '' });
-            } catch (err) {
-                showNotification(err.message, 'error');
-                return;
+            var kept = [];
+            var sources = ChatAlbum.filesOf(file);
+            for (var i = 0; i < sources.length; i++) {
+                try {
+                    kept.push(new File([await _readFileBytes(sources[i])], sources[i].name || 'file', { type: sources[i].type || '' }));
+                } catch (err) {
+                    showNotification((file.album ? '«' + sources[i].name + '»: ' : '') + err.message, 'error');
+                    return;
+                }
             }
-            await _queueOutboxEntry({
-                kind: 'upload',
+            await _queueOutboxEntry(Object.assign({
                 channelId: channel.id,
                 clientMessageId: clientMessageId,
-                file: kept,
                 fileName: file.name || 'file',
-                fileType: file.type || '',
                 fields: fields,
-                preview: Object.assign({ content: opts.previewText || caption || ('📎 ' + (file.name || 'Файл')) }, _replyPreview(reply))
-            });
+                preview: Object.assign({
+                    content: opts.previewText || caption || ((file.album ? '📷 ' : '📎 ') + (file.name || 'Файл'))
+                }, _replyPreview(reply))
+            }, file.album ? { kind: 'album', files: kept } : { kind: 'upload', file: kept[0], fileType: file.type || '' }));
         } finally {
             _queueingFiles.splice(_queueingFiles.indexOf(file), 1);
         }
@@ -2493,14 +2532,15 @@
         var status = err && err.status;
         if (status === 409 && err.code === 'chat_upload_conflict') return err.message;
         var uploadMsg = err && (UPLOAD_ERROR_TEXTS[err.message] || err.message);
+        if (err && err.photoName) uploadMsg = 'Фото «' + err.photoName + '»: ' + uploadMsg;
         return status === 413 || status === 400 || status === 415 ? uploadMsg : 'Файл не завантажено. Перевірте зʼєднання і спробуйте ще раз.';
     }
 
     // XHR rather than fetch: only XHR reports upload progress.
-    function _xhrUpload(channelId, form, onProgress) {
+    function _xhrUpload(channelId, form, onProgress, path) {
         return new Promise(function (resolve, reject) {
             var xhr = new XMLHttpRequest();
-            xhr.open('POST', API_BASE + '/channels/' + encodeURIComponent(channelId) + '/upload');
+            xhr.open('POST', API_BASE + '/channels/' + encodeURIComponent(channelId) + (path || '/upload'));
             var headers = _headers(false) || {};
             Object.keys(headers).forEach(function (name) { xhr.setRequestHeader(name, headers[name]); });
             xhr.setRequestHeader('Content-Type', form.contentType);
@@ -2553,6 +2593,53 @@
         });
     }
 
+    // The photos one by one, then the message; what arrived before a break is not sent again.
+    function _deliverAlbum(entry, onProgress) {
+        var total = entry.files.reduce(function (sum, file) { return sum + file.size; }, 0) || 1;
+        var arrived = {};
+        function report(index, bytes) {
+            arrived[index] = bytes;
+            var done = Object.keys(arrived).reduce(function (sum, key) { return sum + arrived[key]; }, 0);
+            onProgress(Math.min(100, Math.round(done / total * 100)));
+        }
+        return ChatAlbum.deliver({
+            count: entry.files.length,
+            resumed: Number(entry.attempts) > 1,
+            upload: async function (index) {
+                var file = entry.files[index];
+                try {
+                    var form = ChatOutbox.multipartBody({ clientMessageId: entry.clientMessageId, index: index }, {
+                        name: file.name, type: file.type, bytes: await _readFileBytes(file)
+                    });
+                    await _xhrUpload(entry.channelId, form, function (pct) { report(index, file.size * pct / 100); }, '/album-photos');
+                    report(index, file.size);
+                } catch (err) {
+                    err.photoName = file.name;
+                    throw err;
+                }
+            },
+            commit: function () {
+                return _apiTimed('POST', '/channels/' + entry.channelId + '/albums', Object.assign({}, entry.fields, {
+                    clientMessageId: entry.clientMessageId,
+                    files: entry.files.map(function (file) { return { name: file.name }; })
+                }));
+            }
+        });
+    }
+
+    // One file, or all photos of an album: what goes back to the composer.
+    function _outboxFile(entry) {
+        return entry.kind === 'album' ? ChatAlbum.pack(entry.files) : entry.file;
+    }
+
+    function _isFileEntry(entry) { return entry.kind === 'upload' || entry.kind === 'album'; }
+
+    // An unsent album shows its photos from this device.
+    function _outboxPreview(entry) {
+        if (entry.kind !== 'album') return entry.preview;
+        return Object.assign({}, entry.preview, { contentType: 'image', metadata: ChatAlbum.localMetadata(entry.clientMessageId, entry.files) });
+    }
+
     function _showUploadProgress() {
         var container = document.querySelector('.chat-input-area');
         if (!container) return null;
@@ -2587,9 +2674,7 @@
         _chatMain.addEventListener('drop', function (e) {
             e.preventDefault();
             _chatMain.classList.remove('drag-over');
-            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                _composerAttach(e.dataTransfer.files[0]);
-            }
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) _composerAttach(Array.from(e.dataTransfer.files));
         });
     }
 
@@ -4216,7 +4301,7 @@
         if (!_validMessage(msgEl)) { _dismissMessage(); return; }
         e.preventDefault();
         // Android asks for the menu itself, sometimes before our own long press.
-        _openMessageContextMenu(msgEl, { clientX: e.clientX, clientY: e.clientY, beside: e.pointerType === 'touch' });
+        _openMessageContextMenu(msgEl, { clientX: e.clientX, clientY: e.clientY, beside: e.pointerType === 'touch', photo: e.target });
     });
 
     // Touch screens have no right click (iOS Safari never fires contextmenu):
@@ -4243,7 +4328,7 @@
                 if (!_validMessage(msgEl)) return;
                 suppressClick = true;
                 if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
-                _openMessageContextMenu(msgEl, { clientX: startX, clientY: startY, beside: true });
+                _openMessageContextMenu(msgEl, { clientX: startX, clientY: startY, beside: true, photo: target });
             }, 450);
         }, { passive: true });
         container.addEventListener('touchmove', function (e) {
@@ -4315,6 +4400,12 @@
             item.style.display = actions.indexOf(item.dataset.action) === -1 ? 'none' : 'flex';
         });
         _paintQuoteAction(msgEl, actions.indexOf('reply') !== -1);
+        // The menu was opened on one photo of an album: that photo can go by itself.
+        var photo = e.photo && e.photo.closest && e.photo.closest('[data-album-photo]');
+        if (photo && actions.indexOf('delete') !== -1) {
+            _contextMsg.photo = photo;
+            _contextMenu.querySelector('[data-action="delete-photo"]').style.display = 'flex';
+        }
         // A divider belongs to the item below it.
         _contextMenu.querySelectorAll('.chat-context-divider').forEach(function (divider) {
             var next = divider.nextElementSibling;
@@ -4429,6 +4520,9 @@
                     break;
                 case 'delete':
                     _deleteFromContext();
+                    break;
+                case 'delete-photo':
+                    if (_contextMsg.photo) _deleteAlbumPhoto(_contextMsg.photo);
                     break;
                 case 'profile':
                     if (_contextMsg && _contextMsg.userId) {
@@ -5402,7 +5496,7 @@
     // only rewrote the text, so a deleted photo or sticker stayed on screen.
     function _showMessageDeleted(msgEl) {
         if (!msgEl) return;
-        msgEl.classList.remove('has-poll', 'has-media', 'media-only', 'emoji-only', 'media-image', 'media-gif', 'media-sticker', 'media-voice', 'media-file', 'media-video');
+        msgEl.classList.remove('has-poll', 'has-media', 'media-only', 'emoji-only', 'media-image', 'media-album', 'media-gif', 'media-sticker', 'media-voice', 'media-file', 'media-video');
         msgEl.classList.add('is-deleted');
         var bubble = msgEl.querySelector('.chat-bubble');
         if (!bubble) return;
@@ -5412,7 +5506,7 @@
         if (fileLine) fileLine.remove();
         var edited = bubble.querySelector('.chat-bubble-edited');
         if (edited) edited.remove();
-        bubble.querySelectorAll('.chat-poll, .chat-file-attachment, .chat-gif-message, .chat-sticker-message, .chat-voice-player, .chat-video-attachment, .chat-link-preview, .chat-booking-preview, .chat-reactions, .chat-msg-actions, .chat-forwarded-badge, .chat-reply-block').forEach(function (node) {
+        bubble.querySelectorAll('.chat-poll, .chat-album, .chat-file-attachment, .chat-gif-message, .chat-sticker-message, .chat-voice-player, .chat-video-attachment, .chat-link-preview, .chat-booking-preview, .chat-reactions, .chat-msg-actions, .chat-forwarded-badge, .chat-reply-block').forEach(function (node) {
             node.remove();
         });
         var contentEl = bubble.querySelector('.chat-bubble-content');
@@ -5525,6 +5619,7 @@
                 _closeSearchBar(true);
             } else {
                 _searchBar.style.display = 'flex';
+                if (_searchFilters) _searchFilters.show(_searchPeople);
                 _searchMsgBtn.classList.add('active');
                 _searchMsgBtn.setAttribute('aria-expanded', 'true');
                 _searchMsgInput.focus();
@@ -5552,6 +5647,19 @@
         });
     }
 
+    // «Від кого» і «Коли» narrow the same search; with one of them the words are not needed.
+    var _searchFilters = window.ChatSearchFilters ? window.ChatSearchFilters.create({
+        root: document.getElementById('chatSearchFilters'),
+        onChange: function () { if (_searchIsOpen()) _searchMessages(); }
+    }) : null;
+
+    async function _searchPeople() {
+        var people = _searchEverywhere ? _chatUsers : await _api('GET', '/channels/' + _currentChannel.id + '/members');
+        return (people || []).filter(function (user) { return user.username; }).map(function (user) {
+            return { username: user.username, name: _person({ id: user.userId || user.id, username: user.username, displayName: user.displayName || user.name }).name };
+        });
+    }
+
     function _searchIsOpen() {
         return Boolean(_searchBar && _searchBar.style.display !== 'none');
     }
@@ -5566,6 +5674,7 @@
             _searchMsgBtn.setAttribute('aria-expanded', 'false');
         }
         if (_searchMsgInput) _searchMsgInput.value = '';
+        if (_searchFilters) _searchFilters.reset();
         _clearSearchResults();
         if (returnFocus) _focusOpener(_searchMsgBtn);
         return true;
@@ -5622,6 +5731,7 @@
         }
         actions.appendChild(_searchAction(_searchEverywhere ? 'Шукати лише в цій розмові' : 'Шукати в усіх моїх чатах', function () {
             _searchEverywhere = !_searchEverywhere;
+            if (_searchFilters) _searchFilters.show(_searchPeople);
             _searchMsgInput.focus();
             _searchMessages();
         }));
@@ -5631,7 +5741,7 @@
     // A long message is cut around the match, otherwise the match may not be seen at all.
     function _searchExcerptHtml(content, query) {
         var text = String(content || '').replace(/\s+/g, ' ');
-        var at = text.toLowerCase().indexOf(query.toLowerCase());
+        var at = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
         if (at < 0) return _esc(text.slice(0, 120));
         var from = Math.max(0, at - 20);
         return (from ? '…' : '') + _esc(text.slice(from, at)) +
@@ -5696,9 +5806,10 @@
     async function _searchMessages() {
         var query = _searchMsgInput.value.trim();
         var request = ++_searchRequest;
-        if (!query || !_currentChannel) { _clearSearchResults(); return; }
+        var filters = _searchFilters ? _searchFilters.query() : '';
+        if ((!query && !filters) || !_currentChannel) { _clearSearchResults(); return; }
         if (_searchMsgCount) _searchMsgCount.textContent = '';
-        if (query.length < SEARCH_MIN_LENGTH) {
+        if (query.length < SEARCH_MIN_LENGTH && (query || !filters)) {
             _renderSearchResults('Введіть щонайменше 2 символи.', null, query);
             return;
         }
@@ -5706,7 +5817,7 @@
         var hits;
         try {
             hits = await _api('GET', '/search?q=' + encodeURIComponent(query) +
-                (_searchEverywhere ? '' : '&channel_id=' + encodeURIComponent(_currentChannel.id)));
+                (_searchEverywhere ? '' : '&channel_id=' + encodeURIComponent(_currentChannel.id)) + filters);
         } catch (err) {
             if (request !== _searchRequest) return;
             console.error('[Chat] Search error:', err);
@@ -6271,7 +6382,28 @@
             c.style.display = c.id === 'infoTab-' + tabName ? '' : 'none';
         });
         if (tabName === 'notes' && _notes) _notes.load();
+        if (tabName === 'media' && _media) _media.load();
     };
+
+    // «Медіа» lives in js/chat-media-panel.js: a tab of the channel panel, and a panel of its own from «Ще».
+    var _mediaRoot = document.getElementById('infoTab-media');
+    var _media = _mediaRoot && window.ChatMediaPanel ? window.ChatMediaPanel.create({
+        root: _mediaRoot,
+        getChannelId: function () { return _currentChannel && _currentChannel.id; },
+        api: _api,
+        safeUrl: _safeUrl,
+        fileSize: _formatFileSize,
+        jump: function (hit) {
+            if (window.matchMedia('(max-width: 768px)').matches) _closeAllChatPanels();
+            _openSearchHit(hit);
+        }
+    }) : null;
+
+    function _openMediaPanel() {
+        if (!_currentChannel || !_media) return;
+        if (!_toggleChatPanel('media', function () { _setInfoPanelTitle('Медіа й файли'); })) return;
+        window._switchInfoTab('media');
+    }
 
     // «Нотатки» live in js/chat-notes.js; the page only supplies its own helpers.
     var _notesRoot = document.getElementById('infoTab-notes');
@@ -7045,7 +7177,7 @@
 
         var el = document.createElement('div');
         el.className = 'chat-message' + (isOwn ? ' own' : '') + (isGrouped ? ' grouped' : '') + (emojiOnly ? ' emoji-only' : '') + (msg.deletedAt ? ' is-deleted' : '') +
-            (mediaKind ? ' has-media media-' + mediaKind : '') + (mediaKind && hideContent && mediaKind !== 'file' && mediaKind !== 'voice' ? ' media-only' : '') + (hasPoll ? ' has-poll' : '') + (isBot ? ' bot' : '') + (isGuardian ? ' guardian' : '') + (oldAssistantSession ? ' assistant-old-session' : '') + roleClass;
+            (mediaKind ? ' has-media media-' + mediaKind : '') + (mediaKind === 'image' && ChatAlbum.photosOf(msg.metadata).length ? ' media-album' : '') + (mediaKind && hideContent && mediaKind !== 'file' && mediaKind !== 'voice' ? ' media-only' : '') + (hasPoll ? ' has-poll' : '') + (isBot ? ' bot' : '') + (isGuardian ? ' guardian' : '') + (oldAssistantSession ? ' assistant-old-session' : '') + roleClass;
         if (!isOwn && !isBot && _currentChannel && !_currentChannel.isDm) {
             el.dataset.authorColor = _colorIdx(msg.userId);
         }
@@ -7059,7 +7191,7 @@
         if (!msg.deletedAt && msg.metadata && msg.metadata.file && typeof msg.metadata.file === 'object') {
             // The forward dialog needs to know this is a file message and what to call it.
             el.dataset.hasFile = '1';
-            el.dataset.fileName = String(msg.metadata.file.name || '');
+            el.dataset.fileName = _attachmentName(msg.metadata);
         }
         if (msg.metadata && msg.metadata.forwarded) el.dataset.forwarded = '1';
         var catalogMediaRef = msg.deletedAt ? null : _catalogMediaRef(msg);
@@ -7301,6 +7433,11 @@
         return el;
     }
 
+    function _attachmentName(metadata) {
+        var album = ChatAlbum.photosOf(metadata);
+        return album.length ? ChatAlbum.title(album.length) : String(metadata.file.name || '');
+    }
+
     // image | gif | sticker | voice | video | file | '' — drives the Telegram-like media bubble.
     function _chatMediaKind(msg) {
         var catalogRef = _catalogMediaRef(msg);
@@ -7309,6 +7446,7 @@
         if (msg.contentType === 'sticker') return 'sticker';
         var f = msg.metadata && msg.metadata.file;
         if (!f) return '';
+        if (ChatAlbum.photosOf(msg.metadata).length) return 'image';
         if (f.type === 'image') return /\.gif$/i.test(f.name || '') || f.mimeType === 'image/gif' ? 'gif' : 'image';
         if (f.type === 'video' || /\.(mp4|mov)$/i.test(f.name || '')) return 'video';
         if (/\.(webm|ogg|mp3|wav|m4a)$/i.test(f.name || '')) return 'voice';
@@ -7321,7 +7459,7 @@
         var text = String(msg.content || '').trim();
         if (!text) return true;
         if (kind === 'gif' || kind === 'sticker') return msg.contentType === 'gif' || msg.contentType === 'sticker' || /^📷\s*Фото$/.test(text);
-        if (kind === 'image') return /^📷\s*Фото$/.test(text);
+        if (kind === 'image') return ChatAlbum.isPlaceholder(text);
         if (kind === 'voice') return /^Голосове повідомлення \(\d+ с\)$/.test(text);
         if (kind === 'video' && /^🎬\s*Відео$/.test(text)) return true;
         var name = msg.metadata && msg.metadata.file && msg.metadata.file.name;
@@ -7436,6 +7574,12 @@
         }
         var meta = msg.metadata;
         if (!meta || !meta.file) return '';
+        var album = ChatAlbum.photosOf(meta);
+        if (album.length) {
+            return ChatAlbum.gridHtml(album, { esc: _esc, safeUrl: _safeUrl, isPrivate: function (url) {
+                return typeof ChatPrivateUploads !== 'undefined' && Boolean(ChatPrivateUploads.apiPath(url));
+            } });
+        }
         var f = meta.file;
         if (f.type === 'image') {
             var imageUrl = _safeUrl(f.url);
@@ -9994,7 +10138,7 @@
         // The edit took this person's mention out, so nothing calls them there any more.
         if ((payload.unmentionedUserIds || []).some(function (id) { return String(id) === String(_currentUserId); })) _mentionsSeen([edited.id]);
         if (!_currentChannel || String(channelId) !== String(_currentChannel.id)) return;
-        _applyMessageEdit(edited.id, edited.content, edited.editedAt);
+        _applyMessageEdit(edited.id, edited.content, edited.editedAt, edited.metadata);
     }
 
     // The conversation list shows the last message, so only an edit of that one changes the list.
@@ -10012,8 +10156,10 @@
         _scheduleChannelsRender();
     }
 
-    function _applyMessageEdit(messageId, content, editedAt) {
+    // metadata: only from the server's own copy of the message. An album may have lost a photo.
+    function _applyMessageEdit(messageId, content, editedAt, metadata) {
         if (messageId == null || typeof content !== 'string') return;
+        if (metadata && metadata.file) _updateHistoryMessage(messageId, { metadata: metadata });
         _updateHistoryMessage(messageId, { content: content, editedAt: editedAt || new Date().toISOString() });
         if (_replyTo && String(_replyTo.id) === String(messageId)) {
             _replyTo.content = content;
@@ -10026,8 +10172,55 @@
         var msgEl = document.querySelector('.chat-message[data-message-id="' + String(messageId).replace(/"/g, '') + '"]');
         if (!msgEl || msgEl.classList.contains('is-deleted')) return;
         msgEl._rawText = content;
-        _growMessage(msgEl, function () { _paintEditedText(msgEl, content); });
+        _growMessage(msgEl, function () {
+            _paintAlbum(msgEl, metadata);
+            _paintEditedText(msgEl, content);
+        });
     }
+
+    function _paintAlbum(msgEl, metadata) {
+        var grid = msgEl.querySelector('.chat-album');
+        if (!grid || !metadata || !metadata.file) return;
+        var photos = ChatAlbum.photosOf(metadata);
+        if (Number(grid.dataset.count) === photos.length) return;
+        grid.outerHTML = _renderFileAttachment({ id: msgEl.dataset.messageId, contentType: 'image', metadata: metadata });
+        msgEl.classList.toggle('media-album', photos.length > 0);
+        msgEl.dataset.fileName = _attachmentName(metadata);
+    }
+
+    function _canDeleteAlbumPhoto(msgEl) {
+        return Boolean(msgEl && _validMessage(msgEl)) && _messageActions(msgEl).indexOf('delete') !== -1;
+    }
+
+    // One photo out of an album; the message, its reactions and answers stay.
+    async function _deleteAlbumPhoto(photo) {
+        var msgEl = photo.closest('.chat-message');
+        var messageId = msgEl && msgEl.dataset.messageId;
+        var name = photo.dataset.albumPhoto;
+        if (!messageId || !name || !await confirmModal('Видалити це фото з альбому?', { type: 'danger', okText: 'Видалити' })) return;
+        try {
+            var message = await _api('DELETE', '/messages/' + messageId + '/photos/' + encodeURIComponent(name));
+            if (!message) throw new Error('Немає відповіді від сервера');
+            if (window.ChatLightbox) window.ChatLightbox.close();
+            _applyMessageEdit(message.id, message.content, message.editedAt, message.metadata);
+            _noteChannelEdit(message.channelId, message);
+        } catch (err) {
+            console.error('[Chat] Album photo delete error:', err);
+            showNotification(err && err.status === 403 && err.message ? err.message : 'Не вдалося видалити фото. Перевірте зв’язок і спробуйте ще раз.', 'error');
+        }
+    }
+
+    // What the full-screen photo offers besides closing it.
+    if (window.ChatLightbox) window.ChatLightbox.setActions(function (photo) {
+        var actions = [];
+        if (photo.dataset.mediaMessage && _media) {
+            actions.push({ label: 'Показати в чаті', run: function () { window.ChatLightbox.close(); _media.jumpFrom(photo); } });
+        }
+        if (photo.dataset.albumPhoto && _canDeleteAlbumPhoto(photo.closest('#chatMessages .chat-message'))) {
+            actions.push({ label: 'Видалити фото', run: function () { _deleteAlbumPhoto(photo); } });
+        }
+        return actions;
+    });
 
     function _paintEditedText(msgEl, content) {
         var contentEl = msgEl.querySelector('.chat-bubble-content');
@@ -10487,7 +10680,7 @@
         }
         if (row.editedAt && typeof row.content === 'string') {
             if (_currentChannel) _noteChannelEdit(_currentChannel.id, row);
-            _applyMessageEdit(row.id, row.content, row.editedAt);
+            _applyMessageEdit(row.id, row.content, row.editedAt, row.metadata);
         }
     }
 
@@ -10839,7 +11032,7 @@
     async function _queueOutboxEntry(input) {
         var entry = await _outboxStore().add(input);
         if (_currentChannel && String(_currentChannel.id) === String(entry.channelId) && !_findOutboxEl(entry.clientMessageId)) {
-            _appendOptimisticMessage(entry.preview && entry.preview.content || '', entry.clientMessageId, entry.preview);
+            _appendOptimisticMessage(entry.preview && entry.preview.content || '', entry.clientMessageId, _outboxPreview(entry));
         }
         _paintOutboxEntry(entry);
         return entry;
@@ -10866,7 +11059,7 @@
         try {
             _outboxStore().list(_currentChannel.id).forEach(function (entry) {
                 if (!_findOutboxEl(entry.clientMessageId)) {
-                    _appendOptimisticMessage(entry.preview && entry.preview.content || '', entry.clientMessageId, Object.assign({}, entry.preview, { createdAt: entry.createdAt }));
+                    _appendOptimisticMessage(entry.preview && entry.preview.content || '', entry.clientMessageId, Object.assign({}, _outboxPreview(entry), { createdAt: entry.createdAt }));
                 }
                 _paintOutboxEntry(entry);
             });
@@ -10935,16 +11128,17 @@
     }
 
     function _deliverOutboxEntry(entry) {
-        if (entry.kind === 'upload') {
+        if (_isFileEntry(entry)) {
             var progressBar = _showUploadProgress();
-            return _uploadForm(entry).then(function (form) {
-                return _xhrUpload(entry.channelId, form, function (pct) {
-                    if (progressBar) { progressBar.bar.style.width = pct + '%'; progressBar.text.textContent = pct + '%'; }
-                    _outboxProgress[entry.clientMessageId] = pct;
-                    var current = _outboxStore().get(entry.clientMessageId);
-                    if (current) _paintOutboxEntry(current);
-                });
-            }).finally(function () {
+            var onProgress = function (pct) {
+                if (progressBar) { progressBar.bar.style.width = pct + '%'; progressBar.text.textContent = pct + '%'; }
+                _outboxProgress[entry.clientMessageId] = pct;
+                var current = _outboxStore().get(entry.clientMessageId);
+                if (current) _paintOutboxEntry(current);
+            };
+            return (entry.kind === 'album' ? _deliverAlbum(entry, onProgress) : _uploadForm(entry).then(function (form) {
+                return _xhrUpload(entry.channelId, form, onProgress);
+            })).finally(function () {
                 _hideUploadProgress(progressBar);
                 delete _outboxProgress[entry.clientMessageId];
             });
@@ -11027,7 +11221,7 @@
             _discardOutboxEntry(clientMessageId);
             _playSoundAlways('error');
             if (message && typeof showNotification === 'function') {
-                showNotification(entry.kind === 'upload' ? _uploadErrorMessage(err) : message, 'error');
+                showNotification(_isFileEntry(entry) ? _uploadErrorMessage(err) : message, 'error');
             }
             return;
         }
@@ -11068,7 +11262,7 @@
         });
         if (firstFailure) _playSoundAlways('error');
         if (kind === 'rejected' && message && typeof showNotification === 'function') {
-            showNotification(entry.kind === 'upload' ? _uploadErrorMessage(err) : message, 'error');
+            showNotification(_isFileEntry(entry) ? _uploadErrorMessage(err) : message, 'error');
         }
     }
 
@@ -11077,16 +11271,16 @@
         if (!_currentChannel || String(_currentChannel.id) !== String(entry.channelId)) {
             // The person has moved to another chat: the text goes back to the draft of its own chat.
             var otherType = entry.body && entry.body.contentType;
-            if (entry.kind === 'upload' || (otherType && otherType !== 'text')) return false;
+            if (_isFileEntry(entry) || (otherType && otherType !== 'text')) return false;
             var otherText = entry.body && entry.body.content || '';
             if (!otherText) return false;
             _returnTextToChannel({ id: entry.channelId }, otherText);
             return true;
         }
         var input = document.getElementById('chatInput');
-        if (entry.kind === 'upload') {
-            if (_pendingFile || !entry.file || /^(voice|gif)-/.test(entry.clientMessageId)) return false;
-            _composerShowFile(entry.file);
+        if (_isFileEntry(entry)) {
+            if (_pendingFile || !_outboxFile(entry) || /^(voice|gif)-/.test(entry.clientMessageId)) return false;
+            _composerShowFile(_outboxFile(entry));
             _composerSaveSoon();
             if (input && !input.value && entry.fields && entry.fields.caption) { input.value = entry.fields.caption; _autoGrow(input); }
             return true;
@@ -11106,6 +11300,7 @@
         var wasPending = !!store.get(clientMessageId);
         _clearOutboxTimer(clientMessageId);
         store.remove(clientMessageId);
+        ChatAlbum.releaseLocal(clientMessageId);
         var afterSend = _outboxAfterSend[clientMessageId];
         delete _outboxAfterSend[clientMessageId];
         if (!sent || sent.id == null) return;
@@ -11173,7 +11368,7 @@
             state: 'queued', replyUnavailable: false, autoRetried: false, lastError: '',
             preview: Object.assign({}, entry.preview, { replyTo: null, replyContent: '', replyUsername: '' })
         };
-        if (entry.kind === 'upload') {
+        if (_isFileEntry(entry)) {
             patch.fields = Object.assign({}, entry.fields);
             delete patch.fields.replyTo;
             delete patch.fields.replyQuote;
@@ -11191,12 +11386,12 @@
     function _returnOutboxToDraft(clientMessageId) {
         var entry = _outboxStore().get(clientMessageId);
         if (!entry || !_currentChannel || String(_currentChannel.id) !== String(entry.channelId)) return;
-        var isUpload = entry.kind === 'upload';
+        var isUpload = _isFileEntry(entry);
         if (isUpload && _pendingFile) {
             showNotification('Спершу надішліть або приберіть інший файл у полі', 'warning');
             return;
         }
-        if (isUpload) _composerShowFile(entry.file);
+        if (isUpload) _composerShowFile(_outboxFile(entry));
         _returnTextToChannel(_currentChannel, (isUpload ? entry.fields && entry.fields.caption : entry.body && entry.body.content) || '');
         // Saved before the entry goes, so the text always exists in one of the two places.
         _composerSaveCurrent();
@@ -11209,6 +11404,7 @@
         _clearOutboxTimer(clientMessageId);
         delete _outboxAfterSend[clientMessageId];
         _outboxStore().remove(clientMessageId);
+        ChatAlbum.releaseLocal(clientMessageId);
         var el = _findOutboxEl(clientMessageId);
         if (!el) return;
         var above = el.previousElementSibling;
@@ -11219,7 +11415,7 @@
     }
 
     function _copyOutboxText(entry) {
-        var text = entry.kind === 'upload'
+        var text = _isFileEntry(entry)
             ? (entry.fields && entry.fields.caption) || entry.fileName || ''
             : (entry.body && entry.body.content) || '';
         _copyChatText(text);

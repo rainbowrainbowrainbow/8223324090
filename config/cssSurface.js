@@ -209,6 +209,13 @@ const CSS_SURFACE = [
         reason: 'Event header, sheet and live event cards, linked directly by chat.html.'
     },
     {
+        file: 'css/chat-album.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Photo albums, the media panel and the search filters, linked directly by chat.html.'
+    },
+    {
         file: 'css/chat-write.css',
         owner: 'chat',
         category: 'feature-shared',

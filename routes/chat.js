@@ -16,6 +16,8 @@ const {
     MAX_CHAT_VIDEO_UPLOAD_BYTES
 } = require('../services/chatUploadStorage');
 const { fanOutChatMessage } = require('../services/chatMessageFanout');
+const albums = require('../services/chatAlbums');
+const { MEDIA_KINDS, listChannelMedia } = require('../services/chatMediaList');
 const { getChatFeatures } = require('../config/chatPilot');
 const chatPolls = require('../services/chatPolls');
 const { buildStickerPackList } = require('../services/chatStickerPacks');
@@ -861,6 +863,134 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
     }
 });
 
+// The person can fix these; everything else is a server fault.
+function respondToAlbumError(err, res) {
+    if (err?.code === 'reply_unavailable') return res.status(400).json(REPLY_UNAVAILABLE);
+    if (![400, 409, 413].includes(err?.statusCode)) return null;
+    return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.missing ? { missing: err.missing } : {}) });
+}
+
+// Answers and returns true when this person may not write in the channel now.
+async function respondIfAlbumForbidden(req, res) {
+    const announce = await require('../db').pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [req.chatChannelId]);
+    if (announce.rows[0]?.is_announce === true && !canPostChatAnnouncements(req.user)) {
+        res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
+        return true;
+    }
+    return respondIfChatBlocked(req.chatChannelId, getCurrentUserId(req), res);
+}
+
+function readAlbumKey(value, res) {
+    const clientKey = readClientMessageId(value, res);
+    if (clientKey) return clientKey;
+    // Without the key a retry could not be told from a new album.
+    if (clientKey === null) res.status(400).json({ error: 'Invalid clientMessageId', code: 'invalid_client_message_id' });
+    return null;
+}
+
+// POST /api/chat/channels/:id/album-photos — one photo of an album that is not sent yet.
+// Nobody can open it, and the same photo may be sent again after a break.
+router.post('/channels/:id/album-photos', requireChannelMember, handleChatUpload, async (req, res) => {
+    try {
+        const userId = getCurrentUserId(req);
+        const channelId = req.chatChannelId;
+        const index = albums.readAlbumIndex(req.body.index);
+        if (!req.file || index === null) return res.status(400).json({ error: 'Missing photo or its place in the album' });
+        const clientMessageId = readAlbumKey(req.body.clientMessageId, res);
+        if (!clientMessageId) return;
+        if (await respondIfAlbumForbidden(req, res)) return;
+        // Photos have a limit of their own: an album is one message of the channel limit.
+        if (respondIfTooManyMessages(userId, 'album:' + channelId, res)) return;
+
+        const { kind, contentType } = validateChatUploadFile(req.file);
+        if (kind !== 'image') return res.status(400).json({ error: 'В альбом можна додати лише фото.', code: 'album_photos_only' });
+        if (!await validRaster(req.file.buffer, contentType)) {
+            return res.status(400).json({ error: 'Зображення пошкоджене або не відповідає формату. Виберіть інший файл.', code: 'album_photo_broken' });
+        }
+        const pool = require('../db').pool;
+        await albums.sweepStagedPhotos(pool).catch(err => log.warn('Unfinished chat albums were not cleaned up', err));
+        res.json(await albums.stageAlbumPhoto(pool, {
+            channelId, userId, clientMessageId, index, file: req.file,
+            isSent: client => chat.isClientMessageStored(client, channelId, userId, clientMessageId)
+        }));
+    } catch (err) {
+        if (respondToAlbumError(err, res)) return;
+        log.error('Error storing album photo', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// POST /api/chat/channels/:id/albums — all photos are here: they become one message.
+router.post('/channels/:id/albums', requireChannelMember, async (req, res) => {
+    try {
+        const userId = getCurrentUserId(req);
+        const channelId = req.chatChannelId;
+        const clientMessageId = readAlbumKey(req.body.clientMessageId, res);
+        if (!clientMessageId) return;
+        const existing = await findDuplicateClientMessage(channelId, userId, clientMessageId);
+        if (existing) return res.status(200).json(existing);
+        if (await respondIfAlbumForbidden(req, res)) return;
+
+        const names = albums.readAlbumNames(req.body.files);
+        let replyTo = null;
+        if (req.body.replyTo !== undefined && req.body.replyTo !== null && req.body.replyTo !== '') {
+            replyTo = await findLiveReply(req.body.replyTo, channelId);
+            if (!replyTo) return res.status(400).json(REPLY_UNAVAILABLE);
+        }
+        const caption = typeof req.body.caption === 'string' && req.body.caption.trim()
+            ? readMessageText(req.body.caption, res) : '';
+        if (caption === null) return;
+        if (respondIfTooManyMessages(userId, channelId, res)) return;
+
+        const result = await chat.sendFileMessageWithUpload(channelId, userId, caption || albums.albumPlaceholder(names.length), 'image',
+            req.body.silent === '1' || req.body.silent === true ? { silent: true } : {}, {
+                clientMessageId, replyTo, replyQuote: req.body.replyQuote,
+                attach: albums.claimStagedAlbum({ channelId, userId, clientMessageId, names })
+            });
+        if (result.duplicate) return res.status(200).json(result.message);
+        fanOut({ via: 'upload', channelId, message: result.message, senderId: userId, actor: req.user, mentionedUserIds: result.mentionedUserIds });
+        res.status(201).json(result.message);
+    } catch (err) {
+        if (respondToAlbumError(err, res)) return;
+        log.error('Error sending album', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// DELETE /api/chat/messages/:id/photos/:name — take one photo out of an album (its author or a moderator)
+router.delete('/messages/:id/photos/:name', async (req, res) => {
+    try {
+        const userId = getCurrentUserId(req);
+        const source = await getMessageForChannelMember(parseId(req.params.id), userId, res);
+        if (!source) return;
+        const removed = await albums.removeAlbumPhoto(require('../db').pool, {
+            messageId: Number(source.id), userId, canModerate: canModerateChatMessages(req.user), photoName: String(req.params.name)
+        });
+        if (!removed) return res.status(403).json({ error: 'Це фото не можна видалити.', code: 'album_photo_not_removable' });
+        const message = await chat.loadFullMessage(require('../db').pool, source.id);
+        broadcastToChannel(message.channelId, 'chat:edit', { channelId: message.channelId, message, unmentionedUserIds: [] });
+        res.json(message);
+    } catch (err) {
+        log.error('Error removing album photo', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// GET /api/chat/channels/:id/media?kind=photos|files|links&before=<seq> — what was sent here, newest first
+router.get('/channels/:id/media', requireChannelMember, async (req, res) => {
+    try {
+        const kind = String(req.query.kind || 'photos');
+        const before = req.query.before === undefined ? null : positiveId(req.query.before);
+        if (!MEDIA_KINDS.includes(kind) || (req.query.before !== undefined && !before)) {
+            return res.status(400).json({ error: 'Invalid media request' });
+        }
+        res.json(await listChannelMedia(require('../db').pool, { channelId: req.chatChannelId, userId: getCurrentUserId(req), kind, before }));
+    } catch (err) {
+        log.error('Error listing chat media', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
 // The blob keeps an ASCII-only name («звіт.txt» becomes «.txt»), so a forwarded copy takes the
 // name people see. It never changes the stored type: another extension falls back to the blob name.
 function forwardedFileName(shownName, blobName, storageKey) {
@@ -910,6 +1040,16 @@ router.post('/messages/:id/forward', async (req, res) => {
             return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
         }
 
+        if (albums.albumPhotos(source.metadata).length) {
+            if (respondIfTooManyMessages(userId, targetChannelId, res)) return;
+            const copied = await chat.sendFileMessageWithUpload(targetChannelId, userId, source.content, 'image',
+                { forwarded: await describeForwardedSource(pool, source) },
+                { clientMessageId: clientKey, attach: albums.copyAlbum({ source, targetChannelId, userId }) });
+            if (copied.duplicate) return res.status(200).json(copied.message);
+            fanOut({ via: 'forward', channelId: targetChannelId, message: copied.message, senderId: userId, actor: req.user });
+            return res.status(201).json(copied.message);
+        }
+
         // The blob must belong to the very message being forwarded; metadata alone proves nothing.
         const blob = await readChatUploadBlobByPath(pool, sourceFile.storageKey || sourceFile.storagePath || sourceFile.url || '');
         if (!blob || Number(blob.message_id) !== Number(source.id) || Number(blob.channel_id) !== Number(source.channel_id)) {
@@ -956,9 +1096,7 @@ router.post('/messages/:id/forward', async (req, res) => {
         fanOut({ via: 'forward', channelId: targetChannelId, message: result.message, senderId: userId, actor: req.user });
         res.status(201).json(result.message);
     } catch (err) {
-        if (err && (err.statusCode === 400 || err.statusCode === 413)) {
-            return res.status(err.statusCode).json({ error: err.message });
-        }
+        if (respondToAlbumError(err, res)) return;
         log.error('Error forwarding file message', err);
         res.status(500).json({ error: 'Internal server error' });
     }
@@ -1783,12 +1921,21 @@ router.post('/channels/:id/restore', async (req, res) => {
     }
 });
 
+function isCalendarDay(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value + 'T00:00:00Z');
+    return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
 // GET /api/chat/search — search messages (enhanced with filters)
 router.get('/search', async (req, res) => {
     try {
         const userId = req.user.id || req.user.userId;
-        const q = req.query.q;
-        if (!q || q.trim().length < 2) {
+        const q = String(req.query.q || '').trim();
+        const days = [req.query.date_from, req.query.date_to].filter(Boolean);
+        if (!days.every(isCalendarDay)) return res.status(400).json({ error: 'Дата має бути у вигляді РРРР-ММ-ДД' });
+        // Without words the filters say what to look for; one letter would find almost everything.
+        if (q.length < 2 && (q || (!req.query.from_user && !days.length))) {
             return res.status(400).json({ error: 'Query must be at least 2 characters' });
         }
         const filters = {
@@ -1800,7 +1947,7 @@ router.get('/search', async (req, res) => {
         };
         const allowed = await loadReadableParkChatChannelIds(require('../db').pool, req.user);
         filters.allowedChannelIds = [...allowed];
-        const results = await chat.searchMessages(userId, q.trim(), filters.channelId, filters);
+        const results = await chat.searchMessages(userId, q, filters.channelId, filters);
         res.json(results.filter(message => allowed.has(Number(message.channelId))));
     } catch (err) {
         log.error('Error searching messages', err);

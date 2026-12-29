@@ -1204,7 +1204,7 @@ body.dark-mode .chat-bubble-username.role-cashier {
         gap: 0;
     }
 
-    /* One row on phones: «+», text, voice or send; attach and emoji join it when there is room. */
+    /* One row on phones: «+», attach, text, voice or send; emoji joins it when there is room. */
     .chat-input-row {
         flex-wrap: nowrap;
         gap: 2px;
@@ -1279,12 +1279,13 @@ body.dark-mode .chat-bubble-username.role-cashier {
     display: none;
 }
 
+/* The paperclip stays in the row: photos are sent all day long. */
 @media (max-width:480px) {
-    .chat-input-row > :is(#chatFileBtn, #chatEmojiToggle) {
+    .chat-input-row > #chatEmojiToggle {
         display: none;
     }
 
-    .chat-plus-menu .chat-plus-narrow {
+    .chat-plus-menu #chatEmojiMenuBtn {
         display: flex;
     }
 }

@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const SCRIPTS = [
     'js/ui.js', 'js/chat-outbox.js', 'js/chat-composer.js', 'js/chat-history-cache.js',
-    'js/chat-ui-helpers.js', 'js/chat-mention-marks.js', 'js/chat-page.js'
+    'js/chat-ui-helpers.js', 'js/chat-album.js', 'js/chat-mention-marks.js', 'js/chat-page.js'
 ];
 
 const ME = 5;

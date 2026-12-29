@@ -58,6 +58,7 @@ function loadHooks(extraHtml = '') {
     const context = dom.getInternalVMContext();
     vm.runInContext(uiSource, context, { filename: 'js/ui.js' });
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/chat-ui-helpers.js'), 'utf8'), context, { filename: 'js/chat-ui-helpers.js' });
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/chat-album.js'), 'utf8'), context, { filename: 'js/chat-album.js' });
     vm.runInContext(chatSource, context, { filename: 'js/chat-page.js' });
 
     assert.ok(window.__chatRenderSafetyHooks, 'chat render test hooks should be exposed in test mode');

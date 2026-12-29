@@ -82,7 +82,9 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
         encoding: 'utf8',
         timeout: 120_000,
         env: {
-            ...process.env, LOG_LEVEL: 'error', DATABASE_URL: urlFor(database),
+            // The runner describes a local server with PG* variables: DATABASE_URL always requires SSL.
+            ...process.env, LOG_LEVEL: 'error',
+            ...(process.env.DATABASE_URL ? { DATABASE_URL: urlFor(database) } : { PGDATABASE: database }),
             BOOTSTRAP_CREATOR_USERNAME: '', BOOTSTRAP_CREATOR_PASSWORD: '', BOOTSTRAP_CREATOR_NAME: '', ...env
         }
     });

@@ -251,13 +251,6 @@ const CSS_SURFACE = [
         reason: 'Shared dark-mode overrides across authenticated CRM pages.'
     },
     {
-        file: 'css/dashboard.css',
-        owner: 'dashboard',
-        category: 'page-scoped',
-        status: 'active',
-        reason: 'Aggregate entrypoint for Dashboard page styles.'
-    },
-    {
         file: 'css/dashboard-announcements.css',
         owner: 'dashboard',
         category: 'page-scoped',
@@ -269,42 +262,42 @@ const CSS_SURFACE = [
         owner: 'dashboard',
         category: 'page-scoped',
         status: 'active',
-        reason: 'Dashboard «День» (day_timeline) and «Афіша сьогодні» (afisha_today) widgets imported by dashboard.css; scoped under .dw so the «Мій день» drawer can load it.'
+        reason: 'Dashboard «День» (day_timeline) and «Афіша сьогодні» (afisha_today) widgets loaded by dashboard.html; scoped under .dw so the «Мій день» drawer can load it.'
     },
     {
         file: 'css/dashboard-legacy.css',
         owner: 'dashboard',
         category: 'page-scoped',
         status: 'active',
-        reason: 'Dashboard alert and exceptions row styles imported by dashboard.css.'
+        reason: 'Dashboard alert and exceptions row styles loaded by dashboard.html.'
     },
     {
         file: 'css/dashboard-settings.css',
         owner: 'dashboard',
         category: 'page-scoped-large',
         status: 'active-large',
-        reason: 'Dashboard settings modal, widget manager, task widget rows, and dark-mode settings styles imported by dashboard.css.'
+        reason: 'Dashboard settings modal, widget manager, task widget rows, and dark-mode settings styles loaded by dashboard.html.'
     },
     {
         file: 'css/dashboard-shell.css',
         owner: 'dashboard',
         category: 'page-scoped-large',
         status: 'active-large',
-        reason: 'Dashboard page shell, role preview, action buttons, legacy rail styles, and event-risk cards imported by dashboard.css.'
+        reason: 'Dashboard page shell, role preview, action buttons, legacy rail styles, and event-risk cards loaded by dashboard.html.'
     },
     {
         file: 'css/dashboard-widgets.css',
         owner: 'dashboard',
         category: 'page-scoped-large',
         status: 'active-large',
-        reason: 'Dashboard widget grid, cards, task previews, booking, team, weather, currency, and widget dark-mode styles imported by dashboard.css.'
+        reason: 'Dashboard widget grid, cards, task previews, booking, team, weather, currency, and widget dark-mode styles loaded by dashboard.html.'
     },
     {
         file: 'css/dashboard-widgets-primitives.css',
         owner: 'dashboard',
         category: 'feature-shared',
         status: 'active',
-        reason: 'Widget design language (D-24): .dw tokens and primitives shared by dashboard.css and the «Мій день» drawer.'
+        reason: 'Widget design language (D-24): .dw tokens and primitives shared by dashboard.html and the «Мій день» drawer.'
     },
     {
         file: 'css/crm-day-panel.css',

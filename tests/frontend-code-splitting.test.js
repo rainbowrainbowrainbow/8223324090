@@ -20,3 +20,27 @@ test('only /staff loads the schedule modules; HR sends people there', () => {
     assert.doesNotMatch(hrHtml, /js\/staff-(?:schedule-(?:shell|loader)|page)\.js|id="tab-schedule"|id="shiftModal"/);
     assert.equal(fs.existsSync(path.join(ROOT, 'js', 'staff-schedule-loader.js')), false);
 });
+
+test('every stylesheet a page asks for carries a release mark, so a week-old copy is never reused', () => {
+    // Browsers keep CSS for seven days by its address. A marked page tag is not enough when the
+    // stylesheet it loads imports another one without a mark.
+    const stale = [];
+    const follow = file => {
+        for (const [, ref] of readRepoFile(file).matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/g)) {
+            if (/^(?:https?:)?\/\//.test(ref)) continue;
+            const [name, query] = ref.split('?');
+            if (query !== `v=${APP_VERSION}`) stale.push(`${file} -> ${ref}`);
+            follow(path.posix.join(path.posix.dirname(file), name));
+        }
+    };
+    const entries = new Set();
+    for (const page of fs.readdirSync(ROOT).filter(name => name.endsWith('.html'))) {
+        for (const [, ref] of readRepoFile(page).matchAll(/<link\b[^>]*href=["']\/?(css\/[^"']+)["']/g)) {
+            if (!ref.includes('?v=')) stale.push(`${page} -> ${ref}`);
+            entries.add(ref.split('?')[0]);
+        }
+    }
+    entries.forEach(follow);
+    assert.ok(entries.size > 30);
+    assert.deepEqual(stale, []);
+});

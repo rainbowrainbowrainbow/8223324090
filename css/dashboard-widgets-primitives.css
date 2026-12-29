@@ -1,4 +1,4 @@
-/* dashboard-widgets-primitives.css - widget design language (D-24), shared by the dashboard (via dashboard.css)
+/* dashboard-widgets-primitives.css - widget design language (D-24), shared by the dashboard (linked in dashboard.html)
    and the «Мій день» drawer (js/crm-day-panel.js loads it on first open). Everything here is scoped to .dw. */
 
 /* ==========================================================================

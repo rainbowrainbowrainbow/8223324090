@@ -54,7 +54,7 @@ Large files that should not be casually reformatted:
 - `js/settings.js`
 
 Do not treat aggregate CSS entrypoints such as `css/assistant-rail.css`,
-`css/chat.css`, `css/sidebar-aurora.css`, `css/dashboard.css`, or
+`css/chat.css`, `css/sidebar-aurora.css`, or
 `css/pages.css` as large-file targets by filename alone. Their payload now
 lives in ordered modules listed in `docs/CSS_SURFACE.md`.
 
@@ -637,8 +637,8 @@ boundary already exists.
   the modular layout.
 - Current CSS surface from `npm run cleanup:inventory` is 74 files under
   `css/`; `npm run check:css-surface` tracks 75 referenced CSS files including
-  `landing/style.css`. `css/dashboard.css` and `css/pages.css` are no longer
-  cleanup candidates by size; use their imported modules for any future scoped
+  `landing/style.css`. `css/pages.css` is no longer
+  a cleanup candidate by size; use its imported modules for any future scoped
   work.
 
 ### 7. Backend Domain Cleanup

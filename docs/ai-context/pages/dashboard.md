@@ -73,7 +73,7 @@ Removed from the dashboard (December 2026): Акаунти CRM, Авто-кат�
 
 - `dashboard.html`
 - `js/dashboard-page.js`
-- `css/dashboard.css` and its imports (`dashboard-shell.css`, `dashboard-widgets.css`, `dashboard-settings.css`, `dashboard-legacy.css`)
+- `css/dashboard-*.css`, linked one by one in `dashboard.html` (`dashboard-shell.css`, `dashboard-widgets.css`, `dashboard-widgets-primitives.css`, `dashboard-day.css`, `dashboard-settings.css`, `dashboard-legacy.css`)
 - `routes/dashboard.js`
 - `config/roles.js` (widget role defaults)
 

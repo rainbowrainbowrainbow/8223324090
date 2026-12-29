@@ -87,9 +87,8 @@ test('dashboard opens with a widget workspace and no drawing canvas, catalog mod
     dom.window.close();
 });
 
-test('dashboard stylesheet bundle imports only the live dashboard files', () => {
-    const entry = read('css/dashboard.css');
-    const imports = [...entry.matchAll(/@import url\("\.\/([^"]+)"\)/g)].map(match => match[1]);
+test('dashboard page loads only the live dashboard styles, in their order', () => {
+    const imports = [...read('dashboard.html').matchAll(/href="css\/(dashboard-(?!announcements)[^"?]+)\?v=/g)].map(match => match[1]);
     assert.deepEqual(imports, ['dashboard-shell.css', 'dashboard-widgets.css', 'dashboard-widgets-primitives.css', 'dashboard-day.css', 'dashboard-settings.css', 'dashboard-legacy.css']);
     for (const retired of ['dashboard-board.css', 'dashboard-work-queue.css', 'dashboard-scene.css']) {
         assert.equal(fs.existsSync(path.join(ROOT, 'css', retired)), false, `${retired} should be deleted`);
@@ -102,7 +101,7 @@ test('dashboard stylesheet bundle imports only the live dashboard files', () => 
 
 test('dashboard Android openability keeps guarded init and viewport fallbacks; card dragging is gone (D-28)', () => {
     const pageJs = read('js/dashboard-page.js');
-    const css = readCssWithImports('css/dashboard.css');
+    const css = ['css/dashboard-shell.css', 'css/dashboard-widgets.css', 'css/dashboard-widgets-primitives.css', 'css/dashboard-day.css', 'css/dashboard-settings.css', 'css/dashboard-legacy.css'].map(file => readCssWithImports(file)).join('\n');
 
     assert.match(pageJs, /let _dashboardInitPromise = null/);
     assert.match(pageJs, /if \(_dashboardInitPromise\) return _dashboardInitPromise/);

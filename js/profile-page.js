@@ -730,6 +730,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
         // A page restored from the back/forward cache still waits for the requests
         // cut off on the way out; load it again instead.
         if (event.persisted && profileSwallowedRequests) window.location.reload();
+        else if (event.persisted) void dropCreatedTaskDraft();
     });
 }
 
@@ -3788,6 +3789,34 @@ function bindCabinetComposerDraft(form) {
         api.writeSessionDraft(key, Object.keys(fields).length || confirmAssignees ? { fields, confirmAssignees } : null);
     };
     for (const event of ['input', 'change', 'cabinet-assignment-change']) form.addEventListener(event, persist);
+    if (stored?.createKey) void dropCreatedTaskDraft(form);
+}
+
+// A draft with createKey was sent, but the page was left before the answer. If the server saved the
+// task, offering it again would create it twice. Any edit rewrites the draft without the key and keeps it.
+async function dropCreatedTaskDraft(form = document.getElementById('cabinetTaskComposer')) {
+    const key = cabinetComposerDraftKeys.get(form);
+    const createKey = key && window.ProfileMyDay.readSessionDraft(key)?.createKey;
+    if (!createKey) return;
+    try {
+        const result = await apiGetScopedJson(`/tasks/create-status?key=${encodeURIComponent(createKey)}`);
+        if (!result?.taskId) return;
+    } catch (error) {
+        console.warn('Task draft check failed', error);
+        return;
+    }
+    if (cabinetTaskCreatePending || window.ProfileMyDay.readSessionDraft(key)?.createKey !== createKey) return;
+    const attempts = readCabinetTaskCreateIdempotencyStore();
+    for (const [signature, attempt] of Object.entries(attempts)) {
+        if (attempt?.idempotencyKey === createKey) clearCabinetTaskCreateAttempt(signature, createKey);
+    }
+    if (!form.isConnected) {
+        window.ProfileMyDay.writeSessionDraft(key, null);
+        return;
+    }
+    const open = Boolean(form.closest('.park-composer')?.open);
+    discardMyDayTaskComposer(form, { focus: false });
+    if (open) setMyDayTaskComposerOpen(document.getElementById('cabinetTaskComposer'), true);
 }
 
 function readCabinetOwner(form = document.getElementById('cabinetTaskComposer')) {
@@ -5246,7 +5275,7 @@ function syncMyDayDraftNotice(composer) {
 
 // «Очистити» in the restored-draft line: drop the session draft and paint an
 // empty form. A form opened from another page (handoff, lead) keeps its context.
-function discardMyDayTaskComposer(composer) {
+function discardMyDayTaskComposer(composer, { focus = true } = {}) {
     const disclosure = composer.closest('.park-composer');
     const key = cabinetComposerDraftKeys.get(composer);
     if (key) window.ProfileMyDay?.writeSessionDraft(key, null);
@@ -5261,7 +5290,7 @@ function discardMyDayTaskComposer(composer) {
     attachProfileListeners();
     const trigger = disclosure.parentElement.querySelector('[data-my-day-create-open]');
     trigger?.setAttribute('aria-expanded', 'false');
-    trigger?.focus();
+    if (focus) trigger?.focus();
 }
 
 function bindMyDayTaskNavigation(composer) {
@@ -7261,6 +7290,9 @@ async function createCabinetTask(event) {
     }
     cabinetTaskCreatePending = true;
     rememberCabinetTaskCreateAttempt(createSignature, 'in_flight', directCreateIdempotencyKey);
+    const sessionDraftKey = cabinetComposerDraftKeys.get(composer);
+    const sessionDraft = sessionDraftKey && window.ProfileMyDay.readSessionDraft(sessionDraftKey);
+    if (sessionDraft) window.ProfileMyDay.writeSessionDraft(sessionDraftKey, { ...sessionDraft, createKey: directCreateIdempotencyKey });
     setCabinetTaskCreateBusy(true);
     setCabinetTaskComposerStatus('Створюю задачу...', '');
     let result;
@@ -7285,6 +7317,8 @@ async function createCabinetTask(event) {
         setCabinetTaskComposerStatus(result?.error || 'Не вдалося створити задачу', 'error');
         return;
     }
+    // Saved: the draft goes now, not after the checks below, which the person may not wait for.
+    if (sessionDraft) window.ProfileMyDay.writeSessionDraft(sessionDraftKey, null);
     const postCreateWarningCount = Array.isArray(result.postCreateWarnings) ? result.postCreateWarnings.length : 0;
     const delegated = Number(draft.ownerUserId) !== Number(current.id || current.user_id);
     const verification = await verifyCabinetCreatedTask(result, draft.duePreset === 'custom' ? draft.scheduleDate : '', delegated);

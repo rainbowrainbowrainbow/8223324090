@@ -57,12 +57,22 @@ function addWorkingMinutes(from, minutes, hours) {
     return null;
 }
 
+// Task Center stores these timestamps as UTC without a zone. Decode them
+// before comparing with a clock instant or returning a deadline to node-postgres.
+const SIGNAL_TASKS_SQL = `(
+    SELECT id, title, deadline AT TIME ZONE 'UTC' AS deadline,
+           created_at AT TIME ZONE 'UTC' AS created_at, business_context, owner_user_id,
+           task_kind, checklist_template_key, control_policy, source_type, assigned_to,
+           status, archived_at, outcome, excuse_requested_at, visibility, task_mode, category
+      FROM tasks
+)`;
+
 async function findOwnerTasks(db, now) {
     const { rows } = await db.query(
         `SELECT t.id, t.title, t.deadline, t.created_at, t.business_context, t.owner_user_id,
                 (t.task_kind = 'checklist' OR t.checklist_template_key IS NOT NULL
                  OR COALESCE(t.control_policy->>'kpi_reminder', '') = 'true') AS has_hour_reminder
-           FROM tasks t
+           FROM ${SIGNAL_TASKS_SQL} t
            JOIN users ou ON ou.id = t.owner_user_id
           WHERE ${OPEN_SQL} AND ${WORK_TASK_SQL}
             AND t.deadline > $1::timestamptz
@@ -79,7 +89,7 @@ async function findOverdueTasks(db, now) {
         `SELECT t.id, t.title, t.deadline, t.business_context, t.owner_user_id, t.source_type,
                 COALESCE(NULLIF(ou.name, ''), ou.username, t.assigned_to) AS owner_name,
                 ARRAY(SELECT ca.user_id FROM task_co_assignees ca WHERE ca.task_id = t.id) AS co_assignee_user_ids
-           FROM tasks t
+           FROM ${SIGNAL_TASKS_SQL} t
            LEFT JOIN users ou ON ou.id = t.owner_user_id
           WHERE ${OPEN_SQL} AND ${WORK_TASK_SQL}
             AND t.deadline <= $1::timestamptz
@@ -115,7 +125,7 @@ async function finishClaim(db, task, recipientUserId, kind, status, messageId = 
 
 async function taskStillDue(db, task) {
     const { rows } = await db.query(
-        `SELECT 1 FROM tasks t WHERE t.id = $1 AND ${OPEN_SQL} AND t.deadline = $2::timestamptz`,
+        `SELECT 1 FROM tasks t WHERE t.id = $1 AND ${OPEN_SQL} AND t.deadline = ($2::timestamptz AT TIME ZONE 'UTC')`,
         [task.id, task.deadline]
     );
     return rows.length === 1;

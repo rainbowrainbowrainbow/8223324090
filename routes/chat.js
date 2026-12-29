@@ -1578,6 +1578,7 @@ router.post('/channels/:id/members', requireChannelMember, async (req, res) => {
         }
         const channel = await chat.getChannelById(channelId);
         if (channel?.is_dm === true || channel?.type === 'assistant') return res.status(403).json({ error: 'Private conversation membership is fixed' });
+        if (channel?.slug === 'task-outcomes-test') return res.status(403).json({ error: 'Owner-only channel' });
         // Checked before any user lookup so non-managers learn nothing about other accounts.
         if (!canManageChatChannel(req.user, channel)) {
             return res.status(403).json({ error: 'channel_manage_required' });
@@ -1691,8 +1692,14 @@ router.patch('/channels/:id', requireChannelMember, async (req, res) => {
         if (taskOutcomesEnabled !== undefined && typeof taskOutcomesEnabled !== 'boolean') {
             return res.status(400).json({ error: 'taskOutcomesEnabled must be true or false' });
         }
-        if (!canManageChatChannel(req.user, await chat.getChannelById(channelId))) {
+        const channel = await chat.getChannelById(channelId);
+        if (!canManageChatChannel(req.user, channel)) {
             return res.status(403).json({ error: 'channel_manage_required' });
+        }
+        // An existing slug is not proof of ownership. Only the separately verified
+        // provisioning action may activate this reserved channel. Switching off stays available.
+        if (channel?.slug === 'task-outcomes-test' && taskOutcomesEnabled === true) {
+            return res.status(403).json({ error: 'owner_verification_required' });
         }
         // Archive via dedicated method if requested
         if (isArchived === true) {

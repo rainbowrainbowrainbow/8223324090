@@ -1,7 +1,7 @@
 # Repeat sales: birthday call queue
 
-Status: concept chosen by the owner on 2026-12-28 ("Черга дзвінків"). Step 1 is done; the queue
-has no code yet.
+Status: concept chosen by the owner on 2026-12-28 ("Черга дзвінків"). The queue is
+built on `claude/repeat-sales-queue` and ships switched off. See "As built" at the end.
 
 ## Goal
 
@@ -156,8 +156,8 @@ Found by the third review of step 1 (not blocking it). Each starts with a failin
 
 Keep the child link in its own table and out of `services/booking.js` row
 mapping, `/api/bookings/detail/:id` and the booking detail modal. The booking
-form gains the "Чиє свято?" block, and create/update handlers save the link in
-the same transaction. No hash in `config/timelineProtectedSurface.js` should
+form gains the "Чиє свято?" block. The link is saved by its own request after the booking is
+saved, so the booking API and its payload do not change. No hash in `config/timelineProtectedSurface.js` should
 change. If one does, stop and ask the owner for exact approval.
 
 ## Out of scope
@@ -199,3 +199,23 @@ Integration tests on a disposable PostgreSQL database for every item above, the
 14 quick checks, `check:timeline-protected-surface` with unchanged hashes, real
 clicks at 390 px and desktop width in both themes, Full CI on the branch, and an
 independent reviewer.
+
+## As built
+
+- Migration 520 (tables only): `birthday_calls` (one row per child and birthday),
+  `birthday_call_events` (every attempt), `customer_call_optouts` (never call),
+  `booking_children` (whose party, or "not a birthday"). No settings are seeded, so 526 is not
+  used. `birthday_calls_enabled` and `birthday_calls_lead_days` (14-60, default 30) appear when
+  someone with `settings.advanced.manage` saves them on the screen.
+- Rules: `services/birthdayCalls.js`. Links: `services/bookingChildren.js`. Daily task:
+  `services/birthdayCallTasks.js`, from 09:00 Kyiv, one per day, unfinished ones are archived the
+  next day. API: `/api/customers/birthday-calls`.
+- Screen: "Клієнти → Дзвінки". While the switch is off the tab is visible only to people who can
+  turn it on, and they see the warm and cold counts first. "Чиє свято?" is hidden too.
+- Warm also counts a past game zone visit, not only a party with a program.
+- A failed "Чиє свято?" save never undoes the booking: the manager gets a message and can choose
+  again by editing the booking. Until then the queue asks whose party it is.
+- Any party the family books within 60 days is credited, including one marked "not a birthday".
+  A party that took place before the conversation is not, even when entered later.
+- Merging customer cards moves calls, attempts, opt-outs and links. An opt-out on either card wins.
+- Rollback: turn the switch off. If the code is reverted, keep the tables: nothing older reads them.

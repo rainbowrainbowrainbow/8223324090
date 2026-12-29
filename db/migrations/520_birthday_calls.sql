@@ -59,11 +59,12 @@ CREATE TABLE IF NOT EXISTS customer_call_optouts (
 CREATE INDEX IF NOT EXISTS idx_customer_call_optouts_customer
     ON customer_call_optouts (business_context, customer_id);
 
--- Whose party it is. A row without a child and with is_birthday = false means "not a birthday".
+-- Whose party it is. The row counts only while the booking still belongs to customer_id. A row without a child and with is_birthday = false means "not a birthday".
 CREATE TABLE IF NOT EXISTS booking_children (
     id BIGSERIAL PRIMARY KEY,
     business_context VARCHAR(64) NOT NULL,
     booking_id VARCHAR(50) NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+    customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
     child_id BIGINT REFERENCES customer_children(id) ON DELETE SET NULL,
     child_name TEXT,
     child_birthday DATE,

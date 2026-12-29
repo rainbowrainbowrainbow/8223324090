@@ -27,6 +27,7 @@ const SOURCE_LABELS = Object.freeze({
     order: 'Замовлення',
     hr: 'HR',
     finance: 'Фінанси',
+    birthday_calls: 'Дзвінки до дня народження',
     automation: 'Автоматизація',
     manual: 'Створено вручну'
 });

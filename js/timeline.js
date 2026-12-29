@@ -1718,6 +1718,7 @@ async function initializeTimeline() {
     completeTimelineViewUrlBootstrap();
     Promise.resolve(renderTimeline())
         .then(() => maybeAutoOpenLeadConversionBooking())
+        .then(opened => opened || window.BookingPartyChild?.openFromUrl())
         .catch(error => {
             if (context && AppState.leadConversionContext === context) clearLeadConversionContextAfterBooking();
             console.warn('[Timeline] lead conversion auto-open failed', error);

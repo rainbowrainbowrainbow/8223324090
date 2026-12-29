@@ -896,6 +896,7 @@
             content.innerHTML = `<section data-dialog-view>
             ${scheduleTitle?.[2] ? renderSchedulePeriod(scheduleTitle[2], scheduleTitle[3]) : ''}
             ${showDescription ? `<p class="park-task-dialog-description">${escape(description)}</p>` : ''}
+            ${task.sourceModule === 'birthday_calls' && task.status !== 'archived' ? '<div class="park-task-dialog-buttons"><a class="park-dialog-primary park-dialog-open" href="/customers?businessContext=event_genix&tab=calls">Відкрити дзвінки</a></div>' : ''}
             ${renderScheduleTaskProgress(task.scheduleProgress)}
             <dl class="park-task-dialog-facts">
                 <div${dialogPeriod ? ' class="park-task-fact-period"' : ''}><dt>${periodLabel ? 'Період' : global.TaskUiShared?.taskDateLabel?.(task) || 'Дата'}</dt><dd>${dialogPeriod

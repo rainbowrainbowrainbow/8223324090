@@ -1007,6 +1007,10 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 .park-task-dialog-content .park-dialog-primary {
     background: var(--primary); color: #06271c; border-color: var(--primary);
 }
+.park-dialog-open {
+    display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 1rem; padding-inline: 1rem;
+    border-radius: .55rem; font-weight: 650; text-decoration: none;
+}
 .park-task-dialog :is(button, summary):hover { border-color: var(--primary); }
 .park-task-dialog :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .park-dialog-more > summary {

@@ -130,9 +130,7 @@ async function loadRows(query, { businessContext, today, leadDays, customerId })
             `SELECT b.id, b.customer_id, NULLIF(BTRIM(b.date), '')::date::text AS date, b.program_name,
                     link.child_id, link.child_name, link.child_birthday::text AS child_birthday, link.is_birthday
              FROM bookings b
-             LEFT JOIN booking_children link ON link.booking_id = b.id AND link.business_context = $1
-                  AND (link.child_id IS NULL OR EXISTS (
-                      SELECT 1 FROM customer_children own WHERE own.id = link.child_id AND own.customer_id = b.customer_id))
+             LEFT JOIN booking_children link ON link.booking_id = b.id AND link.business_context = $1 AND link.customer_id = b.customer_id
              WHERE b.customer_id = ANY($2::int[]) AND ${partySql('b', '$1')}
                AND NULLIF(BTRIM(b.date), '')::date >= $3::date - ${PARTY_WINDOW_DAYS}
              ORDER BY b.date, b.id`, [...scope, today]),
@@ -568,7 +566,7 @@ async function getBirthdayCallResults(query, { businessContext = BIRTHDAY_CALLS_
          SELECT p.customer_id, c.name, t.temperature, t.call_day::text AS talk_on, p.booked_on::text AS booked_on, p.party_on::text AS party_on
          FROM parties p
          JOIN LATERAL (SELECT * FROM talks WHERE talks.customer_id = p.customer_id AND talks.call_day <= p.booked_on
-                       ORDER BY talks.call_day DESC LIMIT 1) t ON p.booked_on - t.call_day <= ${CREDIT_DAYS}
+                       ORDER BY talks.call_day DESC LIMIT 1) t ON p.booked_on - t.call_day <= ${CREDIT_DAYS} AND p.party_on >= t.call_day
          JOIN customers c ON c.id = p.customer_id
          WHERE t.call_day BETWEEN $3 AND $4
          ORDER BY t.call_day DESC, p.booked_on DESC, p.customer_id`, params);

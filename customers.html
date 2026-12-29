@@ -37,6 +37,7 @@
     <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.86.67">
     <link rel="stylesheet" href="css/pages-shell.css?v=0.86.67">
     <link rel="stylesheet" href="css/pages-customers.css?v=0.86.67">
+    <link rel="stylesheet" href="css/customer-birthday-calls.css?v=0.86.67">
     <link rel="stylesheet" href="css/modals.css?v=0.86.67">
     <link rel="stylesheet" href="css/entity-card.css?v=0.86.67">
     <link rel="stylesheet" href="css/dark-mode.css?v=0.86.67">
@@ -796,6 +797,7 @@
             <!-- Tabs -->
             <nav class="crm-tabs customer-section-nav std-tabs" aria-label="Розділ клієнтів">
                 <a class="crm-tab std-tab active" data-tab="list" href="/customers?tab=list" aria-controls="tabList" aria-current="page">Клієнти</a>
+                <a class="crm-tab std-tab" data-tab="calls" href="/customers?tab=calls" aria-controls="tabCalls" hidden>Дзвінки</a>
                 <i class="std-tabs-sep" aria-hidden="true"></i>
                 <div class="std-tabs-group" role="group" aria-label="Аналітика">
                     <a class="crm-tab std-tab" data-tab="repeat" href="/customers?tab=repeat" aria-controls="tabRepeat">Повторні продажі</a>
@@ -915,6 +917,9 @@
                 <!-- Pagination -->
                 <div id="pagination" class="crm-pagination"></div>
             </div>
+
+            <!-- Birthday calls tab -->
+            <div id="tabCalls" data-clarity-mask="true" style="display:none"></div>
 
             <!-- Repeat sales tab -->
             <div id="tabRepeat" data-clarity-mask="true" style="display:none"></div>
@@ -1048,6 +1053,7 @@
     <script src="js/phone-normalize.js?v=0.86.67"></script>
     <script src="js/customer-channel-validation.js?v=0.86.67"></script>
     <script src="js/lead-dictionary.js?v=0.86.67"></script>
+    <script src="js/customer-birthday-calls.js?v=0.86.67"></script>
     <script src="js/customers-page.js?v=0.86.67"></script>
 <script src="js/alerts.js?v=0.86.67"></script>
 </body>

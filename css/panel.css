@@ -2599,6 +2599,37 @@ body.timeline-dashboard-page .pinata-client-filler-active input:disabled {
     min-width: 0;
 }
 
+.booking-party-child__choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.booking-party-child__choice {
+    max-width: 100%;
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--gray-300);
+    border-radius: 999px;
+    background: var(--white);
+    color: var(--gray-900);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.booking-party-child__choice[aria-pressed="true"] {
+    border-color: var(--primary);
+    background: rgba(16,185,129,0.14);
+}
+
+.booking-party-child__choice:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
 .booking-selected-customer__kitchen {
     padding: 8px;
     border: 1px solid rgba(245,158,11,0.28);

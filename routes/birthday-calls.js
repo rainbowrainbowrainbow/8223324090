@@ -12,7 +12,8 @@ const { businessContextFromRequest, requireBusinessContext, resolveBusinessScope
 const { listCustomerChildren, replaceCustomerChildren, assertNoNewFutureBirthday, validateChildBirthday,
     CustomerChildrenError } = require('../services/customerChildren');
 const { syncBirthdayTagsForCustomer } = require('../services/customerBirthdayTags');
-const { BookingChildrenError, normalizeBookingChildren, saveBookingChildren } = require('../services/bookingChildren');
+const { BookingChildrenError, normalizeBookingChildren, answerBookingChildren,
+    loadBookingChildrenQuestion } = require('../services/bookingChildren');
 const calls = require('../services/birthdayCalls');
 
 const log = createLogger('BirthdayCalls');
@@ -75,6 +76,11 @@ async function queuePayload(req, businessContext, settings) {
     return canManage ? { ...base, preview: await calls.previewBirthdayCalls(pool, { businessContext, leadDays: settings.leadDays }) } : base;
 }
 
+// Is there anything to show: decides whether the "Дзвінки" tab exists for this person.
+router.get('/state', handler(async ({ req, res, settings }) => {
+    res.json({ enabled: settings.enabled, canManage: canUseAction(req.user, MANAGE_ACTION) });
+}));
+
 router.get('/', handler(async ({ req, res, businessContext, settings }) => {
     res.json(await queuePayload(req, businessContext, settings));
 }));
@@ -116,23 +122,23 @@ router.post('/allow', handler(async ({ req, res, businessContext, settings }) =>
     res.json(await queuePayload(req, businessContext, settings));
 }, { write: true }));
 
-// "Чиє свято?" for a party that was booked without a child.
-router.post('/party', handler(async ({ req, res, businessContext, settings }) => {
+// "Чиє свято?" in the booking form. Silent while the calls are off.
+router.get('/party', handler(async ({ req, res, businessContext, settings }) => {
+    if (!settings.enabled) return res.json({ enabled: false });
+    const customerId = positiveId(req.query.customerId, 'Клієнта не знайдено.');
+    const question = await loadBookingChildrenQuestion(pool, { customerId, bookingId: String(req.query.bookingId || '') || null, businessContext });
+    res.json({ enabled: true, ...question });
+}));
+
+// The answer, from the booking form or from the queue. The booking itself is not changed.
+router.put('/party', handler(async ({ req, res, businessContext, settings }) => {
     requireEnabled(settings);
     const choice = normalizeBookingChildren(req.body?.partyFor);
-    if (!choice || (!choice.notBirthday && !choice.childIds.length)) throw new calls.BirthdayCallError('Вкажіть, чиє це свято.');
-    await transaction(async client => {
-        const { rows: [booking] } = await client.query(
-            `SELECT id, customer_id FROM bookings WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2
-               AND customer_id IS NOT NULL FOR KEY SHARE`,
-            [String(req.body?.bookingId || ''), businessContext]
-        );
-        if (!booking) throw new calls.BirthdayCallError('Бронювання не знайдено.', 404, 'BOOKING_NOT_FOUND');
-        await saveBookingChildren(client, {
-            bookingId: booking.id, businessContext, customerId: booking.customer_id, choice, userId: req.user?.id || null
-        });
-    });
-    res.json(await queuePayload(req, businessContext, settings));
+    if (!choice) throw new calls.BirthdayCallError('Вкажіть, чиє це свято.');
+    await transaction(client => answerBookingChildren(client, {
+        bookingId: req.body?.bookingId, businessContext, choice, userId: req.user?.id || null
+    }));
+    res.json(req.body?.queue === true ? await queuePayload(req, businessContext, settings) : { success: true });
 }, { write: true }));
 
 // A missing birthday, typed right under the queue. It is a card edit of one child.

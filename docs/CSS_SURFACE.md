@@ -23,6 +23,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | --- | --- | --- | --- | --- |
 | `css/account-access-editor.css` | hr-account-access | `page-scoped` | active | Effective account access side-sheet workspace, responsive layout, sticky save state, and accessibility affordances. |
 | `css/achievements.css` | shop | `page-scoped` | active | Gamification achievements and shop presentation styles. |
+| `css/customer-birthday-calls.css` | customers | `page-scoped` | active | Birthday call queue, family card, answers and results of the calls. |
 | `css/auth.css` | shared-auth | `shared` | active | Login and authentication shell styles used by root, dashboard, and sound pages. |
 | `css/assistant-rail.css` | shared-crm-assistant | `shared` | active | Aggregate entrypoint for shared CRM assistant rail styles. |
 | `css/assistant-rail-base.css` | shared-crm-assistant | `shared` | active | Base shared CRM assistant rail, state tokens, ticker, panel, voice controls, and responsive shell styles imported by `assistant-rail.css`. |

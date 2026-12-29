@@ -314,6 +314,8 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         assert.equal((await results(inTime)).length, 1, 'day 60');
         await inTime.booking(addDays(talkDay, 90), { createdOn: addDays(talkDay, 60) });
         assert.equal((await results(inTime)).length, 1, 'kitchen and animation of one party');
+        await inTime.booking(addDays(talkDay, -3), { createdOn: addDays(talkDay, 1) });
+        assert.equal((await results(inTime)).length, 1, 'an older party written down later');
         assert.equal((await results(await talked(61))).length, 0, 'day 61');
         assert.equal((await results(await talked(-1))).length, 0, 'booked before the call');
         assert.equal((await results(await talked(10, 'no_answer'))).length, 0, 'nobody talked');
@@ -373,6 +375,17 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         assert.equal(dated.status, 200, JSON.stringify(dated.data));
         assert.deepEqual((await f.rows()).map(row => [Number(row.id) === Number(beta.id), row.name]), [[false, 'Alpha'], [true, 'Beta']], 'ids stay');
         assert.ok(dated.data.calls.some(item => item.customerId === f.id && item.entries.some(entry => entry.names[0] === 'Beta')));
+        const party = await f.booking(addDays(real, 15));
+        const question = await api('GET', `/party?customerId=${f.id}&bookingId=${party}`);
+        assert.deepEqual([question.data.children.map(child => child.name), question.data.choice], [['Alpha', 'Beta'], null]);
+        const partyFor = { childIds: question.data.children[1].childIds, notBirthday: false };
+        assert.equal((await api('PUT', '/party', { bookingId: party, partyFor })).status, 200);
+        assert.deepEqual((await api('GET', `/party?customerId=${f.id}&bookingId=${party}`)).data.choice, partyFor);
+        const other = await family([kid('Gamma', 20)]);
+        assert.equal((await api('GET', `/party?customerId=${other.id}&bookingId=${party}`)).data.choice, null, 'another family in the form');
+        await db.query('UPDATE bookings SET customer_id = $2 WHERE id = $1', [party, other.id]);
+        assert.deepEqual((await other.queue()).cards, [], 'the answer about the previous family does not count');
+        assert.equal((await api('PUT', '/party', { bookingId: party, partyFor })).status, 409);
         const report = await api('GET', `/results?from=${addDays(real, -30)}&to=${real}`);
         assert.equal(report.status, 200, JSON.stringify(report.data));
         assert.equal((await api('GET', '', undefined, 'maysternya_doli')).status, 404);

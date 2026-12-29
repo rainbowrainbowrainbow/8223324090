@@ -929,7 +929,8 @@ async function queryUpcomingBirthdayRows(businessContext, days) {
               JOIN customer_children cc
                 ON cc.customer_id = c.id
                AND cc.business_context = COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-             WHERE cc.birthday IS NOT NULL AND cc.birthday <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date
+             WHERE ${activeBirthdayChildSql('cc')}
+               AND cc.birthday IS NOT NULL AND cc.birthday <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date
                AND ${contextSql}
             UNION ALL
             SELECT c.id, c.name AS parent_name, c.phone,

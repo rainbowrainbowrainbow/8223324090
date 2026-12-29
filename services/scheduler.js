@@ -919,6 +919,7 @@ async function checkStreakUpdates() {
 let birthdaySentToday = null;
 
 const { ageOnDate, birthdayInYearSql } = require('./birthdayDates');
+const { activeBirthdayChildSql } = require('./customerBirthdaySegments');
 
 async function queryCustomersByChildBirthday(month, day, options = {}) {
     const year = Number(options.targetYear || getKyivDateStr().slice(0, 4));
@@ -935,7 +936,8 @@ async function queryCustomersByChildBirthday(month, day, options = {}) {
               JOIN customer_children cc
                 ON cc.customer_id = c.id
                AND cc.business_context = COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-             WHERE cc.birthday IS NOT NULL
+             WHERE ${activeBirthdayChildSql('cc')}
+               AND cc.birthday IS NOT NULL
                AND c.archived_at IS NULL
                AND EXTRACT(MONTH FROM cc.birthday) = $1
                AND cc.birthday <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date

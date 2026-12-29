@@ -16,7 +16,10 @@ Both rules are off after the release. The owner switches them on in the settings
 - The rule archives a chat once at most (`chat_event_archive_marks.archived_at`). A chat a person returned after the event stays also
   when nobody writes there again.
 - People who write there now are not interrupted: a message of a person in the last 24 hours postpones the archive.
-- As with any archiving, guest links of the chat stop working and stay stopped after a restore (migration 500).
+- A guest is never cut off by the rule. Any archiving ends the access of guests for good, also after a restore (migration 500,
+  ACCESS-2026-12-26-chat-guests), so the rule does nothing while the chat has a link that is neither expired nor revoked, used or
+  not. The longest term is 30 days. A message in the guest chat in the last 24 hours postpones the archive like one of the team.
+  A person who archives by hand still ends guest access, as before.
 - **Switching on.** `GET /api/chat-cards/rules` says how many chats would go at once (`backlog`), the person confirms the number, and
   `PATCH` refuses (409) without a number or when there are more by now. The job takes 50 chats a minute.
 

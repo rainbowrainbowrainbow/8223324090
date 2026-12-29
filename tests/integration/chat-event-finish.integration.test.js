@@ -115,6 +115,76 @@ test('the chat of a past event and the question to the team', { skip: !enabled }
         assert.equal(await isArchived(byHand.channelId), false);
     });
 
+    await t.test('the rule never cuts off a guest: a live link and a fresh guest talk both postpone the archive', async () => {
+        const guestCall = async (guest, method, url, body) => {
+            const response = await fetch(origin + url, { method, headers: { ...(guest ? { cookie: guest.cookie } : {}), 'content-type': 'application/json', 'x-guest-chat': '1' }, body: body && JSON.stringify(body) });
+            return { status: response.status, data: await response.json().catch(() => null), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+        };
+        const link = async (channelId, termDays) => {
+            const reply = await api(root, 'POST', `/api/event-guest-chat/${channelId}/invites`, { termDays });
+            assert.equal(reply.status, 201, JSON.stringify(reply.data));
+            return reply.data;
+        };
+        const enter = async channelId => {
+            const { token, invite } = await link(channelId, 30);
+            const joined = await guestCall(null, 'POST', '/api/guest-chat/join', { token, name: 'Synthetic guest' });
+            assert.equal(joined.status, 201);
+            assert.equal((await api(root, 'POST', `/api/event-guest-chat/${channelId}/invites/${invite.id}/confirm`, {})).status, 200);
+            return { cookie: joined.cookie, base: '/api/guest-chat/' + invite.id };
+        };
+        const write = guest => guestCall(guest, 'POST', guest.base + '/messages', { text: 'SYNTHETIC_GUEST_TALK' });
+        const invitesOf = async id => (await db.query('SELECT revoked_at, revoke_reason FROM event_guest_invites WHERE channel_id = $1', [id])).rows;
+        const aged = async (channelId, sql) => { await db.query(sql, [channelId]); await archivePastEventChats(db); };
+        const expire = "UPDATE event_guest_invites SET created_at = NOW() - interval '9 days', expires_at = NOW() - interval '1 minute' WHERE channel_id = $1";
+
+        // Set up while the rule is off, so the job of the app does not run in between.
+        await rule(ARCHIVE, false);
+        const talking = await pastChat(8 * DAY);
+        const guest = await enter(talking.channelId);
+        assert.equal((await write(guest)).status, 201);
+        const quiet = await pastChat(8 * DAY);
+        const quietGuest = await enter(quiet.channelId);
+        const unused = await pastChat(8 * DAY);
+        await link(unused.channelId, 7);
+        const plain = await pastChat(8 * DAY);
+        assert.equal((await rulesNow())[ARCHIVE].backlog, 1, 'the number does not promise chats that wait for a guest');
+        assert.equal((await api(root, 'PATCH', '/api/chat-cards/rules/' + ARCHIVE, { active: true, backlog: 1 })).status, 200);
+        await archivePastEventChats(db);
+        await until(() => isArchived(plain.channelId), 'a chat without guests');
+        for (const [name, item] of Object.entries({ talking, quiet, unused })) {
+            assert.equal(await isArchived(item.channelId), false, name);
+            assert.deepEqual(await invitesOf(item.channelId), [{ revoked_at: null, revoke_reason: null }], name);
+        }
+        assert.equal((await write(guest)).status, 201, 'the guest goes on writing');
+        assert.equal((await guestCall(quietGuest, 'GET', quietGuest.base + '/messages')).status, 200, 'a silent guest may still read');
+
+        // The term of the link is over: the fresh talk still counts for a day, exactly like a message of the team.
+        await aged(talking.channelId, expire);
+        assert.equal(await isArchived(talking.channelId), false, 'a guest talk of the last 24 hours');
+        await aged(talking.channelId, "UPDATE event_guest_messages SET created_at = NOW() - interval '25 hours' WHERE channel_id = $1");
+        await until(() => isArchived(talking.channelId), 'nothing is left to cut off');
+        // A person ended the access: nothing to wait for.
+        await aged(quiet.channelId, "UPDATE event_guest_invites SET revoked_at = NOW(), revoke_reason = 'manager' WHERE channel_id = $1");
+        await until(() => isArchived(quiet.channelId), 'the link was taken back by a person');
+        await aged(unused.channelId, expire);
+        await until(() => isArchived(unused.channelId), 'an unused link is over');
+    });
+
+    await t.test('a link made while the job runs is never lost', async () => {
+        const { createInvite } = require('../../services/eventGuestChat');
+        await rule(ARCHIVE, false);
+        const chats = [];
+        for (let i = 0; i < 25; i += 1) chats.push((await pastChat(8 * DAY, [root])).channelId);
+        await db.query('UPDATE rule_definitions SET is_active = true WHERE code = $1', [ARCHIVE]);
+        const made = await Promise.all(chats.map((channelId, i) => pause(i % 5).then(() => createInvite(db, { channelId, termDays: 7, userId: root.id })))
+            .concat(archivePastEventChats(db), archivePastEventChats(db)));
+        for (const [i, channelId] of chats.entries()) {
+            assert.equal(await isArchived(channelId), !made[i].invite, 'either the link or the archive');
+            if (made[i].invite) assert.equal((await db.query('SELECT revoked_at FROM event_guest_invites WHERE channel_id = $1', [channelId])).rows[0].revoked_at, null);
+        }
+        await db.query('UPDATE chat_channels SET is_archived = true WHERE id = ANY($1::int[])', [chats]);
+    });
+
     // ---- The question to the team ----
     const see = async (person, messageId) => (await api(person, 'GET', '/api/chat-cards/records?messages=' + messageId)).data.cards[0];
     const answer = (person, messageId, body) => api(person, 'POST', `/api/chat-cards/records/${messageId}/feedback`, body);

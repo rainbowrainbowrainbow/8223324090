@@ -31,7 +31,12 @@ const DUE_CHANNELS = `FROM chat_channels channel
             AND (mark.archived_at IS NOT NULL OR mark.restored_at > times.ends_at))
      AND NOT EXISTS (SELECT 1 FROM chat_messages message WHERE message.channel_id = channel.id AND message.is_bot IS NOT TRUE
             AND message.is_scheduled IS NOT TRUE AND message.content_type IS DISTINCT FROM 'system'
-            AND message.created_at > NOW() - make_interval(hours => $3))`;
+            AND message.created_at > NOW() - make_interval(hours => $3))
+     AND NOT EXISTS (SELECT 1 FROM event_guest_messages message WHERE message.channel_id = channel.id
+            AND message.created_at > NOW() - make_interval(hours => $3))
+     -- Archiving ends the access of guests for good (migration 500). Only a person may do that, so a live link is waited out.
+     AND NOT EXISTS (SELECT 1 FROM event_guest_invites invite WHERE invite.channel_id = channel.id
+            AND invite.revoked_at IS NULL AND invite.expires_at > NOW())`;
 const PARAMS = [DEFAULT_BUSINESS_CONTEXT, DAYS_AFTER_EVENT, QUIET_HOURS];
 
 /** How many chats the rule would archive if it were on now. */
@@ -40,18 +45,36 @@ async function countDueChannels(db) {
     return rows[0].count;
 }
 
-/** The mark and the flag are written together, so a chat a person returns a second later stays with them. */
-async function archivePastEventChats(db) {
-    const { rows } = await db.query(
-        `WITH due AS (
-            SELECT channel.id ${DUE_CHANNELS} AND EXISTS (SELECT 1 FROM rule_definitions WHERE code = $4 AND is_active)
-             ORDER BY channel.id LIMIT ${BATCH} FOR UPDATE OF channel SKIP LOCKED
-         ), marked AS (
-            INSERT INTO chat_event_archive_marks AS mark (channel_id, archived_at) SELECT id, NOW() FROM due
+async function archiveDueChannels(client) {
+    const due = await client.query(
+        `SELECT channel.id ${DUE_CHANNELS} AND EXISTS (SELECT 1 FROM rule_definitions WHERE code = $4 AND is_active)
+          ORDER BY channel.id LIMIT ${BATCH} FOR UPDATE OF channel SKIP LOCKED`, [...PARAMS, ARCHIVE_RULE]);
+    if (!due.rows.length) return [];
+    // createInvite takes the same lock. A link made before we had it is visible only to a new statement, so ask again.
+    // The mark and the flag are written together, so a chat a person returns a second later stays with them.
+    const { rows } = await client.query(
+        `WITH due AS (SELECT channel.id ${DUE_CHANNELS} AND channel.id = ANY($4::int[])), marked AS (
+            INSERT INTO chat_event_archive_marks AS mark (channel_id, archived_at) SELECT DISTINCT id, NOW() FROM due
             ON CONFLICT (channel_id) DO UPDATE SET archived_at = NOW() WHERE mark.archived_at IS NULL RETURNING channel_id
          )
          UPDATE chat_channels channel SET is_archived = true, updated_at = NOW() FROM marked WHERE channel.id = marked.channel_id RETURNING channel.id`,
-        [...PARAMS, ARCHIVE_RULE]);
+        [...PARAMS, due.rows.map(row => row.id)]);
+    return rows;
+}
+
+async function archivePastEventChats(db) {
+    const client = await db.connect();
+    let rows = [];
+    try {
+        await client.query('BEGIN');
+        rows = await archiveDueChannels(client);
+        await client.query('COMMIT');
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        client.release();
+    }
     for (const { id } of rows) await notifyChannelArchiveChange(db, id, true);
     if (rows.length) log.info(`Archived ${rows.length} chats of past events`);
     return rows.map(row => Number(row.id));

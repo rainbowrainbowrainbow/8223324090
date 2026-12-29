@@ -565,7 +565,7 @@ router.post('/webhook', async (req, res) => {
                 const access = await telegramWorkAccess(update.message.chat, update.message.from);
                 if (!access.canManageWarehouse()) {
                     if (access.personal) {
-                        await sendTelegramMessage(update.message.chat.id, '🔒 Фото для складу приймаємо лише від працівників складу.', { parse_mode: 'HTML' });
+                        await sendTelegramMessage(update.message.chat.id, '🔒 Фото для складу приймаємо лише від працівників складу.', { company: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' });
                     }
                     return res.sendStatus(200);
                 }

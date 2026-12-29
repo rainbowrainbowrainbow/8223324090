@@ -379,6 +379,35 @@ describe('the tabs over the list', () => {
     });
 });
 
+describe('the «Непрочитані» tab', () => {
+    it('keeps the open chat until another one is opened or the tab is changed', async () => {
+        const chat = loadChat();
+        await chat.ready;
+        const rooms = [channel(1, { type: 'group' }), channel(2, { type: 'group', unreadCount: 3 }), channel(3, { type: 'group', unreadCount: 1 })];
+        rooms.forEach((room) => chat.serve(room, [message(room.id * 10, 1, { channelId: room.id })]));
+        chat.route('GET', /\/channels$/, rooms);
+        await chat.feed.loadChannels();
+        await chat.flush();
+        const tab = (name) => chat.doc.querySelector(`[data-chat-filter="${name}"]`).click();
+        const row = (id) => chat.doc.querySelector(`.chat-channel-item[data-channel-id="${id}"]`);
+        const shown = () => [1, 2, 3].filter((id) => row(id).style.display !== 'none');
+        const press = async (id) => { row(id).click(); await chat.flush(); };
+        tab('unread');
+        assert.deepEqual(shown(), [2, 3]);
+        await press(2);
+        assert.equal(chat.receive.currentChannel().id, 2);
+        assert.equal(row(2).classList.contains('has-unread'), false, 'it is read');
+        assert.deepEqual(shown(), [2, 3], 'the list did not move under the finger');
+        await press(2);
+        assert.deepEqual([chat.receive.currentChannel().id, shown()], [2, [2, 3]]);
+        await press(3);
+        assert.deepEqual(shown(), [3]);
+        tab('all');
+        tab('unread');
+        assert.deepEqual(shown(), []);
+    });
+});
+
 describe('«До моєї зміни»', () => {
     const { nextShiftStart } = require('../services/chatMute');
     const part = (start, end) => ({ start, end });

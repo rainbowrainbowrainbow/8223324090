@@ -541,6 +541,7 @@
     var _taskOwnerCandidates = null;
     var CHAT_LAST_ACTIVE_CHANNEL_KEY = 'chatLastActiveChannelId';
     var _inboxFilter = 'all';
+    var _unreadTabKeeps = null; // the open chat stays in «Непрочитані» after it was read
 
     // Emoji data (Telegram categories)
     var EMOJI_CATEGORIES = [
@@ -1532,7 +1533,10 @@
         document.querySelectorAll('.chat-channel-item').forEach(function (el) {
             var text = el.textContent.toLowerCase();
             var hasUnread = el.classList.contains('has-unread');
-            var matchesFilter = activeFilter === 'all' || (activeFilter === 'unread' && hasUnread) || _chatTab(el._ch) === activeFilter;
+            var id = el._ch && String(el._ch.id);
+            var isOpen = Boolean(id && _currentChannel && String(_currentChannel.id) === id);
+            if (activeFilter === 'unread' && isOpen && hasUnread) _unreadTabKeeps = id;
+            var matchesFilter = activeFilter === 'all' || (activeFilter === 'unread' && (hasUnread || (isOpen && _unreadTabKeeps === id))) || _chatTab(el._ch) === activeFilter;
             var visible = (!q || text.includes(q)) && matchesFilter;
             el.style.display = visible ? '' : 'none';
             if (visible) visibleCount++;
@@ -1648,6 +1652,7 @@
     function _initChatWorkspaceUI() {
         document.querySelectorAll('[data-chat-filter]').forEach(function (btn) {
             btn.addEventListener('click', function () {
+                if (btn.dataset.chatFilter !== _inboxFilter) _unreadTabKeeps = null;
                 _inboxFilter = btn.dataset.chatFilter || 'all';
                 document.querySelectorAll('[data-chat-filter]').forEach(function (other) {
                     var active = other === btn;
@@ -6742,6 +6747,7 @@
         try { window.dispatchEvent(new CustomEvent('chat:channel-selected', { detail: { id: channel.id, isDm: !!channel.isDm } })); } catch (_) { /* ignore */ }
         var openReadSeq = channel.lastReadSeq;
         var openUnread = Number(channel.unreadCount) || 0;
+        if (_inboxFilter === 'unread' && _unreadTabKeeps !== String(channel.id)) _unreadTabKeeps = openUnread ? String(channel.id) : null;
         var openingToken = {};
         _openingToken = openingToken;
         _openedAs = openingToken;

@@ -1,6 +1,6 @@
 # ACCESS-2026-12-29-company-data-isolation — people of one company do not see or change another one
 
-- Finding: accounts, shared settings and tables without a business column were open to every business
+- Finding: some sections did not check the selected business; the comparison with the earlier state is in the release handoff
 - Area: Акаунти, налаштування, афіша, контент, клієнти, задачі та інші розділи · Severity: High
 - Red: no (access in code, pre-approved by the owner on 2026-12-28); no record of a real person is changed
 - Decided: 2026-12-29, by the coordinator under the owner's standing approval of 2026-12-28 for access changes in code
@@ -29,14 +29,15 @@
 5. **Shared notes** are the board of Park. A note is not shown when its author works only in another business.
 6. **Backups and cleaning of old records** touch every business, so they need the same right in each of them.
 
-| Who | Could before | Can now |
-|---|---|---|
-| creator, owner of the organisation | everything, in every business | the same |
-| director of Park only | also accounts, settings and records of the other company; backups | Park; people who also work elsewhere are read only; no backups and no cleaning of old records |
-| director of both | both companies | the same, one selected business at a time |
-| director of another company only | accounts, settings, poster, content, tickets, clients and staff of Park | own company; common reference data read only |
-| vice_director, senior_manager, manager, accountant, art_director, marketer, admin and others of another company | records of Park in the sections their role opens | own company; common reference data read only |
-| the same roles in Park | the same sections | the same |
+| Who | Sees and changes |
+|---|---|
+| creator | everything, in every business |
+| owner of the organisation | accounts of its businesses; records by the role in the selected business |
+| director of Park only | Park; people who also work elsewhere are read only; no backups and no cleaning of old records |
+| director of both | both companies, one selected business at a time; backups when every business is theirs |
+| director of another company only | own company; common reference data read only |
+| any other role of another company | own company in the sections of the role; common reference data read only |
+| any other role of Park | Park in the sections of the role, as before |
 
 ## Notes
 

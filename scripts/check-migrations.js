@@ -23,7 +23,7 @@ const LEGACY_GAPS = new Set([55, 56, 57, 58, 59, 69, 70, 84, 85]);
 // 503-508 belong to the December 2026 branches (HR reminders, location rounds, deductions source, job checklists). A gap here is
 // allowed while those branches are not merged yet; a file with this number is fine too.
 // 518-521 and 526-528 belong to parallel December branches (chat packs, repeat sales); see the coordinator's list.
-const PACKAGE2_RESERVED_GAPS = new Set([473, 474, 475, 476, 477, 478, 482, 483, 485, 486, 503, 504, 505, 506, 507, 508, 518, 519, 520, 521, 526, 527, 528]);
+const PACKAGE2_RESERVED_GAPS = new Set([473, 474, 475, 476, 477, 478, 482, 483, 485, 486, 503, 504, 505, 506, 507, 508, 518, 519, 520, 521, 526, 527, 528, 531]);
 const RESERVED_MIGRATIONS = new Map([
     // Parallel work on location rounds, depremium source, job instructions and task outcomes.
     // Check exact filenames even after the branches converge.
@@ -47,6 +47,8 @@ const RESERVED_MIGRATIONS = new Map([
     [525, '525_chat_event_card_rules.sql'],
     [529, '529_chat_personal_cards.sql'],
     [530, '530_chat_personal_card_rules.sql'],
+    [532, '532_chat_daily_cards.sql'],
+    [533, '533_chat_daily_card_rules.sql'],
     // 518 was reserved by the depremium test mode, which will not be released.
     [518, '518_depremium_test_records.sql'],
     [519, '519_customer_child_removals.sql'],

@@ -104,7 +104,7 @@ function mapMessageRow(row) {
         deletedAt: row.deleted_at || null,
         createdAt: row.created_at,
         username: row.username,
-        displayName: row.is_bot && row.metadata?.personalCard ? 'CRM' : row.display_name || row.username,
+        displayName: row.is_bot && (row.metadata?.personalCard || row.metadata?.dailyCard) ? 'CRM' : row.display_name || row.username,
         avatarUrl: row.avatar_url || null,
         metadata: deleted ? null : messageMetadata(row, quoteHidden),
         threadRootId: row.thread_root_id || null,

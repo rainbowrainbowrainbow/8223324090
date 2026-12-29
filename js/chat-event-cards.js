@@ -452,17 +452,19 @@
         };
     }
 
-    async function bindRules(box, deps) {
+    /** The switches in the settings of a chat. `list`: { path, title, label(rule), body } for another list than the one of the general chat. */
+    async function bindRules(box, deps, list) {
+        list = Object.assign({ path: BASE + '/rules', title: 'Повідомлення від CRM', label: function (rule) { return RULE_LABELS[rule.code]; } }, list);
         var draw = function (rules) {
-            box.innerHTML = '<div class="chat-info-section-label">Повідомлення від CRM</div>' + rules.map(function (rule) {
-                return '<div class="chat-event-rule"><label for="rule_' + rule.code + '">' + RULE_LABELS[rule.code] + '</label><label class="chat-mute-toggle">' +
+            box.innerHTML = !rules.length ? '' : '<div class="chat-info-section-label">' + list.title + '</div>' + rules.map(function (rule) {
+                return '<div class="chat-event-rule"><label for="rule_' + rule.code + '">' + list.label(rule) + '</label><label class="chat-mute-toggle">' +
                     '<input type="checkbox" id="rule_' + rule.code + '" data-rule="' + rule.code + '"' + (rule.active ? ' checked' : '') + '><span class="chat-mute-slider"></span></label></div>';
             }).join('');
         };
         var load = async function () {
             box.innerHTML = '<p class="chat-event-note" role="status">Завантажую налаштування карток…</p>';
             try {
-                draw((await deps.api('GET', BASE + '/rules')).rules);
+                draw((await deps.api('GET', list.path)).rules);
             } catch (error) {
                 box.innerHTML = '<p class="chat-event-error" role="alert">Налаштування карток не завантажились.</p><button type="button" class="chat-event-btn" data-rules-retry>Спробувати ще раз</button>';
                 box.querySelector('[data-rules-retry]').addEventListener('click', load);
@@ -474,7 +476,7 @@
             var active = input.checked;
             input.disabled = true;
             try {
-                await deps.api('PATCH', BASE + '/rules/' + input.dataset.rule, { active: active });
+                await deps.api('PATCH', list.path + '/' + input.dataset.rule, { active: active });
                 deps.notify(active ? 'Увімкнено' : 'Вимкнено', 'success');
             } catch (error) {
                 input.checked = !active;
@@ -486,5 +488,5 @@
         await load();
     }
 
-    return { cardHtml: cardHtml, create: create, hasCard: hasCard, headerHtml: headerHtml, moment: moment, sheetHtml: sheetHtml };
+    return { cardHtml: cardHtml, bindRules: bindRules, create: create, hasCard: hasCard, headerHtml: headerHtml, moment: moment, sheetHtml: sheetHtml };
 }));

@@ -60,6 +60,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkChatMentionLadder` | `checkChatMentionLadder` | `services/chatMentionLadder.js` | chat | `30000` | none |
 | `checkChatEventCards` | `checkChatEventCards` | `services/chatCards/cards.js` | chat | `60000` | none |
 | `checkPersonalCards` | `checkPersonalCards` | `services/chatCards/personal.js` | chat | `60000` | none |
+| `checkDailyCards` | `checkDailyCards` | `services/chatCards/daily.js` | chat | `60000` | none |
 | `checkExpiredChatMessages` | `checkExpiredChatMessages` | `services/scheduler.js` | chat | `60000` | none |
 | `checkAutoReviewRequests` | `checkAutoReviewRequests` | `services/scheduler.js` | reviews | `60000` | `hourly` |
 | `checkTeamPulseReminder` | `checkTeamPulseReminder` | `services/scheduler.js` | team-pulse | `60000` | `daily` |
@@ -138,6 +139,8 @@ through another path (banquet set, lesson series) returns a booked lead to
 `checkChatEventCards` looks after open event cards: it closes the cards of cancelled and finished events, adds people who joined the shift, creates one task per person who has not pressed «Бачив» in time and closes tasks nobody needs any more. New messages and tasks appear only while their `chat_card_*` rules are active; all three are off after the migration. Tests: `tests/chat-event-cards.test.js`, `tests/integration/chat-event-cards.integration.test.js`.
 
 `checkPersonalCards` writes to people in their personal «CRM» conversation: announcements whose time has come, the start of a shift and a confirmed deposit. One row of `chat_personal_cards` per person and subject keeps a repeated run from sending twice. The shift and the deposit are sent only while `chat_personal_shift_start` and `chat_personal_deposit` are active; both are off after the migration. Tests: `tests/chat-personal-cards.test.js`, `tests/integration/chat-personal-cards.integration.test.js`.
+
+`checkDailyCards` posts the shared cards of the day into the one chat chosen in its settings: the morning summary from 9:00 Kyiv time and the handover of the shift from 30 minutes before the park closes. One row of `chat_daily_cards` per kind and day keeps a restart, a second instance or another chat from getting a second one. A rule switched on after today's hour starts with the next one. Both rules, `chat_daily_summary` and `chat_daily_handover`, are off after the migration. Tests: `tests/chat-daily-cards.test.js`, `tests/integration/chat-daily-cards.integration.test.js`.
 
 `checkChatMentionLadder` follows up unread chat mentions: it claims due rows of `chat_mentions` by moving `ladder_step` on with `FOR UPDATE SKIP LOCKED`, then repeats the push (0 to 1) or writes to Telegram (1 to 2). The claim comes before the send, so a restart or a second instance never doubles a step. Both intervals are the `chat_mention_ladder` setting; a step found more than 24 hours late is closed silently.
 

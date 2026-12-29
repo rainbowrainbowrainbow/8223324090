@@ -38,10 +38,12 @@ const {
     resolveBusinessScope,
     requireBusinessScope,
     pushBusinessScopeCondition,
+    DEFAULT_BUSINESS_CONTEXT,
     businessContextFromRequest,
     canAccessBusinessContext,
     requireBusinessContext
 } = require('../services/businessContext');
+const { centerNotes } = require('../services/chatCards/daily');
 const {
     AdmissionTicketError,
     appendAdmissionTicketTariffVersion,
@@ -185,7 +187,12 @@ function normalizeDateText(value) {
     }
 }
 
-function parseOperationsNotes(rows = []) {
+/** `first`: notes written in the card «Передача зміни», already cut to what this person may read. */
+function parseOperationsNotes(rows = [], first = []) {
+    return [...first, ...parseSavedOperationsNotes(rows)].slice(0, 8);
+}
+
+function parseSavedOperationsNotes(rows) {
     const raw = rows.find(row => row?.value)?.value;
     if (!raw) return [];
     try {
@@ -1102,7 +1109,8 @@ router.get('/operations/today', async (req, res) => {
             tasksRes,
             reportsRes,
             historyRes,
-            notesRes
+            notesRes,
+            cardNotes
         ] = await Promise.all([
             pool.query(`
                 SELECT
@@ -1295,6 +1303,11 @@ router.get('/operations/today', async (req, res) => {
             `).catch(err => {
                 log.warn('Operations center handover notes read failed', err.message);
                 return { rows: [] };
+            }),
+            // Written in the card «Передача зміни» of the park's chat; only the readers of that chat get them.
+            businessContextFromRequest(req) !== DEFAULT_BUSINESS_CONTEXT ? [] : centerNotes(pool, req.user).catch(err => {
+                log.warn('Operations center shift cards read failed', err.message);
+                return [];
             })
         ]);
 
@@ -1465,7 +1478,8 @@ router.get('/operations/today', async (req, res) => {
             pendingReports,
             openTasks,
             incidents,
-            handoverNotes: parseOperationsNotes(notesRes.rows)
+            // Written in the card «Передача зміни» of the chat; only its readers get them.
+            handoverNotes: parseOperationsNotes(notesRes.rows, cardNotes)
         });
     } catch (err) {
         log.error('GET /center/operations/today error', err);

@@ -112,7 +112,8 @@ Traps found in the current code:
 - `queryUpcomingBirthdayRows` and `queryCustomersByChildBirthday` return rows that a manual review
   already replaced. Use `birthdayChildrenSql` from `services/customerBirthdaySegments.js`, which
   leaves them out.
-- Duplicates created earlier stay in the data. This read-only query gives a list for manual review,
+- Duplicates created earlier stay in the data. The certain ones have a prepared cleanup with an undo,
+  see `child-duplicates-cleanup.md`. This read-only query gives a list for manual review,
   not a count and not a basis for automatic cleanup: it includes twins, and misses the same child in
   two leads or next to a manually reviewed row.
 

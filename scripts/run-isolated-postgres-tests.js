@@ -210,12 +210,14 @@ const MODES = {
         'tests/integration/customer-birthday-segments-postgres.test.js',
         'tests/integration/customer-lead-business-isolation-postgres.test.js',
         'tests/integration/customer-merge-preview-postgres.test.js',
+        'tests/integration/customer-child-duplicates-postgres.test.js',
         'tests/integration/telegram-lead-capture-postgres.test.js',
         'tests/integration/customer-data-quality-postgres.test.js'
     ],
     'customer-data': [
         'tests/integration/customer-data-quality-postgres.test.js'
     ],
+    'child-duplicates': ['tests/integration/customer-child-duplicates-postgres.test.js'],
     'customer-birthdays': [
         'tests/integration/customer-birthday-segments-postgres.test.js'
     ],
@@ -918,6 +920,9 @@ async function runSuite(testDb, testFile, suiteMode) {
             ? testDb.url.toString()
             : '',
         CUSTOMER_MERGE_TEST_DATABASE_URL: testFile.includes('customer-merge-preview-postgres.test')
+            ? testDb.url.toString()
+            : '',
+        CHILD_DUPLICATES_TEST_DATABASE_URL: testFile.includes('customer-child-duplicates-postgres.test')
             ? testDb.url.toString()
             : '',
         CUSTOMER_DATA_TEST_DATABASE_URL: testFile.includes('customer-data-quality-postgres.test')

@@ -493,17 +493,21 @@ async function deleteCardChildren(client, { id, ctx, rows }) {
  * so keep what identifies it: what the lead said and what the card said.
  */
 async function rememberCardRemovals(client, { id, ctx, rows }) {
+    const removalIds = [];
     for (const row of rows) {
         const leadId = positiveIntegerOrNull(row.leadId);
         const edited = isEditedSourceRow(row, 'lead_celebrant', leadId);
         if (!leadId || (row.sourceKind !== 'lead_celebrant' && !edited)) continue;
         const cardChild = sourceChildSnapshot(row);
-        await client.query(
+        const saved = await client.query(
             `INSERT INTO customer_child_removals (business_context, customer_id, lead_id, source_child, card_child)
-             VALUES ($1, $2, $3, $4::jsonb, $5::jsonb)`,
+             VALUES ($1, $2, $3, $4::jsonb, $5::jsonb)
+             RETURNING id`,
             [ctx, id, leadId, JSON.stringify((edited && editedRowSource(row)) || cardChild), JSON.stringify(cardChild)]
         );
+        removalIds.push(saved.rows?.[0]?.id ?? null);
     }
+    return removalIds;
 }
 
 /**
@@ -748,7 +752,7 @@ async function syncSourceChildren(client, { id, ctx, sourceKind, sourceLeadId, s
     // another child in those fields is not.
     const ownDataStays = Boolean(sourceLeadId) || children.length > 0;
     const keptIds = rows
-        .filter(row => matches.includes(row) || (ownDataStays && hasOwnChildData(row)))
+        .filter(row => matches.includes(row) || (ownDataStays && (hasOwnChildData(row) || standsForOtherSource(row, all))))
         .map(row => row.id);
 
     const params = [id, ctx, sourceKind];
@@ -794,6 +798,18 @@ async function syncSourceChildren(client, { id, ctx, sourceKind, sourceLeadId, s
 
 function hasOwnChildData(row) {
     return Boolean(row.dietaryTags.length || row.dietaryNote || row.bookingId);
+}
+
+/**
+ * The duplicate cleanup hid a row of another source because this one shows the same
+ * child. This source alone must not delete the child then: the other still lists it.
+ */
+function standsForOtherSource(row, all) {
+    return all.some(other => {
+        const cleanup = jsonObject(other.sourcePayload.duplicate_cleanup, null);
+        return cleanup && String(cleanup.kept_child_id) === String(row.id)
+            && (cleanup.source_kind !== row.sourceKind || String(other.leadId) !== String(row.leadId));
+    });
 }
 
 /**
@@ -1089,6 +1105,9 @@ function firstCustomerChild(children = []) {
 }
 
 module.exports = {
+    childIdentityName,
+    editedRowSource,
+    rememberCardRemovals,
     CustomerChildrenError,
     LEGACY_CHILD_FIELD_POLICY,
     CUSTOMER_CHILD_DISPLAY_POLICY,

@@ -20,7 +20,8 @@ const { runTaskKpiReminders } = require('../../services/taskKpiReminder');
 const { companyDay, loadCompanyWorkingHours } = require('../../services/companyWorkingHours');
 const router = require('../../routes/location-rounds');
 
-const MIGRATION = path.resolve(__dirname, '../../db/migrations/504_location_rounds.sql');
+const MIGRATIONS = ['504_location_rounds.sql', '505_work_zones.sql'].map(file => path.resolve(__dirname, '../../db/migrations', file));
+const { SCRIPT, provisionRounds } = require('../helpers/location-rounds-provision');
 const API = '/api/location-rounds';
 const minutes = (date, count) => new Date(new Date(date).getTime() + count * 60000);
 
@@ -51,32 +52,99 @@ test('location rounds in test mode belong to one person', {
             `INSERT INTO staff_schedule (staff_id, date, shift_start, shift_end, status, profession_key)
              VALUES ($1, $2, '09:00', '21:00', 'working', 'admin')`, [admin.staffId, today]);
 
-        await t.test('without the tester the section is closed for everybody and creates nothing', async () => {
-            await db.query("UPDATE location_round_rules SET enabled = true");
+        const chats = async () => (await db.query("SELECT * FROM chat_channels WHERE slug = 'location-rounds-test'")).rows;
+        const content = async () => one(
+            `SELECT (SELECT count(*) FROM location_round_settings)::int AS settings, (SELECT count(*) FROM location_round_rules)::int AS rules,
+                    (SELECT count(*) FROM location_round_items)::int AS items, (SELECT count(*) FROM location_round_locations)::int AS places,
+                    (SELECT count(*) FROM work_zones)::int AS zones, (SELECT count(*) FROM chat_channels)::int AS chats,
+                    (SELECT count(*) FROM chat_channel_members)::int AS members, (SELECT count(*) FROM chat_messages)::int AS messages,
+                    (SELECT count(*) FROM tasks)::int AS tasks`);
+
+        await t.test('the migrations create no chat, member or content, also for the real owner account', async () => {
+            const client = await db.connect();
+            try {
+                await client.query('BEGIN');
+                await client.query(`INSERT INTO users(id, username, password_hash, name, role) VALUES (4, 'Sergey', 'test-only', 'Fixture owner', 'creator')
+                    ON CONFLICT (id) DO UPDATE SET username = 'Sergey', is_active = true`);
+                const count = async table => (await client.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
+                const tables = ['chat_channels', 'chat_channel_members', 'location_round_settings', 'location_round_rules', 'location_round_items', 'location_round_locations', 'work_zones'];
+                const all = async () => Object.fromEntries(await tables.reduce(async (list, table) => [...await list, [table, await count(table)]], []));
+                const start = await all();
+                for (const file of MIGRATIONS) await client.query(fs.readFileSync(file, 'utf8'));
+                assert.deepEqual(await all(), start);
+                assert.equal((await client.query("SELECT 1 FROM chat_channels WHERE slug = 'location-rounds-test'")).rowCount, 0);
+
+                // The script exactly as the operator runs it: a wrong login or number creates nothing, the right pair creates it once.
+                for (const wrong of [[4, 'unconfirmed'], [root.id === 4 ? second.id : root.id, 'Sergey']]) {
+                    assert.equal((await client.query(SCRIPT, wrong)).rowCount, 0);
+                    assert.deepEqual(await all(), start);
+                }
+                await client.query('UPDATE users SET is_active = false WHERE id = 4');
+                assert.equal((await client.query(SCRIPT, [4, 'Sergey'])).rowCount, 0);
+                await client.query('UPDATE users SET is_active = true WHERE id = 4');
+                const created = await client.query(SCRIPT, [4, 'Sergey']);
+                assert.equal(created.rowCount, 1);
+                assert.equal(created.rows[0].user_id, 4);
+                const after = await all();
+                assert.equal(after.chat_channels, start.chat_channels + 1);
+                assert.equal((await client.query(SCRIPT, [4, 'Sergey'])).rowCount, 0);
+                for (const file of MIGRATIONS) await client.query(fs.readFileSync(file, 'utf8'));
+                assert.deepEqual(await all(), after);
+            } finally {
+                await client.query('ROLLBACK');
+                client.release();
+            }
+        });
+
+        await t.test('before the script nothing is created or sent, and the settings say that there is no chat', async () => {
+            const start = await content();
+            assert.deepEqual([start.settings, start.rules, start.zones], [0, 0, 0]);
             for (const actor of [root, ...f.actors]) {
-                assert.equal((await api(actor, 'GET', `${API}/settings`)).status, 403);
+                const { status, data } = await api(actor, 'GET', `${API}/settings`);
+                assert.equal(status, 403);
+                if (actor === root || actor === second) assert.equal(data.code, 'ROUND_NOT_READY');
+                if (actor.role === 'accountant') assert.notEqual(data.code, 'ROUND_NOT_READY');
                 assert.equal((await ok('GET', '/access', undefined, actor)).allowed, false);
             }
+            assert.match((await api(root, 'GET', `${API}/settings`)).data.error, /чату для обходів ще немає/);
+            // Even a report that somehow is switched on has nobody to go to.
+            await db.query(`INSERT INTO repair_report_settings (business_context, kind, enabled, send_minutes, channel_mode)
+                VALUES ('event_genix', 'daily', true, 0, 'crm')`);
             assert.equal(await tick(at('08:30')), 0);
-            assert.equal((await one('SELECT count(*)::int AS n FROM location_round_tasks')).n, 0);
+            await runLocationRoundReminders(pool, { now: at('13:30'), onError: error => errors.push(error) });
+            await runRepairReports(pool, { now: at('23:00'), onError: error => errors.push(error) });
+            await db.query('DELETE FROM repair_report_settings');
+            assert.deepEqual(errors, []);
+            assert.deepEqual(await content(), start);
         });
 
         let channel;
-        await t.test('the migration gives the owner account one closed chat, once', async () => {
-            const sql = fs.readFileSync(MIGRATION, 'utf8');
-            const mine = sql.replace("id = 4 AND username = 'Sergey'", `id = ${root.id}`);
-            assert.notEqual(mine, sql);
-            await db.query(sql);
-            assert.equal(await one("SELECT 1 FROM chat_channels WHERE slug = 'location-rounds-test'"), undefined);
-            await db.query(mine);
-            await db.query(mine);
-            const chats = (await db.query("SELECT * FROM chat_channels WHERE slug = 'location-rounds-test'")).rows;
-            assert.equal(chats.length, 1);
-            [channel] = chats;
+        await t.test('the script gives the owner account one closed chat and the starting content, once', async () => {
+            const start = await content();
+            const [first, repeated] = await Promise.all([provisionRounds(db, root), provisionRounds(db, root)]);
+            assert.equal(first.rowCount + repeated.rowCount, 1, 'two runs at the same moment create one chat');
+            const after = await content();
+            assert.deepEqual(after, { ...start, settings: 1, rules: 1, items: 14, places: start.places + 9, zones: 7,
+                chats: start.chats + 1, members: start.members + 1 });
+            assert.equal((await provisionRounds(db, root)).rowCount, 0);
+            assert.deepEqual(await content(), after);
+            assert.deepEqual((await db.query(
+                `SELECT item.sort_order AS n, item.section, location.name = item.title AS place, zone.code, cardinality(item.checks) AS checks, rule.enabled
+                 FROM location_round_items item JOIN location_round_rules rule ON rule.id = item.rule_id
+                 LEFT JOIN location_round_locations location ON location.id = item.location_id
+                 LEFT JOIN work_zones zone ON zone.id = item.zone_id ORDER BY item.sort_order`)).rows.map(row => Object.values(row).join(' ')), [
+                '1 manual  tech 5 false', '2 manual  shift 6 false', '3 manual  tech 2 false', '4 manual  shift 3 false',
+                '5 scan true cleaning 3 false', '6 scan true cleaning 3 false', '7 scan true games 6 false', '8 scan true games 4 false',
+                '9 scan true games 6 false', '10 scan true games 3 false', '11 scan true bar 5 false', '12 scan true party_rooms 4 false',
+                '13 scan true cleaning 4 false', '14 final  shift 5 false']);
+            const found = await chats();
+            assert.equal(found.length, 1);
+            [channel] = found;
             assert.deepEqual([channel.is_default, channel.created_by], [false, root.id]);
             assert.deepEqual((await db.query('SELECT user_id FROM chat_channel_members WHERE channel_id = $1', [channel.id])).rows, [{ user_id: root.id }]);
             const saved = await one("SELECT test_user_id, test_channel_id FROM location_round_settings WHERE business_context = 'event_genix'");
             assert.deepEqual(saved, { test_user_id: root.id, test_channel_id: channel.id });
+            await db.query('UPDATE location_round_rules SET enabled = true');
             for (const actor of f.actors) {
                 assert.equal((await api(actor, 'GET', `/api/chat/channels/${channel.id}/messages`)).status, 403);
                 assert.notEqual((await api(actor, 'POST', `/api/chat/channels/${channel.id}/join`, {})).status, 200);

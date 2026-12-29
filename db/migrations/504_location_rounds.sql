@@ -1,7 +1,6 @@
--- MIGRATION_KIND: mixed
--- SAFETY: Additive tables and nullable columns plus an idempotent seed of one disabled round rule and one closed chat. Existing tasks, rules, chats and people are not touched. The five triggers act only on tasks marked control_meta.locationRoundTest, and no existing task has this mark; for events and reminders of other tasks they add one lookup by id.
--- DATA_SCOPE: One new row in chat_channels (slug 'location-rounds-test') and one in chat_channel_members, both for users.id = 4 with the login 'Sergey'; elsewhere the chat and the tester are not created and the section stays closed for everybody.
--- ROLLBACK: Switch the daily round off in the round settings, then close the open test tasks, because older pages list them: UPDATE tasks SET status = 'archived', workflow_state = 'archived', archived_at = NOW(), archive_reason = 'location_round_test' WHERE control_meta->>'locationRoundTest' = 'true' AND archived_at IS NULL. Then roll back application code only; the triggers stay and keep messages about test tasks from people. Keep the additive tables to preserve round history. The owner can archive the chat 'location-rounds-test'.
+-- MIGRATION_KIND: schema
+-- SAFETY: Only adds tables, nullable columns, functions and triggers. No rule, chat, member or message is created; the owner's closed test starts with scripts/provision-location-rounds-test.sql. The five triggers act only on tasks marked control_meta.locationRoundTest, and no existing task has this mark; for events and reminders of other tasks they add one lookup by id.
+-- ROLLBACK: If the provisioning script never ran, there are no rounds: roll back application code only. If it ran, first switch the daily round off in the round settings, then close the open test tasks, because older pages list them: UPDATE tasks SET status = 'archived', workflow_state = 'archived', archived_at = NOW(), archive_reason = 'location_round_test' WHERE control_meta->>'locationRoundTest' = 'true' AND archived_at IS NULL (it changes nothing when there are none). Then roll back application code only; the triggers stay and keep messages about test tasks from people. Keep the additive tables to preserve round history. The owner can archive the chat 'location-rounds-test'.
 
 ALTER TABLE task_subtasks
     ADD COLUMN IF NOT EXISTS completed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -128,67 +127,6 @@ CREATE TABLE IF NOT EXISTS location_round_audit (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_location_round_audit_recent ON location_round_audit (business_context, created_at DESC);
-
--- Starting content: disabled until the owner turns the rule on, and editable in settings.
-INSERT INTO location_round_settings (business_context) VALUES ('event_genix')
-ON CONFLICT (business_context) DO NOTHING;
-
-DO $$
-DECLARE
-    new_rule INTEGER;
-    entry RECORD;
-    new_location INTEGER;
-BEGIN
-    IF EXISTS (SELECT 1 FROM location_round_rules WHERE business_context = 'event_genix') THEN
-        RETURN;
-    END IF;
-    INSERT INTO location_round_rules (business_context, title)
-    VALUES ('event_genix', 'Ранковий обхід') RETURNING id INTO new_rule;
-
-    FOR entry IN SELECT * FROM (VALUES
-        (1, 'manual', 'Відкрити парк', ARRAY['Світло увімкнено', 'Кондиціонери й вентиляція працюють', 'Загальний стан залів', 'Проходи вільні', 'Евакуаційні виходи вільні']),
-        (2, 'manual', 'Персонал', ARRAY['Хто вийшов на зміну', 'Запізнення й неявки', 'Заміни', 'Зовнішній вигляд', 'Розподіл по зонах', 'Чи є стажер і хто за нього відповідає']),
-        (3, 'manual', 'Відкриті поломки', ARRAY['Звірити відкриті поломки зі станом на місці', 'Якщо поломка лишилася, прив’язати чинну задачу']),
-        (4, 'manual', 'Каси', ARRAY['Рецепція: зміну відкрито', 'Середня каса: зміну відкрито', 'Бар: зміну відкрито']),
-        (5, 'scan', 'Вхід, рецепція й зона очікування', ARRAY['Чистота', 'Розписки, браслети, квитки, канцелярія', 'Правила, афіші й цінники на місці']),
-        (6, 'scan', 'Гардероб', ARRAY['Чистота', 'Номерки', 'Вільне місце']),
-        (7, 'scan', 'Батутна зона', ARRAY['Батути: покриття, сітка, пружини без видимих пошкоджень', 'Пил прибрано, дезінфекцію зроблено', 'Поролонова яма', 'Скеледром', 'Тумби', 'Канатка']),
-        (8, 'scan', 'Дитяча зона', ARRAY['Лабіринт і тюбінг', 'Кінотеатр і пісок', 'Будиночок, конструктори, кнопочна стіна', 'Бульбашкова (УФ) кімната']),
-        (9, 'scan', 'Передня ігрова зона', ARRAY['Автомати', 'Тенісні столи', 'Футбол', 'Лабіринт «соти»', 'Гірка «зайчик»', 'Батут для малих']),
-        (10, 'scan', 'Тарзанка, смуга перешкод і приставки', ARRAY['Канат і кріплення', 'Зона приземлення й мати', 'Приставки: підключення, геймпади']),
-        (11, 'scan', 'Кафе, бар і зал', ARRAY['Столи й підлога чисті', 'Смітники порожні', 'Посуд і серветки', 'Розсадка гостей', 'Кухня: персонал на місці']),
-        (12, 'scan', 'Кімнати для свят', ARRAY['Чистота', 'Світло', 'Меблі', 'Готовність до бронювань']),
-        (13, 'scan', 'Санвузли й мийка', ARRAY['Чистота', 'Папір і мило', 'Вода й крани', 'Замки працюють']),
-        (14, 'final', 'Підсумок', ARRAY['Поломки зафіксовано', 'Відповідальних призначено', 'Закриті зони позначено', 'Пропуски мають причину', 'Парк готовий до гостей'])
-    ) AS content(position, section, title, checks) ORDER BY position LOOP
-        new_location := NULL;
-        IF entry.section = 'scan' THEN
-            INSERT INTO location_round_locations (business_context, name, sort_order)
-            VALUES ('event_genix', entry.title, entry.position) RETURNING id INTO new_location;
-        END IF;
-        INSERT INTO location_round_items (rule_id, section, title, checks, location_id, sort_order)
-        VALUES (new_rule, entry.section, entry.title, entry.checks, new_location, entry.position);
-    END LOOP;
-END;
-$$;
-
--- is_default = false keeps everybody else out; the owner is the creator, so only the owner invites people.
-WITH owner_account AS (
-    SELECT id FROM users WHERE id = 4 AND username = 'Sergey' AND is_active IS TRUE
-), created AS (
-    INSERT INTO chat_channels (slug, name, description, is_default, type, created_by)
-    SELECT 'location-rounds-test', '#Обхід локацій (тест)',
-           'Сюди приходять нагадування про обхід і звіти про поломки. Поки що чат бачить лише власник.', false, 'general', id
-      FROM owner_account
-    ON CONFLICT (slug) DO NOTHING
-    RETURNING id, created_by
-), joined AS (
-    INSERT INTO chat_channel_members (channel_id, user_id)
-    SELECT id, created_by FROM created
-    ON CONFLICT DO NOTHING
-)
-UPDATE location_round_settings settings SET test_user_id = created.created_by, test_channel_id = created.id
-FROM created WHERE settings.business_context = 'event_genix' AND settings.test_user_id IS NULL;
 
 -- A safety net under the application checks: a test task never gets another person, whichever code tries it.
 -- Nothing is raised, so a bulk change that happens to include such a task still works for all the others.

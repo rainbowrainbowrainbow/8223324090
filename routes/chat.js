@@ -47,6 +47,7 @@ const {
 } = require('../services/chatScheduledAccess');
 const { listChatDepartments } = require('../services/chatDepartments');
 const { requireParkWorkModule, loadParkWorkParticipantIds, loadParkWorkParticipants } = require('../services/parkWorkModuleAccess');
+const { canSeeCardMessage, mayBeLimited, visibleCardSql } = require('../services/chatCards/visibility');
 const eventChatChoice = require('../services/eventChatChoice');
 const { loadChatShiftStatus } = require('../services/chatShiftStatus');
 const { MUTE_PERIODS, loadMuteTimes } = require('../services/chatMute');
@@ -414,6 +415,11 @@ async function getMessageForChannelMember(messageId, userId, res, { allowOwnSche
         return null;
     }
     if (!await requireChannelMemberOrRespond(msg.channel_id, userId, res)) return null;
+    // An event card of the general chat exists only for its audience.
+    if (mayBeLimited(msg) && !await canSeeCardMessage(require('../db').pool, userId, msg.id)) {
+        res.status(404).json({ error: 'Message not found' });
+        return null;
+    }
     return msg;
 }
 
@@ -1153,6 +1159,24 @@ router.get('/users', async (req, res) => {
     }
 });
 
+// GET /api/chat/contacts — ids behind the «Написати» button on other pages (js/chat-write.js)
+router.get('/contacts', async (req, res) => {
+    try {
+        const { rows } = await require('../db').pool.query(
+            `SELECT user_id, staff_id FROM employee_profiles WHERE is_active IS NOT FALSE AND user_id IS NOT NULL AND staff_id IS NOT NULL`);
+        const staffIds = userId => rows.filter(row => Number(row.user_id) === userId).map(row => Number(row.staff_id));
+        const me = Number(req.user.id);
+        const eligible = await loadParkWorkParticipants(require('../db').pool, 'chat');
+        res.json({
+            me: { userId: me, staffIds: staffIds(me) },
+            people: [...eligible.keys()].filter(id => id !== me).map(userId => ({ userId, staffIds: staffIds(userId) }))
+        });
+    } catch (err) {
+        log.error('Error fetching chat contacts', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
 // GET /api/chat/departments — schedule departments with their chat users, for member selection
 router.get('/departments', async (req, res) => {
     try {
@@ -1396,7 +1420,7 @@ router.get('/channels/:id/pinned', requireChannelMember, async (req, res) => {
     try {
         const channelId = req.chatChannelId;
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
-        const pinned = await chat.getPinnedMessages(channelId);
+        const pinned = await chat.getPinnedMessages(channelId, getCurrentUserId(req));
         res.json(pinned);
     } catch (err) {
         log.error('Error fetching pinned messages', err);
@@ -1929,7 +1953,7 @@ router.get('/messages/:id/thread', async (req, res) => {
 router.post('/messages/:id/thread', async (req, res) => {
     try {
         const userId = getCurrentUserId(req);
-        const rootMessageId = parseInt(req.params.id, 10);
+        let rootMessageId = parseInt(req.params.id, 10);
         if (isNaN(rootMessageId)) return res.status(400).json({ error: 'Invalid parameters' });
         const content = readMessageText(req.body.content, res);
         if (content === null) return;
@@ -1939,6 +1963,8 @@ router.post('/messages/:id/thread', async (req, res) => {
         const pool = require('../db').pool;
         const rootMsg = await getMessageForChannelMember(rootMessageId, userId, res);
         if (!rootMsg) return;
+        // Threads have one level. A reply to a reply joins the thread and keeps its audience.
+        rootMessageId = rootMsg.thread_root_id || rootMessageId;
         const channelId = rootMsg.channel_id;
         const existing = await findDuplicateClientMessage(channelId, userId, clientKey);
         if (existing) return res.status(200).json(existing);
@@ -2058,7 +2084,7 @@ router.get('/bookmarks', async (req, res) => {
             JOIN chat_channel_members ccm ON ccm.channel_id = cm.channel_id AND ccm.user_id = b.user_id
             WHERE b.user_id = $1 AND cm.channel_id = ANY($2::integer[])
               AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE
-              AND (cm.expires_at IS NULL OR cm.expires_at > NOW())`;
+              AND (cm.expires_at IS NULL OR cm.expires_at > NOW()) AND ${visibleCardSql('cm', '$1')}`;
         const params = [userId, [...allowed]];
 
         if (category) {
@@ -2545,9 +2571,10 @@ router.get('/channels/:id/messages/after/:seq', async (req, res) => {
             JOIN users u ON u.id = cm.user_id
             ${chat.REPLY_JOIN}
             WHERE cm.channel_id = $1 AND cm.seq > $2 AND cm.is_scheduled IS DISTINCT FROM TRUE
+              AND ${visibleCardSql('cm', '$3::int')}
             ORDER BY cm.seq ASC
             LIMIT 200
-        `, [channelId, afterSeq]);
+        `, [channelId, afterSeq, userId]);
 
         const db = require('../db').pool;
         res.json(await chatPolls.attachPolls(db, result.rows.map(row => chat.mapMessageRow(row)), userId));

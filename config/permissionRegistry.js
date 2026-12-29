@@ -1042,6 +1042,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         apiConsumers: [
             api('routes/location-rounds.js', '/api/location-rounds rules, QR codes, presence settings and round marks; in the test only for location_round_settings.test_user_id', 'manage_settings'),
             api('routes/backup.js', '/api/backup recovery metadata and restore', 'manage_settings'),
+            api('routes/chat-event-cards.js', 'GET /api/chat-cards/rules, PATCH /api/chat-cards/rules/:code', 'manage_settings'),
             api('routes/chat.js', '/api/chat/push/status delivery state and device counts', 'manage_settings'),
             api('routes/center.js', '/api/center settings-backed prices and goals', 'manage_settings'),
             api('routes/demo.js', '/api/demo/toggle', 'manage_settings'),
@@ -1374,6 +1375,26 @@ const ACTION_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/summary.js', '/api/summary', 'chat.summary.generate')],
         notes: 'Covers only chats the user is a member of. Every new summary is a paid AI request, so the trial default is creator and director.'
     }),
+    ...[
+        ['place', 'дата, час і кімната', [...MANAGER_UP, 'admin', 'art_director', 'accountant', 'reception', 'animator', 'waiter', 'cook', 'head_chef', 'cleaning'], 'medium'],
+        ['program', 'програма, аніматор, дитина й кількість дітей', [...MANAGER_UP, 'admin', 'art_director', 'accountant', 'reception', 'animator', 'waiter'], 'high'],
+        ['menu', 'меню', [...MANAGER_UP, 'admin', 'art_director', 'accountant', 'waiter', 'cook', 'head_chef'], 'medium'],
+        ['sum', 'сума', [...MANAGER_UP, 'admin', 'art_director', 'accountant', 'waiter'], 'high'],
+        ['contacts', 'клієнт і телефон', [...MANAGER_UP, 'admin', 'art_director'], 'high']
+    ].map(([group, fields, defaultRoles, risk]) => action({
+        key: `chat.event_card.${group}`, label: `Картка свята в чаті: ${fields}`, group: 'chat',
+        defaultRoles, risk, accessFixStream: 'S5',
+        backendConsumers: [source('services/chatCards/access.js', `${group}: 'chat.event_card.${group}'`, { enforces: true })],
+        apiConsumers: [api('routes/chat-event-cards.js', 'GET /api/chat-cards, /channel/:channelId', null, 'Fields without the right are absent from the response.')],
+        notes: 'ACCESS-2026-12-28-chat-event-card. Which events: canOpenEventCard (assigned, on shift that day, or may read the booking).'
+    })),
+    action({
+        key: 'chat.event_card.follow_all', label: 'Картка свята в чаті: зміни всіх свят без чату, також поза зміною', group: 'chat',
+        defaultRoles: ['creator'], risk: 'medium', accessFixStream: 'S5',
+        backendConsumers: [source('services/chatCards/access.js', "'chat.event_card.follow_all'", { enforces: true })],
+        apiConsumers: [api('routes/chat-event-cards.js', 'GET /api/chat-cards', null, 'The card is in the general chat of this person; its fields follow the other rights.')],
+        notes: 'ACCESS-2026-12-28-chat-event-card. Adds a message, never a field and never «Бачив».'
+    }),
     // access-fix:S5 — end
     // access-fix:S6a — begin
     // Server guards (AC-21, AC-22 API side, AC-24). Defaults keep today's effective
@@ -1453,6 +1474,16 @@ const ACTION_PERMISSIONS = Object.freeze([
         key: 'kitchen.queue.reschedule', accessFixStream: 'S6a', label: 'Змінювати час видачі в черзі кухні', group: 'today',
         defaultRoles: ['manager'], risk: 'medium',
         backendConsumers: [source('services/kitchenQueue.js', "'kitchen.queue.reschedule'", { enforces: true })]
+    }),
+    action({
+        key: 'kitchen.queue.mark_ready', accessFixStream: 'S6a', label: 'Позначати, що кухня готова', group: 'today',
+        defaultRoles: ['creator', 'manager', 'cook', 'head_chef'], risk: 'medium',
+        backendConsumers: [source('services/chatCards/kitchenReady.js', "'kitchen.queue.mark_ready'", { enforces: true })],
+        apiConsumers: [
+            api('routes/kitchen-queue.js', 'PUT /api/kitchen-queue/ready', null, 'Enforced by setServingReady.'),
+            api('routes/chat-event-cards.js', 'PUT /api/chat-cards/:cardId/ready, /channel/:channelId/ready', null, 'Enforced by setServingReady.')
+        ],
+        notes: 'ACCESS-2026-12-28-chat-event-card. Defaults equal the page /kitchen-queue.'
     }),
     ...dashboardWidgetActions([
         ['personal_tasker', 'Віджет дашборду: особистий таскер', ['creator']],

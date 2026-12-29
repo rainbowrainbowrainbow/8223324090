@@ -477,6 +477,10 @@ async function executeAction(action, payload, event, rule) {
             break;
         }
 
+        case 'event_card':
+            await require('./chatCards/cards').runCardAction(action, payload, event);
+            break;
+
         case 'chat_message': {
             if (event.event_type === 'booking.created' && (payload.banquet_parent_id || payload.status === 'preliminary')) break;
             const channelId = action.channel_id

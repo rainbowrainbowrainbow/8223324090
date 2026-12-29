@@ -195,6 +195,13 @@ describe('sendPushToChannel', () => {
         assert.ok(!JSON.stringify(hidden).includes('4815'));
     });
 
+    it('tells only the audience of a limited message', async () => {
+        const { push, webpush } = setup(twoPeople);
+        assert.equal((await push.sendPushToChannel(5, 1, 'CRM', { content: 'Зміна у святі' }, { onlyUserIds: [3] })).sent, 1);
+        assert.match(webpush.sent[0].sub.endpoint, /3$/);
+        assert.equal((await push.sendPushToChannel(5, 1, 'CRM', { content: 'Зміна у святі' }, { onlyUserIds: [] })).sent, 0);
+    });
+
     it('names the author as the chat does, also when the card cannot be read', async () => {
         const named = async (name, options) => {
             const { push, webpush } = setup({ ...twoPeople, ...options });

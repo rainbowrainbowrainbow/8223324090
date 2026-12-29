@@ -11,6 +11,7 @@ const {
 } = require('./chatUploadStorage');
 const { isListedChatChannel } = require('./chatListing');
 const { attachPolls } = require('./chatPolls');
+const { canSeeCardMessage, visibleCardSql } = require('./chatCards/visibility');
 const { departmentLabel, staffPositionSql } = require('./staffPosition');
 const { mutedSql } = require('./chatMute');
 const { loadChatShiftStatus } = require('./chatShiftStatus');
@@ -27,7 +28,8 @@ function unreadCountSql(member, userParam) {
               AND ur.seq > COALESCE(${member}.last_read_seq, 0)
               AND ur.deleted_at IS NULL
               AND ur.is_scheduled IS DISTINCT FROM TRUE
-              AND ur.user_id <> ${userParam})`;
+              AND ur.user_id <> ${userParam}
+              AND ${visibleCardSql('ur', userParam)})`;
 }
 
 function invalidateChannelsCache() {
@@ -147,7 +149,7 @@ async function getChannels(userId, allowedChannelIds = null) {
     const result = await pool.query(`
         SELECT c.*, m.last_read_seq, ${mutedSql('m')} AS muted, m.muted AS muted_forever, m.muted_until, m.pinned_at,
             ${unreadCountSql('m', '$1')} AS unread_count,
-            COALESCE(lm.created_at, (SELECT created_at FROM chat_messages WHERE channel_id = c.id AND is_scheduled IS DISTINCT FROM TRUE ORDER BY seq DESC LIMIT 1)) AS last_message_at,
+            COALESCE(lm.created_at, (SELECT cm3.created_at FROM chat_messages cm3 WHERE cm3.channel_id = c.id AND cm3.is_scheduled IS DISTINCT FROM TRUE AND ${visibleCardSql('cm3', '$1')} ORDER BY cm3.seq DESC LIMIT 1)) AS last_message_at,
             lm.content AS last_message_content,
             lm.content_type AS last_message_content_type,
             lm.user_id AS last_message_user_id,
@@ -161,6 +163,7 @@ async function getChannels(userId, allowedChannelIds = null) {
             FROM chat_messages cm2
             JOIN users u ON u.id = cm2.user_id
             WHERE cm2.channel_id = c.id AND cm2.deleted_at IS NULL AND cm2.is_scheduled IS DISTINCT FROM TRUE
+              AND ${visibleCardSql('cm2', '$1')}
             ORDER BY cm2.seq DESC
             LIMIT 1
         ) lm ON true
@@ -227,6 +230,7 @@ async function getUnreadMentions(userId, channelIds) {
         WHERE mention.user_id = $1 AND cm.channel_id = ANY($2)
           AND cm.seq > COALESCE(m.last_read_seq, 0)
           AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE AND cm.user_id <> $1
+          AND ${visibleCardSql('cm', '$1')}
         ORDER BY cm.seq
         LIMIT 500`, [userId, channelIds]);
     for (const row of result.rows) {
@@ -241,11 +245,11 @@ async function getUnreadMentions(userId, channelIds) {
  * feed shows them as a counter under their root message, the thread itself as text.
  */
 async function getChannelMessages(channelId, userId, { before, limit = 50, feedOnly = false } = {}) {
-    const params = [channelId, Math.min(limit, 100)];
-    let whereClause = 'cm.channel_id = $1 AND cm.is_scheduled IS DISTINCT FROM TRUE';
+    const params = [channelId, Math.min(limit, 100), userId ?? null];
+    let whereClause = `cm.channel_id = $1 AND cm.is_scheduled IS DISTINCT FROM TRUE AND ${visibleCardSql('cm', '$3::int')}`;
     if (feedOnly) whereClause += ' AND cm.thread_root_id IS NULL';
     if (before) {
-        whereClause += ' AND cm.seq < $3';
+        whereClause += ' AND cm.seq < $4';
         params.push(before);
     }
 
@@ -327,8 +331,9 @@ async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit 
 
     const fresh = await pool.query(`${MESSAGE_SELECT}
         WHERE cm.channel_id = $1 AND cm.seq > $2 AND cm.is_scheduled IS DISTINCT FROM TRUE
+          AND ${visibleCardSql('cm', '$4::int')}
         ORDER BY cm.seq ASC
-        LIMIT $3`, [channelId, safeAfter, safeLimit + 1]);
+        LIMIT $3`, [channelId, safeAfter, safeLimit + 1, userId]);
     const hasMore = fresh.rows.length > safeLimit;
     const messages = await attachPolls(pool, fresh.rows.slice(0, safeLimit).map(mapChangedRow), userId);
     const threadRoots = fresh.rows.slice(0, safeLimit).map(row => row.thread_root_id);
@@ -342,8 +347,9 @@ async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit 
               AND cm.is_scheduled IS DISTINCT FROM TRUE
               AND (cm.edited_at > $3::timestamp - ${CHANGES_OVERLAP}
                 OR cm.deleted_at > $3::timestamp - ${CHANGES_OVERLAP})
+              AND ${visibleCardSql('cm', '$4::int')}
             ORDER BY cm.seq ASC
-            LIMIT 500`, [channelId, safeAfter, sinceCursor]);
+            LIMIT 500`, [channelId, safeAfter, sinceCursor, userId]);
         changed = result.rows.map(mapChangedRow);
         threadRoots.push(...result.rows.map(row => row.thread_root_id));
     }
@@ -360,14 +366,15 @@ async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit 
 /**
  * The latest visible message of a channel, in the channel list's preview fields.
  */
-async function getChannelPreview(channelId) {
+async function getChannelPreview(channelId, userId = null) {
     const result = await pool.query(`
         SELECT cm.created_at, cm.content, cm.content_type, cm.user_id, u.username, u.name AS display_name
         FROM chat_messages cm
         JOIN users u ON u.id = cm.user_id
         WHERE cm.channel_id = $1 AND cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE
+          AND ${visibleCardSql('cm', '$2::int')}
         ORDER BY cm.seq DESC
-        LIMIT 1`, [channelId]);
+        LIMIT 1`, [channelId, userId]);
     const row = result.rows[0];
     if (!row) {
         return { lastMessageAt: null, lastMessageContent: null, lastMessageContentType: null, lastMessageUserId: null, lastMessageUsername: null, lastMessageDisplayName: null };
@@ -479,7 +486,10 @@ async function requireLiveReply(client, channelId, replyTo, { metadata = null, r
     if (replyTo == null) return metadata;
     const parent = await client.query(`SELECT id, content FROM chat_messages
         WHERE id = $1 AND channel_id = $2 AND deleted_at IS NULL AND is_scheduled IS DISTINCT FROM TRUE
-          AND (expires_at IS NULL OR expires_at > NOW())`, [replyTo, channelId]);
+          AND (expires_at IS NULL OR expires_at > NOW())
+          -- A reply under a limited event card may not be quoted into the feed, where everybody reads the quote.
+          AND NOT EXISTS (SELECT 1 FROM chat_event_card_messages card WHERE card.message_id = chat_messages.thread_root_id AND card.limited)`,
+    [replyTo, channelId]);
     if (parent.rows.length !== 1) {
         throw Object.assign(new Error('Invalid channel reply'), { statusCode: 400, code: 'reply_unavailable' });
     }
@@ -499,7 +509,7 @@ async function loadMembersOnShift(db, channelId) {
  * Saves the @mentions of active channel members other than the author; returns their ids.
  * Only an urgent mention enters the reminder ladder (chatMentionLadder): a NULL step never does.
  */
-async function storeMentions(db, { messageId, channelId, userId, content, urgent = false }) {
+async function storeMentions(db, { messageId, channelId, userId, content, urgent = false, threadRootId = null }) {
     const logins = mentionedLogins(content);
     const onShift = mentionsShift(content) ? await loadMembersOnShift(db, channelId) : [];
     if (!logins.length && !onShift.length) return [];
@@ -511,6 +521,8 @@ async function storeMentions(db, { messageId, channelId, userId, content, urgent
     const mentionedUserIds = [];
     for (const user of usersResult.rows) {
         if (user.id === userId) continue;
+        // A reply under an event card reaches only the people of the card.
+        if (threadRootId && !await canSeeCardMessage(db, user.id, messageId)) continue;
         await db.query(
             'INSERT INTO chat_mentions (message_id, user_id, ladder_step) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
             [messageId, user.id, urgent ? 0 : null]
@@ -1209,7 +1221,7 @@ async function unpinMessage(channelId, messageId) {
     );
 }
 
-async function getPinnedMessages(channelId) {
+async function getPinnedMessages(channelId, userId = null) {
     const result = await pool.query(`
         SELECT cm.*, u.username, u.name AS display_name,
                    (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, cp.pinned_at, pu.username AS pinned_by_username,
@@ -1220,9 +1232,9 @@ async function getPinnedMessages(channelId) {
         JOIN users pu ON pu.id = cp.pinned_by
         ${REPLY_JOIN}
         WHERE cp.channel_id = $1 AND cm.channel_id = cp.channel_id AND cm.deleted_at IS NULL
-          AND cm.is_scheduled IS DISTINCT FROM TRUE
+          AND cm.is_scheduled IS DISTINCT FROM TRUE AND ${visibleCardSql('cm', '$2::int')}
         ORDER BY cp.pinned_at DESC
-    `, [channelId]);
+    `, [channelId, userId]);
     return result.rows.map(row => ({
         ...mapMessageRow(row),
         pinnedAt: row.pinned_at,
@@ -1470,6 +1482,7 @@ async function searchMessages(userId, query, channelId, filters = {}) {
         JOIN chat_channel_members ccm ON ccm.channel_id = cm.channel_id AND ccm.user_id = $1
         ${REPLY_JOIN}
         WHERE cm.deleted_at IS NULL AND cm.is_scheduled IS DISTINCT FROM TRUE AND cm.content ILIKE $2${extraFilters}
+          AND ${visibleCardSql('cm', '$1')}
         ORDER BY cm.created_at DESC
         LIMIT 50
     `, params);
@@ -1483,7 +1496,9 @@ async function searchMessages(userId, query, channelId, filters = {}) {
 /**
  * Send a system/bot message (no user auth needed).
  */
-async function sendBotMessage(channelId, content, { contentType = 'system', metadata = null, clientMessageId = null, beforeInsert } = {}) {
+// `beforeInsert(client)` runs first in the transaction and may refuse the message.
+// `withStored(client, message)` runs in the same transaction, before anybody can read the message.
+async function sendBotMessage(channelId, content, { contentType = 'system', metadata = null, clientMessageId = null, beforeInsert = null, withStored = null } = {}) {
     const messageKey = normalizeClientMessageId(clientMessageId);
     const client = await pool.connect();
     try {
@@ -1509,6 +1524,7 @@ async function sendBotMessage(channelId, content, { contentType = 'system', meta
             VALUES ($1, $2, $3, $4, true, $5, $6, $7)
             RETURNING *
         `, [channelId, botUserId, seq, content, contentType, metadata ? JSON.stringify(metadata) : null, messageKey]);
+        if (withStored) await withStored(client, result.rows[0]);
         await client.query('COMMIT');
         const msg = result.rows[0];
         const full = await pool.query(`

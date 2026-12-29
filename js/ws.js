@@ -515,6 +515,7 @@ var ParkWS = (function () {
             case 'chat:note':
             case 'chat:channel-archived':
             case 'chat:channel-restored':
+            case 'chat:card-changed':
                 if (message.type === 'chat:channel-archived' || message.type === 'chat:channel-restored' ||
                     (message.type === 'chat:read' && message.payload?.userId != null &&
                      String(message.payload.userId) === String(_currentUserRef()?.id))) {

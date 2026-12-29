@@ -4206,7 +4206,7 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
             <div class="emp-info">
                 <span class="emp-name"><span class="emp-name-text" title="${escapeHtml(employeeName)}">${escapeHtml(employeeName)}</span>${selfBadge}${hrLink}</span>
                 <span class="emp-position" title="${escapeHtml(roleSummary)}">${escapeHtml(roleSummary)} ${linkBadge}</span>
-                <span class="emp-readiness">${cardBadges}${rowHealthBadges}</span>
+                <span class="emp-readiness">${window.ChatWrite?.slotHtml({ staffId: emp.id, name: employeeName, explained: !emp.has_account }) || ''}${cardBadges}${rowHealthBadges}</span>
             </div>
         </div>
     </td>`;
@@ -4613,7 +4613,7 @@ function renderFreelancerRows(department, days) {
                 <div class="emp-info">
                     <span class="emp-name"><span class="emp-name-text" title="${escapeHtml(name)}">${escapeHtml(name)}</span></span>
                     <span class="emp-position" title="${escapeHtml(profession)}">${escapeHtml(profession)}</span>
-                    <span class="emp-readiness"><span class="schedule-freelancer-badge${reserve ? ' is-reserve' : ''}" title="${escapeHtml(badge + ' · ' + departmentLabel)}">${badge}</span></span>
+                    <span class="emp-readiness">${window.ChatWrite?.slotHtml({ staffId: id, name, explained: !staff.has_account }) || ''}<span class="schedule-freelancer-badge${reserve ? ' is-reserve' : ''}" title="${escapeHtml(badge + ' · ' + departmentLabel)}">${badge}</span></span>
                 </div>
             </div>
         </td>

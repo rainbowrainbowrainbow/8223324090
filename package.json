@@ -315,6 +315,7 @@
     "test:browser:chat-personal": "node scripts/run-isolated-postgres-tests.js chat-personal-browser",
     "child-duplicates": "node scripts/customer-child-duplicates.js",
     "test:integration:child-duplicates:isolated": "node scripts/run-isolated-postgres-tests.js child-duplicates",
+    "test:integration:repair-metric": "node scripts/run-isolated-postgres-tests.js repair-metric",
     "test:integration:chat-daily": "node scripts/run-isolated-postgres-tests.js chat-daily",
     "test:browser:chat-daily": "node scripts/run-isolated-postgres-tests.js chat-daily-browser",
     "test:integration:schedule-wishes": "node scripts/run-isolated-postgres-tests.js schedule-wishes",

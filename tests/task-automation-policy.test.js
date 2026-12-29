@@ -211,6 +211,20 @@ test('KPI SQL applies protected and machine precedence before typed human creato
     assert.match(protectedSql, /'attendance'/);
 });
 
+test('«ai» marks the assistant only as a whole word, so a breakage from a checklist counts as human work', () => {
+    const breakage = {
+        source_type: 'checklist_repair', type: 'manual', created_by: 'manager', created_by_user_id: 7, status: 'done'
+    };
+    for (const source_module of ['task_checklist_repair', 'training', 'email', 'maintenance']) {
+        assert.deepEqual(classifyTaskKpiEligibility({ ...breakage, source_module }),
+            { eligible: true, classification: 'human_created', reason: 'human_created' }, source_module);
+    }
+    for (const source_module of ['ai', 'tasks_ai_draft_commit', 'tasks_ai_draft_bundle_commit', 'AI-helper', 'draft_ai',
+        'attendance_review', 'hermes', 'crm_integrations']) {
+        assert.equal(classifyTaskKpiEligibility({ ...breakage, source_module }).eligible, false, source_module);
+    }
+});
+
 test('automation marker scope excludes plain manual but keeps unanchored rule_engine/manual automation', () => {
     assert.equal(hasAutomationMarkerScope({
         source_type: 'manual',

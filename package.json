@@ -194,7 +194,7 @@
     "test:integration:omni": "node --test tests/integration/omni-inbox-postgres.test.js",
     "test:integration:omni-links": "node --test tests/integration/lead-conversation-links-postgres.test.js",
     "test:integration:omni-links:isolated": "node scripts/run-isolated-postgres-tests.js omni-links",
-    "test:browser:omni-links:isolated": "npm exec --yes --package=playwright -c \"node scripts/run-isolated-postgres-tests.js omni-links-browser\" && npm run test:browser:park-manager:isolated",
+    "test:browser:omni-links:isolated": "npm exec --yes --package=playwright -c \"node scripts/run-isolated-postgres-tests.js omni-links-browser && node scripts/run-isolated-postgres-tests.js park-chat-browser && node tests/browser/chat-media-playback-browser-smoke.js\" && npm run test:browser:park-manager:isolated",
     "test:browser:park-manager:isolated": "npm exec --yes --package=playwright -c \"node scripts/run-isolated-postgres-tests.js park-manager-browser\"",
     "test:integration:attendance-lock:isolated": "node scripts/run-isolated-postgres-tests.js attendance",
     "test:integration:attendance-datafix:isolated": "node scripts/run-isolated-postgres-tests.js attendance-datafix",

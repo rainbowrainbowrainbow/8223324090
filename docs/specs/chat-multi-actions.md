@@ -20,7 +20,7 @@ through «+» → «Прохання». Access record: `docs/access-decisions/AC
    the number of the task, empty until somebody takes it. Owner, time and «Зроблено» are read from the task, never copied.
 2. «Беру» locks the row. The first person gets a task: owner is that person, author is who asked, no date. Everybody else gets
    «Уже взяли: …». A second press of the same person changes nothing.
-3. An open task without an owner is assigned, not doubled. A cancelled one frees the request.
+3. An open task without an owner is assigned, not doubled. A cancelled one, or one archived without being done, frees the request. A done task stays done in the archive.
 4. «Готово» closes the task as on the tasks page. «Не зможу» cancels the task made here and frees the request.
 5. A change on the tasks page reaches open pages within a minute (job of the cards). The live event carries only ids.
 6. The task form cannot make another task of a request (409 `CHAT_REQUEST_TASK`).

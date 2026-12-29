@@ -32,7 +32,7 @@
     function origin(item) { return [item.authorName, mediaDate(item.createdAt)].filter(Boolean).join(' · '); }
 
     function jumpHtml(item) {
-        return '<button type="button" class="chat-media-jump" data-media-jump="' + esc(item.messageId) + '" aria-label="Показати в чаті: ' + esc(origin(item)) + '">До чату</button>';
+        return '<button type="button" class="chat-media-jump" data-media-jump="' + esc(item.messageId) + '" aria-label="До чату: ' + esc(origin(item)) + '">До чату</button>';
     }
 
     function photosHtml(item, helpers) {

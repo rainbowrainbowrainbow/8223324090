@@ -35,6 +35,8 @@ const VIEWPORTS = [
 
 // css/chat.css: up to this width the attachment and emoji live in the «+» menu.
 const NARROW = 480;
+// Only the smallest phones have no room for the paperclip in the row.
+const TINY = 359;
 
 const USER = {
     id: 905,
@@ -178,6 +180,7 @@ async function runViewport(chromium, fixture, device) {
     page.on('pageerror', error => pageErrors.push(error.message));
     const label = device.name;
     const narrow = device.viewport.width <= NARROW;
+    const tiny = device.viewport.width <= TINY;
     try {
         await page.goto(`${fixture.baseUrl}/chat`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('#chatInput:not([disabled])');
@@ -210,8 +213,8 @@ async function runViewport(chromium, fixture, device) {
         for (const [id, box] of Object.entries(row.boxes)) {
             // The microphone and send share one slot: one of them is always there.
             if (id === 'chatVoiceBtn' || id === 'chatSendBtn') continue;
-            // A narrow phone keeps the attachment and emoji in the «+» menu.
-            if (narrow && (id === 'chatFileBtn' || id === 'chatEmojiToggle')) {
+            // A narrow phone keeps the emoji in the «+» menu, the smallest one the attachment too.
+            if ((tiny && id === 'chatFileBtn') || (narrow && id === 'chatEmojiToggle')) {
                 assert.equal(box.width, 0, `${label}: ${id} is not in the row`);
                 continue;
             }
@@ -220,7 +223,7 @@ async function runViewport(chromium, fixture, device) {
         assert.ok(row.voiceShown && !row.sendShown, `${label}: empty box shows the microphone, not send`);
         const mid = box => (box.top + box.bottom) / 2;
         const textareaMid = mid(row.boxes.chatInput);
-        for (const id of narrow ? ['chatPlusBtn', 'chatVoiceBtn'] : ['chatPlusBtn', 'chatFileBtn', 'chatEmojiToggle', 'chatVoiceBtn']) {
+        for (const id of ['chatPlusBtn', ...(tiny ? [] : ['chatFileBtn']), ...(narrow ? [] : ['chatEmojiToggle']), 'chatVoiceBtn']) {
             assert.ok(Math.abs(mid(row.boxes[id]) - textareaMid) < 30, `${label}: ${id} sits on the same row as the text box`);
             assert.ok(row.boxes[id].right <= row.innerW + 0.5, `${label}: ${id} is inside the window`);
         }
@@ -236,7 +239,7 @@ async function runViewport(chromium, fixture, device) {
         await page.waitForSelector('#chatPlusMenu:not([hidden])');
         assert.equal(await page.getAttribute('#chatPlusBtn', 'aria-expanded'), 'true', `${label}: menu reports expanded`);
         const items = await page.$$eval('#chatPlusMenu [role="menuitem"]', els => els.filter(el => el.getClientRects().length).map(el => el.id));
-        assert.deepEqual(items, [...(narrow ? ['chatFileMenuBtn', 'chatEmojiMenuBtn'] : []), 'chatStickerBtn', 'chatGifBtn', 'chatScheduleBtn', 'chatPollBtn'], `${label}: the actions in the menu`);
+        assert.deepEqual(items, [...(tiny ? ['chatFileMenuBtn'] : []), ...(narrow ? ['chatEmojiMenuBtn'] : []), 'chatStickerBtn', 'chatGifBtn', 'chatScheduleBtn', 'chatPollBtn'], `${label}: the actions in the menu`);
         const menuBox = await page.$eval('#chatPlusMenu', el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top }; });
         assert.ok(menuBox.left >= 0 && menuBox.right <= device.viewport.width && menuBox.top >= 0, `${label}: the menu fits in the window`);
         await shot(page, `${label}-2-menu`);
@@ -253,7 +256,7 @@ async function runViewport(chromium, fixture, device) {
             // From the keyboard and by touch: the emoji panel and the file window open, a picked file is attached.
             await page.keyboard.press('Enter');
             await page.waitForSelector('#chatPlusMenu:not([hidden])');
-            await page.keyboard.press('ArrowDown');
+            if (tiny) await page.keyboard.press('ArrowDown');
             await page.keyboard.press('Enter');
             await page.waitForSelector('#chatEmojiPanel', { state: 'visible' });
             await page.keyboard.press('Escape');
@@ -266,14 +269,14 @@ async function runViewport(chromium, fixture, device) {
             await page.fill('#chatInput', '');
             await page.mouse.click(device.viewport.width / 2, 130);
             await page.waitForSelector('#chatEmojiPanel', { state: 'hidden' });
-            for (const open of [
+            for (const open of tiny ? [
                 async () => { await page.focus('#chatPlusBtn'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter'); },
                 async () => { await page.tap('#chatPlusBtn'); await page.tap('#chatFileMenuBtn'); }
-            ]) {
+            ] : [async () => { await page.tap('#chatFileBtn'); }]) {
                 const [chooser] = await Promise.all([page.waitForEvent('filechooser'), open()]);
                 await chooser.setFiles(QA_FILE);
                 await page.waitForSelector('#chatFilePreview', { state: 'visible' });
-                assert.ok(await page.isVisible('#chatSendBtn'), `${label}: a file from «+» can be sent`);
+                assert.ok(await page.isVisible('#chatSendBtn'), `${label}: a chosen file can be sent`);
                 await page.click('#chatFilePreviewClose');
             }
         }
@@ -377,7 +380,7 @@ async function runReachable(chromium, fixture, device) {
         const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         return !(r.width > 0 && r.right <= innerWidth + 0.5 && top && top.closest('#' + id));
     }), ids);
-    const ROW = device.viewport.width <= NARROW ? ['chatPlusBtn', 'chatInput'] : ['chatPlusBtn', 'chatFileBtn', 'chatEmojiToggle', 'chatInput'];
+    const ROW = ['chatPlusBtn', ...(device.viewport.width <= TINY ? [] : ['chatFileBtn']), ...(device.viewport.width <= NARROW ? [] : ['chatEmojiToggle']), 'chatInput'];
     const EMPTY = [...ROW, 'chatVoiceBtn'];
     const TYPED = [...ROW, 'chatSendBtn'];
     const wide = device.viewport.width > 768;

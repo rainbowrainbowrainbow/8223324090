@@ -161,6 +161,7 @@ async function run() {
         await phone.reload({ waitUntil: 'domcontentloaded' });
         await phone.waitForSelector('#chatInput:not([disabled])');
         await loaded(albums(phone).last(), 2);
+        await phone.locator('#chatFilePreview button, .chat-file-preview button').last().tap();
         pass('two photos without a caption, and the eleventh photo is refused aloud');
 
         // ---- Viewer, reply and reaction ----
@@ -176,7 +177,7 @@ async function run() {
         await desktop.keyboard.press('Escape');
         await viewer.waitFor({ state: 'detached' });
         const action = async (page, album, name) => {
-            await album.locator('.chat-message-meta, .chat-message-content, .chat-message-bubble').last().click({ button: 'right' });
+            await album.locator('.chat-bubble-header').click({ button: 'right' });
             await page.locator(`#chatContextMenu [data-action="${name}"]`).click();
         };
         await action(desktop, first, 'reply');
@@ -204,6 +205,7 @@ async function run() {
         await albums(phone).first().locator('img').nth(2).tap();
         const own = phone.locator('.chat-lightbox-overlay');
         await own.getByText('3 з 5').waitFor();
+        await phone.waitForTimeout(400);
         await shot(phone, '10-viewer-own-390');
         await own.getByRole('button', { name: 'Видалити фото' }).tap();
         const confirm = phone.locator('.chat-popup, .modal, [role="alertdialog"], [role="dialog"]').getByRole('button', { name: /^(Видалити|Так)/ }).last();
@@ -211,6 +213,7 @@ async function run() {
         await until(async () => (await messages())[0].metadata.album.length === 4, 'the photo is gone');
         await until(async () => await albums(desktop).first().locator('img').count() === 4, 'the other page follows');
         assert.equal(await albums(cook).last().locator('img').count(), 5, 'the forwarded copy is its own message');
+        await albums(desktop).first().scrollIntoViewIfNeeded();
         await loaded(albums(desktop).first(), 4);
         await shot(desktop, '11-one-photo-gone-1280');
         pass('one photo is deleted, the album stays');
@@ -234,17 +237,16 @@ async function run() {
             await shot(page, '13-files-' + name);
             await panel.getByRole('button', { name: 'Посилання' }).click();
             await panel.getByText('example.com/menu').waitFor();
-            await panel.getByRole('button', { name: /Показати в чаті/ }).click();
+            await panel.getByRole('button', { name: /До чату/ }).click();
             await page.locator('.chat-message', { hasText: 'Меню тут' }).last().waitFor();
         }
         pass('«Медіа» shows photos, files and links and leads back to the message');
 
         // ---- Filters ----
         for (const [page, name] of [[phone, '390'], [desktop, '1280']]) {
-            if (!await page.locator('#chatSearchBtn').isVisible().catch(() => false)) await page.locator('#chatMoreBtn').click();
-            await page.locator('#chatSearchBtn:visible, [data-chat-more-action="search"]:visible').first().click();
+            await page.locator('#chatSearchMsgBtn').click();
             const bar = page.locator('#chatSearchFilters');
-            await bar.locator('[data-filter="person"]').selectOption({ label: NAMES.waiter });
+            await bar.locator('[data-filter="person"]').selectOption(people.waiter.username);
             await page.getByText('Гарно! Додай ще синіх').last().waitFor();
             await bar.locator('[data-filter="period"]').selectOption('today');
             await page.waitForTimeout(700);

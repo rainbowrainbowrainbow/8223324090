@@ -1290,6 +1290,17 @@ body.dark-mode .chat-bubble-username.role-cashier {
     }
 }
 
+/* The smallest phones have no room for it beside the text: it goes back to «+». */
+@media (max-width:359px) {
+    .chat-input-row > #chatFileBtn {
+        display: none;
+    }
+
+    .chat-plus-menu #chatFileMenuBtn {
+        display: flex;
+    }
+}
+
 /* A tablet with the CRM menu open: menu, chat list and chat side by side leave the text box a few letters wide. */
 @media (min-width:769px) and (max-width:1000px) and (min-height:501px) {
     html:not([data-crm-sidebar="rail"]) .chat-layout {

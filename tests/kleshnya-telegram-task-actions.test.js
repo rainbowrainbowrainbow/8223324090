@@ -10,6 +10,7 @@ const MODULES_TO_CLEAR = [
     '../services/taskEngine',
     '../services/notificationOutbox',
     '../services/telegram',
+    '../services/telegramWorkAccess',
     '../services/taskDuplicatePolicy',
     '../services/taskBusinessScope',
     '../services/taskNotifications',

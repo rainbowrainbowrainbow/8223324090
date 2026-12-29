@@ -71,6 +71,11 @@ function createFakePool() {
             state.tx.push(text);
             return { rows: [], rowCount: 0 };
         }
+        if (text.startsWith('SELECT DISTINCT channel_id FROM chat_messages')) return { rows: [{ channel_id: 10 }] };
+        if (text.startsWith('SELECT pg_advisory_xact_lock')) {
+            assert.deepEqual(params, [10]);
+            return { rows: [] };
+        }
         if (text.startsWith('SELECT DISTINCT user_id FROM chat_messages')) {
             return { rows: state.senderAllowed ? [{ user_id: 7 }] : [] };
         }

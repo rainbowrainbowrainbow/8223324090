@@ -20,6 +20,7 @@ const albums = require('../services/chatAlbums');
 const { MEDIA_KINDS, listChannelMedia } = require('../services/chatMediaList');
 const { getChatFeatures } = require('../config/chatPilot');
 const chatPolls = require('../services/chatPolls');
+const { nextChatSeq } = require('../services/chatSeq');
 const { buildStickerPackList } = require('../services/chatStickerPacks');
 const { resolveClientMessageContentType } = require('../services/chatMessageContentType');
 const { resolveCatalogMessage } = require('../services/chatMediaCatalog');
@@ -2159,8 +2160,7 @@ router.post('/messages/:id/thread', async (req, res) => {
                     return res.status(200).json(chat.mapMessageRow(dup.rows[0]));
                 }
             }
-            const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
-            const seq = seqResult.rows[0].seq;
+            const seq = await nextChatSeq(client, channelId);
 
             const msgResult = await client.query(`
                 INSERT INTO chat_messages (channel_id, user_id, seq, content, thread_root_id, reply_to, client_message_id)
@@ -2181,7 +2181,7 @@ router.post('/messages/:id/thread', async (req, res) => {
 
             await client.query('COMMIT');
 
-            const fullMsg = await pool.query(`
+            const fullMsg = await client.query(`
                 SELECT cm.*, u.username, u.name AS display_name
                 FROM chat_messages cm JOIN users u ON u.id = cm.user_id WHERE cm.id = $1
             `, [msgResult.rows[0].id]);
@@ -2345,8 +2345,7 @@ router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) =>
                     return res.status(200).json(chat.mapMessageRow(dup.rows[0]));
                 }
             }
-            const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
-            const seq = seqResult.rows[0].seq;
+            const seq = await nextChatSeq(client, channelId);
             const result = await client.query(`
                 INSERT INTO chat_messages (channel_id, user_id, seq, content, expires_at, metadata, client_message_id)
                 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -2360,7 +2359,7 @@ router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) =>
             );
             await client.query('COMMIT');
 
-            const fullMsg = await pool.query(`
+            const fullMsg = await client.query(`
                 SELECT cm.*, u.username, u.name AS display_name
                 FROM chat_messages cm JOIN users u ON u.id = cm.user_id WHERE cm.id = $1
             `, [result.rows[0].id]);
@@ -2411,11 +2410,12 @@ async function storeScheduledMessage({ channelId, userId, content, replyTo, repl
             }
         }
         const metadata = replyTo ? await chat.requireLiveReply(client, channelId, replyTo, { replyQuote }) : null;
+        const seq = await nextChatSeq(client, channelId);
         const result = await client.query(`
             INSERT INTO chat_messages (channel_id, user_id, seq, content, is_scheduled, scheduled_at, client_message_id, reply_to, metadata)
-            VALUES ($1, $2, next_chat_seq($1), $3, true, $4, $5, $6, $7)
+            VALUES ($1, $2, $8, $3, true, $4, $5, $6, $7)
             RETURNING id, channel_id, content, scheduled_at
-        `, [channelId, userId, content, scheduledAt, clientKey, replyTo, metadata && JSON.stringify(metadata)]);
+        `, [channelId, userId, content, scheduledAt, clientKey, replyTo, metadata && JSON.stringify(metadata), seq]);
         await client.query('COMMIT');
         return { row: result.rows[0] };
     } catch (err) {

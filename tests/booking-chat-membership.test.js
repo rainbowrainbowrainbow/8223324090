@@ -38,6 +38,7 @@ function makePool({ members = [], manual = [], hasChannel = true, failOn = null 
                         state.rolledBack += 1;
                         return { rows: [] };
                     }
+                    if (/next_chat_seq/.test(sql)) return { rows: [{ seq: state.messages.length + 1 }] };
                     if (/pg_advisory_xact_lock/.test(sql)) { held.push(await acquire(params[0])); return { rows: [] }; }
                     if (/FROM chat_channels\s+WHERE linked_entity_type/.test(sql)) return { rows: state.channel ? [state.channel] : [] };
                     if (/SELECT user_id, managed_by FROM chat_channel_members/.test(sql)) return { rows: [...state.members].map(([user_id, managed_by]) => ({ user_id, managed_by })) };
@@ -48,7 +49,6 @@ function makePool({ members = [], manual = [], hasChannel = true, failOn = null 
                     }
                     if (/INSERT INTO chat_channel_members/.test(sql)) { params[1].forEach((id) => { if (!state.members.has(id)) state.members.set(id, params[2]); }); return { rows: [] }; }
                     if (/FROM users\s+WHERE id = ANY/.test(sql)) return { rows: params[0].map((id) => ({ id, display_name: names[id] })) };
-                    if (/next_chat_seq/.test(sql)) return { rows: [{ seq: state.messages.length + 1 }] };
                     if (/username = 'openclaw'/.test(sql)) return { rows: [{ id: 99 }] };
                     if (/INSERT INTO chat_messages/.test(sql)) { state.messages.push({ content: params[3], metadata: JSON.parse(params[4]) }); return { rows: [{ id: state.messages.length }] }; }
                     throw new Error(`unexpected SQL: ${sql.slice(0, 60)}`);

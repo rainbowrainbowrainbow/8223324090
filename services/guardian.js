@@ -20,6 +20,7 @@ const { provisionGuardianDirectorDm } = require('./guardianDmProvisioning');
 const { callUnifiedChatCompletion, hasAnySharedAIKey, getAvailableProviders } = require('./ai-config');
 const { guardianRecipientQuery } = require('./guardianDelivery');
 const { visibleCardSql } = require('./chatCards/visibility');
+const { nextChatSeq } = require('./chatSeq');
 
 const log = createLogger('Guardian');
 
@@ -466,13 +467,12 @@ async function sendGuardianMessage(channelId, content) {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
-        const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
-        const seq = seqResult.rows[0].seq;
         const guardianId = await getGuardianUserId();
         if (!guardianId) {
             await client.query('ROLLBACK');
             return null;
         }
+        const seq = await nextChatSeq(client, channelId);
 
         const result = await client.query(`
             INSERT INTO chat_messages (channel_id, user_id, seq, content, is_bot, content_type, metadata)
@@ -482,7 +482,7 @@ async function sendGuardianMessage(channelId, content) {
         await client.query('COMMIT');
 
         const msg = result.rows[0];
-        const full = await pool.query(`
+        const full = await client.query(`
             SELECT cm.*, u.username, u.name AS display_name
             FROM chat_messages cm JOIN users u ON u.id = cm.user_id
             WHERE cm.id = $1
@@ -645,8 +645,7 @@ async function alertDirectorWithActions(content, actions) {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
-            const seqResult = await client.query('SELECT next_chat_seq($1) AS seq', [channelId]);
-            const seq = seqResult.rows[0].seq;
+            const seq = await nextChatSeq(client, channelId);
 
             const actionMetadata = buildGuardianActionMetadata(actions);
             const metadata = JSON.stringify({ source: 'guardian', actions: actionMetadata });

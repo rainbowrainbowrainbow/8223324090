@@ -1,6 +1,7 @@
 'use strict';
 
 const { MEMBER_MANAGED_BY } = require('../config/eventChat');
+const { lockChatQueue, nextChatSeq } = require('./chatSeq');
 
 /**
  * Event (booking) chat membership follows the staff on the event.
@@ -57,6 +58,8 @@ async function syncBookingChatMembers(pool, { bookingId, staffUserIds, broadcast
             return { channelId: null, added: [], removed: [], unchanged: [] };
         }
         channelId = found.rows[0].id;
+        // Before the member rows: a sender holds the queue and then updates its own member row.
+        await lockChatQueue(client, channelId);
 
         const current = await client.query(
             'SELECT user_id, managed_by FROM chat_channel_members WHERE channel_id = $1',
@@ -90,7 +93,7 @@ async function syncBookingChatMembers(pool, { bookingId, staffUserIds, broadcast
                 [[...added, ...removed]]
             );
             const names = new Map(users.rows.map((row) => [Number(row.id), row.display_name]));
-            const seq = (await client.query('SELECT next_chat_seq($1) AS seq', [channelId])).rows[0].seq;
+            const seq = await nextChatSeq(client, channelId);
             const bot = await client.query(
                 "SELECT id FROM users WHERE username = 'openclaw' OR role = 'admin' ORDER BY (username = 'openclaw') DESC, id LIMIT 1"
             );

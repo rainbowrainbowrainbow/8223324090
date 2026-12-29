@@ -162,7 +162,7 @@ function fakePool() {
                 return { rows: poll ? [poll] : [], rowCount: poll ? 1 : 0 };
             }
 
-            if (/^SELECT next_chat_seq\(\$1\) AS seq$/i.test(text)) return { rows: [{ seq: 7 }], rowCount: 1 };
+            if (/^SELECT next_chat_seq\(\$1\) AS seq FROM/i.test(text)) return { rows: [{ seq: 7 }], rowCount: 1 };
             if (/^UPDATE chat_channel_members SET last_read_seq/i.test(text)) return { rows: [], rowCount: 1 };
 
             if (/INSERT INTO chat_messages \(channel_id, user_id, seq, content, content_type\)/i.test(text)) {

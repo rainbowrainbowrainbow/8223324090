@@ -4,6 +4,7 @@ const { loadParkWorkParticipants } = require('./parkWorkModuleAccess');
 const { loadReadableParkChatChannelIds } = require('./parkChatAccess');
 const { canPostChatAnnouncements } = require('./chatAnnounceAccess');
 const { activeChatBlockSql } = require('./chatBlock');
+const { lockChatQueue } = require('./chatSeq');
 
 // A message that could not go out in time (its chat was archived, the author was blocked in it, or
 // lost access or the right to post announcements) is not posted long after the fact: it stays in the author's
@@ -44,6 +45,12 @@ async function claimOnce(db, now, limit) {
                 : [...channels].filter(id => !announceIds.has(Number(id)));
             if (channelIds.length) permitted.push({ user_id: Number(row.user_id), channel_ids: channelIds });
         }
+        // Several chats are written in one transaction, so their queues are taken first and always in the same order.
+        const chats = await client.query(`SELECT DISTINCT channel_id FROM chat_messages
+            WHERE is_scheduled IS TRUE AND scheduled_at <= $1 AND deleted_at IS NULL AND user_id = ANY($2::integer[])
+              AND scheduled_at > $1::timestamptz - INTERVAL '${SCHEDULED_LATE_HOURS} hours'
+            ORDER BY channel_id`, [now, permitted.map(row => row.user_id)]);
+        for (const { channel_id: channelId } of chats.rows) await lockChatQueue(client, channelId);
         const result = await client.query(`WITH due AS (
             SELECT cm.id FROM chat_messages cm
             JOIN jsonb_to_recordset($3::jsonb) permitted(user_id integer, channel_ids integer[])

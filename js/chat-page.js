@@ -2115,6 +2115,26 @@
         Promise.all([chatLoaded, _loadChatFeatures()]).then(function () {
             if (!_chatActionError) _drainOutbox();
             _scheduleHistorySave();
+            _openSharedToChat();
+        });
+    }
+
+    // Photos, a file or text from the phone's «Поділитися» (js/chat-share.js) go through the same outbox.
+    function _openSharedToChat() {
+        if (typeof ChatShare === 'undefined') return;
+        ChatShare.open({
+            userId: _currentUserId,
+            loadChannels: async function () { return _listedChannels(await _api('GET', '/channels')); },
+            channelTime: _channelSortTime,
+            tooBig: _uploadTooBigMessage,
+            queue: _queueOutboxEntry,
+            queueIsSaved: function () { return Boolean(_outbox) && _outboxStore() === _outbox && _outbox.backendKind() === 'indexeddb'; },
+            isQueued: function (clientMessageId) { return Boolean(_outboxStore().get(clientMessageId)); },
+            deliver: function (channel) {
+                return _selectChannel(_findChannel(channel.id) || channel).catch(function (err) {
+                    console.error('[Chat] Shared chat open error:', err);
+                }).then(_drainOutbox);
+            }
         });
     }
 
@@ -2486,6 +2506,7 @@
     var UPLOAD_ERROR_TEXTS = {
         'Unsupported file type': 'Такий тип файлу не підтримується',
         'Empty upload': 'Файл порожній. Вибери інший.',
+        'Not a member of this channel': 'У цей чат ти більше не можеш писати.',
         'Unexpected end of form': 'Файл не дійшов до сервера повністю. Надішли його ще раз.'
     };
 
@@ -2493,7 +2514,7 @@
         var status = err && err.status;
         if (status === 409 && err.code === 'chat_upload_conflict') return err.message;
         var uploadMsg = err && (UPLOAD_ERROR_TEXTS[err.message] || err.message);
-        return status === 413 || status === 400 || status === 415 ? uploadMsg : 'Файл не завантажено. Перевірте зʼєднання і спробуйте ще раз.';
+        return uploadMsg && [400, 403, 413, 415].includes(status) ? uploadMsg : 'Файл не завантажено. Перевірте зʼєднання і спробуйте ще раз.';
     }
 
     // XHR rather than fetch: only XHR reports upload progress.

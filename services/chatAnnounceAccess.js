@@ -9,4 +9,9 @@ function canPostChatAnnouncements(user) {
         || resolveCapability(user, 'chat.announcements.post').allowed === true;
 }
 
-module.exports = { canPostChatAnnouncements };
+/** The rule of the send routes for one channel row or list item; the channel list shows it as canPost. */
+function canPostToChannel(user, channel) {
+    return (channel?.is_announce ?? channel?.isAnnounce) !== true || canPostChatAnnouncements(user);
+}
+
+module.exports = { canPostChatAnnouncements, canPostToChannel };

@@ -1,0 +1,114 @@
+/* Window that picks a chat for photos, files and text shared from the phone (js/chat-share.js). */
+
+.chat-share-overlay .chat-modal {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: min(440px, calc(100vw - 24px));
+    max-width: none;
+    max-height: calc(100dvh - 24px);
+    padding: 20px;
+}
+
+.chat-share-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.chat-share-files {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding-bottom: 4px;
+    overflow-x: auto;
+}
+
+.chat-share-photo {
+    flex: none;
+    width: 72px;
+    height: 72px;
+    border-radius: 10px;
+    object-fit: cover;
+}
+
+.chat-share-file {
+    max-width: 100%;
+    color: var(--chat-text);
+    font-size: 14px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.chat-share-problems {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--danger);
+    border-radius: 10px;
+    color: var(--chat-text);
+    font-size: 14px;
+    line-height: 1.4;
+    list-style: none;
+    overflow-wrap: anywhere;
+}
+
+.chat-share-problems li + li {
+    margin-top: 8px;
+}
+
+.chat-share-overlay .chat-modal-field textarea,
+.chat-share-overlay .chat-modal-field input {
+    width: 100%;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1.5px solid var(--chat-border);
+    border-radius: 10px;
+    background: var(--chat-surface);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 16px;
+    resize: none;
+}
+
+.chat-share-overlay .chat-modal-field textarea:focus,
+.chat-share-overlay .chat-modal-field input:focus {
+    border-color: var(--primary);
+    outline: none;
+}
+
+.chat-share-overlay .chat-modal-field textarea[aria-invalid="true"] {
+    border-color: var(--danger);
+}
+
+/* The window scrolls as a whole: a list with its own scroll would be too small on a phone. */
+.chat-share-overlay .chat-forward-list {
+    max-height: none;
+    margin-top: 8px;
+    padding: 2px;
+    overflow: visible;
+}
+
+.chat-share-error {
+    margin: 8px 0 0;
+    color: var(--danger);
+    font-size: 14px;
+}
+
+.chat-share-error:empty {
+    display: none;
+}
+
+.chat-share-overlay .chat-modal-actions {
+    flex: none;
+    margin-top: 14px;
+}
+
+.chat-share-overlay .chat-modal-btn {
+    min-height: 44px;
+}
+
+.chat-share-overlay .chat-modal-btn:disabled {
+    opacity: .5;
+    cursor: default;
+}

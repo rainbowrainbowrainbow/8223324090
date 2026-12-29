@@ -75,6 +75,27 @@ cache only without an `Authorization` header. `/uploads` and every unknown
 runtime asset path remain network-only, so future private asset locations do
 not become cacheable by accident.
 
+## Shared To The Chat
+
+`chat-manifest.json` declares a `share_target`, so Android offers «Genix Чат» in its share menu. The system
+posts to `/chat-share`; the worker answers it itself and nothing reaches the server. The shared files and text
+wait in the `genix-chat-share` cache, outside the release caches, because the person may have to sign in first.
+`js/chat-share.js` shows them only in the chat after sign-in and deletes them after sending or cancelling.
+Leftovers are deleted an hour later, when the chat is next opened. Files over 10 MB are named but never
+copied. The worker never sends anything by itself.
+
+`bindSharedChatFiles` in `js/auth.js` is the only place that decides whose the files are:
+
+- Sign-out on any page deletes the whole cache.
+- The entry `/__chat-share/account` holds the id of the last signed-in account. The worker writes it into every
+  new share. When another account signs in or opens the chat, shares of the previous one are deleted and the
+  chat says so.
+- After an expired session the files stay for the same person. Nobody else is shown them.
+- Files shared after a sign-out, when nobody is signed in, have no owner. They go to the first person who signs
+  in within 15 minutes; the phone cannot tell who shared them. Older ones are deleted at the sign-in.
+
+If the phone has no room for the chat outbox, the share stays until its messages have been sent.
+
 ## API GET Cache Allowlist
 
 Only public, non-user-specific GET endpoints may be cached by the Service

@@ -430,7 +430,7 @@ self.addEventListener('activate', (event) => {
             .then((cacheNames) => {
                 return Promise.all(
                     cacheNames
-                        .filter((name) => name !== CACHE_NAME && name !== API_CACHE_NAME && name !== CHAT_APP_CACHE_NAME)
+                        .filter((name) => name !== CACHE_NAME && name !== API_CACHE_NAME && name !== CHAT_APP_CACHE_NAME && name !== CHAT_SHARE_CACHE_NAME)
                         .map((name) => {
                             console.log('[SW] Deleting old cache:', name);
                             return caches.delete(name);
@@ -461,6 +461,11 @@ self.addEventListener('fetch', (event) => {
 
     // Only handle same-origin requests
     if (url.origin !== self.location.origin) {
+        return;
+    }
+
+    if (url.pathname === CHAT_SHARE_PATH && event.request.method === 'POST') {
+        event.respondWith(receiveChatShare(event.request));
         return;
     }
 
@@ -506,6 +511,53 @@ self.addEventListener('fetch', (event) => {
         event.respondWith(networkOnlyAsset(event.request));
     }
 });
+
+// ==========================================
+// SHARED TO THE CHAT (chat-manifest.json share_target)
+// ==========================================
+// Android posts what the person shared to CHAT_SHARE_PATH. It waits on this device under its own
+// cache name (not cleared by a release or by the sign-in screen) until js/chat-share.js has the
+// chosen chat; that script removes it after sending or cancelling, js/auth.js on sign-out.
+// Nothing is sent from here.
+
+const CHAT_SHARE_CACHE_NAME = 'genix-chat-share';
+const CHAT_SHARE_PATH = '/chat-share';
+const CHAT_SHARE_ENTRY_PATH = '/__chat-share/';
+const CHAT_SHARE_MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+async function receiveChatShare(request) {
+    // The id starts with its time, so leftovers can be told by age.
+    const prefix = `${CHAT_SHARE_ENTRY_PATH}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}/`;
+    let cache;
+    try {
+        const form = await request.formData();
+        const files = form.getAll('files').filter((file) => typeof file !== 'string' && (file.name || file.size));
+        const text = (name) => String(form.get(name) || '').trim();
+        const shared = {
+            title: text('title'), text: text('text'), url: text('url'),
+            files: files.map((file) => ({ name: file.name, type: file.type, size: file.size }))
+        };
+        if (files.length || shared.title || shared.text || shared.url) {
+            cache = await caches.open(CHAT_SHARE_CACHE_NAME);
+            // The account signed in now (js/auth.js bindSharedChatFiles); nobody else will be shown this.
+            const account = await cache.match(`${CHAT_SHARE_ENTRY_PATH}account`);
+            if (account) shared.owner = (await account.json()).id;
+            // A file the chat cannot take is only named, never copied.
+            await Promise.all(files.map((file, index) => (file.size > 0 && file.size <= CHAT_SHARE_MAX_FILE_BYTES
+                ? cache.put(prefix + index, new Response(file)) : null)));
+            // Last: a share without this entry is incomplete and is never shown.
+            await cache.put(`${prefix}meta`, new Response(JSON.stringify(shared)));
+        }
+        return Response.redirect('/chat?source=chat-app', 303);
+    } catch (err) {
+        console.warn('[SW] Shared files were not accepted:', err);
+        try {
+            const partial = (await cache.keys()).filter((entry) => new URL(entry.url).pathname.startsWith(prefix));
+            await Promise.all(partial.map((entry) => cache.delete(entry)));
+        } catch (_) { /* js/chat-share.js removes leftovers by age */ }
+        return Response.redirect('/chat?source=chat-app&share=failed', 303);
+    }
+}
 
 // ==========================================
 // STRATEGIES

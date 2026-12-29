@@ -36,6 +36,7 @@ function rowsOf(rows) {
 
 async function query(sql, params = []) {
     const text = String(sql).replace(/\s+/g, ' ').trim();
+    if (text.startsWith('SELECT c.id FROM chat_channels c')) return rowsOf([{ id: 1 }]);
     const access = parkChatFixtureQuery(text, params, { isMember: (channelId, userId) => channelId === 1 && userId === 1 });
     if (access) {
         // The shared fixture grants a creator membership; the test user keeps its own role.
@@ -96,6 +97,7 @@ describe('announce channels on the other message routes', () => {
             },
             lockClientMessageKey: async () => {},
             ensureDefaultMemberships: async () => {},
+            getChannels: async () => [{ id: 1, name: 'Synthetic', isAnnounce: state.announce }],
             updateActivityStats: async () => {},
             loadFullMessage: async (_db, id) => ({ id, channelId: 1, content: 'stored' }),
             mapMessageRow: row => ({ id: row.id, channelId: row.channel_id, content: row.content })
@@ -123,6 +125,19 @@ describe('announce channels on the other message routes', () => {
         if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
         else process.env.JWT_SECRET = originalJwtSecret;
         clearModules();
+    });
+
+    it('tells in the list where the person may write, by the same rule', async () => {
+        const canPost = async () => {
+            const token = jwt.sign({ id: 1, userId: 1, username: 'user-1', name: 'User 1', role: state.role }, TEST_JWT_SECRET, { expiresIn: '1h' });
+            const res = await fetch(`${baseUrl}/api/chat/channels`, { headers: { Authorization: `Bearer ${token}` } });
+            return (await res.json()).map((channel) => channel.canPost);
+        };
+        assert.deepEqual(await canPost(), [false]);
+        state.announce = false;
+        assert.deepEqual(await canPost(), [true]);
+        Object.assign(state, { announce: true, role: 'admin' });
+        assert.deepEqual(await canPost(), [true]);
     });
 
     for (const route of ROUTES) {

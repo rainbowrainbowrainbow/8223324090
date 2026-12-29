@@ -16,17 +16,19 @@
     var BATCH = 50;
     var RETRY_MS = [2000, 5000, 15000, 30000];
     // The neutral text of a card says the same as the card, so it is hidden under it. A person's own text stays.
-    var TEXTS = { booking: 'Картка бронювання', customer: 'Картка клієнта', product: 'Картка товару', cleaning: 'Потрібне прибирання' };
+    var TEXTS = { booking: 'Картка бронювання', customer: 'Картка клієнта', product: 'Картка товару', cleaning: 'Потрібне прибирання', event_feedback: 'Як пройшло свято?' };
     var OPEN_LABELS = { booking: 'Відкрити бронювання', customer: 'Відкрити клієнта', product: 'Відкрити товар' };
     var CLOSED = 'Цей запис вам недоступний.';
     var GONE = {
-        booking: 'Свято скасовано.', customer: 'Клієнт в архіві.', product: 'Товар знято з продажу.', cleaning: 'Прибирання вже не потрібне.'
+        booking: 'Свято скасовано.', customer: 'Клієнт в архіві.', product: 'Товар знято з продажу.', cleaning: 'Прибирання вже не потрібне.', event_feedback: 'Свято скасовано.'
     };
     var ICONS = {
         booking: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18"/>',
         customer: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
         product: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><path d="M7.5 7.5h.01"/>',
         cleaning: '<path d="M14 3 11 12"/><path d="M6 12h11l2 9H4z"/><path d="M9 17v4M14 17v4"/>',
+        event_feedback: '<path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z"/>',
+        problem: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
         done: '<path d="M20 6 9 17l-5-5"/>'
     };
 
@@ -64,6 +66,31 @@
             (ui.error ? '<p class="chat-event-error" role="alert">' + esc(ui.error) + '</p>' : '');
     }
 
+    var OUTCOMES = { good: 'Усе добре', problem: 'Були проблеми' };
+
+    /** Two buttons save at once; the line of text appears with the answer and has its own button. */
+    function feedbackHtml(card, ui) {
+        if (card.state === 'early') return head('event_feedback', '', 'Свято ще не завершилось.', true);
+        var answer = card.answer;
+        var when = [card.date, card.time, card.room].filter(Boolean).join(' · ');
+        if (!card.canPress) {
+            return head('event_feedback', 'Як пройшло свято?', when, true) +
+                '<p class="chat-event-by">' + (answer ? 'Ваша відповідь: ' + OUTCOMES[answer.outcome] + (answer.comment ? '. ' + esc(answer.comment) : '') : 'Час на відповідь минув.') + '</p>';
+        }
+        return head('event_feedback', 'Як пройшло свято?', when) +
+            '<div class="chat-event-actions" role="group" aria-label="Ваша відповідь">' + Object.keys(OUTCOMES).map(function (key) {
+                var chosen = Boolean(answer && answer.outcome === key);
+                return '<button type="button" class="chat-event-btn' + (chosen ? ' is-chosen' : '') + '" data-record-action="' + key + '" aria-pressed="' + chosen + '"' + (ui.busy ? ' disabled' : '') + '>' +
+                    icon(key === 'good' ? 'done' : 'problem') + OUTCOMES[key] + '</button>';
+            }).join('') + '</div>' +
+            (answer ? '<label class="chat-event-comment"><span>' + (answer.outcome === 'problem' ? 'Що сталося?' : 'Хочете щось додати?') + '</span>' +
+                '<textarea rows="2" maxlength="500" data-record-comment></textarea></label>' +
+                '<div class="chat-event-actions"><button type="button" class="chat-event-btn" data-record-action="comment"' + (ui.busy ? ' disabled' : '') + '>' + (ui.busy ? 'Зберігаю…' : 'Зберегти текст') + '</button></div>' +
+                (ui.busy || ui.error ? '' : '<p class="chat-event-seen" role="status">' + icon('done') + (answer.comment ? 'Відповідь і текст збережено' : 'Відповідь збережено') + '</p>')
+                : ui.busy ? '<p class="chat-event-note" role="status">Зберігаю…</p>' : '') +
+            (ui.error ? '<p class="chat-event-error" role="alert">' + esc(ui.error) + '</p>' : '');
+    }
+
     // The heading takes these fields; a long menu is in the sheet «Свято».
     var IN_HEAD = { booking: ['date', 'time', 'room', 'menu'], customer: ['name'], product: ['name', 'price'] };
 
@@ -72,6 +99,7 @@
         ui = ui || {};
         if (card.state === 'gone' || card.state === 'cancelled') return head(card.kind, '', GONE[card.kind], true);
         if (card.kind === 'cleaning' && (card.state === 'open' || card.state === 'done')) return cleaningHtml(card, ui, moment);
+        if (card.kind === 'event_feedback' && (card.state === 'open' || card.state === 'early')) return feedbackHtml(card, ui);
         if (card.state !== 'active') return head(card.kind, '', CLOSED, true);
         var field = card.fields.reduce(function (all, item) { all[item.key] = item.value; return all; }, {});
         var line = function (keys) { return keys.map(function (key) { return field[key]; }).filter(Boolean).join(' · '); };
@@ -105,14 +133,24 @@
 
         function boxesOf(id) { return doc.querySelectorAll('[data-record-card="' + id + '"]'); }
 
+        /** «Збережено» is not said over words that are not saved yet. */
+        function markUnsaved(box, state) {
+            var note = box.querySelector('.chat-event-seen');
+            if (note) note.hidden = state.draft !== undefined && state.draft !== state.view.answer.comment;
+        }
+
         function fill(box, state) {
             if (!state.view) return;
             var html = cardHtml(state.view, state, deps.moment);
             // A repaint between a finger down and up would lose the press, so the same card is left alone.
             if (box.shownHtml === html) return;
             box.shownHtml = html;
-            var focused = box.contains(doc.activeElement) && (doc.activeElement.dataset.recordAction || 'link');
+            var focused = box.contains(doc.activeElement) && (doc.activeElement.dataset.recordAction || (doc.activeElement.matches('textarea') ? 'text' : 'link'));
             box.innerHTML = html;
+            var field = box.querySelector('[data-record-comment]');
+            if (field) field.value = state.draft === undefined ? state.view.answer.comment : state.draft;
+            if (field) markUnsaved(box, state);
+            if (field && focused === 'text') { field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length); focused = ''; }
             var bubble = box.closest('.chat-message');
             var text = bubble && bubble.querySelector('.chat-bubble-content');
             if (text && text.textContent.trim() === TEXTS[state.view.kind]) bubble.classList.add('has-event-card');
@@ -160,16 +198,18 @@
             want([], pause);
         }
 
-        async function markCleaned(id) {
+        /** One press: the button waits, the answer of the server replaces the card, a failure is said under it. */
+        async function save(id, action, body, saved) {
             var state = stateOf(id);
             if (state.busy || !state.view) return;
             state.busy = true;
             state.error = '';
             paint(id);
             try {
-                state.view = (await deps.api('POST', BASE + '/' + id + '/cleaned')).card;
+                state.view = (await deps.api('POST', BASE + '/' + id + '/' + action, body)).card;
+                if (saved) saved(state);
             } catch (error) {
-                state.error = error.status === 409 || error.status === 404 ? error.message : 'Не збереглось. Спробуйте ще раз.';
+                state.error = [400, 404, 409].indexOf(error.status) >= 0 ? error.message : 'Не збереглось. Спробуйте ще раз.';
                 if (error.status) want([id]);
             }
             state.busy = false;
@@ -213,8 +253,25 @@
             var box = button && button.closest('[data-record-card]');
             if (!box) return;
             var id = Number(box.dataset.recordCard);
-            if (button.dataset.recordAction === 'cleaned') markCleaned(id);
+            var action = button.dataset.recordAction;
+            if (action === 'cleaned') save(id, 'cleaned');
+            if (action === 'good' || action === 'problem') save(id, 'feedback', { outcome: action });
+            if (action === 'comment') {
+                var sent = box.querySelector('[data-record-comment]').value;
+                save(id, 'feedback', { outcome: stateOf(id).view.answer.outcome, comment: sent }, function (state) {
+                    // What was typed while the text was on its way is not lost.
+                    if (state.draft === undefined || state.draft === sent) delete state.draft;
+                });
+            }
             if (button.dataset.recordAction === 'about') deps.openSheet({ path: '/records/' + id, cardId: id }, button);
+        });
+
+        // The words live here until they are saved, so a repaint or another chat does not lose them.
+        doc.addEventListener('input', function (event) {
+            var box = event.target.matches && event.target.matches('[data-record-comment]') && event.target.closest('[data-record-card]');
+            if (!box) return;
+            stateOf(Number(box.dataset.recordCard)).draft = event.target.value;
+            markUnsaved(box, stateOf(Number(box.dataset.recordCard)));
         });
 
         return {

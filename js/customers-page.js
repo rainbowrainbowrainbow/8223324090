@@ -2003,6 +2003,7 @@ function renderCustomerCardHistoryBlock(customer = {}, canViewRevenue = false, m
         <h4 id="customerCardHistoryTitle">${maysternyaMode ? 'Історія сесій' : 'Історія бронювань'}</h4>
         ${history}
         ${bookings.length >= 50 ? '<p class="customer-card-empty">Показано останні 50</p>' : ''}
+        ${maysternyaMode ? '' : '<div class="event-feedback" data-event-feedback hidden></div>'}
         ${certificatesHtml}
     </section>`;
 }
@@ -3492,6 +3493,7 @@ async function renderCustomerDetail(id) {
         if (other) other.focus();
         bindCustomerNoteForm(content, customer.id);
         refreshCustomerJournal(customer.id, isCurrentDetail);
+        window.EventFeedback?.show(content.querySelector('[data-event-feedback]'), { customer: customer.id });
     } catch (err) {
         if (!isCurrentDetail()) return;
         content.innerHTML = `<div class="customer-card-loading customer-note-error-text" role="alert">${escapeHtml(err?.message || 'Помилка завантаження')}</div>`;

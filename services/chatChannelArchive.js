@@ -24,7 +24,9 @@ async function listArchivedChannels(db, user, canManage) {
     const ids = [...await loadReadableParkChatChannelIds(db, user, { archived: true })];
     if (!ids.length) return [];
     const { rows } = await db.query(
-        `SELECT c.id, c.name, c.description, c.type, c.is_dm, c.created_by, c.updated_at
+        `SELECT c.id, c.name, c.description, c.type, c.is_dm, c.created_by, c.updated_at,
+                EXISTS (SELECT 1 FROM chat_event_archive_marks mark WHERE mark.channel_id = c.id
+                    AND mark.archived_at > COALESCE(mark.restored_at, '-infinity')) AS after_event
            FROM chat_channels c
           WHERE c.id = ANY($1::integer[]) AND COALESCE(c.is_archived, false) = true
             AND COALESCE(c.is_dm, false) = false AND COALESCE(c.type, '') NOT IN ('dm', 'assistant')
@@ -37,6 +39,7 @@ async function listArchivedChannels(db, user, canManage) {
         description: row.description || '',
         type: row.type || null,
         archivedAt: row.updated_at || null,
+        ...(row.after_event ? { afterEvent: true } : {}),
         canRestore: canManage(user, row) === true
     }));
 }
@@ -52,7 +55,11 @@ async function restoreChannel(db, user, channelId, canManage) {
     if (!archived) return { status: 200, restored: false };
     try {
         const { rowCount } = await db.query(
-            'UPDATE chat_channels SET is_archived = false, updated_at = NOW() WHERE id = $1 AND is_archived = true',
+            // The mark keeps the rule of services/eventChatArchive.js away from a chat a person has returned.
+            `WITH restored AS (UPDATE chat_channels SET is_archived = false, updated_at = NOW() WHERE id = $1 AND is_archived = true RETURNING id),
+                  mark AS (INSERT INTO chat_event_archive_marks (channel_id, restored_at) SELECT id, NOW() FROM restored
+                    ON CONFLICT (channel_id) DO UPDATE SET restored_at = NOW())
+             SELECT id FROM restored`,
             [id]
         );
         return { status: 200, restored: rowCount > 0 };

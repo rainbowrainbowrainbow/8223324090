@@ -216,6 +216,13 @@ const CSS_SURFACE = [
         reason: 'The window «У чат» of a booking, a customer and a product, linked directly by booking-summary.html, customers.html and programs.html.'
     },
     {
+        file: 'css/event-feedback.css',
+        owner: 'chat',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'Answers of the team after an event, linked directly by booking-summary.html and customers.html.'
+    },
+    {
         file: 'css/chat-write.css',
         owner: 'chat',
         category: 'feature-shared',

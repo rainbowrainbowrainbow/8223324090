@@ -14,6 +14,7 @@ const { requireParkWorkModule } = require('../services/parkWorkModuleAccess');
 const cards = require('../services/chatCards/cards');
 const { loadRecordBooking, viewRecords } = require('../services/chatCards/records');
 const { markCleaned } = require('../services/chatCards/cleaning');
+const { listFeedback, saveFeedback } = require('../services/chatCards/eventFeedback');
 const { setServingReady } = require('../services/chatCards/kitchenReady');
 
 const log = createLogger('ChatEventCardsAPI');
@@ -51,6 +52,9 @@ router.get('/rules', requireAction('manage_settings'), wrap(async (_req, res) =>
 }));
 
 router.patch('/rules/:code', requireAction('manage_settings'), wrap(async (req, res) => {
+    if (!await cards.backlogConfirmed(pool, req.params.code, req.body?.active, req.body?.backlog)) {
+        return res.status(409).json({ error: 'Кількість старих чатів змінилась. Перевірте число ще раз.', rules: await cards.loadCardRules(pool) });
+    }
     if (!await cards.setCardRule(pool, req.params.code, req.body?.active)) return res.status(400).json({ error: 'Невідоме налаштування.' });
     log.info(`Event card rule ${req.params.code}: ${req.body.active ? 'on' : 'off'} by ${req.user.username}`);
     return res.json({ rules: await cards.loadCardRules(pool) });
@@ -70,6 +74,21 @@ router.post('/records/:messageId/cleaned', wrap(async (req, res) => {
     const result = await markCleaned(pool, req.user, req.params.messageId);
     if (result.status === 404) return notFound(res);
     return res.status(result.status).json({ card: result.card, ...(result.status === 409 ? { error: 'Не вдалося закрити задачу. Спробуйте ще раз.' } : {}) });
+}));
+
+router.post('/records/:messageId/feedback', wrap(async (req, res) => {
+    const result = await saveFeedback(pool, req.user, req.params.messageId, req.body);
+    if (result.status === 404) return notFound(res);
+    return res.status(result.status).json({ ...(result.card ? { card: result.card } : {}), ...(result.error ? { error: result.error } : {}) });
+}));
+
+// Answers of the team on the page of a booking or a customer. Without the right the list is empty.
+router.get('/feedback', wrap(async (req, res) => {
+    const { booking, customer } = req.query;
+    const customerId = /^\d{1,9}$/.test(customer) ? Number(customer) : null;
+    const bookingId = typeof booking === 'string' && booking && booking.length <= 50 ? booking : null;
+    if (!customerId === !bookingId) return res.status(400).json({ error: 'Вкажіть бронювання або клієнта.' });
+    return res.json({ events: await listFeedback(pool, req.user, { bookingId, customerId }) });
 }));
 
 router.get('/:cardId/event', wrap(async (req, res) => {

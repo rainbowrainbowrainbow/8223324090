@@ -41,6 +41,8 @@ elsewhere (leads, price list, merge): the minute job looks at `updated_at`. An o
 - Only tasks that appeared after the switch-on get a card.
 - Off by default: `rule_definitions.chat_card_cleaning`, a switch in the settings of the general chat.
 
+The question «Як пройшло свято?» is one more limited card of this kind: `docs/specs/chat-event-finish.md`.
+
 ## Not done on purpose
 
 - Someone who starts a shift after the card was sent does not get it.

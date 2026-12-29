@@ -150,7 +150,6 @@ describe('archive panel', () => {
                 return { success: true, restored: true };
             },
             notify: (text, type) => notices.push([type, text]),
-            confirm: async () => true,
             onRestored: id => restored.push(Number(id))
         });
         await ui.open(body);

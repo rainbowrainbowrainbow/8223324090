@@ -134,4 +134,4 @@ async function loadEventTexts(db, booking) {
     return texts;
 }
 
-module.exports = { EVENT_TIMES_SQL, isOver, describeChange, isCancelled, loadEventBooking, loadEventTexts, parseExtra, trackedSnapshot };
+module.exports = { EVENT_TIMES_SQL, dateText, isOver, describeChange, isCancelled, loadEventBooking, loadEventTexts, parseExtra, trackedSnapshot };

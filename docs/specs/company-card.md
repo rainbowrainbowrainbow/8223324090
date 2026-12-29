@@ -1,0 +1,64 @@
+# Company card
+
+Each business that buys the CRM runs its own copy of the same code. The company's name, address, phone, site, mail, sign and Microsoft Clarity code must come from settings, not from the code.
+
+## One record
+
+The card is the record the auto catalogs already use: `settings` key `catalog_company:event_genix` (name, address, phone). It gains `website`, `email`, `clarityId` and a mark `full`. The sign is one more row, `company_logo:event_genix` (PNG or JPEG, up to 300 KB). No migration.
+
+`services/companyCard.js` is the only reader and writer. `config/firstCompanyTexts.js` keeps the wording the first business has today, because its pages spell the name and address in several ways. A place uses that wording only while the fields it is made of are unchanged; after a change it is composed from the card.
+
+- No record, or a record saved before the card existed (no `full`): everything looks as it does now. An older record still affects only the auto catalogs.
+- A prepared clean copy starts with a card that has only the company name. Empty fields are left out, never filled with the first business's data.
+- Pages get the values from the server when they are served (`middleware/versionedHtml.js`), so browser code holds no company data.
+
+## Who may change it
+
+Holders of `manage_settings` in Park's own settings, as with the company working hours. Once the full card is saved, the "Company" panel of the auto catalogs asks for the same right, because it edits the same record. Until then it works as before (`catalogs.manage`).
+
+## Steps
+
+**Step 1, this branch**
+
+| Place | Files |
+| --- | --- |
+| Microsoft Clarity on 34 pages, only with an own code | root `*.html`, `services/companyPage.js` |
+| Business name in menus, control centre, status, timeline and its picture export, products, HR, warehouse | `services/businessContext.js`, `js/api.js`, `js/timeline-context.js`, `js/ui.js`, `js/programs-page.js`, `js/hr-page.js`, `js/warehouse-page.js` |
+| Printed: auto catalogs, saved catalogs, public catalog link, certificate picture, banquet sheet on screen and PDF | `services/autoCatalog.js`, `js/designs-page.js`, `services/publicCatalogPage.js`, `js/certificate-preview.js`, `services/banquetSummary.js`, `services/banquetSummaryPdf.js`, `js/booking-summary-page.js` |
+| Guest invitation | `js/invite-config.js` |
+| Telegram texts and prompts | `services/bot.js`, `services/report-bot.js`, `services/guardian.js`, `routes/telegram.js`, `js/settings.js` |
+| Post drafts and prompt | `routes/content.js`, `lib/marketing-agent.js`, `content.html` |
+| Privacy policy, terms, data deletion | the three pages |
+| Settings: section "Company" next to the working hours | `index.html`, `js/settings.js`, `routes/settings.js` |
+
+**Step 2, chat** (another task edits these files now): company wording in `js/chat-page.js`, `routes/chat.js`.
+
+**Step 3, not about the card but still visible in a copy**
+
+- the list of other businesses (`services/businessContext.js`, `js/api.js`, `js/timeline-context.js`);
+- the application address `eventgenix.app` in the install page, its QR code, the push check and secret Santa links;
+- animator names in `js/settings.js` and `index.html`; fallback programs and costumes in browser code;
+- artwork: certificate backgrounds, catalog covers, seasonal mascots;
+- the training seed, sales scripts in `data/` and `landing/`: they belong to the seller of the CRM.
+
+**Red, only listed.** Each needs the owner's separate approval:
+
+- the invoice in `routes/finance.js`: legal entity name and address;
+- graduation: prices and rates in `js/graduation.js`; names, address, phone in `routes/graduation.js`; the sign in `services/graduationDiplomas.js`;
+- payment and cash desk labels and settings.
+
+## Done when
+
+1. On a database without a full card every page, print and message is the same as before the change. Proved by a comparison of served pages, printed documents and message texts.
+2. With a card, none of the step 1 places shows the first business's name, address, phone, mail, sign or Clarity code.
+3. Without a Clarity code no page loads Clarity.
+4. A user without `manage_settings` cannot read or change the card in settings (403).
+5. The section works at 390 px and 1280 px, in light and dark themes.
+
+## How to check
+
+`node --test tests/company-card.test.js`; `npm run test:integration:clean-install:isolated`.
+
+## Rollback
+
+Revert the branch. The record stays readable for the old code, which ignores the extra fields.

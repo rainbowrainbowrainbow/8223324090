@@ -308,6 +308,9 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         assert.deepEqual([(await mine()).key, (await mine()).readyAt], [key, null]);
         assert.equal((await api(people.cook, 'PUT', '/api/kitchen-queue/ready', { date: today, key, ready: true })).status, 200);
         assert.ok((await mine()).readyAt, 'the kitchen says it again');
+        // Its two kitchen cards go to the general chat too: let them land before the next test writes there.
+        await until(async () => (await db.query(`SELECT 1 FROM outbox_events o LEFT JOIN event_queue q ON q.idempotency_key = o.idempotency_key
+            WHERE o.aggregate_id = $1 AND o.event_type = 'booking.kitchen_ready' AND q.status IS DISTINCT FROM 'processed'`, [id])).rows.length === 0, 'the kitchen cards');
     });
 
     // The event queue can be read by every login, so what changed must never travel through it.

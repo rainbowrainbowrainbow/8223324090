@@ -5571,7 +5571,7 @@
         _scheduleHistorySave();
         _dropDeletedReply(id);
         _showMessageDeleted(_bubbleById(id));
-        if (_isSelecting()) { _selection.drop(id); if (_bubbleById(id)) _selection.mount(_bubbleById(id)); }
+        if (_isSelecting()) _selection.drop(id);
         document.querySelectorAll('#chatMessages .chat-reply-block').forEach(function (quote) {
             if (quote.dataset.replyTo === id) quote.outerHTML = _quoteHtml({ replyTo: id, replyDeleted: true });
         });
@@ -6521,7 +6521,7 @@
         notify: _notifyChat,
         focusBack: function (message) {
             if (message && message.isConnected) message.focus({ preventScroll: true });
-            else if (!_isTouchScreen()) _inputEl.focus();
+            else if (!_isTouchScreen()) document.getElementById('chatInput').focus();
         }
     }) : null;
     window.addEventListener('chat:channel-selected', function () { if (_selection) _selection.stop(); });
@@ -7462,7 +7462,6 @@
         if (_personalCards) _personalCards.mount(el);
         if (_dailyCards) _dailyCards.mount(el);
         if (hasPoll) _polls.mount(el.querySelector('.chat-poll'), msg.poll);
-        if (_isSelecting()) _selection.mount(el);
         if (msg.metadata && msg.metadata.keepExpanded === true) el.dataset.keepExpanded = '1';
         _paintLongMessage(el, msg.deletedAt ? '' : String(msg.content || ''));
 
@@ -10028,12 +10027,13 @@
 
         if (isRepeat) return;
         _soundIncoming(msg);
-        _showIncomingNotice(msg.channelId, msg.id, false, msg.displayName || msg.username);
+        _showIncomingNotice(msg.channelId, msg.id, false, msg.displayName || msg.username, Boolean(msg.metadata && msg.metadata.forwarded));
     }
 
     // Only live deliveries, never history or catch-up. Keep private message text out of banners.
     var _noticeIds = new Set();
-    function _showIncomingNotice(channelId, messageId, mention, sender) {
+    var _lastNotice = { text: '', at: 0 };
+    function _showIncomingNotice(channelId, messageId, mention, sender, forwarded) {
         if (document.visibilityState !== 'visible' || typeof showNotification !== 'function') return;
         var channel = _findChannel(channelId);
         if (!mention && channel && channel.muted) return;
@@ -10045,6 +10045,10 @@
         }
         var where = channel && !channel.isDm && channel.name ? ' · ' + channel.name : '';
         var text = (mention ? 'Вас згадали' : sender || 'Нове повідомлення') + where;
+        // Several messages forwarded at once are one banner, not a pile of equal ones.
+        var isBurst = forwarded && _lastNotice.text === text && Date.now() - _lastNotice.at < 3000;
+        _lastNotice = { text: forwarded ? text : '', at: Date.now() };
+        if (isBurst) return;
         showNotification(text, 'info', { eventKey: key, durationMs: 3000 });
     }
 

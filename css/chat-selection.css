@@ -99,6 +99,13 @@ body.is-selecting-messages .chat-mention-jump {
 /* The checkbox lies over the whole message and a strip beside it, where its circle stands. */
 body.is-selecting-messages .chat-message {
     position: relative;
+    max-width: min(680px, 76%, 100% - 44px);
+}
+
+@media (max-width: 768px) {
+    body.is-selecting-messages .chat-message {
+        max-width: calc(100% - 44px);
+    }
 }
 
 .chat-select-mark {

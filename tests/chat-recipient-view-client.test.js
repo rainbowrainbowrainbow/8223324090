@@ -183,6 +183,22 @@ describe('foreground message notices', () => {
         send(7);
         assert.equal(notices.length, 4);
     });
+
+    it('several messages forwarded at once are one notice, an ordinary one after them has its own', async () => {
+        const chat = loadChat();
+        const notices = [];
+        chat.window.showNotification = (text) => notices.push(text);
+        chat.hooks.setChannels([channel(7), channel(8)]);
+        await openChannel(chat, chat.hooks.channels()[0], [message(1, 1)]);
+        const send = (id, extra) => chat.event('chat:message', { message: message(id, id, { channelId: 8, ...extra }) });
+        const forwarded = { metadata: { forwarded: { from: 1 } } };
+        send(2, forwarded);
+        send(3, forwarded);
+        send(4, forwarded);
+        assert.equal(notices.length, 1);
+        send(5);
+        assert.equal(notices.length, 2);
+    });
 });
 
 describe('receiving is not reading', () => {

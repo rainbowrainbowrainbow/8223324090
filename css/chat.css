@@ -7415,7 +7415,7 @@ body:has(
 #chatForwardOverlay .chat-modal-field { display: flex; flex-direction: column; min-height: 0; margin-bottom: 0; }
 #chatForwardOverlay .chat-modal-field > label { flex-shrink: 0; }
 #chatForwardSearch { flex-shrink: 0; min-height: 44px; box-sizing: border-box; }
-.chat-forward-preview { margin-bottom: 12px; max-height: 88px; overflow-y: auto; flex-shrink: 0; }
+.chat-forward-preview { margin-bottom: 12px; max-height: 132px; overflow-y: auto; flex-shrink: 0; }
 .chat-forward-from { font-size: 12px; color: var(--gray-500); margin-bottom: 4px; }
 .chat-forward-quote { font-size: 13px; line-height: 1.4; color: var(--gray-800); overflow-wrap: anywhere; }
 #chatForwardChannelList { max-height: 320px; min-height: 96px; margin-top: 8px; padding: 2px; }

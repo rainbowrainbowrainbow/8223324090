@@ -55,6 +55,16 @@
         var chosen = new Map(); // message id -> item, as it was when it was chosen
         var on = false;
         var count = deps.bar.querySelector('[data-selection-count]');
+        // Messages that arrive, or are drawn again, while choosing is on.
+        var arriving = new MutationObserver(function (records) {
+            records.forEach(function (record) {
+                record.addedNodes.forEach(function (node) {
+                    if (node.nodeType !== 1) return;
+                    if (node.matches('.chat-message')) paint(node);
+                    else if (!node.closest('.chat-message')) node.querySelectorAll('.chat-message').forEach(paint);
+                });
+            });
+        });
 
         function items() {
             return Array.from(chosen.values()).sort(function (a, b) { return a.seq - b.seq; });
@@ -106,6 +116,7 @@
             if (on) return;
             on = true;
             deps.bar.hidden = false;
+            arriving.observe(deps.feed, { childList: true, subtree: true });
             document.body.classList.add('is-selecting-messages');
             paintAll();
             toggle(el);
@@ -119,6 +130,7 @@
             var inside = deps.bar.contains(focused) || (focused && focused.classList.contains('chat-select-mark'));
             var message = inside && focused.closest('.chat-message');
             on = false;
+            arriving.disconnect();
             chosen.clear();
             deps.bar.hidden = true;
             document.body.classList.remove('is-selecting-messages');
@@ -126,8 +138,10 @@
             if (inside) deps.focusBack(message);
         }
 
-        /** The message is gone, or an action has finished with it. */
+        /** The message is deleted: it cannot be chosen any more. */
         function drop(id) {
+            var el = deps.feed.querySelector('.chat-message[data-message-id="' + id + '"]');
+            if (el) paint(el);
             if (!chosen.delete(String(id))) return;
             if (!chosen.size) stop();
             else paintBar();
@@ -145,7 +159,7 @@
             if (button && !button.disabled) deps.actions[button.dataset.selectionAction](items());
         });
 
-        return { start: start, stop: stop, drop: drop, mount: paint, isOn: function () { return on; } };
+        return { start: start, stop: stop, drop: drop, isOn: function () { return on; } };
     }
 
     return { MAX: MAX, messagesText: messagesText, joinTexts: joinTexts, offers: offers, create: create };

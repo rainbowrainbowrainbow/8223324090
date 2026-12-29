@@ -138,6 +138,11 @@ async function installRoutes(context, baseUrl, state) {
             state.pushStatusReads += 1;
             return json(route, { ready: true, problem: null, temporaryKeys: true, users: [{ name: 'Анна Тестова', devices: 2 }] });
         }
+        if (url.pathname === '/api/chat/messages/forward') {
+            const { messageIds } = request.postDataJSON();
+            state.writes.push(`${method} ${url.pathname} ${messageIds.join(',')}`);
+            return json(route, { sent: messageIds.map(messageId => ({ messageId, message: { id: 9000 + messageId } })), failed: [] });
+        }
         if (method !== 'GET') {
             state.writes.push(`${method} ${url.pathname}`);
             return json(route, { success: true });
@@ -403,11 +408,11 @@ async function runViewport(chromium, fixture, device) {
         await page.click('.chat-context-menu [data-action="forward"]');
         await page.waitForSelector('#chatForwardOverlay .chat-forward-item');
         await page.locator('#chatForwardOverlay .chat-forward-item', { hasText: 'Олександра-Вікторія' }).first().click();
-        assert.ok(!state.writes.includes('POST /api/chat/messages/1003/forward'), `${label}: choosing a chat sends nothing`);
+        assert.ok(!state.writes.some(write => write.includes('/messages/forward')), `${label}: choosing a chat sends nothing`);
         await shot(page, `${label}-4b-forward-chosen`);
         await page.click('#chatForwardSend');
         await page.waitForFunction(() => document.getElementById('chatForwardOverlay').style.display === 'none' || !document.getElementById('chatForwardOverlay').getClientRects().length);
-        assert.ok(state.writes.includes('POST /api/chat/messages/1003/forward'), `${label}: a file without caption is forwarded through the file endpoint`);
+        assert.ok(state.writes.includes('POST /api/chat/messages/forward 1003'), `${label}: a file without caption is forwarded through the file endpoint`);
 
         // 5. DM header: profile instead of members, no «Хто прочитав».
         await openChat(page, LONG_DM_SHORT);

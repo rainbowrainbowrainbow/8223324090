@@ -260,6 +260,10 @@
             if (!form) {
                 form = dialog('taFormTitle', 'Нове оголошення', FORM);
                 form.querySelector('form').addEventListener('submit', submit);
+                form.addEventListener('input', function (event) {
+                    // The reproach leaves as soon as the person starts to correct it.
+                    if (event.target.getAttribute('aria-invalid')) clearErrors();
+                });
                 form.addEventListener('change', function (event) {
                     if (event.target.name === 'audience') form.querySelector('.ta-roles').hidden = event.target.value !== 'roles';
                 });

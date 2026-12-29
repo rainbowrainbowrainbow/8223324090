@@ -27,6 +27,7 @@ again when each message is sent.
 
 Switch `chat_personal_shift_start` and `chat_personal_deposit` off in the general chat settings. To return the
 dashboard block, restore the previous application: `team_announcements` keeps every announcement.
+Stored messages hold only a neutral text and a card number, so an older application shows nothing personal.
 
 ## How to use this record
 

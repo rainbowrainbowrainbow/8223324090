@@ -88,6 +88,7 @@ async function run() {
         await form.getByRole('button', { name: 'Надіслати', exact: true }).click();
         await form.getByText('Напиши заголовок').waitFor();
         await form.getByLabel('Заголовок').fill(TITLE);
+        assert.equal(await form.getByText('Напиши заголовок').count(), 0, 'the error leaves with the first letter');
         await form.getByLabel('Текст').fill(BODY);
         await form.getByLabel('Лише вибрані ролі').check();
         await form.getByLabel('Аніматор', { exact: true }).check();
@@ -111,6 +112,7 @@ async function run() {
         await phone.getByRole('button', { name: 'Чати' }).first().tap();
         const row = phone.locator('.chat-channel-item', { hasText: 'CRM' }).first();
         await row.waitFor();
+        await phone.waitForTimeout(500); // the list slides in
         await shot(phone, '03-chat-list-390');
         await row.tap();
         const card = phone.locator('.chat-personal-card').last();
@@ -201,7 +203,7 @@ async function run() {
         await phone.reload({ waitUntil: 'domcontentloaded' });
         const shift = phone.locator('.chat-personal-card', { hasText: 'Сьогодні працюєш до' });
         await shift.waitFor();
-        assert.match(await shift.innerText(), /Графік:[\s\S]*Твої свята[\s\S]*23:00 · Зал 1 · Піратська вечірка[\s\S]*Твої задачі[\s\S]*Підготувати костюми/);
+        assert.match(await shift.innerText(), /Графік:[\s\S]*Твої свята[\s\S]*23:00–01:00 · Зал 1 · Піратська вечірка[\s\S]*Твої задачі[\s\S]*Підготувати костюми/);
         await shift.scrollIntoViewIfNeeded();
         await fits(phone, 'shift 390');
         await shot(phone, '10-shift-390');
@@ -213,9 +215,9 @@ async function run() {
         // ---- A deposit ----
         const { rows: [deposit] } = await db.query(
             `INSERT INTO banquet_deposits (business_context, primary_booking_id, manager_reported_by, amount, paid_amount, payment_method, status, accounting_status, client_name_snapshot)
-             VALUES ('event_genix', $1, $2, 2000, 0, 'cash', 'manager_reported', NULL, $3) RETURNING id`, [own, people.manager.id, TEXTS.customer]);
+             VALUES ('event_genix', $1, $2, 2000, 0, 'cash', 'manager_reported', 'Не перевірено', $3) RETURNING id`, [own, people.manager.id, TEXTS.customer]);
         await require('../../services/banquetDeposits').verifyDepositAccounting({ depositId: deposit.id, businessContext: 'event_genix',
-            user: root.user, input: { accountingStatus: 'Підтверджено', paidAmount: 2000 } });
+            accountingStatus: 'Підтверджено', paidAmount: 2000, paymentMethod: 'cash', verifiedBy: root.id });
         await personal.checkPersonalCards({ pool: db });
         for (const [size, dark, name] of [[DESKTOP, false, '11-deposit-1280'], [PHONE, true, '12-deposit-390-dark']]) {
             const manager = await crm(people.manager, size, { dark });
@@ -234,7 +236,7 @@ async function run() {
         // ---- The dashboard has no block ----
         for (const [size, name] of [[DESKTOP, '14-dashboard-1280'], [PHONE, '15-dashboard-390']]) {
             const dashboard = await open(people.hr, '/dashboard', size);
-            await dashboard.locator('.dashboard-widget').first().waitFor();
+            await dashboard.locator('.dw').first().waitFor();
             await dashboard.getByText('Центр прийняття рішень').waitFor({ timeout: 4000 }).then(() => dashboard.keyboard.press('Escape')).catch(() => {});
             assert.equal(await dashboard.getByText(TITLE).count(), 0);
             assert.equal(await dashboard.locator('[data-widget="announcements"]').count(), 0);

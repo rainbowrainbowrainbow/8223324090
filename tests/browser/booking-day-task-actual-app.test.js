@@ -80,8 +80,6 @@ test('an owner schedules one event-day task and the assignee and history show th
             date: bookingDate, time, lineId: line, room: 'QA Props Room', roomResourceId: line, programCode: 'QA-R',
             programName: 'QA реквізит', programId: productId, label: 'QA-R', duration: 60,
             price: 0, category: 'quest',
-            // The server announces only confirmed new bookings (booking.created). A preliminary one gets
-            // no booking-day task, not even after it is confirmed: a known product gap, not covered here.
             status: 'confirmed'
         };
     }
@@ -163,7 +161,14 @@ test('an owner schedules one event-day task and the assignee and history show th
     await dialog.getByRole('button', { name: 'Зберегти зміни' }).click();
     await card.getByRole('button', { name: 'Призупинити' }).waitFor();
 
-    const booking = await createBooking(owner, 'main');
+    // A preliminary booking is announced to the rules when it is confirmed.
+    const preliminary = await request('/api/bookings', owner, 'POST', { ...await bookingPayload('main'), status: 'preliminary' });
+    assert.equal(preliminary.status, 200, JSON.stringify(preliminary.body));
+    const booking = preliminary.body.booking;
+    await processOutbox();
+    assert.equal((await db.query('SELECT 1 FROM booking_day_task_runs WHERE booking_id = $1', [booking.id])).rowCount, 0);
+    const confirmation = await request('/api/bookings/' + booking.id + '/confirm', owner, 'POST', { source: 'booking_panel' });
+    assert.equal(confirmation.status, 200, JSON.stringify(confirmation.body));
     await processOutbox();
     const journal = (id = booking.id) => request('/api/booking-task-rules/history', owner).then(response => {
         assert.equal(response.status, 200);

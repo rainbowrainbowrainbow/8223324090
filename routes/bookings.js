@@ -95,6 +95,7 @@ const {
     DISPOSABLE_QA_TRUSTED_SOURCE,
     disposableQaMarkerFrom
 } = require('../services/disposableQa');
+const { announceFirstConfirmation } = require('../services/bookingFirstConfirmation');
 const { broadcastBookingEvent } = require('../services/websocket');
 const { inChatTransaction, nextChatSeq } = require('../services/chatSeq');
 const { publish: publishEvent, publishInTransaction } = require('../services/eventBus');
@@ -6286,6 +6287,7 @@ router.post('/:id/confirm', requireAction('edit_booking'), async (req, res) => {
             strictLabel: 'Admission ticket confirmation finance synchronization',
             label: 'Booking confirmation finance synchronization'
         });
+        await announceFirstConfirmation(client, current, confirmedRow);
         if (!confirmedRow.linked_to) {
             await syncBookingLeadStagesAfterChange(client, confirmedRow.id, businessContext, actor, 'booking_confirm');
         }
@@ -7044,6 +7046,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             && (isStandaloneRoomBooking(oldBooking) || isStandaloneRoomBooking(b))) {
             await syncRoomReminder(client, { ...b, id, status: newStatus }, oldBooking, req.user);
         }
+        await announceFirstConfirmation(client, oldBooking, updateResult.rows[0]);
         if (!b.linkedTo && (oldBooking.status !== newStatus || String(oldBooking.date || '') !== String(b.date || ''))) {
             await syncBookingLeadStagesAfterChange(client, id, businessContext, req.user, 'booking_update');
         }

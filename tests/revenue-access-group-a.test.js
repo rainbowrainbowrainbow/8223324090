@@ -190,7 +190,8 @@ test('action-log GET shapes financial meta without blocking operational logging'
     assert.equal(source.includes("router.post('/log-action', authenticateToken, async"), true);
 });
 
-test('event rule configuration requires manage_settings while publish stays operational', async () => {
+// Publishing followed the rules on 2026-12-29: docs/access-decisions/ACCESS-2026-12-29-data-visibility.md
+test('event rules, the queue and publishing require manage_settings', async () => {
     let queryCount = 0;
     const published = [];
     const loaded = loadEventQueueRouter({
@@ -210,6 +211,11 @@ test('event rule configuration requires manage_settings while publish stays oper
             { role: 'creator', action_denylist: ['manage_settings'] },
             async baseUrl => {
                 const settingsRequests = [
+                    ['GET', '/events'],
+                    ['GET', '/events/overview'],
+                    ['GET', '/events/dead-letter'],
+                    ['POST', '/events/7/retry'],
+                    ['POST', '/events/publish'],
                     ['GET', '/events/rules'],
                     ['GET', '/events/rules/log'],
                     ['POST', '/events/rules'],
@@ -226,14 +232,6 @@ test('event rule configuration requires manage_settings while publish stays oper
                     assert.equal(response.status, 403, `${method} ${path}`);
                     assert.deepEqual(await response.json(), { error: 'Insufficient permissions' });
                 }
-
-                const publishResponse = await fetch(baseUrl + '/events/publish', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ event_type: 'booking.created', payload: { status: 'confirmed' } })
-                });
-                assert.equal(publishResponse.status, 200);
-                assert.equal((await publishResponse.json()).success, true);
             }
         );
     } finally {
@@ -241,7 +239,7 @@ test('event rule configuration requires manage_settings while publish stays oper
     }
 
     assert.equal(queryCount, 0);
-    assert.deepEqual(published, [{ eventType: 'booking.created', payload: { status: 'confirmed' } }]);
+    assert.deepEqual(published, []);
 });
 
 test('event rule writes reject financial trigger, conditions, and actions before persistence', async () => {

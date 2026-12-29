@@ -305,8 +305,13 @@ function shapeEventRuleRevenue(req, res, next) {
 // Event Queue
 // ============================================
 
+// The queue holds times, programs and people of every event, and a new event starts the rules.
+// No screen uses these routes and the server publishes through services/eventBus: like the rules and
+// their log, they are a tool of whoever manages the system settings.
+const queueAccess = [requireSettingsManagement, checkLegacyRuleScope];
+
 // POST /api/events/publish — publish event to queue (uses eventBus)
-router.post('/publish', requirePlainEventPayload, async (req, res) => {
+router.post('/publish', queueAccess, requirePlainEventPayload, async (req, res) => {
     try {
         const { event_type, payload, idempotency_key } = req.body;
         if (!event_type) {
@@ -338,10 +343,6 @@ router.post('/publish', requirePlainEventPayload, async (req, res) => {
         res.status(500).json({ error: 'Internal server error' });
     }
 });
-
-// The queue holds times, programs and people of every event. No screen reads it: like the rules and
-// their log, it is a tool of whoever manages the system settings.
-const queueAccess = [requireSettingsManagement, checkLegacyRuleScope];
 
 // GET /api/events — list events
 router.get('/', queueAccess, shapeReadOnlyEventRevenueText, async (req, res) => {
@@ -407,7 +408,7 @@ router.get('/overview', queueAccess, shapeReadOnlyEventRevenueText, async (req, 
 router.post('/:id/retry', queueAccess, async (req, res) => {
     try {
         const queued = await pool.query(
-            `SELECT event_type, payload, output, error, last_error, idempotency_key, terminal_reason
+            `SELECT event_type, payload, last_error, idempotency_key
              FROM event_queue WHERE id = $1 AND status = 'failed' AND ${visibleEventSql('event_queue', '$2')}`,
             [req.params.id, req.legacyRuleScope.selectedContexts]
         );

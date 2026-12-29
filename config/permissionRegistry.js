@@ -1046,7 +1046,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/chat.js', '/api/chat/push/status delivery state and device counts', 'manage_settings'),
             api('routes/center.js', '/api/center settings-backed prices and goals', 'manage_settings'),
             api('routes/demo.js', '/api/demo/toggle', 'manage_settings'),
-            api('routes/event-queue.js', '/api/events queue reads and retry, rules configuration and logs', 'manage_settings'),
+            api('routes/event-queue.js', '/api/events publishing, queue reads and retry, rules configuration and logs', 'manage_settings'),
             api('routes/graduation.js', '/api/graduation system settings', 'manage_settings'),
             api('routes/page-statuses.js', '/api/page-statuses mutations', 'manage_settings'),
             api('routes/print.js', '/api/print/templates mutations', 'manage_settings'),

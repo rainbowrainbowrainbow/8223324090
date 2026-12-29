@@ -364,10 +364,10 @@ describe('the tabs over the list', () => {
         await chat.ready;
         const rooms = [
             channel(1, { type: 'group' }), channel(2, { type: 'dm', isDm: true, dmOtherUserId: OTHER }), channel(3, { type: 'booking' }),
-            channel(4, { type: 'group', linkedEntityType: 'booking', unreadCount: 2 }), channel(5, { type: 'assistant' })
+            channel(4, { type: 'group', linkedEntityType: 'booking', unreadCount: 2 }), channel(5, { type: 'assistant', listed: true })
         ];
         chat.route('GET', /\/channels$/, rooms);
-        await chat.receive.loadChannels();
+        await chat.feed.loadChannels();
         await chat.flush();
         const shown = (tab) => {
             chat.doc.querySelector(`[data-chat-filter="${tab}"]`).click();

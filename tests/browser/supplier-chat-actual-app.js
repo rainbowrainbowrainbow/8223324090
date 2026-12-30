@@ -239,7 +239,8 @@ async function everySize(h, { said, service }) {
             await saysUnder(view, said, 'Отримано');
             await saysUnder(view, service, 'Вирішили не замовляти');
             await message(view, said).scrollIntoViewIfNeeded();
-            await fits(view, `.chat-message[data-message-id="${said}"]`, name + ' card in the chat');
+            // Only the card: the quick buttons over a message belong to the chat and are for a mouse.
+            await fits(view, `.chat-message[data-message-id="${said}"] [data-record-card]`, name + ' card in the chat');
             await shot(view, `60-chat-card-${name}`);
             await view.goto(h.origin + '/warehouse#needs/message-' + fresh);
             await view.locator('#needFormDialog[open] #nf-reported').waitFor();

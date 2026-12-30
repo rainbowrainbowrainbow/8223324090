@@ -84,9 +84,12 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             assert.equal(crm.view, 'classic');
         });
 
-        for (const [gadget, [width, height]] of Object.entries(GADGETS)) {
-            test(`${width}x${height}: whole pieces, nothing cut, one screen without endless scrolling`, async t => {
+        const days = [...Object.keys(GADGETS).map(gadget => [gadget, 'ready']), ['phone', 503], ['lying', 503], ['narrow', 403]];
+        for (const [gadget, answer] of days) {
+            const [width, height] = GADGETS[gadget];
+            test(`${width}x${height}, ${answer}: whole pieces, nothing cut, one screen without endless scrolling`, async t => {
                 const crm = createCrm({ role: 'creator' });
+                if (answer !== 'ready') crm.fail = Object.fromEntries(ALL_CARDS.map(type => [type, answer]));
                 crm.save(['s', 'm', 'l', 'x'].map(size => ({ id: `own-size${size}`, name: `Розмір ${size}`, cards: ALL_CARDS.map(type => ({ type, size })) })));
                 const { page } = await open(t, { gadget, crm, calm: true, theme: width % 3 ? 'light' : 'dark' });
                 const { across, down } = await page.evaluate(() => {
@@ -234,7 +237,8 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
 
             const [x, y] = await middle(card('exceptions'));
             await path([x + 120, y], [x - 160, y]);
-            await until('a swipe turns the screen', async () => /екран 2/.test(await page.textContent('[data-part="place"]')));
+            // An instant swipe of the emulation may fly over one screen.
+            await until('a swipe turns the screen', async () => /екран [23]/.test(await page.textContent('[data-part="place"]')));
             await page.click(key('finish'));
             await until('the set is saved', () => crm.sets.length === 1);
             assert.equal(saved(crm).overview[0], 'tasks');

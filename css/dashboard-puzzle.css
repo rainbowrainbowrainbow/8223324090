@@ -205,6 +205,9 @@ body[data-crm-page="dashboard"]:has(.puzzle:not([hidden])) .main-app { min-heigh
 .pz-piece[data-shape="s"] .pz-message > span { display: none; }
 .pz-piece[data-shape="s"] .pz-message > :is(b, svg) { grid-row: 1; }
 .pz-piece[data-shape="s"] .pz-message > svg { width: 20px; }
+.pz-piece[data-shape="s"] .pz-message.is-error { gap: 3px; }
+.pz-piece[data-shape="s"] .pz-message.is-error > svg { display: none; }
+.pz-piece[data-shape="s"] .pz-message.is-error > b { grid-column: 1 / -1; }
 .puzzle .pz-piece[data-shape="s"] .pz-message .pz-button { grid-area: 2 / 1 / 3 / -1; margin: 0; padding: 0 12px; font-size: 13px; }
 .pz-piece[data-shape="m"] :is(.pz-steps, .pz-week) { margin-top: auto; }
 
@@ -217,11 +220,14 @@ body[data-crm-page="dashboard"]:has(.puzzle:not([hidden])) .main-app { min-heigh
     .pz-rows small { max-width: none; text-align: start; }
 }
 @container (max-height: 140px) {
-    .pz-piece[data-shape="m"] .pz-week span,
+    .pz-piece[data-shape="m"] .pz-week span { display: none; }
+}
+@container (max-width: 145px) and (max-height: 140px) {
     .pz-piece[data-shape="s"] .pz-message.is-error > b { display: none; }
+    .pz-piece[data-shape="s"] .pz-message.is-error > svg { display: block; }
 }
 @container (max-height: 126px) {
-    .pz-piece[data-shape="m"] .pz-week { display: none; }
+    .pz-piece[data-shape="m"] :is(.pz-week, .is-error > span) { display: none; }
     .puzzle .pz-piece[data-shape="s"] .pz-head > * { min-height: 34px; }
     .pz-piece[data-shape="s"] .pz-content { padding-bottom: 8px; }
     .pz-piece[data-shape="s"] .pz-number b { max-height: 30px; font-size: clamp(13px, calc((100cqi - 24px) * 1.6 / var(--pz-length)), 26px); }

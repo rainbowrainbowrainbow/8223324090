@@ -19,6 +19,7 @@ const { dismissPushBanner } = require('../helpers/push-banner');
 const requirePlaywright = require('../helpers/playwright');
 const { placeActors } = require('../helpers/two-companies');
 const { todayKyivDate } = require('../../services/taskScheduling');
+const { trackPageErrors } = require('./page-error-tracker');
 
 const ENGINE = process.env.AGENT_WORK_ENGINE === 'webkit' ? 'webkit' : 'chromium';
 const OUTPUT = process.env.AGENT_WORK_SHOT_DIR || path.resolve(__dirname, '../../output/agent-work', ENGINE);
@@ -62,7 +63,7 @@ async function run() {
     };
 
     const browser = await requirePlaywright()[ENGINE].launch({ headless: true });
-    const errors = [];
+    const errors = [];  // [who and how wide, what the page has reported]
     const pages = [];
     const open = async (actor, address, size, { dark = false, calm = false } = {}) => {
         const context = await browser.newContext({ locale: 'uk-UA', timezoneId: 'Europe/Kyiv', viewport: { width: size.width, height: size.height }, hasTouch: size.mobile, isMobile: size.mobile,
@@ -79,7 +80,7 @@ async function run() {
         const page = await context.newPage();
         pages.push([`${actor.role}-${size.width}`, page]);
         page.setDefaultTimeout(15000);
-        page.on('pageerror', error => errors.push(`${actor.role} ${page.url()}: ${error.message}`));
+        errors.push([`${actor.role}-${size.width}`, trackPageErrors(page, { origin: f.origin })]);
         await page.goto(f.origin + address, { waitUntil: 'domcontentloaded' });
         return page;
     };
@@ -516,7 +517,10 @@ async function run() {
         await shot(after, '24-off-again-1280');
         pass('«Спинити», and off again: the chat is as it was');
 
-        assert.deepEqual(errors, [], 'no errors on the pages');
+        // WebKit also reports requests that this test has cancelled by leaving a page; they are named and not counted.
+        const cancelled = errors.flatMap(([, tracker]) => tracker.tolerated());
+        if (cancelled.length) console.log(`Cancelled by leaving the page: ${cancelled.map(url => new URL(url).pathname).join(', ')}`);
+        assert.deepEqual(errors.flatMap(([name, tracker]) => tracker.unexpected().map(text => `${name}: ${text}`)), [], 'no errors on the pages');
     } catch (error) {
         for (const [name, page] of pages) if (!page.isClosed()) await page.screenshot({ path: path.join(OUTPUT, 'failed-' + name + '.png') }).catch(() => {});
         throw error;

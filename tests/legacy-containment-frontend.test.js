@@ -121,6 +121,39 @@ test('warehouse ignores a stale list response after changing business', async ()
     } finally { h.close(); }
 });
 
+test('a finished purchase made by the old rules is only read, an open one keeps its buttons, a refused tick is said', async () => {
+    const h = await warehouseActionsSetup();
+    try {
+        const { w } = h;
+        const el = id => w.document.getElementById(id);
+        const said = [];
+        w.canAccess = () => true;
+        w.showNotification = text => said.push(text);
+        const show = async status => {
+            w.apiGetProcurementList = async () => ({ id: 1, title: 'Synthetic', departmentLabel: 'Synthetic', status, statusLabel: status, requiresApproval: false, items: [
+                { id: 2, name: 'Synthetic linked', quantity: 3, unit: 'шт', receivedQuantity: 1, warehouseStockId: 5, estimatedPrice: 10, isPurchased: false },
+                { id: 3, name: 'Synthetic manual', quantity: 1, unit: 'шт', triggerSource: 'manual', isPurchased: true }
+            ] });
+            await w.openProcDetail(1);
+            return [el('procDetailItems').querySelectorAll('button, input:not([disabled])').length, el('procOrder').hidden, el('procAddItem').hidden, el('procCompleteBtn').style.display];
+        };
+        assert.deepEqual(await show('delivered'), [0, false, true, 'none']);
+        assert.match(el('procOrder').textContent, /Закупівлю вже отримано, змінити її не можна/);
+        assert.deepEqual(await show('cancelled'), [0, false, true, 'none']);
+        assert.match(el('procOrder').textContent, /Закупівлю скасовано/);
+        // Two ticks, a receipt, a choice of an item and two removals.
+        assert.deepEqual(await show('in_progress'), [6, true, false, '']);
+        for (const answer of [{ success: false, error: 'Synthetic refusal' }, null]) {
+            w.apiUpdateProcurementItem = w.apiDeleteProcurementItem = async () => answer;
+            el('procDetailItems').querySelector('input').checked = true;
+            await w.toggleProcItem(1, 2, true);
+            assert.equal(el('procDetailItems').querySelector('input').checked, false, 'the tick shows what is saved');
+            await w.removeProcItem(1, 2);
+        }
+        assert.deepEqual(said, ['Synthetic refusal', 'Synthetic refusal', 'Немає відповіді від сервера. Перевірте закупівлю й повторіть.', 'Немає відповіді від сервера. Перевірте закупівлю й повторіть.']);
+    } finally { h.close(); }
+});
+
 async function chatActionsSetup() {
     const h = await setup(read('chat.html'));
     const w = h.w;

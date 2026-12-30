@@ -364,8 +364,19 @@ test('purchases: draft, approval, order and receipt', { skip: !enabled }, async 
         assert.deepEqual([(await order(old.id)).state, (await list(old.id)).state], ['free', 'free']);
         assert.deepEqual(code(await request(old.id)), [409, 'approval_not_needed']);
         ok(await api(manager, 'PUT', '/api/procurement/' + old.id, { status: 'approved' }));
+        ok(await api(manager, 'POST', `/api/procurement/${old.id}/items`, { name: 'Ще рядок', quantity: 1, estimatedPrice: 5 }), 201);
         ok(await receive(old.id, item, 5));
+        ok(await api(manager, 'POST', `/api/procurement/${old.id}/complete`));
         assert.equal((await list(old.id)).status, 'delivered');
+        // A finished one is closed for everybody, so nothing is bought through it past the approval.
+        const shelf = (await one('SELECT quantity FROM warehouse_stock WHERE id = $1', [slippers.id])).quantity;
+        for (const person of [manager, root]) assert.deepEqual(code(await api(person, 'POST', `/api/procurement/${old.id}/items`, { name: 'Капці', quantity: 1000, estimatedPrice: 999, warehouseStockId: slippers.id })), [409, 'purchase_delivered']);
+        assert.deepEqual(code(await api(root, 'PUT', `/api/procurement/${old.id}/items/${item.id}`, { quantity: 1000 })), [409, 'purchase_delivered']);
+        const dropped = await one("INSERT INTO procurement_lists (title, status) VALUES ('Давня скасована Z4', 'cancelled') RETURNING id");
+        const line = await one("INSERT INTO procurement_items (list_id, warehouse_stock_id, name, quantity, unit, estimated_price) VALUES ($1, $2, 'Капці', 5, 'пара', 10) RETURNING id", [dropped.id, slippers.id]);
+        assert.deepEqual(code(await receive(dropped.id, line, 5)), [409, 'purchase_cancelled']);
+        assert.deepEqual(code(await api(root, 'PUT', '/api/procurement/' + dropped.id, { status: 'draft' })), [409, 'purchase_cancelled']);
+        assert.equal((await one('SELECT quantity FROM warehouse_stock WHERE id = $1', [slippers.id])).quantity, shelf);
         assert.equal(await count('procurement_journal WHERE procurement_list_id = $1', [old.id]), 0);
     });
 });

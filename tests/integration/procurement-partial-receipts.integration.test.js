@@ -28,7 +28,7 @@ test('procurement receipts, item edits and delivery agree on stock and actual to
             }
         });
         const result = await response.json();
-        assert.equal(response.status, code, method + ' ' + path + ' returned ' + response.status);
+        assert.ok([].concat(code).includes(response.status), method + ' ' + path + ' returned ' + response.status);
         return result;
     }
 
@@ -134,20 +134,33 @@ test('procurement receipts, item edits and delivery agree on stock and actual to
         });
     });
 
-    await t.test('increasing a delivered order reopens only the difference', async () => {
+    // Decided on 2026-12-30: a received or cancelled purchase is history, more goods are a new purchase.
+    await t.test('a delivered or cancelled order takes no change, no line and no goods', async () => {
         const parent = await list();
         const item = await add(parent, 3);
         await receive(item, 1);
-        await receive(item, 2);
-        await call('PUT', item, { quantity: 5 });
-        const open = await state(item);
-        assert.equal(open.status, 'in_progress');
-        assert.equal(open.checked, false);
-        assert.equal(open.amount, 30);
-        assert.equal((await complete(parent)).restockedCount, 1);
-        assert.deepEqual(await state(item), {
-            ...open, status: 'delivered', checked: true, stock: 5, received: 5, amount: 50, history: 5, moves: 3
-        });
+        const key = randomUUID();
+        await receive(item, 2, key);
+        const done = await state(item);
+        assert.deepEqual([done.status, done.received, done.moves], ['delivered', 3, 2]);
+        const attempts = [['PUT', item, { quantity: 5 }], ['PUT', item, { isPurchased: false }], ['PUT', item, { actualPrice: 1 }], ['PUT', item, { note: 'QA' }], ['DELETE', item],
+            ['POST', parent + '/items', { name: 'QA', quantity: 1, estimatedPrice: 999 }], ['POST', item + '/receive', { receivedQty: 1 }],
+            ['PUT', parent, { title: 'QA' }], ['PUT', parent, { notes: 'QA' }], ['PUT', parent, { status: 'in_progress' }], ['PUT', parent, { status: 'draft' }]];
+        for (const [method, path, body] of [...attempts, ['DELETE', parent]]) await call(method, path, body, 409);
+        // What was already done answers as before: a second press of the same thing is not a change.
+        assert.equal((await receive(item, 2, key)).replayed, true);
+        assert.equal((await complete(parent)).restockedCount, 0);
+        await call('PUT', parent, { status: 'delivered' });
+        assert.deepEqual(await state(item), done);
+
+        const dropped = await list();
+        const line = await add(dropped, 3);
+        const before = await state(line);
+        await call('DELETE', dropped);
+        await call('DELETE', dropped);
+        for (const [method, path, body] of attempts) await call(method, path.replace(item, line).replace(parent, dropped), body, 409);
+        await complete(dropped, 409);
+        assert.deepEqual(await state(line), { ...before, status: 'cancelled' });
     });
 
     await t.test('reducing to received quantity settles without another movement', async () => {
@@ -184,19 +197,18 @@ test('procurement receipts, item edits and delivery agree on stock and actual to
         const item = await add(parent, 3);
         await receive(item, 1);
         await check(item);
-        await Promise.all([complete(parent), call('PUT', item, { quantity: 5 })]);
+        // The edit came first and its two pieces arrived too, or the purchase was already closed for it.
+        await Promise.all([complete(parent), call('PUT', item, { quantity: 5 }, [200, 409])]);
         const row = await state(item);
         assert.ok([3, 5].includes(row.received));
         assert.equal(row.amount, row.received * 10);
         assert.equal(row.history, row.received);
         assert.equal(row.stock, row.received);
-        assert.equal(row.status === 'delivered', row.received === 5);
-        await complete(parent);
-        const final = await state(item);
-        assert.equal(final.amount, 50);
-        assert.equal(final.stock, 5);
-        assert.equal(final.history, 5);
-        assert.equal(final.status, 'delivered');
+        assert.equal(row.status, 'delivered');
+        const { rows: [{ quantity }] } = await pool.query('SELECT quantity FROM procurement_items WHERE id = $1', [item.split('/').pop()]);
+        assert.equal(quantity, row.received);
+        assert.equal((await complete(parent)).restockedCount, 0);
+        assert.deepEqual(await state(item), row);
     });
 
     await t.test('failure on the last receipt rolls back the checked first line', async () => {

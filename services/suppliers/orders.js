@@ -317,17 +317,24 @@ async function placeOrder(client, { listId, body = {}, actor }) {
 
 const approvalRequired = () => new SupplierError(409, 'approval_required', 'Спершу закупівлю має погодити відповідальна людина, а потім її треба позначити як замовлену.');
 
+/** What was received or cancelled is history, also when it was bought by the old rules: nobody adds to it, changes it or brings it back. */
+const isClosed = list => ['delivered', 'cancelled'].includes(list.status);
+
+function assertLive(list) {
+    if (list.status === 'cancelled') throw new SupplierError(409, 'purchase_cancelled', 'Цю закупівлю скасовано, змінити її не можна. Щоб купити ще, створіть нову.');
+    if (list.status === 'delivered') throw new SupplierError(409, 'purchase_delivered', 'Цю закупівлю вже отримано, змінити чи скасувати її не можна. Щоб докупити, створіть нову.');
+}
+
 /** Goods are taken only by an order that somebody has allowed. */
 function assertMayReceive(list) {
-    if (!list.requires_approval) return;
-    if (list.status === 'cancelled') throw new SupplierError(409, 'purchase_cancelled', 'Цю закупівлю скасовано.');
-    if (!list.ordered_at) throw approvalRequired();
+    assertLive(list);
+    if (list.requires_approval && !list.ordered_at) throw approvalRequired();
 }
 
 /** `spends`: marks a line as bought or paid. `material`: changes what was approved, except a smaller quantity. */
-function assertMayEdit(list, { spends = false, material = false }) {
+function assertMayEdit(list, { spends = false, material = false } = {}) {
+    assertLive(list);
     if (!list.requires_approval) return;
-    if (list.status === 'cancelled') throw new SupplierError(409, 'purchase_cancelled', 'Цю закупівлю скасовано.');
     if (!list.ordered_at) {
         if (spends) throw approvalRequired();
         return;
@@ -337,13 +344,9 @@ function assertMayEdit(list, { spends = false, material = false }) {
 
 /** «Затверджено», «Закуплено» and «Доставлено» come from an approval, an order and a receipt, never from a list of statuses. */
 function assertMaySetStatus(list, status) {
-    if (!list.requires_approval || !status || status === list.status) return;
-    // Its need may already have another purchase.
-    if (list.status === 'cancelled') throw new SupplierError(409, 'purchase_cancelled', 'Цю закупівлю скасовано. Підготуйте нову.');
-    if (status === 'cancelled') {
-        if (list.status === 'delivered') throw new SupplierError(409, 'purchase_delivered', 'Цю закупівлю вже отримано, скасувати її не можна.');
-        return;
-    }
+    if (!status || status === list.status) return;
+    assertLive(list);
+    if (!list.requires_approval || status === 'cancelled') return;
     if (list.ordered_at ? ['in_progress', 'purchased', 'delivered'].includes(status) : status === 'draft') return;
     if (list.ordered_at) throw new SupplierError(409, 'purchase_ordered', 'Це вже замовлено. Закупівлю можна отримати або скасувати.');
     throw approvalRequired();
@@ -427,6 +430,6 @@ async function readOrder(db, listId) {
 }
 
 module.exports = {
-    afterCancel, afterReceipt, assertMayEdit, assertMayReceive, assertMaySetStatus, changed, decide, loadPurchase, lockPurchase, noteReceipt, placeOrder, prepareDraft,
+    afterCancel, afterReceipt, assertMayEdit, assertMayReceive, assertMaySetStatus, changed, decide, isClosed, loadPurchase, lockPurchase, noteReceipt, placeOrder, prepareDraft,
     readOrder, requestApproval, withdraw
 };

@@ -27,6 +27,8 @@
         reject: { path: 'decision', done: 'Відхилено', failed: 'Рішення не збережено.' },
         place: { path: 'place', done: 'Позначено як замовлене', failed: 'Закупівлю не позначено.' }
     };
+    // A purchase made by the old rules has no block of its own, but a finished one says why nothing can be changed in it.
+    const CLOSED = { delivered: 'Закупівлю вже отримано, змінити її не можна. Щоб докупити, створіть нову.', cancelled: 'Закупівлю скасовано, змінити її не можна. Щоб купити ще, створіть нову.' };
     let order = null;
     let rights = {};
     let shownId = null;
@@ -256,7 +258,10 @@
         for (const id of ['procOrder', 'procOrderStep']) el(id).hidden = !own;
         if (!own) {
             order = shownId = null;
-            el('procAddItem').hidden = false;
+            const closed = CLOSED[detail.status];
+            el('procOrder').hidden = !closed;
+            el('procOrder').innerHTML = closed ? `<p class="po-state po-state--${page().esc(detail.status)}" role="status">${closed}</p>` : '';
+            el('procAddItem').hidden = Boolean(closed);
             el('procCancelBtn').hidden = true;
             el('procCompleteBtn').textContent = 'Закупити все';
             return;

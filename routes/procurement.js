@@ -442,8 +442,14 @@ router.put('/:id', async (req, res) => {
         const locked = await orders.lockPurchase(client, id);
         orders.assertMaySetStatus(locked, status);
         const movesSupplier = contractorId !== undefined && toOptionalInt(contractorId) !== locked.contractor_id;
-        if (movesSupplier) orders.assertMayEdit(locked, { material: true });
+        const edits = [title, department, plannedDate, assignedTo, notes, targetLocationId, contractorId, source].some(value => value !== undefined);
+        if (edits) orders.assertMayEdit(locked, { material: movesSupplier });
         const cur = (await client.query('SELECT * FROM procurement_lists WHERE id = $1', [id])).rows[0];
+        if (orders.isClosed(locked)) {
+            // The same status once more, for example a second press: nothing to write.
+            await client.query('COMMIT');
+            return res.json({ success: true, list: mapListRow(cur) });
+        }
         if (targetLocationId !== undefined) await assertParkNumbers(client, { locations: [toOptionalInt(targetLocationId)] });
         if (status === 'delivered') {
             const pending = await client.query(
@@ -741,6 +747,10 @@ router.post('/:id/complete', requireProcurementRevenue, async (req, res) => {
         await client.query('BEGIN');
 
         const list = await orders.lockPurchase(client, id);
+        if (list.status === 'delivered') {
+            await client.query('COMMIT');
+            return res.json({ success: true, restockedCount: 0 });
+        }
         orders.assertMayReceive(list);
 
         // A manual purchase without a stock link counts towards the purchase total only.

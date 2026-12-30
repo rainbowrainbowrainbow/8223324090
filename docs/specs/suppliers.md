@@ -77,7 +77,10 @@ API: `POST /api/contractors/:id/offers`, `…/offers/:offerId/withdraw`, `GET �
 **One purchase.** «Підготувати замовлення» in the comparison makes a draft purchase (`procurement_lists`, 561) of the need. A need has one live
 purchase: a second press finds it, another offer replaces the terms inside it after a question, a newer price of the same supplier just does.
 A purchase made by hand, by «Авто з нестач» or by the kitchen goes the same way. Purchases that existed before keep `requires_approval = false`,
-their old window and their old rules.
+their old window and, while they are open, their old rules.
+
+**A finished purchase is history** (decided on 2026-12-30 by the coordinator, the owner may change it). `delivered` or `cancelled`, also made by the
+old rules: no new lines, edits, receipts or another status, 409 `purchase_delivered` / `purchase_cancelled`; its window is only read. The data stays as it is.
 
 `draft → waiting → approved → ordered → partial → delivered`, and aside `rejected`, `changed`, `expired`, `cancelled` (`purchaseState.js`).
 
@@ -96,7 +99,8 @@ their old window and their old rules.
 transaction; a second press changes nothing. Nothing here writes to a supplier or pays. After it only a smaller quantity may be set.
 
 **Receipt.** In parts, with the price on the invoice, under an `operationId`: a repeated press or a lost answer counts once, another tab is told what is
-left. A dearer invoice is not blocked, it is shown. «Решти не буде» closes a line. When nothing more is expected, the need closes. A service has no stock row.
+left. A line that has its item or supplier takes no other one (409 `other_item`, `other_supplier`). A dearer invoice is not blocked, it is shown: sums are
+counted from every part in the story, not from the last price. «Решти не буде» closes a line. When nothing more is expected, the need closes. A service has no stock row.
 
 API: `POST /api/procurement/needs/:id/draft`, `GET /api/procurement/orders/:id`, `POST …/:id/request`, `…/decision`, `…/place`; the receipt, edits and
 cancelling go through the old `/api/procurement/:id` routes, which ask `services/suppliers/orders.js` first. The screen is `js/procurement-orders.js`.

@@ -1698,8 +1698,10 @@ async function openProcDetail(listId) {
 
 function renderProcDetailItems(items) {
     const container = document.getElementById('procDetailItems');
+    // What was received or cancelled is only read (the server refuses it too).
+    const closed = ['delivered', 'cancelled'].includes(currentProcDetail?.status);
     if (items.length === 0) {
-        container.innerHTML = '<div style="padding:20px;text-align:center;color:var(--gray-400);">Додайте позиції нижче</div>';
+        container.innerHTML = `<div style="padding:20px;text-align:center;color:var(--gray-400);">${closed ? 'Позицій немає' : 'Додайте позиції нижче'}</div>`;
         return;
     }
 
@@ -1712,13 +1714,13 @@ function renderProcDetailItems(items) {
         const pending = linked && received < Number(item.quantity);
         const nameClass = item.isPurchased && !pending ? 'proc-item-purchased' : '';
 
-        const choice = manual && canViewProcurementRevenue() ? `
+        const choice = manual && !closed && canViewProcurementRevenue() ? `
             <div style="flex-basis:100%;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                 <small>Без складу</small>
                 <button type="button" class="btn-page-secondary" onclick="chooseProcStock(${item.id}, this)">Обрати товар</button>
             </div>` : '';
         return `<div class="proc-item-row" ${choice ? 'style="flex-wrap:wrap"' : ''}>
-            <input type="checkbox" class="proc-item-check" ${item.isPurchased ? 'checked' : ''}
+            <input type="checkbox" class="proc-item-check" ${item.isPurchased ? 'checked' : ''} ${closed ? 'disabled' : ''}
                    onchange="toggleProcItem(${currentProcListId}, ${item.id}, this.checked)">
             <span class="proc-item-name">
                 <span class="${nameClass}">${escapeHtml(item.name)}</span>
@@ -1729,8 +1731,8 @@ function renderProcDetailItems(items) {
             ${item.contractorName ? `<span class="wh-owner-badge">${escapeHtml(item.contractorName)}</span>` : ''}
             ${priceFmt ? `<span>План ${priceFmt}</span>` : ''}
             ${item.contractorId || currentProcDetail?.contractorId ? `<button class="wh-btn" onclick="openProcItemContractorCard(${item.id})" title="Написати постачальнику" style="width:28px;height:28px;font-size:12px;">🤝</button>` : ''}
-            ${manual ? '' : `<button class="wh-btn restock" onclick="receiveProcItem(${item.id})" title="Оприбуткувати" style="width:28px;height:28px;font-size:12px;">↧</button>`}
-            <button class="wh-btn danger" onclick="removeProcItem(${currentProcListId}, ${item.id})" title="Видалити" style="width:28px;height:28px;font-size:12px;">✕</button>
+            ${manual || closed ? '' : `<button class="wh-btn restock" onclick="receiveProcItem(${item.id})" title="Оприбуткувати" style="width:28px;height:28px;font-size:12px;">↧</button>`}
+            ${closed ? '' : `<button class="wh-btn danger" onclick="removeProcItem(${currentProcListId}, ${item.id})" title="Видалити" style="width:28px;height:28px;font-size:12px;">✕</button>`}
             ${choice}
         </div>`;
     }).join('');
@@ -1783,24 +1785,22 @@ async function addProcItem() {
     }
 }
 
+/** A refused change is said, and the window shows the purchase as it really is. */
+function noteProcItemRefusal(result) {
+    if (!result?.success) showNotification(result?.error || 'Немає відповіді від сервера. Перевірте закупівлю й повторіть.', 'error');
+}
+
 async function toggleProcItem(listId, itemId, checked) {
     if (!guardProcurementRevenueMutation()) return;
-    try {
-        await apiUpdateProcurementItem(listId, itemId, { isPurchased: checked });
-    } catch (e) {
-        showNotification('Помилка оновлення: ' + e.message, 'error');
-        await openProcDetail(listId);
-    }
+    const result = await apiUpdateProcurementItem(listId, itemId, { isPurchased: checked });
+    noteProcItemRefusal(result);
+    if (!result?.success) await openProcDetail(listId);
 }
 
 async function removeProcItem(listId, itemId) {
     if (!guardProcurementRevenueMutation()) return;
-    try {
-        await apiDeleteProcurementItem(listId, itemId);
-        await openProcDetail(listId);
-    } catch (e) {
-        showNotification('Помилка видалення: ' + e.message, 'error');
-    }
+    noteProcItemRefusal(await apiDeleteProcurementItem(listId, itemId));
+    await openProcDetail(listId);
 }
 
 const receiptRequests = new Set();

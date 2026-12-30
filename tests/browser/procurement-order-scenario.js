@@ -159,7 +159,7 @@ async function orderAndReceipt(h, { cards, stock, needId }) {
     await manager.getByRole('button', { name: 'Прийняти на склад' }).click();
     await inState(manager, 'delivered');
     assert.equal(await onShelf(), before + 40);
-    assert.match(await words(manager.locator('#procOrder')), /погодили 30 ₴, а прийняли по 31,50 ₴/);
+    assert.match(await words(manager.locator('#procOrder')), /погодили 30 ₴, а 25 пар прийняли по 31,50 ₴/);
     await manager.locator('#procOrderStep .sup-history summary').click();
     const story = await words(manager.locator('#procOrderStep .sup-history'));
     for (const part of ['Отримано: Капці одноразові 25–30 см, 25 пар', 'Позначено як замовлене', 'Відхилено', 'Погодження скасовано', 'Підготовлено чернетку: Лінія догляду, 40 пар']) assert.ok(story.includes(part), part + ' | ' + story);

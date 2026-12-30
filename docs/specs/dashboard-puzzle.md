@@ -1,7 +1,7 @@
 # Dashboard «Пазл»
 
 Everybody puts together a compact working desk and sees at once what needs a decision.
-The look is chosen by the owner from three concepts; until then only the parts that do not depend on it are written.
+The look is «Мозаїка», chosen by the owner on 2026-12-30 from three concepts: pieces of four sizes that fill the screen without gaps.
 
 ## Pages
 
@@ -11,6 +11,22 @@ The look is chosen by the owner from three concepts; until then only the parts t
 - A person who has saved nothing sees the starting pages. They follow the rights of the person, not a list of roles: a card that
   may not be opened is skipped, «Команда» and «Бізнес» exist only with two cards about their subject.
 - `js/dashboard-pages-model.js` is the one description of a set for the server and the browser.
+
+## Look
+
+- A page is a row of screens as high as the window: 6×4 cells on a big monitor, 4×4 on a tablet, 2×4 on a phone (2×6 on a tall
+  one, 4×2 lying). What has no place goes to the next screen; nothing scrolls endlessly. `js/dashboard-mosaic.js` places the
+  pieces in the person's own order and is used on the server too: a starting page fills exactly one screen of a big monitor.
+- Sizes: `s` one number, `m` a number and a row, `l` a card, `x` a wide card. On a narrow screen a piece never gets wider than it.
+- Nothing is cut: where there is less room, a part goes away whole, a hidden row is counted in the title («ще 4»), a long
+  sum gets smaller. Everything that is tapped is at least 44 px high.
+- Screens turn by a swipe, the arrows below, the keys and the tabs. «Назад» and a reload return to the same screen. A swipe opens
+  the screen it stops at; our own smooth turning is finished even when a loaded phone pauses in the middle.
+- Arranging needs no mouse: pick a piece by a tap or from the keyboard, move it by «Раніше» / «Далі» or the arrows, also over
+  the edge to the neighbour page, choose the size by buttons, `Delete` removes, `Escape` finishes. Dragging works by a mouse and a finger.
+- The old dashboard stays the default. «Спробувати «Пазл»» opens the new one, «Старий дашборд» brings the old one back at once.
+
+Files: `js/dashboard-puzzle.js` (the page), `js/dashboard-puzzle-cards.js` (what a card says), `css/dashboard-puzzle.css`.
 
 ## Storage
 
@@ -41,6 +57,7 @@ The look is chosen by the owner from three concepts; until then only the parts t
 
 - A set holds only names and places of cards. Every number comes from its own address with its own right.
 - A card whose right was taken away stays in its place and says «Немає доступу». It is not offered in the catalogue.
+- A card is offered only where the business keeps such data: leads and tasks need their module, marks of arrival exist in the park.
 
 ## Data of the cards
 
@@ -67,7 +84,10 @@ New page rights, new calculations, changes in HR, links between journals by a na
 
 ## Checks
 
-`npm run test:integration:dashboard-pages` (disposable database), `node --test tests/dashboard-pages.test.js
-tests/dashboard-pages-store.test.js tests/dashboard-attendance.test.js tests/dashboard-widgets-ui.test.js tests/dashboard-task-drilldown.test.js
-tests/dashboard-leads-drilldown.test.js`, in a browser `node --test tests/browser/dashboard-task-filters.test.cjs
-tests/browser/dashboard-lead-filters.test.cjs`.
+- `node --test tests/dashboard-pages.test.js tests/dashboard-pages-store.test.js tests/dashboard-mosaic.test.js
+  tests/dashboard-puzzle-cards.test.js tests/dashboard-attendance.test.js tests/dashboard-widgets-ui.test.js
+  tests/dashboard-task-drilldown.test.js tests/dashboard-leads-drilldown.test.js`
+- With a disposable database: `npm run test:integration:dashboard-pages`.
+- In a browser with an invented CRM: `npm run test:browser:dashboard-puzzle` (every card in every size on 11 gadgets, both engines;
+  an absent engine is skipped), `node --test tests/browser/dashboard-task-filters.test.cjs tests/browser/dashboard-lead-filters.test.cjs`.
+- In a browser with the real app and a disposable database: `npm run test:browser:dashboard-puzzle:isolated`.

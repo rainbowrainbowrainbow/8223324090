@@ -229,6 +229,30 @@ async function electrician(h) {
     return said;
 }
 
+/** An empty shelf is easier to show than to describe: a photo without a word is enough for a need, and has its state under it. */
+async function photoWithoutWords(h, { stock }) {
+    const { actor, shot, fits, pass, one, api } = h;
+    const said = Number((await api(actor('reception'), 'POST', `/api/chat/channels/${h.general.id}/messages`, { content: '📷 Фото' })).data.id);
+    await one('UPDATE chat_messages SET metadata = $2 WHERE id = $1 RETURNING id', [said, { file: { type: 'image', url: '/images/empty-state.png', name: 'polytsia.png' } }]);
+    const reception = await chatOf(h, actor('reception'), 'phone');
+    const manager = await chatOf(h, actor('manager'), 'desktop');
+    await message(manager, said).locator('.chat-attached-image').click({ button: 'right' });
+    await manager.locator('#chatContextMenu [data-action="purchase-need"]').click();
+    await manager.locator('#needFormDialog[open] #needFormSource', { hasText: 'Фото' }).waitFor();
+    await manager.context().close();
+    assert.equal((await api(actor('manager'), 'POST', '/api/procurement/needs', { stockItemId: stock.id, quantity: 10, source: { kind: 'chat', messageId: said } })).status, 201);
+    for (const reload of [false, true]) {
+        if (reload) await reception.reload();
+        await saysUnder(reception, said, 'Записано, шукаємо постачальника');
+        const [photo, title, frame] = await Promise.all(['.chat-attached-image', '[data-record-card] strong', '.chat-bubble'].map(part => message(reception, said).locator(part).boundingBox()));
+        assert.ok(title.y >= photo.y + photo.height && title.x >= frame.x + 8 && title.x + title.width <= frame.x + frame.width - 8, 'under the photo and inside the frame');
+        await fits(reception, `.chat-message[data-message-id="${said}"] [data-record-card]`, 'card under a photo');
+        await shot(reception, '59-chat-photo-phone' + (reload ? '-again' : ''));
+    }
+    await reception.context().close();
+    pass('photo: a picture without words gives a need, its state comes under the picture at once and stays after a reload');
+}
+
 async function everySize(h, { said, service }) {
     const { root, shot, fits, pass, api, actor } = h;
     const fresh = Number((await api(actor('reception'), 'POST', `/api/chat/channels/${h.general.id}/messages`, { content: 'Немає рушників для рук, залишилось 2 упаковки' })).data.id);
@@ -265,7 +289,9 @@ async function run() {
         await seedOffers(h, seeded);
         const begun = await fromWordsToNeed(h, seeded);
         await fromNeedToShelf(h, seeded, begun);
-        await everySize(h, { said: begun.said, service: await electrician(h) });
+        const service = await electrician(h);
+        await photoWithoutWords(h, seeded);
+        await everySize(h, { said: begun.said, service });
         assert.deepEqual(h.errors, [], 'no errors of the page');
         failed = false;
     } finally { await h.finish(failed); }

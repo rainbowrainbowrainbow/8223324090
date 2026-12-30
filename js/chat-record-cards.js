@@ -15,6 +15,7 @@
     var BASE = '/api/chat-cards/records';
     var BATCH = 50;
     var RETRY_MS = [2000, 5000, 15000, 30000];
+    var ADDED = '.chat-link-preview, .guardian-action-buttons, .chat-thread-badge, .chat-reactions, .chat-msg-actions';
     // The neutral text of a card says the same as the card, so it is hidden under it. A person's own text stays.
     var TEXTS = { booking: 'Картка бронювання', customer: 'Картка клієнта', product: 'Картка товару', cleaning: 'Потрібне прибирання', event_feedback: 'Як пройшло свято?' };
     var OPEN_LABELS = { booking: 'Відкрити бронювання', customer: 'Відкрити клієнта', product: 'Відкрити товар' };
@@ -183,6 +184,7 @@
             var bubble = box.closest('.chat-message');
             var text = bubble && bubble.querySelector('.chat-bubble-content');
             if (text && text.textContent.trim() === TEXTS[state.view.kind]) bubble.classList.add('has-event-card');
+            if (bubble) bubble.classList.remove('media-only'); // a photo without words has no frame, a card needs one
             if (focused) {
                 var again = box.querySelector('[data-record-action="' + focused + '"]') || box.querySelector('a, button');
                 if (again) again.focus({ preventScroll: true });
@@ -202,7 +204,7 @@
         async function load() {
             timer = 0;
             if (loading) return;
-            var ids = Array.from(wanted).filter(function (id) { return boxesOf(id).length || textOf(id); }).slice(0, BATCH);
+            var ids = Array.from(wanted).filter(function (id) { return boxesOf(id).length || bubbleOf(id); }).slice(0, BATCH);
             if (!ids.length) { wanted.clear(); return; }
             ids.forEach(function (id) { wanted.delete(id); });
             loading = true;
@@ -247,16 +249,19 @@
             paint(id);
         }
 
-        function textOf(id) { return doc.querySelector('.chat-message[data-message-id="' + id + '"] .chat-bubble-content'); }
+        function bubbleOf(id) { return doc.querySelector('.chat-message[data-message-id="' + id + '"] .chat-bubble'); }
 
-        /** A message may get its card later: a booking number in it is found, a manager writes down what has to be bought. */
+        /**
+         * A message may get its card later: a booking number in it is found, a manager writes down what has to be bought.
+         * The card stands under what was said or shown (a photo comes without words), above what others added.
+         */
         function attach(id) {
-            var text = textOf(id);
-            if (!text) return;
+            var bubble = bubbleOf(id);
+            if (!bubble) return;
             var box = doc.createElement('div');
             box.className = 'chat-event-card';
             box.dataset.recordCard = id;
-            text.insertAdjacentElement('afterend', box);
+            bubble.insertBefore(box, bubble.querySelector(ADDED));
         }
 
         function visibleIds() {

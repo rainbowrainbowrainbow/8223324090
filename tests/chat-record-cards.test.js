@@ -64,7 +64,8 @@ test('«Прибрано» is one button, busy while it saves, and gone when the
 
 test('a page that slept asks about its messages: a card may have come meanwhile', async t => {
     const { JSDOM } = require('jsdom');
-    const dom = new JSDOM([11, 12, 13].map(id => `<div class="chat-message" data-message-id="${id}"><div class="chat-bubble-content">Слова ${id}</div></div>`).join('') + '<div class="chat-message" data-message-id="null"></div>');
+    const said = { 11: '<div class="chat-bubble-content">Слова</div>', 12: '<div class="chat-own-line"><div class="chat-bubble-content">Капці</div><span>14:00</span></div>', 13: '<div class="chat-file-attachment"></div>' };
+    const dom = new JSDOM(Object.keys(said).map(id => `<div class="chat-message" data-message-id="${id}"><div class="chat-bubble">${said[id]}<div class="chat-reactions"></div><div class="chat-msg-actions"></div></div></div>`).join('') + '<div class="chat-message" data-message-id="null"></div>');
     t.after(() => dom.window.close());
     const { document } = dom.window;
     const asked = [];
@@ -78,9 +79,13 @@ test('a page that slept asks about its messages: a card may have come meanwhile'
     await wake();
     assert.deepEqual([asked, document.querySelectorAll('[data-record-card]').length], [['11,12,13'], 0], 'an ordinary message stays ordinary');
     assert.equal(service.messageHtml({ id: 11, metadata: {} }), '', 'and gets no empty place when it is drawn again');
-    cards = [{ messageId: 12, kind: 'purchase_need', state: 'active', needs: [{ title: 'Капці', state: 'open', text: 'Записано' }] }];
+    cards = [12, 13].map(messageId => ({ messageId, kind: 'purchase_need', state: 'active', needs: [{ title: 'Капці', state: 'open', text: 'Записано' }] }));
     await wake();
-    assert.match(document.querySelector('[data-message-id="12"] [data-record-card="12"]').textContent, /Капці\s*Записано/);
+    for (const [id, above] of [[12, 'chat-own-line'], [13, 'chat-file-attachment']]) {
+        const box = document.querySelector(`[data-message-id="${id}"] [data-record-card="${id}"]`);
+        assert.match(box.textContent, /Капці\s*Записано/);
+        assert.deepEqual([box.previousElementSibling.className, box.nextElementSibling.className], [above, 'chat-reactions'], 'under the words, or the photo that came without any');
+    }
     await wake();
-    assert.equal(document.querySelectorAll('[data-record-card]').length, 1, 'one card, however often the page wakes');
+    assert.equal(document.querySelectorAll('[data-record-card]').length, 2, 'one card each, however often the page wakes');
 });

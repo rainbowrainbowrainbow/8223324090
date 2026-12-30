@@ -494,14 +494,18 @@ async function initDatabase() {
 async function generateBookingNumber(client) {
     const db = client || pool;
     const year = new Date().getFullYear();
-    const result = await db.query(
-        `INSERT INTO booking_counter (year, counter) VALUES ($1, 1)
-         ON CONFLICT (year) DO UPDATE SET counter = booking_counter.counter + 1
-         RETURNING counter`,
-        [year]
-    );
-    const num = result.rows[0].counter;
-    return `BK-${year}-${String(num).padStart(4, '0')}`;
+    for (;;) {
+        const result = await db.query(
+            `INSERT INTO booking_counter (year, counter) VALUES ($1, 1)
+             ON CONFLICT (year) DO UPDATE SET counter = booking_counter.counter + 1
+             RETURNING counter`,
+            [year]
+        );
+        const id = `BK-${year}-${String(result.rows[0].counter).padStart(4, '0')}`;
+        // A number that was once given past the counter is stepped over: otherwise it would refuse every next booking.
+        const taken = await db.query('SELECT 1 FROM bookings WHERE id = $1', [id]);
+        if (!taken.rows?.length) return id;
+    }
 }
 
 async function generateCertCode(client, prefix = 'CERT') {

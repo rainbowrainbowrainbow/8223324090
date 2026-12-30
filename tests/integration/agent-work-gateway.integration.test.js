@@ -117,6 +117,21 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         assert.deepEqual(own.grants, ['chat.read_source', 'tasks.read', 'tasks.move_due'].sort(), 'the usual actions of a role are cut to the rights of the owner');
     });
 
+    await t.test('a person gives away only a task they may change, and only to an agent that takes work from them', async () => {
+        const [personal, shared] = [await newAgent(people.manager), await newAgent(people.manager, { acceptsFrom: 'business' })];
+        const count = await taskCount();
+        await refused(give(people.waiter, personal), 'agent_not_found', 'a personal agent of somebody else');
+        await refused(give(people.waiter, { id: 2000000000 }), 'agent_not_found', 'the same answer as for no agent at all');
+        assert.equal(await taskCount(), count);
+        // The author sees the task they gave to somebody, but only that person or their manager decides who works on it.
+        const given = await f.addTask(people.otherManager, { author: people.manager });
+        assert.equal((await delegations.preview(db, { ...who(people.manager), source: { kind: 'task', id: given.id } })).task.id, given.id);
+        await refused(giveTask(people.manager, shared, given), 'task_forbidden');
+        await refused(giveTask(people.manager, shared, await f.addTask(people.otherManager)), 'task_not_found');
+        await refused(giveTask(people.director, shared, await f.addTask(people.manager, { visibility: 'private' })), 'task_not_found', 'a private task is closed for a director too');
+        assert.equal((await one('SELECT COUNT(*)::int AS n FROM ai_agent_delegations WHERE agent_id = ANY($1::int[])', [[personal.id, shared.id]])).n, 0);
+    });
+
     await t.test('no more than the owner: a right taken away is gone at the next step of the same run', async () => {
         const stock = await f.addStock('Рушники', 7);
         const agent = await newAgent(people.manager, { roleKey: 'stock' });
@@ -255,6 +270,15 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         for (const answer of answers) assert.doesNotMatch(withoutTimes(answer), /700|Чужа комора/);
         assert.deepEqual([await quantity(foreign), await quantity(own)], [700, 1], 'only the own record is changed, and only by the allowed step');
         assert.equal((await db.query("SELECT 1 FROM ai_agent_audit WHERE delegation_id = $1 AND decision = 'deny' AND code IN ('record_not_found', 'foreign_record')", [work.id])).rowCount, 7);
+
+        // A record that has no mark of its company may be touched only by an action written for this one company.
+        const unmarked = (key, businesses, extra = {}) => careless(key, false, { businesses, execute: async () => ({ summary: 'ok', data: {}, sources: [{ type: 'procurement_list', id: '5' }] }), ...extra });
+        const named = { resource: () => ({ type: 'procurement_list', id: '5' }) };
+        const lists = createRegistry([...builtIn, unmarked('lists.any', null), unmarked('lists.any_named', null, named), unmarked('lists.park', ['event_genix'], named)]);
+        const reader = await newAgent(both, { grants: ['tasks.read'] });
+        for (const key of ['lists.any', 'lists.any_named', 'lists.park']) await db.query('INSERT INTO ai_agent_grants (agent_id, action_key) VALUES ($1, $2)', [reader.id, key]);
+        await give(both, reader);
+        assert.deepEqual(codes(await attempt([['lists.any', {}], ['lists.any_named', {}], ['lists.park', {}]], { registry: lists })), ['foreign_record', 'record_not_found', 'ok']);
 
         // Purchases have no company mark, but the position they are for has one.
         const openItems = builtIn.find(action => action.key === 'procurement.open_items');
@@ -478,6 +502,17 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         for (const answer of answers.filter(item => item.status === 'rejected')) assert.equal(answer.reason.code, 'already_in_work');
         await decisions.stopWork(db, { ...who(people.director), id: works[0].delegation.id });
         assert.equal((await start(async () => assert.fail('a stopped work has started'))), 0);
+        // Somebody who does not see the task learns only that an agent is already on it: no number, no title.
+        const next = await f.say(people.waiter, chat, 'Треба поповнити рушники');
+        const take = (person, agent, key) => delegations.delegate(db, { ...who(person), agentId: agent.id, source: { kind: 'chat_message', id: next.id }, task: { title: 'Синтетична назва' }, idempotencyKey: key });
+        const taken = (await take(people.manager, first, 'n1')).delegation;
+        await assert.rejects(take(people.otherManager, second, 'n2'), error => {
+            assert.equal(error.code, 'already_in_work');
+            assert.doesNotMatch(JSON.stringify([error.message, error.details]), new RegExp(`${taken.taskId}|Синтетична`));
+            return true;
+        });
+        assert.deepEqual((await delegations.preview(db, { ...who(people.otherManager), source: { kind: 'chat_message', id: next.id } })).duplicate, { hidden: true });
+        await decisions.stopWork(db, { ...who(people.manager), id: taken.id });
     });
 
     await t.test('stop, pause, a change of rights and the common switch act in the middle of a run', async () => {
@@ -643,6 +678,9 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         ]) await refused(spend(asked, change), code, JSON.stringify(change));
         assert.equal((await spend(asked)).state, 'used', 'none of the refusals has spent it');
         await refused(spend(asked), 'approval_used');
+        const late = await given();
+        await db.query("UPDATE action_approvals SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [late.id]);
+        await refused(spend(late), 'approval_expired', 'a «yes» of yesterday');
         // Two orders at the same moment: one of them gets it.
         const next = await given();
         const race = await Promise.allSettled([spend(next), spend(next)]);
@@ -850,6 +888,14 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         assert.deepEqual(codes(passed), ['ok', 'ok', 'ok', 'ok', 'too_deep']);
         assert.deepEqual((await db.query('SELECT depth FROM ai_agent_delegations WHERE root_task_id = $1 ORDER BY depth', [deep.taskId])).rows.map(row => row.depth), [0, 1, 2, 3, 4]);
         assert.equal((await workRow(deep.id)).state, 'ready_for_review', 'the refusal comes back up the line and everybody ends their part');
+        // A work has no more than twelve parts, whoever asks for them.
+        const crowd = await give(people.manager, a);
+        const parts = [];
+        await start(async ({ tools }) => {
+            for (let index = 0; index < 13; index++) parts.push(await ask(tools, b, `part-${index}`));
+            return report('Забагато частин');
+        });
+        assert.deepEqual([codes(parts).filter(code => code === 'ok').length, codes(parts).at(-1), (await workRow(crowd.id)).state], [12, 'too_many_steps', 'ready_for_review']);
         // An agent that asks and asks, and waits and waits, is stopped by the limits.
         const loud = await newAgent(people.manager, { grants: ['tasks.read'] });
         const endless = await give(people.manager, loud);
@@ -969,6 +1015,8 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         await dispatcher.checkAgentWork(db);
         assert.equal((await openApproval(work)).id, approval.id, 'the minute job leaves the question where it is');
         await refused(press(outside, approval), 'approval_not_found');
+        const factsFor = async person => (await views.openWork(db, { ...who(person), id: work.id })).approvals.map(item => [item.hidden === true, item.facts?.map(fact => fact.value), item.canDecide]);
+        assert.deepEqual([await factsFor(boss), await factsFor(outside)], [[[false, ['Q', '5', '1'], true]], [[true, undefined, false]]], 'whoever may not read the work sees that something is asked, and no sum');
         await press(boss, approval, 'reject');
         const done = await step(boss, () => report('Synthetic words only for these two, done'));
         assert.equal(done.type, 'review');

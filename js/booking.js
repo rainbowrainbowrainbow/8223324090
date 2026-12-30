@@ -7028,7 +7028,7 @@ function updateBookingSubmitState() {
             ? (preflightUnavailable ? BOOKING_SUBMIT_PREFLIGHT_OVERRIDE_TEXT : readyText)
             : BOOKING_SUBMIT_INCOMPLETE_TEXT;
         // Replacing a pressed text node during blur drops WebKit native activation.
-        if (!isEducationTimelineBookingMode() || submitBtn.textContent !== nextText) {
+        if (submitBtn.textContent !== nextText) {
             submitBtn.textContent = nextText;
         }
     }

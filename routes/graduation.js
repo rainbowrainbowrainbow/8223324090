@@ -3,11 +3,34 @@
  * Конструктор випускного: послуги, пакети, кошики, КП
  */
 const router = require('express').Router();
+const { createHash } = require('node:crypto');
 const { pool } = require('../db');
 const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
 const { canUseAction, requireAction, requirePageCapability, pageCapabilityDecision } = require('../middleware/auth');
-const { validateBookingWithinWorkingHours } = require('../services/booking');
-const { canonicalizeBookingRoomResource } = require('../services/timelineResources');
+const {
+    BANQUET_SERVICE_LINE_ID,
+    validateBookingWithinWorkingHours,
+    validateDate,
+    validateTime,
+    minutesToTime,
+    getKyivDateStr,
+    getKyivTimeStr,
+    getAnimatorTimelineLines,
+    lockBookingConflictResources,
+    checkServerConflicts,
+    checkRoomConflict,
+    mapBookingRowWithVersion
+} = require('../services/booking');
+const { canonicalizeBookingRoomResource, timelineResourceAvailability } = require('../services/timelineResources');
+const { generateBookingNumber } = require('../db');
+const { insertHistory } = require('../services/historyLog');
+const {
+    IDEMPOTENCY_KEY_CONFLICT,
+    claimHermesIdempotencyKey,
+    storeHermesIdempotencyResponse,
+    stableJsonStringify
+} = require('../services/hermesIdempotency');
+const { broadcastBookingEvent } = require('../services/websocket');
 const { createLogger } = require('../utils/logger');
 const {
     isFinancialFieldKey,
@@ -269,6 +292,36 @@ async function syncGraduationOpsSafe(quoteId, actor, reason = 'route', businessC
     }
 }
 
+/** An answer that stops a change: everything written before it is rolled back and the manager reads the reason. */
+class GraduationRefusal extends Error {
+    constructor(status, code, error, extra = {}) {
+        super(error);
+        this.status = status;
+        this.body = { success: false, code, error, ...extra };
+    }
+}
+
+function sendGraduationFailure(res, err, title) {
+    if (err instanceof GraduationRefusal) return res.status(err.status).json(err.body);
+    log.error(title, err);
+    return res.status(500).json({ success: false, error: 'Не вдалося завершити дію, зміни не збережено. Спробуйте ще раз.' });
+}
+
+async function inGraduationTransaction(work) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+    } catch (err) {
+        await client.query('ROLLBACK').catch(rollbackError => log.error('Graduation rollback failed', rollbackError));
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
 function mapServiceRow(row) {
     return {
         id: row.id,
@@ -433,6 +486,65 @@ async function getQuoteRow(db, id, businessContext = DEFAULT_BUSINESS_CONTEXT) {
     return result.rows[0] || null;
 }
 
+const isRowId = value => /^[1-9]\d{0,9}$/.test(String(value)) && Number(value) <= 2147483647;
+
+/** One request changes a quote at a time: the next one waits here and then sees the saved result. */
+async function lockQuoteRow(client, id, businessContext) {
+    const result = isRowId(id) ? await client.query(
+        `SELECT * FROM graduation_quotes
+         WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+         FOR UPDATE`,
+        [id, businessContext]
+    ) : { rows: [] };
+    if (result.rows[0]) return result.rows[0];
+    throw new GraduationRefusal(404, 'graduation_quote_not_found', 'Кошик не знайдено. Оновіть список.');
+}
+
+/** Bookings of these quotes by booking id: the state of a quote is read from its booking, never guessed. */
+async function loadQuoteBookings(db, quotes, businessContext) {
+    const ids = quotes.map(quote => quote.booking_id).filter(Boolean);
+    if (!ids.length) return new Map();
+    const result = await db.query(
+        `SELECT id, date, time, duration, room, room_resource_id, line_id, status FROM bookings
+         WHERE id = ANY($1::text[]) AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+        [ids, businessContext]
+    );
+    return new Map(result.rows.map(row => [row.id, row]));
+}
+
+function isActiveQuoteBooking(booking) {
+    return Boolean(booking) && String(booking.status || 'confirmed').trim().toLowerCase() !== 'cancelled';
+}
+
+function mapQuoteBooking(quote, booking) {
+    if (!quote.booking_id) return null;
+    if (!booking) return { id: quote.booking_id, status: 'missing' };
+    return {
+        id: booking.id,
+        status: String(booking.status || 'confirmed').trim().toLowerCase(),
+        date: booking.date,
+        time: booking.time,
+        duration: booking.duration,
+        room: booking.room || null
+    };
+}
+
+function quoteAlreadyBooked(booking) {
+    const date = String(booking.date || '').split('-').reverse().join('.');
+    return new GraduationRefusal(409, 'graduation_quote_already_booked',
+        `Цей кошик уже заброньовано: ${booking.id}, ${date} о ${booking.time}. Змінюйте умови в бронюванні або створіть копію кошика.`,
+        { details: { bookingId: booking.id, date: booking.date, time: booking.time, room: booking.room || null } });
+}
+
+/** The change belongs to the state that the manager has on the screen, not to whatever is saved now. */
+function assertQuoteVersion(quote, updatedAt) {
+    if (updatedAt === undefined || updatedAt === null || updatedAt === '') return;
+    if (new Date(updatedAt).getTime() === new Date(quote.updated_at).getTime()) return;
+    throw new GraduationRefusal(409, 'graduation_quote_changed',
+        'Кошик уже змінили в іншому вікні. Відкрийте його чинну версію або збережіть свою копію.',
+        { details: { updatedAt: quote.updated_at } });
+}
+
 async function getChildPackById(db, id, businessContext = DEFAULT_BUSINESS_CONTEXT) {
     if (!id) return null;
     const params = [id];
@@ -485,7 +597,7 @@ async function linkPackToQuote(db, packId, quoteId, { bookingId = null, business
     if (!pack) return null;
     await db.query(
         `UPDATE graduation_quotes
-         SET child_pack_id = $1, diploma_context_locked = true, updated_at = NOW()
+         SET child_pack_id = $1, diploma_context_locked = true
          WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
         [packId, quoteId, businessContext]
     );
@@ -536,7 +648,7 @@ async function ensureQuoteChildPack(db, quote, body = {}, username = null, busin
     });
     await db.query(
         `UPDATE graduation_quotes
-         SET child_pack_id = $1, diploma_context_locked = true, updated_at = NOW()
+         SET child_pack_id = $1, diploma_context_locked = true
          WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
         [created.id, quote.id, businessContext]
     );
@@ -562,6 +674,12 @@ async function loadQuoteChildPack(db, quote, businessContext = quote?.business_c
     return existing.rows[0] || null;
 }
 
+/** A DATE column is parsed as local midnight; the calendar day itself is what matters. */
+function graduationDateText(value) {
+    if (!(value instanceof Date)) return value;
+    return [value.getFullYear(), value.getMonth() + 1, value.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+}
+
 function mapQuoteRow(row, childPack = null) {
     const pack = childPack ? mapChildPackRow(childPack) : null;
     return {
@@ -579,7 +697,7 @@ function mapQuoteRow(row, childPack = null) {
         profitMargin: row.profit_margin,
         status: row.status,
         bookingId: row.booking_id,
-        eventDate: row.event_date,
+        eventDate: graduationDateText(row.event_date),
         eventStartTime: row.event_start_time,
         eventEndTime: row.event_end_time,
         eventTimeMode: row.event_time_mode,
@@ -679,10 +797,10 @@ async function requireGraduationServiceReferences(selectedServices, businessCont
 
 /** Only an active card of this business can be linked; an archived one is never picked up again. */
 async function loadActiveGraduationCustomer(db, customerId, businessContext) {
-    if (!/^[1-9]\d{0,9}$/.test(String(customerId))) return null;
+    if (!isRowId(customerId)) return null;
     const result = await db.query(
-        `SELECT id, name, phone FROM customers
-         WHERE id = $1::bigint AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+        `SELECT id, name FROM customers
+         WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
            AND archived_at IS NULL
          LIMIT 1`,
         [customerId, businessContext]
@@ -1042,58 +1160,115 @@ router.get('/packages/:slug', async (req, res) => {
     }
 });
 
+/** A repeated save of the same quote gives the first result; the same key with other conditions is refused. */
+function graduationQuoteReceipt(req, businessContext) {
+    const { requestId, ...content } = req.body || {};
+    if (requestId === undefined || requestId === null) return null;
+    if (typeof requestId !== 'string' || !/^[\w.-]{8,128}$/.test(requestId)) {
+        throw new GraduationRefusal(400, 'graduation_request_invalid', 'Оновіть сторінку й збережіть кошик ще раз.');
+    }
+    const hash = value => createHash('sha256').update(value).digest('hex');
+    return {
+        integrationId: 'graduation-quote:' + hash(JSON.stringify([businessContext, req.user.id ?? req.user.username])),
+        idempotencyKey: requestId,
+        requestHash: hash(stableJsonStringify(content))
+    };
+}
+
+/** The next free number of this company and year. Saved numbers never change, a removed quote leaves its gap. */
+async function nextGraduationQuoteNumber(client, businessContext) {
+    const prefix = `GRAD-${getKyivDateStr().slice(0, 4)}-`;
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', ['graduation-quote-number', businessContext + ':' + prefix]);
+    const { rows } = await client.query(
+        `SELECT COALESCE(MAX(SUBSTRING(quote_number FROM '^GRAD-[0-9]{4}-([0-9]{1,9})$')::int), 0) AS last
+         FROM graduation_quotes
+         WHERE quote_number LIKE $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+        [prefix + '%', businessContext]
+    );
+    return prefix + String(rows[0].last + 1).padStart(3, '0');
+}
+
+async function createGraduationQuote(client, body, receipt, user, businessContext) {
+    if (receipt) {
+        let claim;
+        try {
+            claim = await claimHermesIdempotencyKey({ ...receipt, pool: client });
+        } catch (err) {
+            if (err.code !== IDEMPOTENCY_KEY_CONFLICT) throw err;
+            throw new GraduationRefusal(409, 'graduation_request_conflict',
+                'Цей кошик уже збережено з іншими умовами. Відкрийте список кошиків і перевірте його.');
+        }
+        if (claim.state === 'replay') {
+            const quote = await getQuoteRow(client, claim.record.response_body.id, businessContext);
+            if (!quote) throw new GraduationRefusal(409, 'graduation_quote_not_found', 'Цей кошик уже вилучено. Створіть новий.');
+            return { quote, pack: await loadQuoteChildPack(client, quote, businessContext), replayed: true };
+        }
+    }
+    const quoteNumber = await nextGraduationQuoteNumber(client, businessContext);
+    const result = await client.query(
+        `INSERT INTO graduation_quotes
+            (quote_number, customer_id, kids_count, discount_percent, selected_services,
+             package_id, total_per_child, total_all, total_cost, total_profit,
+             profit_margin, notes, created_by, event_date, event_start_time, event_end_time,
+             event_time_mode, service_timing, business_context)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+        [quoteNumber, body.customerId || null, body.kidsCount, body.discountPercent || 0,
+         JSON.stringify(body.selectedServices || []), body.packageId || null,
+         body.totalPerChild || 0, body.totalAll || 0, body.totalCost || 0, body.totalProfit || 0,
+         body.profitMargin || 0, body.notes || null, user.username, body.eventDate || null,
+         body.eventStartTime || null, body.eventEndTime || null,
+         ['manual', 'preset', 'floating'].includes(body.eventTimeMode) ? body.eventTimeMode : 'floating',
+         JSON.stringify(Array.isArray(body.serviceTiming) ? body.serviceTiming : []), businessContext]
+    );
+    const pack = await ensureQuoteChildPack(client, result.rows[0], body, user.username, businessContext);
+    const quote = await getQuoteRow(client, result.rows[0].id, businessContext);
+    if (receipt && !await storeHermesIdempotencyResponse({ ...receipt, pool: client, responseStatus: 201, responseBody: { id: quote.id } })) {
+        throw new Error('Graduation quote receipt is missing');
+    }
+    return { quote, pack, replayed: false };
+}
+
 // POST /api/graduation/quotes — створити конфігурацію
 router.post('/quotes', requireGraduationWork, requireAction('view_revenue'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const { kidsCount, discountPercent, selectedServices, packageId, totalPerChild,
-                totalAll, totalCost, totalProfit, profitMargin, notes, customerId,
-                eventDate, eventStartTime, eventEndTime, eventTimeMode, serviceTiming } = req.body;
-
-        const issue = quoteInputIssue(req.body, true);
+        const body = req.body || {};
+        const issue = quoteInputIssue(body, true);
         if (issue) return res.status(400).json({ success: false, field: issue[0], error: issue[1] });
-        if (!await requireGraduationQuoteReferences(req.body, businessContext, res)) return;
+        const receipt = graduationQuoteReceipt(req, businessContext);
+        if (!await requireGraduationQuoteReferences(body, businessContext, res)) return;
 
-        // Generate quote number: GRAD-YYYY-NNN
-        const year = new Date().getFullYear();
-        const countResult = await pool.query(
-            `SELECT COUNT(*) FROM graduation_quotes
-             WHERE quote_number LIKE $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-            [`GRAD-${year}-%`, businessContext]
-        );
-        const seq = parseInt(countResult.rows[0].count) + 1;
-        const quoteNumber = `GRAD-${year}-${String(seq).padStart(3, '0')}`;
-
-        const result = await pool.query(
-            `INSERT INTO graduation_quotes
-                (quote_number, customer_id, kids_count, discount_percent, selected_services,
-                 package_id, total_per_child, total_all, total_cost, total_profit,
-                 profit_margin, notes, created_by, event_date, event_start_time, event_end_time,
-                 event_time_mode, service_timing, business_context)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
-            [quoteNumber, customerId || null, kidsCount, discountPercent || 0,
-             JSON.stringify(selectedServices || []), packageId || null,
-             totalPerChild || 0, totalAll || 0, totalCost || 0, totalProfit || 0,
-             profitMargin || 0, notes || null, req.user.username, eventDate || null,
-             eventStartTime || null, eventEndTime || null,
-             ['manual', 'preset', 'floating'].includes(eventTimeMode) ? eventTimeMode : 'floating',
-             JSON.stringify(Array.isArray(serviceTiming) ? serviceTiming : []), businessContext]
-        );
-
-        const pack = await ensureQuoteChildPack(pool, result.rows[0], req.body || {}, req.user.username, businessContext);
-        const quoteWithPack = await getQuoteRow(pool, result.rows[0].id, businessContext);
-        const opsAutomation = await syncGraduationOpsSafe(result.rows[0].id, req.user, 'quote_create', businessContext);
-
-        log.info(`Quote ${quoteNumber} created by ${req.user.username}`);
-        res.status(201).json({
-            ...mapQuoteRow(quoteWithPack || result.rows[0], pack),
-            opsAutomation
-        });
+        const { quote, pack, replayed } = await inGraduationTransaction(client => (
+            createGraduationQuote(client, body, receipt, req.user, businessContext)
+        ));
+        let opsAutomation;
+        if (!replayed) {
+            log.info(`Quote ${quote.quote_number} created by ${req.user.username}`);
+            opsAutomation = await syncGraduationOpsSafe(quote.id, req.user, 'quote_create', businessContext);
+        }
+        const [mapped] = await mapQuotesForPage([quote], new Map([[String(quote.child_pack_id), pack]]), req, businessContext);
+        res.status(replayed ? 200 : 201).json({ ...mapped, replayed, opsAutomation });
     } catch (err) {
-        log.error('Create quote error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        sendGraduationFailure(res, err, 'Create quote error');
     }
 });
+
+/** What the list shows next to a quote: its booking and, for people who work with customers, the customer's card. */
+async function mapQuotesForPage(rows, packs, req, businessContext) {
+    const bookings = await loadQuoteBookings(pool, rows, businessContext);
+    const customerIds = pageCapabilityDecision(req.user, '/customers', 'GET').allowed
+        ? [...new Set(rows.map(row => row.customer_id).filter(Boolean))] : [];
+    const customers = new Map(customerIds.length ? (await pool.query(
+        `SELECT id, name, archived_at FROM customers
+         WHERE id = ANY($1::int[]) AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+        [customerIds, businessContext]
+    )).rows.map(row => [row.id, { id: row.id, name: row.name, archived: Boolean(row.archived_at) }]) : []);
+    return rows.map(row => ({
+        ...mapQuoteRow(row, packs.get(String(row.child_pack_id))),
+        booking: mapQuoteBooking(row, bookings.get(row.booking_id)),
+        customer: customers.get(row.customer_id) || null
+    }));
+}
 
 // GET /api/graduation/quotes — список збережених конфігурацій
 router.get('/quotes', requireGraduationWork, async (req, res) => {
@@ -1106,7 +1281,7 @@ router.get('/quotes', requireGraduationWork, async (req, res) => {
             query += ` AND status = $${params.length + 1}`;
             params.push(status);
         }
-        query += ' ORDER BY created_at DESC';
+        query += ' ORDER BY created_at DESC, id DESC';
         const result = await pool.query(query, params);
         const packIds = result.rows.map(row => row.child_pack_id).filter(Boolean);
         let packsById = new Map();
@@ -1123,10 +1298,7 @@ router.get('/quotes', requireGraduationWork, async (req, res) => {
             );
             packsById = new Map(packs.rows.map(row => [String(row.id), row]));
         }
-        const quotes = result.rows.map(row => (
-            mapQuoteRow(row, packsById.get(String(row.child_pack_id)))
-        ));
-        res.json(shapeGraduationRevenuePayload(quotes, req));
+        res.json(shapeGraduationRevenuePayload(await mapQuotesForPage(result.rows, packsById, req, businessContext), req));
     } catch (err) {
         log.error('List quotes error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -1137,33 +1309,54 @@ router.get('/quotes', requireGraduationWork, async (req, res) => {
 router.get('/quotes/:id', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const { id } = req.params;
-        const quote = await getQuoteRow(pool, id, businessContext);
-        if (!quote) {
-            return res.status(404).json({ error: 'Quote not found' });
-        }
+        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
+        if (!quote) return;
         const pack = await loadQuoteChildPack(pool, quote, businessContext);
-        res.json(shapeGraduationRevenuePayload(mapQuoteRow(quote, pack), req));
+        const [mapped] = await mapQuotesForPage([quote], new Map([[String(quote.child_pack_id), pack]]), req, businessContext);
+        res.json(shapeGraduationRevenuePayload(mapped, req));
     } catch (err) {
         log.error('Get quote error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
 
+function touchesQuoteComposition(body) {
+    return Object.keys(body).some(key => GRADUATION_QUOTE_FINANCIAL_MUTATION_KEYS.has(key));
+}
+
+function changesQuotePack(body) {
+    return Boolean(body.childPack || body.childPackId || body.child_pack_id || body.diplomaContextText || body.wordingMode);
+}
+
+/** The quote keeps its ID and number; a change based on an outdated screen is refused, never merged silently. */
+async function saveOpenedGraduationQuote(client, id, body, user, businessContext) {
+    const quote = await lockQuoteRow(client, id, businessContext);
+    const booking = (await loadQuoteBookings(client, [quote], businessContext)).get(quote.booking_id);
+    if (isActiveQuoteBooking(booking)) throw quoteAlreadyBooked(booking);
+    assertQuoteVersion(quote, body.updatedAt);
+    const update = buildGraduationQuoteUpdate(body, id, businessContext);
+    const saved = (await client.query(update.query, update.values)).rows[0];
+    if (!changesQuotePack(body)) return { saved, pack: await loadQuoteChildPack(client, saved, businessContext) };
+    const pack = await ensureQuoteChildPack(client, saved, body, user.username, businessContext);
+    return { saved: await getQuoteRow(client, id, businessContext), pack };
+}
+
 // PUT /api/graduation/quotes/:id — оновити конфігурацію
 router.put('/quotes/:id', requireGraduationWork, requireQuoteRevenueForFinancialMutation, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { id } = req.params;
-        const existing = await getQuoteRow(pool, id, businessContext);
-        if (!existing) {
-            return res.status(404).json({ error: 'Quote not found' });
-        }
+        const existing = await getGraduationQuoteOr404(id, res, businessContext);
+        if (!existing) return;
 
         const b = req.body || {};
         const issue = quoteInputIssue(b);
         if (issue) return res.status(400).json({ success: false, field: issue[0], error: issue[1] });
-        if (!await requireGraduationQuoteReferences(b, businessContext, res)) return;
+        // The saved customer may have been archived since: only a newly chosen one must be active.
+        const { customerId, customer_id: legacyCustomerId, ...references } = b;
+        const chosenCustomer = customerId || legacyCustomerId || null;
+        if (String(chosenCustomer) !== String(existing.customer_id)) references.customerId = chosenCustomer;
+        if (!await requireGraduationQuoteReferences(references, businessContext, res)) return;
         if (Object.prototype.hasOwnProperty.call(b, 'eventTimeMode')
             && b.eventTimeMode !== null
             && !['manual', 'preset', 'floating'].includes(b.eventTimeMode)) {
@@ -1174,25 +1367,25 @@ router.put('/quotes/:id', requireGraduationWork, requireQuoteRevenueForFinancial
             && !Array.isArray(b.serviceTiming)) {
             return res.status(400).json({ error: 'serviceTiming must be an array or null' });
         }
-        const update = buildGraduationQuoteUpdate(b, id, businessContext);
-        const result = await pool.query(update.query, update.values);
 
-        let pack = null;
-        if (b.childPack || b.childPackId || b.child_pack_id || b.diplomaContextText || b.wordingMode) {
-            pack = await ensureQuoteChildPack(pool, result.rows[0], b, req.user.username, businessContext);
+        let mapped;
+        if (b.updatedAt || existing.booking_id || touchesQuoteComposition(b) || changesQuotePack(b)) {
+            if (!b.updatedAt) {
+                throw new GraduationRefusal(409, 'graduation_quote_version_required', 'Відкрийте кошик ще раз: його чинна версія невідома.');
+            }
+            const { saved, pack } = await inGraduationTransaction(client => saveOpenedGraduationQuote(client, id, b, req.user, businessContext));
+            [mapped] = await mapQuotesForPage([saved], new Map([[String(saved.child_pack_id), pack]]), req, businessContext);
         } else {
-            pack = await loadQuoteChildPack(pool, result.rows[0], businessContext);
+            const update = buildGraduationQuoteUpdate(b, id, businessContext);
+            const saved = (await pool.query(update.query, update.values)).rows[0];
+            mapped = mapQuoteRow(saved, await loadQuoteChildPack(pool, saved, businessContext));
         }
 
         const opsAutomation = await syncGraduationOpsSafe(id, req.user, 'quote_update', businessContext);
         log.info(`Quote ${id} updated by ${req.user.username}`);
-        res.json(shapeGraduationRevenuePayload({
-            ...mapQuoteRow(result.rows[0], pack),
-            opsAutomation
-        }, req));
+        res.json(shapeGraduationRevenuePayload({ ...mapped, opsAutomation }, req));
     } catch (err) {
-        log.error('Update quote error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        sendGraduationFailure(res, err, 'Update quote error');
     }
 });
 
@@ -1201,192 +1394,421 @@ router.patch('/quotes/:id/status', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { id } = req.params;
-        const { status } = req.body;
+        const { status, updatedAt } = req.body || {};
         const validStatuses = ['draft', 'sent', 'approved', 'booked', 'cancelled'];
         if (!validStatuses.includes(status)) {
             return res.status(400).json({ error: `Invalid status. Must be one of: ${validStatuses.join(', ')}` });
         }
 
-        const result = await pool.query(
-            `UPDATE graduation_quotes
-             SET status = $1, updated_at = NOW()
-             WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
-             RETURNING *`,
-            [status, id, businessContext]
-        );
-        if (result.rows.length === 0) {
-            return res.status(404).json({ error: 'Quote not found' });
-        }
+        const saved = await inGraduationTransaction(async client => {
+            const quote = await lockQuoteRow(client, id, businessContext);
+            const booking = (await loadQuoteBookings(client, [quote], businessContext)).get(quote.booking_id);
+            const booked = isActiveQuoteBooking(booking);
+            // A repeated click finds the wanted state already saved.
+            if (quote.status === status && (status !== 'booked' || booked)) return { quote, booking };
+            if (booked) throw quoteAlreadyBooked(booking);
+            if (status === 'booked') {
+                throw new GraduationRefusal(409, 'graduation_quote_needs_booking',
+                    'Статус «Заброньовано» з’являється разом із бронюванням. Скористайтеся кнопкою «Забронювати».');
+            }
+            assertQuoteVersion(quote, updatedAt);
+            const result = await client.query(
+                `UPDATE graduation_quotes
+                 SET status = $1, updated_at = NOW()
+                 WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
+                 RETURNING *`,
+                [status, quote.id, businessContext]
+            );
+            return { quote: result.rows[0], booking, changed: true };
+        });
 
-        log.info(`Quote ${id} status → ${status} by ${req.user.username}`);
-        const opsAutomation = await syncGraduationOpsSafe(id, req.user, 'quote_status', businessContext);
+        let opsAutomation;
+        if (saved.changed) {
+            log.info(`Quote ${id} status → ${status} by ${req.user.username}`);
+            opsAutomation = await syncGraduationOpsSafe(id, req.user, 'quote_status', businessContext);
+        }
         res.json(shapeGraduationRevenuePayload({
-            ...mapQuoteRow(result.rows[0]),
+            ...mapQuoteRow(saved.quote),
+            booking: mapQuoteBooking(saved.quote, saved.booking),
             opsAutomation
         }, req));
     } catch (err) {
-        log.error('Update quote status error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        sendGraduationFailure(res, err, 'Update quote status error');
     }
 });
+
+/** The saved programme: what really takes time, in the saved order and with the saved pauses. */
+async function loadGraduationProgram(db, quote) {
+    const timing = (Array.isArray(quote.service_timing) ? quote.service_timing : []).filter(Boolean);
+    const starts = [quote.event_start_time, ...timing.map(item => item.startTime)].map(routeTimeToMinutes).filter(value => value !== null);
+    const start = starts.length ? Math.min(...starts) : null;
+    const segments = await buildGraduationSegmentsForQuote(db, quote, timing, start === null ? null : minutesToTime(start));
+    return { timing, start, segments, duration: graduationSegmentExtent(segments) };
+}
+
+/** The whole programme moves to the chosen start. */
+function moveServiceTiming(program, eventStart) {
+    if (program.start === null) return program.timing;
+    const move = value => {
+        const minutes = routeTimeToMinutes(value);
+        return minutes === null ? null : minutesToTime(minutes - program.start + eventStart);
+    };
+    return program.timing.map(item => ({ ...item, startTime: move(item.startTime), endTime: move(item.endTime) }));
+}
+
+/** The time of the event, or a refusal that names the field to correct. Nothing is stretched or cut silently. */
+function planGraduationEvent(quote, program, input, businessContext) {
+    const refuse = (field, code, error, { status = 400, details } = {}) => {
+        throw new GraduationRefusal(status, code, error, { field, ...(details ? { details } : {}) });
+    };
+    const { date, time, endTime } = input;
+    if (!validateDate(date)) refuse('date', 'graduation_booking_date_invalid', 'Виберіть дату випускного.');
+    if (!validateTime(time)) refuse('time', 'graduation_booking_time_invalid', 'Вкажіть час початку.');
+    const start = routeTimeToMinutes(time);
+    const programEnd = start + program.duration;
+    if (programEnd >= 24 * 60) refuse('time', 'graduation_booking_time_invalid', 'Програма закінчиться після опівночі. Виберіть раніший початок.');
+
+    let end = endTime ? routeTimeToMinutes(endTime) : null;
+    if (endTime) {
+        if (end === null || end <= start) refuse('endTime', 'graduation_booking_end_invalid', 'Кінець має бути пізніше за початок.');
+        if (end < programEnd) {
+            refuse('endTime', 'graduation_booking_end_invalid',
+                `Програма триває до ${minutesToTime(programEnd)}. Поставте пізніший кінець або змініть склад кошика.`,
+                { details: { programEndTime: minutesToTime(programEnd) } });
+        }
+    } else {
+        const [from, to] = [quote.event_start_time, quote.event_end_time].map(routeTimeToMinutes);
+        const agreed = from !== null && to !== null && to > from ? to - from : 0;
+        if (!agreed && !program.duration) refuse('endTime', 'graduation_booking_end_invalid', 'Вкажіть кінець: у програмі немає послуг із тривалістю.');
+        end = start + Math.max(15, agreed, program.duration);
+        if (end >= 24 * 60) refuse('endTime', 'graduation_booking_end_invalid', 'Подія закінчиться після опівночі. Вкажіть інший кінець.');
+    }
+
+    const today = getKyivDateStr();
+    if (date < today && input.confirmedPastDate !== date) {
+        refuse('date', 'graduation_booking_past', 'Ця дата вже минула. Підтвердьте, що записуєте подію, яка відбулася.',
+            { status: 409, details: { confirmable: true } });
+    }
+    if (date === today && time < getKyivTimeStr()) {
+        refuse('time', 'graduation_booking_past', `Час ${time} сьогодні вже минув. Виберіть пізніший початок.`, { status: 409 });
+    }
+
+    const duration = end - start;
+    const workingHoursValidation = validateBookingWithinWorkingHours({ businessContext, date, time, duration }, { businessContext });
+    if (!workingHoursValidation.valid) {
+        const hours = workingHoursValidation.details?.workingHours;
+        refuse(hours && (time < hours.start || time > hours.end) ? 'time' : 'endTime',
+            workingHoursValidation.code || 'BOOKING_OUTSIDE_WORKING_HOURS',
+            hours
+                ? `Цього дня парк працює з ${hours.start} до ${hours.end}. Подія ${time}–${minutesToTime(end)} не вміщується.`
+                : 'Подія не вміщується в робочі години. Перевірте дату й час.',
+            { details: workingHoursValidation.details || null });
+    }
+    return { date, time, endTime: minutesToTime(end), start, duration };
+}
+
+function graduationBookingInput(source = {}) {
+    const text = value => (typeof value === 'string' ? value.trim() : '');
+    return {
+        date: text(source.date),
+        time: text(source.time),
+        endTime: text(source.endTime),
+        room: text(source.room) || null,
+        roomResourceId: text(source.roomResourceId || source.room_resource_id) || null,
+        lineId: text(source.lineId) || null,
+        confirmedPastDate: text(source.confirmedPastDate) || null,
+        updatedAt: source.updatedAt
+    };
+}
+
+async function resolveGraduationRoom(client, businessContext, input) {
+    const roomIdentity = { room: input.room, roomResourceId: input.roomResourceId };
+    try {
+        await canonicalizeBookingRoomResource(client, businessContext, roomIdentity, { required: true });
+    } catch (err) {
+        if (!String(err?.code || '').startsWith('ROOM_RESOURCE_')) throw err;
+        const error = {
+            ROOM_RESOURCE_REQUIRED: 'Виберіть кімнату для випускного.',
+            ROOM_RESOURCE_INACTIVE: 'Цю кімнату вимкнено. Виберіть іншу.'
+        }[err.code] || 'Кімнату не знайдено. Виберіть її зі списку.';
+        throw new GraduationRefusal(err.statusCode || 400, err.code, error, { field: 'room', details: err.details || null });
+    }
+    return { name: roomIdentity.room, resourceId: roomIdentity.roomResourceId };
+}
+
+/** An event without a host has a line of its own, so two such events never block each other. */
+const withoutHostLine = bookingId => `graduation-${bookingId}`;
+
+/** The same lines that the timeline shows as hosts: no service or old room lines, only people who work that day. */
+const isGraduationHostLine = line => line.id !== BANQUET_SERVICE_LINE_ID && !/^room-/i.test(line.id)
+    && !line.isUnavailable && line.assignmentAllowed !== false;
+
+async function resolveGraduationHost(client, businessContext, date, lineId) {
+    if (!lineId) return null;
+    const host = (await getAnimatorTimelineLines(date, client)).find(line => String(line.id) === lineId);
+    if (!host || !isGraduationHostLine(host)) {
+        throw new GraduationRefusal(409, 'graduation_host_unavailable',
+            'Цього ведучого немає в графіку на вибрану дату. Виберіть іншого або призначте пізніше.', { field: 'host' });
+    }
+    await client.query(
+        `INSERT INTO lines_by_date (business_context, date, line_id, name, color, from_sheet)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (business_context, date, line_id) DO NOTHING`,
+        [businessContext, date, lineId, host.name, host.color || null, host.fromSheet === true]
+    );
+    return { lineId, name: host.name };
+}
+
+/** Everything of one booking, in one transaction: any refusal or failure leaves the quote as it was. */
+async function bookGraduationQuote(client, id, input, user, businessContext) {
+    const q = await lockQuoteRow(client, id, businessContext);
+    if (q.status === 'cancelled') {
+        throw new GraduationRefusal(409, 'graduation_quote_cancelled', 'Кошик скасовано. Поверніть його в роботу або створіть копію.');
+    }
+    const existing = (await loadQuoteBookings(client, [q], businessContext)).get(q.booking_id);
+    if (isActiveQuoteBooking(existing)) {
+        const hostLine = existing.line_id === withoutHostLine(existing.id) ? null : existing.line_id;
+        const length = input.endTime ? durationBetweenTimes(input.time, input.endTime) : existing.duration;
+        const same = existing.date === input.date && existing.time === input.time && existing.duration === length && hostLine === input.lineId
+            && (existing.room_resource_id === input.roomResourceId || (!input.roomResourceId && existing.room === input.room));
+        if (!same) throw quoteAlreadyBooked(existing);
+        return { quote: q, booking: existing, replayed: true };
+    }
+    assertQuoteVersion(q, input.updatedAt);
+
+    const program = await loadGraduationProgram(client, q);
+    const event = planGraduationEvent(q, program, input, businessContext);
+    const customer = q.customer_id ? await loadActiveGraduationCustomer(client, q.customer_id, businessContext) : null;
+    if (q.customer_id && !customer) {
+        throw new GraduationRefusal(409, 'graduation_customer_unavailable',
+            'Картку клієнта цього кошика архівовано або вилучено. Відкрийте кошик і виберіть клієнта.', { field: 'customer' });
+    }
+    const room = await resolveGraduationRoom(client, businessContext, input);
+    const host = await resolveGraduationHost(client, businessContext, event.date, input.lineId);
+
+    await lockBookingConflictResources(client, [{
+        date: event.date, lineId: host?.lineId, room: room.name, roomResourceId: room.resourceId
+    }], businessContext);
+    if (host) {
+        const conflict = await checkServerConflicts(client, event.date, host.lineId, event.time, event.duration, null, businessContext);
+        if (conflict.overlap) {
+            throw new GraduationRefusal(409, 'graduation_host_busy',
+                conflict.unavailable ? `${host.name} не працює весь цей час. Виберіть іншого ведучого або інший час.`
+                    : `${host.name} уже має подію о ${conflict.conflictWith?.time}. Виберіть іншого ведучого або інший час.`,
+                { field: 'host' });
+        }
+    }
+    const occupied = await checkRoomConflict(client, event.date, room.name, event.time, event.duration,
+        { candidateBooking: { roomResourceId: room.resourceId } }, businessContext);
+    if (occupied) {
+        throw new GraduationRefusal(409, 'graduation_room_busy',
+            `Кімната «${room.name}» зайнята з ${occupied.time}. Виберіть іншу кімнату або інший час.`, { field: 'room' });
+    }
+
+    let programName = 'Індивідуальний випускний';
+    if (q.package_id) {
+        const pkg = await client.query(
+            `SELECT name FROM graduation_packages
+             WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+            [q.package_id, businessContext]
+        );
+        if (pkg.rows.length > 0) programName = `Випускний: ${pkg.rows[0].name}`;
+    }
+    const pack = await ensureQuoteChildPack(client, q, {}, user.username, businessContext);
+    const serviceTiming = moveServiceTiming(program, event.start);
+    const graduationTimelineItems = await buildGraduationTimelineItemsForQuote(client, q, serviceTiming);
+    const graduationSegments = program.segments;
+    const bookingId = await generateBookingNumber(client);
+    const lineId = host ? host.lineId : withoutHostLine(bookingId);
+    // bookings.price holds whole hryvnias; the exact agreed sum stays in quotePrice.
+    const price = Math.round(q.total_all || 0);
+    const inserted = await client.query(
+        `INSERT INTO bookings (id, business_context, date, time, line_id, room, room_resource_id, program_name, label, kids_count,
+            customer_id, notes, price, category, duration, status, extra_data, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'graduation', $14, 'confirmed', $15, $16)
+         RETURNING *`,
+        [bookingId, businessContext, event.date, event.time, lineId, room.name, room.resourceId,
+         programName.slice(0, 100), (q.package_id ? programName : 'Випускний').slice(0, 100), q.kids_count,
+         customer?.id || null, q.notes || null, price, event.duration, JSON.stringify({
+             quoteId: q.id,
+             quoteNumber: q.quote_number,
+             quotePrice: q.total_all,
+             services: q.selected_services,
+             serviceTiming,
+             graduationTimelineItems,
+             graduationSegments,
+             graduationPackageSegments: graduationSegments,
+             eventStartTime: event.time,
+             eventEndTime: event.endTime,
+             eventTimeMode: 'manual',
+             kidsCount: q.kids_count,
+             packageId: q.package_id,
+             childPackId: pack?.id || null,
+             childPackName: pack?.name || null,
+             diplomaContextText: childPackContextText(pack),
+             diplomaWordingMode: pack?.wording_mode || 'standard',
+             ...(host ? { timelineIdentity: {
+                 businessContext, resourceId: host.lineId, lineId: host.lineId, resourceType: 'animator',
+                 resourceName: host.name, lineName: host.name, source: 'graduation_quote'
+             } } : {})
+         }), user.username]
+    );
+    const booking = inserted.rows[0];
+
+    if (customer) {
+        await client.query(
+            `UPDATE customers SET first_visit = LEAST(COALESCE(first_visit, $1::date), $1::date), updated_at = NOW()
+             WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
+            [event.date, customer.id, businessContext]
+        );
+    }
+    await syncBookingFinanceInTransaction(client, booking, { createdBy: user.username, label: 'Graduation booking finance creation' });
+    if (pack?.id) {
+        await client.query(
+            `UPDATE graduation_child_packs
+             SET booking_id = $1, graduation_quote_id = COALESCE(graduation_quote_id, $2), updated_at = NOW()
+             WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
+            [bookingId, q.id, pack.id, businessContext]
+        );
+        await client.query(
+            `UPDATE graduation_children
+             SET booking_id = $1, graduation_quote_id = COALESCE(graduation_quote_id, $2), updated_at = NOW()
+             WHERE child_pack_id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
+            [bookingId, q.id, pack.id, businessContext]
+        );
+    }
+    const updated = await client.query(
+        `UPDATE graduation_quotes
+         SET status = 'booked', booking_id = $1, event_date = $2, event_start_time = $3, event_end_time = $4,
+             event_time_mode = 'manual', service_timing = $5, updated_at = NOW()
+         WHERE id = $6 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $7
+         RETURNING *`,
+        [bookingId, event.date, event.time, event.endTime, JSON.stringify(serviceTiming), q.id, businessContext]
+    );
+    await insertHistory(client, {
+        businessContext, action: 'create', username: user.username, data: { ...mapBookingRowWithVersion(booking), source: 'graduation_quote' }
+    });
+    return { quote: updated.rows[0], booking, replayed: false };
+}
+
+function rejectUnsupportedBookingConversion(res, businessContext) {
+    const bookingConversion = graduationBookingConversionStatus(businessContext);
+    if (!bookingConversion.supported) {
+        res.status(409).json({
+            success: false,
+            error: bookingConversion.error,
+            code: bookingConversion.code,
+            businessContext: bookingConversion.businessContext
+        });
+        return true;
+    }
+    return false;
+}
 
 // POST /api/graduation/quotes/:id/booking — створити бронювання
 router.post('/quotes/:id/booking', requireGraduationWork, requireAction('view_revenue'), async (req, res) => {
+    const businessContext = graduationBusinessContext(req);
+    if (rejectUnsupportedBookingConversion(res, businessContext)) return;
     try {
-        const businessContext = graduationBusinessContext(req);
-        const { id } = req.params;
-        const q = await getQuoteRow(pool, id, businessContext);
-        if (!q) {
-            return res.status(404).json({ error: 'Quote not found' });
+        const input = graduationBookingInput(req.body);
+        const { quote, booking, replayed } = await inGraduationTransaction(client => (
+            bookGraduationQuote(client, req.params.id, input, req.user, businessContext)
+        ));
+        let opsAutomation;
+        if (!replayed) {
+            log.info(`Booking ${booking.id} created from quote ${quote.quote_number} by ${req.user.username}`);
+            broadcastBookingEvent('booking:created', mapBookingRowWithVersion(booking), req.user.id?.toString(), { businessContext })
+                ?.catch?.(err => log.warn(`Booking ${booking.id} was not announced to open pages: ${err.message}`));
+            opsAutomation = await syncGraduationOpsSafe(quote.id, req.user, 'quote_booking', businessContext);
         }
-        const bookingConversion = graduationBookingConversionStatus(businessContext);
-        if (!bookingConversion.supported) {
-            return res.status(409).json({
-                success: false,
-                error: bookingConversion.error,
-                code: bookingConversion.code,
-                businessContext: bookingConversion.businessContext
-            });
-        }
-
-        if (q.booking_id) {
-            return res.status(400).json({ error: 'Quote already has a booking' });
-        }
-
-        const { date, time, endTime, room, lineId, serviceTiming } = req.body;
-        if (!date || !time) {
-            return res.status(400).json({ error: 'date and time are required' });
-        }
-
-        // Generate booking ID
-        const year = new Date().getFullYear();
-        const bkCount = await pool.query(
-            "SELECT COUNT(*) FROM bookings WHERE id LIKE $1",
-            [`BK-${year}-%`]
-        );
-        const bkSeq = parseInt(bkCount.rows[0].count) + 1;
-        const bookingId = `BK-${year}-${String(bkSeq).padStart(4, '0')}`;
-        const pack = await ensureQuoteChildPack(pool, q, {}, req.user.username, businessContext);
-        const diplomaContextText = childPackContextText(pack);
-        const normalizedServiceTiming = Array.isArray(serviceTiming) ? serviceTiming : (q.service_timing || []);
-        const graduationTimelineItems = await buildGraduationTimelineItemsForQuote(pool, q, normalizedServiceTiming);
-        const graduationSegments = await buildGraduationSegmentsForQuote(pool, q, normalizedServiceTiming, time);
-        const explicitDuration = durationBetweenTimes(time, endTime || q.event_end_time || null);
-        const componentDuration = graduationSegmentExtent(graduationSegments) || graduationTimelineItems.reduce((sum, item) => sum + (Number(item.durationMin || 0) || 0), 0);
-        const parentDuration = Math.max(15, explicitDuration, componentDuration);
-        const workingHoursValidation = validateBookingWithinWorkingHours({
-            businessContext,
-            date,
-            time,
-            duration: parentDuration
-        }, {
-            businessContext
+        res.status(replayed ? 200 : 201).json({
+            success: true,
+            bookingId: booking.id,
+            quoteNumber: quote.quote_number,
+            replayed,
+            quote: { ...mapQuoteRow(quote), booking: mapQuoteBooking(quote, booking) },
+            opsAutomation
         });
-        if (!workingHoursValidation.valid) {
-            return res.status(400).json({
-                success: false,
-                code: workingHoursValidation.code || 'BOOKING_OUTSIDE_WORKING_HOURS',
-                error: workingHoursValidation.error || 'Booking is outside working hours',
-                details: workingHoursValidation.details || null
-            });
-        }
-
-        // Get package name if available
-        let programName = 'Індивідуальний випускний';
-        if (q.package_id) {
-            const pkg = await pool.query(
-                `SELECT name FROM graduation_packages
-                 WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-                [q.package_id, businessContext]
-            );
-            if (pkg.rows.length > 0) programName = `Випускний: ${pkg.rows[0].name}`;
-        }
-
-        const client = await pool.connect();
-        try {
-            await client.query('BEGIN');
-            const roomIdentity = {
-                room: room || null,
-                roomResourceId: req.body.roomResourceId || req.body.room_resource_id || null
-            };
-            await canonicalizeBookingRoomResource(client, businessContext, roomIdentity, { required: true });
-
-            await client.query(
-                `INSERT INTO bookings (id, business_context, date, time, line_id, room, room_resource_id, program_name, kids_count,
-                    price, category, duration, status, extra_data, created_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'graduation', $11, 'confirmed',
-                    $12, $13)`,
-                [bookingId, businessContext, date, time, lineId || 'graduation', roomIdentity.room, roomIdentity.roomResourceId, programName, q.kids_count,
-                 Math.round(q.total_all), parentDuration, JSON.stringify({
-                     quoteId: q.id,
-                     quoteNumber: q.quote_number,
-                     services: q.selected_services,
-                     serviceTiming: normalizedServiceTiming,
-                     graduationTimelineItems,
-                     graduationSegments,
-                     graduationPackageSegments: graduationSegments,
-                     eventStartTime: time,
-                     eventEndTime: endTime || q.event_end_time || null,
-                     eventTimeMode: endTime || q.event_end_time ? 'manual' : (q.event_time_mode || 'floating'),
-                     kidsCount: q.kids_count,
-                     packageId: q.package_id,
-                     childPackId: pack?.id || null,
-                     childPackName: pack?.name || null,
-                     diplomaContextText,
-                     diplomaWordingMode: pack?.wording_mode || 'standard'
-                 }), req.user.username]
-            );
-
-            await client.query(
-                `UPDATE graduation_quotes
-                 SET status = $1, booking_id = $2, updated_at = NOW()
-                 WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
-                ['booked', bookingId, id, businessContext]
-            );
-            await syncBookingFinanceInTransaction(client, {
-                id: bookingId, business_context: businessContext, status: 'confirmed',
-                price: Math.round(q.total_all), date, program_name: programName
-            }, { createdBy: req.user.username, label: 'Graduation booking finance creation' });
-
-            if (pack?.id) {
-                await client.query(
-                    `UPDATE graduation_child_packs
-                     SET booking_id = $1, graduation_quote_id = COALESCE(graduation_quote_id, $2), updated_at = NOW()
-                     WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
-                    [bookingId, q.id, pack.id, businessContext]
-                );
-                await client.query(
-                    `UPDATE graduation_children
-                     SET booking_id = $1, graduation_quote_id = COALESCE(graduation_quote_id, $2), updated_at = NOW()
-                     WHERE child_pack_id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
-                    [bookingId, q.id, pack.id, businessContext]
-                );
-            }
-
-            await client.query('COMMIT');
-
-            log.info(`Booking ${bookingId} created from quote ${q.quote_number} by ${req.user.username}`);
-            const opsAutomation = await syncGraduationOpsSafe(q.id, req.user, 'quote_booking', businessContext);
-            res.status(201).json({ bookingId, quoteNumber: q.quote_number, opsAutomation });
-        } catch (e) {
-            await client.query('ROLLBACK');
-            throw e;
-        } finally {
-            client.release();
-        }
     } catch (err) {
-        log.error('Create booking from quote error', err);
-        if (String(err?.code || '').startsWith('ROOM_RESOURCE_')) {
-            return res.status(err.statusCode || 400).json({
-                success: false,
-                code: err.code,
-                error: err.message,
-                details: err.details || null
-            });
-        }
-        res.status(500).json({ error: 'Internal server error' });
+        sendGraduationFailure(res, err, 'Create booking from quote error');
     }
 });
+
+// GET /api/graduation/quotes/:id/booking-options — вільні кімнати й ведучі для бронювання
+router.get('/quotes/:id/booking-options', requireGraduationWork, requireAction('view_revenue'), async (req, res) => {
+    const businessContext = graduationBusinessContext(req);
+    if (rejectUnsupportedBookingConversion(res, businessContext)) return;
+    try {
+        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
+        if (!quote) return;
+        const input = graduationBookingInput(req.query);
+        const program = await loadGraduationProgram(pool, quote);
+        let event = null;
+        let issue = null;
+        try {
+            event = planGraduationEvent(quote, program, input, businessContext);
+        } catch (err) {
+            if (!(err instanceof GraduationRefusal)) throw err;
+            const { success, ...reason } = err.body;
+            issue = reason;
+        }
+        const start = validateTime(input.time) ? routeTimeToMinutes(input.time) : null;
+        res.json({
+            quoteId: quote.id,
+            updatedAt: quote.updated_at,
+            program: {
+                duration: program.duration,
+                endTime: start === null || start + program.duration >= 24 * 60 ? null : minutesToTime(start + program.duration)
+            },
+            event: event && { date: event.date, time: event.time, endTime: event.endTime, duration: event.duration },
+            issue,
+            ...(await graduationBookingResources(quote, event || input, req.user, businessContext))
+        });
+    } catch (err) {
+        sendGraduationFailure(res, err, 'Graduation booking options error');
+    }
+});
+
+/** Rooms and hosts of the day with their free time. Other events are shown as busy time only. */
+async function graduationBookingResources(quote, event, user, businessContext) {
+    if (!validateDate(event.date)) return { rooms: [], hosts: [] };
+    const timed = Boolean(event.duration);
+    const availability = await timelineResourceAvailability(pool, {
+        actor: user,
+        context: businessContext,
+        type: 'room',
+        date: event.date,
+        time: timed ? event.time : '00:00',
+        duration: event.duration || 1,
+        capacity: quote.kids_count
+    });
+    const rooms = availability.resources.map(room => ({
+        id: room.resourceId,
+        name: room.name,
+        capacity: room.capacity || null,
+        free: timed ? !room.occupied : null,
+        tooSmall: !room.capacityAvailable,
+        busy: room.dayBookings.map(item => ({
+            time: item.time, endTime: minutesToTime(routeTimeToMinutes(item.time) + (Number(item.duration) || 0))
+        }))
+    }));
+    const hosts = [];
+    for (const line of await getAnimatorTimelineLines(event.date, pool)) {
+        if (!isGraduationHostLine(line)) continue;
+        const conflict = timed
+            ? await checkServerConflicts(pool, event.date, String(line.id), event.time, event.duration, null, businessContext)
+            : null;
+        hosts.push({
+            id: String(line.id),
+            name: line.name,
+            shift: line.shiftStart && line.shiftEnd ? `${line.shiftStart}–${line.shiftEnd}` : null,
+            free: conflict && !conflict.overlap,
+            busyFrom: conflict?.overlap && !conflict.unavailable ? conflict.conflictWith?.time || null : null
+        });
+    }
+    const freeFirst = (a, b) => Number(b.free) - Number(a.free);
+    return { rooms: rooms.sort((a, b) => freeFirst(a, b) || Number(a.tooSmall) - Number(b.tooSmall)), hosts: hosts.sort(freeFirst) };
+}
 
 async function ensureDefaultDiplomaTemplate(businessContext = DEFAULT_BUSINESS_CONTEXT) {
     const existing = await pool.query(
@@ -1414,9 +1836,9 @@ async function ensureDefaultDiplomaTemplate(businessContext = DEFAULT_BUSINESS_C
 }
 
 async function getGraduationQuoteOr404(id, res, businessContext = DEFAULT_BUSINESS_CONTEXT) {
-    const quote = await getQuoteRow(pool, id, businessContext);
+    const quote = isRowId(id) ? await getQuoteRow(pool, id, businessContext) : null;
     if (!quote) {
-        res.status(404).json({ error: 'Quote not found' });
+        res.status(404).json({ success: false, code: 'graduation_quote_not_found', error: 'Кошик не знайдено. Оновіть список.' });
         return null;
     }
     return quote;

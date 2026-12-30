@@ -25,12 +25,30 @@ both people may touch this very record; an approval exists when the action needs
 The same check answers for an agent and for a person: where a section is closed to the person, it is closed to the agent
 (for example the warehouse and purchases of another company).
 
+**Who loses the right loses the agent.** When the owner or the person who gave the work has left the company or lost the section «Агенти»,
+the running step is refused and its report is not taken. The agents of an owner who left are disconnected for good, the agents of an owner without the section
+are paused; managers see the unfinished work and pass it on.
+
+## Who decides about a piece of work
+
+1. The person responsible for the task.
+2. When they left or may not read the data of the work: the one who gave the work.
+3. Otherwise the holders of `agents.manage_team`.
+
+The same order for a question, for a sensitive step and for the acceptance of a report. The one who gave the work accepts nothing while the responsible person can.
+Those who manage agents may accept, return or stop any work whose task and data they may see.
+A critical step is allowed only by holders of the right it names (`agents.approve_critical` when it names none); holders see the facts of the request
+also when the task itself is closed for them. Purchases are decided on their own page by the right of that section; here they are only shown to its holders.
+
 ## What others see
 
 - In a chat: the name of the agent and the state of its work, under the message. The number of the task, its name, the parts and the links are
   only for those who see the task. A private task leaves no trace.
-- A report and a question: the person responsible for the task, the one who gave the work and the owner of the agent, and only while they still have
-  every right the data of the report came from.
+- A report and a question: the person responsible for the task, the one who gave the work, the owner of the agent and the managers of agents, and only while
+  they still have every right the data of the report came from.
+- Work that began in a chat not everybody reads: its report and questions are only for people of that chat and the one who gave the work. A director outside the chat
+  sees the state and may stop the work, but not read it. The task gets no quote, and the words of such a chat are stopped on the way into records others read.
+- An agent learns no more than its two people: the results of other parts come closed when one of them may not read their data.
 - The journal has no words of messages and no contents of tasks, only who, what, when and why it was refused.
 
 ## Notes

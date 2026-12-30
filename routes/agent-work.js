@@ -3,7 +3,7 @@
 /**
  * routes/agent-work.js - AI agents: the section «Агенти», «Доручити агенту» and the decisions of people.
  * Everything here is done by a signed-in person. An agent has no address and no token: it works inside the server through
- * services/agentWork/gateway.js. While agents are off in this business every address but /status and /settings answers 404.
+ * services/agentWork/gateway.js. While agents are off in this business every address answers 404, but /status and what turns them on.
  * Rights: config/permissionRegistry.js, docs/access-decisions/ACCESS-2026-12-30-ai-agents.md. Spec: docs/specs/agent-work.md
  */
 const router = require('express').Router();

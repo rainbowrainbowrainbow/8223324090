@@ -62,6 +62,20 @@
         return plain(extra.bookingWorkspace ?? extra.booking_workspace);
     };
 
+    function money(value) {
+        const amount = value === null || value === undefined || value === '' ? NaN : Number(value);
+        return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : null;
+    }
+
+    // The saved money of the menu and the tickets.
+    function storedKitchenTotal(booking) {
+        const saved = packageOf(booking);
+        const menu = money(read(saved, 'menuChargedSubtotal')) ?? money(read(saved, 'positionsSubtotal')) ?? 0;
+        const entry = money(read(saved, 'entrySubtotal')) ?? money(read(saved, 'ticketSubtotal'))
+            ?? money(plain(read(saved, 'entryCharge')).subtotal) ?? 0;
+        return money(menu + entry);
+    }
+
     function isProgrammeCategory(value) {
         const category = clean(value).toLowerCase();
         return PROGRAMME_CATEGORIES.has(category) || timelineModel.isCustomProgramCategory(category);
@@ -177,12 +191,14 @@
         hiddenParts,
         isProgrammeCategory,
         mentions,
+        money,
         packageOf,
         plain,
         pricedParts,
         read,
         rentsRoom,
         snake,
+        storedKitchenTotal,
         withoutHiddenParts,
         workspaceOf
     };

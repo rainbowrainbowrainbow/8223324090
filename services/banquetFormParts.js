@@ -15,20 +15,17 @@ const {
     hasProgramme,
     hiddenParts,
     mentions,
+    money,
     packageOf,
     plain,
     pricedParts,
     read,
     rentsRoom,
     snake,
+    storedKitchenTotal,
     withoutHiddenParts: withoutHiddenFields,
     workspaceOf
 } = require('../js/booking-form-parts');
-
-function money(value) {
-    const amount = value === null || value === undefined || value === '' ? NaN : Number(value);
-    return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : null;
-}
 
 // The current form says what it showed. A tab that was opened before this rule does not: see shownInOldForm.
 function readShownParts(value) {
@@ -75,10 +72,7 @@ function storedMoney(row) {
     const saved = packageOf(row);
     const host = money(plain(extraOf(row).extraHost).amount) ?? 0;
     const gross = Math.max(0, money((money(row.original_price ?? row.price) ?? 0) - host));
-    const menu = money(read(saved, 'menuChargedSubtotal')) ?? money(read(saved, 'positionsSubtotal')) ?? 0;
-    const entry = money(read(saved, 'entrySubtotal')) ?? money(read(saved, 'ticketSubtotal'))
-        ?? money(plain(read(saved, 'entryCharge')).subtotal) ?? 0;
-    const kitchen = money(menu + entry);
+    const kitchen = storedKitchenTotal(row);
     return { gross, kitchen, programme: money(read(saved, 'programBasePrice')) ?? Math.max(0, money(gross - kitchen)) };
 }
 

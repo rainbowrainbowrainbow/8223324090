@@ -2737,7 +2737,7 @@ function shownInOldBanquetForm({ primaryRow, primaryPatch, ownerRow, ownerPatch,
         programmes,
         primaryListed,
         filled: whole ? { kidsCount: Number(children) || null, costume: primaryRow.costume } : null,
-        primary: { ...form, programme: whole ? primaryListed && programmes : true },
+        primary: { ...form, programme: whole ? primaryListed && programmes : true, kitchen: form.kitchen && !(whole && ownerPatch) },
         owner: { ...form, programme: !whole, kitchen },
         activity: { ...form, programme: true, kitchen: !whole }
     };

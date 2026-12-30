@@ -333,7 +333,7 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     }),
     'agents.settings.manage': actionContract('agents.settings.manage', {
         frontendScenario: 'Settings and the safety journal on the page of agents',
-        backendScenario: 'PUT /api/agent-work/v1/settings and GET /audit',
+        backendScenario: 'PUT /api/agent-work/v1/settings, GET /audit and GET /safety',
         mutation: true, sensitive: true,
         testFiles: ['tests/integration/agent-work.integration.test.js']
     }),

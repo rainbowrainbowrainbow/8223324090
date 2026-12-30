@@ -25,6 +25,7 @@
         shift_handover: '<path d="M4 8h14l-4-4"/><path d="M20 16H6l4 4"/>',
         schedule_wishes: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/>',
         agent_work: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5"/><circle cx="12" cy="12" r="2.5"/>',
+        agent_safety: '<path d="M12 3 5 6v5c0 4.6 3 8 7 10 4-2 7-5.4 7-10V6z"/><path d="M12 8v4M12 15.5h.01"/>',
         check: '<path d="M20 6 9 17l-5-5"/>',
         next: '<path d="m9 6 6 6-6 6"/>'
     };
@@ -90,6 +91,12 @@
             WEEKDAYS.map(function (name) { return '<span aria-hidden="true">' + name + '</span>'; }).join('') + days.join('') + '</div>';
     }
 
+    /** «22–28 грудня», «29 грудня – 4 січня». */
+    function daysText(from, until) {
+        var day = function (value) { return new Date(value + 'T00:00:00Z').toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', timeZone: 'UTC' }); };
+        return from.slice(0, 7) === until.slice(0, 7) ? Number(from.slice(8)) + '–' + day(until) : day(from) + ' – ' + day(until);
+    }
+
     var AGENT_ACTIONS = { question: 'Відповісти', approval: 'Переглянути умови', report: 'Переглянути результат' };
 
     var wishText = function (days) { return days.length ? 'Просиш вільні: ' + dayNumbers(days) : 'Тобі все підходить'; };
@@ -144,6 +151,19 @@
                 (card.risk ? '<p class="chat-event-error">Є ознаки небезпеки.</p>' : '') +
                 (card.text ? '<p class="chat-personal-text">' + esc(card.text) + '</p>' : '') +
                 '<div class="chat-event-actions"><a class="chat-event-btn is-primary" href="' + esc(card.url) + '">' + (AGENT_ACTIONS[card.type] || 'Відкрити роботу') + '</a></div>');
+        },
+        /** For people who may stop agents: something dangerous the CRM has not allowed, or how the last week went. */
+        agent_safety: function (card, _ui, now) {
+            if (card.state !== 'open') return note('agent_safety', 'Огляд безпеки агентів вам недоступний.');
+            var review = '<div class="chat-event-actions"><a class="chat-event-btn is-primary" href="' + esc(card.url) + '">Відкрити огляд</a></div>';
+            if (card.type === 'week') {
+                return shell('agent_safety', 'Агенти за тиждень', esc(daysText(card.from, card.until)), '<ul class="chat-personal-rows">' + [
+                    { text: 'Доручено робіт: ' + card.given + ', прийнято: ' + card.accepted }, { text: 'Відмов CRM: ' + card.refused + ', збоїв агентів: ' + card.failures },
+                    card.signals ? { text: 'Сигналів безпеки: ' + card.signals, sub: 'Подивіться в огляді', alert: true } : { text: 'Сигналів безпеки немає' }
+                ].map(rowHtml).join('') + '</ul>' + review);
+            }
+            return shell('agent_safety', 'Безпека агентів', [card.agentName, moment(card.lastAt, now)].map(esc).join(' · '),
+                '<p class="chat-personal-text">' + esc(card.text) + '</p>' + (card.times > 1 ? '<p class="chat-event-count">Разів за день: ' + card.times + '</p>' : '') + review);
         },
         deposit: function (card) {
             if (card.state === 'closed') return note('deposit', 'Це бронювання тобі вже недоступне.');

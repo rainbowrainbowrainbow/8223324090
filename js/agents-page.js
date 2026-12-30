@@ -101,9 +101,12 @@
 
     const haltedHtml = () => (state.data.halted ? `<div class="ag-panel is-risk" role="status"><p><strong>Усіх агентів спинено.</strong> Роботи й результати збережено, нові дії не виконуються.</p>${state.status.canSwitch ? `<div class="ag-actions">${button('unhalt', 'halt', 'Запустити знову')}</div>` : ''}</div>` : '');
 
+    /** For those who may stop agents: the CRM has not allowed something dangerous today. */
+    const signalsHtml = () => { const count = state.data ? state.data.signals : state.status.signals; return count ? `<div class="ag-panel is-risk" role="status"><p><strong>Небезпечні спроби агентів сьогодні: ${count}.</strong> CRM їх не дозволила.</p><div class="ag-actions">${button('safety', 'safety', 'Відкрити огляд')}</div></div>` : ''; };
+
     function pageHtml() {
         const { attention } = state.data;
-        return `${haltedHtml()}<div class="ag-columns"><div>
+        return `${haltedHtml()}${signalsHtml()}<div class="ag-columns"><div>
             <section class="ag-section" aria-labelledby="agAttentionTitle"><header class="ag-section-head"><h2 id="agAttentionTitle">Потребує моєї уваги${attention.length ? `<span class="ag-count">${attention.length}</span>` : ''}</h2></header>
                 ${attention.length ? attention.map(attentionHtml).join('') : `<p class="ag-card ag-empty is-good">${icon('check', 18)}Нічого не чекає на вас.</p>`}</section>
             ${worksHtml()}</div>${teamHtml()}</div>`;
@@ -113,7 +116,7 @@
     function paint(force = false) {
         const target = content();
         const html = state.error && !state.data ? errorBox(state.error, `<div class="ag-actions">${button('reload', 'reload', 'Спробувати ще раз')}</div>`)
-            : !state.status ? loading() : !state.status.enabled ? offHtml() : !state.data ? loading() : pageHtml();
+            : !state.status ? loading() : !state.status.enabled ? signalsHtml() + offHtml() : !state.data ? loading() : pageHtml();
         if (!force && html === shown) return;
         // A press that has begun must end on the same button: the page is repainted after the finger is up.
         if (!force && target.querySelector(':active')) { schedule(400); return; }
@@ -130,8 +133,9 @@
         document.getElementById('agentsSettings').hidden = !state.status?.canSwitch;
     }
 
-    const offHtml = () => (state.status.canSwitch
-        ? `<div class="ag-card ag-start"><h2>Агентів ще не ввімкнено</h2><p>Агент бере задачу з CRM, питає, коли чогось бракує, і приносить результат на перевірку. Він робить лише те, що дозволено вам, і нічого не купує та не оплачує без вашого погодження.</p>
+    const offHtml = () => (state.status.canSwitch && state.status.mode === 'pilot'
+        ? `<div class="ag-card ag-start"><h2>Агенти працюють для вибраних людей</h2><p>Вас немає у списку, тому їхніх робіт тут не видно. Список, журнал і огляд безпеки є в налаштуваннях.</p><div class="ag-actions">${button('settings', 'settings', 'Відкрити налаштування', { primary: true })}</div></div>`
+        : state.status.canSwitch ? `<div class="ag-card ag-start"><h2>Агентів ще не ввімкнено</h2><p>Агент бере задачу з CRM, питає, коли чогось бракує, і приносить результат на перевірку. Він робить лише те, що дозволено вам, і нічого не купує та не оплачує без вашого погодження.</p>
             <p>Почніть із себе: ввімкніть розділ для кількох людей, перевірте на простій задачі, потім відкрийте всім.</p><div class="ag-actions">${button('settings', 'settings', 'Увімкнути', { primary: true })}</div></div>`
         : '<p class="ag-card ag-empty">Розділ «Агенти» ще не ввімкнено. Запитайте керівника.</p>');
 
@@ -226,7 +230,7 @@
     function setAddress(id) {
         const url = new URL(window.location.href);
         if (id) url.searchParams.set('work', id); else url.searchParams.delete('work');
-        url.searchParams.delete('new');
+        for (const name of ['new', 'safety']) url.searchParams.delete(name);
         window.history.replaceState(null, '', url);
     }
 
@@ -433,6 +437,13 @@
 
     // ── Settings of the whole section and the journal ──
     const MODES = [['off', 'Вимкнено', 'Розділу не видно нікому, агенти не працюють.'], ['pilot', 'Для вибраних людей', 'Бачать і доручають лише люди зі списку.'], ['on', 'Для всіх', 'Усі працівники з правом «Агенти».']];
+    const NUMBERS = [['given', 'Доручено робіт'], ['accepted', 'Прийнято'], ['stopped', 'Спинено'], ['actions', 'Виконано дій'], ['refused', 'Відмов CRM'], ['failures', 'Збоїв агентів']];
+    const signalHtml = signal => `<li>${chip(signal.urgent ? 'Небезпека' : 'Увага', signal.urgent ? 'risk' : 'wait')}<span>${esc(signal.text)}<small>${esc([signal.agentName, dayText(signal.day), signal.times > 1 ? `разів: ${signal.times}` : ''].filter(Boolean).join(' · '))}</small></span></li>`;
+    /** The review of the last seven days. It has numbers and names of agents, never words of people. */
+    const reviewHtml = ({ from, numbers, signals, advice }) => `<p class="ag-note">Від ${esc(dayText(from))} до сьогодні. Небезпекою вважаємо спробу взяти дані іншої компанії або винести слова із закритого чату.</p>
+        <h4 class="ag-sub">Сигнали</h4>${signals.length ? `<ol class="ag-journal">${signals.map(signalHtml).join('')}</ol>` : '<p>Сигналів немає.</p>'}
+        ${factsHtml(NUMBERS.map(([key, label]) => ({ label, value: numbers[key] })))}
+        ${listHtml('Що варто переглянути', advice)}`;
     const DECISIONS = { allow: ['Дозволено', 'done'], deny: ['Відмовлено', 'risk'], info: ['Зміна', ''] };
 
     function settingsHtml(ui) {
@@ -444,6 +455,7 @@
             <div class="ag-actions"><button type="submit" class="ag-btn is-primary"${ui.busy ? ' disabled' : ''}>Зберегти</button><button type="button" class="ag-btn" data-ag-close>Закрити</button></div>
             ${settings.mode === 'off' ? '' : `<div class="ag-panel${settings.halted ? ' is-risk' : ''}"><p><strong>${settings.halted ? 'Усіх агентів спинено' : 'Спинити всіх агентів'}</strong></p><p>${settings.halted ? 'Нові дії не виконуються, роботи збережено.' : 'Жодної нової дії, поки не запустите знову. Роботи й результати збережуться.'}</p>
                 <div class="ag-actions"><button type="button" class="ag-btn${settings.halted ? '' : ' is-danger'}" data-ag-halt="${settings.halted ? 'no' : 'yes'}"${ui.busy ? ' disabled' : ''}>${settings.halted ? 'Запустити знову' : 'Спинити всіх'}</button></div></div>`}
+            <details class="ag-more" data-ag-safety${ui.reviewOpen ? ' open' : ''}><summary>Огляд безпеки за 7 днів</summary>${ui.reviewError ? errorBox(ui.reviewError, '<div class="ag-actions"><button type="button" class="ag-btn" data-ag-safety-again>Спробувати ще раз</button></div>') : ui.review ? reviewHtml(ui.review) : loading()}</details>
             <details class="ag-more" data-ag-journal${ui.journalOpen ? ' open' : ''}><summary>Журнал дій агентів</summary>
                 <label class="ag-check"><input type="checkbox" name="deny"${ui.onlyDeny ? ' checked' : ''}><span>Лише відмови</span></label>
                 ${ui.journal ? journalHtml(ui) : loading()}</details></form>`;
@@ -451,11 +463,16 @@
     const journalHtml = ui => (ui.journal.length ? `<ol class="ag-journal">${ui.journal.map(row => { const [label, tone] = DECISIONS[row.decision] || [row.decision, '']; return `<li>${chip(label, tone)}<span>${esc(row.action || row.code)}<small>${esc([row.agent_name, row.initiator_name ? `доручення від: ${row.initiator_name}` : row.actor_name, row.task_id ? `задача №${row.task_id}` : '', row.decision === 'deny' ? row.code : '', momentText(row.at)].filter(Boolean).join(' · '))}</small></span></li>`; }).join('')}</ol>${ui.more ? '<button type="button" class="ag-btn is-small" data-ag-journal-more>Показати ще</button>' : ''}`
         : '<p class="ag-note">Записів ще немає.</p>');
 
-    async function openSettings() {
-        const ui = { busy: false, error: '', settings: null, people: [], mode: 'off', pilot: [], journal: null, onlyDeny: false, journalOpen: false, more: false };
+    async function openSettings({ safety = false } = {}) {
+        const ui = { busy: false, error: '', settings: null, people: [], mode: 'off', pilot: [], journal: null, onlyDeny: false, journalOpen: false, more: false, review: null, reviewError: null, reviewOpen: safety };
         const { body } = openDialog({ title: 'Налаштування агентів', className: 'is-narrow', canClose: () => !ui.busy });
         body.innerHTML = loading();
-        const draw = () => { body.innerHTML = settingsHtml(ui); };
+        const draw = () => {
+            // The answer comes while the person stands on the heading they have opened.
+            const at = [...body.querySelectorAll('summary')].indexOf(document.activeElement);
+            body.innerHTML = settingsHtml(ui);
+            body.querySelectorAll('summary')[at]?.focus({ preventScroll: true });
+        };
         const take = ({ settings }) => { ui.settings = settings; ui.mode = settings.mode; ui.pilot = settings.pilot.map(person => person.id); };
         try {
             const [settings, people] = [await request('/settings'), await request('/people')];
@@ -484,12 +501,21 @@
             } catch (error) { ui.error = error.message; ui.journal = ui.journal || []; }
             draw();
         }
+        async function readReview() {
+            ui.reviewError = null;
+            try { ui.review = await request('/safety'); } catch (error) { ui.reviewError = error; }
+            draw();
+        }
         body.addEventListener('change', event => {
             if (event.target.name === 'mode') { ui.mode = event.target.value; body.querySelector('[data-ag-pilot]').hidden = ui.mode !== 'pilot'; }
             if (event.target.name === 'pilot') { ui.pilot = [...body.querySelectorAll('[name="pilot"]:checked')].map(box => Number(box.value)); body.querySelector('[data-ag-pilot] legend').textContent = `Люди (${ui.pilot.length})`; }
             if (event.target.name === 'deny') { ui.onlyDeny = event.target.checked; ui.journal = null; void readJournal(); }
         });
         body.addEventListener('toggle', event => {
+            if (event.target.matches('[data-ag-safety]') && ui.reviewOpen !== event.target.open) {
+                ui.reviewOpen = event.target.open;
+                if (ui.reviewOpen) void readReview();
+            }
             if (!event.target.matches('[data-ag-journal]')) return;
             ui.journalOpen = event.target.open;
             if (ui.journalOpen && !ui.journal) void readJournal();
@@ -498,9 +524,13 @@
             const halt = event.target.closest('[data-ag-halt]')?.dataset.agHalt;
             if (halt) void save({ halted: halt === 'yes' }, halt === 'yes' ? 'Усіх агентів спинено' : 'Агенти знову працюють');
             if (event.target.closest('[data-ag-journal-more]')) void readJournal(true);
+            if (event.target.closest('[data-ag-safety-again]')) void readReview();
         });
         body.addEventListener('submit', event => { event.preventDefault(); if (!ui.busy) void save({ mode: ui.mode, pilotUserIds: ui.pilot }, 'Збережено'); });
         draw();
+        if (!safety) return;
+        await readReview();
+        body.querySelector('[data-ag-safety]').scrollIntoView({ block: 'start' });
     }
 
     // ── The page itself ──
@@ -521,7 +551,7 @@
             reject: () => act(Number(press.dataset.work), post(`/approvals/${id}/decision`, { decision: 'reject', factsHash: press.dataset.hash }), 'Відхилено'),
             retry: () => act(Number(id), post(`/delegations/${id}/retry`), 'Агент спробує ще раз'),
             pause: () => act(`agent:${id}`, post(`/agents/${id}/status`, { status: press.dataset.status }), press.dataset.status === 'paused' ? 'Агента поставлено на паузу' : 'Агент знову працює'),
-            agent: () => openAgent(id), new: () => openAgent(), settings: () => openSettings(), unhalt: () => halt(false), reload: () => { state.error = null; paint(true); void load({ fresh: true }); },
+            agent: () => openAgent(id), new: () => openAgent(), settings: () => openSettings(), safety: () => openSettings({ safety: true }), unhalt: () => halt(false), reload: () => { state.error = null; paint(true); void load({ fresh: true }); },
             view: () => { state.view = id; if (id === 'closed') state.closed = null; paint(true); void load(); },
             more: async () => {
                 const list = state.view === 'closed' ? state.closed.items : state.data.work;
@@ -580,7 +610,8 @@
         window.addEventListener('online', () => void load());
         await load({ fresh: true });
         const params = new URLSearchParams(window.location.search);
-        if (state.status?.enabled && /^\d{1,9}$/.test(params.get('work') || '')) void openWork(params.get('work'));
+        if (state.status?.canSwitch && params.get('safety') === '1') { setAddress(null); void openSettings({ safety: true }); }
+        else if (state.status?.enabled && /^\d{1,9}$/.test(params.get('work') || '')) void openWork(params.get('work'));
         else if (state.status?.enabled && params.get('new') === '1') { setAddress(null); void openAgent(); }
     }
 

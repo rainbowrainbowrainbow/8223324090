@@ -1,7 +1,8 @@
 'use strict';
 
 /**
- * After the work has moved: open pages of the chat ask again, and the person who has to decide gets a personal card.
+ * After the work has moved: open pages of the chat ask again, the person who has to decide gets a personal card,
+ * and so do directors when the CRM has stopped something dangerous.
  * The work itself is already saved, so a fault here is only written down; the next minute tries again.
  */
 const { createLogger } = require('../../utils/logger');
@@ -13,7 +14,7 @@ async function afterChange(db) {
     await quietly('Status in the chat', () => require('./groupCard').announce(db));
     await quietly('Personal cards', async () => {
         const personal = require('../chatCards/personal');
-        await personal.collectCards(db, 'agent_work');
+        await personal.collectCards(db, ['agent_work', 'agent_safety']);
         await personal.deliverWaiting(db);
     });
 }

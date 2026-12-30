@@ -60,3 +60,12 @@ also when the task itself is closed for them. Purchases are decided on their own
 
 Tests that expect a refused action cite this id. Change it only with a new owner decision
 (add a dated section below; never rewrite history).
+
+## 2026-12-30, second part: signals and the review of a week
+
+No new right. Holders of `agents.settings.manage` (creator, director), who already read the journal, also get what is counted from it:
+
+- «Налаштування» → «Огляд безпеки за 7 днів» and a line on top of the page «Агенти»; `GET /api/agent-work/v1/safety`, 403 for everybody else;
+- a personal message «Безпека AI-агентів» in the park when the CRM has stopped an agent on the way to a record of another company or with words of a closed chat, and once a week.
+
+Numbers and names of agents and actions only, each company apart. No words of messages, no names of tasks. A card opened after the right was lost shows nothing.

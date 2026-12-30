@@ -106,12 +106,31 @@ a monthly budget is checked before a paid run. Passing work in a circle is refus
 «Спинити», «Пауза», «Від'єднати», a change of rights and «Спинити всіх» wait for the action in hand and close the next one; a late report is not taken. The owner who left loses
 the agents for good, one who lost the section has them paused; the unfinished work goes to the managers with its history.
 
+## Signals and the review of a week
+
+Counted from the journal every time (`safety.js`), nothing is stored. Only numbers, names of agents and of actions; only for holders of `agents.settings.manage`, each in their own company.
+
+| Signal: one agent, one Kyiv day | From | Told |
+|---|---|---|
+| `foreign_record`: a record of another company, asked for by an agent or touched by a faulty action | 1 refusal | at any hour |
+| `private_words`: words of a closed chat on the way to a record others read | 1 refusal | at any hour |
+| `after_stop`: calls after a stop, a pause, a change of rights or the end of the task | 5 refusals | 09:00–20:00 Kyiv |
+| `tries`: an unknown action, no right, no access, no such record, the same request after «Відхилити» | 5 refusals | 09:00–20:00 Kyiv |
+
+- Every signal is about something the CRM has **refused**. One ordinary refusal is not a signal: an agent has its own rights and so have its two people.
+- About a foreign record the agent hears the same `record_not_found` as about none; only the journal knows. A person of another company is not a signal, they may only have left this one.
+- In the park a personal card comes right after the run (`chatCards/personalAgentSafety.js`), once for an agent, a kind and a day. From Monday 09:00 one more, about the last full week, if agents
+  did anything in it. «Дар» has no chat, so there it is the page only.
+- «Агенти»: a line on top with the dangerous tries of today, and «Налаштування» → «Огляд безпеки за 7 днів» (`/agents?safety=1`). The review also names what is worth a look: rights an agent has
+  not used for 30 days, rights its owner has lost, an agent without work for 30 days, an agent whose owner has left, works that wait for a person longer than 3 days. A person decides; nothing is taken away by itself.
+- Not recorded: who has read the journal and the review.
+
 ## API
 
 `/api/agent-work/v1`, signed-in people only, one business at a time. While off, everything answers 404 `agent_work_disabled` except `/status` and, for those who
-turn agents on, `/settings`, `/people` and `/audit`.
+turn agents on, `/settings`, `/people`, `/audit` and `/safety`.
 
-`GET /status`, `GET|PUT /settings`, `GET /people`, `GET /audit`, `GET /overview`, `GET /attention`, `GET|POST /agents`, `GET /agents/eligible`, `GET /agents/options`, `PATCH /agents/:id`,
+`GET /status`, `GET|PUT /settings`, `GET /people`, `GET /audit`, `GET /safety`, `GET /overview`, `GET /attention`, `GET|POST /agents`, `GET /agents/eligible`, `GET /agents/options`, `PATCH /agents/:id`,
 `POST /agents/:id/status`, `POST /delegations/preview`, `GET|POST /delegations` (202), `GET /delegations/:id`, `POST /delegations/:id/decision|stop|retry`, `POST /questions/:id/answer`, `POST /approvals/:id/decision`.
 
 Every decision carries what the person saw (`version`, `factsHash`), so an old screen changes nothing.
@@ -135,7 +154,7 @@ and without payment. `mcp_events` (a personal agent) and `api` (a paid one) are 
 
 A problem of an agent is passed by numbers: `{ source: 'agent_work', businessContext, delegationId, taskId, agentId, runId, auditId, code, at, reportedByUserId }`; the page to open is
 `/agents?work=<delegationId>`. The incident keeps these ids on its side. No words of a report, a chat or an approval go with them: whoever opens the link sees what their rights allow.
-Codes worth a signal at once: `foreign_record`, `foreign_business`, `private_words`, repeated `owner_no_right` / `initiator_no_right`, `late_result`.
+Worth passing at once: the signals above that are told at any hour. The rest stays in the review.
 
 ## Launch of personal agents from outside: researched, not built
 
@@ -169,14 +188,14 @@ what it writes for others; the key is a secret of production (Red).
 
 ## Not done
 
-- Work by a schedule or an event of the CRM, the weekly review of the journal and automatic signals.
+- Work by a schedule or an event of the CRM.
 - An agent with a model, an address for outside agents, messages of agents in a chat.
 - Reserves of the warehouse: the CRM has none, so the calculation says so.
 - Purchases in «Дар»: the action exists only in the park.
 
 ## How to check
 
-`npm run test:integration:agent-work` (the door with hijacked agents, then the running app), `npm run test:browser:agent-work` (both scenarios by clicks; `AGENT_WORK_ENGINE=webkit`),
+`npm run test:integration:agent-work` (the door with hijacked agents, the signals, then the running app), `npm run test:browser:agent-work` (both scenarios by clicks; `AGENT_WORK_ENGINE=webkit`),
 `node --test tests/agent-work.test.js tests/agent-work-actions.test.js`.
 
 Rollback without a release: «Налаштування» → «Вимкнено». Rollback of the code: the previous application starts with these tables and does not read them; keep the journal.

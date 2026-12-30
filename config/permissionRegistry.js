@@ -1570,7 +1570,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         defaultRoles: ['creator', 'director'], risk: 'critical', configurable: false, explicitAllow: false,
         frontendConsumers: [source('js/agents-page.js', "'agents.settings.manage'")],
         backendConsumers: [source('services/agentWork/settings.js', "'agents.settings.manage'", { enforces: true })],
-        apiConsumers: [api('routes/agent-work.js', 'PUT /api/agent-work/v1/settings and GET /audit', 'agents.settings.manage')]
+        apiConsumers: [api('routes/agent-work.js', 'PUT /api/agent-work/v1/settings, GET /audit and GET /safety', 'agents.settings.manage')]
     }),
     // access-fix:agents — end
     // access-fix:legacy-roles — begin (AC-21/AC-37 follow-up, 2026-12-16)

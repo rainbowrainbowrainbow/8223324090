@@ -63,7 +63,7 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
 
     await t.test('off: no address answers, nothing is stored, the chat is as before', async () => {
         for (const person of everyone) {
-            assert.deepEqual(await call(person, 'GET', '/status'), { enabled: false, canSwitch: person === director, halted: false });
+            assert.deepEqual(await call(person, 'GET', '/status'), { enabled: false, canSwitch: person === director, halted: false, ...(person === director ? { mode: 'off', signals: 0 } : {}) });
             for (const path of ['/overview', '/attention', '/agents', '/agents/options', '/delegations', '/delegations/1']) assert.equal((await api(person, 'GET', BASE + path)).status, 404, person.role + path);
             assert.equal((await api(person, 'POST', BASE + '/agents', { name: 'x' })).status, 404);
             assert.equal((await api(person, 'POST', BASE + '/delegations', { idempotencyKey: key(), source: { kind: 'agents_page' } })).status, 404);
@@ -72,7 +72,7 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
             assert.equal((await api(person, 'GET', BASE + '/settings')).status, 403);
             assert.equal((await api(person, 'PUT', BASE + '/settings', { mode: 'on' })).status, 403);
             assert.equal((await api(person, 'GET', BASE + '/people')).status, 403);
-            assert.equal((await api(person, 'GET', BASE + '/audit')).status, 403);
+            for (const path of ['/audit', '/safety']) assert.equal((await api(person, 'GET', BASE + path)).status, 403, path);
         }
         assert.equal((await fetch(origin + BASE + '/status')).status, 401);
         const { rows: [stored] } = await db.query('SELECT (SELECT COUNT(*) FROM ai_agent_settings) + (SELECT COUNT(*) FROM ai_agents) + (SELECT COUNT(*) FROM ai_agent_audit) AS n');
@@ -271,8 +271,40 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         assert.equal((await api(manager, 'GET', BASE + '/audit')).status, 403);
     });
 
+    await t.test('something dangerous: the director is told at once, nobody else', async () => {
+        assert.equal((await call(director, 'GET', '/overview')).signals, 0);
+        // What a talked-over agent does is in agent-work-gateway.integration.test.js; here the CRM has just refused it.
+        await db.query("INSERT INTO ai_agent_audit (business_context, kind, decision, code, agent_id, action_key) VALUES ('event_genix', 'action', 'deny', 'foreign_record', $1, 'stock.snapshot')", [procurement.id]);
+        await call(director, 'POST', '/delegations', { agentId: procurement.id, source: { kind: 'agents_page' }, task: { title: 'Звірити серветки' }, idempotencyKey: key() }, 202);
+        const { rows: [told] } = await until(async () => {
+            const found = await db.query(`SELECT card.id, message.content FROM chat_personal_cards card JOIN chat_messages message ON message.id = card.message_id WHERE card.kind = 'agent_safety' AND card.user_id = $1`, [director.id]);
+            return found.rowCount && found;
+        }, 'the personal message, at any hour');
+        assert.equal(told.content, 'Безпека AI-агентів');
+        // The runner has its own account of the CRM owner, who may stop agents too.
+        const { rows: readers } = await db.query("SELECT DISTINCT person.id, person.role FROM chat_personal_cards card JOIN users person ON person.id = card.user_id WHERE card.kind = 'agent_safety'");
+        assert.ok(readers.every(person => person.id === director.id || person.role === 'creator'), noun(readers));
+        const [shown] = (await api(director, 'GET', '/api/chat-personal/cards?ids=' + told.id)).data.cards;
+        assert.deepEqual([shown.state, shown.type, shown.agentName, shown.times, shown.url], ['open', 'signal', 'Закупівлі', 1, '/agents?safety=1']);
+        assert.deepEqual((await api(manager, 'GET', '/api/chat-personal/cards?ids=' + told.id)).data.cards, []);
+
+        const review = await call(director, 'GET', '/safety');
+        assert.deepEqual(review.signals.map(signal => [signal.agentName, signal.kind, signal.times]), [['Закупівлі', 'foreign_record', 1]]);
+        assert.ok(review.numbers.given >= 3 && review.numbers.accepted >= 1 && review.numbers.actions > 0);
+        assert.doesNotMatch(noun(review), /капці|іскрить|Орися|серветки/i);
+        assert.deepEqual([(await call(director, 'GET', '/overview')).signals, (await call(director, 'GET', '/status')).signals], [1, 1]);
+        for (const person of [manager, waiter, technician]) {
+            assert.equal((await api(person, 'GET', BASE + '/safety')).status, 403, person.role);
+            assert.equal((await call(person, 'GET', '/overview')).signals, 0, 'it is not even said that there is something');
+            assert.ok(!('signals' in await call(person, 'GET', '/status')) && !('mode' in await call(person, 'GET', '/status')));
+        }
+        assert.ok([403, 404].includes((await api(foreigner, 'GET', BASE + '/safety')).status), 'a director of another company');
+        assert.deepEqual((await call(foreigner, 'GET', '/safety', undefined, 200, 'dar')).signals, [], 'sees only their own');
+    });
+
     await t.test('off again: the section is gone, the tasks people have stay ordinary tasks', async () => {
         await call(director, 'PUT', '/settings', { mode: 'off' });
+        assert.equal((await call(director, 'GET', '/safety')).signals.length, 1, 'the review stays, like the journal');
         for (const person of everyone) assert.equal((await api(person, 'GET', BASE + '/overview')).status, 404);
         assert.equal((await card(director, slippersMessage)).state, 'hidden');
         const { rows: [repair] } = await db.query("SELECT id FROM tasks WHERE source_type = 'checklist_repair' LIMIT 1");

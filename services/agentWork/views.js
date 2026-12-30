@@ -16,6 +16,8 @@ const { rolesOf } = require('./decisions');
 const { refuse } = require('./errors');
 const { can, loadPerson } = require('./people');
 const { loadUsedActions, readsData } = require('./readers');
+const { urgentToday } = require('./safety');
+const { MANAGE_RIGHT } = require('./settings');
 const { WORK_COLUMNS, WORK_TABLES } = require('./store');
 const { seenTask, usesTasks, visibleTaskSql } = require('./taskAccess');
 
@@ -246,7 +248,8 @@ const waitsFor = async (db, person, work, used, readers) => {
 /** The whole start of the page in one answer. */
 async function overview(db, { user, businessContext }) {
     const [agents, waiting, work] = [await listAgents(db, { user, businessContext }), await attention(db, { user, businessContext }), await listWork(db, { user, businessContext })];
-    return { agents, attention: waiting.items, halted: waiting.halted, work: work.items, next: work.next };
+    const signals = can(await loadPerson(db, user.id, businessContext), MANAGE_RIGHT) ? await urgentToday(db, businessContext) : 0;
+    return { agents, attention: waiting.items, halted: waiting.halted, work: work.items, next: work.next, signals };
 }
 
 module.exports = { APPROVAL_LABELS, approverOf, attention, factLines, line, listWork, loadSteps, loadUsedActions, loadWork, openWork, overview, readsWork, whoDecides, workUrl };

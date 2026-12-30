@@ -318,6 +318,39 @@ test('the personal card says what the agent waits for, and after the decision on
     for (const state of ['over', 'closed']) assert.doesNotMatch(personalView({ kind: 'agent_work', state }), /<a |undefined/);
 });
 
+test('the safety card: what the CRM has stopped, or how the week went; for a former director nothing', () => {
+    const now = Date.parse('2026-12-30T14:00:00Z');
+    const draw = card => personalView({ kind: 'agent_safety', state: 'open', url: '/agents?safety=1', ...card }, {}, now);
+    const signal = { type: 'signal', agentName: 'Склад <b>', text: 'Агент звернувся до даних іншої компанії. CRM їх не дала.', times: 1, lastAt: '2026-12-30T12:28:00Z' };
+    assert.match(draw(signal), /Безпека агентів[\s\S]*Склад &lt;b&gt; · о 14:28[\s\S]*CRM їх не дала\.[\s\S]*href="\/agents\?safety=1">Відкрити огляд/);
+    assert.doesNotMatch(draw(signal), /Разів/);
+    assert.match(draw({ ...signal, times: 7 }), /Разів за день: 7/);
+    const week = { type: 'week', from: '2026-12-21', until: '2026-12-27', given: 12, accepted: 9, stopped: 1, actions: 80, refused: 6, failures: 0, signals: 0 };
+    assert.match(draw(week), /Агенти за тиждень[\s\S]*21–27 грудня[\s\S]*Доручено робіт: 12, прийнято: 9[\s\S]*Відмов CRM: 6, збоїв агентів: 0[\s\S]*Сигналів безпеки немає/);
+    assert.match(draw({ ...week, from: '2026-12-28', until: '2027-01-03', signals: 2 }), /28 грудня – 3 січня[\s\S]*Сигналів безпеки: 2/);
+    for (const html of [draw(signal), draw(week)]) assert.doesNotMatch(html, /undefined|null|NaN/);
+    assert.doesNotMatch(draw({ state: 'closed' }), /<a |undefined/);
+});
+
+test('a signal is counted only from codes the door really writes, each in one kind', () => {
+    const { SIGNALS } = require('../services/agentWork/safety');
+    const door = fs.readFileSync(path.join(__dirname, '../services/agentWork/gateway.js'), 'utf8');
+    const codes = Object.values(SIGNALS).flatMap(signal => signal.codes);
+    for (const code of codes) assert.ok(door.includes(`'${code}'`), code);
+    assert.equal(new Set(codes).size, codes.length);
+    // Every reason to refuse a run that is over is a call after a stop.
+    const reasons = [...door.slice(door.indexOf('async function workRefusal'), door.indexOf('async function settleApproval')).matchAll(/(?:return|refusal:|\?|:) '([a-z_]+)'/g)].map(found => found[1]);
+    assert.ok(reasons.length >= 12);
+    for (const reason of reasons) if (reason !== 'foreign_business') assert.ok(SIGNALS.after_stop.codes.includes(reason), reason);
+});
+
+test('the week of the review: the last full one, from Monday to Sunday', () => {
+    const { lastWeek } = require('../services/chatCards/personalAgentSafety');
+    assert.deepEqual(lastWeek('2026-12-28'), { from: '2026-12-21', until: '2026-12-27' }, 'on a Monday');
+    assert.deepEqual(lastWeek('2027-01-03'), { from: '2026-12-21', until: '2026-12-27' }, 'on a Sunday');
+    assert.deepEqual(lastWeek('2027-01-04'), { from: '2026-12-28', until: '2027-01-03' });
+});
+
 // ── The menu ──
 
 const SIDEBAR = fs.readFileSync(path.join(__dirname, '../js/components/sidebar.js'), 'utf8').replace(/\r\n/g, '\n');

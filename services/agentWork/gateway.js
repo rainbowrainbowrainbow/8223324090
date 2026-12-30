@@ -140,7 +140,10 @@ async function runAction(client, handle, call, registry, trace) {
     const resource = action.resource(params, work);
     Object.assign(trace, { resourceType: resource.type, resourceId: resource.id, payloadHash: hashOf(params) });
     const company = records => findForeignRecord(client, { action, businessContext: run.business_context, records });
-    if (await company([resource, ...(action.records ? action.records(params, work) : [])])) {
+    const strange = await company([resource, ...(action.records ? action.records(params, work) : [])]);
+    if (strange) {
+        // The agent hears the same about a foreign record and about none. The journal knows which it was; a person may only have left the company.
+        if (strange.type !== 'person' && await recordExists(client, strange)) trace.code = 'foreign_record';
         if (!await recordExists(client, resource)) trace.resourceId = null;
         throw refuse('record_not_found', 404, 'Такого запису в цій компанії немає.');
     }
@@ -209,7 +212,7 @@ async function perform(db, handle, call, { registry = builtIn } = {}) {
         await client.query('ROLLBACK').catch(() => {});
         const refused = asRefusal(error);
         // The refusal is written apart from the transaction it has just undone.
-        if (trace.businessContext) await audit(client, { ...trace, decision: 'deny', code: refused?.code || 'crm_error' }).catch(journal => log.error(`Audit was not written: ${journal.message}`));
+        if (trace.businessContext) await audit(client, { ...trace, decision: 'deny', code: trace.code || refused?.code || 'crm_error' }).catch(journal => log.error(`Audit was not written: ${journal.message}`));
         if (!refused) throw error;
         return { ok: false, code: refused.code, message: refused.message, details: refused.details || undefined };
     } finally {

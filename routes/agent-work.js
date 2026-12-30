@@ -16,6 +16,7 @@ const decisions = require('../services/agentWork/decisions');
 const delegations = require('../services/agentWork/delegations');
 const { AgentWorkError, refuse } = require('../services/agentWork/errors');
 const { can, loadPerson } = require('../services/agentWork/people');
+const safety = require('../services/agentWork/safety');
 const settings = require('../services/agentWork/settings');
 const views = require('../services/agentWork/views');
 const { requireWritableBusinessScope, resolveBusinessScope } = require('../services/businessContext');
@@ -47,8 +48,9 @@ const opened = async (who, id) => ({ work: await views.openWork(pool, { ...who, 
 /** Asked by every page that has a button «Доручити агенту», so it never fails: off is an ordinary answer. */
 router.get('/status', handle(async ({ user, businessContext }) => {
     const [state, person] = [await settings.loadSettings(pool, businessContext), await loadPerson(pool, user.id, businessContext)];
-    const enabled = settings.mayUse(person, state);
-    return { enabled, canSwitch: can(person, settings.MANAGE_RIGHT), halted: enabled && state.halted };
+    const enabled = settings.mayUse(person, state), canSwitch = can(person, settings.MANAGE_RIGHT);
+    // Who turns agents on may be outside the pilot list; what the CRM has stopped today is told to them all the same.
+    return { enabled, canSwitch, halted: enabled && state.halted, ...(canSwitch ? { mode: state.mode, signals: await safety.urgentToday(pool, businessContext) } : {}) };
 }));
 
 const settingsView = async ({ businessContext }) => {
@@ -83,6 +85,7 @@ router.get('/audit', requireAction('agents.settings.manage'), handle(async ({ bu
         [businessContext, /^\d{1,18}$/.test(req.query.before || '') ? req.query.before : null, req.query.only === 'deny']);
     return { items: rows.map(row => ({ ...row, action: registry.get(row.action_key)?.title || row.action_key })) };
 }));
+router.get('/safety', requireAction('agents.settings.manage'), handle(who => safety.review(pool, who)));
 
 // From here on the section must be on for this person.
 router.use(requireAction('agents.use'));

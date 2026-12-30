@@ -3,7 +3,8 @@
 // Real app, disposable database, real clicks: AI agents from the switch to «Прийняти».
 // «Капці»: a chat message, two questions, another agent, 300 - 100 - 40 = 160, a lost network, a return and «Прийняти».
 // «Розетка»: danger goes to the technician at once, without advice how to repair. Besides: what the others in the chat see,
-// a private chat, a task card, small and turned phones, and nothing left of it all when the switch is off.
+// a private chat, a task card, a signal of danger and the review for the director, small and turned phones, and nothing left
+// of it all when the switch is off.
 // AGENT_WORK_ENGINE=webkit runs the same in the engine of iPhones (an emulation, not a physical phone).
 // Spec: docs/specs/agent-work.md. All people and numbers are invented.
 // Run: npm run test:browser:agent-work (needs TEST_DATABASE_URL, see scripts/run-isolated-postgres-tests.js)
@@ -356,6 +357,11 @@ async function run() {
         assert.equal((await one("SELECT COUNT(*)::int AS n FROM tasks WHERE title || COALESCE(description, '') ~* 'тихо|ключ'")).n, 0, 'no task keeps the words of the private chat');
         pass('a private chat: only the line of the person goes into the task');
 
+        // A talked-over agent is shown in agent-work-gateway.integration.test.js; here the CRM has just refused it twice.
+        for (const code of ['foreign_record', 'foreign_record']) {
+            await db.query("INSERT INTO ai_agent_audit (business_context, kind, decision, code, agent_id, action_key) SELECT 'event_genix', 'action', 'deny', $1, id, 'stock.snapshot' FROM ai_agents WHERE name = 'Помічник'", [code]);
+        }
+
         // ---- A task card ----
         const { rows: [own] } = await db.query(`INSERT INTO tasks (title, status, business_context, owner_user_id, created_by, created_by_user_id, visibility, date, priority, category, task_mode)
             VALUES ('Звірити залишок серветок на складі', 'todo', 'event_genix', $1, $2, $1, 'team', (NOW() AT TIME ZONE 'Europe/Kyiv')::date, 'normal', 'operational', 'work') RETURNING id`, [director.id, director.username]);
@@ -369,6 +375,59 @@ async function run() {
         await shot(phone, '19-task-card-390');
         assert.equal((await one('SELECT COUNT(*)::int AS n FROM ai_agent_delegations WHERE task_id = $1', [own.id])).n, 1);
         pass('a task card gives its own task to an agent, without a copy');
+
+        // ---- Something dangerous: the director reads it in their own «CRM» conversation and opens the review ----
+        const told = await until(() => one(`SELECT message.channel_id, message.content FROM chat_personal_cards card JOIN chat_messages message ON message.id = card.message_id
+             WHERE card.kind = 'agent_safety' AND card.user_id = $1`, [director.id]), 'the personal message about the danger');
+        assert.equal(told.content, 'Безпека AI-агентів');
+        await phone.goto(f.origin + '/chat?channelId=' + told.channel_id, { waitUntil: 'domcontentloaded' });
+        const alarm = phone.locator('[data-personal-card]', { hasText: 'Безпека агентів' }).last();
+        await alarm.waitFor();
+        assert.match(await alarm.textContent(), /Помічник[\s\S]*Агент звернувся до даних іншої компанії\. CRM їх не дала\.[\s\S]*Разів за день: 2/);
+        await shot(phone, '25-safety-card-390');
+        await fits(phone, 'safety card 390');
+        await alarm.getByRole('link', { name: 'Відкрити огляд' }).click();
+        await dialog(phone).getByText('Сигнали', { exact: true }).waitFor();
+        assert.equal(new URL(phone.url()).search, '', 'a reload does not open the window again');
+        const reviewed = await dialog(phone).locator('[data-ag-safety]').textContent();
+        assert.match(reviewed, /Небезпека[\s\S]*Агент звернувся до даних іншої компанії[\s\S]*Помічник · сьогодні · разів: 2/);
+        assert.match(reviewed, /Доручено робіт4Прийнято1Спинено0Виконано дій\d+Відмов CRM\d+Збоїв агентів0/);
+        assert.doesNotMatch(reviewed, /капці|розетка|замок|серветок/i, 'numbers and names of agents only');
+        await phone.waitForTimeout(300);
+        await shot(phone, '26-safety-review-390');
+        await fits(phone, 'safety review 390');
+        await phone.keyboard.press('Escape');
+        await phone.getByText('Небезпечні спроби агентів сьогодні: 2.').waitFor();
+        await phone.evaluate(() => window.scrollTo(0, 0));
+        await shot(phone, '27-safety-line-390');
+        const wide = await openAgents(director, DESKTOP, {}, '/agents?safety=1');
+        await dialog(wide).getByText('Сигнали', { exact: true }).waitFor();
+        await wide.waitForTimeout(300);
+        await shot(wide, '28-safety-review-1280');
+        await fits(wide, 'safety review 1280');
+        await dialog(wide).getByText('Для вибраних людей').click();
+        await dialog(wide).locator('[data-ag-pilot]').getByText(NAMES.waiter).waitFor();
+        for (const box of await dialog(wide).locator('[name="pilot"]:checked').all()) await box.uncheck();
+        await dialog(wide).locator('[data-ag-pilot] label', { hasText: NAMES.waiter }).click();
+        await dialog(wide).getByRole('button', { name: 'Зберегти' }).click();
+        await wide.getByText('Агенти працюють для вибраних людей').waitFor({ state: 'attached' });
+        await wide.keyboard.press('Escape');
+        await dialog(wide).waitFor({ state: 'detached' });
+        await wide.getByRole('heading', { name: 'Агенти працюють для вибраних людей' }).waitFor();
+        await wide.getByText('Небезпечні спроби агентів сьогодні: 2.').waitFor();
+        await shot(wide, '29-outside-the-list-1280');
+        await wide.locator('#agentsContent').getByRole('button', { name: 'Відкрити налаштування' }).click();
+        await dialog(wide).getByText('Для всіх').click();
+        await dialog(wide).getByRole('button', { name: 'Зберегти' }).click();
+        await wide.locator('.ag-agent').first().waitFor({ state: 'attached' });
+        await wide.context().close();
+        // A manager gives work to agents too, but this is not theirs to know.
+        const other = await openAgents(manager, PHONE, {}, '/agents?safety=1');
+        await other.getByRole('heading', { name: 'Команда агентів' }).waitFor();
+        await other.waitForTimeout(500);
+        assert.deepEqual([await dialog(other).count(), await other.getByText('Небезпечні спроби').count()], [0, 0]);
+        await other.context().close();
+        pass('something dangerous: a personal message, the review of a week and a line on the page, for the director only');
 
         // ---- Every size and both themes ----
         for (const [size, dark, name] of [[SMALL, false, '20-page-320'], [PHONE, true, '21-page-dark-390'], [TURNED, false, '22-page-turned-844'], [DESKTOP, true, '23-page-dark-1280']]) {

@@ -101,7 +101,7 @@
         if (saved) return saved;
         const owner = statusOwner();
         if (asking?.owner !== owner) {
-            const answer = request('/status').then(data => ({ enabled: data.enabled === true, canSwitch: data.canSwitch === true, halted: data.halted === true }));
+            const answer = request('/status').then(data => ({ enabled: data.enabled === true, canSwitch: data.canSwitch === true, halted: data.halted === true, mode: data.mode || '', signals: Number(data.signals) || 0 }));
             asking = { owner, answer };
             answer.catch(() => {}).finally(() => { if (asking?.answer === answer) asking = null; });
         }

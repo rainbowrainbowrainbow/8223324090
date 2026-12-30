@@ -92,22 +92,25 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
                 if (answer !== 'ready') crm.fail = Object.fromEntries(ALL_CARDS.map(type => [type, answer]));
                 crm.save(['s', 'm', 'l', 'x'].map(size => ({ id: `own-size${size}`, name: `Розмір ${size}`, cards: ALL_CARDS.map(type => ({ type, size })) })));
                 const { page } = await open(t, { gadget, crm, calm: true, theme: width % 3 ? 'light' : 'dark' });
-                const { across, down } = await page.evaluate(() => {
+                const { across, down } = await page.evaluate(async () => {
+                    for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame); // the menu of a phone comes after the first drawing
                     const { scrollWidth, clientWidth, scrollHeight, clientHeight } = document.documentElement;
                     return { across: scrollWidth - clientWidth, down: scrollHeight - clientHeight };
                 });
                 assert.ok(across <= 0, `the page scrolls sideways by ${across}`);
                 assert.ok(down <= (gadget === 'zoomed' ? 40 : 0), `the page scrolls down by ${down}`);
-                const problems = new Set();
-                for (;;) {
-                    await settled(page);
-                    (await page.evaluate(findCuts)).forEach(problem => problems.add(problem));
-                    if (await page.isDisabled('[data-key="next"]')) break;
-                    await page.evaluate(() => document.querySelector('[data-key="next"]').click());
-                }
-                assert.deepEqual([...problems].slice(0, 12), []);
+                assert.deepEqual(await cutsOnAllScreens(page), []);
             });
         }
+
+        test('a wider font that comes after the first drawing cuts nothing either', async t => {
+            const crm = createCrm({ role: 'creator' });
+            crm.save(['s', 'm', 'l', 'x'].map(size => ({ id: `own-size${size}`, name: `Розмір ${size}`, cards: ALL_CARDS.map(type => ({ type, size })) })));
+            const { page } = await open(t, { gadget: 'phone', crm, calm: true });
+            await page.addStyleTag({ content: '.puzzle * { letter-spacing: .05em !important; }' });
+            await page.evaluate(() => document.fonts.dispatchEvent(new Event('loadingdone')));
+            assert.deepEqual(await cutsOnAllScreens(page), []);
+        });
 
         test('tabs, arrows, keys and a swipe turn the screens; what is not on the screen is out of reach', async t => {
             const { page } = await open(t, { gadget: 'phone' });
@@ -120,7 +123,9 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await page.focus(key('screens'));
             await page.keyboard.press('ArrowRight');
             assert.equal(await place(), 'Огляд, екран 3 із 3');
-            await page.dispatchEvent('.pz-screens', 'touchstart'); // the finger takes over while the screens are still turning
+            // An emulated swipe cannot stop a turning that is still going on, a real finger does (the next check but three).
+            await until('the third screen is open', () => page.$eval('.pz-screens', box => Math.abs(box.scrollLeft - 2 * box.clientWidth) < 1));
+            await page.dispatchEvent('.pz-screens', 'touchstart');
             await page.$eval('.pz-screens', box => box.scrollTo({ left: 3 * box.clientWidth, behavior: 'instant' }));
             await until('a swipe opens the next page', async () => await tab() === 'Команда');
             await page.click(key('tab:overview'));
@@ -425,6 +430,16 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             }
         });
     });
+}
+
+async function cutsOnAllScreens(page) {
+    const problems = new Set();
+    for (;;) {
+        await settled(page);
+        (await page.evaluate(findCuts)).forEach(problem => problems.add(problem));
+        if (await page.isDisabled('[data-key="next"]')) return [...problems].slice(0, 12);
+        await page.evaluate(() => document.querySelector('[data-key="next"]').click());
+    }
 }
 
 /** Runs in the page: text that does not fit, parts that leave their piece or lie on each other. */

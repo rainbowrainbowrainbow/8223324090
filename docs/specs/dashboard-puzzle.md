@@ -19,7 +19,8 @@ The look is «Мозаїка», chosen by the owner on 2026-12-30 from three con
   pieces in the person's own order and is used on the server too: a starting page fills exactly one screen of a big monitor.
 - Sizes: `s` one number, `m` a number and a row, `l` a card, `x` a wide card. On a narrow screen a piece never gets wider than it.
 - Nothing is cut: where there is less room, a part goes away whole, a hidden row is counted in the title («ще 4»), a long
-  sum gets smaller. Everything that is tapped is at least 44 px high.
+  sum gets smaller. A piece measures its own words, again when the web font has come: with a long name or a wider font of the
+  device the note goes under its row. Everything that is tapped is at least 44 px high.
 - Screens turn by a swipe, the arrows below, the keys and the tabs. «Назад» and a reload return to the same screen. A swipe opens
   the screen it stops at; our own smooth turning is finished even when a loaded phone pauses in the middle.
 - Arranging needs no mouse: pick a piece by a tap or from the keyboard, move it by «Раніше» / «Далі» or the arrows, also over
@@ -104,5 +105,5 @@ New page rights, new calculations, changes in HR, links between journals by a na
   tests/dashboard-task-drilldown.test.js tests/dashboard-leads-drilldown.test.js`
 - With a disposable database: `npm run test:integration:dashboard-pages` (pages and money).
 - In a browser with an invented CRM: `npm run test:browser:dashboard-puzzle` (every card in every size on 11 gadgets, both engines;
-  an absent engine is skipped), `node --test tests/browser/dashboard-task-filters.test.cjs tests/browser/dashboard-lead-filters.test.cjs`.
+  an absent engine is skipped; GitHub has no Inter, so there the same is checked with the wider DejaVu), `node --test tests/browser/dashboard-task-filters.test.cjs tests/browser/dashboard-lead-filters.test.cjs`.
 - In a browser with the real app and a disposable database: `npm run test:browser:dashboard-puzzle:isolated`.

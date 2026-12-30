@@ -165,8 +165,11 @@ async function openDashboard(context, crm, { address = '/dashboard', theme = 'li
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    // Chromium tells an error of the window (a size changed inside its own observer) to the page only.
+    page.on('console', message => { if (message.text().startsWith('window error: ')) errors.push(message.text()); });
     await page.clock.setFixedTime(new Date(NOW));
     await page.addInitScript(({ account, allowed, dark }) => {
+        window.addEventListener('error', event => { if (event.message) console.log(`window error: ${event.message}`); });
         localStorage.setItem('pzp_token', 'synthetic');
         localStorage.setItem('pzp_current_user', JSON.stringify(account));
         localStorage.setItem('pzp_dark_mode', String(dark));

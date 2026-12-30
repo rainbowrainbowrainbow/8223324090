@@ -168,6 +168,11 @@ html[data-theme="dark"] .ag-scope :is(input, select) { color-scheme: dark; }
 }
 @media (prefers-reduced-motion: reduce) { .chat-event-card.is-agent-started .chat-event-icon { animation: none; } }
 
+/* A finger needs 44 px, also on a small button. */
+@media (pointer: coarse) {
+    .ag-btn.is-small, .ag-segments :is(button, span) { min-height: 44px; }
+}
+
 @media (hover: hover) {
     .ag-btn:hover:not(:disabled) { border-color: var(--ag-accent); }
     .ag-btn.is-primary:hover:not(:disabled) { border-color: var(--ag-primary-hover); background: var(--ag-primary-hover); }

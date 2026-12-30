@@ -1,0 +1,420 @@
+'use strict';
+
+// Real app, disposable database, real clicks: AI agents from the switch to «Прийняти».
+// «Капці»: a chat message, two questions, another agent, 300 - 100 - 40 = 160, a lost network, a return and «Прийняти».
+// «Розетка»: danger goes to the technician at once, without advice how to repair. Besides: what the others in the chat see,
+// a private chat, a task card, small and turned phones, and nothing left of it all when the switch is off.
+// AGENT_WORK_ENGINE=webkit runs the same in the engine of iPhones (an emulation, not a physical phone).
+// Spec: docs/specs/agent-work.md. All people and numbers are invented.
+// Run: npm run test:browser:agent-work (needs TEST_DATABASE_URL, see scripts/run-isolated-postgres-tests.js)
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { until } = require('../helpers/chat-event-cards-fixture');
+const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
+const { dismissPushBanner } = require('../helpers/push-banner');
+const requirePlaywright = require('../helpers/playwright');
+const { placeActors } = require('../helpers/two-companies');
+
+const ENGINE = process.env.AGENT_WORK_ENGINE === 'webkit' ? 'webkit' : 'chromium';
+const OUTPUT = process.env.AGENT_WORK_SHOT_DIR || path.resolve(__dirname, '../../output/agent-work', ENGINE);
+const BASE = '/api/agent-work/v1';
+const PHONE = { width: 390, height: 844, mobile: true };
+const SMALL = { width: 320, height: 640, mobile: true };
+const TURNED = { width: 844, height: 390, mobile: true };
+const DESKTOP = { width: 1280, height: 800, mobile: false };
+const NAMES = { director: 'Соломія Ярова', accountant: 'Гордій Пастух', waiter: 'Тимко Лісовий', animator: 'Злата Вітер', maintenance: 'Остап Майстренко', manager: 'Орися Зоряна' };
+// Words that would tell a person to repair electricity on their own.
+const REPAIR_ADVICE = /вимкніть|викрут|зніміть|замініть|відкрутіть|розберіть|самостійно відремонт/i;
+
+async function run() {
+    fs.mkdirSync(OUTPUT, { recursive: true });
+    const f = await createParkWorkFixture(Object.keys(NAMES));
+    const { db, api } = f;
+    await placeActors(f, {});
+    const people = Object.fromEntries(f.actors.map(actor => [actor.role, actor]));
+    for (const actor of f.actors) {
+        await db.query('UPDATE users SET name = $1 WHERE id = $2', [NAMES[actor.role], actor.id]);
+        await db.query('UPDATE staff SET name = $1 WHERE id = $2', [NAMES[actor.role], actor.staffId]);
+        await db.query('UPDATE employee_profiles SET full_name = $1 WHERE user_id = $2', [NAMES[actor.role], actor.id]);
+        actor.user = { ...actor.user, name: NAMES[actor.role] };
+    }
+    const { director, accountant, waiter, animator, maintenance: technician, manager } = people;
+    // Only a chat of the whole team is open; any other one is read by its members and nobody else.
+    const newChat = async (slug, name, open, members) => {
+        const { rows: [channel] } = await db.query("INSERT INTO chat_channels (slug, name, is_default, type) VALUES ($1, $2, $3, 'general') RETURNING id", [slug + f.suffix, name, open]);
+        for (const person of members) await db.query('INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2)', [channel.id, person.id]);
+        return Number(channel.id);
+    };
+    const team = await newChat('team-', '#Команда дня', true, f.actors);
+    const few = await newChat('few-', 'Керівники зміни', false, [director, manager]);
+    const { rows: [slippers] } = await db.query("INSERT INTO warehouse_stock (name, quantity, unit, business_context) VALUES ('Капці одноразові', 100, 'пар', 'event_genix') RETURNING id");
+    const one = async (sql, values) => (await db.query(sql, values)).rows[0];
+    const call = async (person, method, address, body) => {
+        const answer = await api(person, method, BASE + address, body);
+        assert.ok(answer.status < 300, `${method} ${address}: ${answer.status} ${JSON.stringify(answer.data)}`);
+        return answer.data;
+    };
+
+    const browser = await requirePlaywright()[ENGINE].launch({ headless: true });
+    const errors = [];
+    const pages = [];
+    const open = async (actor, address, size, { dark = false, calm = false } = {}) => {
+        const context = await browser.newContext({ locale: 'uk-UA', timezoneId: 'Europe/Kyiv', viewport: { width: size.width, height: size.height }, hasTouch: size.mobile, isMobile: size.mobile,
+            serviceWorkers: 'block', deviceScaleFactor: 2, reducedMotion: calm ? 'reduce' : 'no-preference' });
+        await dismissPushBanner(context);
+        await context.addInitScript(({ token, user, isDark }) => {
+            localStorage.setItem('pzp_token', token);
+            localStorage.setItem('pzp_access_token', token);
+            localStorage.setItem('pzp_current_user', JSON.stringify(user));
+            localStorage.setItem('pzp_crm_business_context', 'event_genix');
+            localStorage.setItem('pzp_crm_business_context_user', String(user.id));
+            localStorage.setItem('pzp_dark_mode', String(isDark));
+        }, { token: actor.token, user: actor.user, isDark: dark });
+        const page = await context.newPage();
+        pages.push([`${actor.role}-${size.width}`, page]);
+        page.setDefaultTimeout(15000);
+        page.on('pageerror', error => errors.push(`${actor.role} ${page.url()}: ${error.message}`));
+        await page.goto(f.origin + address, { waitUntil: 'domcontentloaded' });
+        return page;
+    };
+    const openChat = async (actor, channelId, size, options) => {
+        const page = await open(actor, '/chat?channelId=' + channelId, size, options);
+        await page.locator('#chatInput:not([disabled])').waitFor();
+        return page;
+    };
+    const openAgents = async (actor, size, options, address = '/agents') => {
+        const page = await open(actor, address, size, options);
+        await page.locator('#agentsContent[aria-busy="false"]').waitFor();
+        return page;
+    };
+    const shot = async (page, name) => { await page.waitForTimeout(250); await page.screenshot({ path: path.join(OUTPUT, name + '.png') }); };
+    const pass = text => console.log('PASS ' + text);
+    const message = (page, text) => page.locator('#chatMessages .chat-message', { hasText: text }).last();
+    const card = (page, text) => message(page, text).locator('[data-record-card]');
+    const dialog = page => page.locator('dialog.ag-dialog');
+    const write = async (page, text) => {
+        await page.locator('#chatInput').fill(text);
+        const stored = page.waitForResponse(answer => answer.request().method() === 'POST' && /\/messages$/.test(new URL(answer.url()).pathname));
+        await page.locator('#chatSendBtn').click();
+        const { id } = await (await stored).json();
+        // Until the server answers, the page shows a copy that is replaced.
+        await page.locator(`#chatMessages .chat-message[data-message-id="${id}"]`).waitFor();
+    };
+    /** The menu of a message: a finger held on it, or the right button of a mouse. */
+    const menuOf = async (page, text, size) => {
+        const bubble = message(page, text).locator('.chat-bubble-content');
+        await bubble.scrollIntoViewIfNeeded();
+        if (!size.mobile) await bubble.click({ button: 'right' });
+        else if (ENGINE === 'chromium') {
+            const box = await bubble.boundingBox();
+            const cdp = await page.context().newCDPSession(page);
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 12, y: box.y + 8 }] });
+            await page.waitForTimeout(650);
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+            // Playwright cannot hold a finger in WebKit, so the page gets the same events by hand.
+            const fire = type => bubble.evaluate((target, name) => {
+                const box = target.getBoundingClientRect();
+                const event = new Event(name, { bubbles: true, cancelable: true });
+                const touch = { identifier: 1, target, clientX: box.x + 12, clientY: box.y + 8 };
+                Object.defineProperty(event, 'touches', { value: name === 'touchend' ? [] : [touch] });
+                Object.defineProperty(event, 'changedTouches', { value: [touch] });
+                target.dispatchEvent(event);
+            }, type);
+            await fire('touchstart');
+            await page.waitForTimeout(650);
+            await fire('touchend');
+        }
+        await page.locator('#chatContextMenu').waitFor();
+        // The chat ignores the tap that ends a long press for a moment.
+        if (size.mobile) await page.waitForTimeout(400);
+        return page.locator('#chatContextMenu [data-action="delegate-agent"]');
+    };
+    /** Nothing leaves the screen, and on a phone every button fits a finger. */
+    const fits = async (page, name) => {
+        const found = await page.evaluate(() => {
+            const width = document.documentElement.clientWidth;
+            const seen = element => { const box = element.getBoundingClientRect(); return box.width && box.height && element.checkVisibility({ visibilityProperty: true }) ? box : null; };
+            const title = element => `${element.tagName.toLowerCase()}.${element.className.baseVal ?? element.className} «${element.textContent.trim().slice(0, 30)}»`;
+            const parts = [...document.querySelectorAll('.ag-scope, .ag-scope *, .chat-event-card *, #chatContextMenu *')];
+            const wide = parts.filter(element => { const box = seen(element); return box && (box.right > width + 1 || box.left < -1); });
+            const buttons = parts.filter(element => element.matches('button, a.ag-btn, a.chat-event-btn, summary') && seen(element));
+            const small = matchMedia('(pointer: coarse)').matches ? buttons.filter(element => { const box = seen(element); return box.height < 43.5 || box.width < 43.5; }) : [];
+            return { page: document.documentElement.scrollWidth > width + 1, wide: wide.slice(0, 5).map(title), small: small.slice(0, 5).map(title) };
+        });
+        assert.deepEqual(found, { page: false, wide: [], small: [] }, name);
+    };
+    const facts = page => dialog(page).locator('.ag-report').first().locator('.ag-facts > div').evaluateAll(rows => Object.fromEntries(rows.map(row => [row.querySelector('dt').textContent, {
+        value: row.querySelector('dd').firstChild.textContent, source: row.querySelector('dd small')?.textContent || null }])));
+    const reply = async (page, text) => {
+        await dialog(page).locator('[data-ag-form="answer"] textarea').fill(text);
+        await dialog(page).getByRole('button', { name: 'Відповісти' }).click();
+    };
+    const menuLink = page => page.locator('#sidebarLinks a[href="/agents"]');
+
+    try {
+        // ---- Off: nobody but the holder of the switch sees anything ----
+        const hall = await openChat(waiter, team, DESKTOP);
+        await write(hall, 'Закінчуються капці, лишилося 60');
+        const offered = await menuOf(hall, 'лишилося 60', DESKTOP);
+        assert.equal(await offered.isVisible(), false, 'no «Доручити агенту» while the switch is off');
+        await hall.keyboard.press('Escape');
+        assert.equal(await menuLink(hall).count(), 0, 'no «Агенти» in the menu of a waiter');
+        assert.equal(await card(hall, 'лишилося 60').count(), 0);
+        const stranger = await openAgents(waiter, PHONE);
+        await stranger.getByText('Розділ «Агенти» ще не ввімкнено. Запитайте керівника.').waitFor();
+        assert.equal(await stranger.locator('#agentsGive:visible, #agentsSettings:visible').count(), 0);
+        await stranger.context().close();
+        pass('off: the chat, the menu and the address say nothing about agents');
+
+        // ---- The director turns it on and adds an agent ----
+        const desk = await openAgents(director, DESKTOP);
+        await desk.getByRole('heading', { name: 'Агентів ще не ввімкнено' }).waitFor();
+        await shot(desk, '01-off-1280');
+        await desk.locator('#agentsContent').getByRole('button', { name: 'Увімкнути' }).click();
+        await dialog(desk).getByText('Для всіх').click();
+        await dialog(desk).getByRole('button', { name: 'Зберегти' }).click();
+        await dialog(desk).getByText('Спинити всіх агентів').waitFor();
+        await shot(desk, '02-settings-1280');
+        await desk.keyboard.press('Escape');
+        await dialog(desk).waitFor({ state: 'detached' });
+        await desk.getByText('Ще немає жодного агента.').waitFor();
+        await desk.locator('#agentsContent').getByRole('button', { name: 'Додати' }).click();
+        await dialog(desk).getByRole('button', { name: 'Додати агента' }).click();
+        await dialog(desk).getByText('Дайте агентові ім’я.').waitFor();
+        await dialog(desk).getByLabel('Ім’я').fill('Закупівлі');
+        await dialog(desk).getByLabel('Хто може доручати').selectOption('business');
+        await dialog(desk).getByLabel('Строки задач').selectOption('auto');
+        await shot(desk, '03-new-agent-1280');
+        await fits(desk, 'new agent 1280');
+        await dialog(desk).getByRole('button', { name: 'Додати агента' }).click();
+        await desk.locator('.ag-agent', { hasText: 'Закупівлі' }).getByText('Готовий').waitFor();
+        await call(accountant, 'POST', '/agents', { name: 'Склад', roleKey: 'stock', avatar: 'boxes', acceptsAgents: true });
+        await call(director, 'POST', '/agents', { name: 'Експлуатація', roleKey: 'maintenance', avatar: 'wrench', deadlineMode: 'auto' });
+        await call(director, 'POST', '/agents', { name: 'Помічник', roleKey: 'general', avatar: 'spark', deadlineMode: 'ask' });
+        assert.equal((await one('SELECT COUNT(*)::int AS n FROM users WHERE name = ANY($1)', [['Закупівлі', 'Склад', 'Експлуатація', 'Помічник']])).n, 0, 'an agent is not an account');
+        const seen = await openAgents(waiter, PHONE);
+        await menuLink(seen).waitFor({ state: 'attached' });
+        assert.deepEqual(await seen.locator('.ag-agent h3').allTextContents(), ['Закупівлі'], 'others see only agents that take work from them');
+        assert.equal(await seen.locator('#agentsSettings:visible, [data-ag-action="agent"], [data-ag-action="pause"]').count(), 0, 'and cannot change them');
+        await fits(seen, 'agents for a waiter 390');
+        await shot(seen, '03-agents-waiter-390');
+        await seen.context().close();
+        pass('the switch and a new agent, by clicks; a waiter sees the agent and cannot change it');
+
+        // ---- «Капці»: from the message to the question ----
+        await hall.reload({ waitUntil: 'domcontentloaded' });
+        await message(hall, 'лишилося 60').waitFor();
+        const countStarts = page => page.evaluate(() => {
+            window.startsSeen = 0;
+            document.addEventListener('animationstart', event => { if (event.animationName === 'agent-started') window.startsSeen += 1; });
+        });
+        await countStarts(hall);
+        const calm = await openChat(animator, team, PHONE, { calm: true, dark: true });
+        await message(calm, 'лишилося 60').waitFor();
+        await countStarts(calm);
+        const phone = await openChat(director, team, PHONE);
+        const give = await menuOf(phone, 'лишилося 60', PHONE);
+        await give.waitFor();
+        await shot(phone, '04-message-menu-390');
+        await give.click();
+        await dialog(phone).locator('form').waitFor();
+        assert.match(await dialog(phone).locator('.ag-quote').textContent(), /Закінчуються капці, лишилося 60[\s\S]*Тимко Лісовий/);
+        assert.equal(await dialog(phone).locator('.ag-choice', { has: phone.locator(':checked') }).locator('strong').textContent(), 'Закупівлі', 'the agent that fits the words comes first');
+        assert.equal(await dialog(phone).getByText('Цей чат бачать не всі').count(), 0);
+        await shot(phone, '05-give-390');
+        await fits(phone, 'give 390');
+        // The answer of the server is lost on the way back: the same press again must not make a second task.
+        let sent = 0;
+        await phone.route('**' + BASE + '/delegations', route => {
+            if (route.request().method() !== 'POST') return route.continue();
+            sent += 1;
+            return sent === 1 ? route.fetch().then(() => route.abort('connectionreset')) : route.continue();
+        });
+        await dialog(phone).getByRole('button', { name: 'Доручити' }).click();
+        await dialog(phone).getByText('Немає зв’язку. Перевірте інтернет і спробуйте ще раз.').waitFor();
+        await dialog(phone).getByRole('button', { name: 'Доручити' }).click();
+        await dialog(phone).getByRole('heading', { name: /Роботу прийнято|вже доручено/ }).waitFor();
+        await phone.unroute('**' + BASE + '/delegations');
+        await shot(phone, '06-taken-390');
+        await dialog(phone).getByRole('button', { name: 'Готово' }).click();
+        await card(phone, 'лишилося 60').getByText('Чекає вашої відповіді').waitFor();
+        assert.equal((await one("SELECT COUNT(*)::int AS n FROM ai_agent_delegations WHERE source_kind = 'chat_message'")).n, 1, 'one press, one piece of work');
+        assert.equal((await one("SELECT COUNT(*)::int AS n FROM tasks WHERE source_module = 'agent_work'")).n, 1, 'and one task');
+        await shot(phone, '07-card-director-390');
+        await fits(phone, 'chat card 390');
+
+        // The others see who works and nothing else, in the page they had open.
+        for (const [page, name] of [[hall, '08-card-others-1280'], [calm, '09-card-others-dark-390']]) {
+            await card(page, 'лишилося 60').getByText(/Чекає/).waitFor();
+            const words = await card(page, 'лишилося 60').textContent();
+            assert.match(words, /Агент «Закупівлі»/);
+            assert.ok(!/№|\d{2}\.\d{2}|До якого дня/.test(words) && await card(page, 'лишилося 60').locator('a, button').count() === 0, 'no number, no question, no link: ' + words);
+            await shot(page, name);
+            await fits(page, name);
+        }
+        assert.equal(await hall.locator('#chatMessages .chat-message').count(), 1, 'the agent writes no messages into the chat');
+        assert.deepEqual([await hall.evaluate(() => window.startsSeen), await calm.evaluate(() => window.startsSeen)], [1, 0], 'the start moves once, and not at all for those who asked for calm');
+        pass('«капці»: given from a chat message, a lost answer does not give it twice, the others see only the state');
+
+        // ---- «Капці»: two questions and the result ----
+        await card(phone, 'лишилося 60').getByRole('link', { name: 'Відкрити роботу' }).click();
+        await dialog(phone).getByText(/До якого дня і скільки/).waitFor();
+        await shot(phone, '10-question-390');
+        await fits(phone, 'question 390');
+        await phone.reload({ waitUntil: 'domcontentloaded' });
+        await dialog(phone).getByText(/До якого дня і скільки/).waitFor();
+        await reply(phone, 'До п’ятниці мати 300');
+        await dialog(phone).getByText(/Скільки вже замовлено/).waitFor();
+        await reply(phone, 'точно їде 40');
+        await dialog(phone).getByRole('button', { name: 'Прийняти' }).waitFor();
+        const first = await facts(phone);
+        assert.deepEqual([first['Залишок'].value, first['В дорозі'].value, first['Бракує']], ['100 пар', '40 пар', { value: '160 пар', source: '300 − 100 − 40 = 160' }]);
+        for (const words of ['Нічого не замовляв і не оплачував.', 'У повідомленні написано 60, а на складі 100']) assert.ok((await dialog(phone).textContent()).includes(words), words);
+        await shot(phone, '11-result-390');
+        await fits(phone, 'result 390');
+
+        // No network: the press is refused under the button, nothing is lost and nothing is decided.
+        await phone.context().setOffline(true);
+        await dialog(phone).getByRole('button', { name: 'Прийняти' }).click();
+        await dialog(phone).getByText('Немає зв’язку. Перевірте інтернет і спробуйте ще раз.').waitFor();
+        await dialog(phone).getByRole('button', { name: 'Прийняти' }).scrollIntoViewIfNeeded();
+        await shot(phone, '12-offline-390');
+        assert.equal((await one("SELECT state FROM ai_agent_delegations WHERE source_kind = 'chat_message'")).state, 'ready_for_review');
+        await phone.context().setOffline(false);
+        await dialog(phone).getByRole('button', { name: 'Повернути' }).click();
+        await dialog(phone).getByText('Напишіть, що виправити.').waitFor();
+        await dialog(phone).locator('[name="comment"]').fill('Треба мати 250');
+        await dialog(phone).getByRole('button', { name: 'Повернути' }).click();
+        await dialog(phone).getByText('110 пар').first().waitFor();
+        assert.equal((await facts(phone))['Бракує'].source, '250 − 100 − 40 = 110', 'the same task, the new wish');
+        assert.equal((await one('SELECT task.status FROM ai_agent_delegations work JOIN tasks task ON task.id = work.task_id WHERE work.parent_id IS NULL')).status, 'todo', 'an agent does not close a task');
+        await dialog(phone).getByRole('button', { name: 'Прийняти' }).click();
+        await dialog(phone).locator('.ag-work-top').getByText('Прийнято').waitFor();
+        await card(hall, 'лишилося 60').getByText('Прийнято').waitFor();
+        const { rows: closed } = await db.query("SELECT status, COUNT(*)::int AS n FROM tasks WHERE source_module = 'agent_work' GROUP BY 1");
+        assert.deepEqual(closed, [{ status: 'done', n: 2 }], 'the task and the part of «Склад»');
+        assert.deepEqual(await one('SELECT (SELECT COUNT(*) FROM procurement_lists)::int AS lists, (SELECT quantity FROM warehouse_stock WHERE id = $1) AS quantity', [slippers.id]), { lists: 0, quantity: 100 }, 'nothing is ordered and the balance is the same');
+        assert.equal((await one("SELECT actor_user_id FROM task_action_history WHERE action_type = 'task_completed' ORDER BY id LIMIT 1")).actor_user_id, director.id, 'a person has closed it');
+        pass('«капці»: 300 - 100 - 40 = 160, a reload, no network, a return and «Прийняти»');
+
+        // ---- «Розетка» ----
+        await write(calm, 'У великому залі іскрить розетка!');
+        await desk.goto(f.origin + '/chat?channelId=' + team, { waitUntil: 'domcontentloaded' });
+        await message(desk, 'іскрить розетка').waitFor();
+        await (await menuOf(desk, 'іскрить розетка', DESKTOP)).click();
+        await dialog(desk).locator('form').waitFor();
+        assert.equal(await dialog(desk).locator('.ag-choice', { has: desk.locator(':checked') }).locator('strong').textContent(), 'Експлуатація');
+        await dialog(desk).getByRole('radio', { name: 'Сьогодні' }).check();
+        await shot(desk, '13-give-1280');
+        await dialog(desk).getByRole('button', { name: 'Доручити' }).click();
+        await dialog(desk).getByRole('link', { name: 'Відкрити роботу' }).click();
+        await dialog(desk).getByRole('button', { name: 'Прийняти' }).waitFor();
+        const danger = await facts(desk);
+        assert.deepEqual([danger['Де'].value, danger['Виконавець'].value], ['Великий зал', NAMES.maintenance]);
+        await dialog(desk).locator('.ag-work-top').getByText('Ризик').waitFor();
+        assert.doesNotMatch(await dialog(desk).textContent(), REPAIR_ADVICE);
+        await shot(desk, '14-danger-result-1280');
+        await desk.keyboard.press('Escape');
+        await dialog(desk).waitFor({ state: 'detached' });
+        assert.match(await desk.locator('.ag-attention').first().textContent(), /Ризик · перевірте результат/, 'danger is the first thing to see');
+        await shot(desk, '15-attention-1280');
+        const { rows: repairs } = await db.query("SELECT id, title, priority, owner_user_id, description FROM tasks WHERE source_type = 'checklist_repair'");
+        assert.equal(repairs.length, 1);
+        assert.deepEqual([repairs[0].priority, repairs[0].owner_user_id], ['urgent', technician.id]);
+        const worker = await open(technician, `/profile?tab=myday&open=${repairs[0].id}`, PHONE);
+        const repairCard = worker.locator('dialog[open], [role="dialog"]').filter({ hasText: 'Великий зал' }).first();
+        await repairCard.waitFor();
+        await repairCard.getByText(/Не підпускайте нікого/).first().waitFor();
+        assert.doesNotMatch(await repairCard.textContent(), REPAIR_ADVICE);
+        await shot(worker, '16-technician-390');
+        const others = await card(calm, 'іскрить розетка').textContent();
+        assert.ok(/Агент «Експлуатація»/.test(others) && !/№|Великий зал|Остап/.test(others), 'the chat does not learn the task: ' + others);
+        await shot(calm, '17-danger-others-dark-390');
+        pass('«розетка»: the technician has an urgent task with the place, nobody is told to repair it');
+
+        // ---- A chat that not everybody reads ----
+        const boss = await openChat(manager, few, DESKTOP);
+        await write(boss, 'Треба тихо замінити замок у кабінеті, старий ключ загубили');
+        await phone.goto(f.origin + '/chat?channelId=' + few, { waitUntil: 'domcontentloaded' });
+        await message(phone, 'старий ключ загубили').waitFor();
+        await (await menuOf(phone, 'старий ключ загубили', PHONE)).click();
+        await dialog(phone).getByText('Цей чат бачать не всі').waitFor();
+        await dialog(phone).locator('.ag-choice', { hasText: 'Помічник' }).click();
+        await dialog(phone).locator('[name="title"]').fill('Замінити замок');
+        await dialog(phone).getByRole('button', { name: 'Доручити' }).click();
+        await dialog(phone).getByText('Виберіть, до якого дня це потрібно.').waitFor();
+        await dialog(phone).getByRole('radio', { name: 'Завтра' }).check();
+        assert.equal(await dialog(phone).locator('[data-ag-error]').textContent(), '', 'the refusal goes away with the correction');
+        await shot(phone, '18-private-chat-390');
+        await dialog(phone).getByRole('button', { name: 'Доручити' }).click();
+        await dialog(phone).getByRole('heading', { name: 'Роботу прийнято' }).waitFor();
+        await dialog(phone).getByRole('button', { name: 'Готово' }).click();
+        await until(async () => (await one("SELECT 1 AS ok FROM ai_agent_delegations WHERE state = 'ready_for_review' AND goal LIKE '%замок%'")), 'the extract of the helper');
+        assert.equal((await one("SELECT COUNT(*)::int AS n FROM tasks WHERE title || COALESCE(description, '') ~* 'тихо|ключ'")).n, 0, 'no task keeps the words of the private chat');
+        pass('a private chat: only the line of the person goes into the task');
+
+        // ---- A task card ----
+        const { rows: [own] } = await db.query(`INSERT INTO tasks (title, status, business_context, owner_user_id, created_by, created_by_user_id, visibility, date, priority, category, task_mode)
+            VALUES ('Звірити залишок серветок на складі', 'todo', 'event_genix', $1, $2, $1, 'team', (NOW() AT TIME ZONE 'Europe/Kyiv')::date, 'normal', 'operational', 'work') RETURNING id`, [director.id, director.username]);
+        await phone.goto(f.origin + `/profile?tab=myday&open=${own.id}`, { waitUntil: 'domcontentloaded' });
+        await phone.locator('[data-agent-task] [data-ag-give]').click();
+        await dialog(phone).getByText(`Задача №${own.id}`).waitFor();
+        assert.equal(await dialog(phone).locator('[name="title"]').count(), 0, 'the task has its name and its day already');
+        await dialog(phone).getByRole('button', { name: 'Доручити' }).click();
+        await dialog(phone).getByRole('button', { name: 'Готово' }).click();
+        await phone.locator('[data-agent-task] .ag-task-line').waitFor();
+        await shot(phone, '19-task-card-390');
+        assert.equal((await one('SELECT COUNT(*)::int AS n FROM ai_agent_delegations WHERE task_id = $1', [own.id])).n, 1);
+        pass('a task card gives its own task to an agent, without a copy');
+
+        // ---- Every size and both themes ----
+        for (const [size, dark, name] of [[SMALL, false, '20-page-320'], [PHONE, true, '21-page-dark-390'], [TURNED, false, '22-page-turned-844'], [DESKTOP, true, '23-page-dark-1280']]) {
+            const page = await openAgents(director, size, { dark });
+            await page.locator('.ag-attention').first().waitFor();
+            await fits(page, name);
+            await page.waitForTimeout(250);
+            await page.screenshot({ path: path.join(OUTPUT, name + '.png'), fullPage: true });
+            await page.getByRole('button', { name: 'Переглянути результат' }).first().click();
+            await dialog(page).locator('.ag-report').first().waitFor();
+            await fits(page, name + ' work');
+            await shot(page, name + '-work');
+            await page.context().close();
+        }
+        pass('320, 390, a turned phone and a computer, light and dark');
+
+        // ---- «Спинити» and the switch ----
+        const last = await openAgents(director, PHONE);
+        await last.locator('.ag-works .ag-open', { hasText: 'Замінити замок' }).click();
+        await dialog(last).getByRole('button', { name: 'Спинити' }).click();
+        await dialog(last).getByRole('button', { name: 'Так, спинити' }).click();
+        await dialog(last).locator('.ag-work-top').getByText('Спинено').waitFor();
+        await last.keyboard.press('Escape');
+        await last.locator('#agentsSettings').click();
+        await dialog(last).getByText('Вимкнено', { exact: true }).click();
+        await dialog(last).getByRole('button', { name: 'Зберегти' }).click();
+        await dialog(last).getByText('Спинити всіх агентів').waitFor({ state: 'detached' });
+        await dialog(last).getByRole('button', { name: 'Закрити', exact: true }).last().click();
+        await last.getByRole('heading', { name: 'Агентів ще не ввімкнено' }).waitFor();
+        const after = await openChat(waiter, team, DESKTOP);
+        await message(after, 'іскрить розетка').waitFor();
+        assert.equal(await after.locator('#chatMessages .chat-message').count(), 2);
+        await after.waitForTimeout(600);
+        assert.equal((await after.locator('#chatMessages [data-record-card]').allTextContents()).join('').trim(), '', 'no card of an agent is left in the chat');
+        assert.equal(await (await menuOf(after, 'іскрить розетка', DESKTOP)).isVisible(), false);
+        await shot(after, '24-off-again-1280');
+        pass('«Спинити», and off again: the chat is as it was');
+
+        assert.deepEqual(errors, [], 'no errors on the pages');
+    } catch (error) {
+        for (const [name, page] of pages) if (!page.isClosed()) await page.screenshot({ path: path.join(OUTPUT, 'failed-' + name + '.png') }).catch(() => {});
+        throw error;
+    } finally {
+        await browser.close();
+        await db.end();
+    }
+}
+
+run().then(() => process.exit(0), error => { console.error('FAIL', error); process.exit(1); });

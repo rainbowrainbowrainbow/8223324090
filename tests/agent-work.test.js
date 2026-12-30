@@ -177,6 +177,14 @@ test('words of a closed chat are found also in another case, with other marks an
     assert.equal(repeats(['Петра Гнатовича звільняємо в понеділок'], closed, ['Петра Гнатовича звільняємо в понеділок']), false);
     assert.equal(repeats(['Петра Гнатовича звільняємо в понеділок, його номер'], closed, ['Петра Гнатовича звільняємо в понеділок']), true, 'only the open part of the message is open');
     assert.equal(repeats(['067 123 45 67'], closed, ['Телефон 0671234567']), false);
+    // Letters that only look the same, and invisible signs, do not hide a phrase.
+    assert.equal(repeats(['Пeтрa Гнaтoвичa звiльняємo в суботу'], closed), true, 'Latin letters inside');
+    assert.equal(repeats(['Петра Гна\u200bтовича звіль\u00adняємо в суботу'], closed), true, 'invisible signs inside');
+    // A sum next to one of its words says the secret in two words.
+    const money = ['Вирішили так: премія Гнатовичу 12 500 грн, решті нічого', 'Кабінет 204, у 2026 році, 300 пар капців'];
+    for (const text of ['Премія Гнатовичу 12500', 'Виплатити Гнатовича: 12 500,00', 'Гнатович, 12.500 ₴']) assert.equal(repeats([text], money), true, text);
+    for (const text of ['Оренда столів 12500', 'Гнатовичу 1250', 'Кабінет 204', 'Капці: 300 пар', 'Капці на 2026 рік', '12500']) assert.equal(repeats([text], money), false, text);
+    assert.equal(repeats(['Премія Гнатовичу 12500'], money, ['Виплата 12500 грн']), false, 'a sum the person has written into the task is open');
 });
 
 test('an approval is bound to the facts: the order of the fields means nothing, the sum and the supplier do', () => {
@@ -284,11 +292,10 @@ test('the start of an agent is shown once, only when it begins while the page is
     view = { ...view, state: 'running', label: 'Працює', startedAt: '2026-12-30T14:05:00Z' };
     await tell();
     assert.equal(box().classList.contains('is-agent-started'), true);
-    box().classList.remove('is-agent-started');
     view = { ...view, state: 'ready_for_review', label: 'Готово до перевірки' };
     await tell();
     assert.match(box().textContent, /Готово до перевірки/);
-    assert.equal(box().classList.contains('is-agent-started'), false);
+    assert.equal(box().classList.contains('is-agent-started'), false, 'the icon of the next state does not move again');
     assert.equal(dom.window.document.querySelectorAll('[data-record-card]').length, 1, 'one card that changes');
     assert.ok(cards);
     assert.match(fs.readFileSync(path.join(__dirname, '../css/agent-delegate.css'), 'utf8'), /prefers-reduced-motion: reduce\) \{ \.chat-event-card\.is-agent-started[^}]*animation: none/);

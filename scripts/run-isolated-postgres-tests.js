@@ -234,6 +234,7 @@ const MODES = {
     'chat-multi-actions-browser': ['tests/browser/chat-multi-actions-actual-app.js'],
     'chat-albums-browser': ['tests/browser/chat-albums-actual-app.js'],
     'agent-work': ['tests/integration/agent-work-gateway.integration.test.js', 'tests/integration/agent-work.integration.test.js'],
+    'agent-work-browser': ['tests/browser/agent-work-actual-app.js'],
     'chat-parallel': ['tests/integration/chat-parallel-messages.test.js'],
     'chat-guests': ['tests/integration/event-guest-chat.integration.test.js'],
     'chat-guests-browser': ['tests/browser/event-guest-chat-actual-app.js'],

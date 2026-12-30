@@ -150,7 +150,8 @@ const APPROVAL_LABELS = Object.freeze({ open: 'Чекає погодження',
 // In the order people read them: PostgreSQL does not keep the order of the fields.
 const FACT_LABELS = Object.freeze({
     name: 'Що', item: 'Що', supplierName: 'Постачальник', supplier: 'Постачальник', supplierId: 'Постачальник №', contractorId: 'Постачальник №', items: 'Кошик', basket: 'Кошик', quantity: 'Кількість', unit: 'Одиниця',
-    unitPrice: 'Ціна', deliveryPrice: 'Доставка', amount: 'Сума', totalPrice: 'Разом', currency: 'Валюта', budget: 'Бюджет', neededBy: 'Потрібно до', deadline: 'Строк', recipient: 'Кому', text: 'Текст', reason: 'Причина', url: 'Посилання', version: 'Версія'
+    unitPrice: 'Ціна', deliveryPrice: 'Доставка', commission: 'Комісія', tax: 'Податок', otherPayments: 'Інші платежі', amount: 'Сума', totalPrice: 'Разом', currency: 'Валюта', budget: 'Бюджет',
+    neededBy: 'Потрібно до', expectedOn: 'Очікуємо', deadline: 'Строк', place: 'Куди привезти', recipient: 'Кому', text: 'Текст', reason: 'Причина', url: 'Посилання', version: 'Версія'
 });
 const FACT_ORDER = Object.keys(FACT_LABELS);
 const placeInOrder = key => { const at = FACT_ORDER.indexOf(key); return at < 0 ? FACT_ORDER.length : at; };

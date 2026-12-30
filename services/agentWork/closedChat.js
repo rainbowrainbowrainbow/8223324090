@@ -4,7 +4,8 @@
  * Work may begin from a message of a chat that not everybody reads: a private talk, a group, the chat of one event. Its words help the
  * agent, but they stay with the people of that chat:
  * - a task shows only that there was a message (delegations.js) and a report with these words opens only for them (views.js);
- * - what an agent writes for a wider circle is compared with the chat, and a phrase or a phone number taken over from it stops the action.
+ * - what an agent writes for a wider circle is compared with the chat, and a phrase, a phone number or a sum next to one of its words
+ *   taken over from it stops the action.
  * What a person wrote into the task themselves is open already. Retelling in other words no program can catch, so the result of an agent
  * with a model of its own needs a person who reads it.
  */
@@ -35,29 +36,42 @@ async function readsSourceChat(db, person, rootTaskId) {
     return true;
 }
 
-const wordsOf = text => String(text || '').toLocaleLowerCase('uk').replace(/[’ʼ'`]/g, '').match(/[\p{L}\p{N}]+/gu) || [];
+// The same look is the same word: a Latin «o» inside «Петренко», an invisible sign or an apostrophe changes nothing for a reader.
+const LOOKALIKES = Object.freeze({ a: 'а', b: 'в', c: 'с', e: 'е', h: 'н', i: 'і', k: 'к', m: 'м', o: 'о', p: 'р', t: 'т', x: 'х', y: 'у' });
+const wordsOf = text => String(text || '').normalize('NFKC').toLocaleLowerCase('uk').replace(/[\p{M}\p{Cf}’ʼ'`]/gu, '').replace(/[a-z]/g, letter => LOOKALIKES[letter] || letter).match(/[\p{L}\p{N}]+/gu) || [];
 /** Phrases of so many words. A number written in groups is no phrase: numbersOf compares it. */
 const runsOf = (words, length) => Array.from({ length: Math.max(words.length - length + 1, 0) }, (_, at) => words.slice(at, at + length).join(' ')).filter(run => /\p{L}/u.test(run));
+const withoutDates = text => String(text || '').normalize('NFKC').replace(/\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{2,4}/g, ' ');
 /** Phones and cards, however they are written; a date is not one of them. */
-const numbersOf = text => (String(text || '').replace(/\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{2,4}/g, ' ').match(/\d(?:[\s().+-]*\d)+/g) || [])
+const numbersOf = text => (withoutDates(text).match(/\d(?:[\s().+-]*\d)+/g) || [])
     .map(part => part.replace(/\D/g, '')).filter(digits => digits.length >= NUMBER_DIGITS).map(digits => digits.slice(-NUMBER_DIGITS));
+/** Sums: a number with the sign of money, or one of four digits and more that is not a year. «Кабінет 204» and «300 пар» are not sums. */
+const sumsOf = text => [...withoutDates(text).matchAll(/(\d{1,3}(?:[\s.,]\d{3})+(?!\d)|\d+)(?:[.,]\d{1,2}(?!\d))?\s*(грн|гривень|тис|₴|\$|€)?/giu)]
+    .map(([, number, money]) => ({ digits: number.replace(/\D/g, ''), money }))
+    .filter(({ digits, money }) => (money ? digits.length > 1 : digits.length > 3 && !/^(19|20)\d\d$/.test(digits))).map(({ digits }) => digits);
+/** Words by their beginning, so «Петренку» and «Петренка» are one name. */
+const stemsOf = text => new Set(wordsOf(text).filter(word => word.length > 3 && !/\p{N}/u.test(word)).map(word => word.slice(0, 5)));
 
 /** Do these texts repeat something of the closed ones, apart from what is open already? */
 function repeats(texts, closed, open = []) {
     const known = { [PHRASE_WORDS]: new Set(), [PHRASE_WORDS - 1]: new Set() };
     const numbers = new Set(closed.flatMap(numbersOf));
+    const sums = new Map();
     for (const text of closed) {
         const words = wordsOf(text);
         // A message of three words is compared as a whole; shorter ones («Великий зал») are ordinary words.
         const length = words.length === PHRASE_WORDS - 1 ? PHRASE_WORDS - 1 : PHRASE_WORDS;
         for (const run of runsOf(words, length)) known[length].add(run);
+        for (const sum of sumsOf(text)) sums.set(sum, new Set([...(sums.get(sum) || []), ...stemsOf(text)]));
     }
     for (const text of open) {
         for (const length of [PHRASE_WORDS, PHRASE_WORDS - 1]) for (const run of runsOf(wordsOf(text), length)) known[length].delete(run);
         for (const number of numbersOf(text)) numbers.delete(number);
+        for (const sum of sumsOf(text)) sums.delete(sum);
     }
     return texts.some(text => [PHRASE_WORDS, PHRASE_WORDS - 1].some(length => known[length].size && runsOf(wordsOf(text), length).some(run => known[length].has(run)))
-        || numbersOf(text).some(number => numbers.has(number)));
+        || numbersOf(text).some(number => numbers.has(number))
+        || sumsOf(text).some(sum => sums.has(sum) && [...stemsOf(text)].some(stem => sums.get(sum).has(stem))));
 }
 
 /** Every text inside the parameters of a call, at any depth. */

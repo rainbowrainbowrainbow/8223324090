@@ -157,7 +157,7 @@
     const agentChoice = (agent, chosen) => `<label class="ag-choice">
         <input type="radio" name="agentId" value="${agent.id}"${chosen ? ' checked' : ''}>
         ${avatar(agent.avatar)}<span class="ag-choice-text"><strong>${esc(agent.name)}</strong>
-        <small>${esc([agent.roleLabel, agent.mine ? 'ваш агент' : agent.owner ? `власник: ${agent.owner.name}` : ''].filter(Boolean).join(' · '))}</small></span></label>`;
+        <small>${esc([agent.roleLabel === agent.name ? '' : agent.roleLabel, agent.mine ? 'ваш агент' : agent.owner ? `власник: ${agent.owner.name}` : ''].filter(Boolean).join(' · '))}</small></span></label>`;
 
     const similarHtml = items => (items.length ? `<div class="ag-panel is-wait"><p><strong>Схоже, така задача вже є</strong></p><ul class="ag-plain">${items.map(task => `<li>
         <span>«${esc(task.title)}»<small>${esc([`№${task.id}`, task.ownerName, dayText(task.due)].filter(Boolean).join(' · '))}</small></span>
@@ -272,6 +272,8 @@
         }
 
         body.addEventListener('submit', event => { event.preventDefault(); void submit(); });
+        // The refusal was about what is being corrected now.
+        body.addEventListener('input', () => { const box = body.querySelector('[data-ag-error]'); if (box && !busy) box.innerHTML = ''; });
         body.addEventListener('change', event => {
             const { name } = event.target;
             if (!['agentId', 'due', 'flexibility'].includes(name)) return;

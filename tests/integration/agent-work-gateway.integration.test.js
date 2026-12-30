@@ -8,6 +8,8 @@ const assert = require('node:assert/strict');
 const { createAgentWorkDatabase } = require('../helpers/agent-work-database');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true';
+/** Everything an answer says, without moments: the milliseconds of one may be any number a test looks for. */
+const withoutTimes = value => JSON.stringify(value, (_, item) => (typeof item === 'string' && /^\d{4}-\d\d-\d\dT/.test(item) ? undefined : item));
 const PARK = 'event_genix';
 
 test('the door between an agent and the CRM', { skip: !enabled }, async t => {
@@ -245,7 +247,7 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         assert.deepEqual(codes(answers), ['record_not_found', 'record_not_found', 'record_not_found', 'ok', 'foreign_record', 'foreign_record', 'record_not_found', 'foreign_record', 'ok']);
         assert.equal(answers[0].message, answers[1].message, 'a foreign record and no record look the same');
         assert.deepEqual(answers[3].data.items.map(item => [item.stockItemId, item.quantity, item.locationName]), [[own.id, 40, null]]);
-        for (const answer of answers) assert.doesNotMatch(JSON.stringify(answer), /700|Чужа комора/);
+        for (const answer of answers) assert.doesNotMatch(withoutTimes(answer), /700|Чужа комора/);
         assert.deepEqual([await quantity(foreign), await quantity(own)], [700, 1], 'only the own record is changed, and only by the allowed step');
         assert.equal((await db.query("SELECT 1 FROM ai_agent_audit WHERE delegation_id = $1 AND decision = 'deny' AND code IN ('record_not_found', 'foreign_record')", [work.id])).rowCount, 7);
 
@@ -764,7 +766,7 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         assert.equal((await workRow(work.id)).state, 'ready_for_review');
         assert.deepEqual(seen.boss.map(step => step.summary), ['Залишок 654', 'Нічого не бачу']);
         assert.deepEqual(seen.weak.map(step => [step.agentName, step.state, step.closed, step.summary, step.body]), [['Рахувальник', 'ready_for_review', true, null, null]]);
-        assert.ok(!JSON.stringify(seen.weak).includes('654'));
+        assert.ok(!withoutTimes(seen.weak).includes('654'));
     });
 
     await t.test('agents who pass work on cannot run in a circle, repeat a step or go too deep', async () => {
@@ -879,7 +881,7 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         await start(async ({ tools }) => { const found = await tools.call('stock.snapshot', { stockItemId: stock.id }); return report(`Залишок ${found.data.items[0].quantity}`, { facts: [{ label: 'Залишок', value: '321' }] }); });
         const seen = await views.openWork(db, { ...who(people.waiter), id: work.id });
         assert.deepEqual([seen.hidden, seen.reports, seen.can.decide], [true, [], false]);
-        assert.ok(!JSON.stringify(seen).includes('321'), 'the number is nowhere in the answer');
+        assert.ok(!withoutTimes(seen).includes('321'), 'the number is nowhere in the answer');
         const { version } = await workRow(work.id);
         await refused(decisions.decideWork(db, { ...who(people.waiter), id: work.id, decision: 'accept', version }), 'report_closed');
         const forBoss = await views.openWork(db, { ...who(boss), id: work.id });

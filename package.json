@@ -328,6 +328,7 @@
     "test:integration:chat-quiet-automatic": "node scripts/run-isolated-postgres-tests.js chat-quiet-automatic",
     "test:integration:chat-global-search": "node scripts/run-isolated-postgres-tests.js chat-global-search",
     "test:integration:agent-work": "node scripts/run-isolated-postgres-tests.js agent-work",
+    "test:browser:agent-work": "node scripts/run-isolated-postgres-tests.js agent-work-browser",
     "test:browser:chat-global-search": "node scripts/run-isolated-postgres-tests.js chat-global-search-browser",
     "test:browser:chat-quiet-automatic": "node scripts/run-isolated-postgres-tests.js chat-quiet-automatic-browser"
   },

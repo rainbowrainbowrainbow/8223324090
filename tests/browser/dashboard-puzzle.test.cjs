@@ -22,12 +22,21 @@ const key = name => `#dashboardPuzzle [data-key="${name}"]:visible`;
 const card = type => `.pz-screen:not([inert]) .pz-piece[data-card="${type}"]`;
 const onScreen = page => page.$$eval('.pz-screen:not([inert]) .pz-piece', pieces => pieces.map(piece => piece.dataset.card));
 const focused = page => page.evaluate(() => document.activeElement.dataset.key || document.activeElement.tagName);
-const settled = page => page.waitForFunction(() => document.querySelector('.pz-screen:not([inert]) .pz-piece, .pz-empty') && !document.querySelector('.pz-screen:not([inert]) .pz-piece[data-state="loading"]'));
+/** Every card in sight has its answer and is measured: the words are measured together in the frame after the drawing. */
+const settled = async page => {
+    await page.waitForFunction(() => document.querySelector('.pz-screen:not([inert]) .pz-piece, .pz-empty') && !document.querySelector('.pz-screen:not([inert]) .pz-piece[data-state="loading"]'));
+    await page.evaluate(async () => { for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame); });
+};
 /** Opens arranging and waits until the pieces have slid to their places: a click on a moving one may miss it. */
 const arrange = async page => {
     await page.click(key('edit'));
     await page.waitForFunction(() => document.querySelector('.is-editing') && ![...document.querySelectorAll('.pz-piece')].some(piece => piece.getAnimations().length));
 };
+/** A person taps what stands still: waits until the open screen is in its place. */
+const turned = page => page.waitForFunction(() => {
+    const [box, own] = ['.pz-screens', '.pz-screen:not([inert])'].map(name => document.querySelector(name).getBoundingClientRect().left);
+    return Math.abs(own - box) < 1;
+});
 const saved = crm => Object.fromEntries((crm.sets[0]?.pages || []).map(page => [page.id, page.cards.map(item => item.type)]));
 const until = async (what, check) => {
     for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -165,6 +174,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             assert.deepEqual(await onScreen(page), before);
 
             await page.click(key('tab:overview'));
+            await turned(page);
             await page.click(key('open:overview:tasks'));
             await page.waitForURL(/\/tasks/);
             await page.goBack();

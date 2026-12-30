@@ -19,8 +19,10 @@ async function isEnabled(db, businessContext) {
 
 const inPilot = (settings, personId) => settings.mode === 'on' || (settings.mode === 'pilot' && settings.pilotUserIds.includes(Number(personId)));
 
-/** Whether this person has the section at all: it is on for them, and their rights allow it. */
-const mayUse = (person, settings) => Boolean(person) && inPilot(settings, person.id) && canOpen(person, '/agents') && can(person, 'agents.use');
+/** The right to the section «Агенти», whatever the pilot is. Without it a person has no working agents and gives them no work. */
+const hasSection = person => canOpen(person, '/agents') && can(person, 'agents.use');
+/** Whether this person has the section at all: their rights allow it, and it is on for them. */
+const mayUse = (person, settings) => hasSection(person) && inPilot(settings, person.id);
 
 async function saveSettings(db, { user, businessContext, mode, pilotUserIds, halted }) {
     const person = await loadPerson(db, user?.id, businessContext);
@@ -45,4 +47,4 @@ async function saveSettings(db, { user, businessContext, mode, pilotUserIds, hal
     return next;
 }
 
-module.exports = { MANAGE_RIGHT, MODES, inPilot, isEnabled, loadSettings, mayUse, saveSettings };
+module.exports = { MANAGE_RIGHT, MODES, hasSection, inPilot, isEnabled, loadSettings, mayUse, saveSettings };

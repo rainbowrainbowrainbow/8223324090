@@ -46,8 +46,9 @@ async function createAgentWorkDatabase() {
 
     const setRole = (person, role, place = park) => db.query('UPDATE business_memberships SET role = $3 WHERE user_id = $1 AND business_id = $2', [person.id, place.id, role]);
     let number = 0;
-    const addChat = async (members, name = 'Synthetic chat') => {
-        const channel = await one("INSERT INTO chat_channels (slug, name, is_default, type) VALUES ($1, $2, false, 'public') RETURNING id, name", [`agents-${suffix}-${++number}`, name]);
+    /** `open` = a chat of the whole team, like «#команда»; any other one is read only by its members. */
+    const addChat = async (members, name = 'Synthetic chat', { open = false } = {}) => {
+        const channel = await one("INSERT INTO chat_channels (slug, name, is_default, type) VALUES ($1, $2, $3, 'general') RETURNING id, name", [`agents-${suffix}-${++number}`, name, open]);
         for (const person of members) await db.query('INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2)', [channel.id, person.id]);
         return channel;
     };

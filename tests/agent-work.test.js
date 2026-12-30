@@ -17,6 +17,9 @@ const words = require('../services/agentWork/executors/understand');
 const { inWorkingHours } = require('../services/chatCards/personalAgentWork');
 const { resolveCapability } = require('../services/accountAccessPolicy');
 const AgentWork = require('../js/agent-delegate');
+const { cardHtml, create: createCards } = require('../js/chat-record-cards');
+const { cardHtml: personalView } = require('../js/chat-personal-cards');
+const { messageMenuActions } = require('../js/chat-ui-helpers');
 
 const TODAY = '2026-12-30'; // Wednesday
 
@@ -47,6 +50,8 @@ test('danger, the broken thing and the place are read from the message; a hall w
     assert.equal(words.readPlace('в кімнаті 3 не світить'), 'Кімната 3');
     assert.equal(words.readPlace('у залі іскрить розетка'), null);
     assert.equal(words.readPlace('розетка іскрить'), null);
+    assert.equal(words.readPlace('Тече кран у туалеті. Ганна вже там'), 'Туалет', 'the next sentence is not the name of the place');
+    assert.equal(words.readPlace('у кімнаті Марвел, терміново'), 'Кімната Марвел');
     assert.deepEqual(words.thingWords('Закінчуються капці одноразові, треба купити'), ['капці', 'одноразові']);
 });
 
@@ -158,7 +163,8 @@ test('the result of an agent keeps only known fields of known length', () => {
     assert.deepEqual([outcome.body.notDone, outcome.body.risk, outcome.cost], [[], false, 0]);
     assert.deepEqual(Object.keys(outcome).sort(), ['body', 'cost', 'summary', 'type']);
     for (const bad of [null, 'done', {}, { type: 'accept' }, { type: 'submit' }, { type: 'question', question: ' ' }]) assert.equal(readOutcome(bad), null);
-    assert.equal(readOutcome({ type: 'fail', code: '<b>' }).code, 'refused');
+    assert.equal(readOutcome({ type: 'fail', code: '<b>' }).code, 'gave_up', 'the reason goes into the journal, so it is one of ours');
+    assert.equal(readOutcome({ type: 'fail', code: 'answer_unclear' }).code, 'answer_unclear');
     assert.equal(readOutcome({ type: 'submit', summary: 'x', data: { big: 'я'.repeat(9000) } }).body.data.big, undefined);
 });
 
@@ -234,6 +240,64 @@ test('the front draws every icon of the server, and says days in one voice', () 
     assert.equal(AgentWork.dayText('2026-12-31', now + 3600000), 'сьогодні', 'the day changes at midnight in Kyiv');
     assert.match(AgentWork.dayText('2027-01-05', now), /^5 січня 2027/);
     assert.equal(AgentWork.dayText(null), 'без строку');
+});
+
+// ── In the chat ──
+
+const moment = value => 'о ' + String(value).slice(11, 16);
+test('the card under a message: the state for everybody, the rest for those who see the task, nothing when it is private or off', () => {
+    const draw = card => cardHtml({ kind: 'agent_work', ...card }, {}, moment);
+    for (const state of ['hidden', 'closed']) assert.equal(draw({ state }), '');
+    const stranger = draw({ state: 'running', label: 'Працює', agentName: 'Закупівлі <b>', startedAt: '2026-12-30T14:05:00Z' });
+    assert.match(stranger, /Закупівлі &lt;b&gt;[\s\S]*Працює · почав о 14:05/);
+    assert.doesNotMatch(stranger, /<a |<button|<ul|undefined|null/);
+    const mine = draw({ state: 'needs_input', label: 'Чекає відповіді', agentName: 'Закупівлі', startedAt: '2026-12-30T14:05:00Z', taskId: 7, waitsFor: 'you', steps: [{ agentName: 'Склад', label: 'Прийнято', state: 'accepted' }], url: '/agents?work=3', canAct: true });
+    assert.match(mine, /Агент «Закупівлі»[\s\S]*Чекає вашої відповіді/);
+    assert.match(mine, /<li><span>Склад<\/span> Прийнято<\/li>/);
+    assert.match(mine, /class="chat-event-btn is-primary" href="\/agents\?work=3"/);
+    assert.match(draw({ state: 'needs_input', label: 'Чекає відповіді', agentName: 'А', waitsFor: 'Орися', steps: [], url: '/profile?tab=myday&open=7' }), /Чекає відповіді · Орися[\s\S]*class="chat-event-btn" href/);
+    assert.match(draw({ state: 'accepted', label: 'Прийнято', agentName: 'А', steps: [] }), /is-muted/);
+});
+
+test('the start of an agent is shown once, only when it begins while the page is open', async t => {
+    const dom = new JSDOM('<div class="chat-message" data-message-id="5"><div class="chat-bubble-content">Капці</div></div>', { url: 'https://chat.test/' });
+    t.after(() => dom.window.close());
+    let view = { messageId: 5, kind: 'agent_work', state: 'queued', label: 'У черзі', agentName: 'Закупівлі', startedAt: null };
+    const cards = createCards({ window: dom.window, api: async () => ({ cards: [{ ...view }] }), grow: (_box, change) => change(), moment, openSheet() {} });
+    const tell = async () => { dom.window.dispatchEvent(new dom.window.CustomEvent('ws:chat', { detail: { eventType: 'chat:card-changed', payload: { messageId: 5 } } })); await new Promise(resolve => setTimeout(resolve, 30)); };
+    const box = () => dom.window.document.querySelector('[data-record-card="5"]');
+    await tell();
+    assert.match(box().textContent, /У черзі/);
+    assert.equal(box().classList.contains('is-agent-started'), false, 'accepted is not started');
+    assert.equal(dom.window.document.querySelector('.chat-bubble-content').textContent, 'Капці', 'the words of the person stay');
+    view = { ...view, state: 'running', label: 'Працює', startedAt: '2026-12-30T14:05:00Z' };
+    await tell();
+    assert.equal(box().classList.contains('is-agent-started'), true);
+    box().classList.remove('is-agent-started');
+    view = { ...view, state: 'ready_for_review', label: 'Готово до перевірки' };
+    await tell();
+    assert.match(box().textContent, /Готово до перевірки/);
+    assert.equal(box().classList.contains('is-agent-started'), false);
+    assert.equal(dom.window.document.querySelectorAll('[data-record-card]').length, 1, 'one card that changes');
+    assert.ok(cards);
+    assert.match(fs.readFileSync(path.join(__dirname, '../css/agents.css'), 'utf8'), /prefers-reduced-motion: reduce\) \{ \.chat-event-card\.is-agent-started[^}]*animation: none/);
+});
+
+test('«Доручити агенту» is in the menu of a message only when agents are on, and never for a request, a poll or the «CRM» chat', () => {
+    const offers = (message, chat) => messageMenuActions(message, chat).includes('delegate-agent');
+    assert.equal(offers({}, {}), false);
+    assert.equal(offers({}, { canDelegate: true }), true);
+    for (const kind of ['request', 'poll', 'sticker', 'gif']) assert.equal(offers({ kind }, { canDelegate: true }), false, kind);
+    assert.equal(offers({ isDeleted: true }, { canDelegate: true }), false);
+    assert.equal(offers({}, { canDelegate: true, readOnly: true }), false);
+});
+
+test('the personal card says what the agent waits for, and after the decision only that it is over', () => {
+    const open = personalView({ kind: 'agent_work', state: 'open', type: 'question', title: 'Агент питає', agentName: 'Закупівлі', risk: false, task: { id: 1, title: 'Капці <i>' }, text: 'Скільки?', url: '/agents?work=1' });
+    assert.match(open, /Агент питає[\s\S]*Закупівлі · Капці &lt;i&gt;[\s\S]*Скільки\?[\s\S]*href="\/agents\?work=1">Відповісти/);
+    assert.match(personalView({ kind: 'agent_work', state: 'open', type: 'report', title: 'Готово до перевірки', risk: true, url: '/x' }), /Є ознаки небезпеки[\s\S]*Переглянути результат/);
+    assert.match(personalView({ kind: 'agent_work', state: 'over', title: 'Агент питає' }), /Агент питає: уже вирішено/);
+    for (const state of ['over', 'closed']) assert.doesNotMatch(personalView({ kind: 'agent_work', state }), /<a |undefined/);
 });
 
 // ── The menu ──

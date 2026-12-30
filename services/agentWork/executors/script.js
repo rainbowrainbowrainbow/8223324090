@@ -25,7 +25,7 @@ const short = (text, max = 300) => { const value = String(text || '').trim(); re
 /** The words the work began with: the message, or the task when there is no message or it is not available any more. */
 async function readStart(work, tools) {
     const message = work.source === 'chat_message' ? await tools.call('chat.read_source') : null;
-    if (message?.ok) return { text: message.untrusted.text, author: message.untrusted.author, changed: message.data.changed };
+    if (message?.ok) return { text: message.untrusted.text, author: message.untrusted.author, changed: message.data.changed, closed: message.data.closed === true };
     const task = await tools.call('tasks.read');
     return { text: task.ok ? [task.untrusted.title, task.untrusted.description].filter(Boolean).join('\n') : work.goal, author: null, changed: false, lost: Boolean(message) };
 }
@@ -132,7 +132,7 @@ async function runProcurement({ work, tools }) {
     else if (done(part) && Number.isFinite(part.body?.data?.quantity)) {
         balance = { quantity: part.body.data.quantity, updatedAt: part.body.data.updatedAt, onTheWay: part.body.data.onTheWay, unknown: part.body.unknown || [] };
         actions.push(`Звірився з агентом «${part.agentName}»: задача №${part.taskId}.`);
-    } else notDone.push('Агент складу не впорався, тому залишок перевірив сам.');
+    } else notDone.push(part.closed ? 'Звіт агента складу вам закритий, тому залишок перевірив сам.' : 'Агент складу не впорався, тому залишок перевірив сам.');
     if (!balance) balance = { quantity: item.quantity, updatedAt: item.updatedAt, ...await countStock(item, tools, wanted.date) };
 
     const unknown = [...balance.unknown];
@@ -178,7 +178,7 @@ async function runMaintenance({ work, tools }) {
     const text = `${start.text}\n${work.goal}`;
     const danger = readDanger(text);
     const risk = danger.length > 0;
-    const subject = readBroken(start.text) || readBroken(work.goal);
+    const subject = readBroken(start.closed ? work.goal : start.text) || readBroken(work.goal);
     const said = answerTo(work, 'place');
     const place = work.input.place || (said && (readPlace(said) || short(said, 80))) || readPlace(text);
     if (!place) return question(work, 'place', `${risk ? `Є ознаки небезпеки: ${danger.join(', ')}. ${SAFE_WORDS} ` : ''}Де саме це сталося? Напишіть зал або кімнату.`, [], { risk });
@@ -204,7 +204,7 @@ async function runMaintenance({ work, tools }) {
     if (!owner && technicians.length) return question(work, 'technician', 'Кому передати ремонт?', technicians.map(person => person.name));
     const input = {
         subject, place, ownerUserId: owner ? owner.userId : work.responsibleUserId, date: work.today, priority: risk ? 'urgent' : 'high',
-        note: [`Зі слів працівника: «${short(start.text)}»`, risk ? `Ознаки небезпеки: ${danger.join(', ')}. ${SAFE_WORDS}` : null].filter(Boolean).join('\n')
+        note: [start.closed ? null : `Зі слів працівника: «${short(start.text)}»`, risk ? `Ознаки небезпеки: ${danger.join(', ')}. ${SAFE_WORDS}` : null].filter(Boolean).join('\n')
     };
     const repair = await tools.call('repairs.create', input, { key: `repair:${subject}:${place}`.slice(0, 120) });
     if (!repair.ok) return { type: 'submit', summary: 'Заявку на ремонт оформити не вдалося.', facts, actions: [], notDone: [refusal('Ремонт не оформив', repair), ...notDone], unknown: [], risk, data: {} };

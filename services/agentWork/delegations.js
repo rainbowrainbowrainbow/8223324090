@@ -10,11 +10,12 @@ const { titleOf, isRequestMessage } = require('../chatCards/requests');
 const { todayKyivDate } = require('../taskScheduling');
 const { loadVisibleMessage, messageHash } = require('./actions/chat');
 const params = require('./actions/params');
-const { eligibleAgents, loadAgent, mayDelegateTo, requirePerson, whyUnavailable } = require('./agents');
+const { eligibleAgents, isOwner, loadAgent, mayDelegateTo, requirePerson, whyUnavailable } = require('./agents');
 const { audit, recordEvent } = require('./audit');
 const { LIMITS, ROLES, STATE_LABELS, TEXT } = require('./constants');
 const { refuse } = require('./errors');
-const { can, personName } = require('./people');
+const { can, loadPerson, personName } = require('./people');
+const { mayUse } = require('./settings');
 const { WORK_COLUMNS, WORK_TABLES, finishWork, inTransaction, lockTree, openDescendants, queueRun } = require('./store');
 const { seenTask, usesTasks, visibleTaskSql } = require('./taskAccess');
 
@@ -74,7 +75,8 @@ async function similarTasks(db, person, businessContext, text) {
     return rows.filter(row => row.hits >= 2).slice(0, 3).map(row => ({ id: row.id, title: row.title, due: dayText(row.date), ownerName: row.owner_name, url: taskUrl(row.id) }));
 }
 
-const quoteOf = message => `Повідомлення: ${message.author_name} · ${message.channel_name}\n«${message.content}»`;
+// A task is seen by more people than a chat of a few, so the words of such a chat stay there.
+const quoteOf = message => (message.closed ? 'Почалося з повідомлення в чаті, який бачать не всі.' : `Повідомлення: ${message.author_name} · ${message.channel_name}\n«${message.content}»`);
 
 /** What the window shows before the press: whose words, which agents can take it, whether it is already in work. Changes nothing. */
 async function preview(db, { user, businessContext, source: rawSource, title = null, roleKey = null }) {
@@ -86,7 +88,7 @@ async function preview(db, { user, businessContext, source: rawSource, title = n
         if (!message) throw refuse('source_not_found', 404, 'Повідомлення вже недоступне.');
         if (await isRequestMessage(db, Number(source.id))) throw refuse('source_is_request', 409, 'Це прохання. Спершу натисніть «Беру» під ним, а потім доручіть задачу агентові.');
         text = message.content || '';
-        author = { name: message.author_name, channel: message.channel_name, at: message.created_at, text: text.slice(0, 600), mine: Number(message.user_id) === Number(person.id) };
+        author = { name: message.author_name, channel: message.channel_name, at: message.created_at, text: text.slice(0, 600), mine: Number(message.user_id) === Number(person.id), closed: message.closed };
     } else if (source.kind === 'task') {
         task = await seenTask(db, person, businessContext, source.id);
         if (!task) throw refuse('task_not_found', 404, 'Задачу не знайдено.');
@@ -94,7 +96,7 @@ async function preview(db, { user, businessContext, source: rawSource, title = n
     }
     const open = await findOpenBySource(db, businessContext, source);
     const agents = await eligibleAgents(db, { user, businessContext });
-    const wanted = roleKey || suggestRole(text);
+    const wanted = roleKey || suggestRole(text) || 'general';
     agents.sort((left, right) => (right.roleKey === wanted) - (left.roleKey === wanted) || right.mine - left.mine);
     return {
         source: { ...source, author }, initiator: { id: person.id, name: personName(person) },
@@ -194,6 +196,9 @@ async function delegate(db, input) {
         // An agent this person may not use looks the same as one that does not exist.
         if (!agent || !(mayDelegateTo(person, agent))) throw refuse('agent_not_found', 404, 'Агента не знайдено.');
         if (whyUnavailable(agent)) throw refuse('agent_unavailable', 409, `Агент зараз не працює: ${whyUnavailable(agent).toLowerCase()}.`);
+        if (!isOwner(person, agent) && !mayUse(await loadPerson(client, agent.owner_user_id, businessContext), settings)) {
+            throw refuse('agent_unavailable', 409, 'Агент зараз не працює: у його власника немає доступу до розділу «Агенти».');
+        }
         let message = null;
         if (source.kind === 'chat_message') {
             message = businessContext === 'event_genix' ? await loadVisibleMessage(client, person, source.id) : null;

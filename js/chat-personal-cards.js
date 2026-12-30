@@ -24,6 +24,7 @@
         morning_summary: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
         shift_handover: '<path d="M4 8h14l-4-4"/><path d="M20 16H6l4 4"/>',
         schedule_wishes: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/>',
+        agent_work: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5"/><circle cx="12" cy="12" r="2.5"/>',
         check: '<path d="M20 6 9 17l-5-5"/>',
         next: '<path d="m9 6 6 6-6 6"/>'
     };
@@ -89,6 +90,8 @@
             WEEKDAYS.map(function (name) { return '<span aria-hidden="true">' + name + '</span>'; }).join('') + days.join('') + '</div>';
     }
 
+    var AGENT_ACTIONS = { question: 'Відповісти', approval: 'Переглянути умови', report: 'Переглянути результат' };
+
     var wishText = function (days) { return days.length ? 'Просиш вільні: ' + dayNumbers(days) : 'Тобі все підходить'; };
 
     var VIEWS = {
@@ -132,6 +135,15 @@
             return shell('schedule_wishes', title, 'Познач дні, які тобі не підходять. Остаточно вирішує керівник.', calendarHtml(card, picked, ui.busy) +
                 '<div class="chat-event-actions"><button type="button" class="chat-event-btn is-primary" data-personal-action="wish"' + (picked.length ? off : ' disabled') + '>' +
                 (ui.busy ? 'Зберігаю…' : 'Готово') + '</button><button type="button" class="chat-event-btn" data-personal-action="all-fine"' + off + '>Мені все підходить</button></div>' + error);
+        },
+        /** An agent waits for a decision of this person. The decision itself is made on the page «Агенти», where everything about it is seen. */
+        agent_work: function (card) {
+            if (card.state === 'closed') return note('agent_work', 'Ця робота агента вам уже недоступна.');
+            if (card.state !== 'open') return note('agent_work', (card.title ? esc(card.title) + ': ' : '') + 'уже вирішено.');
+            return shell('agent_work', card.title, [card.agentName, card.task && card.task.title].filter(Boolean).map(esc).join(' · '),
+                (card.risk ? '<p class="chat-event-error">Є ознаки небезпеки.</p>' : '') +
+                (card.text ? '<p class="chat-personal-text">' + esc(card.text) + '</p>' : '') +
+                '<div class="chat-event-actions"><a class="chat-event-btn is-primary" href="' + esc(card.url) + '">' + (AGENT_ACTIONS[card.type] || 'Відкрити роботу') + '</a></div>');
         },
         deposit: function (card) {
             if (card.state === 'closed') return note('deposit', 'Це бронювання тобі вже недоступне.');

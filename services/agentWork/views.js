@@ -6,14 +6,15 @@
  * does not learn the balance from a report. Computed for one person at the moment they ask, never stored.
  */
 const { taskUrl } = require('../../js/task-links');
-const { registry } = require('./actions');
 const approvals = require('./approvals');
 const { isManager, listAgents, loadAgent, requirePerson, whyUnavailable } = require('./agents');
 const { EVENT_LABELS } = require('./audit');
+const { readsSourceChat } = require('./closedChat');
 const { CLOSED_STATES, ROLES, STATE_LABELS, reasonText } = require('./constants');
 const { rolesOf } = require('./decisions');
 const { refuse } = require('./errors');
-const { can, loadPerson, missingRight } = require('./people');
+const { can, loadPerson } = require('./people');
+const { loadUsedActions, readsData } = require('./readers');
 const { WORK_COLUMNS, WORK_TABLES } = require('./store');
 const { seenTask, usesTasks, visibleTaskSql } = require('./taskAccess');
 
@@ -22,34 +23,13 @@ const MAX_ATTENTION = 200;
 const workUrl = id => `/agents?work=${id}`;
 const day = value => (value ? String(value).slice(0, 10) : null);
 
-/** Which actions the agents of each tree have used: their data may be in any text of that tree. */
-async function loadUsedActions(db, rootTaskIds) {
-    const used = new Map(rootTaskIds.map(id => [id, new Set()]));
-    if (!rootTaskIds.length) return used;
-    const { rows } = await db.query(
-        `SELECT DISTINCT work.root_task_id, journal.action_key FROM ai_agent_delegations work JOIN ai_agent_audit journal ON journal.delegation_id = work.id
-          WHERE work.root_task_id = ANY($1::int[]) AND journal.kind = 'action' AND journal.decision = 'allow' AND journal.code IN ('done', 'repeated')`, [rootTaskIds]);
-    for (const row of rows) used.get(row.root_task_id).add(row.action_key);
-    return used;
-}
-
-/** The right to read the data of this work. An action that is not in the CRM any more leaves its report to the managers. */
-function readsData(person, usedActions) {
-    for (const key of usedActions) {
-        const action = registry.get(key);
-        if (!action) { if (isManager(person)) continue; return false; }
-        const needs = action.reveals || (action.writes ? null : action.requires);
-        if (needs && missingRight(person, needs)) return false;
-    }
-    return true;
-}
-
 const hasPart = roles => Object.values(roles).some(Boolean);
 
-/** May this person read the words of this work, and not only its state? */
+/** May this person read the words of this work, and not only its state? The words of a chat they are not in stay closed for a director too. */
 async function readsWork(db, person, work, used = null) {
     if (!hasPart(rolesOf(person, work))) return false;
-    return readsData(person, (used || await loadUsedActions(db, [work.root_task_id])).get(work.root_task_id));
+    const actions = (used || await loadUsedActions(db, [work.root_task_id])).get(work.root_task_id);
+    return readsData(person, actions) && (!actions.has('chat.read_source') || await readsSourceChat(db, person, work.root_task_id));
 }
 
 const LIST_COLUMNS = `${WORK_COLUMNS}, COALESCE(NULLIF(responsible.name, ''), responsible.username) AS responsible_name, responsible.is_active IS NOT FALSE AND responsible.id IS NOT NULL AS responsible_active,

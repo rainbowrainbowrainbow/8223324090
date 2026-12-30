@@ -35,4 +35,11 @@ async function findForeignRecord(db, { action, businessContext, records }) {
     return null;
 }
 
-module.exports = { findForeignRecord };
+/** Whether such a record exists in any company. The journal of refusals keeps the number of a real record and no number an agent made up. */
+async function recordExists(db, { type, id }) {
+    const table = type === 'person' ? 'users' : TABLES[type];
+    if (!table || !/^\d{1,10}$/.test(String(id ?? ''))) return false;
+    return (await db.query(`SELECT 1 FROM ${table} WHERE id = $1::bigint`, [id])).rowCount > 0;
+}
+
+module.exports = { findForeignRecord, recordExists };

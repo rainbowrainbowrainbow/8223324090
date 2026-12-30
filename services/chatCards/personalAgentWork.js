@@ -79,7 +79,7 @@ async function view(db, user, card) {
     })[type]);
     if (!item) return { state: 'over', title: TITLES[type] || '' };
     return {
-        state: 'open', title: TITLES[type], agentName: item.agent.name, risk: item.risk === true,
+        state: 'open', type, title: TITLES[type], agentName: item.agent.name, risk: item.risk === true,
         task: item.task && { id: item.task.id, title: item.task.title }, text: item.question?.text || item.approval?.title || item.summary || '',
         url: `/agents?work=${item.id}`
     };

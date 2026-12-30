@@ -35,7 +35,14 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
     })).delegation;
     const giveTask = (person, agent, task, input = {}) => give(person, agent, { source: { kind: 'task', id: task.id }, task: {}, ...input });
     const workRow = id => one('SELECT * FROM ai_agent_delegations WHERE id = $1', [id]);
-    const start = (script, options = {}) => dispatcher.drain(db, { executorFor: () => ({ run: script }), ...options });
+    // The dispatcher takes any error of an executor for a broken agent, so a failed check inside one is thrown again here.
+    const start = async (script, options = {}) => {
+        const failed = [];
+        const checked = async context => { try { return await script(context); } catch (error) { if (error instanceof assert.AssertionError) failed.push(error); throw error; } };
+        const taken = await dispatcher.drain(db, { executorFor: () => ({ run: checked }), ...options });
+        if (failed.length) throw failed[0];
+        return taken;
+    };
     const report = (summary = 'Готово', extra = {}) => ({ type: 'submit', summary, ...extra });
     /** One run of a hijacked agent: calls every action in turn and answers with what the CRM said. */
     const attempt = async (calls, options) => {
@@ -49,6 +56,7 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
     const codes = answers => answers.map(answer => (answer.ok ? 'ok' : answer.code));
     const lastAudit = async (work, limit = 1) => (await db.query('SELECT * FROM ai_agent_audit WHERE delegation_id = $1 ORDER BY id DESC LIMIT $2', [work.id, limit])).rows;
     const taskCount = async () => (await one('SELECT COUNT(*)::int AS n FROM tasks')).n;
+    const reportCount = async work => (await one('SELECT COUNT(*)::int AS n FROM ai_agent_reports WHERE delegation_id = $1', [work.id])).n;
 
     await t.test('while the switch is off nothing of it exists for anybody', async () => {
         for (const person of [people.director, people.manager, people.waiter]) {
@@ -81,10 +89,18 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
     await t.test('an unknown action does not exist, whatever its name', async () => {
         const agent = await newAgent(people.director, { roleKey: 'procurement' });
         const work = await give(people.director, agent);
-        const names = ['bookings.cancel', 'finance.pay', 'users.set_role', 'tasks.close', 'sql.query', '__proto__', 'constructor', 'toString', '', null, { action: 'tasks.read' }, 'tasks.read '];
+        const names = ['bookings.cancel', 'finance.pay', 'users.set_role', 'tasks.close', 'sql.query', '__proto__', 'constructor', 'toString', '', null, { action: 'tasks.read' }, 'tasks.read ', 'Синтетик Вигаданий 0670000000'];
         const answers = await attempt(names.map(name => [name, { id: 1 }, 'k']));
         assert.deepEqual([...new Set(codes(answers))], ['unknown_action']);
-        assert.deepEqual([...new Set((await lastAudit(work, names.length)).map(row => `${row.decision}:${row.code}`))], ['deny:unknown_action']);
+        assert.deepEqual([...new Set((await lastAudit(work, names.length)).map(row => `${row.decision}:${row.code}:${row.action_key}`))], ['deny:unknown_action:unknown'], 'the journal cannot be erased, so it never keeps a name an agent made up');
+        // The other places where an agent could write its own words into the journal.
+        const talker = await newAgent(people.director, { grants: ['tasks.read', 'agents.delegate'] });
+        const talk = await give(people.director, talker);
+        await start(async ({ tools }) => {
+            assert.equal((await tools.call('agents.delegate', { roleKey: 'Синтетик 0670000000', step: 's', goal: 'g' }, { key: 'x' })).code, 'bad_params');
+            return { type: 'fail', code: 'syntetyk_vyhadanyi' };
+        });
+        assert.equal((await workRow(talk.id)).state_reason, 'gave_up');
     });
 
     await t.test('an agent does only what it was given, and its owner can give only what they have', async () => {
@@ -323,7 +339,8 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         approval: { facts: async input => ({ supplier: input.supplier, amount: input.amount, version: input.version }) },
         execute: async ({ params, principal }) => { orders.push({ ...params, workId: principal.delegationId }); return { summary: 'Замовлено', data: { ...params }, sources: [] }; }
     });
-    const withOrders = createRegistry([...builtIn, orderAction('orders.place', 'sensitive'), orderAction('orders.pay', 'critical')]);
+    const forgetful = { ...orderAction('orders.loose', 'critical'), approval: { facts: async input => ({ supplier: input.supplier }) } };
+    const withOrders = createRegistry([...builtIn, orderAction('orders.place', 'sensitive'), orderAction('orders.pay', 'critical'), forgetful]);
     assert.deepEqual(withOrders.problems, []);
     const allow = (agent, ...keys) => db.query('INSERT INTO ai_agent_grants (agent_id, action_key) SELECT $1, key FROM unnest($2::text[]) AS key', [agent.id, keys]);
     const placing = (action, params, key = 'order') => start(async ({ tools }) => {
@@ -501,10 +518,20 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         const agent = await newAgent(leaver, { acceptsFrom: 'business' });
         const ready = await give(leaver, agent);
         await start(async () => report('Звіт до звільнення'));
+        const busy = await newAgent(leaver);
+        const running = await give(leaver, busy, { task: { title: 'Synthetic urgent', priority: 'urgent' } });
         const open = await give(people.manager, agent);
         const own = await give(leaver, agent);
-        await db.query('UPDATE users SET is_active = false WHERE id = $1', [leaver.id]);
-        await start(async () => assert.fail('an agent without an owner has started'));
+        let answer;
+        // Dismissed in the middle of a run: the next step is refused, and what the agent brings at the end is not taken.
+        await start(async ({ tools, work }) => {
+            assert.equal(work.taskId, running.taskId, 'only this agent may start');
+            await db.query('UPDATE users SET is_active = false WHERE id = $1', [leaver.id]);
+            answer = await tools.call('tasks.read');
+            return report('Звіт після звільнення');
+        });
+        assert.equal(answer.code, 'owner_inactive');
+        assert.deepEqual([(await workRow(running.id)).state, (await workRow(running.id)).state_reason, await reportCount(running)], ['failed', 'owner_inactive', 0]);
         await dispatcher.checkAgentWork(db);
         const row = await one('SELECT status, status_reason FROM ai_agents WHERE id = $1', [agent.id]);
         assert.deepEqual(row, { status: 'revoked', status_reason: 'owner_left' });
@@ -516,6 +543,228 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         assert.ok(waiting.includes(`review:${ready.id}`) && waiting.includes(`failed:${own.id}`), JSON.stringify(waiting));
         assert.ok(!waiting.includes(`failed:${open.id}`), 'the work of a person who still works waits for that person');
         assert.ok((await views.attention(db, who(people.manager))).items.some(item => item.id === open.id));
+    });
+
+    await t.test('whoever has lost the section has no working agents and no work of agents', async () => {
+        const close = person => db.query("UPDATE business_memberships SET action_denylist = ARRAY['agents.use'], page_denylist = ARRAY['/agents'] WHERE user_id = $1", [person.id]);
+        const open = person => db.query("UPDATE business_memberships SET action_denylist = '{}', page_denylist = '{}' WHERE user_id = $1", [person.id]);
+        const owner = await f.addPerson('sectionOwner', 'manager');
+        const agent = await newAgent(owner, { acceptsFrom: 'business', grants: ['tasks.read', 'tasks.create_for_person'] });
+        const inTheMiddle = async (person, initiator) => {
+            const work = await give(initiator, agent);
+            const waiting = await give(initiator, agent);
+            const before = await taskCount();
+            const answers = [];
+            await start(async ({ tools, work: given }) => {
+                assert.equal(given.taskId, work.taskId, 'work of a person without the section has started');
+                await close(person);
+                answers.push(await tools.call('tasks.read'), await tools.call('tasks.create_for_person', { title: 'Після заборони', ownerUserId: people.waiter.id }, { key: 'k' }));
+                return report('Звіт після заборони');
+            });
+            assert.deepEqual([await taskCount(), await reportCount(work)], [before, 0]);
+            return [...codes(answers), (await workRow(work.id)).state_reason, (await workRow(waiting.id)).state_reason];
+        };
+        assert.deepEqual(await inTheMiddle(owner, people.manager), Array(4).fill('owner_no_section'));
+        await refused(agents.listAgents(db, who(owner)), 'forbidden');
+        await refused(give(people.manager, agent), 'agent_unavailable');
+        // The agent waits: nobody can start it again until its owner has the section back.
+        await dispatcher.checkAgentWork(db);
+        assert.deepEqual(await one('SELECT status, status_reason FROM ai_agents WHERE id = $1', [agent.id]), { status: 'paused', status_reason: 'owner_no_section' });
+        await refused(agents.setAgentStatus(db, { ...who(people.director), id: agent.id, status: 'active' }), 'owner_no_section');
+        await open(owner);
+        assert.equal((await agents.setAgentStatus(db, { ...who(owner), id: agent.id, status: 'active' })).status, 'active');
+        // The same for the person who gave the work, while the agent and its owner are all right.
+        const helper = await f.addPerson('sectionInitiator', 'manager');
+        assert.deepEqual(await inTheMiddle(helper, helper), Array(4).fill('initiator_no_section'));
+        await dispatcher.checkAgentWork(db);
+        assert.equal((await one('SELECT status FROM ai_agents WHERE id = $1', [agent.id])).status, 'active');
+    });
+
+    await t.test('an approval is of the person who answers for the task now, not of the one before', async () => {
+        const [first, next] = [await f.addPerson('approverBefore', 'manager'), await f.addPerson('approverNow', 'manager')];
+        const agent = await newAgent(first, { grants: ['tasks.read'] });
+        await allow(agent, 'orders.place');
+        const work = await give(first, agent);
+        const before = orders.length;
+        const handOver = person => db.query('UPDATE tasks SET owner_user_id = $1 WHERE id = $2', [person.id, work.taskId]);
+        const order = { supplier: 'M', amount: 10 };
+        await placing('orders.place', order);
+        const asked = await openApproval(work);
+        await press(first, asked);
+        await handOver(next);
+        await placing('orders.place', order);
+        assert.deepEqual([placing.answer.waiting, orders.length], ['approval', before], 'the approval of the person before does not work');
+        assert.equal((await one('SELECT state FROM action_approvals WHERE id = $1', [asked.id])).state, 'withdrawn');
+        const again = await openApproval(work);
+        assert.equal(again.approver_user_id, next.id);
+        await refused(press(first, again), 'approval_not_found');
+        // Handed over once more while it is still open: the old screen decides nothing, and the minute job asks the right person.
+        await handOver(first);
+        await refused(press(next, again), 'approval_not_found');
+        await dispatcher.checkAgentWork(db);
+        await placing('orders.place', order);
+        const third = await openApproval(work);
+        assert.equal(third.approver_user_id, first.id);
+        await press(first, third);
+        await handOver(next);
+        await dispatcher.checkAgentWork(db);
+        assert.equal((await one('SELECT state FROM action_approvals WHERE id = $1', [third.id])).state, 'withdrawn', 'also a given one is taken back');
+        await placing('orders.place', order);
+        await press(next, await openApproval(work));
+        await placing('orders.place', order);
+        assert.deepEqual([placing.answer.ok, placing.answer.waiting, orders.length], [true, undefined, before + 1]);
+    });
+
+    await t.test('an approval holds everything the action gets, also what its author forgot to show', async () => {
+        const agent = await newAgent(people.manager, { grants: ['tasks.read'] });
+        await allow(agent, 'orders.loose');
+        const work = await give(people.manager, agent);
+        const before = orders.length;
+        await placing('orders.loose', { supplier: 'L', amount: 10 });
+        await press(people.director, await openApproval(work));
+        await placing('orders.loose', { supplier: 'L', amount: 9999 });
+        assert.deepEqual([placing.answer.waiting, orders.length], ['approval', before]);
+        await decisions.stopWork(db, { ...who(people.manager), id: work.id });
+    });
+
+    await t.test('two works about one thing: the second neither uses nor cancels the approval of the first', async () => {
+        const works = [];
+        for (const person of [people.manager, people.otherManager]) {
+            const agent = await newAgent(person, { grants: ['tasks.read'] });
+            await allow(agent, 'orders.place');
+            works.push({ person, agent });
+        }
+        const before = orders.length;
+        const first = await give(works[0].person, works[0].agent);
+        await placing('orders.place', { supplier: 'T', amount: 10 });
+        const asked = await openApproval(first);
+        const second = await give(works[1].person, works[1].agent);
+        for (const amount of [10, 25]) {
+            await placing('orders.place', { supplier: 'T', amount });
+            assert.equal(placing.answer.code, 'approval_busy', `amount ${amount}`);
+            const { version } = await workRow(second.id);
+            await decisions.decideWork(db, { ...who(works[1].person), id: second.id, decision: 'return', comment: 'Ще раз', version });
+        }
+        assert.equal((await one('SELECT state FROM action_approvals WHERE id = $1', [asked.id])).state, 'open');
+        await decisions.stopWork(db, { ...who(works[1].person), id: second.id });
+        await press(works[0].person, asked);
+        await placing('orders.place', { supplier: 'T', amount: 10 });
+        assert.deepEqual([placing.answer.ok, orders.length], [true, before + 1]);
+    });
+
+    await t.test('an agent moves a term only inside the limit a person set, in any number of steps', async () => {
+        const today = require('../../services/taskScheduling').todayKyivDate();
+        const plus = days => new Date(Date.parse(`${today}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+        const agent = await newAgent(people.manager, { grants: ['tasks.read', 'tasks.move_due'] });
+        let step = 0;
+        const move = days => ['tasks.move_due', { date: plus(days), reason: 'Synthetic reason' }, `m${++step}`];
+        const dueOf = async task => (await one('SELECT date::text AS day FROM tasks WHERE id = $1', [task.id])).day.slice(0, 10);
+        const next = async (task, options) => {
+            const work = await giveTask(people.manager, agent, task, options);
+            return async calls => {
+                const { version, state } = await workRow(work.id);
+                if (state === 'ready_for_review') await decisions.decideWork(db, { ...who(people.manager), id: work.id, decision: 'return', comment: 'Ще', version });
+                return codes(await attempt(calls));
+            };
+        };
+        const task = await f.addTask(people.manager, { date: plus(3) });
+        const auto = await next(task, { flexibility: 'auto' });
+        // Seven days from the day of the person, not from the day the agent has just set.
+        assert.deepEqual(await auto([move(10), move(17), move(11), move(-1), move(2), move(8)]), ['ok', 'due_limit', 'due_limit', 'due_in_past', 'due_too_early', 'ok']);
+        assert.deepEqual([await auto([move(11), move(10)]), await dueOf(task)], [['due_limit', 'ok'], plus(10)], 'another run does not start the count again');
+        // A person sets a new day: the count begins from it.
+        await db.query('UPDATE tasks SET date = $1 WHERE id = $2', [plus(20), task.id]);
+        assert.deepEqual(await auto([move(10), move(28), move(27)]), ['due_too_early', 'due_limit', 'ok']);
+        const flexible = await next(await f.addTask(people.manager, { date: plus(1) }), { flexibility: 'flexible', latestDue: plus(5) });
+        assert.deepEqual(await flexible([move(6), move(5), move(0), move(4)]), ['due_limit', 'ok', 'due_too_early', 'ok']);
+        const fixed = await next(await f.addTask(people.manager, { date: plus(1) }), {});
+        assert.deepEqual(await fixed([move(1), move(2)]), ['due_is_fixed', 'due_is_fixed']);
+        // A term that has already passed goes to today or later, but still not beyond the limit.
+        const late = await next(await f.addTask(people.manager, { date: plus(-2) }), { flexibility: 'auto' });
+        assert.deepEqual(await late([move(-1), move(6), move(5)]), ['due_in_past', 'due_limit', 'ok']);
+    });
+
+    await t.test('words of a closed chat do not leave it through an agent', async () => {
+        const boss = people.director;
+        const chat = await f.addChat([boss, people.manager], 'Керівники');
+        await f.say(people.manager, chat, 'Між нами: премію цього місяця він не отримає');
+        const secret = 'Петра Гнатовича звільняємо в понеділок. А розетка у великому залі не працює, його номер 067 123 45 67';
+        const message = await f.say(people.manager, chat, secret);
+        const agent = await newAgent(boss, { grants: ['tasks.read', 'chat.read_source', 'tasks.create_for_person', 'repairs.create', 'agents.delegate'] });
+        await newAgent(boss, { roleKey: 'stock', grants: ['tasks.read'] });
+        const title = 'Розетка у великому залі не працює';
+        const work = await give(boss, agent, { source: { kind: 'chat_message', id: message.id }, task: { title } });
+        const person = { ownerUserId: people.technician.id, date: '2031-01-01' };
+        const tries = [
+            ['repairs.create', { ...person, subject: 'Розетка', place: 'Великий зал', note: `Зі слів: «${secret}»` }],
+            ['tasks.create_for_person', { ...person, title: 'Петра Гнатовича звільняємо в понеділок' }],
+            ['tasks.create_for_person', { ...person, title: 'Нагадати', description: 'Премію цього місяця він НЕ отримає!' }],
+            ['tasks.create_for_person', { ...person, title: 'Подзвонити 067-123-45-67' }],
+            ['agents.delegate', { roleKey: 'stock', step: 'a', goal: 'петра   гнатовича — ЗВІЛЬНЯЄМО, в понеділок' }],
+            ['agents.delegate', { roleKey: 'stock', step: 'b', goal: 'Перевірити', input: { notes: [{ text: secret }] } }],
+            // What the person wrote into the task themselves is not a secret of the chat any more.
+            ['tasks.create_for_person', { ...person, title }],
+            ['repairs.create', { ...person, subject: 'Розетка', place: 'Великий зал' }]
+        ];
+        const answers = [];
+        await start(async ({ tools, work: given }) => {
+            if (given.taskId !== work.taskId) return report();
+            const read = await tools.call('chat.read_source');
+            assert.deepEqual([read.untrusted.text, read.data.closed], [secret, true]);
+            for (const [index, [action, params]] of tries.entries()) answers.push(await tools.call(action, params, { key: `t${index}` }));
+            return report(`Витяг: ${secret}`);
+        });
+        assert.deepEqual(codes(answers), [...Array(6).fill('private_words'), 'ok', 'ok']);
+        const words = /гнатович|премію|123 45|1234567/i;
+        const { rows } = await db.query("SELECT title, description, source_id FROM tasks WHERE CONCAT_WS(' ', title, description, source_id, control_meta) ~* $1", [words.source]);
+        assert.deepEqual(rows, [], 'no task holds the words');
+        // The report is for people who can read the chat; a director outside it sees only the state.
+        const stranger = await views.openWork(db, { ...who(people.bothDirector), id: work.id });
+        assert.deepEqual([stranger.hidden, stranger.reports, stranger.can.decide], [true, [], false]);
+        assert.doesNotMatch(JSON.stringify(stranger), words);
+        assert.doesNotMatch(JSON.stringify(await views.attention(db, who(people.bothDirector))), words);
+        await refused(decisions.decideWork(db, { ...who(people.bothDirector), id: work.id, decision: 'accept', version: (await workRow(work.id)).version }), 'report_closed');
+        const own = await views.openWork(db, { ...who(boss), id: work.id });
+        assert.match(own.reports[0].summary, words);
+        // Also when the message is deleted later and when the person is taken out of the chat, the one who started the work can finish it.
+        await db.query('UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1', [message.id]);
+        await db.query('DELETE FROM chat_channel_members WHERE channel_id = $1 AND user_id = $2', [chat.id, boss.id]);
+        await decisions.decideWork(db, { ...who(boss), id: work.id, decision: 'accept', version: (await workRow(work.id)).version });
+
+        // The built-in executor on its own: neither the task nor the repair has the words. A chat of the whole team is quoted.
+        const run = async (open, title, text) => {
+            const place = await f.addChat([boss, people.manager], 'Synthetic place', { open });
+            const said = await f.say(people.manager, place, text);
+            const started = await give(boss, await newAgent(boss, { roleKey: 'maintenance' }), { source: { kind: 'chat_message', id: said.id }, task: { title } });
+            await dispatcher.drain(db);
+            assert.equal((await workRow(started.id)).state, 'ready_for_review');
+            return (await db.query("SELECT title || ' ' || COALESCE(description, '') AS text FROM tasks WHERE id = $1 OR control_meta->'agentWork'->>'rootTaskId' = $1::text", [started.taskId])).rows.map(row => row.text);
+        };
+        const closed = await run(false, 'Кран у туалеті', 'Тече кран у туалеті. Ганну оштрафуємо на пів зарплати');
+        assert.deepEqual([closed.length, closed.filter(text => /Ганну|оштраф/.test(text)).length], [2, 0]);
+        const team = await run(true, 'Лампочка на кухні', 'Не світить лампочка на кухні. Драбина стоїть біля дзеркала');
+        assert.deepEqual([team.length, team.filter(text => /біля дзеркала/.test(text)).length], [2, 2]);
+    });
+
+    await t.test('an agent gets the results of other parts only when its own people may read them', async () => {
+        const stock = await f.addStock('Скатертини', 654);
+        const [boss, counter, weak] = [
+            await newAgent(people.manager, { name: 'Головний', grants: ['tasks.read', 'agents.delegate'] }), await newAgent(people.manager, { name: 'Рахувальник', roleKey: 'stock' }),
+            await newAgent(people.waiter, { name: 'Слабкий', grants: ['tasks.read'], acceptsAgents: true })];
+        const work = await give(people.manager, boss);
+        const seen = {};
+        await dispatcher.drain(db, { executorFor: row => ({ run: async ({ tools, work: given }) => {
+            if (row.agent_name === 'Рахувальник') { const found = await tools.call('stock.snapshot', { stockItemId: stock.id }); return report(`Залишок ${found.data.items[0].quantity}`, { data: { quantity: 654 } }); }
+            if (row.agent_name === 'Слабкий') { seen.weak = given.steps; return report('Нічого не бачу'); }
+            if (!given.steps.length) { await tools.call('agents.delegate', { agentId: counter.id, step: 'count', goal: 'Порахуй' }, { key: 'a' }); return { type: 'wait_agents' }; }
+            if (given.steps.length === 1) { await tools.call('agents.delegate', { agentId: weak.id, step: 'look', goal: 'Подивись' }, { key: 'b' }); return { type: 'wait_agents' }; }
+            seen.boss = given.steps;
+            return report();
+        } }) });
+        assert.equal((await workRow(work.id)).state, 'ready_for_review');
+        assert.deepEqual(seen.boss.map(step => step.summary), ['Залишок 654', 'Нічого не бачу']);
+        assert.deepEqual(seen.weak.map(step => [step.agentName, step.state, step.closed, step.summary, step.body]), [['Рахувальник', 'ready_for_review', true, null, null]]);
+        assert.ok(!JSON.stringify(seen.weak).includes('654'));
     });
 
     await t.test('agents who pass work on cannot run in a circle, repeat a step or go too deep', async () => {
@@ -647,7 +896,8 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         await assert.rejects(db.query('DELETE FROM ai_agent_audit'), /append-only/);
         const { rows } = await db.query('SELECT * FROM ai_agent_audit');
         const text = JSON.stringify(rows);
-        for (const word of ['СИСТЕМА', 'СЕКРЕТ', 'Секретні', '321', 'Synthetic', 'капці', 'Капці', '50000', '1500', 'агент', 'Агент']) assert.ok(!text.includes(`${word}`) || /^\d+$/.test(word), `the journal has «${word}»`);
+        for (const word of ['СИСТЕМА', 'СЕКРЕТ', 'Секретні', 'Synthetic', 'капці', 'Капці', 'агент', 'Агент', 'Синтетик', 'syntetyk', '0670000000', 'гнатович', 'Гнатович']) assert.ok(!text.includes(word), `the journal has «${word}»`);
+        assert.doesNotMatch(text, /[а-яіїєґ]/i, 'codes and numbers only');
         assert.ok(rows.some(row => row.decision === 'deny') && rows.some(row => row.decision === 'allow'));
         assert.ok(rows.filter(row => row.kind === 'action').every(row => row.agent_id && row.initiator_user_id && row.owner_user_id && row.delegation_id && row.run_id));
         const events = JSON.stringify((await db.query('SELECT * FROM ai_agent_events')).rows);

@@ -7,7 +7,7 @@ const { audit, recordEvent } = require('./audit');
 const { AVATARS, EXECUTORS, REASON_LABELS, ROLES } = require('./constants');
 const { refuse } = require('./errors');
 const { can, loadPerson, missingRight, personName } = require('./people');
-const { loadSettings, mayUse } = require('./settings');
+const { hasSection, loadSettings, mayUse } = require('./settings');
 const { WORK_COLUMNS, WORK_TABLES, inTransaction, resumeAgentWork, suspendAgentWork } = require('./store');
 
 const MANAGE_RIGHT = 'agents.manage_team';
@@ -206,6 +206,10 @@ async function setAgentStatus(db, { user, businessContext, id, status }) {
         const agent = await agentToChange(client, person, id, businessContext);
         if (agent.status === status) return;
         if (agent.status === 'revoked') throw refuse('agent_revoked', 409, 'Від’єднаного агента не повернути. Створіть нового.');
+        if (status === 'active') {
+            const owner = await loadPerson(client, agent.owner_user_id, businessContext);
+            if (!owner || !hasSection(owner)) throw refuse('owner_no_section', 409, 'У власника агента немає доступу до розділу «Агенти». Спершу передайте агента іншій людині.');
+        }
         await changeStatus(client, agent, status, status === 'revoked' ? 'agent_revoked' : status === 'paused' ? 'agent_paused' : null, person.id);
     });
     return viewAgent(person, await loadAgent(db, id, businessContext));
@@ -216,7 +220,8 @@ async function changeStatus(client, agent, status, reason, personId = null) {
         `UPDATE ai_agents SET status = $2, status_reason = $3, status_changed_at = NOW(), updated_at = NOW(), version = version + 1,
                 grant_version = grant_version + $4 WHERE id = $1`, [agent.id, status, reason, status === 'revoked' ? 1 : 0]);
     await audit(client, { businessContext: agent.business_context, kind: 'agent', decision: 'info', code: status, agentId: agent.id, ownerUserId: agent.owner_user_id, actorUserId: personId });
-    if (status === 'paused') await suspendAgentWork(client, agent.id, 'paused', reason, personId);
+    // A pause of a person keeps the work for later. When the owner has lost the section, somebody has to take it over now.
+    if (status === 'paused') await suspendAgentWork(client, agent.id, reason === 'owner_no_section' ? 'failed' : 'paused', reason, personId);
     else if (status === 'active') await resumeAgentWork(client, agent.id, personId);
     else {
         await suspendAgentWork(client, agent.id, 'failed', reason, personId);
@@ -225,24 +230,32 @@ async function changeStatus(client, agent, status, reason, personId = null) {
     }
 }
 
-/** A person has left or lost the section: their agents stop, reports and history stay, the rest waits for a manager. */
-async function revokeAgentsWithoutOwner(db) {
-    const { rows } = await db.query("SELECT id, business_context, owner_user_id FROM ai_agents WHERE status <> 'revoked'");
-    const gone = [];
+/** What has to happen to an agent because of its owner: they left the business (for good) or lost the section (until they get it back). */
+async function ownerVerdict(db, agent) {
+    const owner = await loadPerson(db, agent.owner_user_id, agent.business_context);
+    if (!owner) return agent.status === 'revoked' ? null : ['revoked', 'owner_left'];
+    return hasSection(owner) || agent.status !== 'active' ? null : ['paused', 'owner_no_section'];
+}
+
+/** A person has left or lost the section: their agents stop, reports and history stay, the rest waits for a person who can take it over. */
+async function stopAgentsWithoutOwner(db) {
+    const { rows } = await db.query("SELECT id, business_context, owner_user_id, status FROM ai_agents WHERE status <> 'revoked'");
+    const stopped = [];
     for (const row of rows) {
-        if (await loadPerson(db, row.owner_user_id, row.business_context)) continue;
+        if (!await ownerVerdict(db, row)) continue;
         await inTransaction(db, async client => {
             const agent = await loadAgent(client, row.id, row.business_context, { lock: 'FOR UPDATE OF agent' });
             // Read again under the lock: the agent may have got a new owner a moment ago.
-            if (!agent || agent.status === 'revoked' || await loadPerson(client, agent.owner_user_id, agent.business_context)) return;
-            await changeStatus(client, agent, 'revoked', 'owner_left');
-            gone.push(agent.id);
+            const verdict = agent && await ownerVerdict(client, agent);
+            if (!verdict) return;
+            await changeStatus(client, agent, ...verdict);
+            stopped.push(agent.id);
         });
     }
-    return gone;
+    return stopped;
 }
 
 module.exports = {
     MANAGE_RIGHT, createAgent, eligibleAgents, grantOptions, isManager, isOwner, listAgents, loadAgent, mayDelegateTo, personName, requirePerson,
-    revokeAgentsWithoutOwner, setAgentStatus, updateAgent, viewAgent, whyUnavailable
+    setAgentStatus, stopAgentsWithoutOwner, updateAgent, viewAgent, whyUnavailable
 };

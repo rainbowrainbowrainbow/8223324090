@@ -1,6 +1,6 @@
 /*
  * AI agents: the page «Агенти», the window «Доручити агенту» and the line in a task card.
- * Every rule starts with .ag-, colours come from .ag-scope and match css/page-standard.css.
+ * Every rule starts with .ag- (.chat-agent- under a chat message), colours come from .ag-scope and match css/page-standard.css.
  */
 .ag-scope {
     --ag-card: #fffdf8;
@@ -98,7 +98,7 @@ html[data-theme="dark"] .ag-avatar.is-compass { --ag-tone: 103, 232, 249; }
 .ag-btn.is-danger { border-color: var(--ag-risk); color: var(--ag-risk); }
 .ag-btn.is-quiet { border-color: transparent; background: none; color: var(--ag-muted); }
 .ag-btn.is-small { min-height: 40px; padding: 6px 12px; font-size: 14px; }
-.ag-btn.is-wide { width: 100%; }
+.ag-scope .ag-btn.is-wide { width: 100%; font-weight: 700; }
 .ag-btn:disabled { opacity: 0.55; cursor: default; }
 .ag-icon-btn { display: inline-grid; flex: none; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--ag-muted); cursor: pointer; }
 .ag-scope :is(button, a, summary, input, select, textarea):focus-visible { outline: 2px solid var(--ag-accent); outline-offset: 2px; }
@@ -237,8 +237,20 @@ html[data-theme="dark"] .ag-scope :is(input, select) { color-scheme: dark; }
 .ag-field .ag-note { margin-bottom: 8px; }
 
 /* ---------- The line in a task card (js/profile-my-day.js) ---------- */
+[data-agent-task] { margin-top: 14px; }
 .ag-task-line { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--ag-line); border-radius: 12px; color: var(--ag-text); }
 .ag-task-line > span:nth-child(2) { flex: 1; min-width: 0; line-height: 1.3; }
+
+/* ---------- The state of the work under a chat message (js/chat-record-cards.js), in the colours of the chat ---------- */
+.chat-event-card .chat-agent-steps { display: grid; gap: 4px; padding: 8px 0 0 46px; color: var(--chat-text-muted); font-size: 13px; }
+.chat-event-card .chat-agent-steps span { color: var(--chat-text); font-weight: 600; }
+.chat-event-card.is-agent-started .chat-event-icon { animation: agent-started 600ms ease-out 1; }
+@keyframes agent-started {
+    0% { transform: scale(0.8); box-shadow: 0 0 0 0 var(--chat-accent); }
+    60% { transform: scale(1.08); }
+    100% { transform: scale(1); box-shadow: 0 0 0 12px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .chat-event-card.is-agent-started .chat-event-icon { animation: none; } }
 
 @media (hover: hover) {
     .ag-btn:hover:not(:disabled) { border-color: var(--ag-accent); }

@@ -17,12 +17,17 @@ const REASON_LABELS = Object.freeze({
     agent_paused: 'Агента поставлено на паузу.',
     agent_revoked: 'Агента від’єднано. Передайте роботу іншому або зробіть самі.',
     owner_left: 'Власник агента більше не працює. Передайте роботу іншому.',
+    owner_inactive: 'Власник агента більше не працює в цій компанії. Передайте роботу іншому.',
+    owner_no_section: 'У власника агента більше немає доступу до розділу «Агенти». Передайте роботу іншому.',
+    initiator_inactive: 'Людина, яка доручила роботу, більше не працює в цій компанії. Вирішіть, чи вона ще потрібна.',
+    initiator_no_section: 'У людини, яка доручила роботу, більше немає доступу до розділу «Агенти». Доручіть її від себе.',
     grant_changed: 'Права агента змінилися. Запустіть роботу ще раз.',
     person_stopped: 'Роботу спинила людина.',
     task_closed: 'Задачу закрито.',
     parent_closed: 'Спільну роботу завершено.',
     replaced: 'Роботу передано іншому агентові.',
     refused: 'Агент спробував зробити недозволене, тому CRM його спинила.',
+    gave_up: 'Агент не зміг виконати цю роботу.',
     executor_error: 'Агент не впорався після кількох спроб.',
     timeout: 'Агент працював занадто довго.',
     bad_outcome: 'Агент відповів незрозуміло для CRM.',
@@ -36,6 +41,9 @@ const REASON_LABELS = Object.freeze({
     approval_rejected: 'У погодженні відмовлено.',
     approval_expired: 'Час на погодження минув.'
 });
+
+// What an agent may answer itself when it cannot go on.
+const AGENT_FAILURES = Object.freeze(['answer_unclear', 'gave_up']);
 
 const LIMITS = Object.freeze({
     depth: 4,               // how deep agents may pass the work on
@@ -90,4 +98,4 @@ const AVATARS = Object.freeze(['spark', 'cart', 'boxes', 'wrench', 'note', 'leaf
 
 const reasonText = code => (code ? REASON_LABELS[code] || 'Агент не зміг продовжити.' : null);
 
-module.exports = { AVATARS, CLOSED_STATES, EXECUTORS, LIMITS, OPEN_STATES, REASON_LABELS, ROLES, STATE_LABELS, TEXT, WORKING_STATES, reasonText };
+module.exports = { AGENT_FAILURES, AVATARS, CLOSED_STATES, EXECUTORS, LIMITS, OPEN_STATES, REASON_LABELS, ROLES, STATE_LABELS, TEXT, WORKING_STATES, reasonText };

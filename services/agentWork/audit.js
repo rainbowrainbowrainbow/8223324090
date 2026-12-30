@@ -4,16 +4,25 @@
  * Two journals. ai_agent_audit is the protected one: every request, refusal and decision, numbers and codes only,
  * never a text, a name or a sum. ai_agent_events is the course of one piece of work that people see.
  */
+const { ROLES } = require('./constants');
+
 const COLUMNS = Object.freeze({
     businessContext: 'business_context', kind: 'kind', decision: 'decision', code: 'code', agentId: 'agent_id', ownerUserId: 'owner_user_id',
     initiatorUserId: 'initiator_user_id', actorUserId: 'actor_user_id', delegationId: 'delegation_id', runId: 'run_id', taskId: 'task_id',
     actionKey: 'action_key', resourceType: 'resource_type', resourceId: 'resource_id', approvalId: 'approval_id', payloadHash: 'payload_hash'
 });
-const LENGTHS = { kind: 24, code: 48, actionKey: 64, resourceType: 40, resourceId: 80 };
+// Nobody can erase a line of this journal, so it takes only what the CRM itself has named. Anything else is written as «unknown».
+const matches = pattern => value => (pattern.test(value) ? value : 'unknown');
+const LISTS = new Set(['search', 'open', ...Object.keys(ROLES)]);
+const NUMBER = /^(\d{1,19}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+const CHECKS = {
+    kind: matches(/^[a-z_]{1,24}$/), code: matches(/^[a-z][a-z0-9_]{0,47}$/), actionKey: matches(/^[a-z][a-z_]*(\.[a-z][a-z_]*)?$/), resourceType: matches(/^[a-z][a-z_]{0,39}$/),
+    resourceId: value => (NUMBER.test(value) || LISTS.has(value) ? value : 'unknown'), payloadHash: matches(/^[0-9a-f]{64}$/)
+};
 
 async function audit(db, entry) {
     const names = Object.keys(COLUMNS).filter(name => entry[name] !== undefined && entry[name] !== null);
-    const values = names.map(name => (LENGTHS[name] ? String(entry[name]).slice(0, LENGTHS[name]) : entry[name]));
+    const values = names.map(name => (CHECKS[name] ? CHECKS[name](String(entry[name])) : entry[name]));
     await db.query(`INSERT INTO ai_agent_audit (${names.map(name => COLUMNS[name]).join(', ')}) VALUES (${names.map((_, index) => `$${index + 1}`).join(', ')})`, values);
 }
 

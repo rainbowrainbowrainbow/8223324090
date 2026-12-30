@@ -74,7 +74,11 @@ async function decideApproval(db, { user, businessContext, approvalId, factsHash
         await lockTree(client, head.delegation_id);
         const work = await lockWork(client, head.delegation_id, businessContext);
         const { rows: [asked] } = await client.query('SELECT level FROM action_approvals WHERE id = $1', [Number(approvalId)]);
-        if (asked.level === 'responsible' && rolesOf(person, work).responsible) await requireReader(client, person, work);
+        if (asked.level === 'responsible') {
+            // The task has gone to somebody else meanwhile: the answer is theirs now.
+            if (!rolesOf(person, work).responsible) throw refuse('approval_not_found', 404, 'Запит на погодження не знайдено.');
+            await requireReader(client, person, work);
+        }
         const approval = await approvals.decideWithin(client, { user: person, businessContext, approvalId, factsHash, decision, comment });
         if (approval.repeated) return { approval, work };
         await recordEvent(client, work, 'approval.decided', person.id);

@@ -1,11 +1,11 @@
 'use strict';
 
 /** The message the work was started from, with a few lines around it. Only what the owner of the agent and the person who started it can both read. */
+const { AROUND_MINUTES, openChatSql } = require('../closedChat');
 const { refuse } = require('../errors');
 const { hashOf } = require('../facts');
 
 const AROUND = 3;
-const AROUND_MINUTES = 30;
 
 /** The message as this person sees it now, or null: deleted, in a chat they are not in, or a card for others. */
 async function loadVisibleMessage(db, user, messageId) {
@@ -13,7 +13,8 @@ async function loadVisibleMessage(db, user, messageId) {
     if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) return null;
     const { rows: [message] } = await db.query(
         `SELECT message.id, message.channel_id, message.user_id, message.content, message.created_at AT TIME ZONE 'UTC' AS created_at, message.is_bot, message.seq, message.thread_root_id,
-                COALESCE(NULLIF(author.name, ''), author.username) AS author_name, channel.name AS channel_name
+                COALESCE(NULLIF(author.name, ''), author.username) AS author_name, channel.name AS channel_name,
+                NOT ${openChatSql('channel')} AS closed
            FROM chat_messages message JOIN users author ON author.id = message.user_id JOIN chat_channels channel ON channel.id = message.channel_id
           WHERE message.id = $1 AND message.deleted_at IS NULL AND (message.expires_at IS NULL OR message.expires_at > NOW())`, [id]);
     if (!message) return null;
@@ -50,7 +51,8 @@ const readSource = {
         return {
             summary: 'Прочитав повідомлення',
             untrusted: { author: message.author_name, text: message.content || '', around: around.map(row => ({ author: row.author_name, text: row.content })) },
-            data: { messageId: message.id, at: message.created_at, changed: Boolean(work.sourceHash) && messageHash(message) !== work.sourceHash },
+            // `closed`: not everybody reads this chat, so its words may help the agent, but they do not go into tasks (../closedChat.js).
+            data: { messageId: message.id, at: message.created_at, closed: message.closed, changed: Boolean(work.sourceHash) && messageHash(message) !== work.sourceHash },
             sources: [{ type: 'chat_message', id: String(message.id), at: message.created_at }]
         };
     }

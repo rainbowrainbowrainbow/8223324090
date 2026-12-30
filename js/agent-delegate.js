@@ -172,7 +172,7 @@
             ${task ? `<p class="ag-linked">Задача №${task.id}: <strong>${esc(task.title)}</strong><small>${esc([task.ownerName ? `відповідає ${task.ownerName}` : 'без відповідального', dayText(task.due)].join(' · '))}</small></p>` : similarHtml(view.similar)}
             <fieldset class="ag-choices"><legend>Кому доручити</legend>${view.agents.map(one => agentChoice(one, one.id === agent.id)).join('')}</fieldset>
             <p class="ag-plan" data-ag-plan>${esc(agent.plan)}</p>
-            ${task ? '' : `<label class="ag-field"><span>Що треба зробити</span><input name="title" maxlength="200" required value="${esc(state.title)}" autocomplete="off"></label>
+            ${task ? '' : `<label class="ag-field"><span>Що треба зробити</span><textarea name="title" rows="2" maxlength="200" required autocomplete="off">${esc(state.title)}</textarea>${view.source.author?.closed ? '<small>Цей чат бачать не всі, а задачу побачать і інші. З повідомлення в неї потрапить лише цей рядок.</small>' : ''}</label>
             <fieldset class="ag-field ag-due"><legend>До якого дня</legend><div class="ag-segments">${DUE.map(([key, label]) => `<label><input type="radio" name="due" value="${key}"${state.due === key ? ' checked' : ''}><span>${label}</span></label>`).join('')}</div>
                 <input type="date" name="date" aria-label="Дата" min="${esc(view.today)}" value="${esc(state.date)}"${state.due === 'date' ? '' : ' hidden'}></fieldset>`}
             <details class="ag-more"${state.more ? ' open' : ''}><summary>Уточнити завдання</summary>
@@ -256,7 +256,7 @@
             body.querySelector('[data-ag-error]').innerHTML = '';
             try {
                 const answer = await request('/delegations', { method: 'POST', body: {
-                    agentId: state.agentId, source, task: task ? { id: task.id } : { title: state.title.trim(), date }, goal: state.goal.trim() || undefined, criterion: state.criterion.trim() || undefined,
+                    agentId: state.agentId, source, task: task ? { id: task.id } : { title: state.title.trim().replace(/\s+/g, ' '), date }, goal: state.goal.trim() || undefined, criterion: state.criterion.trim() || undefined,
                     flexibility: state.flexibility, latestDue: state.flexibility === 'flexible' ? state.latestDue : undefined, idempotencyKey: key
                 } });
                 busy = false;

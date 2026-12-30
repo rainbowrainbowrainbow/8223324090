@@ -37,8 +37,9 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         assert.equal(answer.status, expected, `${method} ${path}: ${JSON.stringify(answer.data)}`);
         return answer.data;
     };
-    const newChat = async (members, name) => {
-        const { rows: [channel] } = await db.query("INSERT INTO chat_channels (slug, name, is_default, type) VALUES ($1, $2, false, 'public') RETURNING id", [key(), name]);
+    // `open`: a chat of the whole team, like «#команда». Every other chat is read by its members only.
+    const newChat = async (members, name, { open = false } = {}) => {
+        const { rows: [channel] } = await db.query("INSERT INTO chat_channels (slug, name, is_default, type) VALUES ($1, $2, $3, 'general') RETURNING id", [key(), name, open]);
         for (const person of members) await db.query('INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2)', [channel.id, person.id]);
         return Number(channel.id);
     };
@@ -57,7 +58,7 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
     const noun = value => JSON.stringify(value);
 
     const everyone = [director, accountant, waiter, animator, technician, manager];
-    const team = await newChat(everyone, 'Synthetic team');
+    const team = await newChat(everyone, 'Synthetic team', { open: true });
     const { rows: [slippers] } = await db.query("INSERT INTO warehouse_stock (name, quantity, unit, business_context) VALUES ('Капці одноразові', 100, 'пар', 'event_genix') RETURNING id");
 
     await t.test('off: no address answers, nothing is stored, the chat is as before', async () => {
@@ -225,6 +226,24 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         const shown = (await api(director, 'GET', '/api/chat-personal/cards?ids=' + risky.id)).data.cards[0];
         assert.deepEqual([shown.state, shown.agentName, shown.risk], ['open', 'Експлуатація', true]);
         for (const person of [waiter, technician]) assert.deepEqual((await api(person, 'GET', '/api/chat-personal/cards?ids=' + risky.id)).data.cards, [], person.role);
+    });
+
+    await t.test('words of a private chat help the agent, but stay out of tasks that others can read', async () => {
+        const opened = await api(director, 'POST', '/api/chat/dm', { targetUserId: animator.id });
+        assert.ok(opened.status < 300, noun(opened.data));
+        const secret = 'Це між нами: Орися знову забула, у великому залі іскрить розетка';
+        const message = await say(animator, Number((opened.data.channel || opened.data).id), secret);
+        const source = { kind: 'chat_message', id: message.id };
+        const shown = await call(director, 'POST', '/delegations/preview', { source });
+        assert.equal(shown.source.author.closed, true, 'the window says it to the person');
+        assert.equal((await api(waiter, 'POST', BASE + '/delegations/preview', { source })).status, 404, 'a stranger does not learn that there is such a message');
+        const { delegation } = await call(director, 'POST', '/delegations', { agentId: maintenance.id, source, task: { title: 'Розетка у великому залі, терміново' }, idempotencyKey: key() }, 202);
+        await reach(director, delegation.id, 'ready_for_review');
+        const { rows } = await db.query("SELECT title, description FROM tasks WHERE id = $1 OR (source_module = 'agent_work' OR source_type = 'checklist_repair')", [delegation.taskId]);
+        assert.ok(rows.length >= 2);
+        assert.ok(!noun(rows).includes('між нами') && !noun(rows).includes('Орися'), noun(rows));
+        assert.deepEqual((await card(animator, message)).taskId, undefined, 'the other person of the chat sees only the state');
+        assert.equal((await card(animator, message)).agentName, 'Експлуатація');
     });
 
     await t.test('a task page can show its agent, and an ordinary task closed by hand ends the work', async () => {

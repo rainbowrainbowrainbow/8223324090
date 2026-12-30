@@ -68,7 +68,7 @@ test('without a saved card everything keeps the present wording', () => {
     assert.equal(invite.location.mapUrl, 'https://maps.google.com/?q=вул.+Закревського+61/2+Київ');
     assert.deepEqual(invite.contact.rows.map(row => row.value), ["Зв'яжіться з нами"]);
     const pages = PAGES.map(name => renderVersionedHtml(read(name)));
-    assert.equal(pages.filter(html => html.includes('"clarity","script","w841e2emn0"')).length, 34);
+    assert.equal(pages.filter(html => html.includes('"clarity","script","w841e2emn0"')).length, 35);
     assert.match(renderVersionedHtml(read('terms-of-service.html')), /«Парк Розваг» \/ «Парк Закревського Періоду»/);
 });
 

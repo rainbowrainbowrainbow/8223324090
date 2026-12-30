@@ -1,14 +1,22 @@
 'use strict';
 
 /** One agent asks another. The person who started the work stays the same, so passing it on never adds a right. */
+const { ROLES } = require('../constants');
+const { refuse } = require('../errors');
 const { moduleOpen } = require('../people');
 const params = require('./params');
+
+function roleOf(value) {
+    if (value === undefined || value === null || value === '') return null;
+    if (typeof value !== 'string' || !Object.hasOwn(ROLES, value)) throw refuse('bad_params', 400, 'Невідома роль агента.');
+    return value;
+}
 
 const delegate = {
     key: 'agents.delegate', title: 'Просити іншого агента', risk: 'ordinary', writes: true,
     requires: { page: '/tasks', actions: ['agents.use', 'tasks.create'] }, businesses: null, audience: 'task',
     normalize: input => ({
-        agentId: params.id(input.agentId, { name: 'агент' }), roleKey: params.text(input.roleKey, 32, { name: 'роль агента' }),
+        agentId: params.id(input.agentId, { name: 'агент' }), roleKey: roleOf(input.roleKey),
         // The same step inside one piece of work is done once, whoever asks for it.
         step: params.text(input.step, 120, { required: true, name: 'крок' }),
         goal: params.text(input.goal, 600, { required: true, name: 'що зробити' }),

@@ -1,7 +1,8 @@
 'use strict';
 
 /**
- * One approval allows one action with exactly the facts a person saw: supplier, items, sum, term, version.
+ * One approval allows one action with exactly the facts a person saw: supplier, items, sum, term, version. For an action of an agent
+ * it holds every parameter of the call as well, so a value its author forgot to show cannot change after the «yes».
  * Another sum or resource gives another hash, so the old approval no longer fits. It works once and for 24 hours.
  * People use it without agents too (purchases), so nothing here asks whether agents are switched on.
  * Only a person can decide: the decision needs a live account with the right, and an agent has no account.
@@ -15,6 +16,8 @@ const CRITICAL_RIGHT = 'agents.approve_critical';
 const DEFAULT_HOURS = 24;
 const TEXT = { action: 64, subject: 80, title: 500, comment: 1000 };
 
+/** What the approval is given for. A person's own action has no parameters apart from the facts. */
+const factsHash = (facts, params) => (params === undefined ? hashOf(facts) : hashOf({ facts, params }));
 const cut = (value, max) => { const text = String(value ?? '').trim(); return text ? text.slice(0, max) : null; };
 
 function view(row) {
@@ -40,8 +43,9 @@ function audienceOf({ level, permission, approverUserId }) {
 }
 
 /**
- * Asks for a decision inside the caller's transaction. The same facts give back the same request;
- * other facts withdraw the old one, so a person never has two answers to give about one thing.
+ * Asks for a decision inside the caller's transaction. The same facts give back the same request; other facts withdraw the old one,
+ * so a person never has two answers to give about one thing. An agent only replaces what its own work asked for: while another work
+ * or a person waits for an answer about the same thing, it is refused. A person's request goes before the request of an agent.
  */
 async function request(client, input) {
     const { level, permission, approver } = audienceOf(input);
@@ -52,7 +56,7 @@ async function request(client, input) {
         throw refuse('bad_approval', 400, 'У запиті на погодження бракує даних.');
     }
     const facts = plain(input.facts);
-    const hash = hashOf(facts);
+    const hash = factsHash(facts, input.params);
     const expiresAt = input.expiresAt ? new Date(input.expiresAt) : new Date(Date.now() + DEFAULT_HOURS * 3600000);
     if (!(expiresAt > new Date())) throw refuse('bad_approval', 400, 'Строк погодження вже минув.');
     const key = [input.businessContext, actionKey, subject.type, subject.id];
@@ -61,6 +65,9 @@ async function request(client, input) {
     const { rows: [live] } = await client.query(
         `SELECT *, expires_at <= NOW() AS late FROM action_approvals
           WHERE business_context = $1 AND action_key = $2 AND subject_type = $3 AND subject_id = $4 AND state IN ('open', 'approved') FOR UPDATE`, key);
+    if (live && !live.late && input.delegationId && Number(live.delegation_id) !== Number(input.delegationId)) {
+        throw refuse('approval_busy', 409, 'Про це саме вже чекає погодження в іншій роботі. Дочекайтеся рішення або спиніть ту роботу.', { approvalId: live.id });
+    }
     if (live && !live.late && live.facts_hash === hash && live.level === level && live.permission_key === permission && (live.approver_user_id ?? null) === approver) {
         return { ...view(live), duplicate: true };
     }
@@ -118,9 +125,10 @@ async function decideWithin(client, { user, businessContext, approvalId, factsHa
 
 /**
  * Spends an approval in the transaction of the action itself: the action and the spending happen together or not at all.
- * The person who allowed it must still have the right.
+ * The person who allowed it must still have the right. For `level: 'responsible'` the caller names who answers for the thing now
+ * (`approverUserId`): when that is somebody else than the one who said «yes», the approval is void.
  */
-async function consume(client, { approvalId, facts, businessContext, actionKey }) {
+async function consume(client, { approvalId, facts, params, businessContext, actionKey, approverUserId = null }) {
     const { rows: [row] } = await client.query(
         'SELECT *, expires_at <= NOW() AS late FROM action_approvals WHERE id = $1 FOR UPDATE', [Number(approvalId) || 0]);
     if (!row || (businessContext && row.business_context !== businessContext) || (actionKey && row.action_key !== actionKey)) {
@@ -130,7 +138,10 @@ async function consume(client, { approvalId, facts, businessContext, actionKey }
     if (row.state === 'rejected') throw refuse('approval_rejected', 409, 'У погодженні відмовлено.');
     if (row.state === 'open') throw refuse('approval_pending', 409, 'Погодження ще немає.');
     if (row.state !== 'approved' || row.late) throw refuse('approval_expired', 409, 'Погодження вже не діє.');
-    if (hashOf(facts) !== row.facts_hash) throw refuse('approval_mismatch', 409, 'Умови змінилися після погодження. Потрібне нове.');
+    if (factsHash(facts, params) !== row.facts_hash) throw refuse('approval_mismatch', 409, 'Умови змінилися після погодження. Потрібне нове.');
+    if (row.level === 'responsible' && Number(row.approver_user_id) !== Number(approverUserId)) {
+        throw refuse('approval_revoked', 409, 'За це тепер відповідає інша людина. Потрібне її погодження.');
+    }
     if (!mayDecide(await loadPerson(client, row.decided_by_user_id, row.business_context), row)) {
         throw refuse('approval_revoked', 409, 'Людина, яка погодила, вже не має цього права.');
     }
@@ -162,4 +173,4 @@ async function expireOld(db) {
     return rows.map(view);
 }
 
-module.exports = { CRITICAL_RIGHT, cancelForSubject, consume, decide, decideWithin, expireOld, factsHash: hashOf, listOpen, mayDecide, request, view };
+module.exports = { CRITICAL_RIGHT, cancelForSubject, consume, decide, decideWithin, expireOld, factsHash, listOpen, mayDecide, request, view };

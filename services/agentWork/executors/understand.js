@@ -95,7 +95,8 @@ const capital = text => text.charAt(0).toLocaleUpperCase('uk') + text.slice(1);
 
 /** «у великому залі» → «Великий зал», «в кімнаті 3» → «Кімната 3», «в Marvel» → «Marvel». A place that is not clear is asked, never guessed. */
 function readPlace(text) {
-    const words = String(text || '').split(/[\s,.;:!?()]+/u).filter(Boolean);
+    const parts = [...String(text || '').matchAll(/([^\s,.;:!?()]+)([,.;:!?()]*)/gu)];
+    const words = parts.map(part => part[1]);
     for (let at = 1; at < words.length; at += 1) {
         const near = words.slice(Math.max(0, at - 2), at).map(lower);
         const after = ['у', 'в', 'на', 'біля', 'коло'];
@@ -105,7 +106,8 @@ function readPlace(text) {
         const [form, needsName] = PLACES[stem];
         const which = after.includes(near.at(-1)) ? '' : `${firstForm(near.at(-1))} `;
         const names = [];
-        for (const word of words.slice(at + 1, at + 3)) { if (!new RegExp(`^${NAME}$`, 'u').test(word)) break; names.push(word); }
+        // The name of a place ends with the sentence: «у туалеті. Ганна каже» is not «Туалет Ганна».
+        for (let next = at + 1; next < at + 3 && words[next] && !parts[next - 1][2] && new RegExp(`^${NAME}$`, 'u').test(words[next]); next += 1) names.push(words[next]);
         if (needsName && !which && !names.length) return null;
         return [capital(which + form), ...names].join(' ');
     }

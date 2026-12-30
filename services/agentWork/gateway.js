@@ -12,12 +12,13 @@ const { createLogger } = require('../../utils/logger');
 const approvals = require('./approvals');
 const { registry: builtIn, worksIn } = require('./actions');
 const { audit, recordEvent } = require('./audit');
+const { carriesClosedWords } = require('./closedChat');
 const { LIMITS } = require('./constants');
 const { AgentWorkError, refuse } = require('./errors');
 const { hashOf, plain } = require('./facts');
 const { loadPerson, missingRight } = require('./people');
-const { findForeignRecord } = require('./recordCompany');
-const { inPilot, loadSettings } = require('./settings');
+const { findForeignRecord, recordExists } = require('./recordCompany');
+const { hasSection, inPilot, loadSettings } = require('./settings');
 const { lockTree } = require('./store');
 
 const log = createLogger('AgentWorkGateway');
@@ -45,8 +46,8 @@ async function loadRun(client, handle) {
     return run || null;
 }
 
-/** Why this run may do nothing at all, or null. The same answer decides whether its result is still wanted. */
-async function runRefusal(client, run, handle) {
+/** Why this run may do nothing at all, or null, by the state of the work itself. */
+async function workRefusal(client, run, handle) {
     if (!run || run.run_state !== 'running' || run.claim_token !== handle.claimToken || !run.leased) return 'stale_run';
     if (run.state !== 'running') return 'work_stopped';
     if (run.agent_status !== 'active') return run.agent_status === 'paused' ? 'agent_paused' : 'agent_revoked';
@@ -60,35 +61,44 @@ async function runRefusal(client, run, handle) {
     return null;
 }
 
-async function loadPeople(client, run) {
+/**
+ * May this run go on: { refusal, people }. Asked before the start, at every action and before the result is taken, so a person who was
+ * dismissed or lost the section stops their agents at the next step and not at the next minute.
+ */
+async function standing(client, run, handle) {
+    const refusal = await workRefusal(client, run, handle);
+    if (refusal) return { refusal };
     const owner = await loadPerson(client, run.owner_user_id, run.business_context);
-    if (!owner) throw refuse('owner_inactive', 403, 'Власник агента більше не працює в цій компанії.');
+    if (!owner) return { refusal: 'owner_inactive' };
+    if (!hasSection(owner)) return { refusal: 'owner_no_section' };
     const initiator = Number(run.initiator_user_id) === Number(run.owner_user_id) ? owner : await loadPerson(client, run.initiator_user_id, run.business_context);
-    if (!initiator) throw refuse('initiator_inactive', 403, 'Людина, яка доручила роботу, більше не працює в цій компанії.');
-    const responsible = await loadPerson(client, run.responsible_user_id, run.business_context);
-    return { owner, initiator, responsible };
+    if (!initiator) return { refusal: 'initiator_inactive' };
+    if (!hasSection(initiator)) return { refusal: 'initiator_no_section' };
+    return { refusal: null, people: { owner, initiator } };
 }
 
 /** The approval this very change needs: spends a given one, or asks for it and answers with its number. */
 async function settleApproval(client, { action, run, params, resource, principal }) {
     if (action.risk === 'ordinary') return null;
     const facts = plain(await action.approval.facts(params, { principal, businessContext: run.business_context }));
-    const hash = hashOf(facts);
+    // A critical thing is decided by the holders of a right, a sensitive one by the person who answers for the task at this moment:
+    // after the task has gone to somebody else, a «yes» of the person before says nothing.
+    const critical = action.risk === 'critical';
+    const audience = critical ? { level: 'permission', permission: action.approval.permission || approvals.CRITICAL_RIGHT } : { level: 'responsible', approverUserId: run.responsible_user_id };
+    // The person reads the facts, and the approval also holds every parameter, so nothing they were not shown can change behind it.
     const { rows: [last] } = await client.query(
         `SELECT id, state, expires_at <= NOW() AS late FROM action_approvals
           WHERE business_context = $1 AND action_key = $2 AND subject_type = $3 AND subject_id = $4 AND delegation_id = $5 AND facts_hash = $6
-          ORDER BY id DESC LIMIT 1`, [run.business_context, action.key, resource.type, resource.id, run.delegation_id, hash]);
+            AND level = $7 AND approver_user_id IS NOT DISTINCT FROM $8::int
+          ORDER BY id DESC LIMIT 1`,
+        [run.business_context, action.key, resource.type, resource.id, run.delegation_id, approvals.factsHash(facts, params), audience.level, critical ? null : run.responsible_user_id]);
     if (last?.state === 'approved' && !last.late) {
-        await approvals.consume(client, { approvalId: last.id, facts, businessContext: run.business_context, actionKey: action.key });
+        await approvals.consume(client, { approvalId: last.id, facts, params, businessContext: run.business_context, actionKey: action.key, approverUserId: audience.approverUserId });
         return { spent: last.id };
     }
     if (last?.state === 'rejected') throw refuse('approval_rejected', 409, 'У погодженні відмовлено.', { approvalId: last.id });
-    // A critical thing is decided by the holders of a right, a sensitive one by the person who answers for the task.
-    const audience = action.risk === 'critical'
-        ? { level: 'permission', permission: action.approval.permission || approvals.CRITICAL_RIGHT }
-        : { level: 'responsible', approverUserId: run.responsible_user_id };
     const approval = await approvals.request(client, {
-        businessContext: run.business_context, actionKey: action.key, subject: { ...resource, version: facts.version }, title: action.title, facts, ...audience,
+        businessContext: run.business_context, actionKey: action.key, subject: { ...resource, version: facts.version }, title: action.title, facts, params, ...audience,
         requestedByUserId: run.initiator_user_id, agentId: run.agent_id, delegationId: run.delegation_id, taskId: run.task_id
     });
     if (!approval.duplicate) await recordEvent(client, { ...run, id: run.delegation_id }, 'approval.requested');
@@ -113,13 +123,12 @@ async function runAction(client, handle, call, registry, trace) {
         Object.assign(trace, { businessContext: run.business_context, agentId: run.agent_id, ownerUserId: run.owner_user_id, initiatorUserId: run.initiator_user_id,
             delegationId: run.delegation_id, runId: run.run_id, taskId: run.task_id });
     }
-    const refusal = await runRefusal(client, run, handle);
+    const { refusal, people } = await standing(client, run, handle);
     if (refusal) throw refuse(refusal, 409, 'Ця робота вже не має права діяти.');
     if (!action) throw refuse('unknown_action', 403, 'Такої дії для агентів немає.');
     if (!worksIn(action, run.business_context)) throw refuse('foreign_business', 403, 'У цій компанії такої дії немає.');
     const { rowCount: granted } = await client.query('SELECT 1 FROM ai_agent_grants WHERE agent_id = $1 AND action_key = $2', [run.agent_id, action.key]);
     if (!granted) throw refuse('not_granted', 403, 'Цьому агентові такої дії не дозволено.');
-    const people = await loadPeople(client, run);
     if (missingRight(people.owner, action.requires)) throw refuse('owner_no_right', 403, 'Власник агента не має такого права.');
     if (missingRight(people.initiator, action.requires)) throw refuse('initiator_no_right', 403, 'Людина, яка доручила роботу, не має такого права.');
 
@@ -129,16 +138,24 @@ async function runAction(client, handle, call, registry, trace) {
     const resource = action.resource(params, work);
     Object.assign(trace, { resourceType: resource.type, resourceId: resource.id, payloadHash: hashOf(params) });
     const company = records => findForeignRecord(client, { action, businessContext: run.business_context, records });
-    if (await company([resource, ...(action.records ? action.records(params, work) : [])])) throw refuse('record_not_found', 404, 'Такого запису в цій компанії немає.');
+    if (await company([resource, ...(action.records ? action.records(params, work) : [])])) {
+        if (!await recordExists(client, resource)) trace.resourceId = null;
+        throw refuse('record_not_found', 404, 'Такого запису в цій компанії немає.');
+    }
     const scope = { db: client, businessContext: run.business_context, params, work };
     if (await action.authorize({ ...scope, user: people.owner }) !== true) throw refuse('owner_no_access', 403, 'Власник агента не має доступу до цього запису.');
     if (people.initiator !== people.owner && await action.authorize({ ...scope, user: people.initiator }) !== true) {
         throw refuse('initiator_no_access', 403, 'Людина, яка доручила роботу, не має доступу до цього запису.');
     }
 
-    const key = action.writes ? String(call.key || '').trim().slice(0, 160) : null;
+    // The key of a step may hold any words of the agent, so only its hash goes further: into the receipt and into the task it creates.
+    const said = action.writes ? String(call.key || '').trim() : '';
+    const key = said ? hashOf(said) : null;
     if (action.writes) {
         if (!key) throw refuse('key_required', 400, 'Для зміни потрібен ключ кроку.');
+        if (action.audience !== 'private' && await carriesClosedWords(client, { run, params })) {
+            throw refuse('private_words', 403, 'Це слова з чату, який бачать не всі, тож у спільний запис вони не потраплять. Напишіть своїми словами або запитайте людину.');
+        }
         const { rows: [receipt] } = await client.query(
             'SELECT action_key, payload_hash, result FROM ai_agent_actions WHERE root_task_id = $1 AND idempotency_key = $2', [run.root_task_id, key]);
         if (receipt) {
@@ -152,7 +169,8 @@ async function runAction(client, handle, call, registry, trace) {
     trace.approvalId = approval?.spent;
 
     const afterCommit = [];
-    const done = await action.execute({ ...scope, principal, people, idempotencyKey: key, afterCommit });
+    const responsible = await loadPerson(client, run.responsible_user_id, run.business_context);
+    const done = await action.execute({ ...scope, principal, people: { ...people, responsible }, idempotencyKey: key, afterCommit });
     // The answer names every record it comes from. A foreign one, or no names at all, is a fault of the action: everything it did is undone.
     const foreign = Array.isArray(done?.sources) ? await company(done.sources) : { type: 'unknown', id: null };
     if (foreign) {
@@ -174,7 +192,8 @@ async function runAction(client, handle, call, registry, trace) {
  * so an agent cannot speak for another piece of work. Answers { ok, ... } and throws only when the CRM itself is broken.
  */
 async function perform(db, handle, call, { registry = builtIn } = {}) {
-    const trace = { kind: 'action', actionKey: String(call?.action || '').slice(0, 64) || 'none' };
+    // The journal cannot be erased, so it never keeps a word of an agent: a name that is not an action is only «unknown».
+    const trace = { kind: 'action', actionKey: registry.get(call?.action)?.key || 'unknown' };
     const client = await db.connect();
     let outcome;
     try {
@@ -209,4 +228,4 @@ function asRefusal(error) {
     return null;
 }
 
-module.exports = { loadRun, localDay, perform, runRefusal };
+module.exports = { loadRun, localDay, perform, standing };

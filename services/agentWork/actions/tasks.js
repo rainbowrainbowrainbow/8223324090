@@ -74,6 +74,19 @@ const createForPerson = {
 const AUTO_DAYS = 7;
 const addDays = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
+/**
+ * The day a person has set: the present one without the moves of agents that led to it. The limit is counted from here, so many small
+ * steps go no further than one, and a new day from a person starts the count again.
+ */
+async function dayOfPerson(db, taskId, current) {
+    const { rows: moves } = await db.query(
+        `SELECT receipt.result->'data'->>'from' AS was, receipt.result->'data'->>'to' AS became FROM ai_agent_actions receipt JOIN ai_agent_delegations work ON work.id = receipt.delegation_id
+          WHERE work.task_id = $1 AND receipt.action_key = 'tasks.move_due' ORDER BY receipt.id DESC`, [taskId]);
+    let day = current;
+    for (const move of moves) { if (move.became !== day) break; day = move.was; }
+    return day;
+}
+
 const moveDue = {
     key: 'tasks.move_due', title: 'Переносити строк своєї задачі в дозволених межах', risk: 'ordinary', writes: true, requires: TASKS, businesses: null, audience: 'task',
     normalize: input => ({ date: params.day(input.date, { required: true, name: 'новий строк' }), reason: params.text(input.reason, 300, { required: true, name: 'причина' }) }),
@@ -85,10 +98,14 @@ const moveDue = {
     async execute({ db, principal, people, businessContext, params: input, idempotencyKey, work }) {
         const { rows: [task] } = await db.query('SELECT date FROM tasks WHERE id = $1 FOR UPDATE', [principal.taskId]);
         const current = dayText(task.date);
-        const { rows: [first] } = await db.query('SELECT created_at::date::text AS day FROM ai_agent_delegations WHERE id = $1', [principal.delegationId]);
-        const limit = work.latestDue || (work.flexibility === 'auto' ? addDays(current || first.day, AUTO_DAYS) : null);
+        const { rows: [first] } = await db.query("SELECT (created_at AT TIME ZONE 'Europe/Kyiv')::date::text AS day FROM ai_agent_delegations WHERE id = $1", [principal.delegationId]);
+        const given = await dayOfPerson(db, principal.taskId, current);
+        const limit = work.latestDue || (work.flexibility === 'auto' ? addDays(given || first.day, AUTO_DAYS) : null);
         if (work.flexibility === 'fixed' || !limit) throw refuse('due_is_fixed', 409, 'Цей строк змінює лише людина.');
         if (input.date > limit) throw refuse('due_limit', 409, `Останній дозволений день: ${limit}.`);
+        if (input.date < require('../../taskScheduling').todayKyivDate()) throw refuse('due_in_past', 409, 'Цей день уже минув.');
+        // An earlier day would make a person late for a term they have not agreed to.
+        if (given && input.date < given) throw refuse('due_too_early', 409, `Раніше ніж ${given}, як поставила людина, строк не переноситься.`);
         await require('../../taskReschedule').rescheduleTask(principal.taskId, { date: input.date }, people.initiator, {
             pool: db, businessScope: businessContext, actorType: 'bot', sourceSurface: 'agent_work', route: 'agent_work_move_due',
             idempotencyKey: `agent:${principal.delegationId}:${idempotencyKey}`.slice(0, 120), reason: input.reason,

@@ -9,16 +9,18 @@
 const { createLogger } = require('../../utils/logger');
 const approvals = require('./approvals');
 const { audit, recordEvent } = require('./audit');
-const { LIMITS, TEXT } = require('./constants');
+const { AGENT_FAILURES, LIMITS, TEXT } = require('./constants');
 const { executorFor } = require('./executors');
-const { loadRun, localDay, perform, runRefusal } = require('./gateway');
+const { loadRun, localDay, perform, standing } = require('./gateway');
 const { hashOf, plain } = require('./facts');
 const { afterChange } = require('./notices');
 const { loadPerson } = require('./people');
+const { loadStepActions, readsData } = require('./readers');
 const { TASK_ACTION_TYPES } = require('../taskActionConstants');
 const { finishWork, inTransaction, lockTree, lockWork, openDescendants, queueRun, setState } = require('./store');
 
 const log = createLogger('AgentWork');
+const NOTHING_ASKED = "work.state = 'needs_approval' AND NOT EXISTS (SELECT 1 FROM action_approvals asked WHERE asked.delegation_id = work.id AND asked.state = 'open')";
 const KYIV_DAY = "date_trunc('day', NOW() AT TIME ZONE 'Europe/Kyiv') AT TIME ZONE 'Europe/Kyiv'";
 const KYIV_MONTH = "date_trunc('month', NOW() AT TIME ZONE 'Europe/Kyiv') AT TIME ZONE 'Europe/Kyiv'";
 
@@ -67,7 +69,7 @@ async function claim(db) {
 }
 
 async function blockedBefore(client, row, handle) {
-    const refusal = await runRefusal(client, row, handle);
+    const { refusal } = await standing(client, row, handle);
     if (refusal) return refusal;
     const executor = executorFor(row);
     if (!executor) return 'not_connected';
@@ -104,12 +106,17 @@ async function buildWork(db, { work, row }) {
         db.query("SELECT action_key, state, comment FROM action_approvals WHERE delegation_id = $1 AND state IN ('rejected', 'expired') ORDER BY id", [work.id]),
         db.query("SELECT round, comment FROM ai_agent_reports WHERE delegation_id = $1 AND decision = 'returned' ORDER BY round", [work.id])
     ]);
+    // An agent knows no more than its owner and the person who gave the work: a part made from data closed to one of them stays closed.
+    const [used, ...readers] = [children.rows.length ? await loadStepActions(db, work.root_task_id) : new Map(),
+        ...await Promise.all([work.owner_user_id, work.initiator_user_id].map(id => loadPerson(db, id, work.business_context)))];
+    const isOpen = child => readers.every(person => person && readsData(person, used.get(child.id) || []));
     return Object.freeze(plain({
         taskId: work.task_id, goal: work.goal, criterion: work.criterion, round: work.round, input: work.input, source: work.source_kind, title: work.task_title,
         agent: { name: work.agent_name, roleKey: work.role_key }, responsibleUserId: work.responsible_user_id, priority: work.task_priority, due: work.task_date ? String(work.task_date).slice(0, 10) : null,
         flexibility: work.flexibility, latestDue: row.latest_due ? localDay(row.latest_due) : null, today: require('../taskScheduling').todayKyivDate(),
         answers: questions.rows.map(item => ({ key: item.question_key, question: item.question, answer: item.answer, round: item.round })),
-        steps: children.rows.map(child => ({ step: child.step_key, state: child.state, reason: child.state_reason, taskId: child.task_id, agentName: child.agent_name, summary: child.summary, body: child.body })),
+        steps: children.rows.map(child => ({ step: child.step_key, state: child.state, reason: child.state_reason, taskId: child.task_id, agentName: child.agent_name,
+            ...(isOpen(child) ? { closed: false, summary: child.summary, body: child.body } : { closed: true, summary: null, body: null }) })),
         approvals: decided.rows.map(item => ({ action: item.action_key, state: item.state, comment: item.comment })),
         returns: returns.rows
     }));
@@ -134,7 +141,8 @@ function readOutcome(raw) {
     }
     if (raw.type === 'wait_agents') return { type: 'wait_agents', cost };
     if (raw.type === 'wait_approval') return { type: 'wait_approval', cost };
-    if (raw.type === 'fail') return { type: 'fail', cost, code: /^[a-z_]{3,40}$/.test(raw.code || '') ? raw.code : 'refused' };
+    // The reason goes into the journal, so an agent chooses one of ours and never writes its own.
+    if (raw.type === 'fail') return { type: 'fail', cost, code: AGENT_FAILURES.includes(raw.code) ? raw.code : 'gave_up' };
     return null;
 }
 
@@ -188,7 +196,7 @@ const OUTCOMES = {
 async function finish(db, handle, raw) {
     return inTransaction(db, async client => {
         const row = await loadRun(client, handle);
-        const refusal = await runRefusal(client, row, handle);
+        const { refusal } = await standing(client, row, handle);
         if (refusal) {
             if (row) {
                 await audit(client, { businessContext: row.business_context, kind: 'run', decision: 'deny', code: 'late_result', agentId: row.agent_id, delegationId: row.delegation_id, runId: row.run_id, taskId: row.task_id });
@@ -332,21 +340,27 @@ async function followTasks(db) {
             await wakeParent(client, work);
         });
     }
-    // A sensitive step waits for the person who answers for the task. When that is somebody else now, they are asked anew.
-    const { rows: moved } = await db.query(
-        `SELECT approval.id, work.id AS work_id, work.business_context FROM action_approvals approval JOIN ai_agent_delegations work ON work.id = approval.delegation_id
-           JOIN tasks task ON task.id = work.task_id WHERE approval.state = 'open' AND approval.level = 'responsible' AND approval.approver_user_id IS DISTINCT FROM task.owner_user_id LIMIT 50`);
-    for (const row of moved) await reopenApproval(db, row);
-    return rows.length + moved.length;
+    return rows.length + await followApprovals(db);
 }
 
-async function reopenApproval(db, { id, work_id: workId, business_context: businessContext }) {
-    await inTransaction(db, async client => {
-        await lockTree(client, workId);
-        const work = await lockWork(client, workId, businessContext);
-        const { rowCount } = await client.query("UPDATE action_approvals SET state = 'withdrawn' WHERE id = $1 AND state = 'open'", [id]);
-        if (rowCount && work?.state === 'needs_approval') await queueRun(client, work, 'approved');
-    });
+/**
+ * A sensitive step waits for the person who answers for the task. When that is somebody else now, the old question and an unused «yes» are
+ * taken back. Work whose question is gone (also when a section has withdrawn it after a change) starts again and asks the right person.
+ */
+async function followApprovals(db) {
+    const { rowCount: moved } = await db.query(
+        `UPDATE action_approvals approval SET state = 'withdrawn' FROM ai_agent_delegations work JOIN tasks task ON task.id = work.task_id
+          WHERE work.id = approval.delegation_id AND approval.state IN ('open', 'approved') AND approval.level = 'responsible' AND approval.approver_user_id IS DISTINCT FROM task.owner_user_id`);
+    const { rows } = await db.query(`SELECT work.id, work.business_context FROM ai_agent_delegations work WHERE ${NOTHING_ASKED} ORDER BY work.id LIMIT 50`);
+    for (const row of rows) {
+        await inTransaction(db, async client => {
+            await lockTree(client, row.id);
+            const work = await lockWork(client, row.id, row.business_context);
+            const { rowCount } = await client.query(`SELECT 1 FROM ai_agent_delegations work WHERE work.id = $1 AND ${NOTHING_ASKED}`, [row.id]);
+            if (rowCount) await queueRun(client, work, 'approved');
+        });
+    }
+    return moved + rows.length;
 }
 
 /** Nobody decided in time: the agent goes on without the action and says so. */
@@ -370,7 +384,7 @@ async function checkAgentWork(db = database()) {
     await expireApprovals(db);
     if (!on) return { on: false };
     await returnLostRuns(db);
-    await require('./agents').revokeAgentsWithoutOwner(db);
+    await require('./agents').stopAgentsWithoutOwner(db);
     await followTasks(db);
     kick();
     return { on: true };

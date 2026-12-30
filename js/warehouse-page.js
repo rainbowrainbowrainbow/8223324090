@@ -1357,6 +1357,9 @@ function refreshWarehouseLegacyData() {
     if (warehouseLegacyContext === window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
     void loadWarehouseContractors();
     if (document.getElementById('procurementTab')?.style.display !== 'none') void loadProcLists();
+    // The answer about a purchase opened by a link came before the profile and was not used.
+    const linked = /^#procurement\/(\d+)$/.exec(window.location.hash);
+    if (linked && !currentProcListId) void openProcDetail(Number(linked[1]));
 }
 
 // Active suppliers for the lists in the forms of stock and purchases. The directory itself is js/suppliers-page.js.
@@ -1501,6 +1504,9 @@ async function createKitchenDemandProcurement(stockId) {
         switchPageTab('procurement');
         await loadProcLists();
         openProcDetail(result.list.id);
+    } else if (result?.code === 'purchase_exists') {
+        showNotification(result.error, 'warning');
+        openProcDetail(result.purchaseId);
     } else {
         showNotification(result?.error || 'Не вдалося створити закупку з кухонного попиту', 'error');
     }
@@ -1521,9 +1527,14 @@ async function loadProcLists() {
     const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
     const dept = document.getElementById('procDeptFilter')?.value || '';
     const status = document.getElementById('procStatusFilter')?.value || '';
-    const data = await apiGetProcurementLists({ department: dept, status: status });
+    // «Чекають погодження» is not a status of its own: such a purchase is still a draft.
+    const waiting = status === 'waiting';
+    const data = await apiGetProcurementLists({ department: dept, status: waiting ? 'draft' : status });
     if (context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
-    procLists = data.lists || [];
+    procLists = (data.lists || []).filter(list => !waiting || list.state === 'waiting');
+    const notice = document.getElementById('procNotice');
+    notice.innerHTML = waiting ? '' : window.ProcurementOrders.noticeHtml(procLists);
+    notice.hidden = !notice.innerHTML;
     // The place of the empty list may still hold an earlier refusal.
     document.getElementById('procEmptyState').textContent = dept || status ? 'За цими умовами закупівель немає.' : 'Закупівель ще немає.';
     renderProcLists();
@@ -1551,10 +1562,11 @@ function renderProcLists() {
         const totalFmt = canViewProcurementRevenue() && list.totalEstimated > 0
             ? `<span class="proc-card-total">${list.totalEstimated.toLocaleString('uk-UA')} ₴</span>` : '';
 
+        const badge = window.ProcurementOrders.badge(list);
         return `<div class="proc-card" onclick="openProcDetail(${list.id})">
             <div class="proc-card-header">
                 <span class="proc-card-title">${escapeHtml(list.title)}</span>
-                <span class="proc-status-badge proc-status-${list.status}">${escapeHtml(list.statusLabel)}</span>
+                <span class="proc-status-badge proc-status-${badge.tone}">${escapeHtml(badge.label)}</span>
             </div>
             <div class="proc-card-meta">
                 <span>${escapeHtml(list.departmentLabel)}</span>
@@ -1650,17 +1662,20 @@ async function openProcDetail(listId) {
     const request = ++procurementDetailRequest;
     const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
     const data = await apiGetProcurementList(listId);
-    if (!data || request !== procurementDetailRequest
+    if (request !== procurementDetailRequest
         || context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
+    if (!data) return showNotification('Закупівля не відкрилась. Спробуйте ще раз.', 'error');
     currentProcListId = listId;
     currentProcDetail = data;
 
     document.getElementById('procDetailTitle').textContent = data.title;
 
-    const statusBadge = `<span class="proc-status-badge proc-status-${data.status}">${escapeHtml(data.statusLabel)}</span>`;
-    document.getElementById('procDetailMeta').innerHTML =
+    const badge = window.ProcurementOrders.badge(data);
+    const statusBadge = `<span class="proc-status-badge proc-status-${badge.tone}">${escapeHtml(badge.label)}</span>`;
+    // What the block of a purchase with an approval says itself is not said twice.
+    document.getElementById('procDetailMeta').innerHTML = data.requiresApproval ? `${data.departmentLabel} ${statusBadge}` :
         `${data.departmentLabel} ${statusBadge} ${data.plannedDate ? `· 📅 ${data.plannedDate}` : ''} ${data.assignedName ? `· 👤 ${escapeHtml(data.assignedName)}` : ''} ${data.targetLocationName ? `· 🏬 ${escapeHtml(data.targetLocationName)}` : ''} ${data.contractorName ? `· 🤝 ${escapeHtml(data.contractorName)}` : ''}`;
-    if (canViewProcurementRevenue() && data.totalActual != null) {
+    if (canViewProcurementRevenue() && data.totalActual != null && !data.requiresApproval) {
         const actual = Number(data.totalActual).toLocaleString('uk-UA');
         document.getElementById('procDetailMeta').append(` · Фактично ${actual} ₴`);
     }
@@ -1669,7 +1684,8 @@ async function openProcDetail(listId) {
     const pdContractor = document.getElementById('pd-item-contractor');
     if (pdContractor) pdContractor.value = data.contractorId || '';
 
-    renderProcDetailItems(data.items || []);
+    // A purchase that needs an approval shows its lines, its approval and its order in js/procurement-orders.js.
+    if (!data.requiresApproval) renderProcDetailItems(data.items || []);
 
     const complBtn = document.getElementById('procCompleteBtn');
     const canComplete = canViewProcurementRevenue()
@@ -1677,6 +1693,7 @@ async function openProcDetail(listId) {
     complBtn.style.display = canComplete ? '' : 'none';
 
     document.getElementById('procDetailModal').style.display = '';
+    await window.ProcurementOrders.show(data);
 }
 
 function renderProcDetailItems(items) {
@@ -1725,6 +1742,9 @@ function closeProcDetail() {
     document.getElementById('procDetailModal').style.display = 'none';
     currentProcListId = null;
     currentProcDetail = null;
+    window.ProcurementOrders.hide();
+    // Otherwise the same link would not open the purchase again, and a reload would.
+    if (/^#procurement\/\d/.test(window.location.hash)) history.replaceState(history.state, '', '#procurement');
 }
 
 async function addProcItem() {
@@ -1856,6 +1876,13 @@ async function receiveProcItem(itemId) {
     if (!Number.isInteger(remaining) || remaining <= 0) {
         return showNotification('Немає кількості для оприбуткування. Оновіть закупівлю.', 'error');
     }
+    // A purchase with an approval asks how many have come and the price on the invoice (js/procurement-orders.js).
+    const arrived = document.getElementById('proc-receive-' + itemId);
+    const paid = document.getElementById('proc-final-' + itemId);
+    if (arrived && (!/^[1-9]\d*$/.test(arrived.value.trim()) || Number(arrived.value) > remaining)) {
+        window.ProcurementOrders.say(`Прийняти можна від 1 до ${remaining}.`);
+        return arrived.focus();
+    }
     const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
     const key = JSON.stringify([context, listId, itemId]);
     if (receiptRequests.has(key)) return;
@@ -1874,6 +1901,7 @@ async function receiveProcItem(itemId) {
             payload.selectExistingStock = true;
         }
         if (canViewProcurementRevenue()) payload.finalPrice = item.estimatedPrice ?? 0;
+        if (arrived) Object.assign(payload, { receivedQty: Number(arrived.value), finalPrice: paid.value.trim() });
         const signature = JSON.stringify(payload);
         const previous = pendingReceipts.get(key);
         const operationId = previous?.signature === signature ? previous.operationId : crypto.randomUUID();
@@ -1883,9 +1911,15 @@ async function receiveProcItem(itemId) {
         if (currentProcListId !== listId || context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
         if (result?.success) {
             showNotification('Позицію оприбутковано на склад', 'success');
+            void loadProcLists();
             await Promise.all([openProcDetail(listId), loadStock(), loadHistory()]);
         } else {
-            showNotification(result?.error || 'Немає підтвердження. Повторіть приймання цієї позиції.', 'error');
+            const refusal = result?.error || 'Немає підтвердження. Повторіть приймання цієї позиції.';
+            if (!arrived) return showNotification(refusal, 'error');
+            // Another tab may have received a part already: the window shows what is really left.
+            await openProcDetail(listId);
+            const now = Number(currentProcDetail?.items?.find(row => row.id === item.id)?.receivedQuantity ?? received);
+            window.ProcurementOrders.say(result || now === received ? refusal : `Відповідь загубилась, але приймання записано: отримано ${now} з ${item.quantity}.`);
         }
     } finally {
         receiptRequests.delete(key);
@@ -1898,12 +1932,14 @@ async function completeProcList() {
     if (hasPendingStockChoice()) {
         return showNotification('Натисніть «Оприбуткувати» для обраного товару або оберіть «Без складу».', 'error');
     }
-    const message = 'Закупити все? Пов’язані товари поповняться автоматично. Ручні позиції без зв’язку врахуємо лише в сумі закупівлі.';
-    if (!await confirmModal(message, { type: 'warning', okText: 'Закупити' })) return;
+    const question = window.ProcurementOrders.completeQuestion();
+    const message = question?.text || 'Закупити все? Пов’язані товари поповняться автоматично. Ручні позиції без зв’язку врахуємо лише в сумі закупівлі.';
+    if (!await confirmModal(message, { type: 'warning', okText: question?.okText || 'Закупити' })) return;
 
     const result = await apiCompleteProcurement(currentProcListId);
     if (result && result.success) {
-        showNotification(`Закупку завершено! Поповнено ${result.restockedCount || 0} позицій на складі`, 'success');
+        showNotification(question?.done || `Закупку завершено! Поповнено ${result.restockedCount || 0} позицій на складі`, 'success');
+        void window.ProcurementNeeds.load();
         closeProcDetail();
         await Promise.all([loadProcLists(), loadStock()]);
     } else {
@@ -1918,8 +1954,9 @@ async function loadSuggestions() {
     }
     const data = await apiGetProcurementSuggestions();
     const suggestions = data.suggestions || [];
+    const already = data.inPurchases ? ` У відкритих закупівлях уже є: ${data.inPurchases}.` : '';
     if (suggestions.length === 0) {
-        showNotification('Всі позиції в нормі — нічого поповнювати!', 'success');
+        showNotification('Нових нестач немає.' + already, 'success');
         return;
     }
 

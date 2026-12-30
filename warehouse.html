@@ -1223,6 +1223,7 @@
 
             <!-- ============ PROCUREMENT TAB ============ -->
             <div id="procurementTab" style="display:none;">
+                <p id="procNotice" class="sup need-warn" role="status" hidden></p>
                 <section id="needsBlock" class="sup need-block" aria-labelledby="needsTitle" hidden>
                     <h3 id="needsTitle">Потреби <span id="needCount" class="sup-sub"></span></h3>
                     <ul id="needList" class="sup-list" aria-labelledby="needsTitle"></ul>
@@ -1239,6 +1240,7 @@
                     </select>
                     <select id="procStatusFilter" class="proc-filter-select" onchange="loadProcLists()">
                         <option value="">Всі статуси</option>
+                        <option value="waiting">Чекають погодження</option>
                         <option value="draft">Чернетка</option>
                         <option value="approved">Затверджено</option>
                         <option value="in_progress">В процесі</option>
@@ -1586,10 +1588,11 @@
         <div class="wh-modal" style="max-width:600px;">
             <h3 id="procDetailTitle">Закупівля</h3>
             <div id="procDetailMeta" style="margin-bottom:16px;font-size:13px;color:var(--gray-500);"></div>
+            <!-- What is bought, for how much and what stands in the way: js/procurement-orders.js -->
+            <section id="procOrder" class="sup page-std po-part" hidden></section>
             <div id="procDetailItems" class="proc-detail-items"></div>
-
             <!-- Add item inline -->
-            <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap;">
+            <div id="procAddItem" class="proc-add-item">
                 <input type="text" id="pd-item-name" aria-label="Позиція" placeholder="Позиція" style="flex:1;min-width:140px;padding:10px 12px;border:1px solid var(--gray-200);border-radius:var(--radius-xs);font-size:16px;font-family:inherit;min-height:44px;">
                 <input type="number" id="pd-item-qty" aria-label="К-сть" placeholder="К-сть" value="1" min="1" style="width:70px;padding:10px 12px;border:1px solid var(--gray-200);border-radius:var(--radius-xs);font-size:16px;font-family:inherit;min-height:44px;">
                 <input type="number" id="pd-item-price" aria-label="Ціна ₴" placeholder="Ціна ₴" value="0" min="0" style="width:90px;padding:10px 12px;border:1px solid var(--gray-200);border-radius:var(--radius-xs);font-size:16px;font-family:inherit;min-height:44px;">
@@ -1599,8 +1602,12 @@
                 <button type="button" onclick="addProcItem()" class="btn-page-primary" style="white-space:nowrap;">+ Додати</button>
             </div>
 
+            <!-- The approval, the order and the story of the purchase -->
+            <section id="procOrderStep" class="sup page-std po-part" hidden></section>
+
             <div class="wh-modal-actions" style="margin-top:20px;">
                 <button type="button" id="procCompleteBtn" onclick="completeProcList()" class="btn-page-primary" style="background:#10B981;">Закупити все</button>
+                <button type="button" id="procCancelBtn" class="btn-page-secondary" hidden>Скасувати закупівлю</button>
                 <button type="button" onclick="closeProcDetail()" class="btn-page-secondary">Закрити</button>
             </div>
         </div>
@@ -1671,6 +1678,7 @@
     <script src="js/stock-picker.js?v=__APP_VERSION__"></script>
     <script src="js/supplier-offers.js?v=__APP_VERSION__"></script>
     <script src="js/procurement-needs.js?v=__APP_VERSION__"></script>
+    <script src="js/procurement-orders.js?v=__APP_VERSION__"></script>
     <script src="js/warehouse-page.js?v=__APP_VERSION__"></script>
     <script src="js/alerts.js?v=__APP_VERSION__"></script>
 <script>

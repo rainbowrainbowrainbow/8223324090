@@ -11,7 +11,6 @@
     'use strict';
 
     const SURFACE = 'contractors_procurement';
-    const PURCHASE_STATUS = { draft: 'чернетка', approved: 'погоджено', in_progress: 'замовляємо', purchased: 'замовлено', delivered: 'отримано', cancelled: 'скасовано' };
     const EVENTS = {
         'need.opened': 'Створено потребу', 'need.joined': 'Додано повідомлення про цю саму нестачу', 'need.edited': 'Змінено потребу',
         'need.closed': 'Закрито: виконано', 'need.cancelled': 'Закрито без закупівлі'
@@ -27,6 +26,7 @@
     let openId = null;
     let comparison = null;
     let priority = 'price';
+    let said = '';
     let picker = null;
     let form = { need: null, source: null, initial: '' };
     let saving = false;
@@ -51,7 +51,7 @@
         return `<li><button type="button" class="sup-row need-row" data-need="${item.id}">
             <span class="sup-row-main"><span class="sup-name">${esc(item.title)}</span><span class="sup-sub">${esc(facts)}</span></span>
             <span class="sup-row-state">${item.isUrgent ? '<span class="sup-chip sup-chip--suspended">Терміново</span>' : ''}
-                ${item.purchase ? `<span class="sup-chip">${esc(PURCHASE_STATUS[item.purchase.status] || item.purchase.status)}</span>` : '<span class="sup-chip sup-chip--candidate">Обрати постачальника</span>'}</span></button></li>`;
+                ${item.purchase ? `<span class="sup-chip">${esc(item.purchase.stateLabel)}</span>` : '<span class="sup-chip sup-chip--candidate">Обрати постачальника</span>'}</span></button></li>`;
     }
 
     function renderList(message = '') {
@@ -141,7 +141,7 @@
                 ${line('Продають', esc([packing(item), item.availableQuantity === null ? 'наявність невідома' : 'є ' + amount(item.availableQuantity, item.unit)].filter(Boolean).join(', ')))}
                 ${line('Якість', esc([item.rating ? 'оцінка ' + String(item.rating).replace('.', ',') : 'немає оцінок', item.termsNote].filter(Boolean).join(', ')))}
                 ${line('Ціна', source + esc((item.sourceNote ? ': ' + item.sourceNote : '') + ', перевірено ' + dayText(item.checkedOn)))}
-                ${asked.title === item.title ? '' : line('Товар у постачальника', esc(item.title))}</dl>${root.ProcurementOrders?.variantActions?.(item, asked) || ''}</li>`;
+                ${asked.title === item.title ? '' : line('Товар у постачальника', esc(item.title))}</dl>${root.ProcurementOrders.variantActions(item, asked, best)}</li>`;
     }
 
     function withoutPriceHtml(list, asked) {
@@ -175,7 +175,7 @@
     }
 
     const historyHtml = item => (item.history.length ? `<details class="sup-history"><summary>Історія</summary><ul class="sup-people">${item.history.map(event =>
-        `<li>${page().esc(EVENTS[event.event] || root.ProcurementOrders?.eventText?.(event) || event.event)}${event.details.reason ? `<span class="sup-sub">${page().esc(event.details.reason)}</span>` : ''}
+        `<li>${page().esc(EVENTS[event.event] || root.ProcurementOrders.eventText(event) || event.event)}${event.details.reason ? `<span class="sup-sub">${page().esc(event.details.reason)}</span>` : ''}
         <span class="sup-sub">${page().esc([event.actor, page().dayText(event.at)].filter(Boolean).join(', '))}</span></li>`).join('')}</ul></details>` : '');
 
     function viewHtml(item, can) {
@@ -192,7 +192,7 @@
                     <div id="needCloseError" class="sup-error" role="alert" hidden></div>
                     <div class="sup-actions"><button type="submit" class="btn-page-primary">Закрити потребу</button><button type="button" class="btn-page-secondary" data-close-cancel>Скасувати</button></div></form></section>
             <section class="need-part"><h4>Що відомо CRM</h4>${factsHtml(item) || '<p class="sup-empty">Це послуга, залишку на складі в неї немає.</p>'}</section></div>
-            ${item.purchase ? `<section class="need-part"><h4>Замовлення</h4><p><button type="button" class="sup-link" data-purchase="${item.purchase.id}">${esc(item.purchase.title)}</button> <span class="sup-sub">${esc(PURCHASE_STATUS[item.purchase.status] || item.purchase.status)}</span></p></section>` : ''}
+            ${item.purchase ? `<section class="need-part"><h4>Замовлення</h4><p><button type="button" class="sup-link" data-purchase="${item.purchase.id}">${esc(item.purchase.title)}</button> <span class="sup-sub">${esc(item.purchase.stateLabel)}</span></p></section>` : ''}
             ${open ? `<section class="need-part"><h4>У кого замовити</h4><div id="needCompare">${can.canSeePrices ? '<p class="sup-empty" role="status">Рахуємо пропозиції…</p>'
         : '<p class="sup-empty">Порівняння цін бачать ті, кому відкрито суми: керівник, менеджер або бухгалтер.</p>'}</div></section>` : ''}
             <section class="need-part"><h4>Звідки потреба</h4>${sourcesHtml(item)}</section>${historyHtml(item)}`;
@@ -200,7 +200,8 @@
 
     function renderView() {
         el('needTitle').textContent = need.title;
-        el('needBody').innerHTML = viewHtml(need, rights);
+        el('needBody').innerHTML = (said ? `<p class="need-warn" role="alert">${page().esc(said)}</p>` : '') + viewHtml(need, rights);
+        said = '';
         if (need.status === 'open' && rights.canSeePrices) {
             if (comparison) el('needCompare').innerHTML = compareHtml(comparison, need);
             else void compare();
@@ -216,11 +217,13 @@
     }
 
     function show(data) {
+        // The same need once more: its comparison stays on the screen until the new one comes.
+        if (need?.id !== data.need.id) comparison = null;
         need = data.need;
         rights = data.rights || rights;
-        comparison = null;
         openId = need.id;
         renderView();
+        if (comparison && el('needCompare')) void compare();
     }
 
     async function open(id) {
@@ -284,7 +287,7 @@
         else if (target.matches('[data-need-edit]')) openForm({ need });
         else if (target.matches('[data-need-close]')) { el('needCloseForm').hidden = false; el('needCloseReason').focus(); }
         else if (target.matches('[data-close-cancel]')) el('needCloseForm').hidden = true;
-        else root.ProcurementOrders?.onNeedClick?.(target, { need, comparison });
+        else root.ProcurementOrders.onNeedClick(target, { need });
     }
 
     // ---------- The form ----------
@@ -449,7 +452,7 @@
     }
 
     return {
-        close, compareHtml, factsHtml, goTo, load, open, openForm, rowHtml, show, viewHtml, refresh: () => { if (openId) void open(openId); void load(); },
+        close, compareHtml, factsHtml, goTo, load, open, openForm, rowHtml, show, viewHtml, historyHtml, refresh: (words = {}) => { said = words.said || ''; if (openId) void open(openId); void load(); },
         current: () => need, isOpen: () => openId !== null
     };
 }));

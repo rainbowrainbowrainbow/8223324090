@@ -72,6 +72,35 @@ Offers match by the stock item, or by the same code and unit; other goods and se
 API: `POST /api/contractors/:id/offers`, `…/offers/:offerId/withdraw`, `GET …/offers/:offerId/history`; `/api/procurement/needs` (`GET`, `POST`,
 `GET|PUT /:id`, `POST /:id/close`, `GET /:id/compare`, `GET /stock/:stockItemId`). Addresses: `/warehouse#needs/<id>`, `/warehouse#procurement/<id>`.
 
+## Stage 4. Order, approval, receipt
+
+**One purchase.** «Підготувати замовлення» in the comparison makes a draft purchase (`procurement_lists`, 561) of the need. A need has one live
+purchase: a second press finds it, another offer replaces the terms inside it after a question, a newer price of the same supplier just does.
+A purchase made by hand, by «Авто з нестач» or by the kitchen goes the same way. Purchases that existed before keep `requires_approval = false`,
+their old window and their old rules.
+
+`draft → waiting → approved → ordered → partial → delivered`, and aside `rejected`, `changed`, `expired`, `cancelled` (`purchaseState.js`).
+
+**Approval.** The table and the rules are shared with AI agents: `action_approvals` (552) and `services/agentWork/approvals.js`, action
+`procurement.place_order`, only through `services/suppliers/approval.js`. The files are copied byte for byte from `claude/ai-agents`; never edit them here.
+
+- An approval is for facts: supplier, lines, quantities, prices, delivery and other payments, budget, needed and promised day, place, reason. Nothing
+  marks a purchase as changed; before the order the facts are built again from the base and compared. Other facts = no approval. The title and the notes are not facts.
+- `requires_approval` purchases need the right `warehouse.procurement.approve` (creator, director), whatever the sum. Such a person may approve an own
+  purchase in one press. An agent never approves.
+- The request lives 72 hours, not longer than the price. A refusal needs a written reason; the same terms are not asked again (409 `already_rejected`).
+- What cannot be ordered cannot be asked for: no lines, no price, a supplier that is archived, suspended or not verified, a closed or old price, unknown
+  delivery. Over the budget, late, not enough, a second order of the same goods: a written reason, which the approver sees.
+
+**Order.** «Позначити як замовлене» is a mark of a person who has ordered, with the number and the promised day. It spends the approval in the same
+transaction; a second press changes nothing. Nothing here writes to a supplier or pays. After it only a smaller quantity may be set.
+
+**Receipt.** In parts, with the price on the invoice, under an `operationId`: a repeated press or a lost answer counts once, another tab is told what is
+left. A dearer invoice is not blocked, it is shown. «Решти не буде» closes a line. When nothing more is expected, the need closes. A service has no stock row.
+
+API: `POST /api/procurement/needs/:id/draft`, `GET /api/procurement/orders/:id`, `POST …/:id/request`, `…/decision`, `…/place`; the receipt, edits and
+cancelling go through the old `/api/procurement/:id` routes, which ask `services/suppliers/orders.js` first. The screen is `js/procurement-orders.js`.
+
 ## Who may do what
 
 | | See the directory and needs | Edit cards, open needs | See and add prices, compare | Verify, approve |
@@ -86,4 +115,5 @@ API: `POST /api/contractors/:id/offers`, `…/offers/:offerId/withdraw`, `GET �
 ## Tests
 
 - `npm run test:integration:suppliers` (disposable PostgreSQL); `npm run test:browser:suppliers` and `npm run test:browser:procurement` (real app
-  and clicks, 320–1440, both themes); `tests/suppliers-page.test.js`, `tests/suppliers-compare.test.js`, `tests/procurement-needs-page.test.js`.
+  and clicks, 320–1440, both themes); `tests/suppliers-page.test.js`, `tests/suppliers-compare.test.js`, `tests/procurement-needs-page.test.js`,
+  `tests/procurement-orders-page.test.js`.

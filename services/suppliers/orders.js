@@ -153,7 +153,7 @@ const CREATED_BY = 'SELECT username FROM users WHERE id = $1';
 /**
  * «Підготувати замовлення»: the chosen offer becomes a draft of the need. One need has one live purchase: a repeated press returns the
  * same draft, another offer replaces the terms inside it after a question.
- * → { listId, result: 'created' | 'same' | 'updated' }
+ * → { listId, result: 'created' | 'same' | 'updated', approvalVoided? }
  */
 async function prepareDraft(client, { needId, body = {}, actor }) {
     const row = await needs.loadNeed(client, needId, { lock: true });
@@ -188,7 +188,8 @@ async function prepareDraft(client, { needId, body = {}, actor }) {
     const story = { supplier: offer.supplier.name, title: need.title, quantity: chosen.quantity, unit: need.unit, price, reason };
 
     if (draft) {
-        if (main && Number(main.offer_id) !== offer.id && body.replace !== true) {
+        // A newer price of the same supplier is not a question: the earlier one is closed anyway.
+        if (main && draft.list.contractor_id !== offer.supplier.id && body.replace !== true) {
             throw new SupplierError(409, 'draft_exists', `Чернетку вже підготовлено: ${draft.suppliers.get(draft.list.contractor_id)?.name || 'інший постачальник'}. Замінити її на «${offer.supplier.name}»?`,
                 { purchaseId: draft.list.id });
         }
@@ -200,8 +201,7 @@ async function prepareDraft(client, { needId, body = {}, actor }) {
         } else await addLine(client, draft.list.id, line);
         await recalcTotals(draft.list.id, client);
         await journal.record(client, 'order.terms_changed', { actor, needId: need.id, listId: draft.list.id, contractorId: offer.supplier.id, offerId: offer.id, taskId: need.taskId, details: story });
-        await changed(client, draft.list.id, actor);
-        return { listId: draft.list.id, result: 'updated' };
+        return { listId: draft.list.id, result: 'updated', approvalVoided: await changed(client, draft.list.id, actor) };
     }
 
     const { rows: [author] } = await client.query(CREATED_BY, [actor.userId || actor.onBehalfOfUserId || 0]);
@@ -385,7 +385,8 @@ async function readOrder(db, listId) {
         id: list.id, state, stateLabel: STATES[state], requiresApproval: list.requires_approval, factsHash: purchase.hash,
         supplier: supplier ? { id: supplier.id, name: supplier.name, status: supplier.status } : null,
         need: need && { id: Number(need.id), title: need.title, budgetAmount: need.budget_amount, neededOn: need.needed_on, status: need.status },
-        price: purchase.sums, reason: list.choice_reason, expectedOn: list.planned_date || null, place: list.place_name || null,
+        price: { ...purchase.sums, received: money.text(items.reduce((sum, item) => sum + (item.received ? money.lineAmount(item.final_price ?? '0', item.received) : 0n), 0n)) },
+        reason: list.choice_reason, expectedOn: list.planned_date || null, place: list.place_name || null,
         offer: offer && { id: offer.id, sourceLabel: offer.sourceLabel, sourceUrl: offer.sourceUrl, sourceNote: offer.sourceNote, checkedOn: offer.checkedOn, freshUntil: offer.freshUntil },
         problems: open ? await problemsOf(db, purchase) : [],
         approval: last && {

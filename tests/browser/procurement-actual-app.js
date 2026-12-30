@@ -1,11 +1,12 @@
 'use strict';
 
-// Real app, disposable database, real clicks: prices with a date and a source, a need and the comparison of offers.
+// Real app, disposable database, real clicks: prices with a date and a source, a need, the comparison of offers, the order.
 // The numbers are those of the approved prototype, every name is invented. Spec: docs/specs/suppliers.md
 // Run: npm run test:browser:procurement (needs TEST_DATABASE_URL, see scripts/run-isolated-postgres-tests.js)
 
 const assert = require('node:assert/strict');
 const { until } = require('../helpers/suppliers-fixture');
+const { orderAndReceipt, serviceDone, waitingPurchase } = require('./procurement-order-scenario');
 const { openHarness, seedPrototype } = require('./suppliers-actual-app');
 const { getKyivDateStr } = require('../../services/booking');
 const { addDays } = require('../../services/suppliers/compare');
@@ -222,8 +223,8 @@ async function needAndComparison(h, { cards, stock }) {
     return id;
 }
 
-/** Every size, both themes: the list, the need with the comparison, both forms. */
-async function everySize(h, { cards, needId }) {
+/** Every size, both themes: the list, the need with the comparison, both forms, a purchase that waits for a decision. */
+async function everySize(h, { cards, needId, purchaseId }) {
     const { root, open, shot, fits, pass } = h;
     for (const size of ['small', 'phone', 'landscape', 'tablet', 'desktop', 'wide']) {
         await Promise.all((size === 'phone' || size === 'wide' ? [false, true] : [size === 'small']).map(async dark => {
@@ -248,6 +249,14 @@ async function everySize(h, { cards, needId }) {
             await view.locator('#of-more summary').click().catch(() => {});
             await fits(view, '#offerDialog', name + ' price form');
             await shot(view, `34-price-form-${name}`);
+            await view.locator('#offerForm .sup-close').click();
+            await view.goto(h.origin + '/warehouse#procurement/' + purchaseId);
+            await view.locator('#procOrder .po-state--waiting').waitFor();
+            assert.equal(await view.locator('dialog[open]').count(), 0, name + ': nothing lies over the purchase');
+            await fits(view, '#procDetailModal .wh-modal', name + ' purchase');
+            await shot(view, `35-purchase-${name}`);
+            await view.locator('#procOrderStep form').first().scrollIntoViewIfNeeded();
+            await shot(view, `36-decision-${name}`);
             await view.context().close();
         }));
     }
@@ -261,8 +270,9 @@ async function run() {
         const seeded = await seedPrototype(h);
         await pricesInTheCard(h, seeded);
         await seedOffers(h, seeded);
-        const needId = await needAndComparison(h, seeded);
-        await everySize(h, { ...seeded, needId });
+        await orderAndReceipt(h, { ...seeded, needId: await needAndComparison(h, seeded) });
+        await serviceDone(h, seeded);
+        await everySize(h, { ...seeded, ...await waitingPurchase(h, seeded) });
         assert.deepEqual(h.errors, [], 'no errors of the page');
         failed = false;
     } finally { await h.finish(failed); }

@@ -145,7 +145,7 @@ body.dark-mode .sup-dialog {
 .sup-history summary { margin: 0 0 10px; font-size: 15px; font-weight: 700; }
 .sup-section p { margin: 0 0 6px; }
 .sup-lines { display: grid; gap: 8px; margin: 0; }
-.sup-line { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; }
+.sup-line { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: baseline; gap: 12px; }
 .sup-line dt { color: var(--std-muted); }
 .sup-line dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 :is(.sup, .sup-dialog) a { color: var(--std-accent); }
@@ -303,6 +303,38 @@ body.dark-mode :is(.sup, .sup-dialog) :is(input, select, textarea) { color-schem
 .need-reasons .is-hard { color: var(--sup-bad); }
 .need-rest { margin-top: 14px; }
 .need-rest summary { min-height: 44px; padding: 12px 0; font-weight: 700; line-height: 20px; cursor: pointer; }
+
+/* ---------- The approval and the order in the window of a purchase, js/procurement-orders.js ---------- */
+
+.po-part { color: var(--std-text); font-size: 14px; }
+.po-part > p { margin: 0 0 10px; }
+.po-part > .sup-lines { margin-top: 12px; }
+.po-part .need-warn { margin: 0 0 10px; }
+.po-part .need-reasons { display: grid; gap: 4px; margin-bottom: 12px; }
+.po-part .sup-history { padding: 0; }
+#procOrderStep { padding-top: 14px; }
+#procOrderStep .sup-history { margin-top: 16px; }
+#procDetailModal [hidden],
+.need-offer [hidden] { display: none; }
+.proc-add-item { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+
+.po-state { padding: 10px 14px; border: 1px solid var(--std-line); border-left-width: 4px; border-radius: 8px; overflow-wrap: anywhere; }
+.po-state:focus { outline: none; }
+.po-state--waiting,
+.po-state--changed,
+.po-state--expired { border-left-color: var(--sup-warn); }
+.po-state--rejected { border-left-color: var(--sup-bad); }
+:is(.po-state--approved, .po-state--ordered, .po-state--partial, .po-state--delivered) { border-left-color: var(--sup-good); }
+
+.po-lines { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; color: var(--std-text); font-size: 14px; list-style: none; }
+.po-line { padding: 12px 14px; border: 1px solid var(--std-line); border-radius: 12px; overflow-wrap: anywhere; }
+.po-line .sup-sub { display: block; margin-top: 2px; }
+.po-lines + button { margin-top: 10px; }
+.po-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 12px; }
+.po-form > .sup-field { flex: 1 1 150px; }
+.po-form > p { flex-basis: 100%; margin: 0; }
+.po-why { margin-top: 4px; }
+.po-answer { margin: 0; }
 
 @media (min-width: 1100px) {
     .has-card .sup-layout { grid-template-columns: minmax(300px, 5fr) minmax(0, 8fr); align-items: start; }

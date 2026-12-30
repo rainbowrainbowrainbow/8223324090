@@ -83,7 +83,8 @@ router.get('/:id/compare', requireAction('view_revenue'), answer('Compare offers
 router.post('/:id/draft', requireAction('view_revenue'), answer('Prepare order error', async (req, res) => {
     const prepared = await inTransaction(pool, client => orders.prepareDraft(client, { needId: req.params.id, body: req.body || {}, actor: userActor(req.user) }));
     if (prepared.result === 'created') res.status(201);
-    return { result: prepared.result, purchaseId: prepared.listId, ...await oneNeed(req, req.params.id) };
+    const { listId: purchaseId, ...told } = prepared;
+    return { ...told, purchaseId, ...await oneNeed(req, req.params.id) };
 }));
 
 module.exports = router;

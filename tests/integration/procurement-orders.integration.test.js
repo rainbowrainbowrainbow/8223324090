@@ -208,7 +208,8 @@ test('purchases: draft, approval, order and receipt', { skip: !enabled }, async 
         }), 201).supplier.offers[0];
         const late = await place(purchase);
         assert.deepEqual([...code(late), late.data.problems.map(item => item.code)], [409, 'purchase_not_ready', ['offer_closed']]);
-        ok(await draft(manager, need, renewed, { replace: true }));
+        const again = ok(await draft(manager, need, renewed));
+        assert.deepEqual([again.result, again.approvalVoided, again.purchaseId], ['updated', true, purchase], 'the same supplier: no question, but a new approval');
         assert.deepEqual([(await order(purchase)).state, (await order(purchase)).price.total], ['changed', '1300.00']);
         // Suspended between the approval and the order.
         ok(await request(purchase));

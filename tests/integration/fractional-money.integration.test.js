@@ -379,7 +379,7 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
     });
 
     await t.test('a confirmed deposit lowers the debt, a withdrawn one returns it', async () => {
-        const id = await bookToday();
+        const id = await bookToday({ ...halfPrice, customerId: null });
         const { id: deposit } = await one(`INSERT INTO banquet_deposits(business_context, primary_booking_id, amount, status, accounting_status)
             VALUES ('event_genix', $1, 50, 'manager_reported', 'Не перевірено') RETURNING id`, [id]);
         const decide = (body, status) => call('PATCH', `/api/banquet-deposits/${deposit}/accounting`, body, status);
@@ -387,6 +387,12 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         await decide({ accountingStatus: 'Підтверджено', paidAmount: 50.5, paymentMethod: 'cash' }, [400, 422]);
         await decide({ accountingStatus: 'Підтверджено', paidAmount: 50, paymentMethod: 'cash' });
         assert.equal((await debtOf(id)).debt, 38.38);
+        // A deposit is whole hryvnias, so the code may still change, as before the package.
+        for (const [promoCode, promoExpectedPrice, debt] of [['', 101, 51], ['TEN', 90.9, 40.9], ['HALF125', 88.38, 38.38]]) {
+            const current = await call('GET', '/api/bookings/detail/' + id).then(body => body.booking || body);
+            await call('PUT', '/api/bookings/' + id, { ...current, programBasePrice: 101, price: 101, promoCode, promoExpectedPrice });
+            assert.equal((await debtOf(id)).debt, debt, promoCode);
+        }
         await pay(id, payment('38,39', '38,38'), 400);
         assert.equal((await pay(id, payment('38,38', '38,38'))).paymentStatus, 'paid');
         assert.equal((await debtOf(id)).debt, 0);

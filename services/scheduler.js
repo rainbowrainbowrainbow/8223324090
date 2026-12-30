@@ -30,7 +30,7 @@ const { shouldTemplateRunOnDate } = require('./afishaRecurrence');
 const { formatAfishaBlock } = require('./templates');
 const { CLIENT_PINATA_FILLER_LABEL, isClientOwnedPinataFiller } = require('./pinataMode');
 const { createLogger } = require('../utils/logger');
-const { uahText } = require('../utils/financeAmounts');
+const { averageUahSql, uahText } = require('../utils/financeAmounts');
 const { canViewBooking, getVisibleBookingScope } = require('./bookingVisibility');
 const { processMissedSlots } = require('./taskScheduling');
 const {
@@ -1488,7 +1488,7 @@ async function checkAutoReport() {
         const reportBookingBusinessScope = pushDefaultTimelineBusinessContext(reportBookingParams, 'b');
         const bookingsResult = await pool.query(
             "SELECT COUNT(*)::int AS total, SUM(CASE WHEN status='confirmed' THEN 1 ELSE 0 END)::int AS confirmed, " +
-            "COALESCE(SUM(price),0)::numeric AS revenue, COALESCE(AVG(price),0)::numeric AS avg_check " +
+            `COALESCE(SUM(price),0)::numeric AS revenue, ${averageUahSql('price')} AS avg_check ` +
             `FROM bookings b WHERE b.date = $1 AND b.linked_to IS NULL AND b.status != 'cancelled' AND ${TRUSTED_QA_BOOKING_EXCLUSION} AND ${reportBookingBusinessScope} ${reportBookingVisibility.sql}`,
             reportBookingParams
         );
@@ -1521,11 +1521,13 @@ async function checkAutoReport() {
             topProgramParams
         );
 
+        // Whole sums keep the look they have in this report, sums with kopecks use the common one.
+        const sumText = value => Number.isInteger(Number(value)) ? Number(value).toLocaleString() : uahText(value, { grouped: true });
         let text = `📊 <b>ЩОДЕННИЙ ЗВІТ — ${dateFormatted}</b>\n`;
         text += `━━━━━━━━━━━━━━━━━\n\n`;
         text += `📅 Бронювань: <b>${stats.total}</b> (підтверджено: ${stats.confirmed})\n`;
-        text += `💰 Виручка: <b>${Number(stats.revenue).toLocaleString()} ₴</b>\n`;
-        text += `📈 Сер. чек: <b>${Math.round(stats.avg_check).toLocaleString()} ₴</b>\n\n`;
+        text += `💰 Виручка: <b>${sumText(stats.revenue)} ₴</b>\n`;
+        text += `📈 Сер. чек: <b>${sumText(stats.avg_check)} ₴</b>\n\n`;
 
         if (topProgramResult.rows.length > 0) {
             text += `🏆 <b>Топ програми:</b>\n`;

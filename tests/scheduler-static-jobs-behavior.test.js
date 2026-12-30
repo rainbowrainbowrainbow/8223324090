@@ -200,7 +200,8 @@ function loadScheduler() {
         processReminders: async () => {}
     });
     installMock('../services/taskAutomationPolicy', {
-        buildMachineTaskControlMetaPatch: (source, meta) => ({ source, ...meta })
+        buildMachineTaskControlMetaPatch: (source, meta) => ({ source, ...meta }),
+        taskPeriodStartSql: () => 'date', taskPeriodEndSql: () => 'date'
     });
     installMock('../services/websocket', {
         broadcastToChannel: (channelId, eventName, payload) => {
@@ -352,6 +353,28 @@ describe('static-only scheduler job behavior coverage', () => {
 
         assert.equal(state.sends.length, 0);
         assert.equal(state.queries.length, 1);
+    });
+
+    it('auto-report prints kopecks when a sum has them and leaves whole sums as they were', async () => {
+        for (const [revenue, average, expected] of [
+            ['4320', 2160, ['Виручка: <b>4,320 ₴', 'Сер. чек: <b>2,160 ₴']],
+            ['181.00', 90.5, ['Виручка: <b>181 ₴', 'Сер. чек: <b>90,50 ₴']],
+            ['3868.74', 1934.37, ['Виручка: <b>3 868,74 ₴', 'Сер. чек: <b>1 934,37 ₴']]
+        ]) {
+            resetState({ time: '20:00' });
+            onQuery('auto report settings', queryIncludes("key IN ('auto_report_time', 'auto_report_chat_id')"), () => rows([
+                { key: 'auto_report_time', value: '20:00' }, { key: 'auto_report_chat_id', value: '-100' }
+            ]));
+            mockLastSent('auto_report');
+            mockSetLastSent('auto_report');
+            onQuery('day totals', queryIncludes('AS avg_check'), () => rows([{ total: 2, confirmed: 2, revenue, avg_check: average }]));
+            onQuery('day tasks', queryIncludes('FROM tasks'), () => rows([{ total: 0, done: 0 }]));
+            onQuery('top programs', queryIncludes('AS program'), () => rows([]));
+            await loadScheduler().checkAutoReport();
+            assert.equal(state.sends.length, 1);
+            const text = state.sends[0].text.replace(/\u00a0/g, ' ');
+            for (const part of expected) assert.ok(text.includes(part), text);
+        }
     });
 
     it('expired chat cleanup updates each claimed row once and broadcasts only deleted messages', async () => {

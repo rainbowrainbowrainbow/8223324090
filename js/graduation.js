@@ -236,12 +236,12 @@
 
     // #14: Category colors
     const CATEGORY_COLORS = {
-        main: { bg: 'rgba(201,168,76,0.12)', border: '#C9A84C', text: '#C9A84C' },
-        show: { bg: 'rgba(139,92,246,0.12)', border: '#8B5CF6', text: '#8B5CF6' },
-        masterclass: { bg: 'rgba(16,185,129,0.12)', border: '#10B981', text: '#10B981' },
-        neon: { bg: 'rgba(236,72,153,0.12)', border: '#EC4899', text: '#EC4899' },
-        game: { bg: 'rgba(59,130,246,0.12)', border: '#3B82F6', text: '#3B82F6' },
-        extra: { bg: 'rgba(156,163,175,0.12)', border: '#9CA3AF', text: '#9CA3AF' }
+        main: { bg: 'rgba(201,168,76,0.12)', border: '#C9A84C', text: 'var(--grad-ink-main)' },
+        show: { bg: 'rgba(139,92,246,0.12)', border: '#8B5CF6', text: 'var(--grad-ink-show)' },
+        masterclass: { bg: 'rgba(16,185,129,0.12)', border: '#10B981', text: 'var(--grad-ink-masterclass)' },
+        neon: { bg: 'rgba(236,72,153,0.12)', border: '#EC4899', text: 'var(--grad-ink-neon)' },
+        game: { bg: 'rgba(59,130,246,0.12)', border: '#3B82F6', text: 'var(--grad-ink-game)' },
+        extra: { bg: 'rgba(156,163,175,0.12)', border: '#9CA3AF', text: 'var(--grad-ink-extra)' }
     };
 
     // #11: Service icons (emoji per service name keyword)
@@ -842,7 +842,7 @@
         const selectedCount = selectedServiceIds.size;
         const detail = document.getElementById('gradMastDetail');
         if (detail) detail.textContent = [openedQuote?.quoteNumber, graduationEventDate?.split('-').reverse().join('.') || 'Дата не вибрана',
-            graduationStartTime, formatDuration(totals.totalDuration), 'Дітей — ' + totals.kids].filter(Boolean).join(' · ');
+            graduationStartTime, formatDuration(totals.totalDuration), 'Дітей\u00a0—\u00a0' + totals.kids].filter(Boolean).join(' · ');
 
         const html = `
         <div class="grad-workspace">
@@ -987,7 +987,7 @@
                 </div>
                 <div class="grad-summary-item director-only">
                     <span class="grad-summary-label">📈 Дохід</span>
-                    <span class="grad-summary-value" style="color:#10B981">${formatPrice(totals.profit)}</span>
+                    <span class="grad-summary-value" style="color:var(--grad-good)">${formatPrice(totals.profit)}</span>
                 </div>
                 <div class="grad-summary-item director-only">
                     <span class="grad-summary-label">📉 Маржа</span>
@@ -997,7 +997,7 @@
                 ${canManageGraduationSettings() && canViewGraduationAnalytics() ? `
                 <div class="grad-summary-item creator-only">
                     <span class="grad-summary-label">💸 Відкат (10%)</span>
-                    <span class="grad-summary-value" style="color:#EF4444">${formatPrice(totals.kickback)}</span>
+                    <span class="grad-summary-value" style="color:var(--grad-bad)">${formatPrice(totals.kickback)}</span>
                 </div>
                 ` : ''}
             </div>
@@ -1585,7 +1585,7 @@
         // Totals row
         const totalCells = pkgs.map(pkg => {
             const total = calcPackageTotals(pkg).totalPerChild;
-            return `<td style="text-align:center;font-weight:800;color:#C9A84C">${formatPrice(total)}/дит</td>`;
+            return `<td style="text-align:center;font-weight:800;color:var(--grad-ink-main)">${formatPrice(total)}/дит</td>`;
         });
 
         const modal = document.getElementById('gradInfoModal');
@@ -1595,7 +1595,7 @@
         modalContent.innerHTML = `
         <div class="grad-modal-header">
             <h3>📊 Порівняння пакетів</h3>
-            <button class="grad-modal-close" onclick="document.getElementById('gradInfoModal').style.display='none'">&times;</button>
+            <button type="button" class="grad-modal-close" aria-label="Закрити" onclick="GradPage.closeInfoModal()">&times;</button>
         </div>
         <div class="grad-modal-body" style="overflow-x:auto">
             <table class="grad-compare-table">
@@ -1610,7 +1610,7 @@
                 </tfoot>
             </table>
         </div>`;
-        modal.style.display = 'flex';
+        openInfoModal('Порівняння пакетів');
     }
 
     function quoteOverview(q) {
@@ -1669,7 +1669,7 @@
                         ${q.customer ? `<span>${_esc(q.customer.name)}</span>` : ''}
                     </div>
                     ${renderQuoteStatus(q)}
-                    <div class="grad-quote-date">${new Date(q.createdAt).toLocaleDateString('uk-UA')}</div>
+                    <div class="grad-quote-date">Створено ${new Date(q.createdAt).toLocaleDateString('uk-UA')}</div>
                     <div class="grad-quote-actions">
                         ${canViewGraduationRevenue() ? `<button type="button" class="grad-btn grad-btn-sm" onclick="GradPage.loadQuote(${q.id})">Відкрити</button>` : ''}
                         ${q.status !== 'booked' && canExportGraduationData(true) ? `<button type="button" class="grad-btn grad-btn-sm" onclick="GradPage.viewProposal(${q.id})">Пропозиція</button>` : ''}
@@ -1685,11 +1685,11 @@
         filterQuotes(filterStatus);
     }
 
-    const QUOTE_STATUS_COLORS = { draft: '#9CA3AF', sent: '#3B82F6', approved: '#10B981', booked: '#C9A84C', cancelled: '#EF4444' };
+    const QUOTE_STATUS_COLORS = { draft: 'var(--grad-ink-extra)', sent: 'var(--grad-ink-game)', approved: 'var(--grad-good)', booked: 'var(--grad-ink-main)', cancelled: 'var(--grad-bad)' };
 
     /** «Заброньовано» comes only together with a booking; everything else a manager sets here. */
     function renderQuoteStatus(q) {
-        const color = `color:${QUOTE_STATUS_COLORS[q.status] || '#999'}`;
+        const color = `color:${QUOTE_STATUS_COLORS[q.status] || 'inherit'}`;
         if (quoteIsBooked(q)) {
             return `<div class="grad-quote-status" style="${color}">${_esc(quoteStatusLabel(q))} · ${_esc(quoteBookingText(q.booking))}</div>`;
         }
@@ -1822,7 +1822,7 @@
         }
 
         if (!quotes.some(q => String(q.id) === String(diplomaQuoteId))) {
-            diplomaQuoteId = quotes[0].id;
+            diplomaQuoteId = (quotes.find(q => q.status !== 'cancelled') || quotes[0]).id;
         }
 
         try {
@@ -2456,7 +2456,8 @@
             analyticsData = data;
         } catch (err) {
             if (!current()) return;
-            container.innerHTML = '<div class="grad-empty">Помилка завантаження аналітики</div>';
+            container.innerHTML = loadFailureHtml(err.unanswered || err.status !== 403
+                ? 'Не вдалося завантажити аналітику.' : err.message, 'GradPage.refresh()');
             return;
         }
 
@@ -2505,7 +2506,7 @@
             <div class="grad-popularity">
                 ${popularity.map(p => `
                 <div class="grad-pop-row">
-                    <span class="grad-pop-name">${p.serviceName}</span>
+                    <span class="grad-pop-name">${_esc(p.serviceName)}</span>
                     <div class="grad-pop-bar-container">
                         <div class="grad-pop-bar" style="width:${p.percentage}%"></div>
                     </div>
@@ -2541,8 +2542,8 @@
             <div class="grad-settings-grid">
                 ${Object.entries(settings).map(([key, s]) => `
                 <div class="grad-setting-item">
-                    <label>${_esc(s.label || key)}</label>
-                    <input type="number" value="${s.value}" step="0.01"
+                    <label for="gradSetting-${_esc(key)}">${_esc(s.label || key)}</label>
+                    <input type="number" id="gradSetting-${_esc(key)}" value="${s.value}" step="0.01"
                         data-key="${key}" onchange="GradPage.saveSetting(this)" style="font-size:16px">
                 </div>`).join('')}
             </div>
@@ -3514,7 +3515,7 @@
         modalContent2.innerHTML = `
         <div class="grad-modal-header">
             <h3 style="color:${colors.text}">${getServiceIcon(svc)} ${_esc(svc.name)}</h3>
-            <button class="grad-modal-close" onclick="document.getElementById('gradInfoModal').style.display='none'">&times;</button>
+            <button type="button" class="grad-modal-close" aria-label="Закрити" onclick="GradPage.closeInfoModal()">&times;</button>
         </div>
         <div class="grad-modal-body">
             <p class="grad-modal-desc">${_esc(svc.description) || 'Без опису'}</p>
@@ -3538,7 +3539,36 @@
             ` : ''}
         </div>`;
 
+        openInfoModal(svc.name);
+    }
+
+    let infoModalTrigger = null;
+
+    /** The window of a service or of a comparison: the focus goes in, stays in and returns to the button that opened it. */
+    function openInfoModal(title) {
+        const modal = document.getElementById('gradInfoModal');
+        infoModalTrigger = document.activeElement;
+        modal.setAttribute('aria-label', title);
         modal.style.display = 'flex';
+        modal.querySelector('.grad-modal-close').focus();
+    }
+
+    function closeInfoModal() {
+        const modal = document.getElementById('gradInfoModal');
+        if (!modal || modal.style.display !== 'flex') return;
+        modal.style.display = 'none';
+        if (infoModalTrigger?.isConnected) infoModalTrigger.focus();
+        infoModalTrigger = null;
+    }
+
+    function handleInfoModalKey(event) {
+        if (event.key === 'Escape') return closeInfoModal();
+        if (event.key !== 'Tab') return;
+        const stops = [...document.querySelectorAll('#gradInfoModal button')];
+        const [from, to] = event.shiftKey ? [stops[0], stops[stops.length - 1]] : [stops[stops.length - 1], stops[0]];
+        if (!from || document.activeElement !== from) return;
+        event.preventDefault();
+        to.focus();
     }
 
     async function editServicePrice(id) {
@@ -3558,7 +3588,7 @@
             services = await gradApi('GET', '/graduation/services');
             recalc();
             showNotification('Ціну оновлено', 'success');
-            document.getElementById('gradInfoModal').style.display = 'none';
+            closeInfoModal();
         } catch (err) {
             showNotification('Помилка оновлення ціни', 'error');
         }
@@ -3749,11 +3779,7 @@
             window.addEventListener(event, followGraduationAccess);
         }
 
-        document.addEventListener('keydown', (event) => {
-            if (event.key !== 'Escape') return;
-            const modal = document.getElementById('gradInfoModal');
-            if (modal) modal.style.display = 'none';
-        });
+        document.addEventListener('keydown', handleInfoModalKey);
 
         // Close customer dropdown on outside click
         document.addEventListener('click', (e) => {
@@ -3791,6 +3817,7 @@
         viewProposal,
         showInfo,
         editServicePrice,
+        closeInfoModal,
         saveSetting,
         resetPrices,
         filterQuotes,

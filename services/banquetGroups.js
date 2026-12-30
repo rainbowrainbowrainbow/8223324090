@@ -4672,7 +4672,7 @@ async function updateBanquetGraduation({
         const shared = ['date', 'customerId', ...(cleanBookingId === primaryId ? ['room', 'roomResourceId'] : [])].filter(key => Object.hasOwn(patch, key));
         if (shared.length) {
             throw graduationError(
-                'Дата й клієнт спільні для всього банкету. Змініть їх у формі банкету, випускний піде за нею.',
+                `${cleanBookingId === primaryId ? 'Дата, клієнт і кімната' : 'Дата й клієнт'} спільні для всього банкету. Змініть їх у формі банкету, випускний піде за нею.`,
                 'BANQUET_GRADUATION_SHARED_FIELD',
                 { bookingId: cleanBookingId, fields: shared }
             );

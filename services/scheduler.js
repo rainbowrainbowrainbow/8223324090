@@ -30,6 +30,7 @@ const { shouldTemplateRunOnDate } = require('./afishaRecurrence');
 const { formatAfishaBlock } = require('./templates');
 const { CLIENT_PINATA_FILLER_LABEL, isClientOwnedPinataFiller } = require('./pinataMode');
 const { createLogger } = require('../utils/logger');
+const { uahText } = require('../utils/financeAmounts');
 const { canViewBooking, getVisibleBookingScope } = require('./bookingVisibility');
 const { processMissedSlots } = require('./taskScheduling');
 const {
@@ -1035,7 +1036,7 @@ async function checkBirthdayGreetings() {
             if (customer.phone) text += ` · 📞 ${customer.phone}`;
             text += `\n`;
             if (customer.total_bookings > 0) {
-                text += `   📊 Візитів: ${customer.total_bookings} · Витрачено: ${customer.total_spent || 0} ₴\n`;
+                text += `   📊 Візитів: ${customer.total_bookings} · Витрачено: ${uahText(customer.total_spent)} ₴\n`;
             }
             text += `\n`;
         }
@@ -1146,7 +1147,7 @@ async function checkDormantCustomers() {
             const days = Math.floor((Date.now() - new Date(c.last_visit).getTime()) / (1000*60*60*24));
             text += `👤 <b>${c.name}</b> — ${days} днів\n`;
             if (c.phone) text += `   📞 ${c.phone}`;
-            text += ` · ${c.total_bookings} візит. · ${c.total_spent} ₴\n\n`;
+            text += ` · ${c.total_bookings} візит. · ${uahText(c.total_spent)} ₴\n\n`;
         }
         text += `💡 <i>Зателефонуйте або надішліть пропозицію!</i>`;
 

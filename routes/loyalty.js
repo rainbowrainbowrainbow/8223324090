@@ -366,7 +366,7 @@ router.get('/customers', requirePageCapability('/customers'), customerScope, asy
             : 'c.updated_at DESC NULLS LAST, c.id DESC';
 
         const result = await pool.query(
-            `SELECT c.*, lt.name AS tier_name, lt.discount_percent, lt.color AS tier_color
+            `SELECT c.*, c.total_spent::float8 AS total_spent, lt.name AS tier_name, lt.discount_percent, lt.color AS tier_color
              FROM customers c
              LEFT JOIN loyalty_tiers lt ON c.loyalty_tier_id = lt.id
              ${where}

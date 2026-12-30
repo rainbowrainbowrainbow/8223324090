@@ -501,7 +501,7 @@ function mapContextCustomer(row) {
     source: row.source,
     leadId: row.lead_id,
     totalBookings: row.total_bookings,
-    totalSpent: row.total_spent,
+    totalSpent: row.total_spent == null ? row.total_spent : Number(row.total_spent),
     lastVisit: row.last_visit,
   };
 }

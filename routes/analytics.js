@@ -8,6 +8,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
+const { addUah, averageUahSql, averageUah, uahText } = require('../utils/financeAmounts');
 
 const { requireAction } = require('../middleware/auth');
 const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
@@ -318,7 +319,7 @@ async function loadProductSalesData(query = {}, user = null, businessScope = nul
                 ${PRODUCT_SALES_CATEGORY_SQL} AS category,
                 COUNT(*)::int AS count,
                 COALESCE(SUM(COALESCE(b.price, 0)), 0)::float8 AS revenue,
-                ROUND(COALESCE(AVG(NULLIF(COALESCE(b.price, 0), 0)), 0))::int AS avg_price
+                ${averageUahSql('NULLIF(b.price, 0)')} AS avg_price
             FROM bookings b
             LEFT JOIN products p ON p.id = NULLIF(b.program_id, '')
             ${whereSql}
@@ -340,7 +341,7 @@ async function loadProductSalesData(query = {}, user = null, businessScope = nul
                 c.phone AS customer_phone,
                 b.room,
                 COALESCE(b.kids_count, 0)::int AS kids_count,
-                COALESCE(b.price, 0)::int AS price,
+                COALESCE(b.price, 0)::float8 AS price,
                 COALESCE(b.created_by, '') AS created_by
             FROM bookings b
             LEFT JOIN products p ON p.id = NULLIF(b.program_id, '')
@@ -355,11 +356,11 @@ async function loadProductSalesData(query = {}, user = null, businessScope = nul
     const details = detailResult.rows.map(normalizeProductSalesDetail);
     const totals = summary.reduce((acc, row) => {
         acc.count += row.count;
-        acc.revenue += row.revenue;
+        acc.revenue = addUah(acc.revenue, row.revenue);
         return acc;
     }, { count: 0, revenue: 0 });
     totals.programCount = summary.length;
-    totals.avgPrice = totals.count > 0 ? Math.round(totals.revenue / totals.count) : 0;
+    totals.avgPrice = averageUah(totals.revenue, totals.count);
 
     return {
         success: true,
@@ -411,7 +412,7 @@ function buildProductSalesCsv(data) {
         detailHeaders.map(csvCell).join(';'),
         ...data.details.map(row => [
             row.date, row.time, row.name, row.code, productSalesCategoryLabel(row.category), productSalesPartyName(row), row.room,
-            row.kidsCount, row.price, row.id, row.createdBy
+            row.kidsCount, uahText(row.price), row.id, row.createdBy
         ].map(csvCell).join(';'))
     ];
     return `\uFEFF${lines.join('\n')}`;
@@ -442,7 +443,9 @@ function styleProductSalesSheet(sheet, moneyColumns = []) {
         });
     });
     moneyColumns.forEach(key => {
-        sheet.getColumn(key).numFmt = '#,##0';
+        const column = sheet.getColumn(key);
+        const kopecks = column.values.some(value => typeof value === 'number' && !Number.isInteger(value));
+        column.numFmt = kopecks ? '#,##0.00' : '#,##0';
     });
 }
 
@@ -536,7 +539,7 @@ router.get('/overview', async (req, res) => {
                     COUNT(*)::int AS total,
                     COUNT(*) FILTER (WHERE b.status='confirmed')::int AS confirmed,
                     COUNT(*) FILTER (WHERE b.status='preliminary')::int AS preliminary,
-                    COALESCE(ROUND(AVG(b.price)), 0)::int AS avg_check
+                    ${averageUahSql('b.price')} AS avg_check
                 FROM bookings b WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
                 AND b.linked_to IS NULL AND b.status != 'cancelled'
                 AND ${bookingsCurrBusiness}
@@ -547,7 +550,7 @@ router.get('/overview', async (req, res) => {
                 SELECT
                     COALESCE(SUM(CASE WHEN b.status='confirmed' THEN b.price ELSE 0 END), 0)::float8 AS revenue,
                     COUNT(*)::int AS total,
-                    COALESCE(ROUND(AVG(b.price)), 0)::int AS avg_check
+                    ${averageUahSql('b.price')} AS avg_check
                 FROM bookings b WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
                 AND b.linked_to IS NULL AND b.status != 'cancelled'
                 AND ${bookingsPrevBusiness}
@@ -615,7 +618,7 @@ router.get('/overview', async (req, res) => {
                 income: moneyCurr.held, held: moneyCurr.held, otherIncome: moneyCurr.otherIncome,
                 received: moneyCurr.received, receivedCount: moneyCurr.receivedCount,
                 planned: moneyCurr.planned, plannedCount: moneyCurr.plannedCount,
-                expense: fc.expense, profit: moneyCurr.held - fc.expense,
+                expense: fc.expense, profit: addUah(moneyCurr.held, -fc.expense),
                 incomeCount: moneyCurr.heldCount, expenseCount: fc.expense_count,
                 incomeGrowth: growthPct(moneyCurr.held, moneyPrev.held),
                 receivedGrowth: growthPct(moneyCurr.received, moneyPrev.received),
@@ -930,7 +933,7 @@ router.get('/conversion', async (req, res) => {
                 COUNT(*)::int AS total_bookings,
                 COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed,
                 COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::float8 AS revenue,
-                COALESCE(ROUND(AVG(CASE WHEN b.status = 'confirmed' THEN b.price END)), 0)::int AS avg_check
+                ${averageUahSql("CASE WHEN b.status = 'confirmed' THEN b.price END")} AS avg_check
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
               AND b.created_by IS NOT NULL
@@ -1246,7 +1249,7 @@ router.get('/bookings', async (req, res) => {
             pool.query(`
                 SELECT COUNT(*)::int AS total,
                        COALESCE(SUM(b.price), 0)::float8 AS revenue,
-                       ROUND(COALESCE(AVG(b.price), 0))::int AS avg_check,
+                       ${averageUahSql('b.price')} AS avg_check,
                        COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed,
                        COUNT(*) FILTER (WHERE b.status = 'preliminary')::int AS preliminary
                 FROM bookings b WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date AND b.date::date <= $2::date
@@ -1338,7 +1341,7 @@ router.get('/revenue', async (req, res) => {
             `, totalsParams),
             pool.query(`
                 SELECT fc.name AS category, fc.type, fc.icon, fc.color,
-                       COUNT(*)::float8 AS count, COALESCE(SUM(ft.amount), 0)::float8 AS total
+                       COUNT(*)::int AS count, COALESCE(SUM(ft.amount), 0)::float8 AS total
                 FROM finance_transactions ft
                 LEFT JOIN finance_categories fc ON ft.category_id = fc.id
                 WHERE ft.date::date >= $1::date AND ft.date::date <= $2::date
@@ -1359,7 +1362,7 @@ router.get('/revenue', async (req, res) => {
         const data = {
             from, to,
             businessScope: businessScopeMeta(businessScope),
-            totals: { totalIncome: t.total_income, totalExpense: t.total_expense, profit: t.total_income - t.total_expense },
+            totals: { totalIncome: t.total_income, totalExpense: t.total_expense, profit: addUah(t.total_income, -t.total_expense) },
             byCategory: byCategoryR.rows,
             monthly: monthlyR.rows
         };

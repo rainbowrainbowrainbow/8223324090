@@ -1,5 +1,7 @@
 'use strict';
 
+const { uahDecimalToMinorUnits } = require('./payments/money');
+
 // Read-only canonical reference verification. It does not register actual evidence or post to finance.
 const MAX_DB_AMOUNT = 9223372036854775807n;
 const TYPES = new Set(['booking', 'education_attendance', 'payroll_installment', 'payment_order', 'payment_refund']);
@@ -31,7 +33,7 @@ function normalizeRequest(raw = {}) {
 
 const QUERIES = {
     booking: `SELECT id::text AS id, COALESCE(business_context, 'event_genix') AS business_context,
-                     price::text AS amount_uah, status::text AS status
+                     ROUND(price::numeric, 2)::text AS amount_uah, status::text AS status
                 FROM bookings WHERE id=$1`,
     education_attendance: `SELECT ea.id::text AS id, ea.business_context, ea.booking_id, ea.status::text AS status
                              FROM education_attendance ea JOIN bookings b ON b.id=ea.booking_id
@@ -65,7 +67,7 @@ async function previewCanonicalSource(db, businessContext, raw) {
             verifiedFields: [], amountMatches: null, reason: 'Source not found in this business', postingAllowed: false };
     }
     let amountMinor = row.amount_minor === undefined ? null : row.amount_minor;
-    if (row.amount_uah !== undefined && row.amount_uah !== null) amountMinor = (BigInt(row.amount_uah) * 100n).toString();
+    if (row.amount_uah !== undefined && row.amount_uah !== null) amountMinor = uahDecimalToMinorUnits(row.amount_uah).toString();
     if (request.type === 'payment_refund' && amountMinor !== null) amountMinor = (-BigInt(amountMinor)).toString();
     const amountMatches = request.expectedAmountMinor === null ? null : amountMinor === request.expectedAmountMinor;
     const referenceValid = (amountMatches === true || request.type === 'education_attendance') &&

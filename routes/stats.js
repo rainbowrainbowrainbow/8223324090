@@ -12,6 +12,7 @@ const { requireAction } = require('../middleware/auth');
 const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { businessBookingSql } = require('../services/financeQaReadScope');
+const { averageUahSql } = require('../utils/financeAmounts');
 const {
     resolveBusinessScope,
     requireBusinessScope,
@@ -232,12 +233,12 @@ router.get('/revenue', async (req, res) => {
         // Totals for current period
         const totalsResult = await pool.query(`
             SELECT
-                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS confirmed_revenue,
-                COALESCE(SUM(b.price), 0)::int AS total_revenue,
+                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::float8 AS confirmed_revenue,
+                COALESCE(SUM(b.price), 0)::float8 AS total_revenue,
                 COUNT(*)::int AS total_count,
                 COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed_count,
                 COUNT(*) FILTER (WHERE b.status = 'preliminary')::int AS preliminary_count,
-                COALESCE(ROUND(AVG(b.price)), 0)::int AS avg_price
+                ${averageUahSql('b.price')} AS avg_price
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
               AND b.linked_to IS NULL
@@ -254,10 +255,10 @@ router.get('/revenue', async (req, res) => {
         const prevScope = getVisibleBookingScope(req.user, prevParams, 'b');
         const prevResult = await pool.query(`
             SELECT
-                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS confirmed_revenue,
-                COALESCE(SUM(b.price), 0)::int AS total_revenue,
+                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::float8 AS confirmed_revenue,
+                COALESCE(SUM(b.price), 0)::float8 AS total_revenue,
                 COUNT(*)::int AS total_count,
-                COALESCE(ROUND(AVG(b.price)), 0)::int AS avg_price
+                ${averageUahSql('b.price')} AS avg_price
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
               AND b.linked_to IS NULL
@@ -274,8 +275,8 @@ router.get('/revenue', async (req, res) => {
         // Daily breakdown
         const dailyResult = await pool.query(`
             SELECT b.date,
-                COALESCE(SUM(b.price), 0)::int AS revenue,
-                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS confirmed_revenue,
+                COALESCE(SUM(b.price), 0)::float8 AS revenue,
+                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::float8 AS confirmed_revenue,
                 COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed_count,
                 COUNT(*)::int AS count
             FROM bookings b
@@ -355,7 +356,7 @@ router.get('/programs', async (req, res) => {
         const byCountResult = await pool.query(`
             SELECT b.program_id, b.program_name, b.category,
                 COUNT(*)::int AS count,
-                COALESCE(SUM(b.price), 0)::int AS revenue
+                COALESCE(SUM(b.price), 0)::float8 AS revenue
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
               AND b.linked_to IS NULL
@@ -374,7 +375,7 @@ router.get('/programs', async (req, res) => {
         const byRevenueResult = await pool.query(`
             SELECT b.program_id, b.program_name, b.category,
                 COUNT(*)::int AS count,
-                COALESCE(SUM(b.price), 0)::int AS revenue
+                COALESCE(SUM(b.price), 0)::float8 AS revenue
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
               AND b.linked_to IS NULL
@@ -393,7 +394,7 @@ router.get('/programs', async (req, res) => {
         const byCategoryResult = await pool.query(`
             SELECT b.category,
                 COUNT(*)::int AS count,
-                COALESCE(SUM(b.price), 0)::int AS revenue,
+                COALESCE(SUM(b.price), 0)::float8 AS revenue,
                 ROUND(COUNT(*)::numeric / NULLIF(SUM(COUNT(*)) OVER(), 0) * 100, 1) AS pct
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
@@ -463,7 +464,7 @@ router.get('/load', async (req, res) => {
             SELECT
                 EXTRACT(ISODOW FROM b.date::date)::int AS day_num,
                 COUNT(*)::int AS count,
-                COALESCE(SUM(b.price), 0)::int AS revenue
+                COALESCE(SUM(b.price), 0)::float8 AS revenue
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
               AND b.linked_to IS NULL AND b.status = 'confirmed'
@@ -601,9 +602,9 @@ router.get('/trends', async (req, res) => {
         // Current period
         const currentResult = await pool.query(`
             SELECT
-                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS revenue,
+                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::float8 AS revenue,
                 COUNT(*)::int AS count,
-                COALESCE(ROUND(AVG(b.price)), 0)::int AS average
+                ${averageUahSql('b.price')} AS average
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
               AND b.linked_to IS NULL
@@ -618,9 +619,9 @@ router.get('/trends', async (req, res) => {
         // Previous period
         const prevResult = await pool.query(`
             SELECT
-                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::int AS revenue,
+                COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::float8 AS revenue,
                 COUNT(*)::int AS count,
-                COALESCE(ROUND(AVG(b.price)), 0)::int AS average
+                ${averageUahSql('b.price')} AS average
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
               AND b.linked_to IS NULL
@@ -692,7 +693,7 @@ router.get('/forecast', async (req, res) => {
                 EXTRACT(ISODOW FROM date::date)::int AS dow,
                 ROUND(AVG(day_count), 1)::float AS avg_bookings,
                 MAX(day_count)::int AS peak_bookings,
-                ROUND(AVG(day_revenue))::int AS avg_revenue
+                ${averageUahSql('day_revenue')} AS avg_revenue
             FROM (
                 SELECT b.date, COUNT(*) AS day_count, COALESCE(SUM(b.price), 0) AS day_revenue
                 FROM bookings b
@@ -732,7 +733,7 @@ router.get('/forecast', async (req, res) => {
             SELECT
                 EXTRACT(WEEK FROM b.date::date)::int AS week_num,
                 COUNT(*)::int AS bookings,
-                COALESCE(SUM(b.price), 0)::int AS revenue
+                COALESCE(SUM(b.price), 0)::float8 AS revenue
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date < $2
               AND b.linked_to IS NULL AND b.status = 'confirmed'

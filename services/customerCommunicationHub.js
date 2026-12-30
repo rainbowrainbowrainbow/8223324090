@@ -33,7 +33,7 @@ function mapCustomer(row) {
         source: row.source || null,
         leadId: row.lead_id || null,
         totalBookings: row.total_bookings || 0,
-        totalSpent: row.total_spent || 0,
+        totalSpent: Number(row.total_spent) || 0,
         firstVisit: row.first_visit || null,
         lastVisit: row.last_visit || null,
         createdAt: row.created_at || null,
@@ -78,7 +78,7 @@ function mapBooking(row) {
         programCode: row.program_code || null,
         label: row.label || null,
         room: row.room || null,
-        price: row.price || null,
+        price: Number(row.price) || null,
         customerId: row.customer_id || null
     };
 }

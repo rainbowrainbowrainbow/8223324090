@@ -2,6 +2,7 @@
 
 const { DEFAULT_BUSINESS_CONTEXT, normalizeBusinessContextList } = require('./businessContext');
 const { confirmedDepositSql } = require('./depositMoneyState');
+const { addUah } = require('../utils/financeAmounts');
 const { businessBookingIdSql, businessBookingSql } = require('./financeQaReadScope');
 
 /*
@@ -79,8 +80,6 @@ function receivedMovementsSql(ref) {
         WHERE r.money_refund_status = 'refunded' AND ${realOrderSql}`;
 }
 
-// Sum only already normalized monetary fields, keeping whole kopecks between additions.
-const addUah = (x, y) => (Math.round(x * 100) + Math.round(y * 100)) / 100;
 const hryvnias = minor => Math.round(Number(minor || 0)) / 100;
 
 /** Received money of a period, by day and by payment method. */
@@ -170,7 +169,7 @@ async function readMoneySummary(client, period) {
     };
     for (const row of held.daily) day(row.date).held = addUah(day(row.date).held, row.total);
     for (const row of other.daily) day(row.date).held = addUah(day(row.date).held, row.total);
-    for (const row of received.daily) day(row.date).received += row.total;
+    for (const row of received.daily) day(row.date).received = addUah(day(row.date).received, row.total);
     return {
         held: addUah(held.total, other.total),
         heldCount: held.count + other.count,

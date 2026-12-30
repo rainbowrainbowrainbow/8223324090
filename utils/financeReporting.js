@@ -1,5 +1,7 @@
 'use strict';
 
+const { addUah, averageUah } = require('./financeAmounts');
+
 const DAY_MS = 86400000;
 
 function shiftCalendarDate(date, days) {
@@ -68,9 +70,8 @@ function buildForecastSummary(rows, period) {
                 week[field] += row[field];
                 totals[totalField] += row[field];
             } else {
-                const minor = Math.round(100 * row[field]);
-                week[field] = (Math.round(100 * week[field]) + minor) / 100;
-                totals[totalField] = (Math.round(100 * totals[totalField]) + minor) / 100;
+                week[field] = addUah(week[field], row[field]);
+                totals[totalField] = addUah(totals[totalField], row[field]);
             }
         }
         daily.push(row);
@@ -85,12 +86,12 @@ function buildHistoricalAverage(rows, period) {
         const date = shiftCalendarDate(period.from, day);
         const weekday = weekdays[new Date(`${date}T00:00:00Z`).getUTCDay()];
         const row = byDate.get(date) || {};
-        weekday.revenue += Number(row.expected_revenue || 0);
+        weekday.revenue = addUah(weekday.revenue, row.expected_revenue);
         weekday.count += Number(row.booking_count || 0);
         weekday.calendar_day_count++;
     }
     return weekdays.map(row => ({ dow: row.dow,
-        avg_revenue: Math.round(row.revenue / row.calendar_day_count),
+        avg_revenue: averageUah(row.revenue, row.calendar_day_count),
         avg_count: Math.round(row.count / row.calendar_day_count * 100) / 100,
         calendar_day_count: row.calendar_day_count }));
 }

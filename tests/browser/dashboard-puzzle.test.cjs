@@ -126,6 +126,18 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             assert.deepEqual(await cutsOnAllScreens(page), []);
         });
 
+        test('the block of a short shift says only what fits in it', async t => {
+            const crm = createCrm({ role: 'creator' });
+            const [group] = crm.answers.staff_today.groups;
+            const unseen = group.now.find(person => person.id === 2); // «без позначки приходу», the longest words
+            group.later = [1, 2, 3, 4, 5].map(hours => ({ ...unseen, name: `Зміна ${hours} год`, shift_start: '15:00', shift_end: `${15 + hours}:00` }));
+            crm.save([{ id: 'own-wide', name: 'Широка', cards: [{ type: 'staff_today', size: 'x' }] }, { id: 'own-large', name: 'Велика', cards: [{ type: 'staff_today' }, { type: 'tasks' }] }]);
+            for (const gadget of ['tablet', 'tabletUpright', 'zoomed']) {
+                const { page } = await open(t, { gadget, crm, calm: true });
+                assert.deepEqual(await cutsOnAllScreens(page), []);
+            }
+        });
+
         test('tabs, arrows, keys and a swipe turn the screens; what is not on the screen is out of reach', async t => {
             const { page } = await open(t, { gadget: 'phone' });
             const place = () => page.textContent('[data-part="place"]');
@@ -163,6 +175,38 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await until('the first screen is in its place', () => page.$eval('.pz-screens', box => box.scrollLeft < 1));
             await page.waitForTimeout(250);
             assert.equal(await page.textContent('[data-part="place"]'), 'Огляд, екран 1 із 3');
+        });
+
+        test('only a person turns the screens: what the browser moves by itself goes back, and the last tap wins', async t => {
+            const { page } = await open(t, { gadget: 'phone' });
+            await page.click(key('next'));
+            await turned(page);
+            await page.$eval('.pz-screens', box => box.scrollTo({ left: 0, behavior: 'instant' }));
+            await turned(page);
+            assert.equal(await page.textContent('[data-part="place"]'), 'Огляд, екран 2 із 3');
+            await page.evaluate(() => ['next', 'back'].forEach(name => document.querySelector(`[data-key="${name}"]`).click()));
+            await page.waitForTimeout(700);
+            await turned(page);
+            assert.equal(await page.textContent('[data-part="place"]'), 'Огляд, екран 2 із 3');
+        });
+
+        test('while the server compares the set, the page neither complains nor rearranges itself', async t => {
+            const { page, crm } = await open(t, { gadget: 'phone' });
+            await page.route('**/api/dashboard/pages', async route => { await new Promise(resolve => { setTimeout(resolve, 400); }); await route.fallback(); });
+            await page.addInitScript(() => {
+                window.seen = new Set();
+                const look = () => {
+                    const box = document.querySelector('.pz-screens');
+                    if (box?.children.length) window.seen.add(`${box.children.length} screens ${document.querySelector('.pz-notice').innerText}`.trim());
+                    requestAnimationFrame(look);
+                };
+                requestAnimationFrame(look);
+            });
+            crm.asked.length = 0;
+            await page.reload();
+            await until('the server is asked', () => crm.asked.includes('GET /api/dashboard/pages'));
+            await page.waitForTimeout(300);
+            assert.deepEqual(await page.evaluate(() => [...window.seen].map(words => words.replace(/\d+/, 'N'))), ['N screens']);
         });
 
         test('«Назад» from a list and a reload return to the same screen', async t => {
@@ -478,6 +522,9 @@ function findCuts() {
         for (const text of content.querySelectorAll('.pz-title, .pz-number *, .pz-row-title, .pz-rows small, .pz-week *, .pz-stages span, .pz-lines b, .pz-lines i span, .pz-message *')) {
             if (!text.getClientRects().length || getComputedStyle(text).display === 'inline') continue;
             if (text.scrollWidth > text.clientWidth + 1 || text.scrollHeight > text.clientHeight + 2) say(`«${text.textContent.trim()}» is cut`);
+        }
+        for (const words of content.querySelectorAll('.pz-lines i > span')) {
+            if (box(words).height > box(words.parentElement).height) say(`«${words.textContent}» is higher than its block`);
         }
         for (const list of content.querySelectorAll('[data-fit]')) {
             if ([...list.children].some(row => !row.hidden && box(row).bottom > box(list).bottom + 1)) say('a row is cut');

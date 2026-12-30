@@ -39,7 +39,7 @@ function openPage(t, answers, { available = true } = {}) {
     w.HTMLDialogElement.prototype.close = function () { this.open = false; };
     Object.assign(w, {
         getAuthHeaders: () => ({}), handleAuthError: () => false, canAccess: () => true, loadWarehouseContractors: async () => {}, openProcDetail: () => {},
-        showNotification: (text, kind) => state.notices.push([kind, text]), customConfirm: async () => true,
+        showNotification: (text, kind) => state.notices.push([kind, text]), confirmModal: async () => true,
         getLegacyBusinessSurfaceAvailability: () => ({ available: state.available, message: state.available ? null : 'Доступ ще перевіряємо.' }),
         getLegacyBusinessSurfaceContextKey: () => state.context + state.available,
         syncWarehouseLegacyActions: () => ({ available: state.available }),

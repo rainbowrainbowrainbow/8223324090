@@ -226,6 +226,7 @@ const MODES = {
     'supplier-offers': ['tests/integration/supplier-offers.integration.test.js'],
     'procurement-borders': ['tests/integration/procurement-company-borders.integration.test.js'],
     'suppliers-browser': ['tests/browser/suppliers-actual-app.js'],
+    'procurement-browser': ['tests/browser/procurement-actual-app.js'],
     'schedule-wishes-browser': ['tests/browser/schedule-wishes-actual-app.js'],
     'chat-daily': ['tests/integration/chat-daily-cards.integration.test.js'],
     'chat-daily-browser': ['tests/browser/chat-daily-cards-actual-app.js'],

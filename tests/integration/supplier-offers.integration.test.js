@@ -63,6 +63,11 @@ test('suppliers: prices, needs and comparison', { skip: !enabled }, async t => {
         const presses = await Promise.all([1, 2, 3].map(() => price(manager, other.id, { requestKey: 'one-press-of-the-button' })));
         assert.deepEqual(presses.map(answer => answer.status).sort(), [200, 200, 201]);
         assert.equal(await count('supplier_offers WHERE contractor_id = $1', [other.id]), 1);
+        // The answer was lost and the person corrected the price in the same form: it is not swallowed.
+        const corrected = await price(manager, other.id, { requestKey: 'one-press-of-the-button', unitPrice: '31' });
+        assert.deepEqual([corrected.status, corrected.data.code], [409, 'offer_saved']);
+        assert.equal((await price(manager, other.id, { requestKey: 'one-press-of-the-button', unitPrice: '29,00', deliveryPrice: '100.0' })).status, 200, 'the same price written another way');
+        assert.equal(await count('supplier_offers WHERE contractor_id = $1', [other.id]), 1);
         for (const person of [admin, reception, animator]) {
             assert.equal((await price(person, other.id, {})).status, 403, person.role);
             assert.equal((await api(person, 'GET', `/api/contractors/${other.id}/offers/1/history`)).status, 403, person.role);

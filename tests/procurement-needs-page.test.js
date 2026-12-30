@@ -122,6 +122,7 @@ test('sums are neither asked nor sent without the right, a failed comparison is 
     const { w, state, settle, el } = page(t, (url, options) => {
         if (url.includes('/compare')) return { status: 503, body: {} };
         if (options.method === 'PUT') return { status: 200, body: { success: true, need: need({ budgetAmount: undefined, version: 2 }), rights } };
+        if (url.endsWith('/procurement/needs')) return { status: 200, body: { success: true, needs: [need()], categories: { consumable: 'Витратні матеріали' }, rights } };
         return url.includes('/needs/3') ? { status: 200, body: { success: true, need: need(), rights } } : null;
     });
     await settle();
@@ -129,7 +130,7 @@ test('sums are neither asked nor sent without the right, a failed comparison is 
     await settle();
     assert.equal(state.calls.some(([, url]) => url.includes('/compare')), false);
     assert.match(el('needBody').textContent, /Порівняння цін бачать ті, кому відкрито суми/);
-    w.ProcurementNeeds.openForm({ need: w.ProcurementNeeds.current() });
+    await w.ProcurementNeeds.openForm({ need: w.ProcurementNeeds.current() });
     assert.equal(el('nf-budget-field').hidden, true);
     el('nf-quantity').value = '45';
     el('needForm').dispatchEvent(new w.Event('submit', { cancelable: true }));
@@ -150,7 +151,7 @@ test('a late answer about another item does not fill the form', async t => {
     const { w, settle, el } = page(t, url => (url.includes('/warehouse?') ? { status: 200, body: { success: true, items } }
         : url.includes('/stock/1') ? new Promise(done => { release = () => done(facts('Капці дитячі', 77)); }) : url.includes('/stock/2') ? facts('Капці дорослі', 12) : null));
     await settle();
-    w.ProcurementNeeds.openForm({ title: 'капці' });
+    await w.ProcurementNeeds.openForm({ title: 'капці' });
     await settle();
     const picks = () => Array.from(el('nf-stock').querySelectorAll('.sup-picks button'));
     assert.equal(picks().length, 2, 'two kinds of slippers: the person chooses');

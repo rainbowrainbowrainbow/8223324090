@@ -99,7 +99,7 @@
 
     async function withdraw(offer) {
         const card = page().current();
-        if (!await root.customConfirm(`Ціну «${offer.title}» буде прибрано з порівняння. В історії вона лишиться.`, 'Більше не продають?', 'Прибрати')) return;
+        if (!await root.confirmModal(`Прибрати ціну «${offer.title}» з порівняння? В історії вона лишиться.`, { okText: 'Прибрати' })) return;
         const answer = await page().request(`/contractors/${card.id}/offers/${offer.id}/withdraw`, { method: 'POST', body: {} });
         if (page().current()?.id !== card.id) return;
         if (answer.ok) { page().showCard(answer.data); root.showNotification('Ціну прибрано', 'success'); return; }

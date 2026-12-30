@@ -95,6 +95,22 @@ async function loadOffer(db, contractorId, offerId, { lock = false } = {}) {
 }
 
 const requestKeyOf = body => (typeof body.requestKey === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(body.requestKey) ? body.requestKey : null);
+const sameValue = (saved, sent) => (saved === null || sent === null || !/^\d+(\.\d+)?$/.test(sent) ? saved === sent || String(saved) === String(sent) : Number(saved) === Number(sent));
+
+/** The first try of the same form, if it reached the base. A different price under the same key is not swallowed: the person is told. */
+async function savedBefore(client, contractorId, requestKey, body) {
+    const { rows: [saved] } = await client.query(`SELECT ${SELECT} ${FROM} WHERE o.contractor_id = $1 AND o.request_key = $2`, [contractorId, requestKey]);
+    if (!saved) return null;
+    const sent = { unit_price: body.unitPrice, delivery_price: body.deliveryPrice, pack_size: body.packSize, min_order_quantity: body.minOrderQuantity, currency: body.currency };
+    const changed = Object.entries(sent).some(([column, value]) => {
+        if (value === undefined || (value === '' && column !== 'delivery_price')) return false;
+        return !sameValue(saved[column], value === '' || value === null ? null : String(value).trim().replace(',', '.'));
+    });
+    if (changed) {
+        throw new SupplierError(409, 'offer_saved', 'Ціну вже збережено з першої спроби. Закрийте вікно, перевірте її в картці й оновіть, якщо треба.');
+    }
+    return { id: Number(saved.id), repeated: true };
+}
 
 /**
  * Add a price, or replace the one in `previousOfferId`. The caller holds the contractor row (cards.lockContractor), so two
@@ -102,10 +118,8 @@ const requestKeyOf = body => (typeof body.requestKey === 'string' && /^[A-Za-z0-
  */
 async function addOffer(client, { contractorId, body = {}, actor }) {
     const requestKey = requestKeyOf(body);
-    if (requestKey) {
-        const { rows } = await client.query('SELECT id FROM supplier_offers WHERE contractor_id = $1 AND request_key = $2', [contractorId, requestKey]);
-        if (rows.length) return { id: Number(rows[0].id), repeated: true };
-    }
+    const before = requestKey && await savedBefore(client, contractorId, requestKey, body);
+    if (before) return before;
     const today = getKyivDateStr();
     const previous = body.previousOfferId ? await loadOffer(client, contractorId, body.previousOfferId, { lock: true }) : null;
     if (previous?.closed_at) throw new SupplierError(409, 'offer_changed', 'Цю ціну вже замінили або прибрали. Оновіть картку, щоб побачити чинну.');

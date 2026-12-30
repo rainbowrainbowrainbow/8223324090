@@ -40,9 +40,38 @@ Rules of saving:
 6. A responsible person is an active account that works in Park now. When the person leaves, the card says so.
 7. Sums (`minOrderAmount`, `lastPrice`, totals) are absent for people without `view_revenue`; the form then does not send them.
 
+## Stage 3. Prices, needs, comparison
+
+**A price** (`supplier_offers`, 559) is a version that is never rewritten: a trigger refuses a change of a saved row, «Оновити ціну» closes it and
+adds the next one with a link to it. A price has a day of the check and a source (a link, or who named it); without them it is not saved.
+
+- It may be used until its own «діє до», otherwise 30 days after the check, 7 days for food (`policy.js`). After that it is shown as old and
+  cannot be the advice.
+- «Є в наявності», the delivery and the term are «невідомо» when nobody asked. Unknown is never counted as zero.
+- One opened form has one `requestKey`: a second press or a repeated try finds the saved price; other numbers under the same key answer 409 `offer_saved`.
+
+**A need** (`procurement_needs`, `procurement_need_sources`, 560) is what has to be bought, by which day and for how much at most.
+
+- One open need per item: the next report of the same shortage joins it. The count to buy is not added up; the last counted rest, the earliest day
+  and «терміново» are taken over, and every report stays in the list with its author.
+- Sources: by hand, a stock row (🛒), a chat message (only its number is stored; the text is read from the chat for those who may read it), an agent.
+- The warehouse facts are counted at every opening: on the shelf by the records, on the way (only orders that have a day and arrive in time), given out in 7
+  days, «бракує» = minimum − shelf − on the way. A counted rest that differs from the records is a warning: count first, then order.
+- `expectedVersion` on every change: another tab gets 409 `need_changed`.
+
+**The comparison** (`compare.js`, exact kopecks in `money.js`): whole packs, not less than the minimum; goods + delivery + commission + tax + other payments.
+Offers match by the stock item, or by the same code and unit; other goods and services by the category. «Дешевше» and «Швидше» change the order.
+
+| Hard reason: cannot be ordered | Soft reason: a person may choose it and writes why |
+|---|---|
+| archived, suspended or not verified supplier; old price; another unit; a currency without a rate; unknown delivery | over the budget; later than needed or unknown term; not enough in stock; below the minimum sum |
+
+API: `POST /api/contractors/:id/offers`, `…/offers/:offerId/withdraw`, `GET …/offers/:offerId/history`; `/api/procurement/needs` (`GET`, `POST`,
+`GET|PUT /:id`, `POST /:id/close`, `GET /:id/compare`, `GET /stock/:stockItemId`). Addresses: `/warehouse#needs/<id>`, `/warehouse#procurement/<id>`.
+
 ## Who may do what
 
-| | See the directory | Edit cards | See prices | Verify, approve |
+| | See the directory and needs | Edit cards, open needs | See and add prices, compare | Verify, approve |
 |---|---|---|---|---|
 | creator, director | yes | yes | yes | yes |
 | vice director, senior manager, manager, accountant | yes | yes | yes | no |
@@ -53,5 +82,5 @@ Rules of saving:
 
 ## Tests
 
-- `npm run test:integration:suppliers` (disposable PostgreSQL), `npm run test:browser:suppliers` (real app and clicks, 320–1440, both themes),
-  `tests/suppliers-page.test.js`.
+- `npm run test:integration:suppliers` (disposable PostgreSQL); `npm run test:browser:suppliers` and `npm run test:browser:procurement` (real app
+  and clicks, 320–1440, both themes); `tests/suppliers-page.test.js`, `tests/suppliers-compare.test.js`, `tests/procurement-needs-page.test.js`.

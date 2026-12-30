@@ -168,7 +168,7 @@
         if (!item.stockItems.length) return '';
         return '<ul class="sup-items">' + item.stockItems.map(function (stock) {
             return '<li><span><b>' + esc(stock.name) + '</b>' + (stock.isActive ? '' : ' <span class="sup-sub">в архіві</span>') +
-                '<span class="sup-sub">' + esc(['на складі ' + stock.quantity + ' ' + (stock.unit || 'шт'), stock.locationName,
+                '<span class="sup-sub">' + esc(['на складі ' + amount(stock.quantity, stock.unit || 'шт'), stock.locationName,
                 stock.supplierSku && 'артикул ' + stock.supplierSku].filter(Boolean).join(' · ')) + '</span>' +
                 (stock.primaryConflict ? '<span class="sup-warn">Основним позначено ще одного постачальника цієї позиції.</span>' : '') + '</span>' +
                 '<span class="sup-price">' + (stock.lastPrice !== null && stock.lastPrice !== undefined && stock.lastPrice !== ''
@@ -457,7 +457,7 @@
     }
 
     async function setArchive(restore) {
-        if (!restore && !await root.customConfirm('Картку «' + card.name + '» буде приховано з довідника. Історія закупівель лишиться, картку можна повернути.', 'Перенести в архів?', 'В архів')) return;
+        if (!restore && !await root.confirmModal('Перенести в архів картку «' + card.name + '»? Її не буде в довіднику, історія закупівель лишиться, картку можна повернути.', { okText: 'В архів' })) return;
         if (!card) return;
         var answer = await request('/contractors/' + card.id, { method: 'PUT', body: { is_active: restore, supplier: { expectedRevision: card.revision } } });
         if (!answer.ok) {

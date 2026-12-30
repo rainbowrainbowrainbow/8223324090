@@ -73,7 +73,7 @@ test('warehouse denies opening and submitting both legacy forms without requests
         w.document.getElementById('cf-name').value = 'Synthetic draft';
         w.document.getElementById('pf-title').value = 'Synthetic list';
         w.syncWarehouseLegacyActions();
-        assert.equal(w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 4);
+        assert.equal(w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 5);
         w.openContractorForm();
         w.openProcForm();
         await w.saveContractor();
@@ -104,7 +104,7 @@ test('compatible warehouse forms save normally and a fresh server denial disable
         await w.saveContractor();
         await w.saveContractor();
         assert.equal(deniedCalls, 1);
-        assert.equal(w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 4);
+        assert.equal(w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 5);
         assert.equal(w.document.getElementById('cf-name').value, 'Retained after denial');
     } finally { h.close(); }
 });
@@ -119,7 +119,7 @@ test('warehouse ignores a stale list response after changing business', async ()
         pending.resolve({ contractors: [{ id: 1, name: 'Stale private contractor' }] });
         await request;
         assert.doesNotMatch(h.w.document.getElementById('contractorCards').textContent, /Stale private/);
-        assert.equal(h.w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 4);
+        assert.equal(h.w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 5);
     } finally { h.close(); }
 });
 

@@ -118,6 +118,10 @@ function canViewProcurementRevenue() {
     return typeof canAccess === 'function' && canAccess('view_revenue');
 }
 
+function canOpenProcurementNeeds() {
+    return typeof canAccess === 'function' && canAccess('warehouse.procurement.manage');
+}
+
 function guardProcurementRevenueMutation() {
     if (canViewProcurementRevenue()) return true;
     showNotification(
@@ -130,7 +134,7 @@ function guardProcurementRevenueMutation() {
 function syncProcurementRevenueMutationUi(root = document) {
     if (canViewProcurementRevenue()) return;
     root.querySelectorAll(
-        '[onclick^="createProcurementFromStockItem("], [onclick^="receiveProcItem("], '
+        '[onclick^="receiveProcItem("], '
         + '[onclick^="createKitchenDemandProcurement("], [onchange^="toggleProcItem("], '
         + '[onclick^="removeProcItem("]'
     ).forEach(button => {
@@ -153,6 +157,8 @@ async function initPage() {
     }
 
     AppState.currentUser = user;
+    // A link from a chat, a task or a notification opens this page directly, without the rights that another page has loaded.
+    if (typeof requireActionPermissions === 'function' && !await requireActionPermissions(user)) return;
     const _userEl = document.getElementById('currentUser'); if (_userEl) _userEl.textContent = user.name;
     if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
     else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
@@ -503,6 +509,7 @@ function renderStock() {
         return;
     }
     empty.style.display = 'none';
+    const canBuy = canManage && canOpenProcurementNeeds();
 
     // Desktop table
     tbody.innerHTML = filtered.map(item => {
@@ -514,7 +521,7 @@ function renderStock() {
                 <button class="wh-btn danger" onclick="openUseModal(${item.id})" title="Списати">−</button>
                 <button class="wh-btn restock" onclick="openRestockModal(${item.id})" title="Поповнити">+</button>
                 <button class="wh-btn" onclick="openTransferModal(${item.id})" title="Перемістити">⇄</button>
-                <button class="wh-btn" onclick="createProcurementFromStockItem(${item.id})" title="Створити закупку">🛒</button>
+                ${canBuy ? `<button class="wh-btn" onclick="openNeedFromStockItem(${item.id})" title="Треба купити" aria-label="Треба купити">🛒</button>` : ''}
                 <button class="wh-btn" onclick="openMovementModal(${item.id})" title="Історія руху">↺</button>
                 <button class="wh-btn" onclick="openItemForm(${item.id})" title="Редагувати">✏️</button>
                 <button class="wh-btn danger" onclick="deleteItem(${item.id})" title="Видалити">🗑</button>
@@ -572,7 +579,7 @@ function renderStock() {
                     <button class="wh-btn danger" onclick="openUseModal(${item.id})" title="Списати">−</button>
                     <button class="wh-btn restock" onclick="openRestockModal(${item.id})" title="Поповнити">+</button>
                     ${canManage ? `<button class="wh-btn" onclick="openTransferModal(${item.id})" title="Перемістити">⇄</button>` : ''}
-                    ${canManage ? `<button class="wh-btn" onclick="createProcurementFromStockItem(${item.id})" title="Створити закупівлю">🛒</button>` : ''}
+                    ${canBuy ? `<button class="wh-btn" onclick="openNeedFromStockItem(${item.id})" title="Треба купити" aria-label="Треба купити">🛒</button>` : ''}
                     ${canManage ? `<button class="wh-btn" onclick="openItemForm(${item.id})" title="Редагувати">✏️</button>` : ''}
                 </div>
             </div>
@@ -1000,17 +1007,11 @@ function closeMovementModal() {
     document.getElementById('movementModal').style.display = 'none';
 }
 
-async function createProcurementFromStockItem(itemId) {
-    if (!guardProcurementRevenueMutation()) return;
-    const result = await apiCreateProcurementFromStockItem(itemId, { targetLocationId: currentLocationId || null });
-    if (result?.success && result.list) {
-        showNotification('Закупку створено з дефіциту', 'success');
-        switchPageTab('procurement');
-        await loadProcLists();
-        openProcDetail(result.list.id);
-    } else {
-        showNotification(result?.error || 'Не вдалося створити закупку', 'error');
-    }
+/** 🛒 on a stock row: a need with the count that lacks. The supplier and the price are chosen in the need, after a comparison. */
+function openNeedFromStockItem(itemId) {
+    const item = allItems.find(entry => entry.id === itemId);
+    if (!item) return;
+    ProcurementNeeds.openForm({ stockItem: item, source: { kind: 'low_stock' } });
 }
 
 // ==========================================

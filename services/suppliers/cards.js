@@ -403,6 +403,7 @@ async function deleteBlocker(db, contractorId) {
 }
 
 module.exports = {
+    GOODS_SQL, SERVICES_SQL,
     CONTRACTOR_FIELDS, assertNoTwin, assertRevision, cardRevision, deleteBlocker, finishEdit, getSupplier, listSuppliers, loadProfile, lockContractor,
     readProfile, saveProfile, setVerification
 };

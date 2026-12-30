@@ -1001,6 +1001,8 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/finance.js', '/api/finance', 'view_revenue'),
             api('routes/graduation.js', '/api/graduation financial mutations and exports', 'view_revenue'),
             api('routes/print.js', '/api/print/jobs revenue-bearing payloads', 'view_revenue'),
+            api('routes/contractors.js', '/api/contractors/:id/offers prices of a supplier', 'view_revenue'),
+            api('routes/procurement-needs.js', 'GET /api/procurement/needs/:id/compare', 'view_revenue'),
             api('routes/procurement.js', '/api/procurement/export-xlsx', 'view_revenue'),
             api('routes/sales.js', '/api/sales/booking-upsells', 'view_revenue'),
             api('routes/reports.js', '/api/reports financial reports', 'view_revenue'),

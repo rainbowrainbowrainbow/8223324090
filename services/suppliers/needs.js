@@ -6,6 +6,7 @@
  */
 const { getKyivDateStr } = require('../booking');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
+const { GOODS_SQL, SERVICES_SQL } = require('./cards');
 const compare = require('./compare');
 const { SupplierError, badField } = require('./errors');
 const input = require('./input');
@@ -219,7 +220,7 @@ async function offersFor(db, need) {
     });
 }
 
-/** Who else sells this, but has no current price: first those who have sold this item, then verified ones of the category. */
+/** Who else sells this, but has no current price: first those who have sold this item, then others of the category, verified ones first. */
 async function withoutPrice(db, need, known) {
     const { rows } = await db.query(
         `SELECT c.id, c.name, COALESCE(p.verification_status, 'candidate') AS status, link.last_price, to_char(link.updated_at, 'YYYY-MM-DD') AS last_on,
@@ -228,9 +229,9 @@ async function withoutPrice(db, need, known) {
            LEFT JOIN contractor_supplier_profiles p ON p.contractor_id = c.id
            LEFT JOIN contractor_stock_links link ON link.contractor_id = c.id AND link.warehouse_stock_id = $1
           WHERE c.is_active IS NOT FALSE AND c.id <> ALL($2::int[]) AND COALESCE(p.verification_status, 'candidate') <> 'suspended'
-            AND (link.contractor_id IS NOT NULL OR (p.verification_status = 'verified' AND c.category = $3
-                 AND CASE WHEN $4 = 'service' THEN p.provides_services ELSE p.supplies_goods END))
-          ORDER BY (link.contractor_id IS NOT NULL) DESC, (p.verification_status = 'verified') DESC, lower(c.name) LIMIT 20`,
+            AND (link.contractor_id IS NOT NULL OR (c.category = $3
+                 AND CASE WHEN $4 = 'service' THEN ${SERVICES_SQL} ELSE ${GOODS_SQL} END))
+          ORDER BY (link.contractor_id IS NOT NULL) DESC, (p.verification_status = 'verified') DESC NULLS LAST, lower(c.name) LIMIT 8`,
         [need.stockItemId, known, need.category, need.kind]);
     return rows.map(row => ({
         contractorId: row.id, name: row.name, status: row.status, soldBefore: row.sold_before, lastPrice: row.last_price, lastPriceOn: row.last_price === null ? null : row.last_on

@@ -142,10 +142,10 @@
                 ${asked.title === item.title ? '' : line('Товар у постачальника', esc(item.title))}</dl>${root.ProcurementOrders?.variantActions?.(item, asked) || ''}</li>`;
     }
 
-    function withoutPriceHtml(list) {
+    function withoutPriceHtml(list, asked) {
         const { esc, money, dayText } = page();
         return !list.length ? '' : `<h5>Немає чинної ціни</h5><ul class="sup-people">${list.map(item => `<li><button type="button" class="sup-link" data-supplier-open="${item.contractorId}">${esc(item.name)}</button>
-            <span class="sup-sub">${esc([item.soldBefore ? item.lastPrice === null ? 'уже продавав' : `колись ${money(item.lastPrice)}, ${dayText(item.lastPriceOn)}` : 'продає товари цієї категорії',
+            <span class="sup-sub">${esc([item.soldBefore ? item.lastPrice === null ? 'уже продавав' : `колись ${money(item.lastPrice)}, ${dayText(item.lastPriceOn)}` : asked.kind === 'service' ? 'надає послуги цієї категорії' : 'продає товари цієї категорії',
             item.status === 'verified' ? 'перевірений' : 'не перевірено'].join(' · '))}. Запитайте ціну й запишіть її в картку.</span></li>`).join('')}</ul>`;
     }
 
@@ -159,7 +159,7 @@
         : nobody ? '<p class="sup-empty">Постачальника ще немає. Додайте картку, запишіть ціну з джерелом і попросіть перевірити.</p><button type="button" class="btn-page-secondary" data-supplier-new>+ Постачальник</button>'
             : '<p class="need-warn">Жодна пропозиція не підходить повністю. Нижче видно, чого бракує кожній.</p>'}
             ${more.length ? `<details class="need-rest"${top.length ? '' : ' open'}><summary>Інші пропозиції: ${more.length}</summary><ul class="need-offers">${more.map(item => variantHtml(item, asked, false)).join('')}</ul></details>` : ''}
-            ${withoutPriceHtml(result.withoutPrice)}`;
+            ${withoutPriceHtml(result.withoutPrice, asked)}`;
     }
 
     function sourcesHtml(item) {
@@ -323,8 +323,10 @@
             (stock.drafts.length ? '<p class="need-warn">Є чернетка закупівлі цього товару.</p>' : '');
     }
 
-    function openForm({ need: known = null, stockItem = null, source = null, title = '', reportedQuantity = '' } = {}) {
+    async function openForm({ need: known = null, stockItem = null, source = null, title = '', reportedQuantity = '' } = {}) {
         if (!root.syncWarehouseLegacyActions(true).available) return;
+        // From a stock row the list of needs may not have been asked yet: it brings the categories and what the person may see.
+        if (!Object.keys(categories).length) await load();
         const { esc, kyivToday } = page();
         form = { need: known, source, initial: '' };
         const list = Object.keys(categories).length ? categories : page().categories();

@@ -53,7 +53,7 @@ async function openHarness() {
         }).map(item => item.className || item.tagName));
         assert.deepEqual(wide, [], name + ': nothing leaves the screen');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), name + ': the page does not scroll sideways');
-        const small = await page.locator(`${area} :is(button, summary, select, input:not([type="checkbox"]):not([type="hidden"]), textarea):visible`)
+        const small = await page.locator(`${area} :is(button, summary, select, input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, label:has(> [type="checkbox"], > [type="radio"])):visible`)
             // The box around a filter belongs to the page standard; a name that opens a record is a link in a text.
             .evaluateAll(list => list.filter(item => (item.closest('.std-filter') || item).getBoundingClientRect().height < 39.5 && !item.matches('.sup-link')).map(item => item.id || item.textContent.trim().slice(0, 40)));
         assert.deepEqual(small, [], name + ': controls are high enough');
@@ -197,6 +197,23 @@ async function run() {
         await page.locator('#supplierVerdict [type="submit"]').click();
         await page.locator('#supplierCard .sup-chip--verified').waitFor();
         pass('verification: the ground is required');
+
+        // ---- Archive and back ----
+        await page.goto(h.origin + '/warehouse#contractors/' + cards.step.id);
+        await page.locator('#supplierCard h3', { hasText: 'Мʼякий крок' }).waitFor();
+        const active = async () => (await one('SELECT is_active FROM contractors WHERE id = $1', [cards.step.id])).is_active;
+        await page.locator('[data-card-archive="archive"]').click();
+        await page.locator('.confirm-overlay .confirm-cancel').click();
+        await page.locator('.confirm-overlay').waitFor({ state: 'detached' });
+        assert.equal(await active(), true, 'the person changed their mind');
+        await page.locator('[data-card-archive="archive"]').click();
+        await page.locator('.confirm-overlay .confirm-ok').click();
+        await page.locator('[data-card-archive="restore"]').waitFor();
+        assert.equal(await active(), false);
+        await page.locator('[data-card-archive="restore"]').click();
+        await page.locator('[data-card-archive="archive"]').waitFor();
+        assert.equal(await active(), true);
+        pass('archive: asked first, and the card can be returned');
 
         // ---- Failures of the server, reload, access ----
         await page.route('**/api/contractors/directory*', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));

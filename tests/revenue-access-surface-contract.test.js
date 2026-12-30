@@ -322,7 +322,9 @@ test('procurement auto-price mutations fail before database access without view_
     assert.match(route, /router\.put\('\/:id\/items\/:itemId', requireProcurementRevenue/);
     assert.match(route, /router\.delete\('\/:id\/items\/:itemId', requireProcurementRevenue/);
     assert.match(page, /function guardProcurementRevenueMutation\(\)[\s\S]*canViewProcurementRevenue\(\)/);
-    assert.match(page, /async function createProcurementFromStockItem\(itemId\) \{\s*if \(!guardProcurementRevenueMutation\(\)\) return;/);
+    // A stock row opens a need, which carries no price; the priced purchase is made from the comparison (view_revenue on the server).
+    assert.match(page, /function openNeedFromStockItem\(itemId\) \{[^}]*ProcurementNeeds\.openForm\(\{ stockItem: item, source: \{ kind: 'low_stock' \} \}\);\s*\}/);
+    assert.doesNotMatch(page, /createProcurementFromStockItem\(\$\{item\.id\}\)/);
     assert.match(page, /async function createKitchenDemandProcurement\(stockId\) \{\s*if \(!guardProcurementRevenueMutation\(\)\) return;/);
     assert.match(page, /\[onclick\^="createKitchenDemandProcurement\("\]/);
     assert.match(page, /async function toggleProcItem\(listId, itemId, checked\) \{\s*if \(!guardProcurementRevenueMutation\(\)\) return;/);

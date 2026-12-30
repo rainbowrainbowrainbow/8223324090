@@ -11903,7 +11903,8 @@ function scheduleBookingTimePreflightRefresh(delay = BOOKING_TIME_PREFLIGHT_DEBO
 function shiftSelectedActivityScheduleDraftsByBookingTimeDelta(previousTime, nextTime) {
     if (!bookingMultiActivityEnabled()) return [];
     const programs = getSelectedActivityPrograms();
-    if (programs.length <= 1) return [];
+    // One new programme starts when the field says. A saved one keeps its own start, so it has to move as well.
+    if (programs.length <= 1 && !getSelectedActivityScheduleTimes()[String(programs[0]?.id || '')]) return [];
     const api = bookingActivityScheduleApi();
     const previous = api.normalizeSelectedActivityScheduleTime(previousTime || selectedActivityScheduleBaseTime());
     const next = api.normalizeSelectedActivityScheduleTime(nextTime);
@@ -18494,8 +18495,22 @@ function buildBanquetBookingSetPayload(baseBooking, formData = {}, context = Boo
         shownParts,
         expectedGroupUpdatedAt: context?.expectedGroupUpdatedAt
     };
+    attachBanquetEditStart(payload, baseBooking, formData, context);
     attachBanquetEditComment(payload, context);
     return payload;
+}
+
+// Programmes carry their own start in the rows. Otherwise the field moves the kitchen or the main booking, and the rest
+// of the banquet keeps its time.
+function attachBanquetEditStart(payload, baseBooking, formData, context) {
+    if (formData.hasEvent && context?.primaryIsActivity) return;
+    delete payload.primaryPatch.time;
+    if (formData.hasEvent) return;
+    const shownId = banquetEditBookingId(banquetEditStartBooking(context, formData));
+    const patch = payload.packageOwnerPatch && shownId === payload.packageOwnerBookingId
+        ? payload.packageOwnerPatch
+        : payload.primaryPatch;
+    patch.time = baseBooking.time;
 }
 
 // The programmes of a banquet as the form lists them: the main booking first and one row for each programme.
@@ -18552,6 +18567,25 @@ function fillBanquetEditFields(context = BookingDrawerState.banquetEditContext) 
     for (const id of ['bookingNotes', 'kidsCountInput', 'costumeSelect']) {
         context.shownFields[id] = document.getElementById(id)?.value ?? '';
     }
+}
+
+// Whose start the form shows: of the first programme, of the kitchen or of the main booking.
+function banquetEditStartBooking(context = BookingDrawerState.banquetEditContext, formData = getBookingFormData()) {
+    if (!context?.groupId) return null;
+    if (formData.hasEvent && !context.primaryIsActivity) {
+        const [first] = banquetEditProgrammes(context).filter(booking => booking.time)
+            .sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+        if (first) return first;
+    }
+    const showsKitchen = formData.kitchenEnabled && !formData.hasEvent && !formData.roomReservation;
+    return (showsKitchen && context.packageOwnerBooking) || context.primaryBooking || null;
+}
+
+function showBookingEditStart(booking, context = BookingDrawerState.banquetEditContext) {
+    const shown = banquetEditStartBooking(context) || booking;
+    if (!shown) return;
+    setBookingLegacyWorkingHoursSnapshot(shown);
+    syncBookingTimeControlToHydratedActivityStart(shown.time);
 }
 
 function banquetEditFieldChanged(id, context = BookingDrawerState.banquetEditContext) {
@@ -18740,6 +18774,7 @@ function applyBanquetEditContextSnapshot(snapshot = null, anchorBookingId = '') 
     BookingDrawerState.banquetEditContext = context;
     hydrateBanquetEditActivityState(context);
     fillBanquetEditFields(context);
+    showBookingEditStart(context.primaryBooking, context);
     renderBookingPackageSummary();
     return context;
 }
@@ -18759,6 +18794,7 @@ async function refreshBanquetEditContextAfterSave(updateResult = {}, previousCon
             BookingDrawerState.banquetEditContext = responseContext;
             hydrateBanquetEditActivityState(responseContext);
             fillBanquetEditFields(responseContext);
+            showBookingEditStart(responseContext.primaryBooking, responseContext);
             renderBookingPackageSummary();
             AppState.editingBookingUpdatedAt = responseContext.primaryBooking?.updatedAt
                 || AppState.editingBookingUpdatedAt;
@@ -19328,8 +19364,7 @@ async function editBooking(bookingId, options = {}) {
     fillBanquetEditFields(banquetEditContext);
     renderBookingPackageSummary();
     syncBookingCommentFieldPresentation(getBookingFormData());
-    setBookingLegacyWorkingHoursSnapshot(booking);
-    syncBookingTimeControlValue(booking.time, { syncTimeline: false });
+    showBookingEditStart(booking, banquetEditContext);
     if (window.BookingForm?.markClean) BookingForm.markClean();
     } catch (error) {
         if (!educationHydrationOwner) throw error;

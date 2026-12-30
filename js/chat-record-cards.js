@@ -44,8 +44,8 @@
         });
     }
 
-    function head(kind, title, line, muted) {
-        return '<div class="chat-event-head' + (muted ? ' is-muted' : '') + '"><span class="chat-event-icon">' + icon(kind) + '</span><div>' +
+    function head(kind, title, line, muted, ownIcon) {
+        return '<div class="chat-event-head' + (muted ? ' is-muted' : '') + '"><span class="chat-event-icon">' + (ownIcon || icon(kind)) + '</span><div>' +
             (title ? '<strong>' + esc(title) + '</strong>' : '') + (line ? '<p>' + esc(line) + '</p>' : '') + '</div></div>';
     }
 
@@ -121,7 +121,9 @@
         var over = card.state === 'accepted' || card.state === 'stopped';
         var line = card.waitsFor === 'you' ? AGENT_WAITS[card.state]
             : card.label + (card.state === 'running' && card.startedAt ? ' · почав ' + moment(card.startedAt) : '') + (card.waitsFor ? ' · ' + card.waitsFor : '');
-        return head(card.state === 'accepted' ? 'done' : 'agent_work', 'Агент «' + card.agentName + '»', line, over) +
+        // The same icon as on the page «Агенти», so an agent is recognised at a glance.
+        var face = card.state !== 'accepted' && typeof AgentWork !== 'undefined' && AgentWork.face ? AgentWork.face(card.avatar) : '';
+        return head(card.state === 'accepted' ? 'done' : 'agent_work', 'Агент «' + card.agentName + '»', line, over, face) +
             (card.steps && card.steps.length ? '<ul class="chat-agent-steps">' + card.steps.map(function (step) {
                 return '<li><span>' + esc(step.agentName) + '</span> ' + esc(step.label) + '</li>';
             }).join('') + '</ul>' : '') +

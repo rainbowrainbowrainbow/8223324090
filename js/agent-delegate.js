@@ -43,10 +43,9 @@
     };
     const icon = (name, size) => svg(ICONS[name] || ICONS.question, size);
 
-    function avatar(key, small = false) {
-        const known = Object.hasOwn(AVATARS, key) ? key : 'spark';
-        return `<span class="ag-avatar is-${known}${small ? ' is-small' : ''}" aria-hidden="true">${svg(AVATARS[known], small ? 16 : 22)}</span>`;
-    }
+    const knownFace = key => (Object.hasOwn(AVATARS, key) ? key : 'spark');
+    const face = (key, size = 20) => svg(AVATARS[knownFace(key)], size);
+    const avatar = (key, small = false) => `<span class="ag-avatar is-${knownFace(key)}${small ? ' is-small' : ''}" aria-hidden="true">${face(key, small ? 16 : 22)}</span>`;
 
     // ── Dates in one voice: «сьогодні», «завтра», «5 січня» ──
     const kyiv = options => new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', ...options });
@@ -321,5 +320,5 @@
         });
     }
 
-    return Object.freeze({ addDays, available, avatar, dayKey, dayText, errorBox, esc, icon, loading, momentText, mountTask, newKey, openDelegate, openDialog, request, status, taskLineHtml, _test: { acceptedHtml, formHtml } });
+    return Object.freeze({ addDays, available, avatar, dayKey, dayText, errorBox, esc, face, icon, loading, momentText, mountTask, newKey, openDelegate, openDialog, request, status, taskLineHtml, _test: { acceptedHtml, formHtml } });
 }));

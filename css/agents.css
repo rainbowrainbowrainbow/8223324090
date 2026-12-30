@@ -21,6 +21,7 @@ html[data-theme="dark"] .ag-count { background: #b91c1c; }
 .ag-attention { display: grid; gap: 10px; padding: 14px 16px 16px; }
 .ag-attention.is-risk { border-color: var(--ag-risk); }
 .ag-attention > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ag-muted); font-size: 14px; }
+.ag-attention > header time { flex: none; }
 .ag-kind { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 2px 10px 2px 8px; border-radius: 8px; background: var(--ag-wait-bg); color: var(--ag-wait-text); font-size: 13px; font-weight: 700; }
 .ag-attention.is-review .ag-kind { background: var(--ag-done-bg); color: var(--ag-done-text); }
 .ag-attention.is-risk .ag-kind { background: var(--ag-risk-bg); color: var(--ag-risk-text); }
@@ -50,8 +51,9 @@ html[data-theme="dark"] .ag-count { background: #b91c1c; }
 .ag-steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
 .ag-team { display: grid; gap: 12px; }
 .ag-agent { display: grid; gap: 10px; padding: 16px; font-size: 15px; line-height: 1.45; }
-.ag-agent > header { display: flex; align-items: flex-start; gap: 12px; }
-.ag-agent > header > div { flex: 1; min-width: 0; }
+.ag-agent > header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
+/* On a very narrow screen the state goes under the name instead of breaking the name. */
+.ag-agent > header > div { flex: 1 1 140px; min-width: 0; }
 .ag-agent.is-off { opacity: 0.7; }
 .ag-agent .ag-actions .ag-btn { flex: 0 1 auto; padding-inline: 12px; font-size: 14px; }
 
@@ -88,7 +90,8 @@ html[data-theme="dark"] .ag-count { background: #b91c1c; }
 
 @media (min-width: 600px) {
     .ag-works > li { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-    .ag-works > li > .ag-chip { grid-column: auto; margin-top: 8px; }
+    .ag-works > li > .ag-chip { grid-column: 3; margin-top: 8px; }
+    .ag-works > li > .ag-chip:last-child { grid-column: 4; }
 }
 
 @media (min-width: 1100px) {

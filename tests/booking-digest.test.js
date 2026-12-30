@@ -720,13 +720,13 @@ test('banquet sheet renderer and copy text use clear menu quantity wording', asy
     assert.match(copiedText, /2\. Нутелла\n\s+К-сть: 5 порцій по 100 г\n\s+Ціна: 90 ₴\n\s+Сума: 450 ₴\n\s+Видача: 14:30/);
     assert.match(copiedText, /3\. Бургер\n\s+К-сть: 3 порції\n\s+Ціна: 260 ₴\n\s+Сума: 780 ₴\n\s+Видача: 16:30\n\s+Примітка: Без цибулі/);
     assert.match(copiedText, /4\. Свічка\n\s+К-сть: 1 порція\n\s+Ціна: 30 ₴\n\s+Сума: 30 ₴\n\s+Видача: 16:35/);
-    assert.match(copiedText, /5\. Лимонад\n\s+К-сть: 2,5 л\n\s+Ціна: 95 ₴\n\s+Сума: 237,5 ₴\n\s+Видача: 16:40/);
+    assert.match(copiedText, /5\. Лимонад\n\s+К-сть: 2,5 л\n\s+Ціна: 95 ₴\n\s+Сума: 237,50 ₴\n\s+Видача: 16:40/);
     assert.match(copiedText, /6\. Вхід\n\s+К-сть: 12 дітей\n\s+Ціна: 300 ₴\n\s+Сума: 3\s*600 ₴/);
     assert.doesNotMatch(copiedText, /× .* = /);
     assert.doesNotMatch(copiedText, /Вхід: 3\s*600 ₴/);
     assert.doesNotMatch(copiedText, /Не показувати клієнту/);
     assert.match(copiedText, /Фінанси:/);
-    assert.match(copiedText, /Загальна сума: 5\s*097,5 ₴/);
+    assert.match(copiedText, /Загальна сума: 5\s*097,50 ₴/);
     assert.doesNotMatch(copiedText, /Сума бронювання/);
     assert.doesNotMatch(copiedText, /Завдаток:/);
     assert.doesNotMatch(copiedText, /5 100г|5 100 г|5 100г x 90/);

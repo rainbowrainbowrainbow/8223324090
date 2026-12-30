@@ -439,17 +439,19 @@ function timeAgo(dateStr) {
     return `${days} д. тому`;
 }
 
+// Whole hryvnias stay short, a sum with kopecks always shows both digits: 4 320 ₴, 90,90 ₴.
 function formatPrice(amount) {
     if (!canViewCenterRevenue) return '\u2014';
     if (amount === null || amount === undefined) return '0 ₴';
-    return Number(amount).toLocaleString('uk-UA') + ' ₴';
+    const value = Number(amount);
+    return value.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₴';
 }
 
 function formatCatalogPrice(amount) {
     if (amount === null || amount === undefined) return '0 ₴';
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount)) return '0 ₴';
-    return numericAmount.toLocaleString('uk-UA') + ' ₴';
+    return numericAmount.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(numericAmount) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₴';
 }
 
 function escapeHtml(str) {
@@ -1735,7 +1737,7 @@ function renderBriefing(briefing) {
             const d = new Date(date + 'T12:00:00');
             const dayName = dayNames[d.getDay()] || '';
             const dayNum = d.getDate();
-            const rev = bookings.filter(x => x.status === 'confirmed').reduce((s, x) => s + (x.price || 0), 0);
+            const rev = bookings.filter(x => x.status === 'confirmed').reduce((s, x) => s + Math.round(Number(x.price || 0) * 100), 0) / 100;
             scheduleHtml += `
             <div class="briefing-day-row">
                 <span class="briefing-day-name">${dayName} ${dayNum}</span>
@@ -2531,7 +2533,8 @@ function opsText(value, fallback = '—') {
 }
 
 function opsMoney(value) {
-    return Number(value || 0).toLocaleString('uk-UA') + ' грн';
+    const amount = Number(value || 0);
+    return amount.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 }) + ' грн';
 }
 
 function opsBadge(label, tone = 'info') {
@@ -3626,8 +3629,8 @@ async function loadConversion() {
                                 <span>${m.conversion}%</span>
                             </div>
                         </td>
-                        <td>${m.avg_check.toLocaleString('uk-UA')} ₴</td>
-                        <td><strong>${m.revenue.toLocaleString('uk-UA')} ₴</strong></td>
+                        <td>${m.avg_check.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(m.avg_check) ? 0 : 2, maximumFractionDigits: 2 })} ₴</td>
+                        <td><strong>${m.revenue.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(m.revenue) ? 0 : 2, maximumFractionDigits: 2 })} ₴</strong></td>
                     </tr>
                 `).join('')}</tbody>
             </table>`;

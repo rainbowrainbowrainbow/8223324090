@@ -176,6 +176,21 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         await book('P101', { promoCode: 'HALF125', promoExpectedPrice: 88.37 }, 409);
     });
 
+    await t.test('the debt list names the price before the discount only while the parts add up', async () => {
+        const parts = async id => {
+            const { debts } = await call('GET', '/api/finance/debts');
+            const debt = debts.find(row => row.bookingId === id);
+            return [debt.originalPrice, debt.discountAmount, debt.price, debt.amountScale];
+        };
+        await moveToToday(made.off);
+        await moveToToday(made.ten);
+        assert.deepEqual(await parts(made.ten), [101, 10.1, 90.9, 2]);
+        assert.deepEqual(await parts(made.off), [101, 10, 91, undefined]);
+        await pool.query('UPDATE bookings SET price = 95 WHERE id = $1', [made.off]);
+        assert.deepEqual(await parts(made.off), [undefined, undefined, 95, undefined]);
+        await pool.query('UPDATE bookings SET price = 91 WHERE id = $1', [made.off]);
+    });
+
     await t.test('88,38 is paid as 50,00 and 38,37, then the last kopeck closes the debt', async () => {
         const id = made.main;
         await moveToToday(id);
@@ -301,6 +316,16 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         await call('DELETE', '/api/bookings/' + id);
         assert.deepEqual(await ledger(), []);
         assert.deepEqual(await rows(`SELECT DISTINCT state FROM promotion_uses WHERE reference = $1`, [id]), [{ state: 'cancelled' }]);
+    });
+
+    // PostgreSQL returns numeric as text. One line of the protected booking block turns it into a number again.
+    await t.test('a booking price reaches the browser as a number', { todo: 'RED-EG-MAPPER-02 waits for the owner' }, async () => {
+        const list = await call('GET', '/api/bookings/' + today);
+        const detail = await call('GET', '/api/bookings/detail/' + made.main);
+        for (const booking of [(list.bookings || list).find(row => row.id === made.main), detail.booking || detail]) {
+            assert.equal(Number(booking.price), 88.38);
+            assert.equal(typeof booking.price, 'number');
+        }
     });
 
     await t.test('a failed ledger write leaves no booking, no reserved discount and no money row', async () => {

@@ -7,6 +7,7 @@ const { BOOKING_PAYMENT_TYPE } = require('./financeReceivedMoney');
 const { businessBookingSql } = require('./financeQaReadScope');
 const { collectedMinorSql, recordedPaymentsSql } = require('./leadBookingPayment');
 const { kyivCalendarDate } = require('../utils/financeReporting');
+const { uahText } = require('../utils/financeAmounts');
 
 const { uahDecimalToMinorUnits, minorUnitsToUahDecimal } = require('./payments/money');
 
@@ -72,7 +73,7 @@ async function readDebts(client, businessContext, { limit = 100, offset = 0, tod
     const [summary, page] = await Promise.all([
         readDebtSummary(client, businessContext, today),
         client.query(
-            `SELECT debts.id, debts.date, debts.time, debts.label, debts.program_name, debts.price, debts.exact_amount,
+            `SELECT debts.id, debts.date, debts.time, debts.label, debts.program_name, debts.price, debts.original_price, debts.discount_amount, debts.exact_amount,
                     debts.payment_status, debts.collected_amount, debts.debt_amount, debts.customer_id,
                     c.name AS customer_name, c.phone AS customer_phone
                FROM (${debtSourceSql}) debts
@@ -164,7 +165,7 @@ async function recordBookingPayment(client, { businessContext, bookingId, input,
         fail(409, 'BOOKING_DEBT_CHANGED', 'Борг за цим бронюванням змінився. Оновіть список і перевірте суму.');
     }
     if (amountMinor > debtMinor) {
-        fail(400, 'BOOKING_PAYMENT_TOO_LARGE', `Сума більша за борг. Залишок до оплати: ${minorUnitsToUahDecimal(debtMinor)} ₴.`);
+        fail(400, 'BOOKING_PAYMENT_TOO_LARGE', `Сума більша за борг. Залишок до оплати: ${uahText(Number(debtMinor) / 100)} ₴.`);
     }
     const paidAmount = Number(paidMinor + amountMinor) / 100;
     const paymentStatus = paidMinor + amountMinor >= priceMinor ? 'paid' : 'partial';

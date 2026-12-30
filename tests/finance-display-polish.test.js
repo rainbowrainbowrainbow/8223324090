@@ -327,3 +327,53 @@ test('event value, received money and monthly journal income retain distinct lab
     assert.match(monthly.querySelector('.income').title.replace(/\s+/g, ' '), /доходи за обліком 7 400 ₴/);
     assert.match(monthly.querySelector('.expense').title.replace(/\s+/g, ' '), /витрати за обліком 1 800 ₴/);
 });
+
+// Every screen, text and printed form that owns a money formatter shows both kopeck digits and keeps whole sums short.
+function functionSource(source, name) {
+    const start = source.search(new RegExp(`(^|\\n) *function ${name}\\(`));
+    assert.notEqual(start, -1, `${name} exists`);
+    let depth = 0;
+    const open = source.indexOf(') {', start) + 2;
+    for (let i = open; i < source.length; i++) {
+        if (source[i] === '{') depth++;
+        else if (source[i] === '}' && --depth === 0) return source.slice(start, i + 1);
+    }
+    throw new Error(`${name} has no end`);
+}
+
+const FORMATTERS = [
+    ['js/config.js', 'formatPrice', ['normalizePriceAmount'], '₴'],
+    ['js/finance-page.js', 'formatMoney', [], '₴'],
+    ['js/analytics-page.js', 'fmtMoney', [], '₴'],
+    ['js/customers-page.js', 'formatMoney', [], '₴'],
+    ['js/center-page.js', 'formatPrice', [], '₴'],
+    ['js/center-page.js', 'formatCatalogPrice', [], '₴'],
+    ['js/center-page.js', 'opsMoney', [], 'грн'],
+    ['js/leads-page.js', 'workspaceMoney', [], '₴'],
+    ['js/booking-summary-page.js', 'formatMoney', ['formatCurrencyLabel', 'summaryMoneyAmount'], '₴'],
+    ['js/booking-tickets.js', 'money', [], 'грн'],
+    ['js/assistant-foundation.js', 'formatMoney', ['numberValue'], 'грн'],
+    ['services/banquetSummaryPdf.js', 'formatMoney', ['nullableNumber'], 'грн']
+];
+
+for (const [file, name, helpers, currency] of FORMATTERS) {
+    test(`${file} ${name} shows both kopeck digits`, () => {
+        const source = read(file).replace(/\r\n/g, '\n');
+        const format = new Function('canViewCenterRevenue', 'canViewLeadRevenue',
+            `${[...helpers, name].map(item => functionSource(source, item)).join('\n')}\nreturn ${name};`)(true, () => true);
+        const shown = value => format(value).replace(/\s/g, ' ');
+        // A numeric database column reaches the page as text, so the text form counts too.
+        for (const [value, text] of [[4320, '4 320'], ['4320', '4 320'], [0, '0'], [90.9, '90,90'], ['88.40', '88,40'], [0.01, '0,01'], [265.64, '265,64']]) {
+            assert.equal(shown(value), `${text} ${currency}`, `${typeof value} ${value}`);
+        }
+    });
+}
+
+test('the briefing and the old statistics fallback add prices, never glue their digits', () => {
+    const source = read('js/settings.js');
+    const total = new Function(`${functionSource(source, 'calcRevenue')}\nreturn calcRevenue;`)();
+    const booking = price => ({ status: 'confirmed', price });
+    assert.equal(total(['91', 90.9, '88.38', null, 0].map(booking)), 270.28);
+    assert.equal(total([0.1, 0.2].map(booking)), 0.3);
+    assert.match(read('js/center-page.js'), /Math\.round\(Number\(x\.price \|\| 0\) \* 100\), 0\) \/ 100/);
+});

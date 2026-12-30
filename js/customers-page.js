@@ -264,9 +264,10 @@ function customerChildAgeDisplay(child = {}) {
     return age >= 0 && age <= 120 ? `${age} р.` : '—';
 }
 
+// Whole hryvnias stay short, a sum with kopecks always shows both digits: 4 320 ₴, 90,90 ₴.
 function formatMoney(amount) {
-    if (!amount) return '0 ₴';
-    return amount.toLocaleString('uk-UA') + ' ₴';
+    const value = Number(amount) || 0;
+    return value.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₴';
 }
 
 function formatDateTime(value) {

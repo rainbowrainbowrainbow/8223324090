@@ -1580,6 +1580,9 @@ router.get('/debts', async (req, res) => {
                 bookingId: r.id, date: r.date, time: r.time,
                 label: r.label, programName: r.program_name,
                 price: r.price == null ? r.price : Number(r.price), paidAmount: Number(r.collected_amount),
+                // Named only while the parts add up: a price edited later by hand leaves the old parts behind.
+                ...(Number(r.discount_amount) > 0 && addUah(r.price, r.discount_amount) === Number(r.original_price)
+                    ? { originalPrice: Number(r.original_price), discountAmount: Number(r.discount_amount) } : {}),
                 ...(r.exact_amount ? { amountScale: 2 } : {}),
                 debtAmount: Number(r.debt_amount),
                 paymentStatus: r.payment_status,

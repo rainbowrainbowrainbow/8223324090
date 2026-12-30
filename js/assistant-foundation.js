@@ -186,7 +186,7 @@
     function formatMoney(value) {
         const amount = numberValue(value, 0);
         try {
-            return `${amount.toLocaleString('uk-UA')} грн`;
+            return `${amount.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 })} грн`;
         } catch {
             return `${amount} грн`;
         }

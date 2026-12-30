@@ -9,9 +9,10 @@ function escapeHtml(str) {
 // FORMATTING
 // ==========================================
 
+// Whole hryvnias stay short, a sum with kopecks always shows both digits: 4 320 ₴, 90,90 ₴.
 function fmtMoney(amount) {
-    if (!amount && amount !== 0) return '0 ₴';
-    return amount.toLocaleString('uk-UA') + ' ₴';
+    const value = Number(amount) || 0;
+    return value.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₴';
 }
 
 function fmtDate(dateStr) {
@@ -30,7 +31,7 @@ function fmtCompactMoney(amount) {
     const abs = Math.abs(value);
     if (abs >= 1000000) return `${Math.round(value / 100000) / 10} млн ₴`;
     if (abs >= 1000) return `${Math.round(value / 100) / 10} тис ₴`;
-    return `${value.toLocaleString('uk-UA')} ₴`;
+    return fmtMoney(value);
 }
 
 function renderChartReadout(chartEl, chartId, items = []) {

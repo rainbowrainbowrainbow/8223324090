@@ -131,9 +131,10 @@ const SALARY_STATUS_LABELS = {
 // FORMATTING
 // ==========================================
 
+// Whole hryvnias stay short, a sum with kopecks always shows both digits: 4 320 ₴, 90,90 ₴.
 function formatMoney(amount) {
-    if (!amount && amount !== 0) return '0 ₴';
-    return (Number(amount) || 0).toLocaleString('uk-UA') + ' ₴';
+    const value = Number(amount) || 0;
+    return value.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₴';
 }
 
 // '2026-12-30' → '30.12'
@@ -161,7 +162,7 @@ function formatCompactMoney(amount) {
     const abs = Math.abs(value);
     if (abs >= 1000000) return `${Math.round(value / 100000) / 10} млн ₴`;
     if (abs >= 1000) return `${Math.round(value / 100) / 10} тис ₴`;
-    return `${value.toLocaleString('uk-UA')} ₴`;
+    return formatMoney(value);
 }
 
 function renderFinanceChartReadout(chartEl, chartId, items = []) {
@@ -4261,6 +4262,24 @@ async function loadMoreDebts() {
 
 let debtPayment = null;
 
+// Names every sum of the booking. One amount with kopecks puts two digits on all of them, so the column adds up by eye.
+function renderDebtPaymentSums(debt) {
+    const rows = [
+        ...(debt.discountAmount > 0 ? [['Було', debt.originalPrice], ['Знижка', -debt.discountAmount]] : []),
+        ['До сплати', debt.price], ['Внесено', debt.paidAmount || 0], ['Залишок', debt.debtAmount]
+    ];
+    const digits = debt.amountScale === 2 || rows.some(([, value]) => !Number.isInteger(value)) ? 2 : 0;
+    document.getElementById('debtPaymentSums').replaceChildren(...rows.map(([name, value]) => {
+        const row = document.createElement('div');
+        const term = document.createElement('dt');
+        const sum = document.createElement('dd');
+        term.textContent = name;
+        sum.textContent = `${value < 0 ? '−' : ''}${Math.abs(value).toLocaleString('uk-UA', { minimumFractionDigits: digits, maximumFractionDigits: digits })} ₴`;
+        row.append(term, sum);
+        return row;
+    }));
+}
+
 function openDebtPayment(bookingId, trigger = null) {
     const debt = debtRows.find(d => String(d.bookingId) === String(bookingId));
     if (!debt || debtPayment?.busy) return;
@@ -4270,15 +4289,13 @@ function openDebtPayment(bookingId, trigger = null) {
     }
     const exact = debt.amountScale === 2;
     const field = document.getElementById('debtPaymentAmount');
-    field.type = exact ? 'text' : 'number';
     field.inputMode = exact ? 'decimal' : 'numeric';
-    field.min = field.step = exact ? '0.01' : '1';
     debtPayment = { bookingId: debt.bookingId, requestId: exact ? crypto.randomUUID() : undefined, debtAmount: Number(debt.debtAmount), scope: financeActorBusinessKey(), busy: false };
     const today = financeToday();
     document.getElementById('debtPaymentBooking').textContent =
-        `${debt.label || debt.programName || debt.bookingId} · ${formatDate(debt.date)} · борг ${formatMoney(debt.debtAmount)}`;
-    document.getElementById('debtPaymentAmount').value = debt.debtAmount;
-    document.getElementById('debtPaymentAmount').max = debt.debtAmount;
+        `${debt.label || debt.programName || debt.bookingId} · ${formatDate(debt.date)}`;
+    renderDebtPaymentSums(debt);
+    field.value = exact ? debt.debtAmount.toFixed(2).replace('.', ',') : debt.debtAmount;
     document.getElementById('debtPaymentMethod').value = '';
     document.getElementById('debtPaymentDate').value = today;
     document.getElementById('debtPaymentDate').max = today;

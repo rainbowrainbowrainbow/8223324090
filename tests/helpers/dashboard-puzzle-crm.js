@@ -12,6 +12,7 @@ const { resolveCapability } = require('../../services/accountAccessPolicy');
 const { dashboardWidgetCatalog } = require('../../services/dashboardWidgetCatalog');
 const { isKeptIn, isKnownCard, mayOpenCard, startingPages } = require('../../services/dashboardPages');
 const { LIMITS, normalizePages } = require('../../js/dashboard-pages-model');
+const { cancelledFetchUrl } = require('../browser/page-error-tracker');
 
 const ROOT = path.join(__dirname, '../..');
 const ORIGIN = 'https://crm.test';
@@ -160,10 +161,18 @@ async function openDashboard(context, crm, { address = '/dashboard', theme = 'li
     const rights = Object.fromEntries([...ACTION_PERMISSIONS, ...PAGE_PERMISSIONS].map(entry => entry.key || entry.id || entry.href).filter(Boolean).map(key => [key, resolveCapability(user, key).allowed === true]));
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
+    // A request that a reload has cancelled is an error of the page in Safari.
+    page.on('pageerror', error => { if (!cancelledFetchUrl(error)?.startsWith(`${ORIGIN}/api/`)) errors.push(error.message); });
     // Chromium tells an error of the window (a size changed inside its own observer) to the page only.
     page.on('console', message => { if (message.text().startsWith('window error: ')) errors.push(message.text()); });
-    await page.clock.setFixedTime(new Date(NOW));
+    // Only the date stands still: page.clock would turn frames into timers, and a check that waits for a frame would not wait for the drawing.
+    await page.addInitScript(now => {
+        const own = window.Date;
+        window.Date = new Proxy(own, {
+            construct: (_, values, target) => Reflect.construct(own, values.length ? values : [now], target),
+            get: (_, name) => (name === 'now' ? () => now : own[name])
+        });
+    }, Date.parse(NOW));
     await page.addInitScript(({ account, allowed, dark }) => {
         window.addEventListener('error', event => { if (event.message) console.log(`window error: ${event.message}`); });
         localStorage.setItem('pzp_token', 'synthetic');

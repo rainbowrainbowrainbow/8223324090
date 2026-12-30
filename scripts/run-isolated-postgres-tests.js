@@ -25,6 +25,7 @@ const EDUCATION_SERIES_ACCEPTANCE = 'tests/integration/education-series.integrat
 const HR_TIME_CORRECTION_BROWSER = 'tests/browser/hr-time-correction-actual-app-browser-smoke.js';
 const MODES = {
     'hr-time-correction-browser': [HR_TIME_CORRECTION_BROWSER],
+    'booking-number': ['tests/integration/booking-number-counter.integration.test.js'],
     'booking-shift-owner': ['tests/integration/booking-shift-owner-postgres.integration.test.js'],
     'task-outcomes': [
         'tests/integration/task-outcomes-postgres.integration.test.js',
@@ -33,7 +34,6 @@ const MODES = {
     'automatic-task-repairs': ['tests/integration/automatic-task-repairs-postgres.integration.test.js'],
     'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
     'booking-confirmed-tasks': ['tests/integration/booking-confirmed-tasks.integration.test.js'],
-    'booking-number': ['tests/integration/booking-number-counter.integration.test.js'],
     'lead-booking-browser': ['tests/browser/lead-booking-handoff.test.js'],
     'booking-day-task-browser': ['tests/browser/booking-day-task-actual-app.test.js'],
     'booking-day-task-trusted-qa': ['tests/browser/trusted-qa-booking-day-task-actual-app.test.js'],
@@ -201,9 +201,9 @@ const MODES = {
         // Booking tasks share this CI step: the booking-task-rules mode is not run in CI.
         'tests/integration/location-rounds.integration.test.js',
         'tests/integration/location-rounds-test-mode.integration.test.js',
+        'tests/integration/booking-number-counter.integration.test.js',
         'tests/integration/booking-task-rules-postgres.integration.test.js',
         'tests/integration/booking-confirmed-tasks.integration.test.js',
-        'tests/integration/booking-number-counter.integration.test.js',
         'tests/integration/booking-shift-owner-postgres.integration.test.js',
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js',

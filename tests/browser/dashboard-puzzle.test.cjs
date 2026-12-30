@@ -138,6 +138,22 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             }
         });
 
+        test('a row that comes back when there is more room says only what fits in it', async t => {
+            const crm = createCrm({ role: 'creator' });
+            crm.save([{ id: 'own-large', name: 'Велика', cards: [{ type: 'day_timeline', size: 'l' }, { type: 'staff_today', size: 'l' }] }]);
+            const { page } = await open(t, { gadget: 'lying', crm, calm: true });
+            await settled(page);
+            const rows = () => page.$$eval('.pz-lines > div', list => list.map(row => (row.hidden ? 'hidden' : [...row.querySelectorAll('i > span')].map(block => block.textContent).join('|'))));
+            const room = height => page.evaluate(value => { document.querySelector('#dashboardPuzzle').style.minHeight = value; }, height);
+            const before = await rows();
+            await room('200px');
+            await until('a row is hidden', async () => String(await rows()) !== String(before));
+            await room('');
+            await until('the row is back', async () => (await rows()).filter(row => row === 'hidden').length === before.filter(row => row === 'hidden').length);
+            assert.deepEqual(await rows(), before);
+            assert.deepEqual(await cutsOnAllScreens(page), []);
+        });
+
         test('tabs, arrows, keys and a swipe turn the screens; what is not on the screen is out of reach', async t => {
             const { page } = await open(t, { gadget: 'phone' });
             const place = () => page.textContent('[data-part="place"]');

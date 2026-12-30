@@ -382,6 +382,7 @@ const DashboardPuzzle = (() => {
 
     /** A narrow block says its time or nothing, rows without a place are counted by the title. */
     function fitRows(list) {
+        list.forEach(piece => piece.querySelectorAll('[data-fit] > [hidden]').forEach(row => { row.hidden = false; })); // what is hidden has no size
         let blocks = list.flatMap(piece => [...piece.querySelectorAll('.pz-lines i > span')]);
         for (const words of ['name', 'time', 'nothing']) {
             blocks.forEach(block => { block.textContent = block.dataset[words] || ''; });

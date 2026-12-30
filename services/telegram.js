@@ -369,7 +369,14 @@ async function notifyTelegram(type, booking, extra = {}) {
         }
 
         const bookingId = booking.id || extra.bookingId;
-        const own = await companyGroup(businessContext);
+        let own;
+        try {
+            own = await companyGroup(businessContext);
+        } catch (err) {
+            // Not known is not "no group": neither the group of Park nor its digest may get the notice. It is tried again.
+            log.error('Notice waits: the group of the company is not known', { company: businessContext, code: err.code });
+            return enqueueRetry(null, text, type === 'delete' ? null : bookingId, businessContext);
+        }
         if (own) return await notifyCompanyGroup(own.chatId, text, bookingId, businessContext);
 
         // v22.18: Check digest mode — queue instead of sending instantly
@@ -408,7 +415,8 @@ async function notifyTelegram(type, booking, extra = {}) {
             if (existingMsgId) {
                 await deleteTelegramMessage(chatId, existingMsgId);
             }
-            await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true });
+            const last = await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true });
+            if (last?.retryable) enqueueRetry(null, text, null, businessContext);
             return;
         }
 
@@ -475,9 +483,10 @@ async function processRetryQueue(deps = {}) {
             summary.processed++;
             try {
                 if (item.messageId == null) {
-                    const result = await sendMessage(item.chatId, item.text, { company: item.businessContext, standardNotice: true, retries: 1 });
+                    const chatId = item.chatId || await getConfiguredChatId();
+                    const result = await sendMessage(chatId, item.text, { company: item.businessContext, standardNotice: true, retries: 1 });
                     if (!result?.ok) throw new Error('Retry send failed');
-                    const moved = result.result?.chat && String(result.result.chat.id) !== String(item.chatId);
+                    const moved = result.result?.chat && String(result.result.chat.id) !== String(chatId);
                     if (item.bookingId && !moved && result.result?.message_id != null) {
                         // Delivery is final. From here on only retry the local write.
                         item.messageId = result.result.message_id;

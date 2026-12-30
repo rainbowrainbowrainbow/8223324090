@@ -51,7 +51,7 @@ body[data-crm-page="dashboard"]:has(.puzzle:not([hidden])) .main-app { min-heigh
 .pz-tabs::-webkit-scrollbar,
 .pz-screens::-webkit-scrollbar { display: none; }
 .puzzle .pz-tabs button { flex: none; min-height: 44px; padding: 0 12px; border-radius: 12px; font-weight: 600; color: var(--dash-muted); white-space: nowrap; }
-.puzzle .pz-tabs button:hover { background: var(--dash-hover); }
+.puzzle .pz-tabs button:not([aria-current]):hover { background: var(--dash-hover); }
 .puzzle .pz-tabs [aria-current] { background: var(--dash-accent-soft); color: var(--dash-accent); }
 .pz-tabs button:focus-visible { outline-offset: -3px; }
 .pz-actions { flex: none; display: flex; align-items: center; gap: 6px; }

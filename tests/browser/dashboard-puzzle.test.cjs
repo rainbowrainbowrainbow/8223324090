@@ -116,6 +116,8 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             const { page } = await open(t, { gadget: 'phone' });
             const place = () => page.textContent('[data-part="place"]');
             const tab = () => page.textContent('.pz-tabs [aria-current]');
+            const colour = () => page.$eval('.pz-tabs [aria-current]', item => getComputedStyle(item).backgroundColor);
+            const ofOpenPage = await colour();
             assert.equal(await place(), 'Огляд, екран 1 із 3');
             assert.equal(await page.isDisabled(key('back')), true);
             await page.click(key('next'));
@@ -130,6 +132,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await until('a swipe opens the next page', async () => await tab() === 'Команда');
             await page.click(key('tab:overview'));
             assert.equal(await place(), 'Огляд, екран 1 із 3');
+            assert.equal(await colour(), ofOpenPage, 'a tapped tab keeps the colour of the open page');
             const reachable = await page.$$eval('.pz-screen', screens => screens.filter(screen => !screen.inert).length);
             assert.equal(reachable, 1);
         });

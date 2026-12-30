@@ -15,6 +15,7 @@ const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurf
 const cards = require('../services/suppliers/cards');
 const input = require('../services/suppliers/input');
 const journal = require('../services/suppliers/journal');
+const offers = require('../services/suppliers/offers');
 const { SupplierError, badField, inTransaction, sendSupplierError } = require('../services/suppliers/errors');
 const { ofPark } = require('../services/suppliers/parkWarehouse');
 const { APPROVE_RIGHT, CATEGORIES, MANAGE_RIGHT, MONEY_RIGHT, VERIFICATION } = require('../services/suppliers/policy');
@@ -47,6 +48,14 @@ function supplierRights(user) {
     };
 }
 
+/** The card as this person may see it: prices only for those who see money. */
+async function cardAnswer(req, id) {
+    const rights = supplierRights(req.user);
+    const supplier = await cards.getSupplier(pool, id);
+    if (rights.canSeePrices) supplier.offers = await offers.listOffers(pool, id);
+    return { success: true, supplier, offerSources: offers.SOURCES, rights };
+}
+
 function requireContractorId(req) {
     const id = input.id(req.params.id);
     if (!id) throw new SupplierError(404, 'supplier_not_found', 'Картку не знайдено. Можливо, її видалили.');
@@ -66,7 +75,7 @@ router.get('/directory', async (req, res) => {
 // GET /api/contractors/:id/card — one supplier with items, purchases, ratings and history
 router.get('/:id/card', async (req, res) => {
     try {
-        res.json({ success: true, supplier: await cards.getSupplier(pool, requireContractorId(req)), rights: supplierRights(req.user) });
+        res.json(await cardAnswer(req, requireContractorId(req)));
     } catch (err) {
         sendSupplierError(res, err, log, 'Supplier card error');
     }
@@ -79,9 +88,47 @@ router.post('/:id/verification', requireAction('warehouse.procurement.approve'),
         await inTransaction(pool, client => cards.setVerification(client, {
             contractorId: id, body: req.body || {}, actor: journal.userActor(req.user)
         }));
-        res.json({ success: true, supplier: await cards.getSupplier(pool, id), rights: supplierRights(req.user) });
+        res.json(await cardAnswer(req, id));
     } catch (err) {
         sendSupplierError(res, err, log, 'Supplier verification error');
+    }
+});
+
+// Prices of one supplier. A price is a version with a date and a source; whoever does not see sums does not write them.
+// POST /api/contractors/:id/offers — add a price, or replace the one in `previousOfferId`
+router.post('/:id/offers', requireAction('view_revenue'), async (req, res) => {
+    try {
+        const id = requireContractorId(req);
+        const saved = await inTransaction(pool, async client => {
+            await cards.lockContractor(client, id);
+            return offers.addOffer(client, { contractorId: id, body: req.body || {}, actor: journal.userActor(req.user) });
+        });
+        res.status(saved.repeated ? 200 : 201).json({ offerId: saved.id, ...await cardAnswer(req, id) });
+    } catch (err) {
+        sendSupplierError(res, err, log, 'Add supplier price error');
+    }
+});
+
+// POST /api/contractors/:id/offers/:offerId/withdraw — it is not sold any more; the history stays
+router.post('/:id/offers/:offerId/withdraw', requireAction('view_revenue'), async (req, res) => {
+    try {
+        const id = requireContractorId(req);
+        await inTransaction(pool, async client => {
+            await cards.lockContractor(client, id);
+            await offers.withdrawOffer(client, { contractorId: id, offerId: req.params.offerId, actor: journal.userActor(req.user) });
+        });
+        res.json(await cardAnswer(req, id));
+    } catch (err) {
+        sendSupplierError(res, err, log, 'Withdraw supplier price error');
+    }
+});
+
+// GET /api/contractors/:id/offers/:offerId/history — every version of one price
+router.get('/:id/offers/:offerId/history', requireAction('view_revenue'), async (req, res) => {
+    try {
+        res.json({ success: true, versions: await offers.offerHistory(pool, requireContractorId(req), req.params.offerId) });
+    } catch (err) {
+        sendSupplierError(res, err, log, 'Supplier price history error');
     }
 });
 

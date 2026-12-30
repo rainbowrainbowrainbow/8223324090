@@ -728,7 +728,7 @@ function renderWarehouseIntakeCard(intake) {
                 <label>К-сть<input data-intake-field="quantity" type="number" min="1" value="${draft.quantity || 1}"></label>
                 <label>Одиниця
                     <select data-intake-field="unit">
-                        ${['шт','рул','уп','кг','л','м','компл','набір'].map(u => `<option value="${u}" ${(draft.unit || 'шт') === u ? 'selected' : ''}>${u}</option>`).join('')}
+                        ${['шт','пара','рул','уп','кг','л','м','компл','набір'].map(u => `<option value="${u}" ${(draft.unit || 'шт') === u ? 'selected' : ''}>${u}</option>`).join('')}
                     </select>
                 </label>
                 <label>Категорія<select data-intake-field="category">${categoryOptions}</select></label>

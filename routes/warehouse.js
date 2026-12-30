@@ -49,7 +49,7 @@ router.param('id', (req, res, next, val) => { if (val && !/^\d+$/.test(val)) ret
 // page allow/deny reaches the API. An accountant page preset is read-only.
 const requireWarehouseManage = requirePageCapability('/warehouse', { readOnlyRoles: ['accountant'] });
 const VALID_CATEGORIES = ['consumable', 'craft', 'props', 'food', 'decor', 'prizes', 'office', 'tech', 'pinata'];
-const VALID_UNITS = ['шт', 'рул', 'уп', 'кг', 'л', 'м', 'компл', 'набір'];
+const VALID_UNITS = ['шт', 'пара', 'рул', 'уп', 'кг', 'л', 'м', 'компл', 'набір'];
 const VALID_OWNERS = ['park', 'dar', 'shared'];
 const BUSINESS_SQL_DEFAULT = `'${DEFAULT_BUSINESS_CONTEXT}'`;
 

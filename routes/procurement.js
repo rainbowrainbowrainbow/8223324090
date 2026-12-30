@@ -30,6 +30,9 @@ router.use((req, res, next) => installRevenueResponseShaper(
     canUseAction(req.user, 'view_revenue')
 ));
 
+// What has to be bought and the comparison of offers. Before `/:id`: a need is not a purchase.
+router.use('/needs', require('./procurement-needs'));
+
 function requireProcurementRevenueFieldWrite(req, res, next) {
     if (canUseAction(req.user, 'view_revenue')) return next();
     const protectedFields = ['estimatedPrice', 'actualPrice', 'finalPrice'];

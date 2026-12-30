@@ -392,7 +392,8 @@ async function deleteBlocker(db, contractorId) {
                 EXISTS (SELECT 1 FROM contractor_tasks WHERE contractor_id = $1)
              OR EXISTS (SELECT 1 FROM contractor_ratings WHERE contractor_id = $1)
              OR EXISTS (SELECT 1 FROM contractor_escalations WHERE contractor_id = $1) AS work,
-                EXISTS (SELECT 1 FROM contractor_stock_links WHERE contractor_id = $1 AND last_price IS NOT NULL) AS prices,
+                EXISTS (SELECT 1 FROM contractor_stock_links WHERE contractor_id = $1 AND last_price IS NOT NULL)
+             OR EXISTS (SELECT 1 FROM supplier_offers WHERE contractor_id = $1) AS prices,
                 EXISTS (SELECT 1 FROM procurement_journal WHERE contractor_id = $1 AND event IN ('supplier.verified', 'supplier.suspended')) AS verified`, [contractorId]);
     if (row.purchases) return 'За карткою є закупівлі';
     if (row.work) return 'За карткою є завдання або оцінки';

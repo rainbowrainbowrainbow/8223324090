@@ -1,0 +1,75 @@
+/**
+ * What has to be bought or ordered, and from whom it is better: /api/procurement/needs.
+ * Mounted by routes/procurement.js, which has already checked the company, the right to purchases and hides sums.
+ * Spec: docs/specs/suppliers.md
+ */
+const router = require('express').Router();
+const { pool } = require('../db');
+const { canUseAction, requireAction } = require('../middleware/auth');
+const { createLogger } = require('../utils/logger');
+const { sourceOf, withMessages } = require('../services/suppliers/chatSource');
+const { inTransaction, sendSupplierError } = require('../services/suppliers/errors');
+const { userActor } = require('../services/suppliers/journal');
+const needs = require('../services/suppliers/needs');
+const { CATEGORIES } = require('../services/suppliers/policy');
+const { stockFacts } = require('../services/suppliers/stockFacts');
+const log = createLogger('ProcurementNeeds');
+
+const rightsOf = user => ({ canSeePrices: canUseAction(user, 'view_revenue') });
+
+// A budget is a sum: whoever does not see sums does not write them either.
+function guardBudget(req, res, next) {
+    if (req.body?.budgetAmount === undefined || canUseAction(req.user, 'view_revenue')) return next();
+    return res.status(403).json({ success: false, code: 'forbidden', error: 'Бюджет може вказати людина, яка бачить суми.' });
+}
+
+const answer = (label, work) => async (req, res) => {
+    try {
+        res.json({ success: true, ...await work(req, res) });
+    } catch (error) {
+        sendSupplierError(res, error, log, label);
+    }
+};
+
+async function oneNeed(req, needId) {
+    const need = await needs.getNeed(pool, needId);
+    return { need: { ...need, sources: await withMessages(pool, req.user, need.sources) }, rights: rightsOf(req.user) };
+}
+
+router.get('/', answer('Needs list error', async req => ({
+    needs: await needs.listNeeds(pool, { status: req.query.status }), categories: CATEGORIES, rights: rightsOf(req.user)
+})));
+
+// What is known about an item before anybody opens a need for it.
+router.get('/stock/:stockItemId', answer('Stock facts error', async req => {
+    const facts = await stockFacts(pool, req.params.stockItemId);
+    return { stock: facts, openNeedId: await needs.openNeedOf(pool, facts.item.id), rights: rightsOf(req.user) };
+}));
+
+router.post('/', guardBudget, answer('Open need error', async (req, res) => {
+    const body = req.body || {};
+    const source = await sourceOf(pool, req.user, body.source);
+    const saved = await inTransaction(pool, client => needs.openNeed(client, { body, source, actor: userActor(req.user) }));
+    if (!saved.joined) res.status(201);
+    return { joined: saved.joined, ...await oneNeed(req, saved.id) };
+}));
+
+router.get('/:id', answer('Need error', req => oneNeed(req, req.params.id)));
+
+router.put('/:id', guardBudget, answer('Edit need error', async req => {
+    await inTransaction(pool, client => needs.editNeed(client, { needId: req.params.id, body: req.body || {}, actor: userActor(req.user) }));
+    return oneNeed(req, req.params.id);
+}));
+
+router.post('/:id/close', answer('Close need error', async req => {
+    await inTransaction(pool, client => needs.closeNeed(client, { needId: req.params.id, body: req.body || {}, actor: userActor(req.user) }));
+    return oneNeed(req, req.params.id);
+}));
+
+// The order of the offers is an order of prices, so it is only for those who see prices.
+router.get('/:id/compare', requireAction('view_revenue'), answer('Compare offers error', async req => {
+    const need = needs.shapeNeed(await needs.loadNeed(pool, req.params.id));
+    return { comparison: await needs.compareFor(pool, need, { priority: req.query.priority }) };
+}));
+
+module.exports = router;

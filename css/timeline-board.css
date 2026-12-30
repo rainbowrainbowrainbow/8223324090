@@ -1035,3 +1035,37 @@ body.timeline-board-day #mainApp .timeline-promotions {
     background: var(--tb-frame);
     box-shadow: none;
 }
+
+/* Apply the day palette to the week without applying the day grid layout. */
+body.timeline-board #mainApp .mini-booking-block[data-category-look]:not(.booking-block--time-overrun) {
+    --tb-week-fill: color-mix(in srgb, var(--category-color) var(--tb-mix), var(--tb-card));
+    border: 1px solid color-mix(in srgb, var(--category-color) var(--tb-edge), var(--tb-card)) !important;
+    background: var(--tb-week-fill) !important;
+    color: var(--tb-text) !important;
+    text-shadow: none !important;
+}
+body.timeline-board .mini-booking-block.category-look--orange { --tb-week-fill: var(--category-orange-fill) !important; }
+body.timeline-board .mini-booking-block.category-look--green { --tb-week-fill: var(--category-green-fill) !important; }
+body.timeline-board #mainApp .mini-booking-block[data-category-look][data-short-time]:not(.preliminary, .booking-block--time-overrun) {
+    background: var(--category-solid) !important;
+    color: var(--category-on-solid) !important;
+    border: 0 !important;
+}
+body.timeline-board #mainApp .mini-booking-block[data-category-look].preliminary:not(.booking-block--time-overrun) {
+    background: color-mix(in srgb, var(--category-color) 11%, var(--tb-card)) !important;
+    border: 1.5px dashed var(--category-color) !important;
+    opacity: 1;
+}
+body.timeline-board #mainApp .mini-booking-block[data-category-look] .mini-booking-text { color: inherit; }
+body.timeline-board .timeline-week-range {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+body.timeline-mode-park:not(.timeline-board) #mainApp .legend .tboard-legend-greeting {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 5px;
+}

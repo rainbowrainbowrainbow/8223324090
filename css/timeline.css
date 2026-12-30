@@ -6002,3 +6002,152 @@ body.dark-mode .timeline-marketing-dialog:is(:has([data-publication-form]), :has
         max-height: none;
     }
 }
+
+/* Park day and week share a separate row of touch targets. The time axis,
+   its drag handles and the booking title remain owned by the original card. */
+@media screen {
+    body.timeline-mode-park .timeline-shortcuts {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 10px;
+        overflow-x: auto;
+        background: var(--tb-head, var(--bg-secondary));
+        color: var(--tb-soft, var(--text-primary));
+        font-size: 13px;
+    }
+    body.timeline-mode-park #timelineLines > .timeline-shortcuts {
+        position: sticky;
+        left: 0;
+        z-index: 16;
+        box-sizing: border-box;
+    }
+    body.timeline-mode-park .timeline-shortcuts > * { flex: none; }
+    body.timeline-mode-park .timeline-shortcuts button {
+        display: grid;
+        gap: 2px;
+        min-height: 44px;
+        min-width: 64px;
+        max-width: 210px;
+        text-align: left;
+        font: 600 13px/1.2 var(--font-family, system-ui);
+        color: var(--tb-text, var(--text-primary));
+        background: var(--tb-btn, var(--bg-primary));
+        border: 1px solid var(--tb-btn-border, var(--gray-400));
+        padding: 5px 10px;
+        border-radius: 8px;
+        cursor: pointer;
+    }
+    body.timeline-mode-park .timeline-shortcuts button span {
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+    }
+    body.timeline-mode-park .timeline-shortcuts button:is(:hover, :focus-visible),
+    body.timeline-mode-park #timelineLines [data-short-time]:focus {
+        outline: 2px solid var(--tb-focus, var(--primary));
+        outline-offset: 1px;
+    }
+    .timeline-short-hint {
+        position: fixed;
+        z-index: var(--timeline-overlay-tooltip-z);
+        pointer-events: none;
+        max-width: min(320px, calc(100vw - 16px));
+        padding: 10px 12px;
+        border: 1px solid #64748b;
+        border-radius: 8px;
+        background: var(--tb-card, var(--bg-primary));
+        color: var(--tb-text, var(--text-primary));
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+        box-shadow: 0 4px 12px #0002;
+    }
+    body.timeline-mode-park #timelineLines [data-short-time]:not(.dragging, .dragging-related) {
+        min-width: 0 !important;
+        transform: none !important;
+    }
+    body.timeline-mode-park #timelineLines [data-short-time] .resize-handle {
+        top: auto;
+        right: 0;
+        height: 16px;
+        width: min(16px, 100%);
+    }
+    body.timeline-mode-park .timeline-week-range {
+        margin: 0;
+        font-size: 16px;
+        line-height: 1.3;
+        color: var(--tb-text, var(--text-primary));
+    }
+    body.timeline-mode-park #timelineLines .day-section-content {
+        container-type: inline-size;
+        --mini-line-header-w: clamp(108px, 15vw, 148px);
+    }
+    body.timeline-mode-park #timelineLines .mini-time-scale {
+        margin-left: var(--mini-line-header-w) !important;
+    }
+    body.timeline-mode-park #timelineLines .mini-line-header {
+        width: var(--mini-line-header-w) !important;
+        min-width: var(--mini-line-header-w) !important;
+        font-size: 12px !important;
+        line-height: 1.25 !important;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    body.timeline-mode-park #timelineLines .mini-line-grid {
+        flex-grow: 0 !important;
+    }
+    body.timeline-mode-park #timelineLines .mini-booking-block:not(.dragging) {
+        transform: none !important;
+        scroll-margin-inline-start: var(--mini-line-header-w);
+    }
+    body.timeline-mode-park #timelineLines .mini-booking-block[data-short-time] {
+        padding: 1px !important;
+    }
+    body.timeline-mode-park #timelineLines .mini-line-grid .afisha-type-birthday {
+        width: var(--afisha-flag-width);
+        min-width: 0;
+        padding: 0;
+        justify-content: center;
+        overflow: hidden;
+    }
+    body.timeline-mode-park #timelineLines .mini-line-grid .afisha-type-birthday > :not(:first-child) {
+        display: none;
+    }
+    body.timeline-mode-park #timelineLines .afisha-type-birthday[data-category-look]:not(.afisha-birthday--conflict) {
+        border: 0;
+        background: var(--category-solid);
+        color: var(--category-on-solid);
+    }
+    /* Both day rows display the same greeting as the week and legend. */
+    body.timeline-mode-park:not(.timeline-board) #timelineLines .booking-block.afisha-type-birthday[data-category-look]:not(.afisha-birthday--conflict) {
+        background: var(--category-solid) !important;
+        border-color: var(--category-solid) !important;
+        color: var(--category-on-solid) !important;
+    }
+    body.timeline-mode-park:not(.timeline-board) #timelineLines .afisha-type-birthday[data-category-look]:not(.afisha-birthday--conflict) .afisha-birthday-badge,
+    body.timeline-mode-park:not(.timeline-board) #timelineLines .afisha-type-birthday[data-category-look].afisha-on-line:not(.afisha-birthday--conflict, .dragging) :is(.afisha-birthday-label, .afisha-birthday-time) {
+        background: none !important;
+        color: var(--category-on-solid) !important;
+        text-shadow: none;
+        box-shadow: none;
+    }
+    body.timeline-mode-park #timelineLines .mini-timeline-lines .timeline-empty-state {
+        margin: 0;
+        padding: 5px 10px;
+        line-height: 1.35;
+        font-size: 13px;
+        max-width: calc(100cqw - 24px);
+    }
+}
+@media print {
+    .timeline-shortcuts, .timeline-short-hint { display: none; }
+}
+@media screen and (max-width: 768px) {
+    /* A 44px touch target needs space for its top and bottom inset too. */
+    body.timeline-mode-park #timelineLines .mini-timeline-line:has(.mini-booking-block, .afisha-flag) {
+        min-height: 54px !important;
+        --afisha-flag-step: 50px;
+    }
+}

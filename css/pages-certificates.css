@@ -1162,3 +1162,221 @@ body.dark-mode .cert-page-stats span { background: none; }
     .cert-page-card { padding: 8px 10px; }
     .cert-meta-extra { display: none; }
 }
+
+/* Certificate workspace: scoped colors, compact registry and issuance preview. */
+.certificates-shell {
+    --cert-ink: #162e37;
+    --cert-muted: #526571;
+    --cert-accent: #006956;
+    --cert-on-accent: white;
+    --cert-paper: #fff;
+    --cert-tint: #edf5f3;
+    --cert-rule: #d7e4e2;
+    grid-template-columns: minmax(0, 1fr);
+    color: var(--cert-ink);
+    container: certificates / inline-size;
+}
+body.dark-mode .certificates-shell {
+    --cert-ink: #f2faf9;
+    --cert-muted: #b7ced4;
+    --cert-accent: #78e2c1;
+    --cert-on-accent: #10262c;
+    --cert-paper: #15262f;
+    --cert-tint: #203842;
+    --cert-rule: #38525c;
+}
+.certificates-shell :is(.cert-page-hero h1,.cert-check-card h2,.cert-check-result h3,.form-field,.cert-result-card h2,.cert-person strong) {
+    color: var(--cert-ink);
+}
+.certificates-shell :is(.form-hint,.cert-check-card p,.cert-check-result p,.cert-result-card p,.cert-check-result-meta dt,.cert-page-stats span,.cert-page-more) {
+    color: var(--cert-muted);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.45;
+}
+.certificates-shell :is(.cert-result-card,.cert-form-card,.cert-check-card,.cert-check-result,.cert-page-empty,.cert-print-history) {
+    background: var(--cert-paper);
+    border: 1px solid var(--cert-rule);
+    border-radius: 18px;
+    padding: clamp(16px, 2vw, 28px);
+    min-width: 0;
+    box-shadow: 0 5px 20px #112f3308;
+}
+.certificates-shell .cert-page-hero h1 { font-size: clamp(23px, 2.4vw, 32px); letter-spacing: -.025em; line-height: 1.2; }
+.certificates-shell .cert-page-actions { border-bottom: 1px solid var(--cert-rule); gap: 6px; padding-bottom: 8px; }
+.certificates-shell .cert-page-actions .cert-page-action-link {
+    border-radius: 10px;
+    background: var(--cert-paper);
+    color: var(--cert-ink);
+    border-color: var(--cert-rule);
+}
+.certificates-shell .cert-page-actions .cert-page-action-link[aria-current] {
+    color: var(--cert-accent);
+    background: var(--cert-tint);
+    box-shadow: inset 0 -3px var(--cert-accent);
+}
+.certificates-shell .cert-page-actions .cert-nav-icon { background: none; color: var(--cert-accent); }
+.certificates-shell :is(.btn-page-primary,.btn-page-secondary,.btn-page-danger) {
+    min-height: 46px;
+    border-radius: 11px;
+    font-size: 15px;
+    font-weight: 700;
+    box-shadow: none;
+}
+.certificates-shell .btn-page-primary { background: var(--cert-accent); color: var(--cert-on-accent); }
+.certificates-shell .btn-page-secondary { background: var(--cert-paper); color: var(--cert-ink); border: 1px solid var(--cert-rule); }
+.certificates-shell :is(button,a):not(:disabled):hover { filter: brightness(.95); }
+.certificates-shell :is(button,a,input,textarea,select,[tabindex]):focus-visible {
+    outline: 3px solid var(--cert-accent);
+    outline-offset: 3px;
+}
+.certificates-shell :is(button,a,input,textarea,select,[tabindex]) { scroll-margin-block: 88px 24px; }
+.certificates-shell :is(input:not([type=radio],[type=checkbox]),select,textarea) {
+    font-size: 16px;
+    font-weight: 500;
+    min-width: 0;
+    min-height: 48px;
+    max-width: 100%;
+    color: var(--cert-ink);
+    background: var(--cert-paper);
+    border: 1px solid var(--cert-rule);
+    border-radius: 11px;
+}
+body.dark-mode .certificates-shell :is(input,select,textarea) { color-scheme: dark; }
+.certificates-shell :is(input,textarea)::placeholder { color: var(--cert-muted); opacity: 1; }
+.certificates-shell .cert-page-toolbar { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; }
+.certificates-shell .cert-page-filters { width: 100%; grid-template-columns: minmax(0,1fr) minmax(188px,26%); gap: 12px; }
+.certificates-shell .cert-page-filters label { min-width: 0; }
+.certificates-shell .cert-page-stats { flex-wrap: wrap; overflow: visible; gap: 5px 16px; }
+.certificates-shell .cert-page-stats b { color: var(--cert-ink); }
+.certificates-shell .cert-page-list { gap: 0; min-width: 0; }
+.certificates-shell .cert-columns,
+.certificates-shell .cert-row {
+    display: grid;
+    grid-template-columns: minmax(145px,1.12fr) minmax(0,1.6fr) minmax(0,1.18fr) minmax(128px,1fr) minmax(104px,.88fr) 16px;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 18px;
+    text-align: start;
+    width: 100%;
+}
+.cert-columns { background: var(--cert-tint); border-radius: 12px 12px 0 0; color: var(--cert-muted); font-size: 14px; font-weight: 650; }
+.certificates-shell .cert-page-card:has(.cert-row) { display: block; border: none; padding: 0; border-radius: 0; border-bottom: 1px solid var(--cert-rule); background: var(--cert-paper); }
+.certificates-shell .cert-page-card .cert-row { min-height: 72px; color: var(--cert-ink); font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+.certificates-shell .cert-row:hover { background: var(--cert-tint); filter: none; }
+.certificates-shell .cert-row:focus-visible { outline-offset: -3px; }
+.certificates-shell .cert-row .cert-page-code { color: var(--cert-accent); font-size: 15px; }
+.certificates-shell .cert-row .cert-page-badge { width: fit-content; border-radius: 8px; padding: 5px 9px; font-size: 13px; font-weight: 700; }
+.certificates-shell .cert-row strong { font-size: 16px; }
+.cert-person small,.cert-until small { display: block; margin-top: 3px; font-size: 13px; color: var(--cert-muted); }
+.certificates-shell .cert-until small { color: #9b4a03; font-weight: 700; }
+body.dark-mode .cert-until small { color: #ffd28b; }
+.cert-until-label { display: none; }
+.certificates-shell .cert-row .cert-chevron { color: var(--cert-muted); font-size: 24px; }
+.certificates-shell .cert-page-more { justify-content: space-between; padding: 16px 0; }
+.certificates-shell .cert-page-badge-active { color: #075c48; background: #d7f6eb; }
+.certificates-shell .cert-page-badge-used { color: #214988; background: #e0ecff; }
+.certificates-shell .cert-page-badge-blocked { color: #643b88; background: #f1e6ff; }
+.certificates-shell .cert-page-badge-expired { color: #8f321d; background: #ffe9df; }
+.certificates-shell .cert-page-badge-revoked { color: #4a505f; background: #e8eaf1; }
+.certificates-shell .cert-check-view { width: min(100%, 680px); }
+.certificates-shell .cert-check-result { border-inline-start: 5px solid var(--cert-muted); }
+.certificates-shell .cert-check-result:is([data-cert-check-state=redeemable],[data-cert-check-state=just_activated]) { border-inline-start-color: var(--cert-accent); }
+.certificates-shell .cert-check-result-meta { margin: 0; padding: 16px; background: var(--cert-tint); border: 0; border-radius: 12px; }
+.certificates-shell .cert-check-result-meta dd { color: var(--cert-ink); text-align: end; }
+.certificates-shell .cert-check-result-meta dd:first-of-type { font-family: monospace; font-size: 17px; color: var(--cert-accent); }
+.certificates-shell .cert-form-card .form-field { align-content: start; font-size: 14px; font-weight: 650; min-width: 0; }
+.certificates-shell .cert-form-card .form-grid { gap: 18px; }
+.certificates-shell .cert-quantity-option span { min-height: 46px; }
+.certificates-shell .cert-quantity-option input:focus-visible + span { outline: 3px solid var(--cert-accent); outline-offset: 2px; }
+.certificates-shell .cert-reset { justify-self: start; border: 0; background: none; color: var(--cert-accent); font: inherit; text-decoration: underline; cursor: pointer; min-height: 44px; padding: 0; }
+.certificates-shell .cert-reset[hidden] { display: none; }
+.certificates-shell .cert-result-card h2 { font-size: 21px; margin: 0; }
+.certificates-shell .cert-sample {
+    display: grid;
+    place-content: center;
+    gap: 10px;
+    text-align: center;
+    padding: 30px 15%;
+    overflow-wrap: anywhere;
+    min-height: 232px;
+    background: radial-gradient(circle at -25% 60%,transparent 25%,#7ad9b2 25% 28%,transparent 28% 30%,#f9c778 30% 33%,transparent 33%),
+        radial-gradient(circle at 121% 20%,transparent 22%,#7ad9b2 22% 26%,transparent 26% 28%,#f9c778 28% 31%,transparent 31%),#153d40;
+    color: white;
+    border-radius: 15px;
+}
+.cert-sample strong { font-size: 25px; line-height: 1.2; }
+.cert-sample small { letter-spacing: .08em; color: #8ae7c9; font-weight: 750; }
+.cert-sample #certSampleDate { color: #d5f2ef; font-size: 14px; }
+#certBatchInline { margin-top: 15px; color: var(--cert-accent); font-weight: 700; }
+#certBatchPrintStatus,.cert-print-history { grid-column: 1 / -1; }
+#certBatchResult { grid-column: -2 / -1; grid-row: 1; }
+.certificates-shell .cert-form-actions { border-top: 1px solid var(--cert-rule); padding-top: 18px; }
+@container certificates (min-width: 880px) {
+    .certificates-shell .cert-create-layout { grid-template-columns: minmax(0,1.45fr) minmax(304px,1fr); }
+    .certificates-shell .cert-check-view:has(.cert-check-result:not(.hidden)) { width: 100%; grid-template-columns: 1fr 1.1fr; align-items: start; }
+    .cert-check-status { grid-column: 1 / -1; }
+}
+@container certificates (max-width: 879px) {
+    .certificates-shell .cert-create-layout { grid-template-columns: minmax(0,1fr); }
+    .certificates-shell .cert-result-card { position: static; }
+    #certBatchResult { grid-column: auto; grid-row: auto; }
+    .certificates-shell .cert-columns { display: none; }
+    .certificates-shell .cert-page-list { gap: 10px; }
+    .certificates-shell .cert-page-card:has(.cert-row) { border: 1px solid var(--cert-rule); border-radius: 14px; }
+    .certificates-shell .cert-page-card .cert-row { grid-template-columns: minmax(0,1fr) auto; gap: 8px; padding: 16px; }
+    .cert-row .cert-page-badge { grid-column: 2; grid-row: 1; justify-self: end; }
+    .cert-row .cert-person { grid-column: 1 / -1; }
+    .cert-row .cert-person strong { display: block; }
+    .cert-row .cert-person small { margin: 0; }
+    .cert-kind,.cert-until { color: var(--cert-muted); font-size: 14px; }
+    .cert-until { text-align: end; }
+    .cert-until-label { display: inline; }
+    .cert-row .cert-chevron { display: none; }
+}
+@container certificates (max-width: 595px) {
+    .certificates-shell .cert-page-toolbar { grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+    .certificates-shell .cert-page-filters { display: contents; }
+    .cert-page-filters label:first-child { grid-column: 1 / -1; }
+    .certificates-shell .cert-page-stats span { font-size: 13px; }
+    .certificates-shell .cert-page-stats { gap: 4px 10px; }
+    .certificates-shell .form-grid { grid-template-columns: minmax(0,1fr); }
+    .certificates-shell .cert-page-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .certificates-shell .cert-page-actions .cert-page-action-link { padding-inline: 5px; gap: 4px; }
+    .certificates-shell .cert-check-result-meta { padding: 12px; grid-template-columns: 1fr 1.4fr; }
+    .certificates-shell .cert-form-actions > * { width: 100%; }
+    .certificates-shell .cert-row .cert-page-code { font-size: 14px; }
+    .certificates-shell .cert-row .cert-page-badge { font-size: 12px; }
+}
+
+body.dark-mode .certificates-shell .cert-page-badge-active { color: #a6f6d6; background: #104b40; border-color: #297562; }
+body.dark-mode .certificates-shell :is(.cert-form-card,.cert-result-card,.cert-check-card,.cert-check-result:not([data-cert-check-state="used"],[data-cert-check-state="just_activated"])) {
+    background: var(--cert-paper);
+}
+body.dark-mode .certificates-shell .cert-page-filters select { background-color: var(--cert-paper); }
+body.dark-mode.certificates-page .cert-image-export-dialog { background: #15262f; color: #f2faf9; border-color: #38525c; }
+.certificates-page .cert-image-export-close { min-width: 44px; min-height: 44px; }
+.certificates-shell .cert-check-result:focus-visible { outline-width: 2px; }
+.certificates-shell .cert-check-result { scroll-margin-block: 70px 96px; }
+.certificates-shell .cert-page-list [data-cert-open] { scroll-margin-block: 90px; }
+.certificates-shell .cert-page-more { padding-bottom: 24px; }
+@container certificates (max-width: 879px) {
+    #certBatchDraft { display: none; }
+    #certBatchInline { padding: 14px; border-radius: 12px; background: var(--cert-tint); }
+    #certBatchInline small { display: block; color: var(--cert-muted); margin-top: 6px; font-size: 14px; }
+}
+
+@container certificates (min-width: 880px) {
+    #certBatchInline { display: none; }
+}
+.certificates-page .confirm-dialog .confirm-actions button { min-height: 48px; }
+.certificates-page .confirm-dialog .confirm-actions button:focus-visible { outline: 3px solid #00836c; outline-offset: 3px; }
+body.dark-mode.certificates-page .confirm-dialog .confirm-actions button:focus-visible { outline-color: #74e3c1; }
+body.dark-mode.certificates-page .confirm-dialog .confirm-cancel { color: #f1f5f9; }
+.certificates-page .confirm-dialog.warning .confirm-ok { background: #006956; color: white; }
+.certificates-page .confirm-dialog.warning .confirm-safe-default .confirm-cancel {
+    background: transparent;
+    color: #25453f;
+    border: 1px solid #718781;
+}
+body.dark-mode.certificates-page .confirm-dialog.warning .confirm-safe-default .confirm-cancel { color: #f1f5f9; }

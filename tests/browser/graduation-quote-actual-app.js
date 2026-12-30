@@ -538,6 +538,61 @@ async function run() {
             assert.deepEqual(page.failures, []);
         },
 
+        async 'a new programme shows what ends before the save and can be undone'() {
+            const before = await agreedEvent(`QA-P1-${suffix}`, { date: BANQUET_DAY, time: '18:07', room: rooms.Q2, line: `qa-host-first-${suffix}` });
+            const { id } = before;
+            /** From the card to a chosen programme and the question before the save. */
+            const chooseSlime = async page => {
+                await waitForQuietTimeline(page);
+                await (await openCard(page)).getByRole('button', { name: 'Замінити програму' }).click();
+                const slime = page.locator('.program-icon[data-program-id="mk_slime"]');
+                await slime.waitFor();
+                await page.waitForFunction(() => ['loaded', 'restricted', 'unavailable', 'failed'].includes(BookingDrawerState.depositHydration?.status));
+                assert.equal(await page.evaluate(() => isRoomFirstTimelineView()), false, 'programmes are chosen in «Свята»');
+                const heading = await text(page.locator('#bookingForm .booking-context-card'));
+                assert.match(heading, /Діти: 27\b/, 'the children of the graduation, not its 31 guests');
+                await waitForQuietTimeline(page);
+                await slime.click();
+                await page.locator('#bookingForm .btn-submit', { hasText: 'Зберегти зміни' }).click();
+                const question = page.locator('.confirm-dialog');
+                await question.waitFor();
+                assert.equal(await text(question.locator('.confirm-message')), 'Замінити погоджений випускний? '
+                    + 'Було: Випускний: Погоджена подія 18:07–18:44 (37 хв) · 25 125 ₴ · дітей: 27 '
+                    + 'Стане: МК Слайми 18:07–18:52 (45 хв) · 10 530 ₴ · дітей: 27 '
+                    + 'Погоджена сума й частини випускного більше не діятимуть. Гості, кухня, клієнт і завдаток лишаються.');
+                return question;
+            };
+
+            const phone = await open(colleague, PHONE, { dark: true, address: `${cardAddress(before)}&timelineView=rooms` });
+            const doubt = await chooseSlime(phone);
+            await fits(phone, 'the question on a phone');
+            await shot(phone, 'new-programme-phone');
+            await doubt.getByRole('button', { name: 'Повернутися до форми' }).click();
+            await doubt.waitFor({ state: 'detached' });
+            await phone.locator('#bookingForm .btn-submit:enabled', { hasText: 'Зберегти зміни' }).waitFor();
+            assert.deepEqual(await bookingRow(id), before, 'a refusal saves nothing');
+
+            const page = await open(manager, DESKTOP, { address: `${cardAddress(before)}&timelineView=animators` });
+            const question = await chooseSlime(page);
+            await shot(page, 'new-programme');
+            await question.getByRole('button', { name: 'Замінити програму' }).click();
+            await page.locator('#bookingPanel').waitFor({ state: 'hidden' });
+            const replaced = await bookingRow(id);
+            assertSameBooking(replaced, before, { program_id: 'mk_slime', program_code: replaced.program_code, program_name: 'МК Слайми', label: replaced.label,
+                category: 'masterclass', duration: 45, price: 10530, hosts: 1, pinata_mode: 'none', extra_data: replaced.extra_data });
+            assert.deepEqual(replaced.extra_data.kitchen, before.extra_data.kitchen, 'the agreed kitchen stays');
+            const income = async () => ((await linkedRecords(id)).finance || []).map(row => Number(row.amount));
+            assert.deepEqual(await income(), [10530]);
+
+            await waitForQuietTimeline(page);
+            await page.locator('#undoBtn').click();
+            await page.locator('.notification, .toast').filter({ hasText: 'Редагування скасовано' }).first().waitFor();
+            const back = await bookingRow(id);
+            assertSameBooking(back, before, { pinata_mode: 'none', extra_data: { ...back.extra_data, ...before.extra_data } });
+            assert.deepEqual(await income(), [25125], 'the agreed sum is back, once');
+            assert.deepEqual([...page.failures, ...phone.failures], []);
+        },
+
         async 'leaving the card and a busy room change nothing'() {
             const note = `Скасування ${suffix}`;
             const first = await bookedQuote(manager, note, { date: NEXT_DAY, room: rooms.Q1, host: hosts.first, time: '15:00' });

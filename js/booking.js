@@ -1796,6 +1796,9 @@ function bookingContextCustomerName() {
 }
 
 function bookingContextGuestsText() {
+    // The new programme of a graduation is for its children; the other fields know only all the guests.
+    const graduationChildren = replacesGraduationProgram() && getBookingChildrenCountInputValue();
+    if (graduationChildren) return String(graduationChildren);
     const resolved = resolveBookingChildrenCountSource();
     if (resolved.value !== null) {
         return resolved.source === 'lead'
@@ -15491,11 +15494,16 @@ async function handleBookingSubmit(e) {
             const oldBookings = await readAgainIfTimelineMoved(() => getBookingsForDate(AppState.selectedDate, { force: true }));
             oldBooking = BookingDrawerState.banquetEditContext?.primaryBooking
                 || oldBookings.find(b => b.id === booking.id);
-            if (BookingDrawerState.graduationProgramTarget === editingBookingId
-                && (!oldBooking || oldBooking.category !== 'graduation' || !formData.program || !booking.programId)) {
-                showNotification('Виберіть програму для заміни або поверніться до картки випускного.', 'warning');
-                unlockSubmitBtn();
-                return;
+            if (replacesGraduationProgram()) {
+                if (oldBooking?.category !== 'graduation' || !formData.program || !booking.programId) {
+                    showNotification('Виберіть програму для заміни або поверніться до картки випускного.', 'warning');
+                    unlockSubmitBtn();
+                    return;
+                }
+                if (!await confirmGraduationProgramReplacement(oldBooking, booking)) {
+                    unlockSubmitBtn();
+                    return;
+                }
             }
             if (oldBooking) {
                 booking.createdBy = oldBooking.createdBy;
@@ -19397,6 +19405,9 @@ async function editBooking(bookingId, options = {}) {
                 if (inp) inp.value = sizes[s] || 0;
             });
         }
+    } else if (options.graduationProgramReplacement && booking.kidsCount) {
+        // The new programme is for the same children: without them the form would take the number of guests.
+        document.getElementById('kidsCountInput').value = booking.kidsCount;
     }
 
     if (banquetEditContext) hydrateBanquetEditActivityState(banquetEditContext);
@@ -19466,6 +19477,7 @@ async function editBooking(bookingId, options = {}) {
     renderBookingPackageSummary();
     syncBookingCommentFieldPresentation(getBookingFormData());
     showBookingEditStart(booking, banquetEditContext);
+    if (options.graduationProgramReplacement) updateBookingSubmitState();
     if (window.BookingForm?.markClean) BookingForm.markClean();
     } catch (error) {
         if (!educationHydrationOwner) throw error;
@@ -19608,6 +19620,40 @@ async function duplicateBooking(bookingId) {
 // ==========================================
 // GRADUATION BOOKING CARD
 // ==========================================
+
+/** The form was opened by «Замінити програму» of a graduation card. */
+function replacesGraduationProgram() {
+    const target = BookingDrawerState.graduationProgramTarget;
+    return Boolean(target) && target === AppState.editingBookingId;
+}
+
+// A new programme ends the agreed terms of a graduation, so a person sees both sides before the save.
+function confirmGraduationProgramReplacement(saved, booking) {
+    const terms = item => [
+        `${item.time}–${addMinutesToTime(item.time, Number(item.duration || 0))} (${Number(item.duration || 0)} хв)`,
+        formatPrice(item.price),
+        item.kidsCount ? `дітей: ${item.kidsCount}` : ''
+    ].filter(Boolean).join(' · ');
+    const quoteNumber = saved.extraData?.quoteNumber;
+    return confirmModal([
+        'Замінити погоджений випускний?',
+        '',
+        `Було: ${saved.programName || saved.label || 'Випускний'}`,
+        terms(saved),
+        '',
+        `Стане: ${booking.programName}`,
+        terms(booking),
+        '',
+        'Погоджена сума й частини випускного більше не діятимуть. Гості, кухня, клієнт і завдаток лишаються.',
+        ...(quoteNumber ? [`Кошик ${quoteNumber} лишиться зі старою сумою.`] : [])
+    ].join('\n'), {
+        type: 'warning',
+        okText: 'Замінити програму',
+        cancelText: 'Повернутися до форми',
+        safeDefault: true,
+        initialFocus: '.confirm-cancel'
+    });
+}
 
 // A graduation is an existing, agreed booking. Do not rebuild it from catalog defaults.
 async function openGraduationBookingCard(booking, options) {
@@ -19841,6 +19887,10 @@ async function openGraduationBookingCard(booking, options) {
         if (pending || !sameBusiness()) return;
         if (Object.keys(changes()).length || fields.customer.value) return issue('Спочатку збережіть зміни або скасуйте їх.');
         modal.close();
+        if (isRoomFirstTimelineView()) {
+            showNotification('Перемикаю у «Свята», бо програму обирають там.', 'info');
+            await window.TimelineView?.set?.('animators');
+        }
         await editBooking(booking.id, { ...options, graduationProgramReplacement: true });
     };
     form.onsubmit = async event => {

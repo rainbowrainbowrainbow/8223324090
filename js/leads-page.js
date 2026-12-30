@@ -1712,7 +1712,7 @@ function applyLeadQueryParams() {
     currentLeadAttentionFilter = requestedAttention === 'stale_contact_48h' ? requestedAttention : '';
     const requestedLifecycle = params.get('lifecycle') || '';
     currentLeadLifecycleFilter = ['active', 'finished'].includes(requestedLifecycle) ? requestedLifecycle : '';
-    currentFilter = params.get('status') || currentFilter;
+    currentFilter = params.get('status') || '';
     const requestedQueue = params.get('lead_queue') || params.get('queue');
     if (LEAD_QUEUE_FILTERS[requestedQueue]) {
         currentLeadQueue = requestedQueue;
@@ -1729,9 +1729,10 @@ function applyLeadQueryParams() {
     const requestedSort = params.get('sort') || '';
     currentLeadSort = LEAD_SORT_LABELS[requestedSort] ? requestedSort : DEFAULT_LEAD_SORT;
     currentTypeFilter = leadTypeForCurrentQueue();
-    currentDateFilter = params.get('event_date') || currentDateFilter;
+    currentDateFilter = params.get('event_date') || '';
+    // The address names the whole selection: what it does not name must not stay from the previous step.
     const search = document.getElementById('leadsSearch');
-    if (search && params.get('search')) search.value = params.get('search');
+    if (search) search.value = params.get('search') || '';
     syncLeadQueueUi();
     syncLeadBoardControlsUi();
 }

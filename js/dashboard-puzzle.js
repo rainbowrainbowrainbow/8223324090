@@ -44,6 +44,7 @@ const DashboardPuzzle = (() => {
     let wanted = null; // { page, card } to return to after «Назад» or a reload
     let editing = false;
     let picked = ''; // the chosen card of the open page while arranging
+    let told = ''; // the last message of arranging, until the next action
     let drag = null;
     let sheet = ''; // the name of the open sheet
     let sheetOpener = '';
@@ -60,7 +61,6 @@ const DashboardPuzzle = (() => {
     const anchor = () => screen()?.pieces[0]?.type || '';
     const pieces = () => [...root.querySelectorAll('.pz-piece')];
     const titleOf = type => state().cards?.find(card => card.type === type)?.title || DW.registry.title(type);
-    const say = (text, tone = '') => window.showNotification?.(text, tone);
     const announce = text => { part('announcer').textContent = text; };
     const isCalm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const placeText = ({ page, place, count }) => pageName(page) + (count > 1 ? `, екран ${place + 1} із ${count}` : '');
@@ -68,6 +68,14 @@ const DashboardPuzzle = (() => {
     function device() {
         if (Math.min(window.screen.width, window.screen.height) < 600) return 'phone';
         return window.matchMedia('(pointer: coarse)').matches ? 'tablet' : 'desktop';
+    }
+
+    /** While arranging the words stand in the tools: a floating message would cover the buttons. */
+    function say(text, tone = '') {
+        if (!editing) return window.showNotification?.(text, tone, { duration: 3500 });
+        told = text;
+        drawTools();
+        announce(text);
     }
 
     // --- Writing to the page: only what has changed, and the focus stays on the same control ---
@@ -179,7 +187,7 @@ const DashboardPuzzle = (() => {
     async function loadCard(type, force = false) {
         await DW.compact.load(type, { force });
         if (!isShown() || drag) return;
-        pieces().forEach(fill);
+        pieces().filter(piece => piece.dataset.card === type).forEach(fill);
         drawFreshness();
         drawNotice();
     }
@@ -337,15 +345,23 @@ const DashboardPuzzle = (() => {
         if (put(piece.firstElementChild, headMarkup(type, page, shape, answer) + bodyMarkup(type, page, shape, answer))) fit(piece);
     }
 
-    /** Whole rows only: what does not fit is counted next to the title. */
+    /** Whole words and whole rows only: a narrow block says its time or nothing, rows without a place are counted by the title. */
     function fit(piece) {
+        for (const words of piece.querySelectorAll('.pz-lines i > span')) {
+            for (const text of [words.dataset.name, words.dataset.time, '']) {
+                words.textContent = text;
+                if (words.scrollWidth <= words.clientWidth) break;
+            }
+        }
         const box = piece.querySelector('[data-fit]');
         const more = piece.querySelector('.pz-more');
         if (!box || !more) return;
-        const side = Number(getComputedStyle(box).getPropertyValue('--pz-side')) || 1;
-        const lines = Math.max(1, Math.floor((box.clientHeight + 1) / box.dataset.fit)) * side;
+        const look = getComputedStyle(box);
+        const side = Number(look.getPropertyValue('--pz-side')) || 1;
+        const room = Math.floor((box.getBoundingClientRect().height + 0.5) / parseFloat(look.getPropertyValue('--pz-line')));
+        const lines = Math.max(piece.dataset.shape === 'm' ? 0 : 1, room) * side;
         [...box.children].forEach((row, place) => { row.hidden = place >= lines; });
-        const rest = box.clientHeight && box.dataset.total ? box.dataset.total - Math.min(lines, box.children.length) : 0;
+        const rest = lines && box.dataset.total ? box.dataset.total - Math.min(lines, box.children.length) : 0;
         more.hidden = rest < 1;
         more.textContent = `ще ${rest}`;
     }
@@ -380,7 +396,7 @@ const DashboardPuzzle = (() => {
         return `<li class="${tone ? `is-${tone}` : ''}${done ? ' is-done' : ''}">${link ? `<a href="${esc(link)}">${inside}</a>` : `<div>${inside}</div>`}</li>`;
     }
 
-    const rowsMarkup = (rows, total) => (rows.length ? `<ul class="pz-rows" data-fit="44" data-total="${total}">${rows.map(rowMarkup).join('')}</ul>` : '');
+    const rowsMarkup = (rows, total) => (rows.length ? `<ul class="pz-rows" data-fit data-total="${total}">${rows.map(rowMarkup).join('')}</ul>` : '');
     const clock = minutes => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 
     const CHARTS = {
@@ -391,26 +407,26 @@ const DashboardPuzzle = (() => {
         week: ({ days }) => `<ol class="pz-week">${days.map(item => `<li class="${item.works ? 'is-work' : ''}${item.today ? ' is-today' : ''}"><b>${esc(item.label)}</b><span>${esc(item.text)}</span></li>`).join('')}</ol>`,
         stages({ stages }) {
             const most = Math.max(...stages.map(stage => stage.value));
-            return `<ul class="pz-stages" data-fit="26">${stages.map(stage => `<li><span>${esc(stage.label)}</span><i><u style="width:${(stage.value / most * 100).toFixed(1)}%"></u></i><b>${stage.value}</b></li>`).join('')}</ul>`;
+            return `<ul class="pz-stages" data-fit>${stages.map(stage => `<li><span>${esc(stage.label)}</span><i><u style="width:${(stage.value / most * 100).toFixed(1)}%"></u></i><b>${stage.value}</b></li>`).join('')}</ul>`;
         },
         lanes({ axis, now, lanes }, wide) {
             const at = minutes => (Math.min(Math.max(minutes, axis.start), axis.end) - axis.start) / (axis.end - axis.start) * 100;
             const step = 60 * Math.max(1, Math.ceil((axis.end - axis.start) / 60 / 6));
             const hours = Array.from({ length: Math.ceil((axis.end - axis.start) / step) }, (_, place) => axis.start + place * step);
             const line = now !== null && now >= axis.start && now <= axis.end ? `<em style="left:${at(now).toFixed(2)}%"></em>` : '';
-            const block = ({ start, end, text, look, label }) => `<i class="is-${look}" style="left:${at(start).toFixed(2)}%;width:${Math.max(1.5, at(end) - at(start) - 0.4).toFixed(2)}%" title="${esc(label)}"><span>${esc(wide ? text : clock(start))}</span></i>`;
+            const block = ({ start, end, text, look, label }) => `<i class="is-${look}" style="left:${at(start).toFixed(2)}%;width:${Math.max(1.5, at(end) - at(start) - 0.4).toFixed(2)}%" title="${esc(label)}"><span data-name="${wide ? esc(text) : clock(start)}" data-time="${clock(start)}"></span></i>`;
             return `<div class="pz-lanes${wide ? ' is-wide' : ''}" role="img" aria-label="${esc(lanes.map(lane => `${lane.name}: ${lane.blocks.map(item => item.label).join('; ')}`).join('. '))}">
                 ${wide ? `<div class="pz-hours"><span></span><div>${hours.map(minutes => `<s style="left:${at(minutes).toFixed(2)}%">${clock(minutes)}</s>`).join('')}</div></div>` : ''}
-                <div class="pz-lines" data-fit="${wide ? 30 : 46}" data-total="${lanes.length}">${lanes.map(lane => `<div><b>${esc(lane.name)}</b><div>${lane.blocks.map(block).join('')}${line}</div></div>`).join('')}</div></div>`;
+                <div class="pz-lines" data-fit data-total="${lanes.length}">${lanes.map(lane => `<div><b>${esc(lane.name)}</b><div>${lane.blocks.map(block).join('')}${line}</div></div>`).join('')}</div></div>`;
         }
     };
 
     function bodyMarkup(type, page, shape, { state: answered, model }) {
         if (answered !== 'ready') return messageMarkup(answered, type, `${page}:${type}`, shape);
         const [small, line, wide] = [shape === 's', shape === 'm', shape === 'x'];
-        const numberWith = (words, tone) => `<p class="pz-number"><b style="--pz-length:${model.value.length}">${esc(model.value)}</b><span${tone ? ` class="is-${tone}"` : ''}>${esc(words)}</span></p>`;
+        const numberWith = (words, tone, brief) => `<p class="pz-number${brief ? ' has-brief' : ''}"><b style="--pz-length:${model.value.length}">${esc(model.value)}</b><span${tone ? ` class="is-${tone}"` : ''}>${esc(words)}</span>${brief ? `<small>${esc(brief)}</small>` : ''}</p>`;
         if (model.empty) return small ? numberWith('поки немає') : `<div class="pz-message is-empty">${icon('check', 24)}<span>${esc(model.empty)}</span></div>`;
-        const number = numberWith((small && model.brief) || model.caption, model.tone);
+        const number = numberWith((small && model.brief) || model.caption, model.tone, line && model.brief);
         if (small) return number;
         const { chart, total } = model;
         const rows = rowsMarkup(line ? model.rows.slice(0, 1) : model.rows, total);
@@ -528,7 +544,7 @@ const DashboardPuzzle = (() => {
     }
 
     function pick(type) {
-        picked = type;
+        [picked, told] = [type, ''];
         for (const piece of pieces()) {
             const mine = piece.dataset.card === type && piece.dataset.page === openPage().id;
             piece.classList.toggle('is-picked', mine);
@@ -557,10 +573,10 @@ const DashboardPuzzle = (() => {
             return `<button type="button" class="pz-button" data-do="move" data-value="${by}" data-key="${key}"${target ? '' : ' disabled'}>${by < 0 ? icon('back') : ''}<span>${label}</span>${by > 0 ? icon('next') : ''}</button>`;
         };
         put(box, !editing ? '' : card
-            ? `<strong>${esc(titleOf(picked))}</strong>${step(-1, 'earlier', 'Раніше')}${step(1, 'later', 'Далі')}
+            ? `<strong>${esc(told || titleOf(picked))}</strong>${step(-1, 'earlier', 'Раніше')}${step(1, 'later', 'Далі')}
                 <div class="pz-sizes" role="group" aria-label="Розмір">${SIZES.map(size => `<button type="button" data-do="size" data-value="${size}" data-key="size:${size}" aria-pressed="${size === (card.size || 'l')}">${SIZE_NAMES[size]}</button>`).join('')}</div>
                 <button type="button" class="pz-button is-danger" data-do="remove" data-key="remove">Прибрати</button>`
-            : `<strong>Торкнись картки або тягни її за крапки</strong>
+            : `<strong>${esc(told || 'Торкнись картки або тягни її за крапки')}</strong>
                 <button type="button" class="pz-button is-main" data-do="add" data-key="add">${icon('plus')}<span>Додати показник</span></button>
                 <button type="button" class="pz-button" data-do="pages" data-key="pages">Сторінки</button>`);
     }
@@ -716,7 +732,7 @@ const DashboardPuzzle = (() => {
         closeSheet();
         look(type);
         focusOn(`pick:${page.id}:${type}`);
-        say('Додано маленьким. Розмір можна змінити внизу');
+        say('Додано. Вибери розмір');
     }
 
     function openPages() {
@@ -769,7 +785,9 @@ const DashboardPuzzle = (() => {
     function rename(input) {
         const id = input.dataset.rename;
         store.edit(pages => Model.renamePage(pages, id, input.value));
+        // The list is not drawn anew: the person may be on the way to the next control of it.
         input.value = pageName(state().pages.find(page => page.id === id));
+        for (const button of input.parentElement.querySelectorAll('button')) button.setAttribute('aria-label', `${button.title}: ${input.value}`);
     }
 
     /** Replaces the whole set; it can be undone like any other change. */

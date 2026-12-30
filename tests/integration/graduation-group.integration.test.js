@@ -307,6 +307,41 @@ test('an agreed graduation inside a banquet', { skip: !enabled }, async t => {
         assert.deepEqual(await row(id), before);
     });
 
+    await t.test('cancelling one member or the whole banquet touches only what was cancelled', async () => {
+        const cancel = (path, method = 'DELETE') => api(method, `/api/banquets/${path}`, method === 'POST' ? {} : undefined);
+        const place = await freshDay();
+        const id = await graduation(place);
+        const order = await kitchen(place);
+        const kept = await row(order);
+        const group = await banquet(id);
+        const alone = await api('DELETE', `/api/bookings/${id}`);
+        assert.equal(alone.status, 409, 'a member is never cancelled past its banquet');
+        const one = await cancel(`${group.group.id}/activities/${id}`);
+        assert.equal(one.status, 200, JSON.stringify(one.data));
+        assert.deepEqual([(await row(id)).status, (await row(id)).price, (await row(order)).status], ['cancelled', 25125, 'confirmed']);
+        assert.deepEqual(terms(await row(order)), terms(kept));
+        assert.deepEqual(await money(id), []);
+
+        const led = await freshDay();
+        const leader = await graduation(led, { guests: true, menu: 'Меню вписано вручну' });
+        const show = await animation(led);
+        const before = await row(leader);
+        const both = await banquet(leader);
+        assert.equal(both.group.primaryBookingId, leader);
+        const activity = await cancel(`${both.group.id}/activities/${show}`);
+        assert.equal(activity.status, 200, JSON.stringify(activity.data));
+        assert.equal((await row(show)).status, 'cancelled');
+        assert.deepEqual(terms(await row(leader)), terms(before), 'the graduation stays as agreed');
+
+        const third = await freshDay();
+        const last = await graduation(third);
+        const lastOrder = await kitchen(third);
+        const whole = await cancel(`${(await banquet(last)).group.id}/cancel`, 'POST');
+        assert.equal(whole.status, 200, JSON.stringify(whole.data));
+        assert.deepEqual([(await row(last)).status, (await row(lastOrder)).status], ['cancelled', 'cancelled']);
+        assert.deepEqual(await money(last), []);
+    });
+
     await t.test('a shift on the timeline moves the segments too', async () => {
         const place = await freshDay();
         const id = await graduation(place);

@@ -711,10 +711,13 @@ router.post('/:id/items/:itemId/receive', requireProcurementRevenue, requireProc
                 return res.json({ ...prior.record.response_body, replayed: true });
             }
         }
-        orders.assertMayReceive(await orders.lockPurchase(client, id));
+        const list = await orders.lockPurchase(client, id);
+        orders.assertMayReceive(list);
+        const actor = userActor(req.user);
         const result = await receiveProcurementItem(client, id, itemId, body, req.user.username);
+        await orders.noteReceipt(client, list, { actor, received: [receiptLine(result)] });
         await recalcTotals(id, client, { settle: true });
-        await orders.afterReceipt(client, id, { actor: userActor(req.user), received: [receiptLine(result)] });
+        await orders.afterReceipt(client, id, { actor });
         const response = { success: true, ...result };
         if (claim && !await storeHermesIdempotencyResponse({
             ...claim, responseStatus: 200, responseBody: response
@@ -737,7 +740,8 @@ router.post('/:id/complete', requireProcurementRevenue, async (req, res) => {
 
         await client.query('BEGIN');
 
-        orders.assertMayReceive(await orders.lockPurchase(client, id));
+        const list = await orders.lockPurchase(client, id);
+        orders.assertMayReceive(list);
 
         // A manual purchase without a stock link counts towards the purchase total only.
         await client.query(
@@ -762,13 +766,15 @@ router.post('/:id/complete', requireProcurementRevenue, async (req, res) => {
             }
         }
 
+        const actor = userActor(req.user);
+        await orders.noteReceipt(client, list, { actor, received });
         await recalcTotals(id, client);
         // Update list status
         await client.query(
             `UPDATE procurement_lists SET status = 'delivered', updated_at = NOW() WHERE id = $1`,
             [id]
         );
-        await orders.afterReceipt(client, id, { actor: userActor(req.user), received });
+        await orders.afterReceipt(client, id, { actor });
 
         await client.query('COMMIT');
 
@@ -1091,12 +1097,27 @@ async function ensureReceiptStock(client, item, locationId, username) {
     return row;
 }
 
+/** A receipt never swaps what was bought: a line that has its item or its supplier takes no other one. */
+function assertSameGoods(item, body) {
+    const other = (known, value) => value !== undefined && value !== null && value !== '' && toOptionalInt(value) !== known;
+    const stockId = item.warehouse_stock_id || item.stock_id;
+    if (stockId && (other(stockId, body.warehouseStockId) || other(stockId, body.stockId))) {
+        throw new SupplierError(409, 'other_item', 'У закупівлі інший товар. Оновіть закупівлю й прийміть саме його.');
+    }
+    const contractorId = item.contractor_id || item.list_contractor_id;
+    if ((contractorId || item.requires_approval) && other(contractorId, body.contractorId)) {
+        throw new SupplierError(409, 'other_supplier', 'У закупівлі інший постачальник. Оновіть закупівлю.');
+    }
+}
+
 async function receiveProcurementItem(client, listId, itemId, body = {}, username = 'system') {
     const itemResult = await client.query(`
-        SELECT pi.*, pl.title AS list_title, pl.target_location_id, pl.contractor_id AS list_contractor_id, so.kind AS offer_kind
+        SELECT pi.*, pl.title AS list_title, pl.target_location_id, pl.contractor_id AS list_contractor_id, pl.requires_approval, so.kind AS offer_kind,
+               ws.location_id AS shelf_id
         FROM procurement_items pi
         JOIN procurement_lists pl ON pl.id = pi.list_id
         LEFT JOIN supplier_offers so ON so.id = pi.offer_id
+        LEFT JOIN warehouse_stock ws ON ws.id = COALESCE(pi.warehouse_stock_id, pi.stock_id) AND ${ofPark('ws')}
         WHERE pi.id = $1 AND pi.list_id = $2
         FOR UPDATE OF pi
     `, [itemId, listId]);
@@ -1109,6 +1130,7 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
     if (body.receivedQuantity !== undefined && procurementNumber(body.receivedQuantity, 'receivedQuantity', { min: 1 }) !== receivedQty) {
         throw httpError(400, 'Кількості приймання суперечать одна одній.');
     }
+    assertSameGoods(item, body);
     const received = Number(item.received_quantity ?? 0);
     if (body.expectedReceivedQuantity !== undefined
         && procurementNumber(body.expectedReceivedQuantity, 'expectedReceivedQuantity') !== received) {
@@ -1122,7 +1144,8 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
         ? priorPrice ?? item.actual_price ?? (item.unit_price === null ? item.estimated_price ?? 0 : Number(item.unit_price).toFixed(2)) : body.finalPrice,
     'finalPrice', { decimal: true });
 
-    const requestedLocationId = toOptionalInt(body.locationId) || item.target_location_id || null;
+    // Without a place in the purchase the goods go where this item already lies, not to a second row of it in the office.
+    const requestedLocationId = toOptionalInt(body.locationId) || item.target_location_id || item.shelf_id || null;
     const locationId = requestedLocationId || await resolveDefaultLocationId(client);
     // The picker must never fall back to creating a new SKU or a location sibling.
     const selectedExistingStock = body.selectExistingStock === true;
@@ -1221,7 +1244,7 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
 
 /** One line for the story of the purchase: what has arrived and for how much. */
 function receiptLine({ item, receivedQuantity }) {
-    return { name: item.name, quantity: receivedQuantity, unit: item.unit, price: item.finalPrice, left: Number(item.quantity) - item.receivedQuantity };
+    return { itemId: item.id, name: item.name, quantity: receivedQuantity, unit: item.unit, price: item.finalPrice, left: Number(item.quantity) - item.receivedQuantity };
 }
 
 module.exports = router;

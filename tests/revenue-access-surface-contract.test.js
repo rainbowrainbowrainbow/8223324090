@@ -297,7 +297,10 @@ test('procurement auto-price mutations fail before database access without view_
                     ['POST', '/1/items/2/receive', { receivedQty: 1 }],
                     ['POST', '/1/complete', {}],
                     ['PUT', '/1/items/2', { isPurchased: true }],
-                    ['DELETE', '/1/items/2', {}]
+                    ['DELETE', '/1/items/2', {}],
+                    ['POST', '/orders/1/request', {}],
+                    ['POST', '/orders/1/decision', { decision: 'approve' }],
+                    ['POST', '/orders/1/place', {}]
                 ];
                 for (const [method, path, body] of requests) {
                     const response = await fetch(baseUrl + '/api/procurement' + path, {

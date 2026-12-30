@@ -90,8 +90,11 @@ test('the window says who decided, what was refused and what came dearer', t => 
     assert.match(text('rejected'), /Відхилено: Директор, 12 травня 2031\. «Задорого»/);
     assert.match(text('changed'), /попереднє рішення більше не діє/);
     assert.match(text('ordered'), /Замовлено: Менеджер, 12 травня 2031, № ЛД-77\./);
-    assert.match(text('delivered', { dearer: [{ name: 'Капці', unitPrice: '29.0000', finalPrice: '31.00' }] }), /Капці: погодили 29 ₴, а прийняли по 31 ₴/);
+    const dearer = [{ name: 'Капці', unit: 'пара', quantity: 25, unitPrice: '29.0000', finalPrice: '31.00' }];
+    assert.match(text('delivered', { dearer }), /Капці: погодили 29 ₴, а 25 пар прийняли по 31 ₴/);
     assert.equal(w.ProcurementOrders.eventText({ event: 'order.received', details: { lines: [{ name: 'Капці', quantity: 15, unit: 'пара' }] } }), 'Отримано: Капці, 15 пар');
+    assert.equal(w.ProcurementOrders.eventText({ event: 'order.received', details: { lines: [{ name: 'Капці', quantity: 15, unit: 'пара', price: 29.5 }] } }).replace(/\u00a0/g, ' '), 'Отримано: Капці, 15 пар по 29,50 ₴');
+    assert.doesNotMatch(plain(w.ProcurementOrders.summaryHtml(order('delivered', { price: undefined, dearer: [{ name: 'Капці', unit: 'пара', quantity: 25 }] }), ADMIN)), /погодили|undefined|NaN/);
     assert.equal(w.ProcurementOrders.eventText({ event: 'need.opened' }), '');
 });
 

@@ -12,7 +12,10 @@ const { userActor } = require('../services/suppliers/journal');
 const orders = require('../services/suppliers/orders');
 const log = createLogger('ProcurementOrders');
 
-const rightsOf = user => ({ canSeePrices: canUseAction(user, 'view_revenue'), canApprove: canUseAction(user, 'warehouse.procurement.approve') });
+const rightsOf = user => {
+    const canSeePrices = canUseAction(user, 'view_revenue');
+    return { canSeePrices, canApprove: canSeePrices && canUseAction(user, 'warehouse.procurement.approve') };
+};
 
 /** `work(client, input)` runs in one transaction; the answer is the purchase as it is after it. */
 const act = (label, work) => async (req, res) => {
@@ -26,10 +29,10 @@ const act = (label, work) => async (req, res) => {
 
 router.get('/:id', act('Purchase approval error'));
 
-// Whoever asks for an approval answers for the sum, so they have to see it.
+// Whoever asks, decides or orders answers for the sum, so they have to see it.
 router.post('/:id/request', requireAction('view_revenue'), act('Request approval error', async (client, input) => ({ repeated: !await orders.requestApproval(client, input) })));
 
-router.post('/:id/decision', requireAction('warehouse.procurement.approve'), act('Decide approval error', async (client, input) => { await orders.decide(client, input); }));
+router.post('/:id/decision', requireAction('warehouse.procurement.approve'), requireAction('view_revenue'), act('Decide approval error', async (client, input) => { await orders.decide(client, input); }));
 
 router.post('/:id/place', requireAction('view_revenue'), act('Place order error', async (client, input) => ({ repeated: await orders.placeOrder(client, input) })));
 

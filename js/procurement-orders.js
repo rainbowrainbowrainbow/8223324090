@@ -57,7 +57,7 @@
         const { amount, money } = page();
         const more = [
             details.supplier, details.quantity && amount(details.quantity, details.unit), details.price?.total && money(details.price.total), details.externalRef && '№ ' + details.externalRef,
-            ...(details.lines || []).map(item => `${item.name}, ${amount(item.quantity, item.unit)}`), details.comment
+            ...(details.lines || []).map(item => `${item.name}, ${amount(item.quantity, item.unit)}${Number(item.price) ? ` по ${money(item.price)}` : ''}`), details.comment
         ].filter(Boolean);
         return EVENTS[event] + (more.length ? ': ' + more.join(', ') : '');
     }
@@ -140,7 +140,7 @@
     }
 
     function summaryHtml(item, can) {
-        const { esc, money, dayText } = page();
+        const { esc, money, amount, dayText } = page();
         const { need, offer, supplier } = item;
         const sums = can.canSeePrices && item.price;
         const source = offer && (offer.sourceUrl ? `<a href="${esc(offer.sourceUrl)}" target="_blank" rel="noopener noreferrer">${esc(offer.sourceLabel)}</a>` : esc(offer.sourceLabel))
@@ -149,7 +149,7 @@
         return `<p class="po-state po-state--${esc(item.state)}" role="status" tabindex="-1">${esc(stateText(item))}</p>
             ${sums ? `<p class="need-total">${esc(money(item.price.total))}<span class="sup-sub">${esc(priceParts(item.price))}</span></p>` : ''}
             ${item.problems.length ? `<ul class="need-reasons">${item.problems.map(problem => `<li class="${problem.hard ? 'is-hard' : ''}">${esc(problem.text)}</li>`).join('')}</ul>` : ''}
-            ${item.dearer.map(row => `<p class="need-warn">${esc(`${row.name}: погодили ${money(row.unitPrice)}, а прийняли по ${money(row.finalPrice)}.`)}</p>`).join('')}
+            ${sums ? item.dearer.map(row => `<p class="need-warn">${esc(`${row.name}: погодили ${money(row.unitPrice)}, а ${amount(row.quantity, row.unit)} прийняли по ${money(row.finalPrice)}.`)}</p>`).join('') : ''}
             <dl class="sup-lines">${line('Постачальник', supplier && `<button type="button" class="sup-link" data-order-supplier="${Number(supplier.id)}">${esc(supplier.name)}</button>`)}
                 ${line('Для чого', need && `<button type="button" class="sup-link" data-order-need="${Number(need.id)}">${esc(need.title)}</button><span class="sup-sub"> ${esc(facts)}</span>`)}
                 ${line('Звідки ціна', sums && source)}${line('Куди привезти', esc(item.place))}${line('Коли привезуть', item.expectedOn && item.state !== 'delivered' && esc(dayText(item.expectedOn)))}${line('Уже прийнято', sums && Number(item.price.received) && `на ${esc(money(item.price.received))}`)}${line('Чому саме так', esc(item.reason))}</dl>`;

@@ -243,7 +243,7 @@ test('purchases: draft, approval, order and receipt', { skip: !enabled }, async 
         assert.equal((await receive(purchase, item, 26)).status, 409, 'more than was ordered');
         ok(await receive(purchase, item, 25, { finalPrice: 31 }));
         const done = await order(purchase);
-        assert.deepEqual([done.state, done.dearer], ['delivered', [{ name: 'Капці одноразові Z4', unitPrice: '30.0000', finalPrice: '31.00' }]]);
+        assert.deepEqual([done.state, done.dearer, done.price.received], ['delivered', [{ name: 'Капці одноразові Z4', unit: 'пара', quantity: 25, unitPrice: '30.0000', finalPrice: '31.00' }], '1225.00']);
         assert.equal((await one('SELECT quantity FROM warehouse_stock WHERE id = $1', [slippers.id])).quantity, 52);
         const closed = ok(await api(manager, 'GET', '/api/procurement/needs/' + need.id)).need;
         assert.deepEqual([closed.status, closed.closeReason, closed.purchase.state], ['closed', `Отримано за закупівлею №${purchase}.`, 'delivered']);
@@ -263,12 +263,53 @@ test('purchases: draft, approval, order and receipt', { skip: !enabled }, async 
         assert.deepEqual(code(await decide(purchaseId, 'approve')), [409, 'purchase_cancelled']);
         const next = await ordered(caps, first, supplier.offer);
         assert.notEqual(next, purchaseId);
+        // The need already has another purchase, so the cancelled one does not come back.
+        for (const status of ['draft', 'approved', 'delivered']) assert.deepEqual(code(await api(root, 'PUT', '/api/procurement/' + purchaseId, { status })), [409, 'purchase_cancelled'], status);
         const [item] = (await list(next)).items;
         ok(await receive(next, item, 12));
         // The supplier has no more: a smaller quantity finishes the order without a new approval.
         ok(await api(manager, 'PUT', `/api/procurement/${next}/items/${item.id}`, { quantity: 12 }));
         assert.equal((await order(next)).state, 'delivered');
         assert.equal(ok(await api(manager, 'GET', '/api/procurement/needs/' + first.id)).need.status, 'closed');
+    });
+
+    await t.test('a receipt takes exactly what was approved: neither another item nor another supplier', async () => {
+        const [socks, other] = [await addStock({ name: 'Шкарпетки Z4', quantity: 1 }), await addStock({ name: 'Дорогий товар Z4', quantity: 1 })];
+        const supplier = await offerOf('Панчохи Z4', socks, { deliveryPrice: '0', minOrderQuantity: 1, packSize: 1 });
+        const id = await ordered(socks, await needOf(socks, { quantity: 10 }), supplier.offer);
+        const [item] = (await list(id)).items;
+        const shelf = async () => (await db.query('SELECT quantity FROM warehouse_stock WHERE id = ANY($1::int[]) ORDER BY id', [[socks.id, other.id]])).rows.map(row => row.quantity);
+        const swaps = [[{ warehouseStockId: other.id }, 'other_item'], [{ stockId: other.id }, 'other_item'], [{ warehouseStockId: socks.id, stockId: other.id }, 'other_item'],
+            [{ warehouseStockId: 'x' }, 'other_item'], [{ contractorId: stranger.id }, 'other_supplier'], [{ warehouseStockId: socks.id, contractorId: stranger.id }, 'other_supplier']];
+        const refused = async () => { for (const [body, why] of swaps) assert.deepEqual(code(await receive(id, item, 1, body, root)), [409, why], JSON.stringify(body)); };
+        await refused();
+        ok(await receive(id, item, 3, { warehouseStockId: socks.id, contractorId: supplier.id }));
+        await refused();
+        assert.deepEqual([await shelf(), (await list(id)).items[0].warehouseStockId], [[4, 1], socks.id]);
+        assert.equal(await count('contractor_stock_links WHERE contractor_id = $1 AND warehouse_stock_id = ANY($2::int[])', [stranger.id, [socks.id, other.id]]), 0, 'nobody else gets a last price');
+        // A purchase without a supplier was approved without one.
+        const byHand = ok(await api(manager, 'POST', '/api/procurement', { title: 'Без постачальника Z4', department: 'admin' }), 201).list;
+        const line = ok(await api(manager, 'POST', `/api/procurement/${byHand.id}/items`, { name: 'Шкарпетки', quantity: 2, unit: 'пара', estimatedPrice: 20, warehouseStockId: socks.id }), 201).item;
+        ok(await request(byHand.id, { reason: 'Купимо на ринку' }));
+        ok(await decide(byHand.id, 'approve'));
+        ok(await place(byHand.id));
+        assert.deepEqual(code(await receive(byHand.id, line, 2, { contractorId: stranger.id })), [409, 'other_supplier']);
+        ok(await receive(byHand.id, line, 2));
+        assert.deepEqual(await shelf(), [6, 1]);
+    });
+
+    await t.test('parts with different prices keep their sums, a dear part stays in sight', async () => {
+        const buy = async (name, unitPrice, parts) => {
+            const stock = await addStock({ name });
+            const id = await ordered(stock, await needOf(stock, { quantity: 10, budgetAmount: null }), (await offerOf('Ціни ' + name, stock, { unitPrice, deliveryPrice: '0', minOrderQuantity: 1, packSize: 1 })).offer);
+            const [item] = (await list(id)).items;
+            for (const [quantity, finalPrice] of parts) ok(await receive(id, item, quantity, { finalPrice }));
+            const seen = await order(id);
+            return [seen.price.received, (await list(id)).totalActual, seen.dearer.map(row => [row.quantity, row.unitPrice, row.finalPrice])];
+        };
+        assert.deepEqual(await buy('Мило Z4', '12.50', [[3, 12.5], [7, 20]]), ['177.50', 178, [[7, '12.5000', '20.00']]]);
+        assert.deepEqual(await buy('Рушники Z4', '10', [[9, 100], [1, 10]]), ['910.00', 910, [[9, '10.0000', '100.00']]]);
+        assert.deepEqual(await buy('Губки Z4', '10', [[2, 11], [2, 11], [1, 9]]), ['53.00', 53, [[4, '10.0000', '11.00']]]);
     });
 
     await t.test('a second order of the same goods is a question, a repeated press on the stock row is not an order', async () => {

@@ -58,9 +58,7 @@ async function warehouseActionsSetup() {
     w.apiGetProcurementLists = async () => ({ lists: [] });
     w.eval(fragment('js/api.js', 'async function apiCreateContractor(', 'async function apiUpdateContractor('));
     w.eval(fragment('js/api.js', 'async function apiCreateProcurementList(', 'async function apiUpdateProcurementList('));
-    w.eval(read('js/suppliers-page.js'));
-    w.eval(read('js/supplier-form.js'));
-    w.eval(read('js/warehouse-page.js'));
+    for (const name of ['suppliers-page', 'supplier-form', 'stock-picker', 'supplier-offers', 'procurement-needs', 'procurement-orders', 'warehouse-page']) w.eval(read(`js/${name}.js`));
     h.calls = calls;
     return h;
 }

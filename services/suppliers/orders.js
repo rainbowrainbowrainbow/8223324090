@@ -18,7 +18,7 @@ const offers = require('./offers');
 const { ofPark } = require('./parkWarehouse');
 const { departmentOf } = require('./policy');
 const { STATES, stateOf } = require('./purchaseState');
-const { recalcTotals } = require('./purchaseTotals');
+const { recalcTotals, receivedParts } = require('./purchaseTotals');
 
 // ---------- The purchase with everything that decides about it ----------
 
@@ -29,7 +29,7 @@ const LIST = `SELECT pl.id, pl.title, pl.status, pl.planned_date, pl.contractor_
     LEFT JOIN users u ON u.id = pl.ordered_by_user_id
    WHERE pl.id = $1`;
 const ITEMS = `SELECT pi.id, pi.name, pi.quantity, pi.unit, COALESCE(pi.unit_price, pi.estimated_price) AS price, pi.offer_id, pi.contractor_id, pi.is_purchased,
-        COALESCE(pi.warehouse_stock_id, pi.stock_id) AS stock_item_id, COALESCE(pi.received_quantity, 0)::int AS received, pi.final_price
+        COALESCE(pi.warehouse_stock_id, pi.stock_id) AS stock_item_id, COALESCE(pi.received_quantity, 0)::int AS received
     FROM procurement_items pi WHERE pi.list_id = $1 ORDER BY pi.id`;
 const NEED = `SELECT n.id, n.title, n.kind, n.budget_amount, to_char(n.needed_on, 'YYYY-MM-DD') AS needed_on, n.status
     FROM procurement_needs n WHERE n.procurement_list_id = $1 ORDER BY (n.status = 'open') DESC, n.id DESC LIMIT 1`;
@@ -338,11 +338,13 @@ function assertMayEdit(list, { spends = false, material = false }) {
 /** «Затверджено», «Закуплено» and «Доставлено» come from an approval, an order and a receipt, never from a list of statuses. */
 function assertMaySetStatus(list, status) {
     if (!list.requires_approval || !status || status === list.status) return;
+    // Its need may already have another purchase.
+    if (list.status === 'cancelled') throw new SupplierError(409, 'purchase_cancelled', 'Цю закупівлю скасовано. Підготуйте нову.');
     if (status === 'cancelled') {
         if (list.status === 'delivered') throw new SupplierError(409, 'purchase_delivered', 'Цю закупівлю вже отримано, скасувати її не можна.');
         return;
     }
-    if (list.ordered_at ? list.status !== 'cancelled' && ['in_progress', 'purchased', 'delivered'].includes(status) : status === 'draft') return;
+    if (list.ordered_at ? ['in_progress', 'purchased', 'delivered'].includes(status) : status === 'draft') return;
     if (list.ordered_at) throw new SupplierError(409, 'purchase_ordered', 'Це вже замовлено. Закупівлю можна отримати або скасувати.');
     throw approvalRequired();
 }
@@ -356,12 +358,17 @@ async function afterCancel(client, listId, actor) {
     await journal.record(client, 'order.cancelled', { actor, listId, needId: need?.id, details: { wasOrdered: Boolean(list.ordered_at) } });
 }
 
-/** After goods were taken or the rest was given up: the story, and the need is closed when nothing more is expected. */
-async function afterReceipt(client, listId, { actor, received = [] }) {
+/** The story of a receipt with the price of every part. Before `recalcTotals`, which counts the sums from it. */
+async function noteReceipt(client, list, { actor, received }) {
+    if (!list.requires_approval || !received.length) return;
+    const { rows: [need] } = await client.query(NEED, [list.id]);
+    await journal.record(client, 'order.received', { actor, listId: list.id, needId: need?.id, details: { lines: received } });
+}
+
+/** After goods were taken or the rest was given up: the need is closed when nothing more is expected. */
+async function afterReceipt(client, listId, { actor }) {
     const { list, need } = await loadPurchase(client, listId);
-    if (!list.requires_approval) return;
-    if (received.length) await journal.record(client, 'order.received', { actor, listId: list.id, needId: need?.id, details: { lines: received } });
-    if (list.status !== 'delivered' || need?.status !== 'open') return;
+    if (!list.requires_approval || list.status !== 'delivered' || need?.status !== 'open') return;
     const reason = `Отримано за закупівлею №${list.id}.`;
     await client.query("UPDATE procurement_needs SET status = 'closed', close_reason = $2, version = version + 1, updated_at = NOW() WHERE id = $1", [need.id, reason]);
     await journal.record(client, 'need.closed', { actor, needId: need.id, listId: list.id, details: { reason } });
@@ -371,10 +378,24 @@ async function afterReceipt(client, listId, { actor, received = [] }) {
 
 const NAMES = "SELECT id, COALESCE(NULLIF(name, ''), username) AS name FROM users WHERE id = ANY($1::int[])";
 
+/** Taken for more than was approved: nothing is blocked, the person sees it. A receipt keeps two digits after the point. */
+function dearerParts(items, parts) {
+    const found = new Map();
+    for (const part of parts) {
+        const item = items.find(row => row.id === part.item_id);
+        if (!item || Number(part.price) <= Number(Number(item.price).toFixed(2))) continue;
+        const key = `${item.id}:${part.price}`;
+        const same = found.get(key) || { name: item.name, unit: item.unit, quantity: 0, unitPrice: item.price, finalPrice: Number(part.price).toFixed(2) };
+        found.set(key, { ...same, quantity: same.quantity + part.quantity });
+    }
+    return [...found.values()];
+}
+
 /** Everything the window of a purchase shows about its approval and order. Sums stay under names that the revenue rule hides. */
 async function readOrder(db, listId) {
     const purchase = await loadPurchase(db, listId);
     const { list, items, need, offer, suppliers } = purchase;
+    const parts = await receivedParts(db, list.id);
     const last = list.requires_approval ? await approval.latest(db, list.id) : null;
     const { rows } = last ? await db.query(NAMES, [[last.requestedByUserId, last.decidedByUserId].filter(Boolean)]) : { rows: [] };
     const nameOf = id => rows.find(row => row.id === id)?.name || null;
@@ -385,7 +406,7 @@ async function readOrder(db, listId) {
         id: list.id, state, stateLabel: STATES[state], requiresApproval: list.requires_approval, factsHash: purchase.hash,
         supplier: supplier ? { id: supplier.id, name: supplier.name, status: supplier.status } : null,
         need: need && { id: Number(need.id), title: need.title, budgetAmount: need.budget_amount, neededOn: need.needed_on, status: need.status },
-        price: { ...purchase.sums, received: money.text(items.reduce((sum, item) => sum + (item.received ? money.lineAmount(item.final_price ?? '0', item.received) : 0n), 0n)) },
+        price: { ...purchase.sums, received: money.text(parts.reduce((sum, part) => sum + money.lineAmount(part.price, part.quantity), 0n)) },
         reason: list.choice_reason, expectedOn: list.planned_date || null, place: list.place_name || null,
         offer: offer && { id: offer.id, sourceLabel: offer.sourceLabel, sourceUrl: offer.sourceUrl, sourceNote: offer.sourceNote, checkedOn: offer.checkedOn, freshUntil: offer.freshUntil },
         problems: open ? await problemsOf(db, purchase) : [],
@@ -400,14 +421,12 @@ async function readOrder(db, listId) {
             offerId: item.offer_id === null ? null : Number(item.offer_id), supplierName: item.contractor_id && item.contractor_id !== list.contractor_id ? suppliers.get(item.contractor_id)?.name || null : null,
             unitPrice: item.price, amount: item.price === null ? null : money.text(money.lineAmount(item.price, item.quantity))
         })),
-        // Taken for more than was approved: nothing is blocked, the person sees it. A receipt keeps two digits after the point.
-        dearer: items.filter(item => list.requires_approval && item.received > 0 && Number(item.final_price) > Number(Number(item.price).toFixed(2)))
-            .map(item => ({ name: item.name, unitPrice: item.price, finalPrice: item.final_price })),
+        dearer: dearerParts(items, parts),
         history: await journal.read(db, 'listId', list.id, { limit: 30 })
     };
 }
 
 module.exports = {
-    afterCancel, afterReceipt, assertMayEdit, assertMayReceive, assertMaySetStatus, changed, decide, loadPurchase, lockPurchase, placeOrder, prepareDraft,
+    afterCancel, afterReceipt, assertMayEdit, assertMayReceive, assertMaySetStatus, changed, decide, loadPurchase, lockPurchase, noteReceipt, placeOrder, prepareDraft,
     readOrder, requestApproval, withdraw
 };

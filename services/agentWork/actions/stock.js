@@ -1,6 +1,7 @@
 'use strict';
 
 /** Reading the warehouse and open purchases. Nothing here changes a quantity. Sums and prices are left out on purpose. */
+const { todayKyivDate } = require('../../taskScheduling');
 const { refuse } = require('../errors');
 const { moduleOpen, sectionOpen } = require('../people');
 const params = require('./params');
@@ -73,19 +74,24 @@ const openItems = {
                 AND NOT EXISTS (SELECT 1 FROM warehouse_stock stock WHERE stock.id = COALESCE(item.warehouse_stock_id, item.stock_id) AND COALESCE(stock.business_context, 'event_genix') <> $4)
               ORDER BY list.planned_date NULLS LAST, item.id LIMIT ${MAX_LINES}`,
             [OPEN_LISTS, input.stockItemId, params.stems(input.name).length ? params.stems(input.name).map(params.likeStem) : null, businessContext]);
+        const today = todayKyivDate();
         const items = rows.map(row => {
             const confirmed = ON_THE_WAY.includes(row.status);
             const left = Math.max(Number(row.quantity || 0) - Number(row.received || 0), 0);
+            // The column is a text: anything that is not a day is no day.
+            const plannedDate = /^\d{4}-\d{2}-\d{2}/.test(row.planned_date || '') ? row.planned_date.slice(0, 10) : null;
             return {
                 listId: row.list_id, itemId: row.id, listTitle: row.title, status: row.status, name: row.name, unit: row.unit,
                 quantity: Number(row.quantity || 0), received: Number(row.received || 0), onTheWay: confirmed ? left : 0, inDraft: confirmed ? 0 : left,
-                plannedDate: row.planned_date || null, contractorId: row.contractor_id, confirmed
+                plannedDate, contractorId: row.contractor_id, confirmed,
+                // It had to be here before today and is not: nobody may count on it.
+                overdue: confirmed && left > 0 && plannedDate !== null && plannedDate < today
             };
         });
-        const sum = field => items.reduce((total, item) => total + item[field], 0);
+        const sum = (field, lines = items) => lines.reduce((total, item) => total + item[field], 0);
         return {
             summary: items.length ? `Відкритих закупівель: ${items.length}` : 'Відкритих закупівель немає',
-            data: { items, onTheWay: sum('onTheWay'), draftsOnly: sum('inDraft') },
+            data: { items, onTheWay: sum('onTheWay', items.filter(item => !item.overdue)), overdue: sum('onTheWay', items.filter(item => item.overdue)), draftsOnly: sum('inDraft') },
             sources: items.map(item => ({ type: 'procurement_list', id: String(item.listId) }))
         };
     }

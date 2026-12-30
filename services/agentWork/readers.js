@@ -1,7 +1,7 @@
 'use strict';
 
 /** Whose eyes the words of agents are for: a report may be read by somebody who may read everything it was made from. */
-const { registry } = require('./actions');
+const { registry: builtIn } = require('./actions');
 const { isManager } = require('./agents');
 const { missingRight } = require('./people');
 
@@ -29,13 +29,15 @@ async function loadStepActions(db, rootTaskId) {
     return steps;
 }
 
-/** The right to read data these actions have brought. An action that is not in the CRM any more leaves its report to the managers. */
-function readsData(person, usedActions) {
+/**
+ * The right to read data these actions have brought. A section that has not said it (`reveals`) keeps its data for those who may do the action
+ * themselves, also when the action writes: a draft of a purchase brings its sum. An action that is not in the CRM any more leaves its report to the managers.
+ */
+function readsData(person, usedActions, { registry = builtIn } = {}) {
     for (const key of usedActions) {
         const action = registry.get(key);
         if (!action) { if (isManager(person)) continue; return false; }
-        const needs = action.reveals || (action.writes ? null : action.requires);
-        if (needs && missingRight(person, needs)) return false;
+        if (missingRight(person, action.reveals || action.requires)) return false;
     }
     return true;
 }

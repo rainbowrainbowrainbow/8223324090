@@ -1,6 +1,7 @@
 'use strict';
 
 /** Tasks are the ordinary CRM tasks: an agent reads its own one, gives a task to a person and moves its own term within the limits a person set. */
+const { taskUrl } = require('../../../js/task-links');
 const { refuse } = require('../errors');
 const { moduleOpen } = require('../people');
 const { seenTask } = require('../taskAccess');
@@ -56,7 +57,7 @@ const readTask = {
 
 const createForPerson = {
     key: 'tasks.create_for_person', title: 'Давати задачу людині', risk: 'ordinary', writes: true,
-    requires: { page: '/tasks', actions: ['tasks.create'] }, businesses: null, audience: 'task',
+    requires: { page: '/tasks', actions: ['tasks.create'] }, reveals: TASKS, businesses: null, audience: 'task',
     normalize: input => ({
         title: params.text(input.title, 200, { required: true, name: 'назва' }),
         description: params.text(input.description, 2000, { name: 'опис' }),
@@ -67,7 +68,7 @@ const createForPerson = {
     authorize: ({ db, user, businessContext, params: input }) => mayAssign(db, user, businessContext, input.ownerUserId),
     async execute(context) {
         const task = await createPersonTask(context);
-        return { summary: `Поставив задачу №${task.id}`, data: { taskId: Number(task.id), ownerUserId: Number(context.params.ownerUserId) }, sources: [{ type: 'task', id: String(task.id) }] };
+        return { summary: `Поставив задачу №${task.id}`, data: { taskId: Number(task.id), ownerUserId: Number(context.params.ownerUserId), url: taskUrl(task.id) }, sources: [{ type: 'task', id: String(task.id) }] };
     }
 };
 

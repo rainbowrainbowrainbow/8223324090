@@ -95,6 +95,17 @@ async function loadWork(db, id, businessContext) {
     return work || null;
 }
 
+/**
+ * What this work has really made, by the receipts of the CRM and not by the words of the agent: the action itself writes the line and the address
+ * (`data.url`). One line for one address, the first: a repeated purchase is the same purchase.
+ */
+async function madeBy(db, workId) {
+    const { rows } = await db.query(
+        `SELECT text, url FROM (SELECT DISTINCT ON (result->'data'->>'url') id, result->>'summary' AS text, result->'data'->>'url' AS url FROM ai_agent_actions
+            WHERE delegation_id = $1 AND result->'data'->>'url' ~ '^/[^/]' ORDER BY result->'data'->>'url', id) made ORDER BY id`, [workId]);
+    return rows;
+}
+
 const reportView = row => ({
     round: row.round, summary: row.summary, facts: row.body.facts || [], actions: row.body.actions || [], notDone: row.body.notDone || [], unknown: row.body.unknown || [], risk: row.body.risk === true,
     decision: row.decision, comment: row.comment, decidedBy: row.decided_by_name || null, decidedAt: row.decided_at, createdAt: row.created_at
@@ -129,6 +140,7 @@ async function openWork(db, { user, businessContext, id }) {
         answers: reads ? questions.rows.filter(row => row.state === 'answered').map(row => ({ question: row.question, answer: row.answer, by: row.answered_by_name, at: row.answered_at, round: row.round })) : [],
         approvals: asked.rows.map(row => approvalView(person, row, reads)),
         reports: reads ? reports.rows.map(reportView) : [],
+        made: reads ? await madeBy(db, work.id) : [],
         events: events.rows.map(row => ({ name: row.name, label: EVENT_LABELS[row.name] || 'Подія', at: row.created_at, by: row.actor_name })),
         can: {
             decide: reads && work.state === 'ready_for_review' && !work.parent_id && (roles.responsible || roles.manager || (roles.initiator && Number((await whoDecides(db, work))?.id) === Number(person.id))),

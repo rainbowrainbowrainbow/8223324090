@@ -195,10 +195,11 @@
     }
 
     /**
-     * source { kind: 'chat_message' | 'task' | 'agents_page', id }, agentId and roleKey choose the first agent, title is offered as the name.
+     * source { kind: 'chat_message' | 'task' | 'agents_page' | 'supplier_need', id }, agentId and roleKey choose the first agent, title is offered as the name.
+     * input: what the page already knows and the agent would ask about, as { stockItemId, buyQuantity, neededBy } of a need.
      * onDone(work) is called once, after the server has taken the work.
      */
-    async function openDelegate({ source, title = '', roleKey = null, agentId = null, onDone } = {}) {
+    async function openDelegate({ source, title = '', roleKey = null, agentId = null, input = undefined, onDone } = {}) {
         const key = newKey();
         let view = null, busy = false;
         const state = { agentId, task: null, title: '', due: '', date: '', dueTouched: false, goal: '', criterion: '', flexibility: 'fixed', latestDue: '', more: false };
@@ -256,7 +257,7 @@
             try {
                 const answer = await request('/delegations', { method: 'POST', body: {
                     agentId: state.agentId, source, task: task ? { id: task.id } : { title: state.title.trim().replace(/\s+/g, ' '), date }, goal: state.goal.trim() || undefined, criterion: state.criterion.trim() || undefined,
-                    flexibility: state.flexibility, latestDue: state.flexibility === 'flexible' ? state.latestDue : undefined, idempotencyKey: key
+                    flexibility: state.flexibility, latestDue: state.flexibility === 'flexible' ? state.latestDue : undefined, input, idempotencyKey: key
                 } });
                 busy = false;
                 body.innerHTML = acceptedHtml(answer.delegation, answer.duplicate);

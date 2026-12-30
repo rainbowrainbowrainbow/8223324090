@@ -209,6 +209,7 @@
             ${waiting.map(approval => `<div class="ag-panel is-wait">${approval.canDecide ? approvalHtml(approval, work.id) : approval.hidden ? '<p>Чекає погодження людини, яка має на це право.</p>' : `<p>${esc(approval.title)}</p>${factsHtml(approval.facts)}<p class="ag-note">Погодити може лише людина, яка має на це право.</p>`}</div>`).join('')}
             ${work.hidden ? '<div class="ag-panel"><p>Стан видно, а сам результат закритий: у вас немає доступу до розділу, з якого взято дані.</p></div>' : ''}
             ${work.reports.length ? reportHtml(work.reports[0], true) : ''}
+            ${work.made?.length ? `<section class="ag-report"><h3>Записи в CRM</h3><ul class="ag-made">${work.made.map(item => `<li><a href="${esc(item.url)}">${esc(item.text)}${icon('next', 18)}</a></li>`).join('')}</ul></section>` : ''}
             ${work.can.decide ? `<form class="ag-decide" data-ag-form="decide"><label class="ag-field"><span>Що виправити (потрібно, якщо повертаєте)</span><textarea name="comment" data-ag-draft="back:${work.id}" rows="2" maxlength="2000">${esc(state.drafts.get(`back:${work.id}`) || '')}</textarea></label>
                 <div class="ag-actions"><button type="submit" class="ag-btn is-primary" data-decision="accept"${off}>Прийняти</button><button type="submit" class="ag-btn" data-decision="return"${off}>Повернути</button></div>
                 <p class="ag-note">Коли приймете, задачу буде закрито. Якщо повернете, агент зробить ще раз у тій самій задачі.</p></form>` : ''}

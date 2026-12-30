@@ -14,7 +14,8 @@ function roleOf(value) {
 
 const delegate = {
     key: 'agents.delegate', title: 'Просити іншого агента', risk: 'ordinary', writes: true,
-    requires: { page: '/tasks', actions: ['agents.use', 'tasks.create'] }, businesses: null, audience: 'task',
+    // What the other agent has read keeps its own closed doors; here is only that somebody was asked.
+    requires: { page: '/tasks', actions: ['agents.use', 'tasks.create'] }, reveals: { page: '/tasks' }, businesses: null, audience: 'task',
     normalize: input => ({
         agentId: params.id(input.agentId, { name: 'агент' }), roleKey: roleOf(input.roleKey),
         // The same step inside one piece of work is done once, whoever asks for it.

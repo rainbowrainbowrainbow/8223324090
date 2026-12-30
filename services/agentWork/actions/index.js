@@ -28,6 +28,7 @@ function problemWith(definition) {
     if (definition.records !== undefined && typeof definition.records !== 'function') return 'records';
     if (definition.risk !== 'ordinary' && typeof definition.approval?.facts !== 'function') return 'approval.facts';
     if (definition.approval?.permission && !ACTION_PERMISSION_BY_KEY[definition.approval.permission]) return 'approval.permission';
+    if (definition.personOnly !== undefined && !(typeof definition.personOnly === 'string' && definition.personOnly.trim())) return 'personOnly';
     return null;
 }
 

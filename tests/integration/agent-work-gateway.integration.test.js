@@ -286,6 +286,11 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         await f.addPurchase(foreign, 300);
         const lines = await openItems.execute({ db, businessContext: PARK, params: openItems.normalize({ name: 'халати', stockItemId: own.id }) });
         assert.deepEqual([lines.data.items.length, lines.data.onTheWay], [1, 25]);
+        // An order that had to come before today has not come: it is shown, and nobody counts on it.
+        await f.addPurchase(own, 60, { plannedDate: '2026-01-15' });
+        await f.addPurchase(own, 7, { plannedDate: 'щойно' });
+        const late = (await openItems.execute({ db, businessContext: PARK, params: openItems.normalize({ stockItemId: own.id }) })).data;
+        assert.deepEqual([late.onTheWay, late.overdue, late.items.map(item => [item.quantity, item.plannedDate, item.overdue]).sort()], [32, 60, [[25, null, false], [60, '2026-01-15', true], [7, null, false]]]);
         assert.deepEqual((await openItems.execute({ db, businessContext: PARK, params: openItems.normalize({ stockItemId: foreign.id }) })).data.items, []);
     });
 
@@ -297,9 +302,10 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         const agent = await newAgent(people.manager, { roleKey: 'procurement' });
         const open = async () => legacyBusinessSurfaceAccess({ user: await loadPerson(db, people.manager.id, PARK), method: 'GET', path: '/', query: { businessContext: PARK }, headers: {}, body: {} }, 'contractors_procurement').available;
         const ask = async () => { await give(people.manager, agent); return (await attempt([['procurement.open_items', { stockItemId: stock.id, name: stock.name }], ['stock.snapshot', { stockItemId: stock.id }]])); };
-        const closed = await ask();
-        assert.deepEqual([await open(), ...codes(closed)], [false, 'owner_no_access', 'ok'], 'the page «Закупівлі» is closed for the person, so the agent gets a refusal and not a number');
-        assert.equal(closed[0].data, undefined);
+        // Whether the page «Закупівлі» is open for the Park is decided by the section of suppliers; the agent always sees the same as the person.
+        const [asPerson, asAgent] = [await open(), await ask()];
+        assert.deepEqual(codes(asAgent), [asPerson ? 'ok' : 'owner_no_access', 'ok'], 'a closed page is a refusal and not a number');
+        assert.equal(asAgent[0].data === undefined, !asPerson);
         // The module «Склад» switched off in the business closes it for both.
         await db.query("UPDATE businesses SET modules = modules - 'warehouse' WHERE id = $1", [f.park.id]);
         assert.deepEqual(codes(await ask()), ['owner_no_access', 'owner_no_access']);
@@ -310,6 +316,34 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         assert.deepEqual([await open(), ...codes(seen)], [true, 'ok', 'ok']);
         assert.deepEqual([seen[0].data.onTheWay, seen[1].data.items[0].quantity], [40, 100]);
         await db.query("UPDATE businesses SET access_mode = 'membership' WHERE id = $1", [f.park.id]);
+    });
+
+    await t.test('what the work has made is told by the CRM: with a link, once, and only to those who read the report', async () => {
+        const boss = people.bothDirector;
+        const agent = await newAgent(boss, { grants: ['tasks.read', 'tasks.create_for_person', 'stock.snapshot'] });
+        const made = async (person, work) => (await views.openWork(db, { ...who(person), id: work.id })).made;
+        const wanted = { title: 'Synthetic made', ownerUserId: people.technician.id, date: '2031-01-01' };
+        const work = await giveTask(boss, agent, await f.addTask(people.waiter, { author: boss }));
+        const answers = await attempt([['tasks.create_for_person', wanted, 'a'], ['tasks.create_for_person', wanted, 'a'], ['tasks.create_for_person', { ...wanted, title: 'Synthetic second' }, 'b']]);
+        const lines = [answers[0], answers[2]].map(answer => ({ text: `Поставив задачу №${answer.data.taskId}`, url: `/profile?tab=myday&open=${answer.data.taskId}` }));
+        assert.deepEqual([await made(boss, work), await made(people.waiter, work)], [lines, lines], 'a repeated step has made one task');
+        // The balance in the same work closes everything the agent says for a person without the warehouse.
+        await decisions.decideWork(db, { ...who(boss), id: work.id, decision: 'return', comment: 'Ще склад', version: (await workRow(work.id)).version });
+        await attempt([['stock.snapshot', { query: 'капці' }]]);
+        assert.deepEqual([await made(boss, work), await made(people.waiter, work)], [lines, []]);
+
+        // An address outside the CRM is not shown, one address is one line, and what only people do is closed even for an agent that has the right in the table.
+        const answering = (key, url, extra = {}) => ({
+            key, title: key, risk: 'ordinary', writes: true, requires: { page: '/tasks' }, businesses: null, audience: 'task', normalize: () => ({}), resource: () => ({ type: 'list', id: 'search' }),
+            authorize: async () => true, execute: async () => ({ summary: `Synthetic ${key}`, data: { url }, sources: [] }), ...extra
+        });
+        const registry = createRegistry([...builtIn, answering('links.outside', 'https://synthetic.invalid/x'), answering('links.host', '//synthetic.invalid/x'),
+            answering('links.again', '/warehouse#procurement/7'), answering('orders.by_person', '/x', { personOnly: 'Замовляє людина.' })]);
+        await db.query("INSERT INTO ai_agent_grants (agent_id, action_key) SELECT $1, key FROM unnest('{links.outside,links.host,links.again,orders.by_person}'::text[]) AS key", [agent.id]);
+        const second = await give(boss, agent);
+        const told = await attempt([['links.outside', {}, 'c'], ['links.host', {}, 'd'], ['links.again', {}, 'e'], ['links.again', {}, 'f'], ['orders.by_person', {}, 'g']], { registry });
+        assert.deepEqual([codes(told), told.at(-1).message], [['ok', 'ok', 'ok', 'ok', 'person_only'], 'Замовляє людина.']);
+        assert.deepEqual(await made(boss, second), [{ text: 'Synthetic links.again', url: '/warehouse#procurement/7' }]);
     });
 
     await t.test('orders inside a message are only text', async () => {

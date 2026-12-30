@@ -1,6 +1,7 @@
 'use strict';
 
 /** Breakages. A repair is the same task the location rounds and checklists create, so it is in the same list of repairs. */
+const { taskUrl } = require('../../../js/task-links');
 const { repairTaskSql } = require('../../repairs');
 const { moduleOpen } = require('../people');
 const { visibleTaskSql } = require('../taskAccess');
@@ -58,7 +59,7 @@ const people = {
 };
 
 const create = {
-    key: 'repairs.create', title: 'Створювати заявки на ремонт', risk: 'ordinary', writes: true, requires: TASKS, businesses: null, audience: 'task',
+    key: 'repairs.create', title: 'Створювати заявки на ремонт', risk: 'ordinary', writes: true, requires: TASKS, reveals: READERS, businesses: null, audience: 'task',
     normalize: input => ({
         subject: params.text(input.subject, 100, { required: true, name: 'що зламалося' }), place: params.text(input.place, 80, { required: true, name: 'місце' }),
         description: params.text(input.note, 2000, { name: 'опис' }), ownerUserId: params.id(input.ownerUserId, { required: true, name: 'виконавець' }),
@@ -69,7 +70,7 @@ const create = {
     async execute(context) {
         const { subject, place } = context.params;
         const task = await createPersonTask({ ...context, params: { ...context.params, title: `Поломка · ${subject}: ${place}`.slice(0, 200) }, sourceType: 'checklist_repair' });
-        return { summary: `Оформив ремонт №${task.id}`, data: { taskId: Number(task.id), ownerUserId: context.params.ownerUserId }, sources: [{ type: 'task', id: String(task.id) }] };
+        return { summary: `Оформив ремонт №${task.id}`, data: { taskId: Number(task.id), ownerUserId: context.params.ownerUserId, url: taskUrl(task.id) }, sources: [{ type: 'task', id: String(task.id) }] };
     }
 };
 

@@ -45,7 +45,8 @@ A section adds a file with definitions and one line in `services/agentWork/actio
   risk: 'ordinary',                 // ordinary | sensitive (the responsible person allows) | critical (holders of a right allow)
   writes: false,
   requires: { page: '/warehouse', actions: ['warehouse.procurement.manage'] },   // keys of the registry, never roles
-  reveals: { page, actions },       // optional: the right to read this data in a report, when it differs from `requires`
+  reveals: { page, actions },       // optional: the right to read in a report what this action has brought, when it differs from `requires`
+  personOnly: 'Замовляє людина…',   // optional: only people do it. The agent hears these words, the call is written down, nobody can give this right to an agent
   businesses: ['event_genix'],      // null = any; records without a mark of their company need a list here
   audience: 'task',                 // group | task | private: who will read what it writes
   normalize(input),                 // the only shape that goes further; throws code 'bad_params'
@@ -58,6 +59,11 @@ A section adds a file with definitions and one line in `services/agentWork/actio
 ```
 
 `db` is the open transaction. Notices go into `afterCommit`. `sources` is required, also when empty. Unknown is `null` and a line in `unknown`, never zero.
+An action that makes a record answers with its address inside the CRM in `data.url` and with one line for a person in `summary`: the page of the work shows both under
+«Записи в CRM», from the receipt of the CRM and not from the words of the agent (`views.madeBy`).
+
+A draft of a purchase (`procurement.prepare_draft`) is within the role «Закупівлі»: the agent prepares it itself. Asking for an approval and ordering is for people only
+(`procurement.place_order` has `personOnly`). Decided on 2026-12-30 by the coordinator, the owner may change it.
 
 Now in the registry: `tasks.read`, `tasks.create_for_person`, `tasks.move_due`, `chat.read_source`, `stock.snapshot`, `procurement.open_items`, `repairs.find_open`,
 `repairs.people`, `repairs.create`, `agents.delegate`. Suppliers and purchase drafts come with the branch of suppliers. No action can pay, order, send a message

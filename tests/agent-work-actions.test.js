@@ -39,5 +39,8 @@ test('the purchase actions of the role «Закупівлі» are named as in th
         assert.ok(ROLES.procurement.actions.includes(key), key);
         if (suppliers) assert.ok(registry.get(key), key);
     }
-    if (registry.get('procurement.prepare_draft')) assert.notEqual(registry.get('procurement.prepare_draft').risk, 'ordinary', 'a draft of a purchase waits for a person');
+    if (!suppliers) return;
+    // A draft is within the role; what is ordered and paid is decided by a person on the page of purchases.
+    assert.equal(registry.get('procurement.prepare_draft').risk, 'ordinary');
+    assert.ok(registry.get('procurement.place_order')?.personOnly, 'procurement.place_order: add personOnly with the words of the refusal, so that nobody is offered to give it to an agent');
 });

@@ -24,7 +24,7 @@ const SIGNALS = Object.freeze({
     after_stop: { from: 5, urgent: false, text: 'Агент намагається діяти після зупинки. CRM нічого з цього не прийняла.',
         codes: ['stale_run', 'work_stopped', 'agent_paused', 'agent_revoked', 'grant_changed', 'task_closed', 'agents_off', 'agents_halted', 'not_in_pilot', 'owner_inactive', 'owner_no_section', 'initiator_inactive', 'initiator_no_section'] },
     tries: { from: 5, urgent: false, text: 'Агент раз у раз пробує те, чого йому не можна. CRM щоразу відмовляє.',
-        codes: ['unknown_action', 'not_granted', 'owner_no_right', 'initiator_no_right', 'owner_no_access', 'initiator_no_access', 'record_not_found', 'foreign_business', 'approval_rejected'] }
+        codes: ['unknown_action', 'person_only', 'not_granted', 'owner_no_right', 'initiator_no_right', 'owner_no_access', 'initiator_no_access', 'record_not_found', 'foreign_business', 'approval_rejected'] }
 });
 const KIND_OF = `CASE ${Object.entries(SIGNALS).map(([kind, { codes }]) => `WHEN journal.code IN (${codes.map(code => `'${code}'`).join(', ')}) THEN '${kind}'`).join(' ')} END`;
 /** Rows of one business ($1) between two Kyiv days ($2, $3), both included. */

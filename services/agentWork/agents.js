@@ -123,14 +123,14 @@ function readFields(input, before = {}) {
 /** An owner can pass on only what they may do themselves. It is checked again at every action, so this is a hint and not the guard. */
 function readGrants(owner, businessContext, wanted) {
     const keys = [...new Set((Array.isArray(wanted) ? wanted : []).map(String))];
-    const refused = keys.filter(key => { const action = registry.get(key); return !action || !worksIn(action, businessContext) || missingRight(owner, action.requires); });
+    const refused = keys.filter(key => { const action = registry.get(key); return !action || action.personOnly || !worksIn(action, businessContext) || missingRight(owner, action.requires); });
     if (refused.length) throw refuse('grant_not_allowed', 403, 'Агентові можна дозволити лише те, що дозволено його власнику.', { actions: refused });
     return keys;
 }
 
-/** What the owner may allow, with the reason why the rest is closed. */
+/** What the owner may allow, with the reason why the rest is closed. What only people do is not offered at all. */
 function grantOptions(owner, businessContext) {
-    return registry.list(businessContext).map(action => ({
+    return registry.list(businessContext).filter(action => !action.personOnly).map(action => ({
         key: action.key, title: action.title, risk: action.risk, writes: action.writes, allowed: !missingRight(owner, action.requires)
     }));
 }

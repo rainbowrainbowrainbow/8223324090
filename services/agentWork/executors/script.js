@@ -62,12 +62,14 @@ async function countStock(item, tools, neededBy) {
     const open = await tools.call('procurement.open_items', { stockItemId: item.stockItemId, name: item.name });
     const unknown = ['Резервів на складі CRM не веде.'];
     if (!open.ok) return { onTheWay: null, drafts: null, unknown: [refusal('Скільки вже їде, не видно', open), ...unknown] };
-    const inTime = open.data.items.filter(line => line.confirmed && line.onTheWay > 0 && line.plannedDate && (!neededBy || String(line.plannedDate).slice(0, 10) <= neededBy));
-    const others = open.data.items.filter(line => line.confirmed && line.onTheWay > 0 && !inTime.includes(line));
-    const late = others.reduce((sum, line) => sum + line.onTheWay, 0);
-    if (late) unknown.push(`Ще ${late} ${item.unit || ''} їде без дати або пізніше, їх не враховано.`.replace(/\s+/g, ' '));
+    const moving = open.data.items.filter(line => line.confirmed && line.onTheWay > 0);
+    const inTime = moving.filter(line => !line.overdue && line.plannedDate && (!neededBy || line.plannedDate <= neededBy));
+    const count = lines => lines.reduce((sum, line) => sum + line.onTheWay, 0);
+    const [overdue, late] = [count(moving.filter(line => line.overdue)), count(moving.filter(line => !line.overdue && !inTime.includes(line)))];
+    if (overdue) unknown.push(`${overdue} ${item.unit || 'од.'} мали приїхати раніше й досі не прийняті, їх не враховано. Спитайте постачальника.`);
+    if (late) unknown.push(`Ще ${late} ${item.unit || 'од.'} їде без дати або пізніше, їх не враховано.`);
     if (open.data.draftsOnly) unknown.push(`У чернетках закупівель уже є ${open.data.draftsOnly}: перевірте, чи це не те саме.`);
-    return { onTheWay: inTime.reduce((sum, line) => sum + line.onTheWay, 0), drafts: open.data.draftsOnly, unknown };
+    return { onTheWay: count(inTime), drafts: open.data.draftsOnly, unknown };
 }
 
 /** «Склад»: the balance and the deliveries of one thing, with the time and the source. */
@@ -88,11 +90,14 @@ async function runStock({ work, tools }) {
     };
 }
 
-/** The quantity and the day the person wants, from the return, the answers or the task, in this order. */
+/**
+ * The quantity and the day the person wants, from the return, the answers or the task, in this order. It is how many there must be;
+ * a need that a person has already counted in the section «Закупівлі» says how many to buy (`buyQuantity`), and that is not counted again.
+ */
 function wantedOf(work) {
-    const wanted = { quantity: null, date: null };
+    const whole = value => (Math.trunc(Number(value)) > 0 ? Math.trunc(Number(value)) : null);
+    const wanted = { quantity: whole(work.input.buyQuantity) ?? whole(work.input.quantity), date: null, buy: whole(work.input.buyQuantity) !== null };
     const take = text => { const read = readTarget(text, work.today); wanted.quantity = read.quantity ?? wanted.quantity; wanted.date = read.date ?? wanted.date; };
-    if (Number(work.input.quantity) > 0) wanted.quantity = Number(work.input.quantity);
     if (work.input.neededBy) wanted.date = work.input.neededBy;
     for (const item of work.answers) if (/^target(_|$)/.test(item.key)) take(item.answer);
     for (const back of work.returns) take(back.comment);
@@ -142,14 +147,14 @@ async function runProcurement({ work, tools }) {
         if (onTheWay === null) return question(work, 'on_the_way', `Скільки вже замовлено й точно приїде до ${human(wanted.date)}? CRM мені цього не показує. Якщо нічого, напишіть 0.`);
         facts.push(fact('В дорозі', `${onTheWay} ${unit}`, 'Ваша відповідь'));
     } else facts.push(fact('Підтверджено в дорозі', `${onTheWay} ${unit}`, 'Відкриті закупівлі'));
-    facts.unshift(fact('Має бути', `${wanted.quantity} ${unit} до ${human(wanted.date)}`, 'Ваша відповідь'), fact('Залишок', `${balance.quantity} ${unit}`, `Склад, ${clock(balance.updatedAt)}`));
+    facts.unshift(wanted.buy ? fact('Треба докупити', `${wanted.quantity} ${unit} до ${human(wanted.date)}`, 'Потреба на складі') : fact('Має бути', `${wanted.quantity} ${unit} до ${human(wanted.date)}`, 'Ваша відповідь'), fact('Залишок', `${balance.quantity} ${unit}`, `Склад, ${clock(balance.updatedAt)}`));
     const claimed = readClaimed(start.text);
     if (claimed !== null && claimed !== balance.quantity) unknown.unshift(`У повідомленні написано ${claimed}, а на складі ${balance.quantity}. Перерахуйте руками.`);
     if (start.changed) unknown.unshift('Повідомлення змінили після доручення.');
 
-    const need = Math.max(wanted.quantity - balance.quantity - onTheWay, 0);
-    const sum = `${wanted.quantity} − ${balance.quantity} − ${onTheWay} = ${wanted.quantity - balance.quantity - onTheWay}`;
-    facts.push(fact('Бракує', `${need} ${unit}`, sum));
+    const rest = wanted.quantity - balance.quantity - onTheWay;
+    const need = wanted.buy ? wanted.quantity : Math.max(rest, 0);
+    if (!wanted.buy) facts.push(fact('Бракує', `${need} ${unit}`, `${wanted.quantity} − ${balance.quantity} − ${onTheWay} = ${rest}`));
     if (!need) return { type: 'submit', summary: `${item.name}: докуповувати не треба, вистачає до ${human(wanted.date)}.`, facts, actions, notDone, unknown, data: { need: 0 } };
 
     const basis = { stockQuantity: balance.quantity, stockAt: balance.updatedAt, onTheWay };
@@ -157,17 +162,32 @@ async function runProcurement({ work, tools }) {
     const best = match.ok ? [...match.data.suppliers].sort((left, right) => (left.totalPrice ?? Infinity) - (right.totalPrice ?? Infinity))[0] : null;
     if (best) facts.push(fact('Постачальник на перевірку', [best.name, best.totalPrice ? `${best.totalPrice} ₴` : null, best.deliveryDays ? `${best.deliveryDays} дн.` : null].filter(Boolean).join(', '), 'Постачальники'));
     else notDone.push(match.ok ? 'Підтвердженого постачальника для цієї позиції немає.' : refusal('Постачальника не підібрав', match));
-    const draft = await tools.call('procurement.prepare_draft', {
-        taskId: work.taskId, stockItemId: item.stockItemId, name: item.name, quantity: need, unit: item.unit, contractorId: best?.contractorId, neededBy: wanted.date, basis
-    }, { key: `draft:${item.stockItemId}:${need}:${wanted.date}` });
-    if (draft.ok && draft.waiting) return { type: 'wait_approval' };
-    if (draft.ok) actions.push(`Підготував чернетку закупівлі на ${need} ${unit}.`);
-    else notDone.push(refusal('Чернетку закупівлі не створив', draft));
-    notDone.push('Нічого не замовляв і не оплачував.');
-    return {
-        type: 'submit', summary: `${item.name}: треба докупити ${need} ${unit} до ${human(wanted.date)}. ${draft.ok ? 'Чернетка готова.' : 'Розрахунок готовий, чернетку створіть самі.'}`,
-        facts, actions, notDone, unknown, data: { need, stockItemId: item.stockItemId, draftId: draft.ok ? draft.data?.draftId ?? null : null }
+    const order = {
+        taskId: work.taskId, stockItemId: item.stockItemId, name: item.name, quantity: need, unit: item.unit, contractorId: best?.contractorId, offerId: best?.offerId, neededBy: wanted.date, basis
     };
+    // Another supplier or another balance is another step; the section of purchases itself keeps one purchase for one need.
+    const draft = await tools.call('procurement.prepare_draft', order, { key: `draft:${JSON.stringify(order)}` });
+    if (draft.ok && draft.waiting) return { type: 'wait_approval' };
+    const made = readDraft(draft, need, unit);
+    return {
+        type: 'submit', summary: `${item.name}: треба докупити ${need} ${unit} до ${human(wanted.date)}. ${made.result}`,
+        facts, actions: [...actions, ...made.actions], notDone: [...notDone, ...made.notDone, 'Нічого не замовляв і не оплачував.'], unknown: [...unknown, ...made.unknown],
+        data: { need, stockItemId: item.stockItemId, draftId: draft.ok ? draft.data?.draftId ?? null : null }
+    };
+}
+
+/** What came of the draft, in words for a person: made, already there, only the need written down, or refused. */
+function readDraft(draft, need, unit) {
+    const said = { actions: [], notDone: [], unknown: [] };
+    if (!draft.ok) return { ...said, notDone: [refusal('Чернетку закупівлі не створив', draft)], result: 'Розрахунок готовий, чернетку створіть самі.' };
+    const { draftId, duplicateOf, blocked, quantity } = draft.data || {};
+    if (duplicateOf) {
+        const other = Number.isFinite(quantity) && quantity !== need ? [`У закупівлі №${duplicateOf} зараз ${quantity} ${unit}, а бракує ${need}. Перевірте кількість у ній.`] : [];
+        return { ...said, notDone: ['Другої закупівлі не створював.'], unknown: other, result: `Закупівля вже є: №${duplicateOf}.` };
+    }
+    if (!draftId) return { ...said, actions: ['Записав потребу на складі.'], notDone: [`Чернетки ще немає: ${short(blocked || 'постачальника не вибрано', 200).replace(/\.$/, '').replace(/^\p{L}/u, letter => letter.toLocaleLowerCase('uk'))}.`], result: 'Потребу записано, постачальника виберіть самі.' };
+    const packs = Number.isFinite(quantity) && quantity !== need ? ' Це цілими пакованнями.' : '';
+    return { ...said, actions: [`Підготував чернетку закупівлі на ${quantity ?? need} ${unit}.${packs}`], result: 'Чернетка готова.' };
 }
 
 const SAFE_WORDS = 'Не підпускайте нікого до цього місця, доки не прийде фахівець.';

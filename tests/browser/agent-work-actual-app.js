@@ -318,6 +318,12 @@ async function run() {
         await dialog(desk).locator('.ag-work-top').getByText('Ризик').waitFor();
         assert.doesNotMatch(await dialog(desk).textContent(), REPAIR_ADVICE);
         await shot(desk, '14-danger-result-1280');
+        const [madeLink, workPage] = [dialog(desk).locator('.ag-made a'), desk.url()];
+        assert.match(await madeLink.textContent(), /^Оформив ремонт №\d+$/);
+        await madeLink.click();
+        await desk.locator('dialog[open], [role="dialog"]').filter({ hasText: 'Поломка · ' }).first().waitFor();
+        await desk.goto(workPage, { waitUntil: 'domcontentloaded' });
+        await dialog(desk).getByRole('button', { name: 'Прийняти' }).waitFor();
         await desk.keyboard.press('Escape');
         await dialog(desk).waitFor({ state: 'detached' });
         assert.match(await desk.locator('.ag-attention').first().textContent(), /Ризик · перевірте результат/, 'danger is the first thing to see');

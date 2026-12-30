@@ -98,6 +98,47 @@ test('slippers: first the question, then the agent of the warehouse, then 300 �
     assert.deepEqual([...new Set(third.calls.map(call => call.action))].filter(action => /order|pay|send/.test(action)), []);
 });
 
+test('on the way is only what is confirmed for a day that has not passed and is not too late', async () => {
+    const line = (onTheWay, plannedDate, extra = {}) => ({ listId: 1, confirmed: true, onTheWay, plannedDate, overdue: false, ...extra });
+    const items = [line(40, '2027-01-01'), line(25, '2026-12-20', { overdue: true }), line(30, '2027-01-09'), line(10, null), line(0, '2027-01-01', { confirmed: false })];
+    const tools = toolsWith({ 'chat.read_source': message('Закінчуються капці'), 'stock.snapshot': { ok: true, data: { items: [slippers] } }, 'procurement.open_items': { ok: true, data: { items, draftsOnly: 0 } } });
+    const report = await script.run({ work: workOf('procurement', { answers: [{ key: 'target', question: '', answer: '300 до п’ятниці', round: 1 }] }), tools });
+    assert.equal(report.facts.find(item => item.label === 'Бракує').source, '300 − 100 − 40 = 160');
+    assert.ok(report.unknown.some(text => /^25 пар мали приїхати раніше й досі не прийняті/.test(text)), 'a delivery that is late is said and not counted');
+    assert.ok(report.unknown.some(text => /^Ще 40 пар їде без дати або пізніше/.test(text)));
+});
+
+test('the report says what really came of the draft: made, already there, only a need, or refused', async () => {
+    const answered = { answers: [{ key: 'target', question: '', answer: '300 до п’ятниці', round: 1 }] };
+    const reportFor = async (draft, extra = {}) => {
+        const tools = toolsWith({
+            'chat.read_source': message('Закінчуються капці'), 'stock.snapshot': { ok: true, data: { items: [slippers] } }, 'procurement.open_items': { ok: true, data: { items: [], draftsOnly: 0 } },
+            'suppliers.match': { ok: true, data: { suppliers: [{ contractorId: 6, offerId: 60, name: 'Лінія', totalPrice: 5320, deliveryDays: 2 }] } }, 'procurement.prepare_draft': draft
+        });
+        return { report: await script.run({ work: workOf('procurement', { ...answered, ...extra }), tools }), order: tools.calls.find(call => call.action === 'procurement.prepare_draft') };
+    };
+    const made = await reportFor({ ok: true, data: { draftId: 41, duplicateOf: null, quantity: 210 } });
+    assert.deepEqual([made.order.params.contractorId, made.order.params.offerId, made.order.params.quantity], [6, 60, 200]);
+    assert.match(made.report.summary, /треба докупити 200 пар.*Чернетка готова\.$/);
+    assert.ok(made.report.actions.includes('Підготував чернетку закупівлі на 210 пар. Це цілими пакованнями.'));
+
+    const twice = (await reportFor({ ok: true, data: { draftId: 41, duplicateOf: 41, quantity: 180 } })).report;
+    assert.match(twice.summary, /Закупівля вже є: №41\.$/);
+    assert.ok(twice.notDone.includes('Другої закупівлі не створював.') && twice.unknown.some(line => /№41 зараз 180 пар, а бракує 200/.test(line)));
+    const blocked = (await reportFor({ ok: true, data: { draftId: null, duplicateOf: null, blocked: 'Постачальника ще не перевірено', quantity: 200 } })).report;
+    assert.match(blocked.summary, /Потребу записано, постачальника виберіть самі\.$/);
+    assert.ok(blocked.notDone.includes('Чернетки ще немає: постачальника ще не перевірено.') && blocked.actions.includes('Записав потребу на складі.'));
+    const refused = (await reportFor({ ok: false, code: 'stale_basis', message: 'Поки рахували, склад змінився: зараз 90 пар.' })).report;
+    assert.ok(refused.notDone.includes('Чернетку закупівлі не створив: поки рахували, склад змінився: зараз 90 пар.'));
+    for (const report of [twice, blocked, refused]) assert.doesNotMatch(JSON.stringify([report.summary, report.actions]), /Чернетка готова|Підготував/);
+
+    // A need that a person has counted says how many to buy: 180 is not «there must be 180», and 180 − 100 is not bought instead.
+    const need = await reportFor({ ok: true, data: { draftId: 42, duplicateOf: null, quantity: 180 } }, { source: 'supplier_need', answers: [], input: { stockItemId: 7, buyQuantity: 180, neededBy: '2027-01-02' } });
+    assert.deepEqual([need.order.params.quantity, need.report.data.need], [180, 180]);
+    assert.deepEqual(need.report.facts.filter(item => /докупити|Має бути|Бракує/.test(item.label)).map(item => [item.label, item.source]), [['Треба докупити', 'Потреба на складі']]);
+    assert.notEqual(need.order.key, made.order.key);
+});
+
 test('a closed section is «unknown» and never zero: the agent asks how much is on the way and says whose answer it is', async () => {
     const closed = { ok: false, code: 'initiator_no_right', message: 'Людина, яка доручила роботу, не має такого права.' };
     const answers = { 'chat.read_source': message('Закінчуються капці'), 'stock.snapshot': { ok: true, data: { items: [slippers] } }, 'procurement.open_items': closed, 'agents.delegate': closed };
@@ -199,7 +240,7 @@ test('a wrong definition of an action closes it; every action of the CRM is righ
     assert.equal(problemWith(good), null);
     const wrong = {
         key: { key: 'Bad key' }, risk: { risk: 'none' }, requires: { requires: {} }, 'requires.page /nowhere': { requires: { page: '/nowhere' } }, 'requires.actions x.y': { requires: { actions: ['x.y'] } },
-        functions: { execute: null }, 'approval.facts': { risk: 'critical' }, businesses: { businesses: [] }, audience: { audience: 'everybody' }, writes: { writes: undefined }
+        functions: { execute: null }, 'approval.facts': { risk: 'critical' }, businesses: { businesses: [] }, audience: { audience: 'everybody' }, writes: { writes: undefined }, personOnly: { personOnly: '' }
     };
     for (const [problem, change] of Object.entries(wrong)) assert.equal(problemWith({ ...good, ...change }), problem);
     const left = createRegistry([good, good, { ...good, key: 'things.pay', risk: 'critical' }]);
@@ -210,7 +251,20 @@ test('a wrong definition of an action closes it; every action of the CRM is righ
     // Written by the package of suppliers; tests/agent-work-actions.test.js looks after them.
     const later = new Set(['suppliers.match', 'suppliers.alternatives', 'procurement.prepare_draft']);
     for (const [key, role] of Object.entries(ROLES)) assert.deepEqual(role.actions.filter(action => !registry.get(action) && !later.has(action)), [], key);
-    assert.deepEqual(registry.list().map(action => action.key).filter(key => /pay|money|order|delete|remove|salary|password|role/.test(key)), []);
+    // Such an action may be known only to explain its refusal: nobody can give it to an agent.
+    assert.deepEqual(registry.list().filter(action => /pay|money|order|delete|remove|salary|password|role/.test(action.key) && !action.personOnly).map(action => action.key), []);
+});
+
+test('what an action has brought is read by those who may do it, unless the action says otherwise: also when it writes', () => {
+    const { readsData } = require('../services/agentWork/readers');
+    const [director, waiter] = [{ id: 1, role: 'director' }, { id: 2, role: 'waiter' }];
+    const draft = { key: 'things.draft', title: 'Чернетка', risk: 'ordinary', writes: true, audience: 'task', businesses: null, requires: { page: '/warehouse', actions: ['view_revenue'] },
+        normalize: () => ({}), resource: () => ({}), authorize: () => true, execute: () => ({}) };
+    const silent = { registry: createRegistry([draft]) };
+    assert.deepEqual([readsData(director, ['things.draft'], silent), readsData(waiter, ['things.draft'], silent)], [true, false], 'a section that forgot to say it keeps its sums closed');
+    assert.equal(readsData(waiter, ['things.draft'], { registry: createRegistry([{ ...draft, reveals: { page: '/tasks' } }]) }), true);
+    // Tasks and repairs that an agent has made say nothing more than the tasks themselves.
+    assert.equal(readsData(waiter, ['tasks.read', 'tasks.create_for_person', 'tasks.move_due', 'repairs.find_open', 'repairs.people', 'repairs.create', 'agents.delegate']), true);
 });
 
 test('every state and reason has words for a person', () => {

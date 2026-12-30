@@ -70,6 +70,11 @@ html[data-theme="dark"] .ag-count { background: #b91c1c; }
 .ag-list h4, .ag-sub { color: var(--ag-muted); font-size: 14px; font-weight: 700; }
 .ag-list li { position: relative; padding-left: 16px; font-size: 15px; line-height: 1.45; }
 .ag-list li::before { position: absolute; top: 0.6em; left: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--ag-accent); content: ""; }
+.ag-made { border: 1px solid var(--ag-line); border-radius: 12px; }
+.ag-made li + li { border-top: 1px solid var(--ag-line); }
+.ag-made a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 6px 14px; color: inherit; font-size: 15px; font-weight: 600; line-height: 1.35; text-decoration: none; }
+.ag-made a:hover { text-decoration: underline; }
+.ag-made svg { flex: none; color: var(--ag-muted); }
 .ag-decide { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid var(--ag-line); border-radius: 12px; }
 .ag-events li, .ag-journal li { display: flex; gap: 12px; padding: 6px 0; font-size: 14px; line-height: 1.4; }
 .ag-events time { flex: none; min-width: 92px; color: var(--ag-muted); }

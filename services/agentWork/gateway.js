@@ -129,6 +129,8 @@ async function runAction(client, handle, call, registry, trace) {
     if (refusal) throw refuse(refusal, 409, 'Ця робота вже не має права діяти.');
     if (!action) throw refuse('unknown_action', 403, 'Такої дії для агентів немає.');
     if (!worksIn(action, run.business_context)) throw refuse('foreign_business', 403, 'У цій компанії такої дії немає.');
+    // Known only so that the refusal is explained and written down: no right and no approval opens it for an agent.
+    if (action.personOnly) throw refuse('person_only', 403, action.personOnly);
     const { rowCount: granted } = await client.query('SELECT 1 FROM ai_agent_grants WHERE agent_id = $1 AND action_key = $2', [run.agent_id, action.key]);
     if (!granted) throw refuse('not_granted', 403, 'Цьому агентові такої дії не дозволено.');
     if (missingRight(people.owner, action.requires)) throw refuse('owner_no_right', 403, 'Власник агента не має такого права.');

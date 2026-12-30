@@ -3180,9 +3180,9 @@ async function apiUpdateBanquetGuestArrival(groupId, guestArrivalTime, updatedAt
     }
 }
 
-async function apiUpdateBooking(id, booking) {
+async function apiUpdateBooking(id, booking, path = `/bookings/${id}`) {
     try {
-        const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(`/bookings/${id}`)}`, {
+        const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(path)}`, {
             method: 'PUT',
             headers: getTimelineAuthHeaders(),
             body: JSON.stringify(timelineApiPayload(booking))

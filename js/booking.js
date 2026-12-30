@@ -8521,6 +8521,7 @@ async function openBookingPanel(time, lineId, options = {}) {
         room: line?.name || ''
     });
     resetBookingDrawerStateForOpen(options.drawerMode || inferBookingDrawerModeForOpen());
+    syncAgreedGraduationNotice();
     initializeBookingRoomMode(options);
     BookingDrawerState.legacyReplacementMode = options.legacyReplacementMode === true;
     if (BookingDrawerState.legacyReplacementMode) {
@@ -10396,6 +10397,7 @@ function resetBookingEditStateForCreate() {
     AppState.editingBookingUpdatedAtVersion = null;
     BookingDrawerState.roomBookingAnimationBridge = null;
     BookingDrawerState.banquetEditContext = null;
+    syncAgreedGraduationNotice();
     BookingDrawerState.legacyReplacementMode = false;
     BookingDrawerState.legacyNotesFallback = false;
     BookingDrawerState.legacyGroupNameFallback = false;
@@ -15863,7 +15865,7 @@ async function handleBanquetBookingSetConflict(result, context = BookingDrawerSt
     if (window.BookingForm?.markClean) BookingForm.markClean();
     await closeBookingPanel(true);
     await renderTimeline();
-    await editBooking(bookingId);
+    await editBooking(bookingId, { banquetForm: true });
     showNotification('Форму оновлено зі свіжого snapshot банкету.', 'info');
     return true;
 }
@@ -18186,6 +18188,63 @@ function banquetEditBookingValue(booking = {}, camelKey, snakeKey) {
     return booking?.[camelKey] ?? booking?.[snakeKey] ?? null;
 }
 
+// An agreed graduation has no catalog program. Its price, guests, kitchen and segments live in its own card.
+function isAgreedGraduationBooking(booking = {}) {
+    return booking?.category === 'graduation' && !banquetEditBookingProgramId(booking);
+}
+
+// When such a graduation leads the banquet, the form sends only what the whole banquet shares.
+function buildAgreedGraduationPrimaryPatch(baseBooking, context) {
+    const patch = {
+        date: baseBooking.date,
+        room: baseBooking.room,
+        roomResourceId: baseBooking.roomResourceId ?? baseBooking.room_resource_id ?? null,
+        customerId: baseBooking.customerId ?? baseBooking.customer_id ?? null,
+        status: baseBooking.status
+    };
+    if (baseBooking.groupName) patch.groupName = baseBooking.groupName;
+    if (baseBooking.deposit) patch.deposit = baseBooking.deposit;
+    const notes = document.getElementById('bookingNotes')?.value;
+    if (notes !== undefined && notes !== context.shownNotes) patch.notes = notes;
+    return patch;
+}
+
+// The banquet form names every agreed graduation of the banquet and locks the fields that belong to its card:
+// the start, and for a graduation that leads the banquet also the guests and the kitchen.
+function syncAgreedGraduationNotice(context = null) {
+    document.getElementById('bookingAgreedGraduation')?.remove?.();
+    const agreed = context?.groupId ? [context.primaryBooking, ...context.activities].filter(isAgreedGraduationBooking) : [];
+    const leads = agreed.length > 0 && agreed[0] === context.primaryBooking;
+    const lock = (block, locked) => {
+        if (!block?.style) return;
+        block.inert = locked;
+        block.style.opacity = locked ? '0.5' : '';
+    };
+    lock(document.getElementById('banquetFields'), leads);
+    lock(document.getElementById('bookingTime')?.parentElement, agreed.length > 0);
+    if (!agreed.length) return;
+    const notice = document.createElement('section');
+    notice.id = 'bookingAgreedGraduation';
+    notice.className = 'booking-section';
+    notice.innerHTML = `<div class="booking-section-heading"><div>
+        <strong>Випускний у цьому банкеті</strong>
+        <small>Програму, ціну й час випускного погоджено, ця форма їх не змінює. Дата, спільна кімната й статус банкету діють і на нього.${leads
+        ? ' Гостей і кухню теж погоджено у випускному.' : ''}${context.activities.some(banquetEditBookingProgramId)
+        ? ' Початок кожної іншої програми змінюють у її рядку нижче.' : ''}</small>
+    </div></div>` + agreed.map(booking => {
+        const end = addMinutesToTime(booking.time, Number(booking.duration || 0));
+        const name = booking.programName || booking.label || 'Випускний';
+        return `<p style="overflow-wrap:anywhere">${escapeHtml(`${name} · ${String(booking.time).slice(0, 5)}–${end}`)}</p>
+            <button type="button" class="booking-mini-action" data-agreed-graduation="${escapeHtml(banquetEditBookingId(booking))}">Відкрити картку випускного</button>`;
+    }).join('');
+    notice.querySelectorAll('[data-agreed-graduation]').forEach(button => {
+        button.onclick = async () => {
+            if (await closeBookingPanel() !== false) await editBooking(button.dataset.agreedGraduation);
+        };
+    });
+    document.querySelector('#bookingForm .booking-context-card')?.after(notice);
+}
+
 function buildBanquetEditPrimaryPatch(baseBooking, context = BookingDrawerState.banquetEditContext) {
     if (!context?.groupId || context.primaryIsActivity) return baseBooking;
     const primary = context.primaryBooking || {};
@@ -18399,14 +18458,17 @@ function buildBanquetBookingSetPayload(baseBooking, formData = {}, context = Boo
         : getSelectedActivityPrograms();
     const scheduleRows = getSelectedActivityScheduleRows(programs);
     const adjustedPrimary = applyBanquetPrimaryActivitySelection(baseBooking, scheduleRows[0], programs, context);
-    let primaryPatch = buildBanquetEditPrimaryPatch(adjustedPrimary, context);
+    const agreedPrimary = isAgreedGraduationBooking(context?.primaryBooking);
+    let primaryPatch = agreedPrimary
+        ? buildAgreedGraduationPrimaryPatch(baseBooking, context)
+        : buildBanquetEditPrimaryPatch(adjustedPrimary, context);
     const primaryBookingId = String(context?.primaryBookingId || '').trim();
     const packageOwnerBookingId = String(context?.packageOwnerBookingId || primaryBookingId).trim();
     const packageOwnerIsPrimary = !packageOwnerBookingId || packageOwnerBookingId === primaryBookingId;
     const packageOwnerPatch = packageOwnerIsPrimary
         ? null
         : buildBanquetPackageOwnerPatch(baseBooking, formData, context);
-    if (!packageOwnerIsPrimary) {
+    if (!packageOwnerIsPrimary && !agreedPrimary) {
         primaryPatch = buildBanquetPrimaryPatchWithoutPackageOwnerData(primaryPatch, context);
     }
     const depositHydration = BookingDrawerState.depositHydration || {};
@@ -18543,6 +18605,8 @@ async function refreshBanquetEditContextAfterSave(updateResult = {}, previousCon
 
 function hydrateBanquetEditActivityState(context = null) {
     if (!context?.groupId) return;
+    context.shownNotes = document.getElementById('bookingNotes')?.value;
+    syncAgreedGraduationNotice(context);
     const primary = context.primaryBooking || {};
     const rows = [
         ...(context.primaryIsActivity ? [{ booking: primary, isPrimary: true }] : []),
@@ -18899,9 +18963,8 @@ async function editBooking(bookingId, options = {}) {
         showNotification('Snapshot банкету неповний: немає primary booking або версії групи. Редагування заблоковано.', 'error');
         return;
     }
-    if (banquetEditContext && anchorBooking.category === 'graduation') {
-        showNotification('Для зміни учасника потрібне узгоджене редагування групи. Дані не змінено.', 'warning');
-        return false;
+    if (banquetEditContext && isAgreedGraduationBooking(anchorBooking) && !options.banquetForm) {
+        return openGraduationBookingCard(anchorBooking, { ...options, banquet: banquetEditContext });
     }
     if (!banquetEditContext && anchorBooking.category === 'graduation' && !options.graduationProgramReplacement) {
         return openGraduationBookingCard(anchorBooking, options);
@@ -19260,6 +19323,9 @@ async function openGraduationBookingCard(booking, options) {
     });
     const roomIdOf = record => String(record.roomResourceId || record.room_resource_id || '');
     const dayText = value => String(value).split('-').reverse().join('.');
+    // Inside a banquet the day and the client belong to the whole banquet; its main booking also keeps the common room.
+    const banquet = options.banquet || null;
+    const leadsBanquet = banquet?.primaryBookingId === String(booking.id);
     // What the server has now. A change is always the difference with it.
     let saved = booking;
     let original = valuesOf(booking);
@@ -19272,6 +19338,7 @@ async function openGraduationBookingCard(booking, options) {
     modal.innerHTML = `<form style="display:grid;gap:12px;min-width:0">
         <h2 id="gradEditTitle">Випускний</h2>
         <strong data-info style="overflow-wrap:anywhere"></strong>
+        <div data-banquet hidden style="display:grid;gap:8px;overflow-wrap:anywhere"><span></span><button type="button" style="justify-self:start">Відкрити форму банкету</button></div>
         <div style="display:flex;flex-wrap:wrap;gap:12px">
             <label>Дата <input required type="date" name="date"></label>
             <label>Початок <input required type="time" step="60" name="time"></label>
@@ -19282,7 +19349,7 @@ async function openGraduationBookingCard(booking, options) {
         <label>Змінити клієнта<input name="customer" placeholder="Ім’я або телефон" style="display:block;width:100%" autocomplete="off"></label>
         <div data-results></div>
         <label>Примітка<textarea name="notes" maxlength="2000" rows="3" style="display:block;width:100%"></textarea></label>
-        <p>Кількість дітей не змінює погоджену суму чи кухню. Для статусу використовуйте дії у деталях бронювання.</p>
+        <p>Кількість дітей не змінює погоджену суму чи кухню.<span data-status-hint> Для статусу використовуйте дії у деталях бронювання.</span></p>
         <div role="alert" style="overflow-wrap:anywhere"></div>
         <div style="display:flex;flex-wrap:wrap;gap:8px">
             <button type="submit" class="btn-primary">Зберегти</button>
@@ -19317,6 +19384,28 @@ async function openGraduationBookingCard(booking, options) {
     showTerms();
     const room = fields.room;
     room.add(new Option(booking.room || 'Поточна кімната', roomId, true, true));
+    if (banquet) {
+        const others = (banquet.snapshot?.members || []).map(member => member.booking || {})
+            .filter(item => item.id && String(item.id) !== String(booking.id))
+            .map(item => (item.programName || item.label || 'Бронювання') + ' о ' + String(item.time || '').slice(0, 5));
+        const block = el('[data-banquet]');
+        block.hidden = false;
+        block.querySelector('span').textContent = 'Випускний у банкеті' + (others.length ? ' разом із: ' + others.join(', ') : '')
+            + (leadsBanquet ? '. Дата, клієнт, кімната й статус' : '. Дата, клієнт і статус')
+            + ' спільні: їх змінюють у формі банкету, і випускний піде за нею.';
+        block.querySelector('button').onclick = async () => {
+            if (pending || !sameBusiness()) return;
+            if (Object.keys(changes()).length) return issue('Спочатку збережіть зміни або скасуйте їх.');
+            modal.close();
+            await editBooking(booking.id, { banquetForm: true });
+        };
+        fields.date.disabled = true;
+        room.disabled = leadsBanquet;
+        fields.customer.disabled = true;
+        fields.customer.closest('label').hidden = true;
+        el('[data-program]').hidden = true;
+        el('[data-status-hint]').hidden = true;
+    }
     const clientLabel = el('[data-client]');
     const clientText = customer => [customer.name || 'Клієнт', String(customer.phone || '').slice(-4)].filter(Boolean).join(' · ');
     let customerId = booking.customerId;
@@ -19467,7 +19556,9 @@ async function openGraduationBookingCard(booking, options) {
         const enabled = Array.from(fields).filter(f => !f.disabled);
         enabled.forEach(f => { f.disabled = true; });
         try {
-            const result = await apiUpdateBooking(booking.id, payload);
+            const result = banquet
+                ? await apiUpdateBooking(booking.id, payload, `/banquets/${encodeURIComponent(banquet.groupId)}/graduations/${encodeURIComponent(booking.id)}`)
+                : await apiUpdateBooking(booking.id, payload);
             if (!result?.success) {
                 if (result?.conflict && result.currentData) {
                     const news = followSaved(result.currentData);
@@ -19486,6 +19577,7 @@ async function openGraduationBookingCard(booking, options) {
                 }
             }
             modal.close();
+            if (banquet) invalidateBookingBanquetPreviewFreshness({ bookingIds: banquet.allBookingIds, groupId: banquet.groupId });
             days.forEach(day => invalidateBookingTimelineDateCache(day, { lines: false }));
             showNotification(patch.date ? 'Випускний перенесено на ' + dayText(patch.date) : 'Випускний збережено', 'success');
             await renderTimeline();

@@ -20,6 +20,7 @@ const LANDSCAPE = { name: '844', width: 844, height: 390, touch: true };
 const NARROW = { name: '280', width: 280, height: 653, touch: true };
 const SATURDAY = '2099-06-06';
 const NEXT_DAY = '2099-06-07';
+const BANQUET_DAY = '2099-06-13';
 const PACKAGE = 'Найкращий діджей';
 const NOTE = 'Торт о 13:00, без горіхів';
 
@@ -38,7 +39,7 @@ async function run() {
             VALUES ('event_genix', $1, 'room', $2, true)`, [rooms[name].id, rooms[name].name]);
     }
     const hosts = { first: 'Ведучий Перший QA', second: 'Ведуча Друга QA' };
-    for (const date of [SATURDAY, NEXT_DAY]) {
+    for (const date of [SATURDAY, NEXT_DAY, BANQUET_DAY]) {
         for (const [key, name] of Object.entries(hosts)) {
             await db.query(`INSERT INTO lines_by_date (business_context, date, line_id, name, color, from_sheet)
                 VALUES ('event_genix', $1, $2, $3, '#008060', false)`, [date, `qa-host-${key}-${suffix}`, name]);
@@ -146,11 +147,52 @@ async function run() {
         await card.locator(`select[name=room] option[value="${rooms.Q2.id}"]`).waitFor({ state: 'attached' });
         return card;
     }
+    /** The same, but the banquet may leave its own marks in the extra data. */
+    function assertAgreed(after, before, changed = {}) {
+        const agreed = ({ extra_data: { banquetGroup, multiActivity, ...rest } }) => rest;
+        assert.deepEqual(agreed(after), agreed(before));
+        assertSameBooking(after, before, { extra_data: after.extra_data, ...changed });
+    }
+    async function openBanquetForm(page) {
+        await page.locator('#bookingModal').getByRole('button', { name: 'Редагувати', exact: true }).first().click();
+        const notice = page.locator('#bookingAgreedGraduation');
+        await notice.waitFor();
+        // The deposit is the last thing the form reads: a note typed before it would be replaced by the saved one.
+        await page.waitForFunction(() => ['loaded', 'restricted', 'unavailable', 'failed'].includes(BookingDrawerState.depositHydration?.status));
+        return notice;
+    }
+    async function saveBanquetForm(page, note) {
+        await page.locator('#bookingNotes').fill(note);
+        await page.locator('#bookingForm .btn-submit').click();
+        const confirm = page.getByRole('button', { name: 'Зберегти бронювання', exact: true });
+        const panel = page.locator('#bookingPanel');
+        await Promise.race([confirm.waitFor(), panel.waitFor({ state: 'hidden' })]);
+        if (await confirm.isVisible()) await confirm.click();
+        await panel.waitFor({ state: 'hidden' });
+    }
     const cardAddress = booking => `/?date=${booking.date}&open=booking-details&booking=${booking.id}`;
     /** Everything of the booking except what was changed on purpose. */
     function assertSameBooking(after, before, changed = {}) {
         const plain = row => { const copy = structuredClone(row); delete copy.updated_at; return copy; };
         assert.deepEqual(plain(after), { ...plain(before), ...changed });
+    }
+    /** The agreed event: 25 125, 37 minutes as 17 + 20, 27 children, 31 guests, 4 adults, 5 tables, cash, a kitchen text typed by hand. */
+    async function agreedEvent(id, { date, time = '12:07', line = 'manual_animator_CGR', room, customer = customers.first, kitchen = true }) {
+        const at = minutes => { const all = Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes; return `${Math.floor(all / 60)}:${String(all % 60).padStart(2, '0')}`; };
+        const parts = [['Перша частина', 0, 17], ['Друга частина', 17, 20]];
+        const extra = {
+            kidsCount: 27, eventStartTime: time, eventEndTime: at(37), eventTimeMode: 'manual', quotePrice: 25125,
+            ...(kitchen ? { kitchen: { mode: 'manual', guests: 31, adults: 4, text: 'Нагетси, компот; без горіхів' } } : {}),
+            serviceTiming: parts.map(([name, from, length], index) => ({ serviceId: index + 1, name, startTime: at(from), endTime: at(from + length), durationMin: length })),
+            graduationSegments: parts.map(([title, from, length]) => ({ title, startOffsetMin: from, durationMin: length,
+                startTime: at(from), endTime: at(from + length), roomResourceId: room.id, room: room.name }))
+        };
+        await db.query(`INSERT INTO bookings (id, business_context, date, time, line_id, room, room_resource_id, program_name, label, category, duration, price,
+                kids_count, banquet_guests, banquet_adults, banquet_tables, banquet_menu, payment_method, status, notes, customer_id, extra_data, created_by)
+            VALUES ($1, 'event_genix', $2, $3, $4, $5, $6, 'Випускний: Погоджена подія', 'Випускний: Погоджена подія', 'graduation', 37, 25125,
+                27, $7, $8, $9, $10, 'cash', 'confirmed', 'Перша примітка', $11, $12, $13)`,
+        [id, date, time, line, room.name, room.id, ...(kitchen ? [31, 4, 5, 'Меню вписано вручну'] : [null, null, null, null]), customer.id, JSON.stringify(extra), manager.username]);
+        return bookingRow(id);
     }
     const linkedRecords = async id => (await db.query(
         `SELECT (SELECT json_agg(f ORDER BY f.id) FROM (SELECT id, amount, type, booking_id FROM finance_transactions WHERE booking_id = $1) f) AS finance,
@@ -162,27 +204,12 @@ async function run() {
         async 'from a quote to an edited booking, phone'() { await fullPath(PHONE, { dark: true, room: rooms.Q2, host: hosts.second, note: `${NOTE} · телефон` }); },
 
         async 'the agreed event of 25 125 changes only its note'() {
-            const id = `QA-${suffix}`.slice(0, 40);
-            const extra = {
-                kidsCount: 27, eventStartTime: '12:07', eventEndTime: '12:44', eventTimeMode: 'manual', quotePrice: 25125,
-                kitchen: { mode: 'manual', guests: 31, adults: 4, text: 'Нагетси, компот; без горіхів' },
-                serviceTiming: [
-                    { serviceId: 1, name: 'Перша частина', startTime: '12:07', endTime: '12:24', durationMin: 17 },
-                    { serviceId: 2, name: 'Друга частина', startTime: '12:24', endTime: '12:44', durationMin: 20 }],
-                graduationSegments: [
-                    { title: 'Перша частина', startOffsetMin: 0, durationMin: 17, startTime: '12:07', endTime: '12:24', roomResourceId: rooms.Q3.id, room: rooms.Q3.name },
-                    { title: 'Друга частина', startOffsetMin: 17, durationMin: 20, startTime: '12:24', endTime: '12:44', roomResourceId: rooms.Q3.id, room: rooms.Q3.name }]
-            };
-            await db.query(`INSERT INTO bookings (id, business_context, date, time, line_id, room, room_resource_id, program_name, label, category, duration, price,
-                    kids_count, banquet_guests, banquet_adults, banquet_tables, banquet_menu, payment_method, status, notes, customer_id, extra_data, created_by)
-                VALUES ($1, 'event_genix', $2, '12:07', 'manual_animator_CGR', $3, $4, 'Випускний: Погоджена подія', 'Випускний: Погоджена подія', 'graduation', 37, 25125,
-                    27, 31, 4, 5, 'Меню вписано вручну', 'cash', 'confirmed', 'Перша примітка', $5, $6, $7)`,
-            [id, NEXT_DAY, rooms.Q3.name, rooms.Q3.id, customers.first.id, JSON.stringify(extra), manager.username]);
+            const before = await agreedEvent(`QA-${suffix}`, { date: NEXT_DAY, room: rooms.Q3 });
+            const { id } = before;
             const { rows: [pack] } = await db.query(
                 "INSERT INTO graduation_child_packs (name, booking_id, business_context) VALUES ('Клас QA', $1, 'event_genix') RETURNING id", [id]);
             await db.query(`INSERT INTO graduation_children (full_name, booking_id, child_pack_id, business_context, sort_order)
                 VALUES ('Тестова Дитина', $1, $2, 'event_genix', 1)`, [id, pack.id]);
-            const before = await bookingRow(id);
             const linked = await linkedRecords(id);
 
             const page = await open(manager, DESKTOP, { address: cardAddress(before) });
@@ -404,6 +431,82 @@ async function run() {
             assert.deepEqual([saved.kids_count, saved.notes, saved.price, saved.duration], [26, 'Колега: додати кульки', booking.price, booking.duration]);
         },
 
+        async 'in a banquet: the neighbour keeps the graduation, its card changes only itself'() {
+            // A business with its own module list has no kitchen yet, so the park works here the way it did before that list.
+            await db.query("UPDATE businesses SET access_mode = 'compatibility' WHERE id = $1", [app.park.id]);
+            const graduation = await agreedEvent(`QA-B1-${suffix}`, { date: BANQUET_DAY, room: rooms.Q1, line: `qa-host-first-${suffix}`, kitchen: false });
+            const together = { date: BANQUET_DAY, room: rooms.Q1.name, roomResourceId: rooms.Q1.id, status: 'confirmed', customerId: customers.first.id };
+            const order = await app.api(manager, 'POST', '/api/bookings', { ...together, time: '13:00', lineId: 'banquet-service', label: 'Кухня',
+                programName: 'Кухонне замовлення', programCode: 'KITCHEN', category: 'custom', duration: 60, price: 0,
+                banquetGuests: 27, banquetAdults: 6, banquetTables: 2, banquetMenu: 'Піца 4 шт' });
+            assert.equal(order.status, 200, JSON.stringify(order.data));
+            const kitchen = await bookingRow(order.data.booking.id);
+
+            const page = await open(manager, DESKTOP, { address: cardAddress(kitchen) });
+            const notice = await openBanquetForm(page);
+            assert.match(await text(notice), /Погоджена подія · 12:07–12:44/);
+            await saveBanquetForm(page, 'Торт винести о 13:30');
+            const grouped = await bookingRow(graduation.id);
+            assertAgreed(grouped, graduation);
+            const ordered = await bookingRow(kitchen.id);
+            assert.deepEqual([ordered.extra_data.bookingWorkspace.comments.kitchen, ordered.time, ordered.banquet_menu, ordered.banquet_guests, ordered.banquet_tables],
+                ['Торт винести о 13:30', '13:00', 'Піца 4 шт', 27, 2], 'the order gets its comment and keeps the rest');
+
+            await page.goto(app.origin + cardAddress(kitchen), { waitUntil: 'domcontentloaded' });
+            await (await openBanquetForm(page)).getByRole('button', { name: 'Відкрити картку випускного' }).click();
+            const card = page.locator('#graduationBookingCard');
+            await card.locator(`select[name=room] option[value="${rooms.Q2.id}"]`).waitFor({ state: 'attached' });
+            assert.match(await text(card.locator('[data-banquet]')), /Випускний у банкеті разом із: Кухонне замовлення о 13:00/);
+            assert.deepEqual([await card.locator('input[name=date]').isDisabled(), await card.locator('input[name=customer]').isVisible(), await card.locator('[data-program]').isVisible()],
+                [true, false, false], 'the day and the client belong to the banquet');
+            const theirs = await open(colleague, PHONE, { dark: true, address: cardAddress(graduation) });
+            const theirCard = await openCard(theirs);
+            await fits(theirs, 'the card in a banquet on a phone');
+            await shot(theirs, 'banquet-card-phone');
+
+            await card.locator('input[name=time]').fill('12:22');
+            await card.locator('select[name=room]').selectOption(rooms.Q2.id);
+            await shot(page, 'banquet-card');
+            await card.getByRole('button', { name: 'Зберегти' }).dblclick();
+            await card.waitFor({ state: 'detached' });
+            const moved = await bookingRow(graduation.id);
+            assertSameBooking(moved, grouped, { time: '12:22', room: rooms.Q2.name, room_resource_id: rooms.Q2.id, extra_data: moved.extra_data });
+            assert.deepEqual(moved.extra_data.graduationSegments.map(part => [part.startTime, part.endTime, part.durationMin, part.roomResourceId]),
+                [['12:22', '12:39', 17, rooms.Q2.id], ['12:39', '12:59', 20, rooms.Q2.id]], 'the parts move together with their lengths');
+
+            await theirCard.locator('textarea[name=notes]').fill('Колега: додати кульки');
+            await theirCard.getByRole('button', { name: 'Зберегти' }).click();
+            await waitText(theirCard.locator('[role=alert]'), /Поки ви редагували, бронювання змінили/);
+            assert.deepEqual(await bookingRow(graduation.id), moved, 'nothing is overwritten without a second look');
+            assert.equal(await theirCard.locator('textarea[name=notes]').inputValue(), 'Колега: додати кульки');
+            await theirCard.getByRole('button', { name: 'Зберегти' }).click();
+            await theirCard.waitFor({ state: 'detached' });
+            assertSameBooking(await bookingRow(graduation.id), moved, { notes: 'Колега: додати кульки' });
+            assert.deepEqual([...page.failures, ...theirs.failures], []);
+        },
+
+        async 'in a banquet led by the graduation: the form changes only what is common'() {
+            const graduation = await agreedEvent(`QA-B2-${suffix}`, { date: BANQUET_DAY, time: '16:07', room: rooms.Q3, line: `qa-host-second-${suffix}`, customer: customers.second });
+            const show = await app.api(manager, 'POST', '/api/bookings', { date: BANQUET_DAY, time: '17:00', room: rooms.Q3.name, roomResourceId: rooms.Q3.id,
+                status: 'confirmed', customerId: customers.second.id, lineId: `qa-host-second-${suffix}`, label: 'Анімація 120хв', programName: 'Анімація 120хв',
+                programId: 'anim120', programCode: 'АН', category: 'animation', duration: 120, price: 2500, kidsCount: 15 });
+            assert.equal(show.status, 200, JSON.stringify(show.data));
+            const animation = await bookingRow(show.data.booking.id);
+            const before = await bookingRow(graduation.id);
+
+            const page = await open(manager, DESKTOP, { address: cardAddress(animation) });
+            const notice = await openBanquetForm(page);
+            assert.match(await text(notice), /Гостей і кухню теж погоджено у випускному\. Початок кожної іншої програми змінюють у її рядку/);
+            const locked = selector => page.locator(selector).evaluate(node => Boolean(node.closest('[inert]')));
+            assert.deepEqual([await locked('#banquetFields'), await locked('#bookingTime')], [true, true], 'what the card owns is not typed here');
+            await shot(page, 'banquet-form');
+            await page.locator('#selectedActivitiesList [data-activity-time-id="anim120"]').selectOption('17:30');
+            await saveBanquetForm(page, 'Гості приїдуть автобусом');
+            assertAgreed(await bookingRow(graduation.id), before, { notes: 'Гості приїдуть автобусом' });
+            assert.deepEqual([(await bookingRow(animation.id)).time, (await bookingRow(animation.id)).price], ['17:30', 2500], 'the other programme moves in its own row');
+            assert.deepEqual(page.failures, []);
+        },
+
         async 'leaving the card and a busy room change nothing'() {
             const note = `Скасування ${suffix}`;
             const first = await bookedQuote(manager, note, { date: NEXT_DAY, room: rooms.Q1, host: hosts.first, time: '15:00' });
@@ -557,6 +660,7 @@ async function run() {
                 }
             }
             for (const context of contexts.splice(0)) await context.close().catch(() => {});
+            await db.query("UPDATE businesses SET access_mode = 'membership' WHERE id = $1", [app.park.id]);
         }
     } finally {
         await browser.close();

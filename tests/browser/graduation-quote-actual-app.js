@@ -254,6 +254,81 @@ async function run() {
             assert.deepEqual(page.failures, []);
         },
 
+        async 'a pasted class list is added once and printed in full'() {
+            const note = `Клас ${suffix}`;
+            const page = await open(manager);
+            await fillQuote(page, { note });
+            const quote = await saveNewQuote(page, note);
+            const names = [...'абвгдежзийклмнопрстуфхцчшюя'].map((letter, index) => `${index % 2 ? 'Олег' : 'Марія'} Тест${letter}енко`);
+            const list = ['ПІБ\tСтать\tКлас', ...names.map(name => `${name}\t\t4-А`)].join('\n');
+            const childrenOf = async () => (await db.query('SELECT full_name FROM graduation_children WHERE graduation_quote_id = $1 ORDER BY sort_order, id', [quote.id])).rows.map(row => row.full_name);
+            const dialog = page.locator('#gradRosterDialog');
+            const paste = async value => {
+                await page.getByRole('button', { name: 'Вставити списком' }).first().click();
+                await dialog.locator('textarea').fill(value);
+                await dialog.getByRole('button', { name: 'Перевірити' }).click();
+                await dialog.locator('[data-total]').waitFor();
+            };
+
+            await page.locator('.grad-tab[data-tab="diplomas"]').click();
+            assert.equal(await text(page.locator('.grad-diploma-kicker')), quote.quote_number, 'the event from the constructor is chosen');
+            await paste(list.replace(names[4], names[4].replace(' ', ' 5 ')));
+            await waitText(dialog.locator('[data-group="wrong"]'), /Рядок 6\./);
+            await shot(page, 'roster-wrong');
+            assert.deepEqual(await childrenOf(), [], 'a list with a mistake adds nobody');
+            await dialog.getByRole('button', { name: 'Змінити список' }).click();
+            await dialog.locator('textarea').fill(list);
+            await dialog.getByRole('button', { name: 'Перевірити' }).click();
+            await page.route('**/children/import*', async route => {
+                if (route.request().postDataJSON().preview) return route.continue();
+                await route.fetch();
+                return route.abort('connectionreset');
+            });
+            await dialog.getByRole('button', { name: 'Додати 27 дітей' }).click();
+            await waitText(dialog.locator('[data-issue]'), /дітей не буде двічі/);
+            assert.deepEqual(await childrenOf(), names, 'the first attempt was saved');
+            await page.unroute('**/children/import*');
+            await dialog.getByRole('button', { name: 'Додати 27 дітей' }).click();
+            await dialog.waitFor({ state: 'detached' });
+            assert.deepEqual(await childrenOf(), names, 'and the repeat added nobody');
+
+            await page.goto(app.origin + '/graduation', { waitUntil: 'domcontentloaded' });
+            await page.locator('.grad-tab[data-tab="diplomas"]').click();
+            await waitText(page.locator('.grad-diploma-summary'), /27 з 27/);
+            assert.equal(await page.locator('.grad-diploma-row strong').count(), 27);
+            await paste(list);
+            await waitText(dialog.locator('[data-total]'), /Нових дітей немає/);
+            assert.equal(await dialog.locator('[type=submit]').isVisible(), false, 'nothing to add');
+            await fits(page, 'the checked list');
+            await shot(page, 'roster-known');
+            await dialog.getByRole('button', { name: 'Закрити' }).click();
+            assert.equal((await childrenOf()).length, 27);
+
+            const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Зберегти всі в PDF' }).click()]);
+            const pdf = fs.readFileSync(await file.path(), 'latin1');
+            assert.equal(pdf.match(/\/Type\s*\/Page\b/g).length, 27, 'a page for every child');
+            await page.locator('.grad-diploma-pill', { hasText: 'У PDF' }).first().waitFor();
+            const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: `Переглянути диплом: ${names[2]}` }).click()]);
+            await popup.locator('.diploma-name', { hasText: names[2] }).waitFor();
+            assert.doesNotMatch(await popup.locator('body').innerText(), /GRAD-/, 'the quote number is not printed for a child');
+            await popup.close();
+            assert.deepEqual(page.failures, []);
+
+            const reader = await open(accountant, PHONE, { dark: true });
+            await reader.locator('.grad-tab[data-tab="diplomas"]').click();
+            await reader.locator('.grad-diploma-quote-select select').selectOption(String(quote.id));
+            await waitText(reader.locator('.grad-diploma-summary'), /27 з 27/);
+            await fits(reader, 'diplomas on a phone');
+            await reader.getByRole('button', { name: 'Вставити списком' }).first().click();
+            const refused = reader.locator('#gradRosterDialog');
+            await refused.locator('textarea').fill('Зайва Дитина');
+            await refused.getByRole('button', { name: 'Перевірити' }).click();
+            await waitText(refused.locator('[data-issue]'), /бракує прав/);
+            assert.equal(await refused.locator('textarea').inputValue(), 'Зайва Дитина');
+            await fits(reader, 'the import window on a phone');
+            await shot(reader, 'roster-phone');
+        },
+
         async 'a server fault keeps the typed work'() {
             const note = `Збій ${suffix}`;
             const page = await open(manager);

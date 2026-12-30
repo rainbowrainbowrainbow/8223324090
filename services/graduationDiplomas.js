@@ -417,7 +417,9 @@ const DIPLOMA_BANDS = {
     title: { y: 0.2, width: 0.49, maxHeight: 0.045 },
     name: { y: 0.308, width: 0.684, maxHeight: 0.133 },
     description: { y: 0.456, width: 0.664, maxHeight: 0.12 },
-    wish: { y: 0.59, width: 0.674, maxHeight: 0.11 }
+    wish: { y: 0.59, width: 0.674, maxHeight: 0.11 },
+    // Between the two drawings and above the logo.
+    school: { y: 0.7665, width: 0.46, maxHeight: 0.06 }
 };
 
 function diplomaYear(quote) {
@@ -557,7 +559,7 @@ ${diplomaBandsCss()}
 ${pages || '<div class="diploma-toolbar"><strong>Немає дітей у списку дипломів</strong></div>'}
 <script>
 function fitDiplomaText() {
-    for (const el of document.querySelectorAll('.diploma-title,.diploma-name,.diploma-description,.diploma-wish')) {
+    for (const el of document.querySelectorAll('.diploma-title,.diploma-name,.diploma-description,.diploma-wish,.diploma-school')) {
         el.style.removeProperty('font-size');
         let size = parseFloat(getComputedStyle(el).fontSize);
         while (size > 5 && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) {
@@ -751,11 +753,9 @@ function drawDiplomaPdfPage(doc, child, template = DEFAULT_DIPLOMA_TEMPLATE, quo
 
     if (diplomaContextText) {
         drawPdfText(doc, diplomaContextText, {
-            y: 0.7665,
-            width: 0.606,
+            ...DIPLOMA_BANDS.school,
             size: 19,
-            minSize: 15,
-            maxHeight: 0.09,
+            minSize: 8,
             font: 'NunitoBlack',
             color: '#214f9a',
             lineGap: 0.4

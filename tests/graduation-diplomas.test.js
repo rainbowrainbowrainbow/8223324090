@@ -219,6 +219,10 @@ it('never prints the number of a quote and counts in Ukrainian', () => {
     assert.deepEqual([1, 2, 5, 11, 21, 104, 112].map(count => countText(count, ['диплом', 'дипломи', 'дипломів'])),
         ['1 диплом', '2 дипломи', '5 дипломів', '11 дипломів', '21 диплом', '104 дипломи', '112 дипломів']);
     assert.match(buildDiplomaDocument([child], null, {}), /1 диплом,/);
+    const page = buildDiplomaDocument([child], null, {});
+    const [, top, height] = page.match(/\.diploma-page \.diploma-school \{[^}]*top:([\d.]+)%[^}]*max-height:([\d.]+)%/);
+    const logo = page.match(/\.diploma-park-logo \{[^}]*top: ([\d.]+)%/)[1];
+    assert.ok(Number(top) + Number(height) < Number(logo), 'a long class line stays above the logo');
     for (const table of [buildRosterCsv([child]), buildRosterPrintSheet([child], { quoteNumber: 'GRAD-2026-001' })]) {
         assert.match(table, /Дівчинка/);
         assert.match(table, /Чернетка/);

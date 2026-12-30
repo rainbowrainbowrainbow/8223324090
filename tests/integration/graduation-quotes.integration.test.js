@@ -13,7 +13,7 @@ test('graduation quotes are saved once and changed only from their current versi
     const app = await createParkWorkFixture(['manager', 'manager', 'marketer', 'accountant']);
     const { db } = app;
     t.after(() => db.end());
-    await db.query("UPDATE businesses SET modules = modules || '[\"graduation\"]'::jsonb WHERE id = $1", [app.park.id]);
+    await db.query("UPDATE businesses SET modules = modules || '[\"graduation\",\"customers\"]'::jsonb WHERE id = $1", [app.park.id]);
     const [manager, colleague, marketer, accountant] = app.actors;
     const context = 'event_genix';
     const api = (method, path, body, actor = manager) => app.api(actor, method, '/api/graduation' + path, body, context);
@@ -182,6 +182,55 @@ test('graduation quotes are saved once and changed only from their current versi
         assert.doesNotMatch(undated.text, /10:00|12:07|Знижку/, 'a default start is not promised to the client');
         assert.equal((await proposal(made.id, marketer)).status, 403);
         assert.equal((await proposal('abc')).status, 404);
+    });
+
+    // R05: one client card, found in every usual way and linked by its number.
+    await t.test('a client is found by surname and by any way of writing the phone', async () => {
+        const add = async (name, phone, fields = {}) => (await db.query(
+            'INSERT INTO customers (business_context, name, phone, archived_at) VALUES ($1, $2, $3, $4) RETURNING id',
+            [fields.context || context, name, phone, fields.archived ? new Date() : null])).rows[0].id;
+        const solomiia = await add('О’Генрі-Дзюба Соломія', '+380671112233');
+        const ivan = await add('Дзюба Іван', '0671112244');
+        const lidiia = await add('Сорока Лідія', '38 (067) 111-22-55');
+        await add('Чужа Дзюба', '+380671112233', { context: 'dar' });
+        await add('Архівна Дзюба', '+380671112266', { archived: true });
+        const search = (query, actor) => api('GET', `/customers/search?q=${encodeURIComponent(query)}`, undefined, actor);
+        const find = async query => {
+            const { status, data } = await search(query);
+            assert.equal(status, 200, JSON.stringify(data));
+            return data.map(row => row.id).sort((a, b) => a - b);
+        };
+        for (const query of ['+380671112233', '380671112233', '0671112233', '067 111 22 33', '(067) 111-22-33', '+38 067 111-22-33', '1112233', '12233',
+            'Генрі', 'О\'Генрі', 'оʼгенрі', 'Соломія Дзюба', 'дзюба соломія', '  Дзюба   Соломія ']) {
+            assert.deepEqual(await find(query), [solomiia], query);
+        }
+        for (const query of ['+38 (067) 111 22 44', '0671112244', 'Дзюба Іван']) assert.deepEqual(await find(query), [ivan], query);
+        for (const query of ['+380671112255', '067-111-22-55', 'сорока']) assert.deepEqual(await find(query), [lidiia], query);
+        assert.deepEqual(await find('дзюба'), [solomiia, ivan], 'neither an archived card nor another company');
+        for (const query of ['%%', '__', 'Немає Такої']) assert.deepEqual(await find(query), [], query);
+        assert.deepEqual(Object.keys((await search('дзюба іван')).data[0]).sort(), ['id', 'name', 'phone'], 'nothing else about the client');
+
+        const { data: made } = await create({ customerId: solomiia });
+        await db.query("UPDATE customers SET name = 'Нове Прізвище', phone = '+380990000001' WHERE id = $1", [solomiia]);
+        await add('О’Генрі-Дзюба Соломія', '+380671112233');
+        const opened = (await api('GET', `/quotes/${made.id}`)).data;
+        assert.deepEqual([opened.customerId, opened.customer.name], [solomiia, 'Нове Прізвище'], 'the link holds the number of the card, not a name or a phone');
+        const noted = await api('PUT', `/quotes/${made.id}`, { notes: 'Лише примітка', updatedAt: opened.updatedAt });
+        assert.deepEqual([noted.status, noted.data.customerId], [200, solomiia]);
+        const cards = async () => (await db.query('SELECT COUNT(*)::int AS count FROM customers')).rows[0].count;
+        const before = await cards();
+        const other = await add('Клієнтка Іншої Компанії', '+380671119999', { context: 'dar' });
+        assert.equal((await create({ customerId: other })).status, 400, 'a client of another company is not linked');
+        assert.equal((await api('PUT', `/quotes/${made.id}`, { customerId: other, updatedAt: noted.data.updatedAt })).status, 400);
+        assert.equal((await read(made.id)).customer_id, solomiia);
+        assert.equal(await cards(), before + 1, 'saving a quote makes no second card');
+
+        for (const actor of [manager, marketer, accountant]) {
+            const page = await app.api(actor, 'GET', '/api/customers/search?q=дзюба', undefined, context);
+            const here = await search('дзюба', actor);
+            assert.equal(here.status, page.status === 200 ? 200 : 403, `${actor.user.role}: the same people as on the clients page`);
+            if (here.status === 403) assert.match(here.data.error, /недоступний/, 'a refusal is not an empty result');
+        }
     });
 
     await t.test('rights', async () => {

@@ -3,7 +3,7 @@
  * Конструктор випускного: послуги, пакети, кошики, КП
  */
 const router = require('express').Router();
-const { pool } = require('../db');
+const { pool, generateBookingNumber } = require('../db');
 const { canUseAction, requireAction, requirePageCapability } = require('../middleware/auth');
 const { validateBookingWithinWorkingHours } = require('../services/booking');
 const { canonicalizeBookingRoomResource } = require('../services/timelineResources');
@@ -1218,14 +1218,6 @@ router.post('/quotes/:id/booking', requireGraduationWork, requireAction('view_re
             return res.status(400).json({ error: 'date and time are required' });
         }
 
-        // Generate booking ID
-        const year = new Date().getFullYear();
-        const bkCount = await pool.query(
-            "SELECT COUNT(*) FROM bookings WHERE id LIKE $1",
-            [`BK-${year}-%`]
-        );
-        const bkSeq = parseInt(bkCount.rows[0].count) + 1;
-        const bookingId = `BK-${year}-${String(bkSeq).padStart(4, '0')}`;
         const pack = await ensureQuoteChildPack(pool, q, {}, req.user.username, businessContext);
         const diplomaContextText = childPackContextText(pack);
         const normalizedServiceTiming = Array.isArray(serviceTiming) ? serviceTiming : (q.service_timing || []);
@@ -1271,6 +1263,7 @@ router.post('/quotes/:id/booking', requireGraduationWork, requireAction('view_re
             };
             await canonicalizeBookingRoomResource(client, businessContext, roomIdentity, { required: true });
 
+            const bookingId = await generateBookingNumber(client);
             await client.query(
                 `INSERT INTO bookings (id, business_context, date, time, line_id, room, room_resource_id, program_name, kids_count,
                     price, category, duration, status, extra_data, created_by)

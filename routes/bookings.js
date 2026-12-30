@@ -6912,8 +6912,10 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             await client.query('ROLLBACK');
             return res.status(409).json({ success: false, error: 'Потрібна окрема перевірка умов випускного' });
         }
+        // The graduation card saves only what was changed in it: no default in an empty field, no new banquet terms.
+        if (graduationEdit) b.pinataMode = oldBooking.pinata_mode;
         if (priceSnapshot) priceSnapshot.finalPrice = b.price;
-        await snapshotBanquetTermsForBooking(client, b);
+        if (!graduationEdit) await snapshotBanquetTermsForBooking(client, b);
         const updateExtraDataSql = bookingExtraDataSqlValue(b);
         if (kitchenServingChanged(req.user, businessContext, oldBooking.extra_data, updateExtraDataSql)) {
             await client.query('ROLLBACK');

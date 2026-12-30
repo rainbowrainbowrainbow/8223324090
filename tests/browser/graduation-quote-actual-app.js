@@ -1,0 +1,496 @@
+'use strict';
+
+// Real app, disposable database: a graduation goes from a quote to a booking and is edited there, and nothing is
+// lost, doubled or recalculated on the way.
+// Run: npm run test:browser:graduation:isolated
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
+const requirePlaywright = require('../helpers/playwright');
+
+const OUTPUT = process.env.GRADUATION_SHOT_DIR || path.resolve(__dirname, '../../output/graduation');
+// CI runs this file after My Day, once in each browser.
+const ENGINE = process.env.GRADUATION_BROWSER || process.env.MY_DAY_BROWSER || 'chromium';
+const ONLY = process.env.GRADUATION_ONLY || '';
+const DESKTOP = { name: '1440', width: 1440, height: 900 };
+const PHONE = { name: '390', width: 390, height: 844, touch: true };
+const LANDSCAPE = { name: '844', width: 844, height: 390, touch: true };
+const NARROW = { name: '280', width: 280, height: 653, touch: true };
+const SATURDAY = '2099-06-06';
+const NEXT_DAY = '2099-06-07';
+const PACKAGE = 'Найкращий діджей';
+const NOTE = 'Торт о 13:00, без горіхів';
+
+async function run() {
+    fs.mkdirSync(OUTPUT, { recursive: true });
+    const app = await createParkWorkFixture(['manager', 'manager', 'accountant', 'animator']);
+    const { db, suffix } = app;
+    const [manager, colleague, accountant, animator] = app.actors;
+    const browser = await requirePlaywright()[ENGINE].launch({ headless: true });
+    await db.query(`UPDATE businesses SET modules = modules || '["graduation","customers"]'::jsonb WHERE id = $1`, [app.park.id]);
+
+    const rooms = {};
+    for (const name of ['Q1', 'Q2', 'Q3']) {
+        rooms[name] = { id: `qa-room-${name}-${suffix}`, name: `Зала ${name} ${suffix}` };
+        await db.query(`INSERT INTO timeline_resources (business_context, resource_id, type, name, is_active)
+            VALUES ('event_genix', $1, 'room', $2, true)`, [rooms[name].id, rooms[name].name]);
+    }
+    const hosts = { first: 'Ведучий Перший QA', second: 'Ведуча Друга QA' };
+    for (const date of [SATURDAY, NEXT_DAY]) {
+        for (const [key, name] of Object.entries(hosts)) {
+            await db.query(`INSERT INTO lines_by_date (business_context, date, line_id, name, color, from_sheet)
+                VALUES ('event_genix', $1, $2, $3, '#008060', false)`, [date, `qa-host-${key}-${suffix}`, name]);
+        }
+    }
+    const customers = {};
+    for (const [key, name, phone] of [['first', `Маковецька Оксана ${suffix}`, '+380670000111'], ['second', `Гнатюк Лідія ${suffix}`, '+380670000222']]) {
+        const { rows: [row] } = await db.query(
+            "INSERT INTO customers (business_context, name, phone) VALUES ('event_genix', $1, $2) RETURNING id, name, phone", [name, phone]);
+        customers[key] = row;
+    }
+
+    const contexts = [];
+    async function open(actor, size = DESKTOP, { dark = false, address = '/graduation' } = {}) {
+        const context = await browser.newContext({ locale: 'uk-UA', timezoneId: 'Europe/Kyiv', serviceWorkers: 'block',
+            viewport: { width: size.width, height: size.height }, hasTouch: Boolean(size.touch), isMobile: Boolean(size.touch) });
+        contexts.push(context);
+        context.setDefaultTimeout(20000);
+        await context.route(url => url.origin !== app.origin && url.protocol.startsWith('http'), route => route.abort());
+        await context.addInitScript(({ token, user, dark }) => {
+            if (sessionStorage.getItem('qa-session')) return;
+            sessionStorage.setItem('qa-session', '1');
+            for (const [key, value] of Object.entries({ pzp_token: token, pzp_access_token: token, pzp_current_user: JSON.stringify(user),
+                pzp_crm_business_context: 'event_genix', pzp_crm_business_context_user: String(user.id),
+                pzp_dark_mode: String(dark), pzp_theme: dark ? 'dark' : 'light' })) localStorage.setItem(key, value);
+        }, { token: actor.token, user: actor.user, dark });
+        return openTab(context, address);
+    }
+    async function openTab(context, address = '/graduation') {
+        const page = await context.newPage();
+        page.failures = [];
+        page.on('pageerror', error => page.failures.push(error.message));
+        await page.goto(app.origin + address, { waitUntil: 'domcontentloaded' });
+        if (address === '/graduation') await page.locator('.grad-workspace').waitFor();
+        return page;
+    }
+    const shot = (page, name) => page.screenshot({ path: path.join(OUTPUT, `${ENGINE}-${name}.png`) });
+    const text = async locator => (await locator.innerText()).replace(/\s+/g, ' ').trim();
+    const waitText = async (locator, pattern) => {
+        await locator.filter({ hasText: pattern }).first().waitFor();
+        return text(locator.first());
+    };
+    async function fits(page, label) {
+        // The opening turn of a page leaves a few stale pixels of scroll width: measure the settled page.
+        await page.addStyleTag({ content: '#main-content, .page-container { animation: none !important; }' });
+        const wide = await page.evaluate(() => {
+            const extra = document.documentElement.scrollWidth - innerWidth;
+            const box = document.querySelector('dialog[open]')?.getBoundingClientRect();
+            return { extra, box: box && [box.left, box.top, innerWidth - box.right, innerHeight - box.bottom].map(Math.round) };
+        });
+        assert.ok(wide.extra <= 1, `${label}: sideways scrolling by ${wide.extra} px`);
+        if (wide.box) assert.ok(wide.box.every(gap => gap >= -1), `${label}: the dialog leaves the screen ${wide.box}`);
+    }
+
+    const quotesOf = async note => (await db.query('SELECT * FROM graduation_quotes WHERE notes = $1 ORDER BY id', [note])).rows;
+    const bookingsOf = async quoteId => (await db.query("SELECT * FROM bookings WHERE extra_data->>'quoteId' = $1", [String(quoteId)])).rows;
+    const bookingRow = async id => (await db.query('SELECT * FROM bookings WHERE id = $1', [id])).rows[0];
+
+    async function fillQuote(page, { kids = '27', note, customer = customers.first }) {
+        await page.locator('.grad-tab[data-tab="packages"]').click();
+        await page.locator('#gradPkgKids').fill(kids);
+        await page.locator('.grad-package-card', { hasText: PACKAGE }).getByRole('button', { name: 'Обрати пакет' }).click();
+        await page.locator('.grad-workspace').waitFor();
+        assert.equal(await page.locator('#gradKidsCount').inputValue(), kids, 'the number of children follows the package');
+        await page.locator('#gradCustomerSearch').fill(customer.phone.slice(-9));
+        await page.locator('.grad-customer-option', { hasText: customer.name }).click();
+        await page.locator('#gradNotes').fill(note);
+    }
+    const mainButton = (page, name) => page.locator('.grad-actions').getByRole('button', { name });
+    async function saveNewQuote(page, note) {
+        await mainButton(page, 'Створити кошик').click();
+        await page.locator('.grad-quote-state').waitFor();
+        const saved = await quotesOf(note);
+        assert.equal(saved.length, 1, 'one quote is saved');
+        return saved[0];
+    }
+    async function fillBooking(page, { date = SATURDAY, time = '12:07', room = rooms.Q1, host = hosts.first } = {}) {
+        const dialog = page.locator('#gradBookingDialog');
+        await dialog.waitFor();
+        await dialog.locator('input[name=date]').fill(date);
+        await dialog.locator('input[name=time]').fill(time);
+        await dialog.locator(`select[name=room] option[value="${room.id}"]`).waitFor({ state: 'attached' });
+        await dialog.locator('select[name=room]').selectOption(room.id);
+        await dialog.locator('select[name=host] option', { hasText: host }).waitFor({ state: 'attached' });
+        await dialog.locator('select[name=host]').selectOption({ index: (await dialog.locator('select[name=host] option').allInnerTexts()).findIndex(item => item.includes(host)) });
+        return dialog;
+    }
+    async function bookedQuote(actor, note, fields = {}) {
+        const page = await open(actor);
+        await fillQuote(page, { note });
+        const quote = await saveNewQuote(page, note);
+        await mainButton(page, 'Забронювати').click();
+        const dialog = await fillBooking(page, fields);
+        await dialog.getByRole('button', { name: 'Забронювати' }).click();
+        await dialog.waitFor({ state: 'detached' });
+        await page.context().close();
+        const [booking] = await bookingsOf(quote.id);
+        return { quote, booking };
+    }
+    async function openCard(page) {
+        const details = page.locator('#bookingModal');
+        await details.getByRole('button', { name: 'Редагувати', exact: true }).click();
+        const card = page.locator('#graduationBookingCard');
+        await card.waitFor();
+        await card.locator(`select[name=room] option[value="${rooms.Q2.id}"]`).waitFor({ state: 'attached' });
+        return card;
+    }
+    const cardAddress = booking => `/?date=${booking.date}&open=booking-details&booking=${booking.id}`;
+    /** Everything of the booking except what was changed on purpose. */
+    function assertSameBooking(after, before, changed = {}) {
+        const plain = row => { const copy = structuredClone(row); delete copy.updated_at; return copy; };
+        assert.deepEqual(plain(after), { ...plain(before), ...changed });
+    }
+    const linkedRecords = async id => (await db.query(
+        `SELECT (SELECT json_agg(f ORDER BY f.id) FROM (SELECT id, amount, type, booking_id FROM finance_transactions WHERE booking_id = $1) f) AS finance,
+                (SELECT json_agg(c ORDER BY c.id) FROM (SELECT id, full_name, booking_id FROM graduation_children WHERE booking_id = $1) c) AS children,
+                (SELECT json_agg(p ORDER BY p.id) FROM (SELECT id, name, booking_id FROM graduation_child_packs WHERE booking_id = $1) p) AS packs`, [id])).rows[0];
+
+    const cases = {
+        async 'from a quote to an edited booking, desktop'() { await fullPath(DESKTOP, { dark: false, room: rooms.Q1, host: hosts.first, note: `${NOTE} · ПК` }); },
+        async 'from a quote to an edited booking, phone'() { await fullPath(PHONE, { dark: true, room: rooms.Q2, host: hosts.second, note: `${NOTE} · телефон` }); },
+
+        async 'the agreed event of 25 125 changes only its note'() {
+            const id = `QA-${suffix}`.slice(0, 40);
+            const extra = {
+                kidsCount: 27, eventStartTime: '12:07', eventEndTime: '12:44', eventTimeMode: 'manual', quotePrice: 25125,
+                kitchen: { mode: 'manual', guests: 31, adults: 4, text: 'Нагетси, компот; без горіхів' },
+                serviceTiming: [
+                    { serviceId: 1, name: 'Перша частина', startTime: '12:07', endTime: '12:24', durationMin: 17 },
+                    { serviceId: 2, name: 'Друга частина', startTime: '12:24', endTime: '12:44', durationMin: 20 }],
+                graduationSegments: [
+                    { title: 'Перша частина', startOffsetMin: 0, durationMin: 17, startTime: '12:07', endTime: '12:24', roomResourceId: rooms.Q3.id, room: rooms.Q3.name },
+                    { title: 'Друга частина', startOffsetMin: 17, durationMin: 20, startTime: '12:24', endTime: '12:44', roomResourceId: rooms.Q3.id, room: rooms.Q3.name }]
+            };
+            await db.query(`INSERT INTO bookings (id, business_context, date, time, line_id, room, room_resource_id, program_name, label, category, duration, price,
+                    kids_count, banquet_guests, banquet_adults, banquet_tables, banquet_menu, payment_method, status, notes, customer_id, extra_data, created_by)
+                VALUES ($1, 'event_genix', $2, '12:07', 'manual_animator_CGR', $3, $4, 'Випускний: Погоджена подія', 'Випускний: Погоджена подія', 'graduation', 37, 25125,
+                    27, 31, 4, 5, 'Меню вписано вручну', 'cash', 'confirmed', 'Перша примітка', $5, $6, $7)`,
+            [id, NEXT_DAY, rooms.Q3.name, rooms.Q3.id, customers.first.id, JSON.stringify(extra), manager.username]);
+            const { rows: [pack] } = await db.query(
+                "INSERT INTO graduation_child_packs (name, booking_id, business_context) VALUES ('Клас QA', $1, 'event_genix') RETURNING id", [id]);
+            await db.query(`INSERT INTO graduation_children (full_name, booking_id, child_pack_id, business_context, sort_order)
+                VALUES ('Тестова Дитина', $1, $2, 'event_genix', 1)`, [id, pack.id]);
+            const before = await bookingRow(id);
+            const linked = await linkedRecords(id);
+
+            const page = await open(manager, DESKTOP, { address: cardAddress(before) });
+            const card = await openCard(page);
+            assert.match(await text(card.locator('[data-info]')), /Погоджена подія · 37 хв · 25 125,00 ₴/);
+            assert.deepEqual(await card.locator('form').evaluate(form => [form.elements.date.value, form.elements.time.value, form.elements.kidsCount.value, form.elements.room.value]),
+                [NEXT_DAY, '12:07', '27', rooms.Q3.id]);
+            await waitText(card.locator('[data-client]'), customers.first.name);
+            await shot(page, 'regression-card');
+            await card.getByRole('button', { name: 'Зберегти' }).click();
+            await card.waitFor({ state: 'detached' });
+            assert.deepEqual(await bookingRow(id), before, 'saving without changes writes nothing');
+
+            await page.goto(app.origin + cardAddress(before), { waitUntil: 'domcontentloaded' });
+            const again = await openCard(page);
+            await again.locator('textarea[name=notes]').fill('Друга примітка');
+            await again.getByRole('button', { name: 'Зберегти' }).click();
+            await again.waitFor({ state: 'detached' });
+            assertSameBooking(await bookingRow(id), before, { notes: 'Друга примітка' });
+            const now = await linkedRecords(id);
+            assert.deepEqual([now.children, now.packs], [linked.children, linked.packs], 'the children and their pack stay linked');
+            assert.deepEqual((now.finance || []).map(row => Number(row.amount)), [25125], 'the income is the agreed sum, once');
+            assert.deepEqual(page.failures, []);
+        },
+
+        async 'a lost answer never makes a second quote, booking or change'() {
+            const note = `Обрив ${suffix}`;
+            const page = await open(manager);
+            await fillQuote(page, { note });
+            /** The server finishes its work, the answer does not come back. */
+            const loseAnswer = async pattern => page.route(pattern, async route => {
+                if (route.request().method() === 'GET') return route.continue();
+                await route.fetch();
+                return route.abort('connectionreset');
+            });
+            await loseAnswer('**/api/graduation/quotes*');
+            await mainButton(page, 'Створити кошик').click();
+            await waitText(page.locator('#gradQuoteMessage'), /підтвердження|відповіді/i);
+            assert.equal((await quotesOf(note)).length, 1, 'the first attempt was saved');
+            await shot(page, 'lost-answer');
+            await page.unroute('**/api/graduation/quotes*');
+            const quote = await saveNewQuote(page, note);
+
+            await mainButton(page, 'Забронювати').click();
+            const dialog = await fillBooking(page, { room: rooms.Q3, host: hosts.second, time: '16:30' });
+            await loseAnswer('**/api/graduation/quotes/*/booking*');
+            await dialog.getByRole('button', { name: 'Забронювати' }).click();
+            await waitText(dialog.locator('[data-issue]'), /другого бронювання не буде/);
+            assert.equal((await bookingsOf(quote.id)).length, 1);
+            await page.unroute('**/api/graduation/quotes/*/booking*');
+            await dialog.getByRole('button', { name: 'Забронювати' }).click();
+            await dialog.waitFor({ state: 'detached' });
+            const booked = await bookingsOf(quote.id);
+            assert.equal(booked.length, 1, 'the repeat finds the same booking');
+
+            await page.goto(app.origin + cardAddress(booked[0]), { waitUntil: 'domcontentloaded' });
+            const card = await openCard(page);
+            await card.locator('textarea[name=notes]').fill('Записано без відповіді');
+            await loseAnswer('**/api/bookings/*');
+            await card.getByRole('button', { name: 'Зберегти' }).click();
+            await waitText(card.locator('[role=alert]'), /двічі зміни не запишуться/);
+            assert.equal(await card.locator('textarea[name=notes]').inputValue(), 'Записано без відповіді');
+            await page.unroute('**/api/bookings/*');
+            const saved = await bookingRow(booked[0].id);
+            await card.getByRole('button', { name: 'Зберегти' }).click();
+            await card.waitFor({ state: 'detached' });
+            assert.deepEqual(await bookingRow(booked[0].id), saved, 'the repeat changes nothing');
+            assert.equal(saved.notes, 'Записано без відповіді');
+            assert.deepEqual(page.failures, []);
+        },
+
+        async 'a server fault keeps the typed work'() {
+            const note = `Збій ${suffix}`;
+            const page = await open(manager);
+            await fillQuote(page, { note, kids: '23' });
+            await page.route('**/api/graduation/quotes*', route => (route.request().method() === 'POST'
+                ? route.fulfill({ status: 503, json: { error: 'QA fault' } }) : route.continue()));
+            await mainButton(page, 'Створити кошик').click();
+            const message = await waitText(page.locator('#gradQuoteMessage'), /підтвердження|відповіді|сервер/i);
+            assert.doesNotMatch(message, /QA fault|Internal/);
+            await page.unroute('**/api/graduation/quotes*');
+            assert.equal((await quotesOf(note)).length, 0);
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.locator('.grad-workspace').waitFor();
+            assert.deepEqual([await page.locator('#gradKidsCount').inputValue(), await page.locator('#gradNotes').inputValue()], ['23', note], 'the draft survives a refresh');
+            await page.locator('.grad-customer-linked', { hasText: customers.first.name }).waitFor();
+            await page.goto(app.origin + '/customers', { waitUntil: 'domcontentloaded' });
+            await page.goBack({ waitUntil: 'domcontentloaded' });
+            await page.locator('.grad-workspace').waitFor();
+            assert.equal(await page.locator('#gradNotes').inputValue(), note, 'the draft survives leaving and going back');
+            const quote = await saveNewQuote(page, note);
+            assert.equal(quote.kids_count, 23);
+        },
+
+        async 'two windows: the second one sees the change and keeps its own'() {
+            const note = `Дві вкладки ${suffix}`;
+            const page = await open(manager);
+            await fillQuote(page, { note });
+            const quote = await saveNewQuote(page, note);
+            const second = await open(colleague);
+            await second.locator('.grad-tab[data-tab="quotes"]').click();
+            await second.locator(`#gradQuote${quote.id}`).getByRole('button', { name: 'Відкрити', exact: true }).click();
+            await second.locator('.grad-quote-state', { hasText: quote.quote_number }).waitFor();
+            await page.locator('#gradKidsCount').fill('30');
+            await page.locator('#gradKidsCount').blur();
+            await mainButton(page, 'Зберегти зміни').click();
+            await mainButton(page, 'Усе збережено').waitFor();
+            const changed = (await quotesOf(note))[0];
+            assert.deepEqual([changed.id, changed.quote_number, changed.kids_count], [quote.id, quote.quote_number, 30], 'an edit keeps the quote');
+
+            await second.locator('#gradNotes').fill(`${note} · друга`);
+            await mainButton(second, 'Зберегти зміни').click();
+            await waitText(second.locator('#gradQuoteMessage'), /змінили/);
+            assert.equal(await second.locator('#gradNotes').inputValue(), `${note} · друга`, 'the draft stays');
+            assert.deepEqual((await quotesOf(note))[0], changed, 'the refused save changed nothing');
+            await shot(second, 'two-windows');
+            await mainButton(second, 'Створити копію').click();
+            await second.locator('.grad-quote-state').filter({ hasNotText: quote.quote_number }).waitFor();
+            const [copy] = await quotesOf(`${note} · друга`);
+            assert.notEqual(copy.id, quote.id, 'a copy is a separate quote');
+            assert.deepEqual((await quotesOf(note))[0], changed);
+        },
+
+        async 'two windows: a booking changed meanwhile keeps the typed change'() {
+            const { booking } = await bookedQuote(manager, `Картка двічі ${suffix}`, { room: rooms.Q2, host: hosts.first, time: '16:30' });
+            const mine = await open(manager, DESKTOP, { address: cardAddress(booking) });
+            const theirs = await open(colleague, DESKTOP, { address: cardAddress(booking) });
+            const myCard = await openCard(mine);
+            const theirCard = await openCard(theirs);
+            await theirCard.locator('textarea[name=notes]').fill('Колега: додати кульки');
+            await theirCard.getByRole('button', { name: 'Зберегти' }).click();
+            await theirCard.waitFor({ state: 'detached' });
+
+            await myCard.locator('input[name=kidsCount]').fill('26');
+            await myCard.getByRole('button', { name: 'Зберегти' }).click();
+            await waitText(myCard.locator('[role=alert]'), /Поки ви редагували, бронювання змінили: примітка: Колега: додати кульки\./);
+            assert.deepEqual([await myCard.locator('input[name=kidsCount]').inputValue(), await myCard.locator('textarea[name=notes]').inputValue()],
+                ['26', 'Колега: додати кульки']);
+            assert.equal((await bookingRow(booking.id)).kids_count, 27, 'nothing is overwritten without a second look');
+            await shot(mine, 'booking-changed-meanwhile');
+            await myCard.getByRole('button', { name: 'Зберегти' }).click();
+            await myCard.waitFor({ state: 'detached' });
+            const saved = await bookingRow(booking.id);
+            assert.deepEqual([saved.kids_count, saved.notes, saved.price, saved.duration], [26, 'Колега: додати кульки', booking.price, booking.duration]);
+        },
+
+        async 'leaving the card and a busy room change nothing'() {
+            const note = `Скасування ${suffix}`;
+            const first = await bookedQuote(manager, note, { date: NEXT_DAY, room: rooms.Q1, host: hosts.first, time: '15:00' });
+            await bookedQuote(manager, `${note} сусід`, { date: NEXT_DAY, room: rooms.Q2, host: hosts.second, time: '15:00' });
+            const before = await bookingRow(first.booking.id);
+            const page = await open(manager, DESKTOP, { address: cardAddress(first.booking) });
+            const card = await openCard(page);
+            await card.locator('textarea[name=notes]').fill('Не зберігати');
+            await card.getByRole('button', { name: 'Скасувати' }).click();
+            await waitText(card.locator('[role=alert]'), /Є незбережені зміни/);
+            await card.locator('select[name=room]').selectOption(rooms.Q2.id);
+            await card.getByRole('button', { name: 'Зберегти' }).click();
+            await waitText(card.locator('[role=alert]'), /зайнята[\s\S]*Чернетка залишилась/);
+            assert.equal(await card.locator('textarea[name=notes]').inputValue(), 'Не зберігати');
+            assert.deepEqual(await bookingRow(first.booking.id), before, 'a refusal rolls everything back');
+            await card.getByRole('button', { name: 'Скасувати' }).click();
+            await card.getByRole('button', { name: 'Скасувати' }).click();
+            await card.waitFor({ state: 'detached' });
+            assert.deepEqual(await bookingRow(first.booking.id), before);
+        },
+
+        async 'who may do what'() {
+            const note = `Ролі ${suffix}`;
+            const quotes = async () => (await db.query('SELECT COUNT(*)::int AS count FROM graduation_quotes')).rows[0].count;
+            const reader = await open(accountant);
+            await fillQuote(reader, { note });
+            const before = await quotes();
+            await mainButton(reader, 'Створити кошик').click();
+            await waitText(reader.locator('#gradQuoteMessage'), /бракує прав/);
+            assert.equal(await quotes(), before, 'an accountant reads and does not save');
+            await shot(reader, 'accountant');
+            const worker = await open(animator, DESKTOP, { address: '/graduation?worker=1' });
+            await worker.waitForTimeout(3000);
+            assert.equal(await worker.locator('.grad-workspace').count(), 0, 'an animator does not see the module');
+        },
+
+        async 'every size and theme'() {
+            for (const dark of [false, true]) {
+                for (const size of [DESKTOP, PHONE, LANDSCAPE, NARROW]) {
+                    const name = `${dark ? 'dark' : 'light'}-${size.name}`;
+                    const page = await open(app.root, size, { dark });
+                    await fits(page, `constructor ${name}`);
+                    await shot(page, `constructor-${name}`);
+                    await page.locator('.grad-tab[data-tab="packages"]').click();
+                    await page.locator('.grad-package-card').first().waitFor();
+                    await fits(page, `packages ${name}`);
+                    await shot(page, `packages-${name}`);
+                    await page.locator('.grad-tab[data-tab="quotes"]').click();
+                    await page.locator('.grad-quote-pair').first().waitFor();
+                    await fits(page, `quotes ${name}`);
+                    await shot(page, `quotes-${name}`);
+                    const free = page.locator('.grad-quote-pair', { has: page.getByRole('button', { name: 'Забронювати' }) }).first();
+                    await free.getByRole('button', { name: 'Забронювати' }).click();
+                    const dialog = page.locator('#gradBookingDialog');
+                    await dialog.locator('input[name=date]').fill(SATURDAY);
+                    await dialog.locator(`select[name=room] option[value="${rooms.Q1.id}"]`).waitFor({ state: 'attached' });
+                    await fits(page, `booking ${name}`);
+                    await shot(page, `booking-${name}`);
+                    assert.deepEqual(page.failures, [], name);
+                    await page.context().close();
+                }
+            }
+        }
+    };
+
+    async function fullPath(size, { dark, room, host, note }) {
+        const page = await open(manager, size, { dark });
+        await fillQuote(page, { note });
+        const quote = await saveNewQuote(page, note);
+        assert.deepEqual([quote.kids_count, quote.customer_id, quote.status], [27, customers.first.id, 'draft']);
+        assert.match(await text(page.locator('.grad-quote-state')), new RegExp(quote.quote_number));
+        await shot(page, `saved-${size.name}`);
+
+        await page.locator('#gradNotes').fill(`${note}!`);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.locator('.grad-quote-state', { hasText: quote.quote_number }).waitFor();
+        assert.equal(await page.locator('#gradNotes').inputValue(), `${note}!`, 'an unsaved change survives a refresh');
+        await page.locator('#gradNotes').fill(note);
+        await mainButton(page, 'Усе збережено').waitFor();
+
+        await mainButton(page, 'Забронювати').click();
+        const dialog = await fillBooking(page, { time: '08:00', room, host });
+        await waitText(dialog.locator('[data-issue]'), /парк працює з/);
+        await dialog.locator('input[name=time]').fill('12:07');
+        await page.waitForFunction(() => !document.querySelector('#gradBookingDialog [data-issue]').textContent);
+        assert.equal(await dialog.locator('select[name=room]').inputValue(), room.id, 'the choice stays after a refusal');
+        await shot(page, `booking-${size.name}`);
+        await dialog.getByRole('button', { name: 'Забронювати' }).dblclick();
+        await dialog.waitFor({ state: 'detached' });
+        const booked = await bookingsOf(quote.id);
+        assert.equal(booked.length, 1, 'a double click makes one booking');
+        const [booking] = booked;
+        const [row] = await quotesOf(note);
+        assert.deepEqual([row.id, row.status, row.booking_id], [quote.id, 'booked', booking.id]);
+        assert.deepEqual([booking.date, booking.time, booking.room_resource_id, booking.kids_count, booking.customer_id, booking.notes, booking.price],
+            [SATURDAY, '12:07', room.id, 27, customers.first.id, note, Math.round(quote.total_all)]);
+
+        const link = page.locator('.grad-actions').getByRole('link', { name: 'Відкрити бронювання' });
+        await link.waitFor();
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await link.waitFor();
+        assert.match(await text(page.locator('.grad-quote-state')), /Заброньовано/, 'the booked state is still there');
+        assert.equal(await page.locator('#gradKidsCount').inputValue(), '27');
+        await link.click();
+        const details = page.locator('#bookingModal .booking-detail-title');
+        await details.waitFor();
+        assert.equal(await text(details), `Випускний: ${PACKAGE}`, 'the name is said once');
+        await shot(page, `details-${size.name}`);
+
+        const card = await openCard(page);
+        await waitText(card.locator('[data-client]'), customers.first.name);
+        await fits(page, `card ${size.name}`);
+        await shot(page, `card-${size.name}`);
+        const linked = await linkedRecords(booking.id);
+        await card.locator('textarea[name=notes]').fill(`${note}. Додано свічки`);
+        await card.getByRole('button', { name: 'Зберегти' }).click();
+        await card.waitFor({ state: 'detached' });
+        assertSameBooking(await bookingRow(booking.id), booking, { notes: `${note}. Додано свічки` });
+        assert.deepEqual(await linkedRecords(booking.id), linked);
+
+        await page.goto(app.origin + cardAddress(booking), { waitUntil: 'domcontentloaded' });
+        const reopened = await openCard(page);
+        assert.equal(await reopened.locator('textarea[name=notes]').inputValue(), `${note}. Додано свічки`, 'the change is there after a reload');
+        await reopened.locator('input[name=customer]').fill(customers.second.name.split(' ')[0]);
+        await reopened.locator('[data-results] button', { hasText: customers.second.name }).click();
+        await reopened.locator('input[name=time]').fill('12:22');
+        await reopened.getByRole('button', { name: 'Зберегти' }).click();
+        await reopened.waitFor({ state: 'detached' });
+        const moved = await bookingRow(booking.id);
+        assert.deepEqual([moved.time, moved.customer_id, moved.price, moved.duration, moved.line_id, moved.kids_count],
+            ['12:22', customers.second.id, booking.price, booking.duration, booking.line_id, 27]);
+        assert.deepEqual(moved.extra_data.graduationSegments.map(item => [item.title, item.startOffsetMin, item.durationMin]),
+            booking.extra_data.graduationSegments.map(item => [item.title, item.startOffsetMin, item.durationMin]), 'the programme keeps its order and lengths');
+        assert.deepEqual(page.failures, []);
+    }
+
+    const results = [];
+    try {
+        for (const [name, work] of Object.entries(cases)) {
+            if (ONLY && !name.includes(ONLY)) continue;
+            const started = Date.now();
+            try {
+                await work();
+                results.push({ name });
+                console.log(`ok - ${name} (${Math.round((Date.now() - started) / 1000)} s)`);
+            } catch (error) {
+                results.push({ name, error });
+                console.error(`not ok - ${name}\n${error.stack}`);
+                for (const [index, page] of contexts.flatMap(context => context.pages()).entries()) {
+                    await page.screenshot({ path: path.join(OUTPUT, `failed-${results.length}-${index}.png`) }).catch(() => {});
+                }
+            }
+            for (const context of contexts.splice(0)) await context.close().catch(() => {});
+        }
+    } finally {
+        await browser.close();
+        await db.end();
+    }
+    const failed = results.filter(result => result.error);
+    assert.equal(failed.length, 0, `${failed.length} of ${results.length} cases failed: ${failed.map(result => result.name).join('; ')}`);
+    assert.ok(results.length > 0, 'no case was selected');
+    console.log(`Graduation browser smoke passed in ${ENGINE}: ${results.length} cases. Screenshots: ${OUTPUT}`);
+}
+
+run().then(() => process.exit(0), error => { console.error(error); process.exit(1); });

@@ -37,6 +37,7 @@ const MODES = {
         'tests/integration/graduation-quotes.integration.test.js',
         'tests/integration/graduation-booking.integration.test.js'
     ],
+    'graduation-browser': ['tests/browser/graduation-quote-actual-app.js'],
     'lead-booking-browser': ['tests/browser/lead-booking-handoff.test.js'],
     'booking-day-task-browser': ['tests/browser/booking-day-task-actual-app.test.js'],
     'booking-day-task-trusted-qa': ['tests/browser/trusted-qa-booking-day-task-actual-app.test.js'],

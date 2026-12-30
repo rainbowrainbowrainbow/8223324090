@@ -2200,7 +2200,7 @@ main.page-std .grad-page .grad-tabs .grad-tab.active { color: #08654f; backgroun
 .grad-booking-dialog { box-sizing: border-box; width: min(590px, 95vw); max-height: 92dvh; margin: auto; padding: 20px; overflow: auto; border: 1px solid var(--gray-300); border-radius: 18px; background: var(--white); color: var(--gray-800); font-size: 16px; line-height: 1.4; box-shadow: var(--shadow-xl); }
 .grad-booking-dialog::backdrop { background: rgba(7, 28, 40, .55); }
 .grad-booking-dialog form { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
-.grad-booking-dialog h2 { margin: 0; padding: 14px 18px; border-radius: 12px; background: #113e35; color: #fff; }
+.grad-booking-dialog h2 { margin: 0; padding: 14px min(18px, 4vw); border-radius: 12px; background: #113e35; color: #fff; font-size: min(24px, 7vw); }
 .grad-booking-dialog p { margin: 0; }
 .grad-booking-when, .grad-booking-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .grad-booking-dialog label { min-width: 0; font-weight: 700; }

@@ -19252,9 +19252,19 @@ async function openGraduationBookingCard(booking, options) {
     const actor = AppState.currentUser?.username;
     const sameBusiness = () => business === window.TimelineBusinessContext?.current?.()?.apiValue
         && AppState.currentUser?.username === actor;
-    const date = normalizeBookingDateKey(booking.date || AppState.selectedDate);
-    const roomId = String(booking.roomResourceId || booking.room_resource_id || '');
-    const comment = bookingWorkspaceCommentForDisplay(booking)?.text || '';
+    const valuesOf = record => ({
+        date: normalizeBookingDateKey(record.date || AppState.selectedDate),
+        time: String(record.time).slice(0, 5),
+        kidsCount: String(record.kidsCount ?? ''),
+        notes: bookingWorkspaceCommentForDisplay(record)?.text || ''
+    });
+    const roomIdOf = record => String(record.roomResourceId || record.room_resource_id || '');
+    const dayText = value => String(value).split('-').reverse().join('.');
+    // What the server has now. A change is always the difference with it.
+    let saved = booking;
+    let original = valuesOf(booking);
+    let roomId = roomIdOf(booking);
+    const days = new Set([original.date]);
     const modal = document.createElement('dialog');
     modal.id = 'graduationBookingCard';
     modal.setAttribute('aria-labelledby', 'gradEditTitle');
@@ -19299,18 +19309,29 @@ async function openGraduationBookingCard(booking, options) {
     el('button[type=submit]').style.cssText += ';background:#05664c;color:white;font-weight:800';
     const fields = form.elements;
     const issue = message => { el('[role=alert]').textContent = message; };
-    const original = { date, time: String(booking.time).slice(0, 5), kidsCount: String(booking.kidsCount ?? ''), notes: comment };
     for (const [key, value] of Object.entries(original)) fields[key].value = value;
-    const version = booking.updatedAtVersion || booking.updatedAt;
-    const prices = booking.price == null ? '' : ' · ' + Number(booking.price).toLocaleString('uk-UA', {minimumFractionDigits: 2}) + ' ₴';
-    el('[data-info]').textContent = (booking.programName || 'Випускний') + ' · ' + booking.duration + ' хв' + prices;
+    const showTerms = () => {
+        const price = saved.price == null ? '' : ' · ' + Number(saved.price).toLocaleString('uk-UA', {minimumFractionDigits: 2}) + ' ₴';
+        el('[data-info]').textContent = (saved.programName || 'Випускний') + ' · ' + saved.duration + ' хв' + price;
+    };
+    showTerms();
     const room = fields.room;
     room.add(new Option(booking.room || 'Поточна кімната', roomId, true, true));
     const clientLabel = el('[data-client]');
-    const initialClient = booking.customerName || booking.customer?.name || (booking.customerId ? 'Клієнт № ' + booking.customerId : 'Клієнта не вибрано');
-    clientLabel.textContent = initialClient;
+    const clientText = customer => [customer.name || 'Клієнт', String(customer.phone || '').slice(-4)].filter(Boolean).join(' · ');
     let customerId = booking.customerId;
+    let savedClient = booking.customerName || booking.customer?.name || (customerId ? 'Клієнт № ' + customerId : 'Клієнта не вибрано');
+    const showSavedClient = () => { if (customerId === saved.customerId) clientLabel.textContent = savedClient; };
+    const loadSavedClient = async () => {
+        showSavedClient();
+        const id = saved.customerId;
+        const customer = id ? await apiGetCustomer(id) : null;
+        if (!customer?.name || !modal.open || !sameBusiness() || id !== saved.customerId) return;
+        savedClient = clientText(customer);
+        showSavedClient();
+    };
     let pending = false;
+    let leaving = false;
     let search = 0;
     let timer;
     fields.customer.oninput = () => {
@@ -19319,18 +19340,25 @@ async function openGraduationBookingCard(booking, options) {
         const result = el('[data-results]');
         result.replaceChildren();
         const query = fields.customer.value.trim();
-        customerId = booking.customerId;
-        clientLabel.textContent = initialClient;
+        customerId = saved.customerId;
+        showSavedClient();
         if (query.length < 2) return;
         timer = setTimeout(async () => {
             if (!sameBusiness()) return;
-            const rows = await apiSearchCustomers(query);
+            const answer = await apiCall('GET', timelineApiUrl('/customers/search?q=' + encodeURIComponent(query)));
             if (!modal.open || !sameBusiness() || search !== token) return;
-            if (!rows?.length) result.textContent = 'Немає доступного результату. Перевірте запит і доступ.';
-            for (const row of rows || []) {
+            const rows = Array.isArray(answer) ? answer : answer?.customers;
+            if (!Array.isArray(rows)) {
+                result.textContent = answer?.status === 403
+                    ? 'Для вашої ролі пошук клієнтів закрито.'
+                    : 'Пошук зараз не відповідає. Спробуйте ще раз за хвилину.';
+                return;
+            }
+            if (!rows.length) result.textContent = 'Нікого не знайдено. Перевірте прізвище або телефон.';
+            for (const row of rows) {
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.textContent = (row.name || 'Клієнт') + ' · ' + String(row.phone || '').slice(-4);
+                button.textContent = clientText(row);
                 button.onclick = () => {
                     if (!sameBusiness()) return;
                     customerId = Number(row.id);
@@ -19351,15 +19379,64 @@ async function openGraduationBookingCard(booking, options) {
             patch.roomResourceId = room.value;
             patch.room = room.selectedOptions[0].text;
         }
-        if (customerId !== booking.customerId) patch.customerId = customerId;
+        if (customerId !== saved.customerId) patch.customerId = customerId;
         return patch;
     };
-    el('[data-close]').onclick = () => { if (!pending) modal.close(); };
-    modal.oncancel = e => { if (pending) e.preventDefault(); };
+    // The booking was saved in another window, or by our own attempt whose answer was lost.
+    // The typed changes stay; everything else follows the saved booking. Returns what is new in it.
+    const followSaved = current => {
+        const mine = changes();
+        const news = [];
+        const names = { date: 'дата', time: 'початок', kidsCount: 'дітей', notes: 'примітка' };
+        const now = valuesOf(current);
+        for (const [key, value] of Object.entries(now)) {
+            if (value === original[key]) continue;
+            const text = key === 'date' ? dayText(value) : value || 'порожньо';
+            news.push(names[key] + ': ' + (text.length > 200 ? text.slice(0, 200) + '…' : text));
+            if (!Object.hasOwn(mine, key)) fields[key].value = value;
+        }
+        const currentRoom = roomIdOf(current);
+        if (currentRoom !== roomId) {
+            news.push('кімната: ' + current.room);
+            if (!Array.from(room.options).some(option => option.value === currentRoom)) room.add(new Option(current.room, currentRoom));
+            if (!mine.roomResourceId) room.value = currentRoom;
+        }
+        if (current.customerId !== saved.customerId) {
+            news.push('клієнт');
+            savedClient = current.customerId ? 'Клієнт № ' + current.customerId : 'Клієнта не вибрано';
+            if (!mine.customerId) customerId = current.customerId;
+        }
+        saved = current;
+        original = now;
+        roomId = currentRoom;
+        days.add(now.date);
+        showTerms();
+        loadSavedClient();
+        return news;
+    };
+    // Unsaved changes are dropped only by a second, deliberate press.
+    const close = event => {
+        const stay = pending || (!leaving && Object.keys(changes()).length > 0);
+        if (stay) event?.preventDefault();
+        else if (!event) modal.close();
+        if (!stay || pending) return;
+        leaving = true;
+        issue('Є незбережені зміни. Щоб закрити без збереження, натисніть «Скасувати» ще раз.');
+    };
+    form.addEventListener('input', () => { leaving = false; });
+    el('[data-close]').onclick = () => close();
+    modal.oncancel = close;
+    const warnBeforeUnload = event => {
+        if (!Object.keys(changes()).length) return;
+        event.preventDefault();
+        event.returnValue = '';
+    };
     const leaveContext = () => { if (modal.open && !sameBusiness()) modal.close(); };
     window.addEventListener('app:user-changed', leaveContext);
     window.addEventListener('crmBusinessContextChanged', leaveContext);
+    window.addEventListener('beforeunload', warnBeforeUnload);
     modal.onclose = () => {
+        window.removeEventListener('beforeunload', warnBeforeUnload);
         window.removeEventListener('app:user-changed', leaveContext);
         window.removeEventListener('crmBusinessContextChanged', leaveContext);
         clearTimeout(timer);
@@ -19382,8 +19459,9 @@ async function openGraduationBookingCard(booking, options) {
             showNotification('Змін немає', 'info');
             return;
         }
-        if (!version) return issue('Немає версії запису. Оновіть бронювання.');
-        const payload = { graduationEdit: patch, updatedAtVersion: booking.updatedAtVersion, updatedAt: booking.updatedAt };
+        if (!saved.updatedAtVersion && !saved.updatedAt) return issue('Немає версії запису. Оновіть бронювання.');
+        const payload = { graduationEdit: patch, updatedAtVersion: saved.updatedAtVersion, updatedAt: saved.updatedAt };
+        if (patch.date) days.add(patch.date);
         pending = true;
         issue('Збереження…');
         const enabled = Array.from(fields).filter(f => !f.disabled);
@@ -19391,24 +19469,38 @@ async function openGraduationBookingCard(booking, options) {
         try {
             const result = await apiUpdateBooking(booking.id, payload);
             if (!result?.success) {
-                issue((result?.error || 'Не вдалося зберегти. Перевірте актуальні дані.') + ' Чернетка залишилась у формі.');
-                return;
+                if (result?.conflict && result.currentData) {
+                    const news = followSaved(result.currentData);
+                    if (Object.keys(changes()).length) {
+                        issue((news.length ? 'Поки ви редагували, бронювання змінили: ' + news.join('; ') + '.' : 'Поки ви редагували, бронювання змінили в іншому місці.')
+                            + ' Ваші зміни залишились у формі. Перевірте й збережіть ще раз.');
+                        return;
+                    }
+                    // Everything that was asked for is already there.
+                } else if (result?.offline || result?.status >= 500) {
+                    issue('Немає підтвердження від сервера. Натисніть «Зберегти» ще раз: двічі зміни не запишуться. Чернетка залишилась у формі.');
+                    return;
+                } else {
+                    issue((result?.error || 'Не вдалося зберегти. Перевірте актуальні дані.') + ' Чернетка залишилась у формі.');
+                    return;
+                }
             }
             modal.close();
-            invalidateBookingTimelineDateCache(date, { lines: false });
-            if (patch.date) invalidateBookingTimelineDateCache(patch.date, { lines: false });
-            showNotification('Випускний збережено', 'success');
+            days.forEach(day => invalidateBookingTimelineDateCache(day, { lines: false }));
+            showNotification(patch.date ? 'Випускний перенесено на ' + dayText(patch.date) : 'Випускний збережено', 'success');
             await renderTimeline();
         } catch {
-            if (modal.open) issue('Результат не підтверджено. Перевірте бронювання перед повтором. Чернетку збережено.');
+            if (modal.open) issue('Немає підтвердження від сервера. Натисніть «Зберегти» ще раз: двічі зміни не запишуться. Чернетка залишилась у формі.');
         } finally {
             pending = false;
             enabled.forEach(f => { f.disabled = false; });
+            if (modal.open) el('button[type=submit]').focus();
         }
     };
     closeAllModals();
     document.body.append(modal);
     modal.showModal();
+    loadSavedClient();
     try {
         const rooms = await apiGetTimelineResources('room', { includeInactive: false });
         if (!modal.open || !sameBusiness()) return false;

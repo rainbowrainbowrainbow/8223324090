@@ -8,7 +8,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
-const { createBanquetParties, CONTEXT, SERVICE_LINE, COMMENTS, KITCHEN, EMPTY_KITCHEN } = require('../helpers/banquet-party-fixture');
+const { createBanquetParties, CONTEXT, SERVICE_LINE, COMMENTS, KITCHEN, EMPTY_KITCHEN, OWN_PROGRAMME } = require('../helpers/banquet-party-fixture');
 const { findLostParts, loadParties } = require('../../scripts/audit-banquet-lost-parts');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
@@ -63,7 +63,8 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
         const comments = { kitchen: null, activity: null, internal: null, [shown ? 'kitchen' : rooms ? 'internal' : 'activity']: typed };
         const activities = rooms ? [] : await Promise.all(others.map(async id => {
             const { id: bookingId, updatedAt: _updated, ...booking } = whole(await detail(id));
-            return { bookingId, ...booking, ...EMPTY_KITCHEN, extraData: { bookingPackage: packageOf(EMPTY_KITCHEN, booking.price),
+            const named = booking.programId === 'custom' ? { programName: 'Інше (вкажіть)', label: 'Інше' } : {};
+            return { bookingId, ...booking, ...named, ...EMPTY_KITCHEN, extraData: { bookingPackage: packageOf(EMPTY_KITCHEN, booking.price),
                 bookingWorkspace: workspace('event', { kitchen: null, activity: null, internal: null }) } };
         }));
         const visibleKitchen = shown ? KITCHEN : EMPTY_KITCHEN;
@@ -281,8 +282,6 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
         assert.deepEqual(silent(await state(event.ids)), silent(before));
     });
 
-    // The form asks only for the name and the length of a programme that is not in the catalogue, so it has no price.
-    const OWN_PROGRAMME = { programId: 'custom', programCode: 'Інше', programName: 'Квест від батьків', label: 'Квест(50)', category: 'custom', duration: 50, price: 0 };
     const CLIENT_PINATA = { programId: 'pinata', programCode: 'Пін', programName: 'Піньята', label: 'Пін(15)', category: 'pinata', duration: 15, price: 350,
         pinataMode: 'client', clientPinataServicePrice: 350, clientPinataServiceNote: 'Піньята клієнта, висить біля сцени' };
     /** A party with such programmes and a third one, which has a paid extra host of its own. */

@@ -18544,6 +18544,13 @@ function banquetEditCommentBooking(type, context = BookingDrawerState.banquetEdi
         || context?.primaryBooking || null;
 }
 
+// A programme that is not in the catalogue has the name and the length that a person typed.
+function banquetEditOwnProgramme(context = BookingDrawerState.banquetEditContext) {
+    return banquetEditProgrammes(context).find(booking => findBookingProductById(banquetEditBookingProgramId(booking))?.isCustom) || null;
+}
+
+const BANQUET_EDIT_COMMON_FIELDS = ['bookingNotes', 'kidsCountInput', 'costumeSelect', 'customName', 'customDuration'];
+
 // A banquet has several bookings, but the form has one comment, one children and one costume field. They show the kitchen
 // or the opened programme, and the form remembers what they showed: until a person changes a field, every booking keeps
 // its own value.
@@ -18559,13 +18566,15 @@ function fillBanquetEditFields(context = BookingDrawerState.banquetEditContext) 
         if (typeof ensureCostumeSelectOption === 'function') ensureCostumeSelectOption(programme.costume);
         Object.assign(values, { kidsCountInput: String(children), costumeSelect: programme.costume || '' });
     }
+    const own = banquetEditOwnProgramme(context);
+    if (own) Object.assign(values, { customName: own.programName || '', customDuration: String(own.duration || 30) });
     for (const [id, value] of Object.entries(values)) {
         const field = document.getElementById(id);
         if (field) field.value = value;
     }
     BookingDrawerState.legacyNotesFallback = bookingEditsLegacyNotes(commentBooking, commentType);
     context.shownFields = { commentType, commentBookingId: banquetEditBookingId(commentBooking) };
-    for (const id of ['bookingNotes', 'kidsCountInput', 'costumeSelect']) {
+    for (const id of BANQUET_EDIT_COMMON_FIELDS) {
         context.shownFields[id] = document.getElementById(id)?.value ?? '';
     }
 }
@@ -18622,6 +18631,11 @@ function banquetEditActivityPatch(booking, context = BookingDrawerState.banquetE
         ...(shirts ? { tshirt_sizes: shirts } : {}),
         ...(isPinata ? { ...(pinataCatalogQuote ? { pinataCatalogQuote } : {}), bookingPackage } : {})
     };
+    if (program.isCustom && ['customName', 'customDuration'].some(id => banquetEditFieldChanged(id, context))) {
+        const programName = document.getElementById('customName')?.value.trim() || program.name;
+        const duration = parseInt(document.getElementById('customDuration')?.value, 10) || 30;
+        Object.assign(patch, { programName, duration, label: `${programName}(${duration})` });
+    }
     return patch;
 }
 

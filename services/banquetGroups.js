@@ -2814,7 +2814,7 @@ function followedBanquet(row, { from, to }) {
 }
 
 // The old form sent the room, the costume and the children of the main booking for every programme, also for one that
-// has its own (`filled`).
+// has its own (`filled`), and the name of the catalogue for a programme that a person had named.
 function listedActivityPatch(row, patch, { from, to }, filled = null) {
     const sent = { ...patch };
     if (filled?.kidsCount && Number(patch.kidsCount) === filled.kidsCount && row.kids_count
@@ -2822,6 +2822,10 @@ function listedActivityPatch(row, patch, { from, to }, filled = null) {
         delete sent.kidsCount;
     }
     if (filled && (patch.costume || null) === (filled.costume || null)) delete sent.costume;
+    if (filled && cleanId(patch.programId) === cleanId(row.program_id) && row.category !== 'pinata') {
+        delete sent.programName;
+        delete sent.label;
+    }
     if (!sameRoom(row, from) && ['room', 'roomResourceId'].some(key => mentions(patch, key))
         && sameRoom({ room: patch.room, room_resource_id: patch.roomResourceId ?? patch.room_resource_id }, to)) {
         for (const key of ['room', 'roomResourceId', 'room_resource_id']) delete sent[key];

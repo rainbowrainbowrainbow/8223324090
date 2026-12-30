@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
-const { createBanquetParties, COMMENTS } = require('../helpers/banquet-party-fixture');
+const { createBanquetParties, COMMENTS, OWN_PROGRAMME } = require('../helpers/banquet-party-fixture');
 const requirePlaywright = require('../helpers/playwright');
 
 const OUTPUT = process.env.BANQUET_SAVE_SHOT_DIR || path.resolve(__dirname, '../../output/banquet-save');
@@ -195,6 +195,21 @@ async function run() {
                 Object.assign(before.second, { time: '15:45' });
                 assert.deepEqual(await state(event.ids), before, structure.first);
             }
+        },
+        async 'a programme that is not in the catalogue keeps its name until a person types another'(page) {
+            const event = await party({ first: 'kitchen' }, { programmeFields: OWN_PROGRAMME });
+            const before = await state(event.ids);
+            await programmeForm(page, event);
+            await type(page, '#bookingNotes', NOTE);
+            await save(page);
+            before.programme.comments.activity = NOTE;
+            assert.deepEqual(await state(event.ids), before);
+            await programmeForm(page, event);
+            await type(page, '#customName', 'Квест бабусі');
+            await type(page, '#customDuration', '45');
+            await save(page);
+            Object.assign(before.programme, { program_name: 'Квест бабусі', label: 'Квест бабусі(45)', duration: 45 });
+            assert.deepEqual(await state(event.ids), before);
         },
         async 'the timeline behind the form redraws itself during the save'(page) {
             const event = await party(PROGRAMMES_FIRST);

@@ -14,6 +14,9 @@ const MENU = [
 const EVENTS = [{ id: 'e1', type: 'cake', title: 'Винос торта', time: '15:00' }];
 const COMMENTS = { kitchen: 'Без горіхів, торт свій', activity: 'Ведучий приїде раніше', internal: null };
 const KITCHEN = { menuPositions: MENU, serviceEvents: EVENTS, banquetGuests: 20, banquetAdults: 6, banquetTables: 2, banquetMenu: 'Піца x3, Компот x4' };
+// The form asks only for the name and the length of a programme that is not in the catalogue, so it has no price.
+const OWN_PROGRAMME = { programId: 'custom', programCode: 'Інше', programName: 'Квест від батьків', label: 'Квест від батьків(50)', category: 'custom',
+    duration: 50, price: 0 };
 const EMPTY_KITCHEN = { menuPositions: [], serviceEvents: [], banquetGuests: null, banquetAdults: null, banquetTables: null, banquetMenu: null };
 
 async function createBanquetParties(app, actor) {
@@ -132,4 +135,4 @@ async function createBanquetParties(app, actor) {
     return { api, ok, customer, animation, workshop, freshDay, packageOf, workspace, priceOf, programme, banquetOf, detail, party, state, silent };
 }
 
-module.exports = { createBanquetParties, CONTEXT, SERVICE_LINE, COMMENTS, KITCHEN, EMPTY_KITCHEN };
+module.exports = { createBanquetParties, CONTEXT, SERVICE_LINE, COMMENTS, KITCHEN, EMPTY_KITCHEN, OWN_PROGRAMME };

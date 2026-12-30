@@ -2,7 +2,8 @@
 'use strict';
 
 // Read-only. Finds parties that lost a part when they were saved by the booking form of 0.86.70 or older: a kitchen
-// without its menu and guests, a programme turned into a request, a programme that nobody cancelled, a comment.
+// without its menu and guests, a programme turned into a request, a programme that nobody cancelled, a comment, the name
+// of a programme that is not in the catalogue.
 // The journal keeps a booking as it was before a save, so the report also says where the lost part can be read.
 // Prints booking numbers, dates, counts and sums, with --menu also the dishes. Never names or phones. Restores nothing.
 // Run: npm run audit:banquet-lost-parts -- [--from=YYYY-MM-DD] [--to=YYYY-MM-DD] [--business-context=event_genix] [--menu] [--json]
@@ -21,7 +22,8 @@ function readBooking(source = {}) {
     const saved = extra.bookingPackage || {};
     const workspace = extra.bookingWorkspace || {};
     return {
-        programId: source.programId ?? source.program_id ?? null, duration: source.duration ?? null, price: source.price ?? null,
+        programId: source.programId ?? source.program_id ?? null, name: source.programName ?? source.program_name ?? null,
+        duration: source.duration ?? null, price: source.price ?? null,
         scenario: workspace.scenario || null, comments: workspace.comments || {},
         menu: list(saved.menuPositions).map(({ title, quantity }) => `${title} × ${quantity}`),
         kitchen: {
@@ -109,21 +111,26 @@ function findLostParts({ bookings, journal }) {
         if (programme) {
             report(row, 'programme', programme, { programId: programme.kept.booking.programId, minutesBefore: programme.kept.booking.duration, minutesNow: row.duration });
         }
+        // The old form wrote the name of the catalogue, «Інше», over a name that a person had typed.
+        const named = row.is_custom && now.name === row.catalogue_name
+            && lastWith(row.id, booking => booking.programId === now.programId && filled(booking.name) && booking.name !== now.name);
+        if (named) report(row, 'name', named, {});
         for (const type of COMMENT_TYPES) {
             const comment = !filled(now.comments[type]) && lastWith(row.id, booking => filled(booking.comments[type]));
             if (comment) report(row, 'comment', comment, { type });
         }
     }
-    const order = ['kitchen', 'programme', 'cancelled_programme', 'comment'];
+    const order = ['kitchen', 'programme', 'cancelled_programme', 'name', 'comment'];
     found.sort((a, b) => order.indexOf(a.lost) - order.indexOf(b.lost) || `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
     return { readOnly: true, bookings: byId.size, parties: new Set(bookings.map(row => row.group_id).filter(Boolean)).size, found };
 }
 
 async function loadParties(db, { businessContext, from, to = null }) {
     const { rows: bookings } = await db.query(
-        `SELECT b.id, b.date, b.time, b.status, b.category, b.program_id, b.duration, b.price, b.banquet_guests, b.banquet_adults, b.banquet_tables,
-                b.extra_data, m.group_id
+        `SELECT b.id, b.date, b.time, b.status, b.category, b.program_id, b.program_name, b.duration, b.price, b.banquet_guests, b.banquet_adults,
+                b.banquet_tables, b.extra_data, m.group_id, p.is_custom, p.name AS catalogue_name
            FROM bookings b
+           LEFT JOIN products p ON p.id = b.program_id
            LEFT JOIN banquet_group_bookings m ON m.booking_id = b.id
           WHERE COALESCE(b.business_context, 'event_genix') = $1 AND b.date >= $2 AND ($3::text IS NULL OR b.date <= $3) AND b.linked_to IS NULL
           ORDER BY b.date, b.time, b.id`, [businessContext, from, to]);
@@ -145,12 +152,14 @@ function describe(item) {
         kitchen: () => `було: ${counts}; сума ${item.sumBefore} → ${item.sumNow}`,
         programme: () => `була програма ${item.programId}, ${item.minutesBefore} хв; тепер без програми, ${item.minutesNow} хв`,
         cancelled_programme: () => `програма ${item.sumBefore} грн скасована під час збереження свята; сам запис цілий`,
+        name: () => 'була назва, яку ввела людина; тепер назва з каталогу',
         comment: () => `зник коментар (${{ kitchen: 'кухня', activity: 'програма', internal: 'внутрішній' }[item.type]})`
     }[item.lost]();
 }
 
 function printReport(report, { businessContext, from, to, menu }) {
-    const titles = { kitchen: 'СТЕРТО МЕНЮ Й ГОСТЕЙ', programme: 'ПРОГРАМА СТАЛА ЗАЯВКОЮ', cancelled_programme: 'СКАСОВАНО ПРОГРАМУ', comment: 'ЗНИК КОМЕНТАР (перевірити, чи не прибрали навмисно)' };
+    const titles = { kitchen: 'СТЕРТО МЕНЮ Й ГОСТЕЙ', programme: 'ПРОГРАМА СТАЛА ЗАЯВКОЮ', cancelled_programme: 'СКАСОВАНО ПРОГРАМУ', name: 'ЗНИКЛА НАЗВА СВОЄЇ ПРОГРАМИ',
+        comment: 'ЗНИК КОМЕНТАР (перевірити, чи не прибрали навмисно)' };
     console.log(`Свята від ${from}${to ? ` до ${to}` : ''}, ${businessContext}. Лише читання, нічого не змінено.`);
     console.log(`Переглянуто бронювань: ${report.bookings}, банкетів: ${report.parties}.`);
     for (const [lost, title] of Object.entries(titles)) {

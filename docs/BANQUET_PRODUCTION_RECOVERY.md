@@ -526,7 +526,8 @@ aggregate-only unless an owner explicitly asks for a bounded operator review.
 Until the fix in `services/banquetFormParts.js` a save of a party from the card
 of its programme emptied the menu, guests and tables of its kitchen, and a save
 from the card of the kitchen turned the programme into a request or cancelled
-it. `scripts/audit-banquet-lost-parts.js` lists the parties from today on that
+it. A programme that is not in the catalogue lost the name typed by a person.
+`scripts/audit-banquet-lost-parts.js` lists the parties from today on that
 are still damaged. It is read-only (`BEGIN TRANSACTION READ ONLY`) and prints
 booking identifiers, dates, counts and sums, and the dishes with `--menu`.
 

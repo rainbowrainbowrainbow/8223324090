@@ -71,6 +71,15 @@ test('a comment that disappeared is found', () => {
     assert.deepEqual(lost({ bookings: [row('MAIN', after)], journal: save(1, { main: [before, after] }) }), ['MAIN comment']);
 });
 
+test('a programme that is not in the catalogue and lost its name is found', () => {
+    const [before, after] = ['Квест від батьків', 'Інше (вкажіть)'].map(programName => booking('event', { programId: 'custom', programName }));
+    const catalogue = { catalogue_name: 'Інше (вкажіть)', is_custom: true };
+    const journal = save(1, { main: [before, after] });
+    assert.deepEqual(lost({ bookings: [row('MAIN', after, { ...catalogue, program_name: after.programName })], journal }), ['MAIN name']);
+    assert.deepEqual(lost({ bookings: [row('MAIN', before, { ...catalogue, program_name: 'Квест бабусі' })], journal }), []);
+    assert.deepEqual(lost({ bookings: [row('MAIN', after, { ...catalogue, is_custom: false, program_name: after.programName })], journal }), []);
+});
+
 test('one booking with a programme and a kitchen keeps its guests in the record before the save', () => {
     const both = { ...KITCHEN, programId: 'anim60' };
     const emptied = { ...EMPTY, programId: 'anim60', price: 1500 };

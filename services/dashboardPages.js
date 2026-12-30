@@ -10,7 +10,7 @@
 const { DASHBOARD_WIDGET_REGISTRY } = require('./dashboardSignals');
 const { canAccessDashboardWidget } = require('./dashboardWidgetAccess');
 const { canReadStaffSchedule } = require('./parkStaffScheduleAccess');
-const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { DEFAULT_BUSINESS_CONTEXT, businessContextHasModule } = require('./businessContext');
 const { normalizePages } = require('../js/dashboard-pages-model');
 const { arrange } = require('../js/dashboard-mosaic');
 
@@ -50,11 +50,16 @@ function mayOpenCard(user, type) {
     return canAccessDashboardWidget(user, type) === true;
 }
 
-/** The journal of arrivals exists for the park only (services/parkHrPayrollAccess.js): elsewhere its card can never open. */
-const isKeptIn = (business, type) => type !== 'attendance_today' || business === DEFAULT_BUSINESS_CONTEXT;
+/**
+ * The journal of arrivals exists for the park only (services/parkHrPayrollAccess.js): elsewhere its card can never open.
+ * A business may also have switched leads or tasks off: the list behind the number would refuse to open.
+ */
+const MODULE = Object.freeze({ leads_new: 'leads', funnel: 'leads', tasks: 'tasks', team_tasks: 'tasks', my_focus: 'tasks' });
+const isKeptIn = (user, business, type) => (type !== 'attendance_today' || business === DEFAULT_BUSINESS_CONTEXT)
+    && businessContextHasModule(business, MODULE[type], user);
 
 function startingPages(user, business = DEFAULT_BUSINESS_CONTEXT) {
-    const opens = ({ type }) => isKnownCard(type) && isKeptIn(business, type) && mayOpenCard(user, type);
+    const opens = ({ type }) => isKnownCard(type) && isKeptIn(user, business, type) && mayOpenCard(user, type);
     const open = items => items.map(choice => choice.find(opens)).filter(Boolean)
         .reduce((page, card) => (arrange([...page, card], BIG_SCREEN).length > 1 ? page : [...page, card]), []);
     const overview = { id: 'overview', cards: open(mayOpenCard(user, 'exceptions') ? START.leader : START.worker) };

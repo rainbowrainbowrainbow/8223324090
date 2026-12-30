@@ -112,7 +112,7 @@ function createCrm({ role = 'director', business = 'event_genix', view = 'pages'
     const pagesApi = {
         'GET /api/dashboard/pages': () => [200, {
             success: true, view: crm.view, source: crm.sets.length ? 'saved' : 'template', revision: 0, savedAt: null, device: null, pages: template(), ...crm.sets[0], template: template(), limits: LIMITS,
-            cards: dashboardWidgetCatalog(user).registry.filter(entry => !entry.retired).map(({ type, title }) => ({ type, title, available: mayOpenCard(user, type), kept: isKeptIn(business, type) }))
+            cards: dashboardWidgetCatalog(user).registry.filter(entry => !entry.retired).map(({ type, title }) => ({ type, title, available: mayOpenCard(user, type), kept: isKeptIn(user, business, type) }))
         }],
         'PUT /api/dashboard/pages'({ baseRevision, pages: sent, device }) {
             const { pages, problems } = normalizePages(sent, { isKnownCard });

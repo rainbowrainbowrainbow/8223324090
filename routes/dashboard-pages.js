@@ -52,7 +52,7 @@ router.get('/', handle(async (req, res) => {
         template,
         cards: widgetCatalog.registry.filter(entry => !entry.retired)
             // `available`: the person has the right; `kept`: the open business has such data at all.
-            .map(({ type, title }) => ({ type, title, available: pagesStore.mayOpenCard(req.user, type), kept: pagesStore.isKeptIn(business, type) })),
+            .map(({ type, title }) => ({ type, title, available: pagesStore.mayOpenCard(req.user, type), kept: pagesStore.isKeptIn(req.user, business, type) })),
         limits: LIMITS
     });
 }));

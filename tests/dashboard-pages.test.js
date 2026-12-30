@@ -8,7 +8,7 @@ const path = require('node:path');
 const model = require('../js/dashboard-pages-model');
 const { arrange } = require('../js/dashboard-mosaic');
 const { DEFAULT_WIDGETS } = require('../config/roles');
-const { isKnownCard, mayOpenCard, startingPages } = require('../services/dashboardPages');
+const { isKeptIn, isKnownCard, mayOpenCard, startingPages } = require('../services/dashboardPages');
 const { classifyMigration } = require('../scripts/production-block-policy');
 
 const page = (id, ...types) => ({ id, cards: types.map(type => ({ type, size: 's' })) });
@@ -113,6 +113,13 @@ test('a business starts without a card that has no source there', () => {
     assert.equal(team('event_genix')[0], 'attendance_today');
     assert.equal(team('dar')[0], 'staff_today', 'the journal of arrivals is kept for the park only');
     assert.ok(!startingPages(director, 'dar').some(item => item.cards.some(card => card.type === 'attendance_today')));
+
+    // The modules of a business with its own members are chosen by its owner; a list that is switched off refuses to open.
+    const member = businessModules => ({ ...director, businessMembershipAccess: { membershipEnabled: true, registry: [],
+        memberships: [{ businessContext: 'event_genix', accessMode: 'membership', businessModules }] } });
+    const kept = modules => ['leads_new', 'funnel', 'tasks', 'weather'].filter(type => isKeptIn(member(modules), 'event_genix', type));
+    assert.deepEqual(kept(['dashboard', 'leads', 'tasks']), ['leads_new', 'funnel', 'tasks', 'weather']);
+    assert.deepEqual(kept(['dashboard', 'tasks']), ['tasks', 'weather']);
 });
 
 test('the migration only adds empty tables', () => {

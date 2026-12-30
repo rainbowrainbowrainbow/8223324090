@@ -36,13 +36,14 @@ router.use(readOwner);
 
 router.get('/', handle(async (req, res) => {
     const [saved, view] = await Promise.all([pagesStore.loadCurrent(pool, req.pagesOwner), pagesStore.loadView(pool, req.pagesOwner.userId)]);
-    const template = pagesStore.startingPages(req.user);
+    const { business } = req.pagesOwner;
+    const template = pagesStore.startingPages(req.user, business);
     const current = saved?.pages.length ? saved : null;
     const widgetCatalog = dashboardWidgetCatalog(req.user);
     res.json({
         success: true,
         view,
-        businessContext: req.pagesOwner.business,
+        businessContext: business,
         source: current ? 'saved' : 'template',
         revision: saved?.revision || 0,
         savedAt: current?.savedAt || null,
@@ -50,7 +51,8 @@ router.get('/', handle(async (req, res) => {
         pages: current?.pages || template,
         template,
         cards: widgetCatalog.registry.filter(entry => !entry.retired)
-            .map(({ type, title }) => ({ type, title, available: pagesStore.mayOpenCard(req.user, type) })),
+            // `available`: the person has the right; `kept`: the open business has such data at all.
+            .map(({ type, title }) => ({ type, title, available: pagesStore.mayOpenCard(req.user, type), kept: pagesStore.isKeptIn(business, type) })),
         limits: LIMITS
     });
 }));

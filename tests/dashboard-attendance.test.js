@@ -38,20 +38,26 @@ const ANSWER = {
     ]
 };
 
-function createWindow(fetchImpl) {
+// The refusal of GET /api/hr/today for an account with business membership (services/parkHrPayrollAccess.js): the same for
+// a person of the park without the right and for everybody in another business.
+const REFUSED = { success: false, code: 'PARK_HR_PAYROLL_ACCESS_DENIED', error: 'Немає доступу до цієї дії в Park.' };
+const scopeOf = (activeContext, mode = 'single') => ({ current: () => activeContext, scope: () => ({ mode, activeContext, selectedContexts: [activeContext] }) });
+
+function createWindow(fetchImpl, scope = scopeOf('event_genix')) {
     const dom = new JSDOM('<!doctype html><body><div id="w"></div></body>', { url: 'https://crm.test/dashboard', runScripts: 'outside-only' });
     const win = dom.window;
     win.AppState = { currentUser: { id: 7, role: 'director' } };
     win.resolveCapability = () => ({ allowed: true, source: 'role' });
+    win.CrmBusinessContext = scope;
     win.fetch = fetchImpl;
     evalDashboardWidgetScripts(win);
     return win;
 }
 
 /** What the card says after one load, the way the page and the side panel draw it. */
-async function show(status, body) {
+async function show(status, body, scope) {
     const requested = [];
-    const win = createWindow(async url => { requested.push(url); return { ok: status < 400, status, json: async () => body }; });
+    const win = createWindow(async url => { requested.push(url); return { ok: status < 400, status, json: async () => body }; }, scope);
     const DW = win.DashboardWidgets;
     const box = win.document.getElementById('w');
     const result = await DW.data.loadWidget(TYPE);
@@ -85,19 +91,21 @@ test('personal details of the HR page do not stay on the dashboard', async () =>
 test('no shifts, no right, another business and a failure are four different answers', async () => {
     const answers = {
         empty: await show(200, { success: true, date: DATE, scheduleAvailable: true, data: [] }),
-        denied: await show(403, { success: false, code: 'HR_CAPABILITY_REQUIRED' }),
-        business: await show(403, { success: false, code: 'staff_not_migrated' }),
+        denied: await show(403, REFUSED),
+        business: await show(403, REFUSED, scopeOf('maysternya_doli')),
+        businessLegacy: await show(403, { success: false, code: 'staff_not_migrated' }),
+        allBusinesses: await show(403, REFUSED, scopeOf('event_genix', 'all')),
         failure: await show(503, { success: false }),
         noPlan: await show(200, { ...ANSWER, scheduleAvailable: false })
     };
     assert.match(answers.empty.text, /змін немає/);
     assert.match(answers.denied.text, /Недоступно для ролі/);
-    assert.match(answers.business.text, /Недоступно в цьому бізнесі/);
+    for (const name of ['business', 'businessLegacy', 'allBusinesses']) assert.match(answers[name].text, /Недоступно в цьому бізнесі/, name);
     assert.match(answers.failure.text, /Не вдалося оновити.*Спробувати ще/);
     assert.match(answers.noPlan.text, /Показники не можна підтвердити/);
     for (const [name, { text }] of Object.entries(answers)) {
         if (name !== 'empty') assert.doesNotMatch(text, /\d+ із \d+/, name + ' shows no number');
-        if (['denied', 'business', 'empty'].includes(name)) assert.doesNotMatch(text, /Спробувати ще/, name);
+        if (!['failure', 'noPlan'].includes(name)) assert.doesNotMatch(text, /Спробувати ще/, name);
     }
 });
 

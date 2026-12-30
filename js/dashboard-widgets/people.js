@@ -336,7 +336,7 @@
     DW.registry.register('staff_today', renderStaffToday, { family: 'people', title: 'Хто на зміні' });
     DW.registry.register('attendance_today', renderAttendance, {
         family: 'people', title: 'Прихід на роботу',
-        source: { path: () => '/api/hr/today', parse: buildAttendancePayload }
+        source: { path: () => '/api/hr/today', parse: buildAttendancePayload, business: 'event_genix' }
     });
     DW.registry.register('hr_overview', renderHrOverview, { family: 'people', title: 'HR дайджест' });
 
@@ -346,6 +346,7 @@
         renderTeamOnline,
         renderStaffToday,
         buildAttendancePayload,
+        attendanceText,
         renderAttendance,
         renderHrOverview
     });

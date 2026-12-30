@@ -158,6 +158,7 @@
                 server = outdated ? { ...server, ...pick(body, ['view', 'template', 'cards', 'limits']) } : pick(body, KNOWN);
                 replaced = fresh && !draft && server.revision !== revisionBefore && !outdated;
                 if (replaced) undoSteps = [];
+                if (conflict && !outdated) conflict = pick(body, ['revision', 'savedAt', 'device', 'pages']);
                 status = 'ready';
                 fresh = true;
                 if (draft) dropGoneCards();
@@ -183,10 +184,11 @@
         function resolve(choice) {
             if (!conflict) return Promise.resolve(true);
             const theirs = conflict;
+            const mine = pages(); // what is on the screen: after a step back it may be no draft any more
             conflict = null;
             undoSteps = [];
-            if (choice === 'mine') {
-                draft = { pages: draft.pages, baseRevision: theirs.revision };
+            if (choice === 'mine' && !samePages(mine, theirs.pages)) {
+                draft = { pages: mine, baseRevision: theirs.revision };
                 return save();
             }
             takeSaved(theirs);

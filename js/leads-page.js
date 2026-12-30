@@ -2220,9 +2220,9 @@ function setLeadsFilterPanelOpen(open) {
     if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
-function applyLeadBoardFilterChange() {
+function applyLeadBoardFilterChange({ keepStep = false } = {}) {
     syncLeadBoardControlsUi();
-    syncLeadUrlState();
+    syncLeadUrlState({ replace: !keepStep });
     loadLeads();
 }
 
@@ -2918,7 +2918,12 @@ function bindWorkspaceEvents() {
         }
         const leadId = getWorkspaceLeadIdFromUrl();
         if (leadId) await openLeadWorkspace(leadId, { tab: getWorkspaceTabFromUrl(), pushState: false });
-        else if (!(await closeLeadWorkspace({ pushState: false }))) setWorkspaceUrl(workspaceLeadId, true);
+        else if (!(await closeLeadWorkspace({ pushState: false }))) return setWorkspaceUrl(workspaceLeadId, true);
+        // The list of the dashboard number and the full one are two steps of the history, see «Показати всі».
+        if ((new URLSearchParams(window.location.search).get('attention') || '') !== currentLeadAttentionFilter) {
+            applyLeadQueryParams();
+            loadLeads();
+        }
     });
 }
 
@@ -6381,9 +6386,9 @@ function setupEvents() {
         if (!clear) return;
         e.preventDefault();
         if (clear.dataset.explainClear === 'leads-dashboard') {
-            // Only what came with the number goes away: the queue, search, date, «Мої» and the order stay.
+            // Only what came with the number goes away: the queue, search, date, «Мої» and the order stay. «Назад» returns it.
             clearDashboardLeadSelection();
-            applyLeadBoardFilterChange();
+            applyLeadBoardFilterChange({ keepStep: true });
         } else resetLeadFilters();
     });
     document.addEventListener('click', (e) => {

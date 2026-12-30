@@ -10,6 +10,7 @@
 const { DASHBOARD_WIDGET_REGISTRY } = require('./dashboardSignals');
 const { canAccessDashboardWidget } = require('./dashboardWidgetAccess');
 const { canReadStaffSchedule } = require('./parkStaffScheduleAccess');
+const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { normalizePages } = require('../js/dashboard-pages-model');
 
 const KEEP_REVISIONS = 30;
@@ -20,15 +21,19 @@ const VIEWS = Object.freeze(['classic', 'pages']);
 const CARD_TYPES = new Set(DASHBOARD_WIDGET_REGISTRY.filter(entry => !entry.retired).map(entry => entry.type));
 const isKnownCard = type => CARD_TYPES.has(type);
 
-// --- What a person starts with. The lists are ordered: what the person may not see is skipped and the rest moves up. ---
+// --- What a person starts with. The lists are ordered: what the person may not see is skipped and the rest moves up,
+// `a|b` is the first card of the two that opens. ---
 
-const list = text => text.split(' ').map(item => { const [type, size] = item.split(':'); return { type, size }; });
+const list = text => text.split(' ').map(item => {
+    const [types, size] = item.split(':');
+    return types.split('|').map(type => ({ type, size }));
+});
 const START = Object.freeze({
     // For those who watch over the whole day…
-    leader: list('exceptions:l day_timeline:x nearest_event:m leads_new:s tasks:s finance_today:l director_pnl:m attendance_today:s '
-        + 'team_tasks:s bookings_today:l team_online:s my_schedule:m afisha_today:m weather:m'),
+    leader: list('exceptions:l nearest_event:m leads_new:s tasks:s day_timeline:x finance_today|bookings_today:l director_pnl:m '
+        + 'attendance_today:s team_tasks:s team_online:s my_schedule:m afisha_today:m weather:m'),
     // …and for those who watch over their own work.
-    worker: list('nearest_event:l day_timeline:x my_schedule:m bookings_today:m tasks:l afisha_today:m weather:m'),
+    worker: list('nearest_event:l my_schedule:m bookings_today:m day_timeline:x tasks:l afisha_today:m weather:m'),
     team: list('attendance_today:l staff_today:x team_tasks:l team_online:m hr_overview:m my_schedule:m bookings_today:s event_risk_summary:s'),
     business: list('director_pnl:x funnel:l finance_today:l leads_new:l bookings_today:m event_risk_summary:m')
 });
@@ -44,8 +49,12 @@ function mayOpenCard(user, type) {
     return canAccessDashboardWidget(user, type) === true;
 }
 
-function startingPages(user) {
-    const open = cards => cards.filter(card => isKnownCard(card.type) && mayOpenCard(user, card.type)).slice(0, START_CARDS);
+/** The journal of arrivals exists for the park only (services/parkHrPayrollAccess.js): elsewhere its card can never open. */
+const isKeptIn = (business, type) => type !== 'attendance_today' || business === DEFAULT_BUSINESS_CONTEXT;
+
+function startingPages(user, business = DEFAULT_BUSINESS_CONTEXT) {
+    const opens = ({ type }) => isKnownCard(type) && isKeptIn(business, type) && mayOpenCard(user, type);
+    const open = items => items.map(choice => choice.find(opens)).filter(Boolean).slice(0, START_CARDS);
     const overview = { id: 'overview', cards: open(mayOpenCard(user, 'exceptions') ? START.leader : START.worker) };
     const subjects = ['team', 'business'].map(id => ({ id, cards: open(START[id]) }))
         .filter(page => page.cards.filter(card => SUBJECT[page.id].includes(card.type)).length > 1);
@@ -132,5 +141,5 @@ async function saveView(db, userId, view) {
 
 module.exports = {
     DEVICES, KEEP_ASIDE, KEEP_REVISIONS, VIEWS,
-    isKnownCard, loadCurrent, loadVersions, loadView, mayOpenCard, savePages, saveView, startingPages
+    isKeptIn, isKnownCard, loadCurrent, loadVersions, loadView, mayOpenCard, savePages, saveView, startingPages
 };

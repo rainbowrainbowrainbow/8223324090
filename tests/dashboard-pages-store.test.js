@@ -165,6 +165,41 @@ for (const [choice, result] of [['theirs', 'tasks'], ['mine', 'tasks weather fun
     });
 }
 
+for (const choice of ['mine', 'theirs']) {
+    test(`a step back during the question leaves an answer to give: ${choice}`, async () => {
+        const server = fakeServer();
+        const [phone, desktop] = [deviceOf(server), deviceOf(server, { name: 'desktop' })];
+        await Promise.all([phone.sync(), desktop.sync()]);
+        desktop.edit(pages => model.removeCard(pages, 'overview', 'weather'));
+        await desktop.finish();
+        phone.edit(add('funnel'));
+        await phone.save({ leaving: true });
+        phone.undo();
+        assert.deepEqual([phone.getState().dirty, phone.shown(), Boolean(phone.getState().conflict)], [false, 'tasks weather', true]);
+
+        // «Mine» is what the person sees on this device.
+        const kept = choice === 'mine' ? 'tasks weather' : 'tasks';
+        assert.equal(await phone.resolve(choice), true);
+        assert.deepEqual([phone.shown(), typesOf(server.saved.pages), phone.getState().conflict, phone.getState().dirty], [kept, kept, null, false]);
+    });
+}
+
+test('the question is about the newest set, also when a third device has saved meanwhile', async () => {
+    const server = fakeServer();
+    const [phone, desktop] = [deviceOf(server), deviceOf(server, { name: 'desktop' })];
+    await Promise.all([phone.sync(), desktop.sync()]);
+    desktop.edit(add('team_online'));
+    await desktop.finish();
+    phone.edit(add('funnel'));
+    await phone.finish();
+    desktop.edit(pages => model.removeCard(pages, 'overview', 'weather'));
+    await desktop.finish();
+    await phone.sync();
+    assert.deepEqual([phone.getState().conflict.revision, typesOf(phone.getState().conflict.pages)], [2, 'tasks team_online']);
+    assert.equal(await phone.resolve('theirs'), true);
+    assert.deepEqual([phone.shown(), phone.getState().revision], ['tasks team_online', 2]);
+});
+
 test('an unsent draft meets a newer set with a question, not with a silent win', async () => {
     const server = fakeServer();
     const storage = memory();

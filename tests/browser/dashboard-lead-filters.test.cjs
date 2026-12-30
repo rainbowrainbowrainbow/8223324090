@@ -186,6 +186,15 @@ for (const [mode, width, business, ids] of [
         assert.equal(await page.evaluate(() => window.CrmBusinessContext.scope().activeContext), business);
         assert.equal(reset.has('lead_queue'), false, 'preserve the base sales queue');
         assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(n => Number(n.dataset.id)).sort()), business === 'dar' ? [8] : [1, 2, 3, 4]);
+        // «Назад» returns the list of the dashboard number, «Вперед» the full one.
+        const shows = (total, filtered) => page.waitForFunction(([wanted, named]) => document.querySelectorAll('.kanban-card[data-id]').length === wanted
+            && /дашборд/i.test(document.querySelector('#leadsExplainability')?.textContent || '') === named, [total, filtered]);
+        await page.goBack();
+        await shows(1, true);
+        assert.equal(new URL(page.url()).searchParams.get('dashboardFilter'), 'stale_contact_48h');
+        assert.equal(requests.at(-1).get('attention'), 'stale_contact_48h');
+        await page.goForward();
+        await shows(business === 'dar' ? 1 : 4, false);
         await page.reload({ waitUntil: 'domcontentloaded' });
         await cards.first().waitFor();
         assert.equal(await cards.count(), business === 'dar' ? 1 : 4);

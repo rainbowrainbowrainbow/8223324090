@@ -77,8 +77,11 @@
         };
     }
 
-    // «No right» and «this business does not keep such data» are different answers (D-04).
-    async function refusalState(response) {
+    // «No right» and «this business does not keep such data» are different answers (D-04). An address of one business
+    // refuses everybody else with the code of a missing right, so there the open business decides.
+    async function refusalState(response, onlyBusiness) {
+        const { mode, activeContext } = util().businessScopeKey();
+        if (onlyBusiness && activeContext && (activeContext !== onlyBusiness || mode !== 'single')) return 'unavailable';
         let code = '';
         try {
             code = String((await response.json())?.code || '');
@@ -95,7 +98,7 @@
             : global.fetch(context.url, { headers });
         const source = DW.registry.source?.(type);
         const pendingRequest = transport.then(async response => {
-            const refusal = response.status === 403 ? await refusalState(response) : null;
+            const refusal = response.status === 403 ? await refusalState(response, source?.business) : null;
             let result = response.ok ? await response.json().catch(() => ({ success: false, error: 'Invalid JSON' })) : null;
             // Source widgets read another API as is; wrap its answer in the widget envelope.
             if (source && result && result.success !== false) {

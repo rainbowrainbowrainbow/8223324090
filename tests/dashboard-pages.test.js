@@ -105,6 +105,14 @@ test('every role starts with cards it may open, and money only where it is allow
     assert.ok(!denied.some(item => item.cards.some(card => card.type === 'finance_today')), 'a personal ban is respected');
 });
 
+test('a business starts without a card that has no source there', () => {
+    const director = { id: 1, username: 'synthetic', role: 'director' };
+    const team = business => startingPages(director, business).find(item => item.id === 'team').cards.map(card => card.type);
+    assert.equal(team('event_genix')[0], 'attendance_today');
+    assert.equal(team('dar')[0], 'staff_today', 'the journal of arrivals is kept for the park only');
+    assert.ok(!startingPages(director, 'dar').some(item => item.cards.some(card => card.type === 'attendance_today')));
+});
+
 test('the migration only adds empty tables', () => {
     const file = '564_dashboard_page_versions.sql';
     const sql = fs.readFileSync(path.join(__dirname, '../db/migrations', file), 'utf8');

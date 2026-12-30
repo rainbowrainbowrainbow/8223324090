@@ -132,8 +132,11 @@ function toCamelTemplate(row) {
     };
 }
 
+/** Text as the database can keep it: some copied files carry zero characters. */
+const plainText = value => String(value ?? '').replace(/\u0000/g, '').trim();
+
 function splitName(fullName) {
-    const clean = String(fullName || '').replace(/\s+/g, ' ').trim();
+    const clean = plainText(fullName).replace(/\s+/g, ' ');
     const parts = clean.split(' ').filter(Boolean);
     return {
         fullName: clean,
@@ -186,29 +189,29 @@ function normalizeChildInput(input = {}, { importMode = false } = {}) {
         if (providedGender && providedGender !== 'unspecified') {
             genderSource = importMode ? 'imported' : 'manual';
         } else {
-            const suggestion = suggestGenderFromName(names.firstName || names.fullName);
+            const suggestion = suggestGenderFromName(names.fullName);
             gender = suggestion.gender;
             genderSource = suggestion.source;
             genderConfidence = suggestion.confidence;
         }
     }
 
-    const customWish = String(input.customWish ?? input.custom_wish ?? '').trim();
-    const autoWish = String(input.autoWish ?? input.auto_wish ?? '').trim();
-    const finalWish = customWish || String(input.finalWish ?? input.final_wish ?? '').trim() || autoWish;
+    const customWish = plainText(input.customWish ?? input.custom_wish);
+    const autoWish = plainText(input.autoWish ?? input.auto_wish);
+    const finalWish = customWish || plainText(input.finalWish ?? input.final_wish) || autoWish;
 
     return {
         fullName: names.fullName,
-        firstName: String(input.firstName || input.first_name || names.firstName || '').trim(),
-        lastName: String(input.lastName || input.last_name || names.lastName || '').trim(),
+        firstName: plainText(input.firstName || input.first_name || names.firstName),
+        lastName: plainText(input.lastName || input.last_name || names.lastName),
         gender,
         genderSource,
         genderConfidence,
-        classLabel: String(input.classLabel || input.class_label || '').trim(),
+        classLabel: plainText(input.classLabel || input.class_label),
         customWish,
         autoWish,
         finalWish,
-        diplomaTitleOverride: String(input.diplomaTitleOverride || input.diploma_title_override || '').trim(),
+        diplomaTitleOverride: plainText(input.diplomaTitleOverride || input.diploma_title_override),
         diplomaStatus: VALID_DIPLOMA_STATUSES.has(input.diplomaStatus || input.diploma_status)
             ? (input.diplomaStatus || input.diploma_status)
             : 'draft'
@@ -328,7 +331,7 @@ function rosterHeading(cells) {
 
 /** Every filled line of a pasted list with its number and everything that has to be corrected. Nothing is dropped silently. */
 function parseRosterImport(text) {
-    const lines = String(text ?? '').normalize('NFC').replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '').split(/\r\n|\r|\n/)
+    const lines = String(text ?? '').normalize('NFC').replace(/[\u0000\u200B-\u200D\uFEFF\u00AD]/g, '').split(/\r\n|\r|\n/)
         .map((content, index) => ({ line: index + 1, cells: rosterCells(content) }))
         .filter(({ cells }) => cells.some(Boolean));
     const heading = lines.length ? rosterHeading(lines[0].cells) : null;

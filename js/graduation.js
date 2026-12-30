@@ -2260,6 +2260,12 @@
                 list.focus();
                 return;
             }
+            // Longer than 300 full rows can be: the server would only answer that the request is too big.
+            if (list.value.length > 200000) {
+                issue('За один раз можна додати до 300 дітей. Розділіть список на частини.');
+                list.focus();
+                return;
+            }
             const answer = await ask({ text: list.value, preview: true },
                 err => issue(err.unanswered ? 'Немає відповіді від сервера. Список лишився тут, натисніть «Перевірити» ще раз.' : err.message));
             if (!answer || !dialog.isConnected) return;

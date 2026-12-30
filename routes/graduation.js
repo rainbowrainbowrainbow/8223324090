@@ -1957,9 +1957,10 @@ async function importGraduationChildren(client, quoteId, rows, allowed, receipt,
         sortOrder += 1;
         children.push(mapChildRow(await insertGraduationChild(client, roster, row, sortOrder, 'import', businessContext)));
     }
+    // The result outlives the list: it names no child, so that a removed child does not stay here.
     const result = {
         imported: children.length,
-        skipped: marked.filter(row => !isWanted(row)).map(({ line, fullName, match, repeatOf }) => ({ line, fullName, match, repeatOf }))
+        skipped: marked.filter(row => !isWanted(row)).map(({ line, match, repeatOf }) => ({ line, childId: match?.id ?? null, repeatOf }))
     };
     await storeGraduationReceipt(client, receipt, result);
     return { ...result, children, replayed: false };

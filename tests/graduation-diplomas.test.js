@@ -207,6 +207,17 @@ it('suggests the gender in lists where the surname stands first', () => {
         assert.deepEqual([suggestGenderFromName(name).gender, suggestGenderFromName(name).confidence], [gender, 'high'], name);
     }
     assert.equal(suggestGenderFromName('Роман Анна').confidence, 'low', 'two known names leave the choice to a person');
+    // The list, the diploma and the wish take the gender from here, not from the helper above.
+    for (const [fullName, gender] of [['Шевченко Марія', 'girl'], ['Коваль Єва', 'girl'], ['Марія Шевченко', 'girl'], ['Сорока Назар', 'boy']]) {
+        const child = normalizeChildInput({ fullName });
+        assert.deepEqual([child.gender, child.genderSource, child.genderConfidence], [gender, 'suggested', 'high'], fullName);
+        assert.equal(parseRosterImport(fullName)[0].gender, gender, fullName);
+    }
+});
+
+it('reads a list with characters that a database cannot keep', () => {
+    const [row] = parseRosterImport('Мар\u0000ія Прикладна;дівчинка;4-\u0000А;Світлих\u0000 перемог');
+    assert.deepEqual([row.fullName, row.classLabel, row.customWish, row.issues], ['Марія Прикладна', '4-А', 'Світлих перемог', []]);
 });
 
 it('never prints the number of a quote and counts in Ukrainian', () => {

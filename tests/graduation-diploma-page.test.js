@@ -85,6 +85,9 @@ test('a wrong row stops the whole list and is found in the text', async t => {
     page.type('#gradRosterText', '  ', ['input']);
     await page.submit();
     assert.match(page.issue(), /одна дитина в рядку/);
+    page.type('#gradRosterText', 'Олег Зимовий\n'.repeat(20000), ['input']);
+    await page.submit();
+    assert.match(page.issue(), /до 300 дітей/, 'a list that no request can carry is explained, not sent');
     assert.equal(page.count('POST', IMPORT), 1);
 });
 

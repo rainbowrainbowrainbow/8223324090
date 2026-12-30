@@ -122,6 +122,33 @@ test('children lists and diplomas of a graduation', { skip: !enabled }, async t 
         assert.equal((await send(id, { text: THREE, requestId: 'x' })).status, 400);
     });
 
+    await t.test('the kept result of an import names no child, so a removed child leaves no trace', async () => {
+        const { id } = await quote();
+        await send(id, { text: 'Марія Прикладна;дівчинка;4-А' });
+        const [listed] = await saved(id);
+        const requestId = randomUUID();
+        const body = { text: 'Марія Прикладна;;4-Б\nНова Дитина;;4-В\nНова Дитина;;4-Г', allow: [], requestId };
+        const first = await send(id, body);
+        const again = await send(id, body);
+        assert.deepEqual([first.status, again.status, again.data.replayed], [201, 200, true]);
+        for (const { data } of [first, again]) {
+            assert.deepEqual([data.imported, data.skipped], [1, [{ line: 1, childId: listed.id, repeatOf: null }, { line: 3, childId: null, repeatOf: 2 }]]);
+        }
+        for (const child of await saved(id)) assert.equal((await api('DELETE', `/quotes/${id}/children/${child.id}`)).status, 200);
+        const { rows } = await db.query("SELECT * FROM integration_idempotency_keys WHERE integration_id LIKE 'graduation-%'");
+        assert.ok(rows.some(row => row.idempotency_key === requestId), 'the result is kept for a repeated request');
+        assert.doesNotMatch(JSON.stringify(rows), /Марія|Прикладна|Нова|Дитина|4-[АБВГ]/);
+    });
+
+    await t.test('characters that a database cannot keep do not break the list', async () => {
+        const { id } = await quote();
+        const list = await send(id, { text: 'Мар\u0000ія Прикладна;дівчинка;4-\u0000А', requestId: randomUUID() });
+        assert.deepEqual([list.status, list.data.imported], [201, 1], JSON.stringify(list.data));
+        const one = await api('POST', `/quotes/${id}/children`, { fullName: 'Іван\u0000 Зразковий', gender: 'boy', classLabel: '4\u0000-А', customWish: 'Сили\u0000' });
+        assert.equal(one.status, 201, JSON.stringify(one.data));
+        assert.deepEqual((await saved(id)).map(row => [row.full_name, row.class_label, row.custom_wish]), [['Марія Прикладна', '4-А', null], ['Іван Зразковий', '4-А', 'Сили']]);
+    });
+
     await t.test('two windows and a double click at the same moment', async () => {
         const { id } = await quote();
         const requestId = randomUUID();

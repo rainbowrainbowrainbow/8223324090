@@ -27,10 +27,22 @@ const settled = async page => {
     await page.waitForFunction(() => document.querySelector('.pz-screen:not([inert]) .pz-piece, .pz-empty') && !document.querySelector('.pz-screen:not([inert]) .pz-piece[data-state="loading"]'));
     await page.evaluate(async () => { for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame); });
 };
-/** Opens arranging and waits until the pieces have slid to their places: a click on a moving one may miss it. */
+/** The pieces have slid to their places: a press on a moving one may miss it. */
+const still = page => page.waitForFunction(() => ![...document.querySelectorAll('.pz-piece')].some(piece => piece.getAnimations().length));
 const arrange = async page => {
     await page.click(key('edit'));
-    await page.waitForFunction(() => document.querySelector('.is-editing') && ![...document.querySelectorAll('.pz-piece')].some(piece => piece.getAnimations().length));
+    await page.waitForSelector('.is-editing');
+    await still(page);
+};
+/** A mouse takes a piece by its middle and holds it over another one or over a point. */
+const drag = async (page, from, to) => {
+    await still(page);
+    const [a, b] = [await page.locator(card(from)).boundingBox(), typeof to === 'string' ? await page.locator(card(to)).boundingBox() : to];
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(a.x + a.width / 2 + 12, a.y + a.height / 2, { steps: 3 });
+    await page.mouse.move(b.x + (b.width || 0) / 2, b.y + (b.height || 0) / 2, { steps: 6 });
+    assert.deepEqual(await page.$$eval('.is-ghost', ghosts => ghosts.map(ghost => ghost.dataset.card)), [from], 'the card follows the mouse');
 };
 /** A person taps what stands still: waits until the open screen is in its place. */
 const turned = page => page.waitForFunction(() => {
@@ -86,7 +98,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await page.waitForSelector('#dashboardPuzzleButton', { state: 'visible' });
             assert.equal(crm.view, 'classic');
             assert.equal(await page.isVisible('#dashboardPuzzle'), false);
-            assert.equal(crm.asked.includes('GET /api/dashboard/config'), true, 'the old dashboard loads anew');
+            await until('the old dashboard loads anew', () => crm.asked.includes('GET /api/dashboard/config'));
         });
 
         test('on a phone the way back is in «Сторінки»', async t => {
@@ -305,28 +317,20 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
         test('a mouse drags a card to a place and through the edge to another page', async t => {
             const { page, crm } = await open(t);
             await arrange(page);
-            const drag = async (from, to) => {
-                const [a, b] = [await page.locator(card(from)).boundingBox(), typeof to === 'string' ? await page.locator(card(to)).boundingBox() : to];
-                await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-                await page.mouse.down();
-                await page.mouse.move(a.x + a.width / 2 + 12, a.y + a.height / 2, { steps: 3 });
-                await page.mouse.move(b.x + (b.width || 0) / 2, b.y + (b.height || 0) / 2, { steps: 6 });
-            };
             const before = await onScreen(page);
-            await drag('team_online', 'exceptions');
-            assert.equal(await page.locator('.is-ghost').count(), 1);
+            await drag(page, 'team_online', 'exceptions');
             await page.mouse.up();
             assert.deepEqual(await onScreen(page), ['team_online', ...before.filter(type => type !== 'team_online')]);
             assert.equal(await page.locator('.is-ghost, .is-dragged, .is-target').count(), 0);
 
             // Dropped outside the pieces: nothing changes.
             const arranged = await onScreen(page);
-            await drag('team_online', { x: 700, y: 40 });
+            await drag(page, 'team_online', { x: 700, y: 40 });
             await page.mouse.up();
             assert.deepEqual(await onScreen(page), arranged);
 
             const strip = await page.locator('.pz-screens').boundingBox();
-            await drag('leads_new', { x: strip.x + strip.width - 8, y: strip.y + 200 });
+            await drag(page, 'leads_new', { x: strip.x + strip.width - 8, y: strip.y + 200 });
             await until('the next page opens under the card', async () => await page.textContent('.pz-tabs [aria-current]') === 'Команда');
             const target = await page.locator('.pz-screen:not([inert]) .pz-piece').first().boundingBox();
             await page.mouse.move(target.x + 60, target.y + 60, { steps: 4 });
@@ -336,6 +340,25 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await until('the set is saved', () => crm.sets.length === 1);
             assert.equal(saved(crm).team[0], 'leads_new');
             assert.equal(saved(crm).overview.includes('leads_new'), false);
+        });
+
+        test('words chosen by a mouse that missed a card do not keep the next card in its place', async t => {
+            const { page } = await open(t);
+            await arrange(page);
+            const before = await onScreen(page);
+
+            // A press in the gap between two cards and a sweep over them.
+            const box = await page.locator(card('team_online')).boundingBox();
+            await page.mouse.move(box.x - 4, box.y + box.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(box.x + box.width / 2, box.y - 200, { steps: 6 });
+            await page.mouse.up();
+            assert.equal(await page.evaluate(() => String(getSelection())), '');
+
+            await page.keyboard.press('ControlOrMeta+A');
+            await drag(page, 'team_online', 'exceptions');
+            await page.mouse.up();
+            assert.deepEqual(await onScreen(page), ['team_online', ...before.filter(type => type !== 'team_online')]);
         });
 
         test('a finger drags by the dots, the rest of the piece turns the screen', { skip: engine === 'chromium' ? false : 'only Chromium can send a real touch' }, async t => {
@@ -399,13 +422,21 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await page.keyboard.press('Escape');
             assert.deepEqual(await tabs(), ['Мій ранок', 'Свята']);
             assert.ok(await page.isVisible('.pz-empty'), 'the new page asks for the first card');
-            await page.click(key('finish'));
-            await until('the pages are saved', () => crm.sets.length === 2);
 
+            // The save is still on its way when the person looks for the version before it.
+            let arrive;
+            const late = new Promise(resolve => { arrive = resolve; });
+            await page.route(url => url.pathname === '/api/dashboard/pages', async route => {
+                if (route.request().method() === 'PUT') await late;
+                await route.fallback();
+            });
+            await page.click(key('finish'));
             await arrange(page);
             await page.click(key('pages'));
             await page.click('[data-do="version"]');
             assert.deepEqual(await tabs(), ['Мій ранок', 'Команда']);
+            arrive();
+            await until('the pages are saved', () => crm.sets.length === 2);
             await page.click(key('undo'));
             assert.deepEqual(await tabs(), ['Мій ранок', 'Свята']);
             await page.click(key('pages'));
@@ -431,7 +462,9 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             crm.asked.length = 0;
             await page.click(key('retry:overview:leads_new'));
             await page.waitForSelector(`${card('leads_new')}[data-state="ready"]`);
-            assert.deepEqual(crm.asked.filter(address => /dashboard|\/hr\/|bookings/.test(address)), ['GET /api/dashboard/widgets/leads_new'], 'only the failed card is asked again');
+            // The old dashboard behind the page may still be ending its own first loading.
+            const own = ['GET /api/hr/today', ...['leads_new', 'tasks', 'exceptions', 'nearest_event'].map(type => `GET /api/dashboard/widgets/${type}`)];
+            assert.deepEqual(crm.asked.filter(address => own.includes(address)), ['GET /api/dashboard/widgets/leads_new'], 'only the failed card is asked again');
         });
 
         test('a card of another business says so instead of zero', async t => {

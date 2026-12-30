@@ -588,8 +588,8 @@
                 <label class="ag-check"><input type="checkbox" name="deny"${ui.onlyDeny ? ' checked' : ''}><span>Лише відмови</span></label>
                 ${ui.journal ? journalHtml(ui) : loading()}</details></form>`;
     }
-    /** Who did it, and for whom when that is somebody else: a manager may take away the schedule of another person. */
-    const whoDid = row => [row.actor_name, row.initiator_name && row.initiator_user_id !== row.actor_user_id ? `${row.kind === 'schedule' ? 'від імені' : 'доручення від'}: ${row.initiator_name}` : ''];
+    /** Who did it, and for whom when that is somebody else: a manager may take away the schedule of another person, and a schedule begins by itself. */
+    const whoDid = row => [row.actor_name, row.initiator_name && row.initiator_user_id !== row.actor_user_id ? `${row.kind === 'schedule' || row.code === 'scheduled' ? 'від імені' : 'доручення від'}: ${row.initiator_name}` : ''];
     const journalHtml = ui => (ui.journal.length ? `<ol class="ag-journal">${ui.journal.map(row => { const [label, tone] = DECISIONS[row.decision] || [row.decision, '']; return `<li>${chip(label, tone)}<span>${esc(row.label)}${row.reason ? `<small>${esc(row.reason)}</small>` : ''}<small>${esc([row.agent_name, ...whoDid(row), row.task_id ? `задача №${row.task_id}` : '', momentText(row.at)].filter(Boolean).join(' · '))}</small></span></li>`; }).join('')}</ol>${ui.more ? '<button type="button" class="ag-btn is-small" data-ag-journal-more>Показати ще</button>' : ''}`
         : '<p class="ag-note">Записів ще немає.</p>');
 

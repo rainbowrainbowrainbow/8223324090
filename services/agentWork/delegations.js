@@ -167,7 +167,7 @@ async function insertWork(client, { agent, businessContext, task, initiatorId, s
             source.kind, source.id, message?.user_id || null, message?.channel_id || null, message ? messageHash(message) : null, goal, criterion, flexibility, latestDue, JSON.stringify(input),
             idempotencyKey, parent?.correlation_id || null]);
     const work = { ...row, agent_name: agent.name, avatar: agent.avatar };
-    await recordEvent(client, work, 'work.assigned', parent ? null : initiatorId);
+    await recordEvent(client, work, 'work.assigned', parent || source.kind === 'schedule' ? null : initiatorId);
     await queueRun(client, work, 'assigned');
     return work;
 }
@@ -180,7 +180,9 @@ async function delegate(db, input) {
     const { user, businessContext } = input;
     const { person, settings } = await requirePerson(db, user, businessContext);
     if (settings.halted) throw refuse('agents_halted', 409, 'Агентів зараз спинено. Спробуйте, коли їх знову запустять.');
-    const source = readSource(input.source, { bySchedule: input.bySchedule === true });
+    // Only services/agentWork/schedules.js gives this function: is the schedule still due? A request can bring no function.
+    const stillDue = typeof input.bySchedule === 'function' ? input.bySchedule : null;
+    const source = readSource(input.source, { bySchedule: Boolean(stillDue) });
     const goal = params.text(input.goal, TEXT.goal, { name: 'що зробити' });
     const criterion = params.text(input.criterion, TEXT.criterion, { name: 'коли готово' });
     const flexibility = input.flexibility === undefined ? 'fixed' : input.flexibility;
@@ -190,6 +192,7 @@ async function delegate(db, input) {
     const afterCommit = [];
     const outcome = await inTransaction(db, async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`agent-work:${businessContext}:${source.kind}:${source.id || idempotencyKey}`]);
+        if (stillDue) await stillDue(client);
         const { rows: [same] } = await client.query(
             `SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} WHERE work.initiator_user_id = $1 AND work.business_context = $2 AND work.idempotency_key = $3`, [person.id, businessContext, idempotencyKey]);
         if (same) return { duplicate: true, work: same };
@@ -223,8 +226,9 @@ async function delegate(db, input) {
             agent, businessContext, task, initiatorId: person.id, source, message, goal: goal || task.title, criterion: criterion || role?.criterion || null,
             flexibility, latestDue, input: readInput(input.input), idempotencyKey
         });
-        await audit(client, { businessContext, kind: 'delegation', decision: 'allow', code: 'assigned', agentId: agent.id, ownerUserId: agent.owner_user_id, initiatorUserId: person.id,
-            actorUserId: person.id, delegationId: work.id, taskId: task.id, resourceType: source.kind, resourceId: source.id });
+        // A schedule begins by itself, so the journal does not say that this person has pressed anything.
+        await audit(client, { businessContext, kind: 'delegation', decision: 'allow', code: stillDue ? 'scheduled' : 'assigned', agentId: agent.id, ownerUserId: agent.owner_user_id, initiatorUserId: person.id,
+            actorUserId: stillDue ? null : person.id, delegationId: work.id, taskId: task.id, resourceType: source.kind, resourceId: source.id });
         if (message) await require('./groupCard').postCard(client, { work, message, person, afterCommit });
         return { duplicate: false, work };
     });

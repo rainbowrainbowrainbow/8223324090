@@ -114,8 +114,10 @@ days from the day a person has set, in any number of steps; every move is in the
 - A pause of the agent leaves the day out. These stop the schedule until a person looks: the person has lost the section or `tasks.create`; the agent is disconnected or closed for them;
   the agent has lost rights or got another owner (`grant_version`). A stopped schedule is a line in «Потребує моєї уваги» and, in the park, a personal card 09:00–20:00. When the person has no section any more, the managers get the line.
 - Off or «Спинити всіх»: nothing begins and nothing is settled, so on the same day it still begins after they are on again.
+- What a person stops, removes or changes in the very second of the start does not begin: `delegate()` asks the schedule again (`stillDue`) under the locks of its transaction, together with the rights of the agent.
+- The same schedule sent again, after a lost answer or from a second window, is still one schedule. A new agent works the same way: `POST /agents` with equal fields and rights gives the active agent the person already has.
 - Only its own person changes it or starts it again, with `version`: a manager who could would give orders with the rights of somebody else. Managers of agents see every schedule of their company, may pause and remove it,
-  and do not get the link to the work. At most 20 for a person.
+  and do not get the link to the work. At most 20 for a person, those that are over included. The journal says «Роботу почато за розкладом» without the name of somebody who pressed.
 - A request cannot call itself a schedule: `source.kind` `schedule` is accepted only from `schedules.js`.
 - When the clock is moved forward, an hour that does not exist becomes the next one; the hour that comes twice begins once.
 

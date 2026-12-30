@@ -160,6 +160,21 @@ async function run() {
         await dialog(page).locator('[data-ag-form="answer"] textarea').fill(text);
         await dialog(page).getByRole('button', { name: 'Відповісти' }).click();
     };
+    /** The answer of the server is lost on the way back, and the person presses the same button again. */
+    const loseAnswer = async (page, path, button) => {
+        let sent = 0;
+        await page.route('**' + BASE + path, route => {
+            if (route.request().method() !== 'POST') return route.continue();
+            sent += 1;
+            return sent === 1 ? route.fetch().then(() => route.abort('connectionreset')) : route.continue();
+        });
+        await dialog(page).getByRole('button', { name: button }).click();
+        await dialog(page).getByText('Немає зв’язку. Перевірте інтернет і спробуйте ще раз.').waitFor();
+        const answered = page.waitForResponse(answer => answer.request().method() === 'POST' && new URL(answer.url()).pathname === BASE + path);
+        await dialog(page).getByRole('button', { name: button }).click();
+        assert.ok((await answered).ok(), path);
+        await page.unroute('**' + BASE + path);
+    };
     const menuLink = page => page.locator('#sidebarLinks a[href="/agents"]');
 
     try {
@@ -197,8 +212,9 @@ async function run() {
         await dialog(desk).getByLabel('Строки задач').selectOption('auto');
         await shot(desk, '03-new-agent-1280');
         await fits(desk, 'new agent 1280');
-        await dialog(desk).getByRole('button', { name: 'Додати агента' }).click();
+        await loseAnswer(desk, '/agents', 'Додати агента');
         await desk.locator('.ag-agent', { hasText: 'Закупівлі' }).getByText('Готовий').waitFor();
+        assert.equal((await one('SELECT COUNT(*)::int AS n FROM ai_agents')).n, 1, 'one agent after a lost answer');
         await call(accountant, 'POST', '/agents', { name: 'Склад', roleKey: 'stock', avatar: 'boxes', acceptsAgents: true });
         await call(director, 'POST', '/agents', { name: 'Експлуатація', roleKey: 'maintenance', avatar: 'wrench', deadlineMode: 'auto' });
         await call(director, 'POST', '/agents', { name: 'Помічник', roleKey: 'general', avatar: 'spark', deadlineMode: 'ask' });
@@ -210,7 +226,7 @@ async function run() {
         await fits(seen, 'agents for a waiter 390');
         await shot(seen, '03-agents-waiter-390');
         await seen.context().close();
-        pass('the switch and a new agent, by clicks; a waiter sees the agent and cannot change it');
+        pass('the switch and a new agent, by clicks, a lost answer does not add it twice; a waiter sees the agent and cannot change it');
 
         // ---- «Капці»: from the message to the question ----
         await hall.reload({ waitUntil: 'domcontentloaded' });
@@ -234,18 +250,9 @@ async function run() {
         assert.equal(await dialog(phone).getByText('Цей чат бачать не всі').count(), 0);
         await shot(phone, '05-give-390');
         await fits(phone, 'give 390');
-        // The answer of the server is lost on the way back: the same press again must not make a second task.
-        let sent = 0;
-        await phone.route('**' + BASE + '/delegations', route => {
-            if (route.request().method() !== 'POST') return route.continue();
-            sent += 1;
-            return sent === 1 ? route.fetch().then(() => route.abort('connectionreset')) : route.continue();
-        });
-        await dialog(phone).getByRole('button', { name: 'Доручити' }).click();
-        await dialog(phone).getByText('Немає зв’язку. Перевірте інтернет і спробуйте ще раз.').waitFor();
-        await dialog(phone).getByRole('button', { name: 'Доручити' }).click();
+        // The same press again must not make a second task.
+        await loseAnswer(phone, '/delegations', 'Доручити');
         await dialog(phone).getByRole('heading', { name: /Роботу прийнято|вже доручено/ }).waitFor();
-        await phone.unroute('**' + BASE + '/delegations');
         await shot(phone, '06-taken-390');
         await dialog(phone).getByRole('button', { name: 'Готово' }).click();
         await card(phone, 'лишилося 60').getByText('Чекає вашої відповіді').waitFor();
@@ -502,9 +509,10 @@ async function run() {
         await dialog(phone).getByLabel('О котрій').fill('08:30');
         await shot(phone, '34-new-schedule-390');
         await fits(phone, 'new schedule 390');
-        await dialog(phone).getByRole('button', { name: 'Створити розклад' }).click();
+        await loseAnswer(phone, '/schedules', 'Створити розклад');
         const daily = rulesOf(phone).locator('[data-rule]', { hasText: 'Зібрати підсумок дня' });
         await daily.getByText('Помічник · щодня о 08:30').waitFor();
+        assert.equal((await one('SELECT COUNT(*)::int AS n FROM ai_agent_schedules')).n, 1, 'one schedule after a lost answer');
         await daily.getByText(/Наступного разу: (сьогодні|завтра) о 08:30\./).waitFor();
         await daily.scrollIntoViewIfNeeded();
         await shot(phone, '35-schedule-390');
@@ -561,7 +569,7 @@ async function run() {
             const lines = dialog(page).locator('[data-ag-journal] li');
             await lines.filter({ hasText: 'Розклад прибрано' }).first().waitFor();
             const texts = await lines.allTextContents();
-            for (const words of [/Зміна[\s\S]*Розклад створено/, new RegExp(`Розклад прибраноЗакупівлі · ${NAMES.director} · від імені: ${NAMES.manager} · `), new RegExp(`Роботу дорученоПомічник · ${NAMES.director} · задача №\\d+`), /Розклад спинився[\s\S]*Права агента змінилися/, /Дозволено[\s\S]*Роботу доручено[\s\S]*задача №\d+/, /Відмовлено[\s\S]*Це дані іншої компанії\./, /Результат прийнято/]) assert.ok(texts.some(text => words.test(text)), String(words));
+            for (const words of [/Зміна[\s\S]*Розклад створено/, new RegExp(`Розклад прибраноЗакупівлі · ${NAMES.director} · від імені: ${NAMES.manager} · `), new RegExp(`Роботу почато за розкладомПомічник · від імені: ${NAMES.director} · задача №\\d+`), /Розклад спинився[\s\S]*Права агента змінилися/, /Дозволено[\s\S]*Роботу доручено[\s\S]*задача №\d+/, /Відмовлено[\s\S]*Це дані іншої компанії\./, /Результат прийнято/]) assert.ok(texts.some(text => words.test(text)), String(words));
             assert.deepEqual(texts.filter(text => /[a-z]{3,}/.test(text)), [], 'no line has a code');
             await dialog(page).locator('[data-ag-journal]').evaluate(node => node.scrollIntoView({ block: 'start' }));
             await page.waitForTimeout(300);
@@ -574,7 +582,7 @@ async function run() {
         await noTasks.getByRole('heading', { name: 'Команда агентів' }).waitFor();
         assert.equal(await rulesOf(noTasks).count(), 0, 'who may not create tasks has no schedules');
         await noTasks.context().close();
-        pass('a schedule: made by clicks, begun by the CRM itself, stopped after a change of rights, and a manager can only take it away');
+        pass('a schedule: made by clicks, once also after a lost answer, begun by the CRM itself, stopped after a change of rights, and a manager can only take it away');
 
         // ---- Every size and both themes ----
         for (const [size, dark, name] of [[SMALL, false, '20-page-320'], [PHONE, true, '21-page-dark-390'], [TURNED, false, '22-page-turned-844'], [DESKTOP, true, '23-page-dark-1280']]) {

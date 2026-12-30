@@ -116,9 +116,16 @@ async function createSchedule(db, { user, businessContext, input = {}, now = new
     const rule = readRule(input, now);
     const saved = await inTransaction(db, async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`agent-schedules:${businessContext}:${person.id}`]);
-        const { rows: [{ count }] } = await client.query("SELECT COUNT(*)::int FROM ai_agent_schedules WHERE owner_user_id = $1 AND business_context = $2 AND status IN ('active', 'paused')", [person.id, businessContext]);
-        if (count >= MAX_PER_PERSON) throw refuse('too_many_schedules', 409, `У вас уже ${MAX_PER_PERSON} розкладів. Приберіть зайвий.`);
         const agent = await readAgent(client, person, input.agentId, businessContext);
+        // The same press again after a lost answer. Two equal schedules would only do the same work twice.
+        const { rows: [same] } = await client.query(
+            `SELECT id FROM ai_agent_schedules WHERE owner_user_id = $1 AND agent_id = $2 AND status = 'active' AND title = $3 AND goal IS NOT DISTINCT FROM $4
+                AND weekdays = $5::smallint[] AND minute_of_day = $6 AND due_days = $7 AND until_day IS NOT DISTINCT FROM $8::date`,
+            [person.id, agent.id, rule.title, rule.goal, rule.weekdays, rule.minute_of_day, rule.due_days, rule.until_day]);
+        if (same) return same;
+        // Those that are over are counted too: they can begin again.
+        const { rows: [{ count }] } = await client.query("SELECT COUNT(*)::int FROM ai_agent_schedules WHERE owner_user_id = $1 AND business_context = $2 AND status <> 'removed'", [person.id, businessContext]);
+        if (count >= MAX_PER_PERSON) throw refuse('too_many_schedules', 409, `У вас уже ${MAX_PER_PERSON} розкладів. Приберіть зайвий.`);
         const { rows: [row] } = await client.query(
             `INSERT INTO ai_agent_schedules (business_context, agent_id, grant_version, owner_user_id, title, goal, weekdays, minute_of_day, due_days, until_day, next_run_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7::smallint[], $8, $9, $10, $11) RETURNING *`,
@@ -195,12 +202,23 @@ async function obstacleOf(db, rule) {
 }
 
 // A rule changed by a person in the meantime is left alone: it has its own next start.
-const SAME = "id = $1 AND version = $2 AND date_trunc('milliseconds', next_run_at) = $3 AND status = 'active'";
+const SAME = "schedule.id = $1 AND schedule.version = $2 AND date_trunc('milliseconds', schedule.next_run_at) = $3 AND schedule.status = 'active'";
+
+/**
+ * Asked under the locks of the transaction that gives the work. Between the list of the minute and the start of this one a person may have
+ * stopped, removed or changed it, or the agent may have lost a right: then nothing begins, and the next minute reads what is true.
+ */
+const stillDue = rule => async client => {
+    const { rowCount } = await client.query(
+        `SELECT 1 FROM ai_agent_schedules schedule JOIN ai_agents agent ON agent.id = schedule.agent_id AND agent.grant_version = schedule.grant_version
+          WHERE ${SAME} FOR SHARE`, [rule.id, rule.version, rule.next_run_at]);
+    if (!rowCount) throw refuse('schedule_changed', 409, 'Розклад щойно змінили.');
+};
 
 async function settle(db, rule, now, { outcome, day, workId = null }) {
     const next = nextStart({ ...rule, last_day: day }, now);
     await db.query(
-        `UPDATE ai_agent_schedules SET last_outcome = $4, last_day = $5::date, last_delegation_id = COALESCE($6, last_delegation_id), next_run_at = $7,
+        `UPDATE ai_agent_schedules schedule SET last_outcome = $4, last_day = $5::date, last_delegation_id = COALESCE($6, last_delegation_id), next_run_at = $7,
                 status = CASE WHEN $7::timestamptz IS NULL THEN 'finished' ELSE status END, updated_at = NOW() WHERE ${SAME}`,
         [rule.id, rule.version, rule.next_run_at, outcome, day, workId, next]);
     return outcome;
@@ -209,7 +227,7 @@ async function settle(db, rule, now, { outcome, day, workId = null }) {
 async function stopRule(db, rule, reason) {
     await inTransaction(db, async client => {
         const { rowCount } = await client.query(
-            `UPDATE ai_agent_schedules SET status = 'paused', status_reason = $4, next_run_at = NULL, version = version + 1, updated_at = NOW() WHERE ${SAME}`, [rule.id, rule.version, rule.next_run_at, reason]);
+            `UPDATE ai_agent_schedules schedule SET status = 'paused', status_reason = $4, next_run_at = NULL, version = version + 1, updated_at = NOW() WHERE ${SAME}`, [rule.id, rule.version, rule.next_run_at, reason]);
         if (rowCount) await note(client, null, rule, reason);
     });
     return reason;
@@ -230,13 +248,14 @@ async function begin(db, rule, now) {
     let answer;
     try {
         answer = await delegate(db, {
-            user: { id: rule.owner_user_id }, businessContext: rule.business_context, agentId: rule.agent_id, source, bySchedule: true, goal: rule.goal || undefined, idempotencyKey,
+            user: { id: rule.owner_user_id }, businessContext: rule.business_context, agentId: rule.agent_id, source, bySchedule: stillDue(rule), goal: rule.goal || undefined, idempotencyKey,
             task: { title: rule.title, date: addDays(today, rule.due_days) }
         });
     } catch (error) {
-        // Switched off or stopped this very second: nothing is settled, the day may still begin.
-        if (['agents_halted', 'agent_work_disabled'].includes(error.code)) return error.code;
+        // Switched off, stopped or changed this very second: nothing is settled, the day may still begin.
+        if (['agents_halted', 'agent_work_disabled', 'schedule_changed'].includes(error.code)) return error.code;
         if (!(Number(error.statusCode) >= 400 && Number(error.statusCode) < 500)) throw error;
+        log.warn(`Schedule ${rule.id} was refused: ${error.code}`);
         return settle(db, rule, now, { outcome: 'refused', day: today });
     }
     return settle(db, rule, now, { outcome: 'started', day: today, workId: answer.delegation.id });

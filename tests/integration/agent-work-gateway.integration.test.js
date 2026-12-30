@@ -522,6 +522,24 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         assert.equal((await perform(db, { runId: 999999999, claimToken: claimed.handle.claimToken }, create)).code, 'stale_run');
     });
 
+    await t.test('a new agent whose answer was lost is sent again, or sent twice at once: one agent', async () => {
+        const input = { name: 'Двійник', roleKey: 'stock', acceptsFrom: 'business', maxParallel: 2 };
+        const send = (extra = {}, person = people.accountant) => agents.createAgent(db, { ...who(person), input: { ...input, ...extra } });
+        const both = await Promise.all([send(), send()]);
+        assert.equal(both[0].id, both[1].id);
+        assert.deepEqual([(await send()).id, (await send({ grants: [...both[0].grants].reverse() })).id], [both[0].id, both[0].id]);
+        assert.equal((await one("SELECT COUNT(*)::int AS n FROM ai_agent_audit WHERE kind = 'agent' AND code = 'created' AND agent_id = $1", [both[0].id])).n, 1);
+        // Whatever is different makes another agent; so does the same one of another person, and the same one after the first is gone.
+        const others = [{ name: 'Двійник 2' }, { roleKey: 'general' }, { avatar: 'boxes' }, { purpose: 'Інше' }, { acceptsFrom: 'owner' }, { acceptsAgents: true }, { maxParallel: 1 }, { dailyRunLimit: 5 }, { deadlineMode: 'auto' }, { defaultDueDays: 3 }, { grants: both[0].grants.slice(1) }];
+        const ids = [both[0].id];
+        for (const extra of others) ids.push((await send(extra)).id);
+        ids.push((await send({}, people.director)).id);
+        await agents.setAgentStatus(db, { ...who(people.accountant), id: both[0].id, status: 'revoked' });
+        ids.push((await send()).id);
+        assert.equal(new Set(ids).size, others.length + 3);
+        await db.query("UPDATE ai_agents SET status = 'revoked' WHERE id = ANY($1)", [ids]);
+    });
+
     await t.test('one message, one task and one press give one piece of work', async () => {
         const chat = await f.addChat([people.manager, people.otherManager, people.waiter]);
         const message = await f.say(people.waiter, chat, 'Треба поповнити серветки');

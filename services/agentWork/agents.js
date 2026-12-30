@@ -150,11 +150,19 @@ async function createAgent(db, { user, businessContext, input = {} }) {
     // A new agent gets the usual actions of its role, but only those its owner has.
     const keys = Array.isArray(input.grants) ? readGrants(person, businessContext, input.grants)
         : grantOptions(person, businessContext).filter(action => action.allowed && template.actions.includes(action.key)).map(action => action.key);
+    const values = FIELD_NAMES.map(name => (name === 'purpose' ? fields.purpose ?? template.purpose : fields[name]));
     const id = await inTransaction(db, async client => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`agents:${businessContext}:${person.id}`]);
+        // The same press again after a lost answer. Two equal agents of one person could not be told apart.
+        const { rows: [same] } = await client.query(
+            `SELECT agent.id FROM ai_agents agent WHERE agent.business_context = $1 AND agent.owner_user_id = $2 AND agent.status = 'active'
+                AND ${FIELD_NAMES.map((name, index) => `agent.${name} IS NOT DISTINCT FROM $${index + 4}`).join(' AND ')}
+                AND ARRAY(SELECT given.action_key::text FROM ai_agent_grants given WHERE given.agent_id = agent.id ORDER BY given.action_key::text COLLATE "C") = $3::text[]`,
+            [businessContext, person.id, [...new Set(keys)].sort(), ...values]);
+        if (same) return same.id;
         const { rows: [row] } = await client.query(
             `INSERT INTO ai_agents (business_context, owner_user_id, created_by_user_id, ${FIELD_NAMES.join(', ')})
-             VALUES ($1, $2, $2, ${FIELD_NAMES.map((_, index) => `$${index + 3}`).join(', ')}) RETURNING id`,
-            [businessContext, person.id, ...FIELD_NAMES.map(name => (name === 'purpose' ? fields.purpose ?? template.purpose : fields[name]))]);
+             VALUES ($1, $2, $2, ${FIELD_NAMES.map((_, index) => `$${index + 3}`).join(', ')}) RETURNING id`, [businessContext, person.id, ...values]);
         await saveGrants(client, row.id, keys, person.id);
         await audit(client, { businessContext, kind: 'agent', decision: 'info', code: 'created', agentId: row.id, ownerUserId: person.id, actorUserId: person.id });
         return row.id;

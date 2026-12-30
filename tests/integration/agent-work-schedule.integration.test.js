@@ -69,14 +69,37 @@ test('work of agents by a schedule', { skip: !enabled }, async t => {
         const [told] = await schedules.listSchedules(db, who(people.manager));
         assert.deepEqual([told.last, kyiv(told.nextAt), told.version], [{ day: MON, label: 'агент почав роботу', workId: work.id }, `${TUE} 09:00`, rule.version], 'a start is not a change of the schedule');
         assert.equal((await views.openWork(db, { ...who(people.manager), id: work.id })).source.kind, 'schedule');
-        assert.deepEqual((await one('SELECT decision, code, resource_type FROM ai_agent_audit WHERE delegation_id = $1 ORDER BY id LIMIT 1', [work.id])), { decision: 'allow', code: 'assigned', resource_type: 'schedule' });
+        // Nobody has pressed anything: the journal and the history of the work do not say that this person did.
+        assert.deepEqual(await one('SELECT decision, code, resource_type, actor_user_id, initiator_user_id FROM ai_agent_audit WHERE delegation_id = $1 ORDER BY id LIMIT 1', [work.id]),
+            { decision: 'allow', code: 'scheduled', resource_type: 'schedule', actor_user_id: null, initiator_user_id: people.manager.id });
+        assert.deepEqual((await db.query("SELECT actor_user_id FROM ai_agent_events WHERE delegation_id = $1 AND name = 'work.assigned'", [work.id])).rows, [{ actor_user_id: null }]);
+    });
+
+    await t.test('the answer was lost and the same is sent again, or sent twice at once: one schedule', async () => {
+        const shared = await newAgent(people.director, { acceptsFrom: 'business' });
+        const rule = await plan(people.manager, own, { goal: 'Капці', untilDay: NEXT_MON });
+        const send = (input = {}, person = people.manager) => schedules.createSchedule(db, { ...who(person), now: at(MON, '08:01'), input: { agentId: own.id, ...RULE, goal: 'Капці', untilDay: NEXT_MON, ...input } });
+        assert.deepEqual((await Promise.all([send(), send({ weekdays: [5, 4, 3, 2, 1, 1] }), send()])).map(one => one.id), [rule.id, rule.id, rule.id]);
+        assert.deepEqual([(await schedules.listSchedules(db, who(people.manager))).length, await journal(rule)], [1, ['created']]);
+        const fresh = await Promise.all([send({ title: 'Двічі' }), send({ title: 'Двічі' })]);
+        assert.equal(fresh[0].id, fresh[1].id, 'two at once, when there was none');
+        // Anything else is another schedule. So is the same of another person, and the same beside a paused one: it has to begin.
+        const others = [{ title: 'Інше' }, { goal: '' }, { goal: 'Бахіли' }, { time: '10:00' }, { weekdays: [1] }, { dueDays: 1 }, { untilDay: null }, { agentId: shared.id }];
+        const ids = [rule.id, fresh[0].id];
+        for (const input of others) ids.push((await send(input)).id);
+        ids.push((await send({ agentId: shared.id }, people.otherManager)).id);
+        await status(people.manager, rule, 'paused');
+        const beside = await send();
+        assert.equal(beside.status, 'active');
+        assert.equal(new Set([...ids, beside.id]).size, others.length + 4);
     });
 
     await t.test('one day begins once: two servers, a second minute, a crash after the start, another time on the same day', async () => {
         const rule = await plan(people.manager, own);
         const before = await row(rule);
         const both = await Promise.all([tick(MON, '09:00'), tick(MON, '09:00'), tick(MON, '09:00')]);
-        assert.ok(both.flat().every(outcome => outcome === 'started'), JSON.stringify(both));
+        // Whoever comes after the day is settled finds nothing to begin.
+        assert.ok(both.flat().includes('started') && both.flat().every(outcome => ['started', 'schedule_changed'].includes(outcome)), JSON.stringify(both));
         assert.equal((await worksOf(rule)).length, 1);
         assert.deepEqual(await tick(MON, '09:01'), []);
         // The server went down after the work was written and before the day was settled.
@@ -147,6 +170,13 @@ test('work of agents by a schedule', { skip: !enabled }, async t => {
         assert.deepEqual((await plan(people.manager, own, { weekdays: [5, 1, 1, '3'] })).weekdays, [1, 3, 5]);
         await db.query("INSERT INTO ai_agent_schedules (business_context, agent_id, grant_version, owner_user_id, title, weekdays, minute_of_day) SELECT 'event_genix', $1, 1, $2, 'Synthetic', '{1}', 540 FROM generate_series(1, 20)", [own.id, people.manager.id]);
         await refused(schedules.createSchedule(db, { ...who(people.manager), input: { agentId: own.id, ...RULE } }), 'too_many_schedules');
+        // Those that are over can begin again after a new last day, so they count too.
+        await db.query("UPDATE ai_agent_schedules SET status = 'finished' WHERE title = 'Synthetic'");
+        await refused(schedules.createSchedule(db, { ...who(people.manager), input: { agentId: own.id, ...RULE } }), 'too_many_schedules', 'finished');
+        // The twentieth was made and its answer was lost: the same again is still that one.
+        await db.query("UPDATE ai_agent_schedules SET status = 'removed' WHERE title <> 'Synthetic' OR id = (SELECT MAX(id) FROM ai_agent_schedules WHERE title = 'Synthetic')");
+        const last = await schedules.createSchedule(db, { ...who(people.manager), input: { agentId: own.id, ...RULE } });
+        assert.equal((await schedules.createSchedule(db, { ...who(people.manager), input: { agentId: own.id, ...RULE } })).id, last.id);
     });
 
     await t.test('only an agent this person may give work to, and only with the right to create tasks', async () => {
@@ -212,21 +242,58 @@ test('work of agents by a schedule', { skip: !enabled }, async t => {
         await finish(rule);
     });
 
-    await t.test('changed in the very second of the start: the new hour stays, and the day still has one work', async () => {
-        const rule = await plan(people.manager, own);
-        let changed = false;
+    /** The hour has come and the server has read its list, or has already checked everything (`late`); then this happens, and only then the work begins. */
+    const startAfter = async (rule, act, { late = false } = {}) => {
+        let done = false;
         const slow = { connect: () => db.connect(), query: async (...args) => {
             const answer = await db.query(...args);
-            if (!changed && answer.rows.some(line => line.id === rule.id && line.next_run_at)) { changed = true; await change(people.manager, rule, { time: '15:00' }); }
+            if (!done && (late ? args[1]?.[2] === 'schedule' : answer.rows.some(line => line.id === rule.id && line.next_run_at))) { done = true; await act(); }
             return answer;
         } };
-        assert.deepEqual((await schedules.startDue(slow, { now: at(MON, '09:00') })).map(([, outcome]) => outcome), ['started']);
-        assert.equal(changed, true);
-        assert.deepEqual([kyiv((await row(rule)).next_run_at), (await row(rule)).minute_of_day], [`${MON} 15:00`, 900]);
+        const outcomes = (await schedules.startDue(slow, { now: at(MON, '09:00') })).map(([, outcome]) => outcome);
+        assert.equal(done, true);
+        return outcomes;
+    };
+    await t.test('changed in the very second of the start: it begins at the new hour, once', async () => {
+        const rule = await plan(people.manager, own);
+        assert.deepEqual(await startAfter(rule, () => change(people.manager, rule, { title: 'Нова назва', time: '15:00' })), ['schedule_changed']);
+        assert.deepEqual([await worksOf(rule), kyiv((await row(rule)).next_run_at), (await row(rule)).last_outcome], [[], `${MON} 15:00`, null]);
         assert.deepEqual(await tick(MON, '15:00'), ['started']);
-        assert.equal((await worksOf(rule)).length, 1);
-        assert.equal(kyiv((await row(rule)).next_run_at), `${TUE} 15:00`);
+        assert.deepEqual([(await worksOf(rule)).map(work => work.title), kyiv((await row(rule)).next_run_at)], [['Нова назва'], `${TUE} 15:00`]);
         await finish(rule);
+    });
+
+    await t.test('stopped or taken away in the very second of the start, by its person or by a manager: nothing begins', async () => {
+        for (const late of [false, true]) {
+            for (const [person, next] of [[people.manager, 'paused'], [people.manager, 'removed'], [people.director, 'paused'], [people.director, 'removed']]) {
+                const rule = await plan(people.manager, own);
+                assert.deepEqual(await startAfter(rule, () => status(person, rule, next), { late }), ['schedule_changed'], `${person.key} ${next}`);
+                assert.deepEqual([await worksOf(rule), (await row(rule)).status], [[], next]);
+            }
+        }
+        // Another agent takes the work of the next start, and an agent with less rights waits until the person has looked.
+        const [first, second] = [await newAgent(people.manager), await newAgent(people.manager)];
+        const moved = await plan(people.manager, first);
+        assert.deepEqual(await startAfter(moved, () => change(people.manager, moved, { agentId: second.id })), ['schedule_changed']);
+        assert.equal((await worksOf(moved)).length, 0);
+        const narrowed = await plan(people.manager, first);
+        assert.deepEqual(await startAfter(narrowed, () => agents.updateAgent(db, { ...who(people.manager), id: first.id, input: { grants: first.grants.slice(1) } }), { late: true }), ['schedule_changed']);
+        assert.deepEqual(await tick(MON, '09:01'), ['grant_changed']);
+        assert.deepEqual([await worksOf(narrowed), (await row(narrowed)).status_reason], [[], 'grant_changed']);
+    });
+
+    await t.test('a pause that is being written holds the start until it is written', async () => {
+        const rule = await plan(people.manager, own);
+        const client = await db.connect();
+        await client.query('BEGIN');
+        await client.query("UPDATE ai_agent_schedules SET status = 'paused', next_run_at = NULL, version = version + 1 WHERE id = $1", [rule.id]);
+        let over = false;
+        const start = tick(MON, '09:00').then(outcomes => { over = true; return outcomes; });
+        await new Promise(resolve => { setTimeout(resolve, 400); });
+        const waited = !over;
+        await client.query('COMMIT');
+        client.release();
+        assert.deepEqual([await start, waited, await worksOf(rule)], [['schedule_changed'], true, []]);
     });
 
     await t.test('two windows: the older one does not overwrite the newer, a pause of the person stays a pause', async () => {
@@ -242,13 +309,15 @@ test('work of agents by a schedule', { skip: !enabled }, async t => {
 
     await t.test('a request cannot say that it is a schedule or an event', async () => {
         const rule = await plan(people.manager, own);
+        const send = (source, bySchedule) => delegations.delegate(db, { ...who(people.manager), agentId: own.id, source, bySchedule, task: { title: 'Підміна', date: MON }, idempotencyKey: `fake-${source.kind}` });
         for (const kind of ['schedule', 'event', 'agent']) {
             const source = { kind, id: String(rule.id) };
             await refused(delegations.preview(db, { ...who(people.manager), source }), 'bad_source', kind);
-            await refused(delegations.delegate(db, { ...who(people.manager), agentId: own.id, source, task: { title: 'Підміна', date: MON }, idempotencyKey: `fake-${kind}` }), 'bad_source', kind);
+            // Whatever a request writes there is not the function the schedule itself brings.
+            for (const sign of [undefined, true, 'yes', {}]) await refused(send(source, sign), 'bad_source', `${kind} ${sign}`);
         }
-        // And the sign of the schedule opens nothing else.
-        await refused(delegations.delegate(db, { ...who(people.manager), agentId: own.id, source: { kind: 'agents_page' }, bySchedule: true, task: { title: 'Підміна', date: MON }, idempotencyKey: 'fake-page' }), 'bad_source');
+        // And that function opens nothing else.
+        await refused(send({ kind: 'agents_page' }, () => null), 'bad_source');
         assert.deepEqual(await worksOf(rule), []);
     });
 

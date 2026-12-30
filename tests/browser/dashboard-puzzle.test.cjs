@@ -143,14 +143,17 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             crm.save([{ id: 'own-large', name: 'Велика', cards: [{ type: 'day_timeline', size: 'l' }, { type: 'staff_today', size: 'l' }] }]);
             const { page } = await open(t, { gadget: 'lying', crm, calm: true });
             await settled(page);
-            const rows = () => page.$$eval('.pz-lines > div', list => list.map(row => (row.hidden ? 'hidden' : [...row.querySelectorAll('i > span')].map(block => block.textContent).join('|'))));
-            const room = height => page.evaluate(value => { document.querySelector('#dashboardPuzzle').style.minHeight = value; }, height);
-            const before = await rows();
-            await room('200px');
-            await until('a row is hidden', async () => String(await rows()) !== String(before));
-            await room('');
-            await until('the row is back', async () => (await rows()).filter(row => row === 'hidden').length === before.filter(row => row === 'hidden').length);
-            assert.deepEqual(await rows(), before);
+            /** Gives the page this height itself: the menu of the phone comes a little later and would move the strip once more. */
+            const rowsAt = height => page.evaluate(async value => {
+                document.querySelector('#dashboardPuzzle').style.minHeight = value;
+                for (let frame = 0; frame < 6; frame += 1) await new Promise(requestAnimationFrame);
+                return [...document.querySelectorAll('.pz-lines > div')].map(row => (row.hidden ? 'hidden' : [...row.querySelectorAll('i > span')].map(block => block.textContent).join('|')));
+            }, height);
+            const hidden = rows => rows.filter(row => row === 'hidden').length;
+            const high = await rowsAt('380px');
+            const low = await rowsAt('200px');
+            assert.ok(hidden(low) > hidden(high), `lower: ${low}, higher: ${high}`);
+            assert.deepEqual(await rowsAt('380px'), high);
             assert.deepEqual(await cutsOnAllScreens(page), []);
         });
 

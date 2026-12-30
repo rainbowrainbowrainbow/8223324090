@@ -1,4 +1,4 @@
-/* Suppliers on the page «Склад»: the directory, the card and its form. js/suppliers-page.js, js/supplier-form.js
+/* Suppliers on the page «Склад»: the directory, the card, prices, needs. js/suppliers-page.js, js/supplier-form.js, js/supplier-offers.js, js/procurement-needs.js
    Colours come from css/page-standard.css (--std-*); the windows live inside <main class="page-std"> for that reason. */
 
 .sup {
@@ -148,7 +148,7 @@ body.dark-mode .sup-dialog {
 .sup-line { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; }
 .sup-line dt { color: var(--std-muted); }
 .sup-line dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
-.sup a { color: var(--std-accent); }
+:is(.sup, .sup-dialog) a { color: var(--std-accent); }
 
 .sup-people,
 .sup-items { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -239,7 +239,7 @@ body.dark-mode :is(.sup, .sup-dialog) :is(input, select, textarea) { color-schem
 .sup-checks label,
 .sup-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; }
 .sup-check > span { color: inherit; font-size: 15px; font-weight: 400; }
-:is(.sup, .sup-dialog) input[type="checkbox"] { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--std-accent); }
+:is(.sup, .sup-dialog) :is(input[type="checkbox"], input[type="radio"]) { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--std-accent); }
 
 .sup-more-fields { margin-top: 16px; border-top: 1px solid var(--std-line); }
 .sup-more-fields > summary { min-height: 44px; padding: 12px 0; font-size: 15px; font-weight: 700; line-height: 20px; cursor: pointer; }
@@ -252,11 +252,67 @@ body.dark-mode :is(.sup, .sup-dialog) :is(input, select, textarea) { color-schem
 .sup-error p { margin: 0 0 8px; }
 .sup-error button { margin: 0 8px 8px 0; }
 
+/* ---------- Prices, js/supplier-offers.js ---------- */
+
+.sup-offers { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.sup-offer { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--std-line); border-radius: 12px; overflow-wrap: anywhere; }
+.sup-offer.is-stale { border-color: var(--sup-warn); }
+.sup-offer-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.sup-offer-head .sup-price { max-width: none; font-size: 16px; }
+.sup-unit { color: var(--std-muted); font-size: 13px; font-weight: 400; }
+.sup-offer .sup-actions { margin-top: 6px; }
+.sup-story { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--std-line); }
+
+.sup-picks { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sup-picks button { display: grid; gap: 2px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--std-line); border-radius: 10px; background: transparent; color: var(--std-text); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.sup-picks button:hover { background: var(--std-on); }
+.sup-picks button:focus-visible { outline: 2px solid var(--std-accent); outline-offset: 1px; }
+.sup-picked { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--std-accent); border-radius: 10px; }
+.sup-picked > span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.sup-field > label > span { color: var(--std-muted); font-size: 13px; font-weight: 600; }
+.sup-field > p { margin: 0; }
+.sup-form-about { margin: 0 0 12px; }
+
+/* ---------- Needs and the comparison, js/procurement-needs.js ---------- */
+
+.need-block { margin: 16px 0 20px; }
+.need-block h3 { margin: 0 0 10px; font-size: 16px; font-weight: 700; color: var(--std-text); }
+.need-row { grid-template-columns: minmax(0, 1fr) auto; }
+.need-row .sup-row-state { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; grid-column: 2; }
+.need-dialog { width: min(980px, calc(100vw - 32px)); }
+.need-part { padding: 16px 0; border-top: 1px solid var(--std-line); }
+.need-dialog .sup-chips { margin-bottom: 12px; }
+.need-part h4 { margin: 0 0 10px; font-size: 15px; font-weight: 700; }
+.need-part h5 { margin: 14px 0 8px; font-size: 14px; font-weight: 700; }
+.need-part > p:not(.need-warn) { margin: 0 0 8px; }
+.need-dialog h3:focus { outline: none; }
+.need-part form { margin-top: 14px; }
+.need-warn { margin: 10px 0 0; padding: 8px 12px; border-left: 3px solid var(--sup-warn); color: var(--std-text); overflow-wrap: anywhere; }
+.need-dialog .sup-history { padding-right: 0; padding-left: 0; }
+.need-priority { display: flex; gap: 8px; margin-bottom: 12px; }
+.need-offers { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.need-offer { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--std-line); border-radius: 12px; }
+.need-offer.is-best { border-color: var(--std-accent); box-shadow: inset 0 0 0 1px var(--std-accent); }
+.need-offer header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.need-offer p { margin: 0; }
+.need-total { font-size: 22px; font-weight: 800; line-height: 1.2; }
+.need-total .sup-sub { display: block; margin-top: 2px; }
+.need-offer .sup-line { grid-template-columns: 92px minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.need-offer .sup-actions { margin-top: auto; padding-top: 6px; }
+.need-reasons { margin: 0; padding: 0; color: var(--sup-warn); font-size: 13px; font-weight: 600; list-style: none; }
+.need-reasons .is-hard { color: var(--sup-bad); }
+.need-rest { margin-top: 14px; }
+.need-rest summary { min-height: 44px; padding: 12px 0; font-weight: 700; line-height: 20px; cursor: pointer; }
+
 @media (min-width: 1100px) {
     .has-card .sup-layout { grid-template-columns: minmax(300px, 5fr) minmax(0, 8fr); align-items: start; }
     .has-card .sup-row { grid-template-columns: minmax(0, 1fr) auto; }
     .has-card :is(.sup-row-contact, .sup-row-facts) { grid-column: 1 / -1; }
     .has-card .sup-row-state { grid-area: 1 / 2; }
+}
+
+@media (min-width: 900px) {
+    .need-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 0 32px; }
 }
 
 @media (max-width: 1099px) {
@@ -267,6 +323,7 @@ body.dark-mode :is(.sup, .sup-dialog) :is(input, select, textarea) { color-schem
     .sup-row-state { grid-area: 1 / 2; align-self: start; }
     .sup-row-contact,
     .sup-row-facts { grid-column: 1 / -1; }
+    .need-row .sup-row-state { grid-area: auto / 1 / auto / -1; justify-content: flex-start; }
     .sup-back { position: static; margin: -6px 0 6px -8px; padding: 0 8px; color: var(--std-accent); font-size: 15px; font-weight: 700; }
     .sup-back-phone { display: inline; }
     .sup-back-desk { display: none; }

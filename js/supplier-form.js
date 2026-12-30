@@ -158,13 +158,6 @@
         selectValue(select, chosen, label);
     }
 
-    function openDialog() {
-        const dialog = el('contractorFormModal');
-        if (dialog.open) return;
-        if (typeof dialog.showModal === 'function') dialog.showModal();
-        else dialog.setAttribute('open', '');
-    }
-
     function openContractorForm(id = null) {
         if (!root.syncWarehouseLegacyActions(true).available) return;
         const card = root.Suppliers?.current();
@@ -176,15 +169,13 @@
         el('cf-min-amount-field').hidden = !seesMoney();
         el('cf-verified-note').hidden = editing?.status !== 'verified';
         for (const details of el('contractorForm').querySelectorAll('details')) details.open = false;
-        openDialog();
+        root.Suppliers.openDialog(el('contractorFormModal'));
         el('cf-name').focus();
         void loadPeople();
     }
 
     function reallyClose() {
-        const dialog = el('contractorFormModal');
-        if (typeof dialog.close === 'function') dialog.close();
-        else dialog.removeAttribute('open');
+        root.Suppliers.closeDialog(el('contractorFormModal'));
         editing = null;
     }
 

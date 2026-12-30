@@ -997,7 +997,8 @@
                 </div>
                 <div class="std-actions" data-tab-actions="procurement">
                     <button type="button" id="procurementExportXlsxBtn" onclick="exportProcXlsx()" class="btn-page-secondary">Excel</button>
-                    <button type="button" onclick="openProcForm()" class="btn-page-primary" data-warehouse-legacy-action disabled>+ Новий список</button>
+                    <button type="button" onclick="openProcForm()" class="btn-page-secondary" data-warehouse-legacy-action disabled>Новий список</button>
+                    <button type="button" onclick="ProcurementNeeds.openForm()" class="btn-page-primary" data-warehouse-legacy-action disabled>+ Потреба</button>
                 </div>
                 <div class="std-actions" data-tab-actions="contractors">
                     <button type="button" onclick="openContractorForm()" class="btn-page-primary" data-warehouse-legacy-action disabled>+ Постачальник</button>
@@ -1222,6 +1223,11 @@
 
             <!-- ============ PROCUREMENT TAB ============ -->
             <div id="procurementTab" style="display:none;">
+                <section id="needsBlock" class="sup need-block" aria-labelledby="needsTitle" hidden>
+                    <h3 id="needsTitle">Потреби <span id="needCount" class="sup-sub"></span></h3>
+                    <ul id="needList" class="sup-list" aria-labelledby="needsTitle"></ul>
+                    <div id="needEmpty" class="std-empty" hidden></div>
+                </section>
                 <div class="proc-filters">
                     <select id="procDeptFilter" class="proc-filter-select" onchange="loadProcLists()">
                         <option value="">Всі відділи</option>
@@ -1397,6 +1403,105 @@
                     </footer>
                 </form>
             </dialog>
+
+            <dialog id="offerDialog" class="sup-dialog" aria-labelledby="offerTitle">
+                <form id="offerForm" class="sup-form" novalidate>
+                    <header class="sup-dialog-head">
+                        <h3 id="offerTitle">Нова ціна</h3>
+                        <button type="button" class="sup-close" data-offer-close aria-label="Закрити">×</button>
+                    </header>
+                    <div class="sup-dialog-body">
+                        <p class="sup-sub sup-form-about" id="offerSupplier"></p>
+                        <div class="sup-fields">
+                            <fieldset class="sup-field sup-wide sup-checks" id="of-what"><legend>Що продають</legend>
+                                <label><input type="radio" name="of-kind" value="stock" checked> Товар зі складу</label>
+                                <label><input type="radio" name="of-kind" value="goods"> Інший товар</label>
+                                <label><input type="radio" name="of-kind" value="service"> Послуга</label>
+                            </fieldset>
+                            <div class="sup-field sup-wide" id="of-stock"></div>
+                            <label class="sup-field sup-wide" for="of-title"><span>Назва в постачальника</span><input type="text" id="of-title" maxlength="255" autocomplete="off"></label>
+                            <label class="sup-field" for="of-category" id="of-category-field"><span>Категорія</span><select id="of-category"></select></label>
+                            <label class="sup-field" for="of-unit" id="of-unit-field"><span>Одиниця</span><input type="text" id="of-unit" maxlength="30" placeholder="шт, пара, виклик" autocomplete="off"></label>
+                            <label class="sup-field" for="of-price"><span id="of-price-label">Ціна за одиницю</span><input type="text" id="of-price" inputmode="decimal" maxlength="15" autocomplete="off"></label>
+                            <label class="sup-field" for="of-currency"><span>Валюта</span><select id="of-currency"><option value="UAH">гривня</option><option value="EUR">євро</option><option value="USD">долар</option></select></label>
+                            <label class="sup-field" for="of-delivery"><span>Доставка всього замовлення</span><input type="text" id="of-delivery" inputmode="decimal" maxlength="15" placeholder="0, якщо безкоштовно" autocomplete="off"></label>
+                            <label class="sup-field" for="of-lead"><span>Привезуть за, днів</span><input type="text" id="of-lead" inputmode="numeric" maxlength="4" placeholder="якщо відомо" autocomplete="off"></label>
+                            <label class="sup-field" for="of-min"><span>Мінімальна кількість</span><input type="text" id="of-min" inputmode="numeric" maxlength="7" autocomplete="off"></label>
+                            <label class="sup-field" for="of-pack"><span>В упаковці</span><input type="text" id="of-pack" inputmode="numeric" maxlength="7" autocomplete="off"></label>
+                            <label class="sup-field" for="of-source"><span>Звідки ціна</span><select id="of-source"><option value="">Оберіть</option><option value="price_list">Прайс</option><option value="website">Сайт</option>
+                                <option value="call">Дзвінок</option><option value="chat">Переписка</option><option value="invoice">Рахунок</option><option value="other">Інше</option></select></label>
+                            <label class="sup-field" for="of-checked"><span>Коли перевірено</span><input type="date" id="of-checked"></label>
+                            <label class="sup-field" for="of-url"><span>Посилання на ціну</span><input type="text" id="of-url" inputmode="url" maxlength="600" placeholder="https://" autocomplete="off"></label>
+                            <label class="sup-field" for="of-note"><span>Або хто назвав ціну</span><input type="text" id="of-note" maxlength="500" placeholder="наприклад: Марта, по телефону" autocomplete="off"></label>
+                        </div>
+                        <details class="sup-more-fields" id="of-more"><summary>Наявність, строк дії, комісія й умови</summary>
+                            <div class="sup-fields">
+                                <label class="sup-field" for="of-available"><span>Є в наявності</span><input type="text" id="of-available" inputmode="numeric" maxlength="9" placeholder="якщо відомо" autocomplete="off"></label>
+                                <label class="sup-field" for="of-valid"><span>Ціна діє до</span><input type="date" id="of-valid"></label>
+                                <label class="sup-field" for="of-commission"><span>Комісія, %</span><input type="text" id="of-commission" inputmode="decimal" maxlength="7" autocomplete="off"></label>
+                                <label class="sup-field" for="of-tax"><span>Податок зверху ціни, %</span><input type="text" id="of-tax" inputmode="decimal" maxlength="7" placeholder="порожньо, якщо вже в ціні" autocomplete="off"></label>
+                                <label class="sup-field" for="of-extra"><span>Інші обовʼязкові платежі</span><input type="text" id="of-extra" inputmode="decimal" maxlength="15" autocomplete="off"></label>
+                                <label class="sup-field sup-wide" for="of-terms"><span>Умови й якість</span><textarea id="of-terms" rows="2" maxlength="1000"></textarea></label>
+                            </div>
+                        </details>
+                    </div>
+                    <footer class="sup-dialog-foot">
+                        <div id="offerError" class="sup-error" role="alert" tabindex="-1" hidden></div>
+                        <div class="sup-dialog-actions">
+                            <button type="button" class="btn-page-secondary" data-offer-close>Скасувати</button>
+                            <button type="submit" class="btn-page-primary">Зберегти ціну</button>
+                        </div>
+                    </footer>
+                </form>
+            </dialog>
+
+            <dialog id="needDialog" class="sup-dialog need-dialog" aria-labelledby="needTitle">
+                <div class="sup-form">
+                    <header class="sup-dialog-head">
+                        <h3 id="needTitle" tabindex="-1" autofocus>Потреба</h3>
+                        <button type="button" class="sup-close" data-need-x aria-label="Закрити">×</button>
+                    </header>
+                    <div class="sup-dialog-body" id="needBody" tabindex="-1"></div>
+                </div>
+            </dialog>
+
+            <dialog id="needFormDialog" class="sup-dialog" aria-labelledby="needFormTitle">
+                <form id="needForm" class="sup-form" novalidate>
+                    <header class="sup-dialog-head">
+                        <h3 id="needFormTitle">Нова потреба</h3>
+                        <button type="button" class="sup-close" data-form-close aria-label="Закрити">×</button>
+                    </header>
+                    <div class="sup-dialog-body">
+                        <p id="needFormSource" class="sup-quote" hidden></p>
+                        <div class="sup-fields">
+                            <fieldset class="sup-field sup-wide sup-checks" id="nf-what"><legend>Що потрібно</legend>
+                                <label><input type="radio" name="nf-kind" value="stock" checked> Товар зі складу</label>
+                                <label><input type="radio" name="nf-kind" value="goods"> Товару немає на складі</label>
+                                <label><input type="radio" name="nf-kind" value="service"> Послуга</label>
+                            </fieldset>
+                            <div class="sup-field sup-wide" id="nf-stock"></div>
+                            <div class="sup-wide" id="nf-facts" role="status"></div>
+                            <label class="sup-field sup-wide" for="nf-title" id="nf-title-field"><span>Назва</span><input type="text" id="nf-title" maxlength="255" autocomplete="off"></label>
+                            <label class="sup-field" for="nf-category" id="nf-category-field"><span>Категорія</span><select id="nf-category"></select></label>
+                            <label class="sup-field" for="nf-unit" id="nf-unit-field"><span>Одиниця</span><input type="text" id="nf-unit" maxlength="30" placeholder="шт, пара, виклик" autocomplete="off"></label>
+                            <label class="sup-field" for="nf-quantity"><span>Скільки купити</span><input type="text" id="nf-quantity" inputmode="numeric" maxlength="9" autocomplete="off"></label>
+                            <label class="sup-field" for="nf-day"><span>До якого дня</span><input type="date" id="nf-day"></label>
+                            <label class="sup-field" for="nf-reported"><span>Скільки лишилось, якщо порахували</span><input type="text" id="nf-reported" inputmode="numeric" maxlength="9" autocomplete="off"></label>
+                            <label class="sup-field" for="nf-budget" id="nf-budget-field"><span>Бюджет, ₴</span><input type="text" id="nf-budget" inputmode="decimal" maxlength="15" placeholder="якщо є межа" autocomplete="off"></label>
+                            <label class="sup-field sup-wide" for="nf-requirements"><span>Вимоги</span><textarea id="nf-requirements" rows="2" maxlength="1000" placeholder="розмір, матеріал, що не підходить"></textarea></label>
+                            <label class="sup-field sup-wide" for="nf-note" id="nf-note-field"><span>Коментар</span><input type="text" id="nf-note" maxlength="500" autocomplete="off"></label>
+                            <label class="sup-field sup-wide sup-check" for="nf-urgent"><input type="checkbox" id="nf-urgent"> <span>Терміново</span></label>
+                        </div>
+                    </div>
+                    <footer class="sup-dialog-foot">
+                        <div id="needFormError" class="sup-error" role="alert" tabindex="-1" hidden></div>
+                        <div class="sup-dialog-actions">
+                            <button type="button" class="btn-page-secondary" data-form-close>Скасувати</button>
+                            <button type="submit" class="btn-page-primary">Зберегти</button>
+                        </div>
+                    </footer>
+                </form>
+            </dialog>
         </main>
     </div>
 
@@ -1563,6 +1668,9 @@
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
     <script src="js/suppliers-page.js?v=__APP_VERSION__"></script>
     <script src="js/supplier-form.js?v=__APP_VERSION__"></script>
+    <script src="js/stock-picker.js?v=__APP_VERSION__"></script>
+    <script src="js/supplier-offers.js?v=__APP_VERSION__"></script>
+    <script src="js/procurement-needs.js?v=__APP_VERSION__"></script>
     <script src="js/warehouse-page.js?v=__APP_VERSION__"></script>
     <script src="js/alerts.js?v=__APP_VERSION__"></script>
 <script>

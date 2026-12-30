@@ -1292,6 +1292,8 @@ function switchPageTab(tab, record = null) {
     if (tab === 'procurement') {
         if (procLists.length === 0) loadProcLists();
         loadProcurementKitchenDemand();
+        void window.ProcurementNeeds?.load();
+        if (record) void openProcDetail(Number(record));
     }
     if (tab === 'contractors') window.Suppliers?.show(record);
     if (tab === 'costumes') loadWarehouseCostumes();
@@ -1300,7 +1302,13 @@ function switchPageTab(tab, record = null) {
 function openWarehouseHashTab() {
     const [hash, record] = window.location.hash.slice(1).split('/');
     if (hash === 'stock' || hash === 'procurement' || hash === 'pinata' || hash === 'contractors' || hash === 'costumes') {
+        // «Back» from a need or a purchase closes its window.
+        if (window.ProcurementNeeds?.isOpen()) window.ProcurementNeeds.close({ stay: true });
+        if (!record && currentProcListId) closeProcDetail();
         switchPageTab(hash, record);
+    } else if (hash === 'needs') {
+        switchPageTab('procurement');
+        void window.ProcurementNeeds?.open(record);
     }
 }
 
@@ -1515,6 +1523,8 @@ async function loadProcLists() {
     const data = await apiGetProcurementLists({ department: dept, status: status });
     if (context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
     procLists = data.lists || [];
+    // The place of the empty list may still hold an earlier refusal.
+    document.getElementById('procEmptyState').textContent = dept || status ? 'За цими умовами закупівель немає.' : 'Закупівель ще немає.';
     renderProcLists();
 }
 

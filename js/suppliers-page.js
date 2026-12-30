@@ -18,7 +18,8 @@
     var CHANNELS = { phone: 'телефон', telegram: 'Telegram', mixed: 'будь-як' };
     var EVENTS = {
         'supplier.created': 'Створено картку', 'supplier.edited': 'Змінено картку', 'supplier.verified': 'Перевірено',
-        'supplier.suspended': 'Призупинено', 'supplier.candidate': 'Знято перевірку', 'supplier.archived': 'Перенесено в архів', 'supplier.restored': 'Повернуто з архіву'
+        'supplier.suspended': 'Призупинено', 'supplier.candidate': 'Знято перевірку', 'supplier.archived': 'Перенесено в архів', 'supplier.restored': 'Повернуто з архіву',
+        'offer.added': 'Додано ціну', 'offer.replaced': 'Оновлено ціну', 'offer.withdrawn': 'Прибрано ціну'
     };
     var DETAILS = { name: 'Назва', phone: 'Телефон', telegram: 'Telegram', legalName: 'Юридична назва', companyCode: 'Код' };
     var filters = { q: '', kind: '', status: '', category: '', archived: '' };
@@ -68,6 +69,19 @@
         var tens = count % 100;
         var ones = count % 10;
         return count + ' ' + (tens > 10 && tens < 20 ? many : ones === 1 ? one : ones > 1 && ones < 5 ? few : many);
+    }
+
+    var UNITS = { 'пара': ['пара', 'пари', 'пар'], 'послуга': ['послуга', 'послуги', 'послуг'], 'виклик': ['виклик', 'виклики', 'викликів'], 'набір': ['набір', 'набори', 'наборів'] };
+
+    /** «40 пар», «3 шт»: a count with its unit. */
+    function amount(count, unit) {
+        var forms = UNITS[unit];
+        return forms ? plural(Number(count), forms[0], forms[1], forms[2]) : count + ' ' + (unit || 'шт');
+    }
+
+    /** Today by the clock in Kyiv, YYYY-MM-DD: the day that the server counts by. */
+    function kyivToday(now) {
+        return (now || new Date()).toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
     }
 
     function statusChip(status, label) {
@@ -188,8 +202,10 @@
     function historyHtml(item) {
         return item.history.length ? '<details class="sup-history"><summary>Історія картки</summary><ul class="sup-people">' + item.history.map(function (event) {
             var details = event.details || {};
-            var title = EVENTS[event.event] || details.title || event.event;
-            return '<li>' + esc(title + (details.reason === 'details_changed' ? ': змінились реквізити' : '')) +
+            var title = EVENTS[event.event] || event.event;
+            var price = event.event.indexOf('offer.') === 0 ? [details.title, details.price && (details.previousPrice ? money(details.previousPrice, details.currencyCode) + ' → ' : '') +
+                money(details.price, details.currencyCode)].filter(Boolean).join(', ') : '';
+            return '<li>' + esc(title + (details.reason === 'details_changed' ? ': змінились реквізити' : '')) + (price ? '<span class="sup-sub">' + esc(price) + '</span>' : '') +
                 (details.changes || []).map(function (change) {
                     return '<span class="sup-sub">' + esc((DETAILS[change.field] || change.field) + ': було «' + (change.from || 'порожньо') + '», стало «' + (change.to || 'порожньо') + '»') + '</span>';
                 }).join('') + '<span class="sup-sub">' + esc([event.actor, dayText(event.at)].filter(Boolean).join(', ')) + '</span></li>';
@@ -241,6 +257,18 @@
     function failureText(answer, what) {
         if (answer.data && answer.data.error) return answer.data.error;
         return answer.status === 0 ? 'Немає звʼязку із сервером. ' + what : 'Сервер не відповів як слід. ' + what;
+    }
+
+    function openDialog(dialog) {
+        if (dialog.open) return;
+        if (typeof dialog.showModal === 'function') dialog.showModal();
+        else dialog.setAttribute('open', '');
+    }
+
+    function closeDialog(dialog) {
+        if (!dialog.open && !dialog.hasAttribute('open')) return;
+        if (typeof dialog.close === 'function') dialog.close();
+        else dialog.removeAttribute('open');
     }
 
     // ---------- Directory ----------
@@ -521,7 +549,7 @@
     }
 
     return {
-        cardHtml: cardHtml, dayText: dayText, esc: esc, failureText: failureText, forget: forget, goTo: goTo, load: load, money: money, openCard: openCard, plural: plural,
+        amount: amount, cardHtml: cardHtml, closeDialog: closeDialog, dayText: dayText, esc: esc, kyivToday: kyivToday, openDialog: openDialog, failureText: failureText, forget: forget, goTo: goTo, load: load, money: money, openCard: openCard, plural: plural,
         request: request, rowHtml: rowHtml, show: show, showCard: showCard,
         categories: function () { return categories; }, current: function () { return card; }, rights: function () { return rights; }
     };

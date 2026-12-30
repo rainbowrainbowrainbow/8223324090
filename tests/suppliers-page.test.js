@@ -9,20 +9,7 @@ const test = require('node:test');
 const { JSDOM } = require('jsdom');
 
 const Suppliers = require('../js/suppliers-page');
-const html = fs.readFileSync(path.join(__dirname, '../warehouse.html'), 'utf8');
-const scripts = ['suppliers-page.js', 'supplier-form.js'].map(name => fs.readFileSync(path.join(__dirname, '../js', name), 'utf8'));
-
-const NOBODY = { canEdit: false, canVerify: false, canSeePrices: false };
-const BOSS = { canEdit: true, canVerify: true, canSeePrices: true };
-const EVIL = '<img src=x onerror=alert(1)>"\'';
-
-function supplier(extra = {}) {
-    return {
-        id: 7, name: 'Лінія догляду', categoryLabel: 'Витратні матеріали', goods: true, services: false, isActive: true, isPreferred: false, status: 'candidate',
-        statusLabel: 'Не перевірено', phone: '+380 00 000 02 01', telegramUsername: 'synthetic_care', responsible: null, verification: {}, contacts: [], documents: [],
-        stockItems: [], purchases: [], ratings: [], history: [], revision: 'r1', ...extra
-    };
-}
+const { BOSS, EVIL, NOBODY, assertNoMarkup, openPage, supplier } = require('./helpers/suppliers-page');
 
 test('exact prices, days and numbers read the Ukrainian way', () => {
     const plain = text => text.replace(/\u00a0/g, ' ');
@@ -48,11 +35,7 @@ test('nothing that people typed becomes markup', () => {
         purchases: [{ id: 1, title: EVIL, status: 'draft', ordered: 1, received: 0 }], ratings: [{ comment: EVIL, by: EVIL, at: '2031-05-12' }],
         history: [{ event: 'supplier.edited', actor: EVIL, at: '2031-05-12', details: { changes: [{ field: 'phone', from: EVIL, to: EVIL }] } }]
     });
-    for (const markup of [Suppliers.rowHtml(card), Suppliers.cardHtml(card, BOSS)]) {
-        const { document } = new JSDOM(markup).window;
-        assert.equal(document.querySelectorAll('img, script').length, 0);
-        assert.equal(Array.from(document.querySelectorAll('*')).filter(item => Array.from(item.attributes).some(attribute => attribute.name.startsWith('on'))).length, 0);
-    }
+    for (const markup of [Suppliers.rowHtml(card), Suppliers.cardHtml(card, BOSS)]) assertNoMarkup(markup);
 });
 
 test('the card offers only what the person may do', () => {
@@ -76,31 +59,6 @@ test('the history says what has changed, a person who left is not offered as res
     assert.doesNotMatch(text({ responsible: { id: 3, name: 'Синтетична Особа', works: true } }), /Більше не працює/);
 });
 
-/** The page with a fake server: `answers(url, options)` returns `{ status, body }` or a promise of it. */
-function openPage(t, answers, { available = true } = {}) {
-    const dom = new JSDOM(html.replace(/<script[\s\S]*?<\/script>/g, ''), { url: 'https://crm.test/warehouse#contractors', runScripts: 'outside-only' });
-    const w = dom.window;
-    t.after(() => w.close());
-    const state = { available, context: 'park', calls: [], notices: [] };
-    w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-    w.HTMLDialogElement.prototype.close = function () { this.open = false; };
-    Object.assign(w, {
-        getAuthHeaders: () => ({}), handleAuthError: () => false, canAccess: () => true, loadWarehouseContractors: async () => {}, openProcDetail: () => {},
-        showNotification: (text, kind) => state.notices.push([kind, text]), customConfirm: async () => true,
-        getLegacyBusinessSurfaceAvailability: () => ({ available: state.available, message: state.available ? null : 'Доступ ще перевіряємо.' }),
-        getLegacyBusinessSurfaceContextKey: () => state.context + state.available,
-        syncWarehouseLegacyActions: () => ({ available: state.available }),
-        apiNetworkFetch: async (url, options = {}) => {
-            state.calls.push([options.method || 'GET', url, options.body ? JSON.parse(options.body) : null]);
-            const answer = await answers(url, options);
-            return { ok: answer.status < 400, status: answer.status, json: async () => answer.body };
-        }
-    });
-    for (const script of scripts) w.eval(script);
-    w.document.getElementById('contractorsTab').style.display = '';
-    const settle = () => new Promise(done => setTimeout(done, 20));
-    return { w, state, settle, el: id => w.document.getElementById(id) };
-}
 const directory = (names, extra = {}) => ({
     status: 200, body: { success: true, suppliers: names.map((name, index) => supplier({ id: index + 1, name })), total: names.length, nextOffset: null, categories: { general: 'Загальні' }, rights: BOSS, ...extra }
 });

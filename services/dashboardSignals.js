@@ -77,6 +77,8 @@ const DASHBOARD_WIDGET_REGISTRY = Object.freeze([
     { type: 'my_schedule', icon: '🕐', title: 'Мій графік', defaultSize: 'standard' },
     { type: 'team_online', icon: '👥', title: 'Команда онлайн', defaultSize: 'standard' },
     { type: 'staff_today', icon: '👷', title: 'Хто на зміні', defaultSize: 'standard' },
+    // Reads the HR journal as is (js/dashboard-widgets/people.js). Presence in the CRM and the plan of shifts are other cards.
+    { type: 'attendance_today', icon: '🕘', title: 'Прихід на роботу', defaultSize: 'standard' },
     { type: 'alerts', icon: '🔔', title: 'Сповіщення', defaultSize: 'standard' },
     { type: 'event_risk_summary', icon: '⚠️', title: 'Ризики подій', defaultSize: 'standard' },
     { type: 'exceptions', icon: '🚨', title: 'Що потребує уваги', defaultSize: 'standard' },

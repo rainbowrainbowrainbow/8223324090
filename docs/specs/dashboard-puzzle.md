@@ -30,10 +30,21 @@ The look is chosen by the owner from three concepts; until then only the parts t
 - A set holds only names and places of cards. Every number comes from its own address with its own right.
 - A card whose right was taken away stays in its place and says «Немає доступу». It is not offered in the catalogue.
 
+## Data of the cards
+
+- Three different questions, three cards: «Команда онлайн» (activity in the CRM), «Хто на зміні» (plan of shifts),
+  «Прихід на роботу» (marks in the HR journal, `GET /api/hr/today`, right `hr.today.view`). Nothing is matched by a name.
+- «Прихід на роботу» counts the marks against those who should be here by now. A shift that has not begun is not a missing mark.
+  Personal details of the HR answer are dropped before anything is kept.
+- «Команда онлайн» counts everybody online, also those beyond the limit of the list.
+- Four different answers of a card: nothing for today, no right, this business does not keep such data, the source failed.
+  A failure offers a retry and never shows a number.
+
 ## Not done
 
 New page rights, new calculations, changes in HR, links between journals by a name, an incident centre.
 
 ## Checks
 
-`npm run test:integration:dashboard-pages` (disposable database), `node --test tests/dashboard-pages.test.js`.
+`npm run test:integration:dashboard-pages` (disposable database), `node --test tests/dashboard-pages.test.js
+tests/dashboard-attendance.test.js tests/dashboard-widgets-ui.test.js`.

@@ -77,6 +77,15 @@
         };
     }
 
+    // «No right» and «this business does not keep such data» are different answers (D-04).
+    async function refusalState(response) {
+        let code = '';
+        try {
+            code = String((await response.json())?.code || '');
+        } catch {}
+        return /_not_migrated$|^business_module_/.test(code) ? 'unavailable' : 'denied';
+    }
+
     function request(type, context = requestContext(type)) {
         const pending = requests.get(context.key);
         if (pending) return pending;
@@ -86,6 +95,7 @@
             : global.fetch(context.url, { headers });
         const source = DW.registry.source?.(type);
         const pendingRequest = transport.then(async response => {
+            const refusal = response.status === 403 ? await refusalState(response) : null;
             let result = response.ok ? await response.json().catch(() => ({ success: false, error: 'Invalid JSON' })) : null;
             // Source widgets read another API as is; wrap its answer in the widget envelope.
             if (source && result && result.success !== false) {
@@ -95,7 +105,7 @@
                     result = { success: false, error: err?.message || 'Невідомий формат відповіді' };
                 }
             }
-            return { ok: response.ok, status: response.status, result, requestKey: context.key };
+            return { ok: response.ok, status: response.status, refusal, result, requestKey: context.key };
         }).finally(() => {
             if (requests.get(context.key) === pendingRequest) {
                 requests.delete(context.key);
@@ -172,7 +182,8 @@
 
     /**
      * Headless load: fetches (or reuses) the payload of one widget without rendering.
-     * Resolves to { skipped } | { cached, data } | { stale } | { denied } | { error } | { success, data }.
+     * Resolves to { skipped } | { cached, data } | { stale } | { denied, state } | { error } | { success, data }.
+     * `state` of a refusal is 'denied' (no right) or 'unavailable' (this business does not keep such data).
      */
     async function loadWidget(type, options = {}) {
         if (!type || !DW.registry.isKnown(type) || !DW.registry.isAvailable(type)) return { skipped: true };
@@ -184,7 +195,7 @@
             if (!isCurrentRequest(type, response.requestKey)) return { stale: true };
             if (response.status === 403 || response.status === 401) {
                 storeFailure(type, 'Джерело недоступне з поточними правами', { denied: true });
-                return { denied: true };
+                return { denied: true, state: response.refusal || 'denied' };
             }
             if (!response.ok) throw new Error('HTTP ' + response.status);
             const result = response.result || {};

@@ -179,6 +179,7 @@ const DashboardPage = (() => {
         leads_new: '/sales-funnel',
         funnel: '/sales-funnel',
         hr_overview: 'hr.staff.view',
+        attendance_today: 'hr.today.view',
         day_timeline: '/',
         afisha_today: '/afisha'
     });
@@ -1342,7 +1343,7 @@ const DashboardPage = (() => {
             renderDayOrientation();
             return { staleData: true };
         }
-        renderWidgetState(type, options.denied ? 'denied' : 'error', targetContainer, { message });
+        renderWidgetState(type, options.state || (options.denied ? 'denied' : 'error'), targetContainer, { message });
         renderDayOrientation();
         return { staleData: false };
     }
@@ -1418,6 +1419,9 @@ const DashboardPage = (() => {
         try {
             const response = await requestWidgetData(type, requestContext);
             if (!isCurrentWidgetRequest(type, response.requestKey)) return { stale: true };
+            if (response.refusal === 'unavailable') {
+                return renderWidgetFailure(type, container, response.requestKey, null, { denied: true, state: 'unavailable', message: 'Цей бізнес ще не веде ці дані в CRM.' });
+            }
             if (response.status === 403 || response.status === 401) {
                 return renderWidgetFailure(type, container, response.requestKey, new Error('Недоступно для поточної ролі'), { denied: true });
             }

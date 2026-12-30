@@ -29,6 +29,7 @@ const SOURCE_LABELS = Object.freeze({
     finance: 'Фінанси',
     birthday_calls: 'Дзвінки до дня народження',
     automation: 'Автоматизація',
+    agent_work: 'AI-агент',
     manual: 'Створено вручну'
 });
 
@@ -63,7 +64,7 @@ function taskSourceSummary(task = {}) {
         : safeSourceHref(type, id, context);
     return {
         type: type || 'manual',
-        label: SOURCE_LABELS[type] || module || type || 'Джерело задачі',
+        label: SOURCE_LABELS[type] || SOURCE_LABELS[module] || module || type || 'Джерело задачі',
         id,
         module,
         surface,

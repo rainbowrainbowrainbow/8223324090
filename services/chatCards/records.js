@@ -165,6 +165,7 @@ async function viewRecord(db, user, card, events) {
     if (card.kind === 'cleaning') return require('./cleaning').viewCleaning(db, user, card, events);
     if (card.kind === 'request') return require('./requests').viewRequest(db, user, card);
     if (card.kind === 'event_feedback') return require('./eventFeedback').viewFeedback(db, user, card, events);
+    if (card.kind === 'agent_work') return require('../agentWork/groupCard').viewAgentWork(db, user, card);
     const type = RECORDS[card.kind];
     const record = type && await type.load(db, card.record_id);
     if (!record) return CLOSED;

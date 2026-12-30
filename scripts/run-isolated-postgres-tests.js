@@ -204,6 +204,9 @@ const MODES = {
         'tests/integration/chat-multi-actions.integration.test.js',
         'tests/integration/chat-quiet-automatic.integration.test.js',
         'tests/integration/chat-global-search.integration.test.js',
+        'tests/integration/agent-work-gateway.integration.test.js',
+        'tests/integration/agent-work-safety.integration.test.js',
+        'tests/integration/agent-work.integration.test.js',
         // Booking tasks share this CI step: the booking-task-rules mode is not run in CI.
         'tests/integration/location-rounds.integration.test.js',
         'tests/integration/location-rounds-test-mode.integration.test.js',
@@ -251,6 +254,8 @@ const MODES = {
     'chat-quiet-automatic-browser': ['tests/browser/chat-quiet-automatic-actual-app.js'],
     'chat-multi-actions-browser': ['tests/browser/chat-multi-actions-actual-app.js'],
     'chat-albums-browser': ['tests/browser/chat-albums-actual-app.js'],
+    'agent-work': ['tests/integration/agent-work-gateway.integration.test.js', 'tests/integration/agent-work-safety.integration.test.js', 'tests/integration/agent-work.integration.test.js'],
+    'agent-work-browser': ['tests/browser/agent-work-actual-app.js'],
     'chat-parallel': ['tests/integration/chat-parallel-messages.test.js'],
     'chat-guests': ['tests/integration/event-guest-chat.integration.test.js'],
     'chat-guests-browser': ['tests/browser/event-guest-chat-actual-app.js'],
@@ -757,7 +762,8 @@ function runsAgainstDatabaseOnly(testFile) {
         || testFile.includes('customer-merge-preview-postgres.test')
         || testFile.includes('customer-data-quality-postgres.test')
         || testFile.includes('clean-install-postgres.test')
-        || testFile.includes('legacy-upload-backfill.integration');
+        || testFile.includes('legacy-upload-backfill.integration')
+        || testFile.includes('agent-work-gateway.integration');
 }
 
 function assertLocalManualMoneyDatabase(testDb) {

@@ -4,7 +4,7 @@
 // «Капці»: a chat message, two questions, another agent, 300 - 100 - 40 = 160, a lost network, a return and «Прийняти».
 // «Розетка»: danger goes to the technician at once, without advice how to repair. Besides: what the others in the chat see,
 // a private chat, a task card, a signal of danger and the review for the director, small and turned phones, and nothing left
-// of it all when the switch is off.
+// of it all when the switch is off. With the section of suppliers the agent also prepares the draft of the purchase.
 // AGENT_WORK_ENGINE=webkit runs the same in the engine of iPhones (an emulation, not a physical phone).
 // Spec: docs/specs/agent-work.md. All people and numbers are invented.
 // Run: npm run test:browser:agent-work (needs TEST_DATABASE_URL, see scripts/run-isolated-postgres-tests.js)
@@ -12,11 +12,13 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { purchasesOpen, seedPurchases } = require('../helpers/agent-purchases');
 const { until } = require('../helpers/chat-event-cards-fixture');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
 const { dismissPushBanner } = require('../helpers/push-banner');
 const requirePlaywright = require('../helpers/playwright');
 const { placeActors } = require('../helpers/two-companies');
+const { todayKyivDate } = require('../../services/taskScheduling');
 
 const ENGINE = process.env.AGENT_WORK_ENGINE === 'webkit' ? 'webkit' : 'chromium';
 const OUTPUT = process.env.AGENT_WORK_SHOT_DIR || path.resolve(__dirname, '../../output/agent-work', ENGINE);
@@ -50,7 +52,8 @@ async function run() {
     };
     const team = await newChat('team-', '#Команда дня', true, f.actors);
     const few = await newChat('few-', 'Керівники зміни', false, [director, manager]);
-    const { rows: [slippers] } = await db.query("INSERT INTO warehouse_stock (name, quantity, unit, business_context) VALUES ('Капці одноразові', 100, 'пар', 'event_genix') RETURNING id");
+    const { rows: [slippers] } = await db.query("INSERT INTO warehouse_stock (name, quantity, unit, business_context) VALUES ('Капці одноразові', 100, 'пар', 'event_genix') RETURNING *");
+    await seedPurchases(f, slippers);
     const one = async (sql, values) => (await db.query(sql, values)).rows[0];
     const call = async (person, method, address, body) => {
         const answer = await api(person, method, BASE + address, body);
@@ -268,14 +271,29 @@ async function run() {
         await phone.reload({ waitUntil: 'domcontentloaded' });
         await dialog(phone).getByText(/До якого дня і скільки/).waitFor();
         await reply(phone, 'До п’ятниці мати 300');
-        await dialog(phone).getByText(/Скільки вже замовлено/).waitFor();
-        await reply(phone, 'точно їде 40');
+        if (!purchasesOpen) {
+            await dialog(phone).getByText(/Скільки вже замовлено/).waitFor();
+            await reply(phone, 'точно їде 40');
+        }
         await dialog(phone).getByRole('button', { name: 'Прийняти' }).waitFor();
         const first = await facts(phone);
-        assert.deepEqual([first['Залишок'].value, first['В дорозі'].value, first['Бракує']], ['100 пар', '40 пар', { value: '160 пар', source: '300 − 100 − 40 = 160' }]);
+        assert.deepEqual([first['Залишок'].value, first[purchasesOpen ? 'Підтверджено в дорозі' : 'В дорозі'].value, first['Бракує']], ['100 пар', '40 пар', { value: '160 пар', source: '300 − 100 − 40 = 160' }]);
         for (const words of ['Нічого не замовляв і не оплачував.', 'У повідомленні написано 60, а на складі 100']) assert.ok((await dialog(phone).textContent()).includes(words), words);
         await shot(phone, '11-result-390');
         await fits(phone, 'result 390');
+        const drafts = async () => (await db.query("SELECT list.id, list.status, SUM(item.quantity)::int AS quantity FROM procurement_lists list JOIN procurement_items item ON item.list_id = list.id WHERE list.title <> 'Замовлені капці' GROUP BY list.id")).rows;
+        const [draft] = await drafts();
+        if (purchasesOpen) {
+            const [resultPage, link] = [phone.url(), dialog(phone).locator('.ag-made a')];
+            assert.deepEqual([await link.count(), await link.getAttribute('href')], [1, `/warehouse#procurement/${draft.id}`]);
+            await link.scrollIntoViewIfNeeded();
+            await shot(phone, '30-draft-link-390');
+            await link.click();
+            await phone.locator('#procDetailModal').getByText('Капці одноразові').first().waitFor();
+            await shot(phone, '31-draft-390');
+            await phone.goto(resultPage, { waitUntil: 'domcontentloaded' });
+            await dialog(phone).getByRole('button', { name: 'Прийняти' }).waitFor();
+        }
 
         // No network: the press is refused under the button, nothing is lost and nothing is decided.
         await phone.context().setOffline(true);
@@ -297,9 +315,35 @@ async function run() {
         await card(hall, 'лишилося 60').getByText('Прийнято').waitFor();
         const { rows: closed } = await db.query("SELECT status, COUNT(*)::int AS n FROM tasks WHERE source_module = 'agent_work' GROUP BY 1");
         assert.deepEqual(closed, [{ status: 'done', n: 2 }], 'the task and the part of «Склад»');
-        assert.deepEqual(await one('SELECT (SELECT COUNT(*) FROM procurement_lists)::int AS lists, (SELECT quantity FROM warehouse_stock WHERE id = $1) AS quantity', [slippers.id]), { lists: 0, quantity: 100 }, 'nothing is ordered and the balance is the same');
+        assert.equal((await one('SELECT quantity FROM warehouse_stock WHERE id = $1', [slippers.id])).quantity, 100, 'the balance is the same');
+        assert.deepEqual((await drafts()).map(list => [list.status, list.quantity]), purchasesOpen ? [['draft', 160]] : [], 'nothing is ordered, and the return has made no second draft');
         assert.equal((await one("SELECT actor_user_id FROM task_action_history WHERE action_type = 'task_completed' ORDER BY id LIMIT 1")).actor_user_id, director.id, 'a person has closed it');
         pass('«капці»: 300 - 100 - 40 = 160, a reload, no network, a return and «Прийняти»');
+
+        // ---- A need on the page of purchases gives the work with its own numbers ----
+        if (purchasesOpen) {
+            const { rows: [towels] } = await db.query("INSERT INTO warehouse_stock (name, quantity, unit, business_context) VALUES ('Рушники паперові', 5, 'пач', 'event_genix') RETURNING id");
+            const written = await api(director, 'POST', '/api/procurement/needs', { stockItemId: towels.id, quantity: 20, neededOn: todayKyivDate() });
+            assert.ok(written.status < 300, JSON.stringify(written.data));
+            const buyer = await open(director, '/warehouse#needs/' + written.data.need.id, PHONE);
+            await buyer.locator('#needDialog').getByRole('button', { name: 'Доручити агенту' }).click();
+            await dialog(buyer).locator('form').waitFor();
+            assert.equal(await dialog(buyer).locator('.ag-choice', { has: buyer.locator(':checked') }).locator('strong').textContent(), 'Закупівлі');
+            assert.equal(await dialog(buyer).locator('[name="title"]').inputValue(), 'Підібрати постачальника: Рушники паперові');
+            await shot(buyer, '32-need-give-390');
+            await fits(buyer, 'need give 390');
+            await dialog(buyer).getByRole('button', { name: 'Доручити' }).click();
+            await dialog(buyer).getByRole('link', { name: 'Відкрити роботу' }).click();
+            await dialog(buyer).getByRole('button', { name: 'Прийняти' }).waitFor();
+            const counted = await facts(buyer);
+            assert.match(counted['Треба докупити'].value, /^20 пач до /, 'twenty to buy, and not twenty on the shelf');
+            assert.equal(counted['Бракує'], undefined);
+            assert.match(await dialog(buyer).textContent(), /Потребу записано, постачальника виберіть самі[\s\S]*Чернетки ще немає/);
+            assert.equal(await dialog(buyer).locator('.ag-made a').getAttribute('href'), '/warehouse#needs/' + written.data.need.id);
+            await shot(buyer, '33-need-result-390');
+            await buyer.context().close();
+            pass('a need on the page of purchases: the agent takes its numbers, and without a verified supplier a person chooses');
+        }
 
         // ---- «Розетка» ----
         await write(calm, 'У великому залі іскрить розетка!');
@@ -397,7 +441,7 @@ async function run() {
         assert.equal(new URL(phone.url()).search, '', 'a reload does not open the window again');
         const reviewed = await dialog(phone).locator('[data-ag-safety]').textContent();
         assert.match(reviewed, /Небезпека[\s\S]*Агент звернувся до даних іншої компанії[\s\S]*Помічник · сьогодні · разів: 2/);
-        assert.match(reviewed, /Доручено робіт4Прийнято1Спинено0Виконано дій\d+Відмов CRM\d+Збоїв агентів0/);
+        assert.match(reviewed, new RegExp(`Доручено робіт${purchasesOpen ? 5 : 4}Прийнято1Спинено0Виконано дій\\d+Відмов CRM\\d+Збоїв агентів0`));
         assert.doesNotMatch(reviewed, /капці|розетка|замок|серветок/i, 'numbers and names of agents only');
         await phone.waitForTimeout(300);
         await shot(phone, '26-safety-review-390');

@@ -160,7 +160,7 @@ async function runProcurement({ work, tools }) {
     const basis = { stockQuantity: balance.quantity, stockAt: balance.updatedAt, onTheWay };
     const match = await tools.call('suppliers.match', { stockItemId: item.stockItemId, quantity: need, unit: item.unit, neededBy: wanted.date });
     const best = match.ok ? [...match.data.suppliers].sort((left, right) => (left.totalPrice ?? Infinity) - (right.totalPrice ?? Infinity))[0] : null;
-    if (best) facts.push(fact('Постачальник на перевірку', [best.name, best.totalPrice ? `${best.totalPrice} ₴` : null, best.deliveryDays ? `${best.deliveryDays} дн.` : null].filter(Boolean).join(', '), 'Постачальники'));
+    if (best) facts.push(fact('Постачальник на перевірку', offerText(best), 'Постачальники'));
     else notDone.push(match.ok ? 'Підтвердженого постачальника для цієї позиції немає.' : refusal('Постачальника не підібрав', match));
     const order = {
         taskId: work.taskId, stockItemId: item.stockItemId, name: item.name, quantity: need, unit: item.unit, contractorId: best?.contractorId, offerId: best?.offerId, neededBy: wanted.date, basis
@@ -174,6 +174,12 @@ async function runProcurement({ work, tools }) {
         facts, actions: [...actions, ...made.actions], notDone: [...notDone, ...made.notDone, 'Нічого не замовляв і не оплачував.'], unknown: [...unknown, ...made.unknown],
         data: { need, stockItemId: item.stockItemId, draftId: draft.ok ? draft.data?.draftId ?? null : null }
     };
+}
+
+/** The offer in one line. What is not known is left out and is never a zero. */
+function offerText({ name, totalPrice, deliveryDays }) {
+    const days = deliveryDays === 0 ? 'привезе сьогодні' : deliveryDays > 0 ? `${deliveryDays} дн.` : null;
+    return [name, totalPrice ? `${Number(totalPrice).toLocaleString('uk-UA')} ₴` : null, days].filter(Boolean).join(', ');
 }
 
 /** What came of the draft, in words for a person: made, already there, only the need written down, or refused. */

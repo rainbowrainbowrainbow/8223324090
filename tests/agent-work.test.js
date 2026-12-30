@@ -120,6 +120,7 @@ test('the report says what really came of the draft: made, already there, only a
     const made = await reportFor({ ok: true, data: { draftId: 41, duplicateOf: null, quantity: 210 } });
     assert.deepEqual([made.order.params.contractorId, made.order.params.offerId, made.order.params.quantity], [6, 60, 200]);
     assert.match(made.report.summary, /треба докупити 200 пар.*Чернетка готова\.$/);
+    assert.equal(made.report.facts.find(item => item.label === 'Постачальник на перевірку').value.replace(/\s/g, ' '), 'Лінія, 5 320 ₴, 2 дн.');
     assert.ok(made.report.actions.includes('Підготував чернетку закупівлі на 210 пар. Це цілими пакованнями.'));
 
     const twice = (await reportFor({ ok: true, data: { draftId: 41, duplicateOf: 41, quantity: 180 } })).report;

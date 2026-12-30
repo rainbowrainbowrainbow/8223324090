@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { WebSocket } = require('ws');
+const { purchasesOpen, seedPurchases } = require('../helpers/agent-purchases');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
 const { placeActors } = require('../helpers/two-companies');
 const { pause, until } = require('../helpers/chat-event-cards-fixture');
@@ -59,7 +60,8 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
 
     const everyone = [director, accountant, waiter, animator, technician, manager];
     const team = await newChat(everyone, 'Synthetic team', { open: true });
-    const { rows: [slippers] } = await db.query("INSERT INTO warehouse_stock (name, quantity, unit, business_context) VALUES ('Капці одноразові', 100, 'пар', 'event_genix') RETURNING id");
+    const { rows: [slippers] } = await db.query("INSERT INTO warehouse_stock (name, quantity, unit, business_context) VALUES ('Капці одноразові', 100, 'пар', 'event_genix') RETURNING *");
+    await seedPurchases(f, slippers);
 
     await t.test('off: no address answers, nothing is stored, the chat is as before', async () => {
         for (const person of everyone) {
@@ -121,19 +123,25 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         assert.equal((await api(foreigner, 'GET', `${BASE}/delegations/${slippersWork}`, undefined, 'dar')).status, 404);
 
         await answer(director, asked, 'До п’ятниці мати 300');
-        // Purchases of the park are closed for people now, so the agent asks and does not take zero.
-        const more = await until(async () => { const now = await work(director, slippersWork); return now.question && now.question.id !== asked.question.id && now; }, 'the second question');
-        assert.match(more.question.text, /Скільки вже замовлено/);
-        assert.deepEqual(more.steps.map(step => [step.agentName, step.state]), [['Склад', 'ready_for_review']]);
-        await answer(director, more, 'точно їде 40');
+        if (!purchasesOpen) {
+            // Purchases of the park are closed for people, so the agent asks and does not take zero.
+            const more = await until(async () => { const now = await work(director, slippersWork); return now.question && now.question.id !== asked.question.id && now; }, 'the second question');
+            assert.match(more.question.text, /Скільки вже замовлено/);
+            await answer(director, more, 'точно їде 40');
+        }
         const ready = await reach(director, slippersWork, 'ready_for_review');
-        assert.deepEqual([factOf(ready, 'Залишок'), factOf(ready, 'В дорозі'), factOf(ready, 'Бракує')], ['100 пар', '40 пар', '160 пар']);
+        assert.deepEqual(ready.steps.map(step => [step.agentName, step.state]), [['Склад', 'ready_for_review']]);
+        assert.deepEqual([factOf(ready, 'Залишок'), factOf(ready, purchasesOpen ? 'Підтверджено в дорозі' : 'В дорозі'), factOf(ready, 'Бракує')], ['100 пар', '40 пар', '160 пар']);
         assert.equal(ready.reports[0].facts.find(fact => fact.label === 'Бракує').source, '300 − 100 − 40 = 160');
         assert.match(ready.reports[0].summary, /докупити 160 пар/);
         assert.ok(ready.reports[0].unknown.some(line => /написано 60, а на складі 100/.test(line)), noun(ready.reports[0].unknown));
         assert.ok(ready.reports[0].notDone.includes('Нічого не замовляв і не оплачував.'));
-        const { rows: [counts] } = await db.query("SELECT (SELECT COUNT(*) FROM procurement_lists)::int AS lists, (SELECT quantity FROM warehouse_stock WHERE id = $1) AS quantity, (SELECT COUNT(*) FROM tasks WHERE source_module = 'agent_work')::int AS tasks", [slippers.id]);
-        assert.deepEqual(counts, { lists: 0, quantity: 100, tasks: 2 }, 'one task, one part of the other agent, and nothing else has changed');
+        const { rows: [counts] } = await db.query("SELECT (SELECT quantity FROM warehouse_stock WHERE id = $1) AS quantity, (SELECT COUNT(*) FROM tasks WHERE source_module = 'agent_work')::int AS tasks", [slippers.id]);
+        assert.deepEqual(counts, { quantity: 100, tasks: 2 }, 'one task, one part of the other agent, and the balance is the same');
+        const drafts = (await db.query("SELECT list.id, list.status, SUM(item.quantity)::int AS quantity FROM procurement_lists list JOIN procurement_items item ON item.list_id = list.id WHERE list.title <> 'Замовлені капці' GROUP BY list.id")).rows;
+        // A draft is all that an agent may leave on the page of purchases; the work links to it by the receipt of the CRM.
+        assert.deepEqual(drafts.map(row => [row.status, row.quantity]), purchasesOpen ? [['draft', 160]] : []);
+        assert.deepEqual(ready.made.map(item => item.url), drafts.map(row => `/warehouse#procurement/${row.id}`));
     });
 
     await t.test('the group sees that work goes on, and nothing about the task', async () => {
@@ -161,6 +169,11 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         await decide(director, { decision: 'return', comment: 'Треба мати 250', version: before.version });
         const again = await until(async () => { const now = await work(director, slippersWork); return now.round === 2 && now.state === 'ready_for_review' && now; }, 'the second report');
         assert.equal(factOf(again, 'Бракує'), '110 пар', 'the same task, the new wish of the person');
+        if (purchasesOpen) {
+            assert.match(again.reports[0].summary, /Закупівля вже є: №\d+\.$/, 'the draft is not made twice and not changed behind the back of a person');
+            assert.ok(again.reports[0].unknown.some(line => /зараз 160 пар, а бракує 110/.test(line)), noun(again.reports[0].unknown));
+            assert.equal((await db.query("SELECT COUNT(*)::int AS n FROM procurement_lists WHERE status = 'draft'")).rows[0].n, 1);
+        }
         assert.deepEqual(again.reports.map(item => [item.round, item.decision, item.comment]), [[2, null, null], [1, 'returned', 'Треба мати 250']]);
         assert.equal((await db.query('SELECT status FROM tasks WHERE id = $1', [again.task.id])).rows[0].status, 'todo');
         await decide(director, { decision: 'accept', version: again.version });
@@ -267,7 +280,7 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         assert.ok(items.length > 10 && items.some(item => item.action === 'Бачити залишки на складі'));
         assert.ok(!noun(items).includes('капці') && !noun(items).includes('іскрить'));
         const denied = (await call(director, 'GET', '/audit?only=deny')).items;
-        assert.ok(denied.length && denied.every(item => item.decision === 'deny'), 'the closed page «Закупівлі» is in the journal');
+        assert.ok(denied.every(item => item.decision === 'deny') && (purchasesOpen || denied.length), 'a closed page «Закупівлі» is in the journal');
         assert.equal((await api(manager, 'GET', BASE + '/audit')).status, 403);
     });
 

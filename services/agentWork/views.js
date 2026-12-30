@@ -7,6 +7,7 @@
  */
 const { taskUrl } = require('../../js/task-links');
 const approvals = require('./approvals');
+const { placeOf } = require('./approvalPlaces');
 const { isManager, listAgents, loadAgent, requirePerson, whyUnavailable } = require('./agents');
 const { EVENT_LABELS } = require('./audit');
 const { readsSourceChat } = require('./closedChat');
@@ -128,7 +129,7 @@ async function openWork(db, { user, businessContext, id }) {
         reports: reads ? reports.rows.map(reportView) : [],
         events: events.rows.map(row => ({ name: row.name, label: EVENT_LABELS[row.name] || 'Подія', at: row.created_at, by: row.actor_name })),
         can: {
-            decide: reads && work.state === 'ready_for_review' && !work.parent_id && (roles.responsible || roles.manager),
+            decide: reads && work.state === 'ready_for_review' && !work.parent_id && (roles.responsible || roles.manager || (roles.initiator && Number((await whoDecides(db, work))?.id) === Number(person.id))),
             stop: open, retry: work.state === 'failed' && Boolean(agent) && !whyUnavailable(agent), reassign: work.state === 'failed' && !work.parent_id
         }
     };
@@ -146,15 +147,18 @@ function approvalView(person, row, reads) {
 }
 
 const APPROVAL_LABELS = Object.freeze({ open: 'Чекає погодження', approved: 'Погоджено', rejected: 'Відхилено', used: 'Погоджено й виконано', expired: 'Час минув', withdrawn: 'Скасовано' });
+// In the order people read them: PostgreSQL does not keep the order of the fields.
 const FACT_LABELS = Object.freeze({
-    supplierId: 'Постачальник №', supplier: 'Постачальник', supplierName: 'Постачальник', contractorId: 'Постачальник №', amount: 'Сума', currency: 'Валюта', quantity: 'Кількість', unit: 'Одиниця', name: 'Що', item: 'Що',
-    deadline: 'Строк', neededBy: 'Потрібно до', budget: 'Бюджет', version: 'Версія', recipient: 'Кому', text: 'Текст', reason: 'Причина', url: 'Посилання', basket: 'Кошик', items: 'Кошик', deliveryPrice: 'Доставка', totalPrice: 'Разом', unitPrice: 'Ціна'
+    name: 'Що', item: 'Що', supplierName: 'Постачальник', supplier: 'Постачальник', supplierId: 'Постачальник №', contractorId: 'Постачальник №', items: 'Кошик', basket: 'Кошик', quantity: 'Кількість', unit: 'Одиниця',
+    unitPrice: 'Ціна', deliveryPrice: 'Доставка', amount: 'Сума', totalPrice: 'Разом', currency: 'Валюта', budget: 'Бюджет', neededBy: 'Потрібно до', deadline: 'Строк', recipient: 'Кому', text: 'Текст', reason: 'Причина', url: 'Посилання', version: 'Версія'
 });
+const FACT_ORDER = Object.keys(FACT_LABELS);
+const placeInOrder = key => { const at = FACT_ORDER.indexOf(key); return at < 0 ? FACT_ORDER.length : at; };
 /** Everything the decision depends on is shown, also a field this list does not know: nobody approves what they were not told. */
 function factLines(facts) {
     const words = value => (value === null || value === undefined ? 'невідомо' : Array.isArray(value) ? value.map(words).join('; ') : typeof value === 'object' ? Object.entries(value).map(([key, item]) => `${FACT_LABELS[key] || key}: ${words(item)}`).join(', ')
         : typeof value === 'boolean' ? (value ? 'так' : 'ні') : String(value));
-    return Object.entries(facts || {}).map(([key, value]) => ({ label: FACT_LABELS[key] || key, value: words(value).slice(0, 1000) }));
+    return Object.entries(facts || {}).sort(([left], [right]) => placeInOrder(left) - placeInOrder(right)).map(([key, value]) => ({ label: FACT_LABELS[key] || key, value: words(value).slice(0, 1000) }));
 }
 
 /** Where the work began. The words of a message are read again now: deleted or closed for this person, they are gone here too. */
@@ -165,6 +169,8 @@ async function sourceView(db, person, work) {
     const link = new URLSearchParams({ channelId: message.channel_id, messageId: message.id, seq: message.seq, ...(message.thread_root_id ? { threadRootId: message.thread_root_id } : {}) });
     return { kind: 'chat_message', author: message.author_name, channel: message.channel_name, text: String(message.content || '').slice(0, 600), at: message.created_at, url: `/chat?${link}` };
 }
+
+const nameOf = async (db, userId) => (userId ? (await db.query("SELECT COALESCE(NULLIF(name, ''), username) AS name FROM users WHERE id = $1", [userId])).rows[0]?.name || null : null);
 
 /** «Потребує моєї уваги»: what waits for this very person, the most urgent first. One line per piece of work. */
 async function attention(db, { user, businessContext }) {
@@ -192,33 +198,44 @@ async function attention(db, { user, businessContext }) {
         }
     }
     for (const approval of await approvals.listOpen(db, { user: person, businessContext })) {
+        const place = approval.delegationId ? null : placeOf(approval);
+        if (place) {
+            items.set(`section:${approval.id}`, { type: 'section', id: `section:${approval.id}`, task: null, title: approval.title, facts: factLines(approval.facts),
+                button: place.button, url: place.url, by: await nameOf(db, approval.requestedByUserId), waitingSince: approval.createdAt });
+            continue;
+        }
         const work = approval.delegationId ? await loadWork(db, approval.delegationId, businessContext) : null;
-        if (!work || (approval.level === 'responsible' && !await readsWork(db, person, work))) continue;
+        // Only the one whose «yes» counts now: after the task has gone to somebody else the old question is nobody's.
+        if (!work || (approval.level === 'responsible' && (Number(await approverOf(db, work)) !== Number(person.id) || !await readsWork(db, person, work)))) continue;
         // A holder of the right decides about the action, also when the task itself is closed for them.
         const task = await seenTask(db, person, businessContext, work.task_id);
         const item = { type: 'approval', approval: { id: approval.id, title: approval.title, facts: factLines(approval.facts), factsHash: approval.factsHash, expiresAt: approval.expiresAt, canDecide: true }, waitingSince: approval.createdAt };
         items.set(work.id, { ...line(person, work), ...(task ? {} : { task: null, url: null }), ...item });
     }
     const order = { urgent: 0, high: 1, normal: 2, low: 3 };
-    const kinds = { approval: 0, question: 1, failed: 2, review: 3 };
+    const kinds = { approval: 0, section: 0, question: 1, failed: 2, review: 3 };
     const list = [...items.values()].sort((left, right) => (right.risk === true) - (left.risk === true) || (order[left.task?.priority] ?? 2) - (order[right.task?.priority] ?? 2)
         || String(left.task?.due || '9').localeCompare(String(right.task?.due || '9')) || kinds[left.type] - kinds[right.type] || new Date(left.waitingSince) - new Date(right.waitingSince));
     return { items: list, halted: settings.halted };
 }
 
 /**
- * Whom a piece of work waits for: the owner of the task; when they left or may not read it, the person who started it. Null means the
- * managers. So nothing waits for nobody, and nobody is asked instead of another. `readers` keeps the people already asked about.
+ * Whom a piece of work waits for, whatever it waits for (an answer, a sensitive step, the acceptance of a report): the person who answers
+ * for the task; when they left or may not read its data, the person who gave the work. Null means the managers. So nothing waits for
+ * nobody, and nobody is asked instead of another. `readers` keeps the people already asked about.
  */
-async function whoDecides(db, work, used, readers = new Map()) {
+async function whoDecides(db, work, used = null, readers = new Map()) {
     const reader = async id => {
         if (!id) return null;
         if (!readers.has(id)) readers.set(id, await loadPerson(db, id, work.business_context));
         const person = readers.get(id);
         return person && usesTasks(person, work.business_context) && can(person, 'agents.use') && await readsWork(db, person, work, used) ? person : null;
     };
-    return await reader(work.responsible_user_id) || (work.state === 'ready_for_review' ? null : await reader(work.initiator_user_id));
+    return await reader(work.responsible_user_id) || await reader(work.initiator_user_id);
 }
+
+/** Whose «yes» a sensitive step needs now. When nobody can read the work, it stays with the person who answers for the task. */
+const approverOf = async (db, work, readers) => (await whoDecides(db, work, null, readers))?.id ?? work.responsible_user_id;
 
 const waitsFor = async (db, person, work, used, readers) => {
     const decides = await whoDecides(db, work, used, readers);
@@ -231,4 +248,4 @@ async function overview(db, { user, businessContext }) {
     return { agents, attention: waiting.items, halted: waiting.halted, work: work.items, next: work.next };
 }
 
-module.exports = { APPROVAL_LABELS, attention, factLines, line, listWork, loadSteps, loadUsedActions, loadWork, openWork, overview, readsWork, whoDecides, workUrl };
+module.exports = { APPROVAL_LABELS, approverOf, attention, factLines, line, listWork, loadSteps, loadUsedActions, loadWork, openWork, overview, readsWork, whoDecides, workUrl };

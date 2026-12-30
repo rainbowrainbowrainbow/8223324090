@@ -45,6 +45,13 @@ async function createAgentWorkDatabase() {
     people.bothDirector = await addPerson('bothDirector', 'director', [park, dar]);
 
     const setRole = (person, role, place = park) => db.query('UPDATE business_memberships SET role = $3 WHERE user_id = $1 AND business_id = $2', [person.id, place.id, role]);
+    /** One department: its manager may give tasks to these people and close them. */
+    const oneDepartment = async (...members) => {
+        for (const person of members) {
+            const staff = await one(`INSERT INTO staff (name, department, position, is_active, company_structure_node_id) VALUES ($1, 'other', 'Synthetic', true, $2) RETURNING id`, [person.name, `node-${members[0].id}`]);
+            await db.query('INSERT INTO employee_profiles (user_id, staff_id, full_name, is_active) VALUES ($1, $2, $3, true)', [person.id, staff.id, person.name]);
+        }
+    };
     let number = 0;
     /** `open` = a chat of the whole team, like «#команда»; any other one is read only by its members. */
     const addChat = async (members, name = 'Synthetic chat', { open = false } = {}) => {
@@ -68,7 +75,7 @@ async function createAgentWorkDatabase() {
         return one('INSERT INTO procurement_items (list_id, warehouse_stock_id, name, quantity, unit) VALUES ($1, $2, $3, $4, $5) RETURNING *', [list.id, stock.id, stock.name, quantity, stock.unit]);
     };
     const close = async () => { await db.end(); await require('../../db').pool.end(); };
-    return { db, one, org, park, dar, people, suffix, addPerson, setRole, addChat, say, addTask, addStock, addPurchase, close };
+    return { db, one, org, park, dar, people, suffix, addPerson, setRole, oneDepartment, addChat, say, addTask, addStock, addPurchase, close };
 }
 
 module.exports = { createAgentWorkDatabase };

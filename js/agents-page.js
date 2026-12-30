@@ -45,7 +45,12 @@
             <div class="ag-actions">${button('approve', approval.id, 'Погодити', { primary: true, extra: hash, busyKey: workId })}${button('reject', approval.id, 'Відхилити', { extra: hash, busyKey: workId })}</div></div>`;
     }
 
+    /** A decision that belongs to another section: everything is shown here, the button leads to its page. */
+    const sectionHtml = item => `<article class="ag-card ag-attention is-approval"><header><span class="ag-kind">${icon('key', 16)}Погодження</span><time>${esc(momentText(item.waitingSince))}</time></header>
+        <h3>${esc(item.title)}</h3>${item.by ? `<p class="ag-by"><span>Просить ${esc(item.by)}</span></p>` : ''}<div class="ag-ask">${factsHtml(item.facts)}<div class="ag-actions"><a class="ag-btn is-primary" href="${esc(item.url)}">${esc(item.button)}</a></div></div></article>`;
+
     function attentionHtml(item) {
+        if (item.type === 'section') return sectionHtml(item);
         const [mark, label] = KINDS[item.type];
         const title = item.task ? `<a class="ag-open" href="${esc(item.url)}" data-ag-action="open" data-id="${item.id}">${esc(item.task.title)}</a>` : '<span>Робота, до якої у вас немає доступу</span>';
         const body = item.type === 'question' ? questionHtml(item.question, item.id)

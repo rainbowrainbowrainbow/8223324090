@@ -36,7 +36,8 @@ async function readsSourceChat(db, person, rootTaskId) {
 }
 
 const wordsOf = text => String(text || '').toLocaleLowerCase('uk').replace(/[’ʼ'`]/g, '').match(/[\p{L}\p{N}]+/gu) || [];
-const runsOf = (words, length) => Array.from({ length: Math.max(words.length - length + 1, 0) }, (_, at) => words.slice(at, at + length).join(' '));
+/** Phrases of so many words. A number written in groups is no phrase: numbersOf compares it. */
+const runsOf = (words, length) => Array.from({ length: Math.max(words.length - length + 1, 0) }, (_, at) => words.slice(at, at + length).join(' ')).filter(run => /\p{L}/u.test(run));
 /** Phones and cards, however they are written; a date is not one of them. */
 const numbersOf = text => (String(text || '').replace(/\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{2,4}/g, ' ').match(/\d(?:[\s().+-]*\d)+/g) || [])
     .map(part => part.replace(/\D/g, '')).filter(digits => digits.length >= NUMBER_DIGITS).map(digits => digits.slice(-NUMBER_DIGITS));

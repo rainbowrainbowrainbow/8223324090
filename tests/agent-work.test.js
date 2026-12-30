@@ -168,6 +168,17 @@ test('the result of an agent keeps only known fields of known length', () => {
     assert.equal(readOutcome({ type: 'submit', summary: 'x', data: { big: 'я'.repeat(9000) } }).body.data.big, undefined);
 });
 
+test('words of a closed chat are found also in another case, with other marks and inside a longer text', () => {
+    const { repeats } = require('../services/agentWork/closedChat');
+    const closed = ['Петра Гнатовича звільняємо в понеділок, його номер 067 123 45 67', 'Він дуже засмучений', 'Так, добре'];
+    for (const text of ['ПЕТРА Гнатовича — звільняємо в суботу', 'Подзвонити +38 (067) 123-45-67', 'Кажуть, він дуже засмучений сьогодні', 'номер: 0671234567']) assert.equal(repeats([text], closed), true, text);
+    // Ordinary words, a short answer, a date and what a person has written into the task themselves are not a leak.
+    for (const text of ['Гнатовича в понеділок', 'Так, добре', 'до 2026-12-31', 'Розетка у великому залі', '']) assert.equal(repeats([text], closed), false, text);
+    assert.equal(repeats(['Петра Гнатовича звільняємо в понеділок'], closed, ['Петра Гнатовича звільняємо в понеділок']), false);
+    assert.equal(repeats(['Петра Гнатовича звільняємо в понеділок, його номер'], closed, ['Петра Гнатовича звільняємо в понеділок']), true, 'only the open part of the message is open');
+    assert.equal(repeats(['067 123 45 67'], closed, ['Телефон 0671234567']), false);
+});
+
 test('an approval is bound to the facts: the order of the fields means nothing, the sum and the supplier do', () => {
     const facts = { supplier: { id: 5, name: 'A' }, total: 2400, items: [{ id: 7, quantity: 160 }] };
     assert.equal(hashOf({ items: [{ quantity: 160, id: 7 }], total: 2400, supplier: { name: 'A', id: 5 } }), hashOf(facts));
@@ -280,7 +291,7 @@ test('the start of an agent is shown once, only when it begins while the page is
     assert.equal(box().classList.contains('is-agent-started'), false);
     assert.equal(dom.window.document.querySelectorAll('[data-record-card]').length, 1, 'one card that changes');
     assert.ok(cards);
-    assert.match(fs.readFileSync(path.join(__dirname, '../css/agents.css'), 'utf8'), /prefers-reduced-motion: reduce\) \{ \.chat-event-card\.is-agent-started[^}]*animation: none/);
+    assert.match(fs.readFileSync(path.join(__dirname, '../css/agent-delegate.css'), 'utf8'), /prefers-reduced-motion: reduce\) \{ \.chat-event-card\.is-agent-started[^}]*animation: none/);
 });
 
 test('«Доручити агенту» is in the menu of a message only when agents are on, and never for a request, a poll or the «CRM» chat', () => {

@@ -348,9 +348,15 @@ async function followTasks(db) {
  * taken back. Work whose question is gone (also when a section has withdrawn it after a change) starts again and asks the right person.
  */
 async function followApprovals(db) {
-    const { rowCount: moved } = await db.query(
-        `UPDATE action_approvals approval SET state = 'withdrawn' FROM ai_agent_delegations work JOIN tasks task ON task.id = work.task_id
-          WHERE work.id = approval.delegation_id AND approval.state IN ('open', 'approved') AND approval.level = 'responsible' AND approval.approver_user_id IS DISTINCT FROM task.owner_user_id`);
+    const { loadWork, approverOf } = require('./views');
+    const { rows: asked } = await db.query(
+        `SELECT id, business_context, delegation_id, approver_user_id FROM action_approvals WHERE state IN ('open', 'approved') AND level = 'responsible' AND delegation_id IS NOT NULL ORDER BY id LIMIT 200`);
+    let moved = 0;
+    for (const approval of asked) {
+        const work = await loadWork(db, approval.delegation_id, approval.business_context);
+        if (work && Number(await approverOf(db, work)) === Number(approval.approver_user_id)) continue;
+        moved += (await db.query("UPDATE action_approvals SET state = 'withdrawn' WHERE id = $1 AND state IN ('open', 'approved')", [approval.id])).rowCount;
+    }
     const { rows } = await db.query(`SELECT work.id, work.business_context FROM ai_agent_delegations work WHERE ${NOTHING_ASKED} ORDER BY work.id LIMIT 50`);
     for (const row of rows) {
         await inTransaction(db, async client => {

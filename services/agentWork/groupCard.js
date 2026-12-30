@@ -8,11 +8,13 @@
 const { taskUrl } = require('../../js/task-links');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
 const { CLOSED_STATES, STATE_LABELS } = require('./constants');
+const { personName } = require('./people');
 
 const KIND = 'agent_work';
 const HIDDEN = Object.freeze({ state: 'hidden' });
 // Older cards are read when somebody opens the chat, but open pages are not told about them.
 const WATCHED_DAYS = 30;
+const WAITING_STATES = ['needs_input', 'ready_for_review', 'failed'];
 
 /** In the transaction of the delegation. A message that already carries another card keeps it. */
 async function postCard(client, { work, message, afterCommit }) {
@@ -25,14 +27,14 @@ async function postCard(client, { work, message, afterCommit }) {
 }
 
 async function viewAgentWork(db, user, card) {
+    const { isManager } = require('./agents');
     const { loadSettings, mayUse } = require('./settings');
     const { seenTask } = require('./taskAccess');
     const settings = await loadSettings(db, DEFAULT_BUSINESS_CONTEXT);
     if (settings.mode === 'off') return HIDDEN;
     const { rows: [work] } = await db.query(
-        `SELECT work.*, agent.name AS agent_name, agent.avatar, agent.owner_user_id, task.owner_user_id AS responsible_user_id, COALESCE(task.visibility, 'team') AS visibility,
-                COALESCE(NULLIF(responsible.name, ''), responsible.username) AS responsible_name
-           FROM ai_agent_delegations work JOIN ai_agents agent ON agent.id = work.agent_id JOIN tasks task ON task.id = work.task_id LEFT JOIN users responsible ON responsible.id = task.owner_user_id
+        `SELECT work.*, agent.name AS agent_name, agent.avatar, agent.owner_user_id, task.owner_user_id AS responsible_user_id, COALESCE(task.visibility, 'team') AS visibility
+           FROM ai_agent_delegations work JOIN ai_agents agent ON agent.id = work.agent_id JOIN tasks task ON task.id = work.task_id
           WHERE work.task_id = $1::int AND work.parent_id IS NULL AND work.business_context = $2 ORDER BY work.id DESC LIMIT 1`, [card.record_id, DEFAULT_BUSINESS_CONTEXT]);
     const task = work && await seenTask(db, user, DEFAULT_BUSINESS_CONTEXT, work.task_id);
     // A private task leaves no trace for the others.
@@ -40,13 +42,17 @@ async function viewAgentWork(db, user, card) {
     const view = { state: work.state, label: STATE_LABELS[work.state], agentName: work.agent_name, avatar: work.avatar, startedAt: work.started_at };
     if (!task) return view;
     const { rolesOf } = require('./decisions');
+    const { loadSteps, whoDecides } = require('./views');
     const part = mayUse(user, settings) && Object.values(rolesOf(user, work)).some(Boolean);
-    const mine = Number(work.responsible_user_id) === Number(user.id);
-    const steps = CLOSED_STATES.includes(work.state) ? [] : (await require('./views').loadSteps(db, [work.root_task_id])).get(work.root_task_id) || [];
+    const steps = CLOSED_STATES.includes(work.state) ? [] : (await loadSteps(db, [work.root_task_id])).get(work.root_task_id) || [];
+    // The same rule as in «Потребує моєї уваги», so the card never names somebody who will not be asked.
+    const waits = WAITING_STATES.includes(work.state);
+    const decides = waits ? await whoDecides(db, work) : null;
+    const mine = waits && part && (decides ? Number(decides.id) === Number(user.id) : isManager(user));
     return {
-        ...view, taskId: work.task_id, waitsFor: ['needs_input', 'ready_for_review', 'failed'].includes(work.state) ? (mine ? 'you' : work.responsible_name) : null,
+        ...view, taskId: work.task_id, waitsFor: mine ? 'you' : decides ? personName(decides) : waits ? 'керівник' : null,
         steps: steps.filter(step => step.state !== 'stopped').map(step => ({ agentName: step.agentName, label: step.stateLabel, state: step.state })),
-        url: part ? `/agents?work=${work.id}` : taskUrl(work.task_id), canAct: part && mine && ['needs_input', 'ready_for_review', 'failed'].includes(work.state)
+        url: part ? `/agents?work=${work.id}` : taskUrl(work.task_id), canAct: mine
     };
 }
 

@@ -884,11 +884,71 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         await refused(decisions.decideWork(db, { ...who(people.waiter), id: work.id, decision: 'accept', version }), 'report_closed');
         const forBoss = await views.openWork(db, { ...who(boss), id: work.id });
         assert.equal(forBoss.reports[0].summary, 'Залишок 321');
-        assert.ok(!(await views.attention(db, who(people.waiter))).items.some(item => item.id === work.id));
-        assert.ok((await views.attention(db, who(people.director))).items.some(item => item.id === work.id && item.type === 'review'), 'then the managers decide');
+        const waitsFor = async person => (await views.attention(db, who(person))).items.some(item => item.id === work.id && item.type === 'review');
+        assert.deepEqual([await waitsFor(people.waiter), await waitsFor(boss), await waitsFor(people.director)], [false, true, false], 'then it waits for the one who gave the work');
+        await f.setRole(boss, 'waiter');
+        assert.deepEqual([await waitsFor(people.waiter), await waitsFor(boss), await waitsFor(people.director)], [false, false, true], 'and when they may not read it either, for the managers');
         await decisions.decideWork(db, { ...who(people.director), id: work.id, decision: 'accept', version });
+        await f.setRole(boss, 'director');
         assert.equal((await one('SELECT status FROM tasks WHERE id = $1', [task.id])).status, 'done');
         await refused(views.openWork(db, { ...who(people.animator), id: work.id }), 'work_not_found');
+    });
+
+    await t.test('work from a closed chat with a responsible person outside it: the one who gave it answers, approves and accepts', async () => {
+        const [boss, outside] = [await f.addPerson('chatBoss', 'manager'), await f.addPerson('chatOutside', 'waiter')];
+        await f.oneDepartment(boss, outside);
+        const chat = await f.addChat([boss, people.otherManager], 'Synthetic few');
+        const said = await f.say(people.otherManager, chat, 'Synthetic words only for these two');
+        const agent = await newAgent(boss, { grants: ['tasks.read', 'chat.read_source'] });
+        await allow(agent, 'orders.place');
+        const work = await give(boss, agent, { source: { kind: 'chat_message', id: said.id }, task: { title: 'Synthetic order', ownerUserId: outside.id } });
+        const order = { supplier: 'Q', amount: 5 };
+        const step = async (person, script) => {
+            await start(async context => { await context.tools.call('chat.read_source'); return script(context); }, { registry: withOrders });
+            const [waiting, others] = [(await views.attention(db, who(person))).items.filter(item => item.id === work.id), (await views.attention(db, who(outside))).items.filter(item => item.id === work.id)];
+            assert.deepEqual([waiting.length, others.length], [1, 0], waiting[0]?.type);
+            return waiting[0];
+        };
+        const asked = await step(boss, () => ({ type: 'question', question: 'Synthetic question' }));
+        await refused(decisions.answerQuestion(db, { ...who(people.otherManager), questionId: asked.question.id, answer: 'x' }), 'work_not_found');
+        await decisions.answerQuestion(db, { ...who(boss), questionId: asked.question.id, answer: 'Так' });
+        const step2 = await step(boss, async ({ tools }) => { const answer = await tools.call('orders.place', order, { key: 'o' }); return answer.waiting ? { type: 'wait_approval' } : report(); });
+        assert.equal(step2.type, 'approval');
+        const approval = await openApproval(work);
+        assert.equal(approval.approver_user_id, boss.id);
+        await dispatcher.checkAgentWork(db);
+        assert.equal((await openApproval(work)).id, approval.id, 'the minute job leaves the question where it is');
+        await refused(press(outside, approval), 'approval_not_found');
+        await press(boss, approval, 'reject');
+        const done = await step(boss, () => report('Synthetic words only for these two, done'));
+        assert.equal(done.type, 'review');
+        const { version } = await workRow(work.id);
+        await refused(decisions.decideWork(db, { ...who(outside), id: work.id, decision: 'accept', version }), 'report_closed');
+        assert.equal((await views.openWork(db, { ...who(boss), id: work.id })).can.decide, true);
+        await decisions.decideWork(db, { ...who(boss), id: work.id, decision: 'accept', version });
+        assert.deepEqual([(await workRow(work.id)).state, (await one('SELECT status FROM tasks WHERE id = $1', [work.taskId])).status], ['accepted', 'done']);
+        // While the responsible person reads everything themselves, the one who gave the work accepts nothing for them.
+        const plain = await give(boss, await newAgent(boss, { grants: ['tasks.read'] }), { task: { title: 'Synthetic plain', ownerUserId: outside.id } });
+        await start(() => report());
+        const ready = await workRow(plain.id);
+        await refused(decisions.decideWork(db, { ...who(boss), id: plain.id, decision: 'accept', version: ready.version }), 'forbidden');
+        await decisions.decideWork(db, { ...who(outside), id: plain.id, decision: 'accept', version: ready.version });
+    });
+
+    await t.test('an approval of another section is shown to its holders and is decided on the page of that section', async () => {
+        const { inTransaction } = require('../../services/agentWork/store');
+        const ask = (actionKey, id) => inTransaction(db, client => approvals.request(client, { businessContext: PARK, actionKey, subject: { type: 'procurement_list', id, version: '1' }, title: 'Synthetic purchase', facts: { supplierName: 'Synthetic supplier', totalPrice: '1200.50' },
+            level: 'permission', permission: 'agents.approve_critical', requestedByUserId: people.accountant.id }));
+        const asked = await ask('procurement.place_order', '41');
+        await ask('procurement.unknown', '42');
+        const seen = async person => (await views.attention(db, who(person))).items.filter(item => item.type === 'section');
+        assert.deepEqual((await seen(people.director)).map(item => [item.title, item.url, item.button, item.by, item.facts.map(fact => fact.value)]),
+            [['Synthetic purchase', '/warehouse#procurement/41', 'Відкрити закупівлю', people.accountant.name, ['Synthetic supplier', '1200.50']]]);
+        for (const person of [people.waiter, people.manager]) assert.deepEqual(await seen(person), [], person.key);
+        await refused(decisions.decideApproval(db, { ...who(people.director), approvalId: asked.id, factsHash: asked.factsHash, decision: 'approve' }), 'approval_not_found');
+        await inTransaction(db, client => approvals.cancelForSubject(client, { businessContext: PARK, subject: { type: 'procurement_list', id: '41' } }));
+        assert.deepEqual(await seen(people.director), []);
+        await db.query("UPDATE action_approvals SET state = 'withdrawn' WHERE action_key = 'procurement.unknown'");
     });
 
     await t.test('the journal keeps every refusal, cannot be changed and holds no words of people', async () => {

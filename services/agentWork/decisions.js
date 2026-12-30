@@ -76,7 +76,7 @@ async function decideApproval(db, { user, businessContext, approvalId, factsHash
         const { rows: [asked] } = await client.query('SELECT level FROM action_approvals WHERE id = $1', [Number(approvalId)]);
         if (asked.level === 'responsible') {
             // The task has gone to somebody else meanwhile: the answer is theirs now.
-            if (!rolesOf(person, work).responsible) throw refuse('approval_not_found', 404, 'Запит на погодження не знайдено.');
+            if (!same(await require('./views').approverOf(client, work), person.id)) throw refuse('approval_not_found', 404, 'Запит на погодження не знайдено.');
             await requireReader(client, person, work);
         }
         const approval = await approvals.decideWithin(client, { user: person, businessContext, approvalId, factsHash, decision, comment });
@@ -121,7 +121,10 @@ async function decideWork(db, { user, businessContext, id, decision, comment, ve
     const afterCommit = [];
     const workId = await inTransaction(db, async client => {
         const { work, roles } = await workFor(client, person, id, businessContext);
-        if (!roles.responsible && !roles.manager) throw refuse('forbidden', 403, 'Приймає роботу відповідальний за задачу або керівник.');
+        // The person who gave the work accepts it only instead of a responsible one who may not read the report.
+        if (!roles.responsible && !roles.manager && !(roles.initiator && same((await require('./views').whoDecides(client, work))?.id, person.id))) {
+            throw refuse('forbidden', 403, 'Приймає роботу відповідальний за задачу або керівник.');
+        }
         if (work.state === 'accepted' && decision === 'accept' && same(work.closed_by_user_id, person.id)) return work.id;
         if (work.state !== 'ready_for_review') throw refuse('not_ready', 409, 'Зараз немає звіту, який можна прийняти. Оновіть сторінку.');
         if (Number(version) !== work.version) throw refuse('changed', 409, 'Звіт змінився. Перегляньте його ще раз.');

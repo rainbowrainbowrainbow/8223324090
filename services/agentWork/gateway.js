@@ -84,14 +84,15 @@ async function settleApproval(client, { action, run, params, resource, principal
     // A critical thing is decided by the holders of a right, a sensitive one by the person who answers for the task at this moment:
     // after the task has gone to somebody else, a «yes» of the person before says nothing.
     const critical = action.risk === 'critical';
-    const audience = critical ? { level: 'permission', permission: action.approval.permission || approvals.CRITICAL_RIGHT } : { level: 'responsible', approverUserId: run.responsible_user_id };
+    const audience = critical ? { level: 'permission', permission: action.approval.permission || approvals.CRITICAL_RIGHT }
+        : { level: 'responsible', approverUserId: await require('./views').approverOf(client, run) };
     // The person reads the facts, and the approval also holds every parameter, so nothing they were not shown can change behind it.
     const { rows: [last] } = await client.query(
         `SELECT id, state, expires_at <= NOW() AS late FROM action_approvals
           WHERE business_context = $1 AND action_key = $2 AND subject_type = $3 AND subject_id = $4 AND delegation_id = $5 AND facts_hash = $6
             AND level = $7 AND approver_user_id IS NOT DISTINCT FROM $8::int
           ORDER BY id DESC LIMIT 1`,
-        [run.business_context, action.key, resource.type, resource.id, run.delegation_id, approvals.factsHash(facts, params), audience.level, critical ? null : run.responsible_user_id]);
+        [run.business_context, action.key, resource.type, resource.id, run.delegation_id, approvals.factsHash(facts, params), audience.level, audience.approverUserId ?? null]);
     if (last?.state === 'approved' && !last.late) {
         await approvals.consume(client, { approvalId: last.id, facts, params, businessContext: run.business_context, actionKey: action.key, approverUserId: audience.approverUserId });
         return { spent: last.id };

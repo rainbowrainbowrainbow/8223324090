@@ -115,9 +115,10 @@ async function createBanquetParties(app, actor) {
 
     const row = async id => (await db.query('SELECT * FROM bookings WHERE id = $1', [id])).rows[0];
     // What a person reads in a booking: all of it but its version, its author and the name that the server gives a banquet.
+    // A column with kopecks comes from the driver as text, so a sum is always compared as a number.
     const meaning = ({ updated_at: _version, created_by: _author, group_name: _name, extra_data: extra, ...columns }) => {
         const saved = extra?.bookingPackage || {};
-        return { ...columns, pinata_mode: columns.pinata_mode || 'none', hosts: columns.hosts || 0, comments: extra?.bookingWorkspace?.comments, tickets: saved.ticketLines || [],
+        return { ...columns, price: Number(columns.price), pinata_mode: columns.pinata_mode || 'none', hosts: columns.hosts || 0, comments: extra?.bookingWorkspace?.comments, tickets: saved.ticketLines || [],
             menu: (saved.menuPositions || []).map(({ title, quantity, unitPrice }) => [title, quantity, unitPrice]),
             events: (saved.serviceEvents || []).map(({ title, time }) => [title, time]) };
     };
@@ -125,7 +126,7 @@ async function createBanquetParties(app, actor) {
         const all = {};
         for (const [key, id] of Object.entries(ids)) all[key] = meaning(await row(id));
         all.money = (await db.query('SELECT booking_id, amount FROM finance_transactions WHERE booking_id = ANY($1) ORDER BY booking_id, id',
-            [Object.values(ids)])).rows;
+            [Object.values(ids)])).rows.map(item => ({ ...item, amount: Number(item.amount) }));
         return all;
     };
     // The old form kept one comment for a whole party and put it into the main booking.

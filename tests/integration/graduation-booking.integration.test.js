@@ -101,7 +101,7 @@ test('a graduation quote becomes one complete booking', { skip: !enabled }, asyn
         assert.equal(booking.notes, 'Домовились про торт о 13:00', 'the note stays');
         assert.match(booking.label, /Випускний/, 'the timeline has a title to show');
         assert.equal(booking.created_by, manager.username);
-        assert.equal(booking.price, 26501);
+        assert.equal(Number(booking.price), 26501);
         const data = booking.extra_data;
         assert.equal(data.quotePrice, 26501.25, 'the exact agreed sum is kept next to the rounded one');
         assert.deepEqual(data.graduationSegments.map(item => [item.title, item.startOffsetMin, item.durationMin]),

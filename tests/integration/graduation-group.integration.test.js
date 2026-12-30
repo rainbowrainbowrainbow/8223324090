@@ -71,7 +71,8 @@ test('an agreed graduation inside a banquet', { skip: !enabled }, async t => {
         date, time: '14:00', lineId: line, room: room.name, roomResourceId: room.id, label: program.name, programName: program.name, programId: program.id,
         programCode: 'QA', category: program.category, duration: program.duration || 60, price: program.price, status: 'confirmed', customerId: customer.id, kidsCount: 15, ...fields
     });
-    const row = async id => (await db.query('SELECT * FROM bookings WHERE id = $1', [id])).rows[0];
+    // A column with kopecks comes from the driver as text, so a sum is always read as a number.
+    const row = async id => (await db.query('SELECT * FROM bookings WHERE id = $1', [id])).rows.map(item => ({ ...item, price: Number(item.price) }))[0];
     // Everything of a booking except its version and the marks of the banquet it belongs to.
     const terms = ({ updated_at: _version, extra_data: extra, ...columns }) => {
         const { banquetGroup: _group, multiActivity: _set, ...rest } = extra || {};

@@ -37,7 +37,8 @@ const MODES = {
         'tests/integration/graduation-quotes.integration.test.js',
         'tests/integration/graduation-roster.integration.test.js',
         'tests/integration/graduation-booking.integration.test.js',
-        'tests/integration/graduation-booking-number.integration.test.js'
+        'tests/integration/graduation-booking-number.integration.test.js',
+        'tests/integration/graduation-group.integration.test.js'
     ],
     'graduation-browser': ['tests/browser/graduation-quote-actual-app.js'],
     'lead-booking-browser': ['tests/browser/lead-booking-handoff.test.js'],
@@ -213,6 +214,7 @@ const MODES = {
         'tests/integration/graduation-roster.integration.test.js',
         'tests/integration/graduation-booking.integration.test.js',
         'tests/integration/graduation-booking-number.integration.test.js',
+        'tests/integration/graduation-group.integration.test.js',
         'tests/integration/booking-shift-owner-postgres.integration.test.js',
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js',

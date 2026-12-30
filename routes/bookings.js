@@ -58,6 +58,7 @@ const {
     banquetSummaryPdfFilename
 } = require('../services/banquetSummaryPdf');
 const { loadBanquetTermsDefaults, snapshotBanquetTermsForBooking } = require('../services/banquetTerms');
+const { graduationCardInput, graduationExtra, moveGraduationExtra } = require('../services/graduationBookingCard');
 const { upsertManagerBookingDeposit, syncDepositEventDate } = require('../services/banquetDeposits');
 const { depositMoneyState } = require('../services/depositMoneyState');
 const { toPostgresDateOnly } = require('../services/postgresDateOnly');
@@ -6101,6 +6102,16 @@ router.post('/:id/linked-atomic', requireAction('edit_booking'), async (req, res
             }
         }
 
+        if (oldMain.category === 'graduation' && oldMain.extra_data && hasMainPatch) {
+            const extra = graduationExtra(oldMain);
+            const place = { date: mainPatch.date, time: mainPatch.time, room: mainPatch.room, roomResourceId: mainPatch.room_resource_id || undefined };
+            if (!moveGraduationExtra(oldMain, extra, place)) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ success: false, error: 'Сегмент виходить за межі дня' });
+            }
+            mainPatch.extra_data = JSON.stringify(extra);
+        }
+
         const savedMainRow = await updateAtomicLinkedBookingFields(client, id, mainPatch, businessContext);
         const savedLinkedRows = [];
         const updatedLinkedRows = [];
@@ -6479,79 +6490,6 @@ router.post('/:id/preliminary', requireAction('edit_booking'), async (req, res) 
     });
 });
 
-// Only fields from the graduation card are accepted. Existing PUT guards, locks,
-// customer scope, version check, history and conflict policy still apply.
-function graduationCardInput(old, patch, user) {
-    const allowed = ['date', 'time', 'kidsCount', 'notes', 'room', 'roomResourceId', 'customerId'];
-    const invalid = error => ({ error, status: 400 });
-    if (old.category !== 'graduation' || old.status === 'cancelled') {
-        return { status: 409, error: 'Стан випускного змінився. Оновіть бронювання.' };
-    }
-    if (!patch || typeof patch !== 'object' || Array.isArray(patch) || !Object.keys(patch).length
-        || Object.keys(patch).some(key => !allowed.includes(key))) return invalid('Перевірте зміни випускного');
-    const has = key => Object.hasOwn(patch, key);
-    if (has('customerId')) {
-        if (!pageCapabilityDecision(user, '/customers', 'GET').allowed) return { status: 403, error: 'Немає доступу до клієнтів' };
-        if (!Number.isSafeInteger(patch.customerId) || patch.customerId < 1) return invalid('Виберіть чинного клієнта');
-    }
-    if (has('kidsCount') && (!Number.isSafeInteger(patch.kidsCount) || patch.kidsCount < 1)) return invalid('Перевірте кількість дітей');
-    if (has('notes') && (typeof patch.notes !== 'string' || patch.notes.length > 2000)) return invalid('Перевірте примітку');
-    if ((has('room') || has('roomResourceId')) && (![patch.room, patch.roomResourceId].every(v => typeof v === 'string' && v.trim()))) {
-        return invalid('Виберіть кімнату з переліку');
-    }
-    if (has('date') && (typeof patch.date !== 'string' || !validateDate(patch.date))) return invalid('Перевірте дату');
-    if (has('time') && (typeof patch.time !== 'string' || !validateTime(patch.time))) return invalid('Перевірте час');
-    const extra = cloneJson(getBookingExtraDataObject({ extraData: old.extra_data }));
-    if (has('date') && Object.hasOwn(extra, 'eventDate')) extra.eventDate = patch.date;
-    if (has('kidsCount')) extra.kidsCount = patch.kidsCount;
-    if (has('notes')) {
-        const workspace = extra.bookingWorkspace || extra.booking_workspace;
-        if (workspace?.comments) {
-            const kitchen = workspace.kitchen || ['kitchen_only', 'event_kitchen'].includes(workspace.scenario);
-            const key = kitchen ? 'kitchen' : workspace.hasEvent !== false && (old.program_id || old.program_name) ? 'activity' : 'internal';
-            workspace.comments[key] = patch.notes || null;
-        }
-    }
-    if (has('time')) {
-        const minutes = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-        const delta = minutes(patch.time) - minutes(old.time);
-        const offset = value => {
-            if (!value || !/^\d{2}:\d{2}/.test(value)) return value;
-            const m = minutes(value) + delta;
-            if (m < 0 || m > 1440) return null;
-            return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0') + value.slice(5);
-        };
-        const timed = [extra, ...['serviceTiming', 'graduationTimelineItems', 'graduationSegments', 'graduationPackageSegments']
-            .flatMap(key => Array.isArray(extra[key]) ? extra[key] : [])];
-        for (const row of timed) {
-            for (const key of ['eventStartTime', 'eventEndTime', 'startTime', 'endTime']) {
-                if (!row?.[key]) continue;
-                const next = offset(row[key]);
-                if (!next) return invalid('Сегмент виходить за межі дня');
-                row[key] = next;
-            }
-        }
-    }
-    if (has('roomResourceId')) {
-        for (const key of ['graduationSegments', 'graduationPackageSegments', 'graduationTimelineItems', 'serviceTiming']) {
-            for (const segment of Array.isArray(extra[key]) ? extra[key] : []) {
-                if (!segment || (segment.bookingId && segment.bookingId !== old.id)) continue;
-                const resource = segment.roomResourceId || segment.room_resource_id;
-                if (resource && resource === old.room_resource_id) {
-                    if (segment.roomResourceId) segment.roomResourceId = patch.roomResourceId;
-                    if (segment.room_resource_id) segment.room_resource_id = patch.roomResourceId;
-                    if (segment.room === old.room) segment.room = patch.room;
-                }
-            }
-        }
-    }
-    return { data: {
-        date: old.date, time: old.time, notes: old.notes, groupName: old.group_name, costume: old.costume,
-        paymentMethod: old.payment_method, ...patch, extraData: extra
-    } };
-}
-
-
 router.put('/:id', requireAction('edit_booking'), async (req, res) => {
     const { id } = req.params;
     const graduationEdit = Object.hasOwn(req.body, 'graduationEdit');
@@ -6573,7 +6511,9 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
     }
     if (graduationEdit) {
         if (!clientUpdatedAtVersion && !clientUpdatedAt) return res.status(409).json({ error: 'Оновіть версію бронювання' });
-        const input = graduationCardInput(old, req.body.graduationEdit, req.user);
+        const input = graduationCardInput(old, req.body.graduationEdit, {
+            canUseCustomers: () => pageCapabilityDecision(req.user, '/customers', 'GET').allowed
+        });
         if (input.error) return res.status(input.status).json({ success: false, error: input.error });
         Object.assign(b, input.data);
     }

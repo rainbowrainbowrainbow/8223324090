@@ -9,6 +9,8 @@ const {
     checkServerDuplicate,
     lockBookingConflictResources,
     mapBookingRow,
+    mapBookingRowWithVersion,
+    minutesToTime,
     normalizeBookingStatus,
     BANQUET_SERVICE_LINE_ID,
     isLineConflictBlockingLine,
@@ -40,6 +42,13 @@ const { BanquetDepositError, upsertManagerBookingDeposit, syncDepositEventDate }
 const { syncBanquetActualMenuTask } = require('./banquetMenuTaskSync');
 const { syncBookingPreparationTasks } = require('./bookingPreparationTaskSync');
 const { announceFirstConfirmation } = require('./bookingFirstConfirmation');
+const {
+    followBanquet,
+    graduationCardInput,
+    isAgreedGraduation,
+    patchedGraduation,
+    splitBanquetPatch
+} = require('./graduationBookingCard');
 const { broadcastBanquetEvent = () => 0 } = require('./websocket');
 const { normalizeCustomerSource } = require('./customerSource');
 const {
@@ -2704,6 +2713,244 @@ async function cancelBookingSetActivity(db, groupId, primaryBookingId, bookingId
         || null;
 }
 
+// ---------- Agreed graduations inside a banquet ----------
+// Their price, guests, kitchen and segments were agreed with the client. A banquet save never calculates them
+// again and never cancels them by leaving them out: they only follow the shared day, room, client and status.
+
+const GRADUATION_CONFLICT_TEXT = {
+    BANQUET_BOOKING_SET_LINE_CONFLICT: 'У цей час ведучий випускного вже зайнятий іншою програмою банкету.',
+    BANQUET_BOOKING_SET_ROOM_CONFLICT: 'Випускний накладається на іншу програму банкету в тій самій кімнаті.',
+    ACTIVITY_LINE_CONFLICT: 'Ведучий випускного вже зайнятий у цей час.',
+    ACTIVITY_ROOM_CONFLICT: 'Кімната випускного вже зайнята в цей час.'
+};
+
+function graduationError(message, code, details = {}, status = 409) {
+    return new BanquetGroupError(message, { status, code, details });
+}
+
+async function withGraduationText(check, bookingId) {
+    try {
+        return await check();
+    } catch (err) {
+        const message = err instanceof BanquetGroupError && GRADUATION_CONFLICT_TEXT[err.code];
+        if (!message) throw err;
+        throw graduationError(message, err.code, { ...err.details, graduationBookingId: bookingId }, err.status);
+    }
+}
+
+// The place of a booking: a day, a time, a host line and a room.
+const placeOfRow = row => ({
+    id: row.id, date: row.date, time: row.time, duration: row.duration, lineId: row.line_id,
+    room: row.room, roomResourceId: row.room_resource_id || null
+});
+const placeOfBooking = booking => ({
+    id: booking.id, date: booking.date, time: booking.time, duration: booking.duration, lineId: booking.lineId,
+    room: booking.room, roomResourceId: booking.roomResourceId || null
+});
+
+// A kitchen order may share the room with a program of its banquet. A graduation counts as a program
+// even when guests and a kitchen text are written in it.
+function placeInBanquet(booking) {
+    const kitchen = isKitchenCandidate(booking) || isBanquetServiceLine(booking);
+    return { ...placeOfBooking(booking), ...(kitchen ? { banquetGuests: 0 } : {}) };
+}
+
+function placesClash(left, right) {
+    try {
+        assertBookingSetPairwiseConflicts([left, right]);
+        return false;
+    } catch (err) {
+        if (err instanceof BanquetGroupError) return true;
+        throw err;
+    }
+}
+
+function samePlace(left, right) {
+    return ['date', 'time', 'lineId', 'room', 'roomResourceId'].every(key => String(left[key] ?? '').trim() === String(right[key] ?? '').trim())
+        && Number(left.duration || 0) === Number(right.duration || 0);
+}
+
+function agreedPrimaryPatch(row, input, customerId) {
+    const { shared, refused } = splitBanquetPatch(mapBookingRow(row), input);
+    if (refused.length) {
+        throw graduationError(
+            'Ціну, час, гостей і кухню випускного вже погоджено, форма банкету їх не змінює. Оновіть сторінку й відкрийте картку випускного.',
+            'BANQUET_GRADUATION_OWN_CARD_REQUIRED',
+            { bookingId: row.id, fields: refused }
+        );
+    }
+    const patch = {};
+    const date = String(shared.date || '').slice(0, 10);
+    if (date && date !== row.date) {
+        if (!validateDate(date)) throw graduationError('Перевірте дату', 'INVALID_ACTIVITY_DATE', { bookingId: row.id }, 400);
+        patch.date = date;
+    }
+    const room = normalizeActivityText(shared.room, 100);
+    const roomResourceId = cleanId(shared.roomResourceId ?? shared.room_resource_id);
+    if ((room && room !== row.room) || (roomResourceId && roomResourceId !== row.room_resource_id)) {
+        patch.room = room || row.room;
+        patch.roomResourceId = roomResourceId;
+    }
+    if (customerId && Number(customerId) !== Number(row.customer_id)) patch.customerId = customerId;
+    const saved = normalizeBookingStatus(row.status, 'confirmed');
+    const status = normalizeBookingStatus(shared.status, saved);
+    if (status === 'cancelled') {
+        throw graduationError('Випускний скасовують окремою дією в його картці.', 'BANQUET_PRIMARY_CANCELLATION_REQUIRES_DELETE', { bookingId: row.id });
+    }
+    if (status !== saved) patch.status = status;
+    if (Object.hasOwn(shared, 'notes') && normalizeActivityText(shared.notes, 2000) !== normalizeActivityText(row.notes, 2000)) {
+        patch.notes = normalizeActivityText(shared.notes, 2000);
+    }
+    const groupName = normalizeActivityText(shared.groupName ?? shared.group_name, 200);
+    if (groupName && groupName !== normalizeActivityText(row.group_name, 200)) patch.groupName = groupName;
+    return patch;
+}
+
+// A listed graduation may only name itself and its status. Its other fields belong to its own card.
+function listedGraduationStatus(row, input) {
+    const { shared, refused } = splitBanquetPatch(mapBookingRow(row), input);
+    const saved = mapBookingRow(row);
+    const foreign = Object.keys(shared).filter(key => key !== 'status' && !isDeepStrictEqual(shared[key] ?? null, saved[key] ?? null));
+    if (refused.length || foreign.length) {
+        throw graduationError(
+            'Умови випускного змінюють у його картці, а не у формі банкету. Дані не змінено.',
+            'BANQUET_GRADUATION_OWN_CARD_REQUIRED',
+            { bookingId: row.id, fields: [...refused, ...foreign] }
+        );
+    }
+    const status = shared.status === undefined ? null : normalizeBookingStatus(shared.status, row.status);
+    if (status === 'cancelled') {
+        throw graduationError('Випускний скасовують окремою дією в його картці.', 'BANQUET_BOOKING_SET_CANCELLED_MEMBER', { bookingId: row.id }, 400);
+    }
+    return status;
+}
+
+async function canonicalGraduationRoom(client, row, patch, context) {
+    if (!Object.hasOwn(patch, 'room')) return patch;
+    const place = { ...mapBookingRow(row), date: patch.date || row.date, room: patch.room, roomResourceId: patch.roomResourceId };
+    await canonicalizeBanquetBookingRoom(client, place, context, { allowInactiveResourceId: row.room_resource_id || null });
+    return { ...patch, room: place.room, roomResourceId: place.roomResourceId || null };
+}
+
+// One graduation with its change: the new row, its technical bookings and whether any place moves.
+function planAgreedGraduation(row, patch, technicalRows = []) {
+    const booking = patchedGraduation(row, mapBookingRow(row), patch);
+    if (!booking) {
+        throw graduationError('Сегмент випускного виходить за межі дня.', 'BANQUET_GRADUATION_SEGMENT_OUT_OF_DAY', { bookingId: row.id }, 400);
+    }
+    const moved = !samePlace(placeOfRow(row), placeOfBooking(booking));
+    const children = technicalRows.filter(child => String(child.linked_to || '') === String(row.id) && isActiveBookingRow(child));
+    if (moved && bookingHasTicketSnapshot(row)) {
+        throw graduationError('У цьому випускному є квитки: дату й кімнату змінюють разом із новим розрахунком квитків.',
+            'TICKET_FULL_EDIT_REQUIRED', { bookingId: row.id });
+    }
+    if (moved && children.some(child => child.program_id === 'anim_extra')) {
+        throw graduationError('До випускного додано платного ведучого. Спершу перевірте його час і оплату в картці випускного.',
+            'BANQUET_GRADUATION_EXTRA_HOST', { bookingId: row.id });
+    }
+    const shift = timeToMinutes(booking.time) - timeToMinutes(row.time);
+    return {
+        row,
+        booking,
+        moved,
+        changed: Object.keys(patch).length > 0,
+        children: children.map(child => {
+            const start = timeToMinutes(child.time) + shift;
+            if (Object.hasOwn(patch, 'date') && child.date !== row.date) {
+                throw graduationError('Пов’язаний запис випускного стоїть на інший день. Спершу звірте його дату.',
+                    'BANQUET_GRADUATION_DATE_AMBIGUOUS', { bookingId: row.id, conflictBookingId: child.id });
+            }
+            if (start < 0 || start + Number(child.duration || 0) > 1440) {
+                throw graduationError('Пов’язаний запис випускного виходить за межі дня.', 'BANQUET_GRADUATION_SEGMENT_OUT_OF_DAY', { bookingId: row.id }, 400);
+            }
+            const follows = Object.hasOwn(patch, 'room') && child.room === row.room;
+            return {
+                row: child,
+                place: {
+                    ...placeOfRow(child),
+                    date: Object.hasOwn(patch, 'date') ? booking.date : child.date,
+                    time: shift ? minutesToTime(start) : child.time,
+                    room: follows ? booking.room : child.room,
+                    roomResourceId: follows ? booking.roomResourceId || null : child.room_resource_id || null
+                },
+                status: Object.hasOwn(patch, 'status') && child.status === row.status ? booking.status : child.status
+            };
+        })
+    };
+}
+
+function planFollowingGraduation(row, { from, to, status, technicalRows }) {
+    const { patch, ambiguous } = followBanquet(row, { from, to, status });
+    if (ambiguous) {
+        throw graduationError(
+            `Випускний цього банкету стоїть на інший день (${row.date}). Спершу звірте його дату, тоді переносьте банкет.`,
+            'BANQUET_GRADUATION_DATE_AMBIGUOUS',
+            { bookingId: row.id, currentDate: row.date }
+        );
+    }
+    const plan = planAgreedGraduation(row, patch, technicalRows);
+    if (plan.moved) assertBookingWithinWorkingHoursForBanquetWrite(plan.booking, { existingRow: row });
+    return plan;
+}
+
+// Every place of a graduation, now and as it was saved.
+const graduationPlaces = plan => [
+    { place: placeOfBooking(plan.booking), saved: placeOfRow(plan.row) },
+    ...plan.children.map(child => ({ place: child.place, saved: placeOfRow(child.row) }))
+];
+
+// Old and new places of what moves, for the same ordered locks that every booking save takes.
+const graduationLockPlaces = plans => plans.filter(plan => plan.moved)
+    .flatMap(plan => graduationPlaces(plan).flatMap(({ place, saved }) => [saved, place]));
+
+// `others` are the places of the rest of the banquet, now and as they were saved. An overlap that is already
+// there does not block a change of the note or a move of the whole banquet; a new one does.
+async function assertGraduationPlacesFree(client, plan, others, { context, groupId, primaryBookingId, excludeIds }) {
+    const own = graduationPlaces(plan);
+    const ownIds = new Set(own.map(({ place }) => String(place.id)));
+    await withGraduationText(async () => {
+        for (const mine of own) {
+            for (const other of others) {
+                if (ownIds.has(String(other.place.id || '')) || (other.saved && placesClash(mine.saved, other.saved))) continue;
+                assertBookingSetPairwiseConflicts([mine.place, other.place]);
+            }
+        }
+        if (!plan.moved) return;
+        await assertBookingSetExternalConflicts(client, plan.booking, context, groupId, primaryBookingId, excludeIds);
+        for (const { place } of plan.children) {
+            const busy = await checkServerConflicts(client, place.date, place.lineId, place.time, place.duration || 0, excludeIds, context);
+            if (busy.overlap) {
+                throw graduationError('Другий ведучий випускного вже зайнятий у цей час.', 'BANQUET_GRADUATION_SECOND_HOST_BUSY',
+                    { bookingId: plan.row.id, conflictBookingId: busy.conflictWith?.id || null });
+            }
+        }
+    }, plan.row.id);
+}
+
+async function saveAgreedGraduation(client, { row, booking, children }, context) {
+    const extraData = Object.keys(booking.extraData).length || row.extra_data ? JSON.stringify(booking.extraData) : null;
+    const { rows: [updated] } = await client.query(
+        `UPDATE bookings SET date=$1, time=$2, room=$3, room_resource_id=$4, notes=$5, kids_count=$6, customer_id=$7,
+                status=$8, group_name=$9, extra_data=$10, updated_at=NOW()
+          WHERE id=$11
+            AND ${bookingContextSql('', '$12')}
+          RETURNING *`,
+        [booking.date, booking.time, booking.room, booking.roomResourceId || null, booking.notes, booking.kidsCount,
+            booking.customerId || null, booking.status, booking.groupName, extraData, row.id, context]
+    );
+    if (!updated) throw graduationError('Випускний не знайдено. Оновіть сторінку.', 'BANQUET_ACTIVITY_MEMBER_MISSING', { bookingId: row.id });
+    for (const { row: child, place, status } of children) {
+        if (samePlace(placeOfRow(child), place) && status === child.status) continue;
+        await client.query(
+            `UPDATE bookings SET date=$1, time=$2, room=$3, room_resource_id=$4, status=$5, updated_at=NOW()
+              WHERE id=$6
+                AND ${bookingContextSql('', '$7')}`,
+            [place.date, place.time, place.room, place.roomResourceId, status, child.id, context]
+        );
+    }
+    return updated;
+}
+
 async function persistDerivedBookingSetMetadata(
     db,
     group,
@@ -2737,7 +2984,8 @@ async function persistDerivedBookingSetMetadata(
     for (const bookingId of metadataTargets) {
         const row = rowById.get(String(bookingId));
         if (!row) continue;
-        const extraData = parseExtraData(row);
+        const savedExtraData = parseExtraData(row);
+        const extraData = structuredClone(savedExtraData);
         const activityIndex = orderedActivities.findIndex(item => String(item.id) === String(bookingId));
         if (orderedActivities.length > 1 && activityIndex >= 0) {
             extraData.multiActivity = {
@@ -2763,6 +3011,8 @@ async function persistDerivedBookingSetMetadata(
             source
         };
         delete extraData.banquet_group;
+        // An agreed graduation is opened and saved in its own card: do not age its version for nothing.
+        if (isAgreedGraduation(row) && isDeepStrictEqual(extraData, savedExtraData)) continue;
         await db.query(
             `UPDATE bookings
                 SET extra_data=$1, updated_at=NOW()
@@ -3759,6 +4009,9 @@ async function updateBanquetBookingSet({
             membershipRows.map(row => row.booking_id),
             context
         );
+        const primaryIsAgreed = isAgreedGraduation(primaryRow);
+        const agreedGraduations = new Map([...existingActivityRows].filter(([, row]) => isAgreedGraduation(row)));
+        const listedGraduationStatuses = new Map();
 
         const resolvedCustomerId = await resolveBookingSetPrimaryCustomerId(client, primaryPatch, {
             primaryBooking: primaryRow,
@@ -3806,9 +4059,19 @@ async function updateBanquetBookingSet({
                 seenDesiredIds.add(bookingId);
             }
             return { bookingId, patch: item };
+        }).filter(({ bookingId, patch }) => {
+            const graduation = agreedGraduations.get(String(bookingId));
+            if (!graduation) return true;
+            listedGraduationStatuses.set(String(bookingId), listedGraduationStatus(graduation, patch));
+            return false;
         });
 
-        const primaryBooking = normalizeBookingSetRoot(primaryRow, effectivePrimaryPatch, {
+        const primaryPlan = primaryIsAgreed
+            ? planAgreedGraduation(primaryRow, await canonicalGraduationRoom(
+                client, primaryRow, agreedPrimaryPatch(primaryRow, effectivePrimaryPatch, resolvedCustomerId), context
+            ), technicalRows)
+            : null;
+        const primaryBooking = primaryPlan?.booking || normalizeBookingSetRoot(primaryRow, effectivePrimaryPatch, {
             primaryBooking: customerPrimaryRow,
             group: customerGroup,
             businessContext: context,
@@ -3845,7 +4108,7 @@ async function updateBanquetBookingSet({
             });
         const packageOwnerMenuChanged = bookingSetPatchHasMenuInput(packageOwnerPatch);
 
-        assertBookingSetTechnicalChildrenStable(primaryRow, primaryBooking, technicalRows);
+        if (!primaryPlan) assertBookingSetTechnicalChildrenStable(primaryRow, primaryBooking, technicalRows);
         for (const desired of desiredActivities) {
             assertBookingSetTechnicalChildrenStable(
                 existingActivityRows.get(String(desired.bookingId)) || null,
@@ -3862,7 +4125,8 @@ async function updateBanquetBookingSet({
                 booking: primaryBooking,
                 existingRow: primaryRow,
                 kind: 'primary',
-                isPackageOwner: primaryOwnsPackage
+                isPackageOwner: primaryOwnsPackage,
+                isAgreed: primaryIsAgreed
             },
             ...desiredActivities.map(item => ({
                 booking: item.booking,
@@ -3887,6 +4151,10 @@ async function updateBanquetBookingSet({
                 booking.room = primaryBooking.room;
                 booking.roomResourceId = primaryBooking.roomResourceId || null;
                 booking.customerId = primaryBooking.customerId ?? null;
+            }
+            if (entry.isAgreed) {
+                if (primaryPlan.moved) assertBookingWithinWorkingHoursForBanquetWrite(booking, { existingRow });
+                continue;
             }
             const existingRoomResourceId = existingRow?.room_resource_id || null;
             await canonicalizeBanquetBookingRoom(client, booking, context, {
@@ -3944,7 +4212,7 @@ async function updateBanquetBookingSet({
             }
         }
 
-        const hostPlans = planBookingSetHosts(normalizedEntries, technicalRows);
+        const hostPlans = planBookingSetHosts(normalizedEntries.filter(entry => !entry.isAgreed), technicalRows);
         // A technical host occupies a staff line, not a second room. Its billed
         // interval may be shorter than the activity when programs overlap.
         const hostSlots = hostPlans.filter(({ host }) => host.duration > 0)
@@ -3953,12 +4221,38 @@ async function updateBanquetBookingSet({
             }));
         const reservedSlots = [...normalizedBookings, ...hostSlots];
         assertBookingSetPairwiseConflicts(reservedSlots);
-        await lockBookingConflictResources(client, reservedSlots, context);
+        const graduationPlans = [...agreedGraduations].map(([bookingId, row]) => planFollowingGraduation(row, {
+            from: mapBookingRow(primaryRow),
+            to: primaryBooking,
+            status: listedGraduationStatuses.get(bookingId),
+            technicalRows
+        }));
+        const agreedPlans = [primaryPlan, ...graduationPlans].filter(Boolean);
+        await lockBookingConflictResources(client, [...reservedSlots, ...graduationLockPlaces(agreedPlans)], context);
         const conflictExcludeIds = [
             ...membershipRows.map(row => row.booking_id),
             ...technicalRows.map(row => row.id)
         ];
-        for (const booking of normalizedBookings) {
+        const occupied = [
+            ...normalizedEntries.filter(entry => !entry.isAgreed).map(({ booking, existingRow }) => ({
+                place: placeInBanquet(booking),
+                saved: existingRow && placeInBanquet(mapBookingRow(existingRow))
+            })),
+            ...hostSlots.map(place => {
+                const saved = technicalRows.find(row => place.id && row.id === place.id);
+                return { place, saved: saved && { ...placeOfRow(saved), room: null } };
+            }),
+            ...agreedPlans.flatMap(graduationPlaces)
+        ];
+        for (const plan of agreedPlans) {
+            await assertGraduationPlacesFree(client, plan, occupied, {
+                context,
+                groupId: cleanGroupId,
+                primaryBookingId: cleanPrimaryBookingId,
+                excludeIds: conflictExcludeIds
+            });
+        }
+        for (const booking of primaryPlan ? normalizedBookings.slice(1) : normalizedBookings) {
             await assertBookingSetExternalConflicts(
                 client,
                 booking,
@@ -3969,24 +4263,29 @@ async function updateBanquetBookingSet({
             );
         }
 
-        const updatedPrimaryRow = await updateBookingSetRoot(
-            client,
-            cleanPrimaryBookingId,
-            primaryBooking,
-            context
-        );
+        const updatedPrimaryRow = primaryPlan
+            ? (primaryPlan.changed ? await saveAgreedGraduation(client, primaryPlan, context) : primaryRow)
+            : await updateBookingSetRoot(
+                client,
+                cleanPrimaryBookingId,
+                primaryBooking,
+                context
+            );
         if (!updatedPrimaryRow) {
             throw new BanquetGroupError('Primary booking not found', { status: 409, code: 'PRIMARY_BOOKING_NOT_FOUND' });
         }
-        await cascadeBookingSetTechnicalChildren(client, cleanPrimaryBookingId, primaryBooking, context);
-        await logBanquetHistory(client, context, 'banquet_booking_set_primary_updated', user, {
-            group_id: cleanGroupId,
-            booking_id: cleanPrimaryBookingId,
-            previous: mapBookingRow(primaryRow),
-            updated: mapBookingRow(updatedPrimaryRow)
-        });
+        if (!primaryPlan) await cascadeBookingSetTechnicalChildren(client, cleanPrimaryBookingId, primaryBooking, context);
+        if (!primaryPlan || primaryPlan.changed) {
+            await logBanquetHistory(client, context, 'banquet_booking_set_primary_updated', user, {
+                group_id: cleanGroupId,
+                booking_id: cleanPrimaryBookingId,
+                previous: mapBookingRow(primaryRow),
+                updated: mapBookingRow(updatedPrimaryRow)
+            });
+        }
 
-        const removedActivityIds = existingActivityIds.filter(bookingId => !seenDesiredIds.has(bookingId));
+        const removedActivityIds = existingActivityIds.filter(bookingId => !seenDesiredIds.has(bookingId)
+            && !agreedGraduations.has(bookingId));
         for (const bookingId of removedActivityIds) {
             const cancelledActivityRow = await cancelBookingSetActivity(
                 client,
@@ -4079,6 +4378,19 @@ async function updateBanquetBookingSet({
             savedActivityRows.push(created);
         }
 
+        for (const plan of graduationPlans.filter(item => item.changed)) {
+            const updated = await saveAgreedGraduation(client, plan, context);
+            await syncDepositEventDate(client, plan.row, updated, context);
+            await logBanquetHistory(client, context, 'banquet_group_activity_booking_updated', user, {
+                group_id: cleanGroupId,
+                primary_booking_id: cleanPrimaryBookingId,
+                booking_id: plan.row.id,
+                previous: mapBookingRow(plan.row),
+                updated: mapBookingRow(updated)
+            });
+            savedActivityRows.push(updated);
+        }
+
         let updatedPackageOwnerRow = primaryOwnsPackage ? updatedPrimaryRow : null;
         if (!primaryOwnsPackage) {
             updatedPackageOwnerRow = await updateBookingSetRoot(
@@ -4111,7 +4423,7 @@ async function updateBanquetBookingSet({
         await saveBookingSetHosts(client, hostPlans, context);
         const financeRowsById = new Map(
             [updatedPrimaryRow, updatedPackageOwnerRow, ...savedActivityRows]
-                .filter(Boolean)
+                .filter(row => row && !(primaryPlan && !primaryPlan.changed && row === primaryRow))
                 .map(row => [cleanId(row.id), row])
                 .filter(([bookingId]) => bookingId)
         );
@@ -4121,7 +4433,7 @@ async function updateBanquetBookingSet({
                 .map(row => [cleanId(row.id), row])
         );
         for (const [bookingId, row] of financeRowsById) {
-            if (row.extra_data?.promotion || row.discount_code_id) {
+            if (!isAgreedGraduation(row) && (row.extra_data?.promotion || row.discount_code_id)) {
                 const entry = normalizedEntries.find(item => cleanId(item.existingRow?.id) === bookingId);
                 if (!entry) throw new BanquetGroupError('Перевірте знижку на програму.', { status: 409, code: 'PROMO_SOURCE_MISSING' });
                 await syncOffer(client, row, user, entry.booking, entry.catalogSnapshot, context);
@@ -4201,6 +4513,7 @@ async function updateBanquetBookingSet({
             ticket_booking_id: resolvedOwnerState.ticketBookingId || null,
             activity_booking_ids: savedActivityRows.map(row => row.id),
             cancelled_activity_booking_ids: removedActivityIds,
+            kept_graduation_booking_ids: [...agreedGraduations.keys()],
             activity_ids: derived.activityIds,
             expected_group_updated_at: expectedUpdatedAt,
             updated_group_at: timestampIso(updatedGroup.updated_at)
@@ -4289,6 +4602,7 @@ async function updateBanquetBookingSet({
             packageOwnerBooking: packageOwnerBookingPayload,
             activityBookings: activityBookingPayloads,
             cancelledActivityBookingIds: removedActivityIds,
+            keptGraduationBookingIds: [...agreedGraduations.keys()],
             banquetGroup: snapshot,
             serverVerified: true
         };
@@ -4300,6 +4614,154 @@ async function updateBanquetBookingSet({
                 code: 'BOOKING_ALREADY_IN_GROUP'
             });
         }
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
+// The card of an agreed graduation inside a banquet. Start, children, note and its own room change here,
+// together with its segments and technical bookings. The day and the client belong to the whole banquet.
+async function updateBanquetGraduation({
+    db = defaultPool,
+    groupId,
+    bookingId,
+    graduationEdit,
+    updatedAtVersion = null,
+    updatedAt = null,
+    businessContext = DEFAULT_TIMELINE_CONTEXT,
+    user = null
+} = {}) {
+    const cleanGroupId = cleanId(groupId);
+    const cleanBookingId = cleanId(bookingId);
+    if (!cleanGroupId || !cleanBookingId) throw graduationError('Не вказано банкет або випускний.', 'BANQUET_GRADUATION_ID_REQUIRED', {}, 400);
+    const expected = updatedAtVersion || timestampIso(updatedAt);
+    if (!expected) throw graduationError('Оновіть версію бронювання', 'BANQUET_GRADUATION_VERSION_REQUIRED', { bookingId: cleanBookingId });
+    const context = businessContext || DEFAULT_TIMELINE_CONTEXT;
+    const client = await db.connect();
+    try {
+        await client.query('BEGIN');
+        const group = await getGroupByIdForUpdate(client, cleanGroupId, context);
+        if (!group) throw graduationError('Банкет не знайдено. Оновіть сторінку.', 'BANQUET_GROUP_NOT_FOUND', {}, 404);
+        if (String(group.status || 'active').trim().toLowerCase() !== 'active') {
+            throw graduationError('Банкет уже не активний. Оновіть сторінку.', 'BANQUET_GROUP_INACTIVE', { groupId: cleanGroupId });
+        }
+        // The same order of locks as in the booking set: the primary booking first, then the members by id.
+        const primaryId = cleanId(group.primary_booking_id);
+        const rows = new Map([[primaryId, await getScopedBookingForUpdate(client, primaryId, context)]]);
+        const membershipRows = await getMembershipRowsForUpdate(client, cleanGroupId, context);
+        for (const memberId of [...new Set(membershipRows.map(item => cleanId(item.booking_id)).filter(Boolean))].sort()) {
+            if (!rows.has(memberId)) rows.set(memberId, await getScopedBookingForUpdate(client, memberId, context));
+        }
+        const row = rows.get(cleanBookingId);
+        if (!row || ![...rows.values()].every(Boolean)) {
+            throw graduationError('Склад банкету змінився. Оновіть сторінку.', 'BANQUET_GRADUATION_NOT_IN_GROUP', { bookingId: cleanBookingId });
+        }
+        assertEditableBooking(user, row);
+        if (!isRootBooking(row) || !isActiveBookingRow(row) || !isAgreedGraduation(row)) {
+            throw graduationError('Стан випускного змінився. Оновіть бронювання.', 'BANQUET_GRADUATION_STATE_CHANGED', { bookingId: cleanBookingId });
+        }
+        const current = mapBookingRowWithVersion(row);
+        if (expected !== (updatedAtVersion ? current.updatedAtVersion : timestampIso(row.updated_at))) {
+            throw graduationError('Бронювання було змінено іншим користувачем', 'BANQUET_GRADUATION_VERSION_CONFLICT', { currentData: current });
+        }
+        const input = graduationCardInput(row, graduationEdit, { canUseCustomers: () => true });
+        if (input.error) throw graduationError(input.error, 'BANQUET_GRADUATION_INPUT_INVALID', { bookingId: cleanBookingId }, input.status);
+        const saved = { date: row.date, time: row.time, kidsCount: row.kids_count, notes: row.notes || '', room: row.room, roomResourceId: row.room_resource_id, customerId: row.customer_id };
+        let patch = Object.fromEntries(Object.entries(graduationEdit).filter(([key, value]) => String(value) !== String(saved[key] ?? '')));
+        const shared = ['date', 'customerId', ...(cleanBookingId === primaryId ? ['room', 'roomResourceId'] : [])].filter(key => Object.hasOwn(patch, key));
+        if (shared.length) {
+            throw graduationError(
+                'Дата й клієнт спільні для всього банкету. Змініть їх у формі банкету, випускний піде за нею.',
+                'BANQUET_GRADUATION_SHARED_FIELD',
+                { bookingId: cleanBookingId, fields: shared }
+            );
+        }
+        if (Object.hasOwn(patch, 'room') || Object.hasOwn(patch, 'roomResourceId')) {
+            patch = { ...patch, room: graduationEdit.room, roomResourceId: graduationEdit.roomResourceId };
+        }
+        if (Object.hasOwn(patch, 'notes')) patch.notes = normalizeActivityText(patch.notes, 2000);
+        if (!Object.keys(patch).length) {
+            await client.query('COMMIT');
+            return { success: true, unchanged: true, booking: current, group: mapGroupRow(group), serverVerified: true };
+        }
+
+        const technicalRows = await getTechnicalChildrenForUpdate(client, [...rows.keys()], context);
+        const plan = planAgreedGraduation(row, await canonicalGraduationRoom(client, row, patch, context), technicalRows);
+        if (plan.moved) assertBookingWithinWorkingHoursForBanquetWrite(plan.booking, { existingRow: row });
+        await lockBookingConflictResources(client, graduationLockPlaces([plan]), context);
+        const others = [
+            ...[...rows.values()].filter(item => item.id !== row.id && isActiveBookingRow(item)).map(item => ({
+                place: isAgreedGraduation(item) ? placeOfRow(item) : placeInBanquet(mapBookingRow(item))
+            })),
+            ...technicalRows.filter(item => String(item.linked_to) !== String(row.id) && isActiveBookingRow(item))
+                .map(item => ({ place: { ...placeOfRow(item), room: null } }))
+        ].map(({ place }) => ({ place, saved: place }));
+        await assertGraduationPlacesFree(client, plan, others, {
+            context,
+            groupId: cleanGroupId,
+            primaryBookingId: primaryId,
+            excludeIds: [...rows.keys(), ...technicalRows.map(item => item.id)]
+        });
+
+        const updated = await saveAgreedGraduation(client, plan, context);
+        await syncGroupMenuTask(client, updated, context, user, row);
+        await syncBookingPreparationTasks(client, updated, { businessContext: context, actor: user, previous: row });
+        await syncBookingFinanceInTransaction(client, updated, {
+            businessContext: context,
+            previousBooking: row,
+            createdBy: actorName(user),
+            optional: false,
+            label: 'Banquet graduation finance synchronization'
+        });
+        const { rows: [updatedGroup] } = await client.query(
+            `UPDATE banquet_groups SET updated_at=NOW(), updated_by=$3
+              WHERE id=$1
+                AND ${bookingContextSql('', '$2')}
+              RETURNING *`,
+            [cleanGroupId, context, actorName(user)]
+        );
+        await persistDerivedBookingSetMetadata(client, updatedGroup, context);
+        await logBanquetHistory(client, context, 'banquet_group_activity_booking_updated', user, {
+            group_id: cleanGroupId,
+            primary_booking_id: primaryId,
+            booking_id: cleanBookingId,
+            fields: Object.keys(patch),
+            previous: mapBookingRow(row),
+            updated: mapBookingRow(updated)
+        });
+        const notifications = require('./bookingNotifications');
+        const changes = await notifications.queueChange(client, row, updated, user);
+        const snapshot = await loadBanquetGroupById({ db: client, groupId: cleanGroupId, businessContext: context });
+        const saveResult = mapBookingRowWithVersion(await getScopedBooking(client, cleanBookingId, context));
+        await client.query('COMMIT');
+
+        notifications.notifyBanquet(updated, user, 'edit', changes);
+        const primaryBooking = snapshot?.bookings?.primary || mapBookingRow(rows.get(primaryId));
+        const payload = {
+            groupId: cleanGroupId,
+            primaryBookingId: primaryId,
+            primaryBooking,
+            affectedBookingIds: [...new Set([cleanBookingId, primaryId])],
+            affectedDates: [String(updated.date).slice(0, 10)],
+            cancelledActivityBookingIds: [],
+            operation: 'banquet_graduation_update'
+        };
+        broadcastBanquetEvent('banquet:booking-set-updated', {
+            ...payload,
+            businessContext: context,
+            date: updated.date,
+            updatedAt: snapshot?.group?.updatedAt || null
+        }, null, { visibilityBooking: primaryBooking, extraPayload: payload });
+        return {
+            success: true,
+            booking: saveResult,
+            group: snapshot?.group || mapGroupRow(updatedGroup),
+            banquetGroup: snapshot,
+            serverVerified: true
+        };
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
         throw err;
     } finally {
         client.release();
@@ -5362,6 +5824,7 @@ module.exports = {
     reconcileBanquetGroupForBooking,
     resolveBanquetArrivalBackfillCandidate,
     updateBanquetBookingSet,
+    updateBanquetGraduation,
     updateBanquetGuestArrival,
     validateSingleBookingActivitySetUpdate,
     bookingPackageHasBanquetData,

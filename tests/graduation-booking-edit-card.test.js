@@ -5,15 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+const rules = require('../services/graduationBookingCard');
+
 function editor(allowed = true) {
-    const code = fs.readFileSync(path.join(__dirname, '../routes/bookings.js'), 'utf8');
-    const fn = code.slice(code.indexOf('function graduationCardInput('), code.indexOf("router.put('/:id', requireAction('edit_booking')"));
-    const scope = vm.createContext({
-        cloneJson: structuredClone, getBookingExtraDataObject: row => row.extraData,
-        validateTime: value => /^\d\d:\d\d$/.test(value), validateDate: value => /^\d{4}-\d\d-\d\d$/.test(value),
-        pageCapabilityDecision: () => ({ allowed })
-    });
-    return vm.runInContext(fn + '\ngraduationCardInput', scope);
+    return (old, patch) => rules.graduationCardInput(old, patch, { canUseCustomers: () => allowed });
 }
 function fixture() {
     return { id: 'QA27', date: '2027-05-28', time: '12:07', category: 'graduation', status: 'confirmed',
@@ -64,4 +59,32 @@ test('the booking card names a graduation once and keeps the code of other progr
     assert.equal(title({ label: 'КВ1(60)', programName: 'Квест' }), 'КВ1(60): Квест');
     assert.equal(title({ programCode: 'АН', programName: 'Анімація' }), 'АН: Анімація');
     assert.equal(title({}), 'Бронювання');
+});
+
+test('only a graduation without a catalog program is an agreed one', () => {
+    assert.equal(rules.isAgreedGraduation({ category: 'graduation', program_id: null }), true);
+    assert.equal(rules.isAgreedGraduation({ category: 'graduation', programId: 'grad_disco' }), false);
+    assert.equal(rules.isAgreedGraduation({ category: 'animation', program_id: null }), false);
+});
+test('a graduation follows its banquet only by the day, the common room, a missing client and the status', () => {
+    const from = { date: '2027-05-28', room: 'Зала 1', roomResourceId: 'r1', customerId: 7, status: 'preliminary' };
+    const row = { ...fixture(), status: 'preliminary', customer_id: 7 };
+    const follow = (to, extra = {}, status) => rules.followBanquet({ ...row, ...extra }, { from, to: { ...from, ...to }, status });
+    assert.deepEqual(follow({}), { patch: {} });
+    assert.deepEqual(follow({ date: '2027-05-29' }), { patch: { date: '2027-05-29' } });
+    assert.deepEqual(follow({ date: '2027-05-29' }, { date: '2027-05-30' }), { ambiguous: 'date' });
+    assert.deepEqual(follow({ room: 'Зала 2', roomResourceId: 'r2' }), { patch: { room: 'Зала 2', roomResourceId: 'r2' } });
+    assert.deepEqual(follow({ room: 'Зала 2', roomResourceId: 'r2' }, { room: 'Квест', room_resource_id: 'q' }), { patch: {} });
+    assert.deepEqual(follow({ status: 'confirmed' }), { patch: { status: 'confirmed' } });
+    assert.deepEqual(follow({ status: 'confirmed' }, { status: 'confirmed' }), { patch: {} });
+    assert.deepEqual(follow({}, {}, 'confirmed'), { patch: { status: 'confirmed' } });
+    assert.deepEqual(follow({}, { customer_id: null }), { patch: { customerId: 7 } });
+    assert.deepEqual(follow({}, { customer_id: 9 }), { patch: {} });
+});
+test('the banquet form may repeat saved terms of a graduation but not rewrite them', () => {
+    const saved = { price: 25125, kidsCount: 27, banquetGuests: 31, banquetMenu: null, extraData: { kidsCount: 27 } };
+    assert.deepEqual(rules.splitBanquetPatch(saved, { id: 'QA27', price: '25125', banquet_guests: 31, banquetMenu: '', extraData: { kidsCount: 27 }, notes: 'x' }),
+        { shared: { notes: 'x' }, refused: [] });
+    assert.deepEqual(rules.splitBanquetPatch(saved, { programBasePrice: 2500, banquetGuests: null, menuPositions: [], date: '2027-05-29' }),
+        { shared: { date: '2027-05-29' }, refused: ['programBasePrice', 'banquetGuests', 'menuPositions'] });
 });

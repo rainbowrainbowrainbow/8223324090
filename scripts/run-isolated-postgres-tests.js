@@ -79,6 +79,11 @@ const MODES = {
         'tests/finance-qa-report-scope.test.js',
         'tests/integration/costing-management-postgres.test.js'
     ],
+    'fractional-money': [
+        'tests/integration/fractional-money.integration.test.js',
+        'tests/integration/discount-boundaries.test.js',
+        'tests/integration/promotions.integration.test.js'
+    ],
     'finance-money': ['tests/integration/finance-money-movements.integration.test.js', 'tests/integration/finance-money-qa.integration.test.js', 'tests/finance-qa-report-scope.test.js'],
     'finance-money-browser': ['tests/browser/finance-money-actual-app-browser-smoke.js'],
     attendance: [
@@ -154,7 +159,11 @@ const MODES = {
         'tests/integration/admission-tickets.integration.test.js',
         // Cashier prices share this CI step: the catalog-sale mode is not run in CI.
         'tests/integration/catalog-price-dates.integration.test.js',
-        'tests/integration/product-card-price-schedule.integration.test.js'
+        'tests/integration/product-card-price-schedule.integration.test.js',
+        // Promo codes and kopeck payments share it for the same reason: the fractional-money mode is not run in CI.
+        'tests/integration/fractional-money.integration.test.js',
+        'tests/integration/discount-boundaries.test.js',
+        'tests/integration/promotions.integration.test.js'
     ],
     'education-series': [
         'tests/integration/education-series.integration.test.js',

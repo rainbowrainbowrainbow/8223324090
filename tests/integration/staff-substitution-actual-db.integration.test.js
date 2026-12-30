@@ -918,7 +918,7 @@ test('default services use the migrated schema for an unrelated permanent occupa
         const booked = async id => (await db.query('SELECT * FROM bookings WHERE id=$1', [id])).rows[0];
         assert.equal((await booked(rootId)).line_id, String(animators[0]));
         assert.equal((await booked(rootId)).second_animator, names[1]);
-        assert.equal((await booked(rootId)).price, 650);
+        assert.equal(Number((await booked(rootId)).price), 650);
         assert.equal((await booked(childId)).line_id, String(animators[1]));
         assert.equal((await booked(childId)).linked_to, rootId);
         assert.equal((await booked(childId)).extra_data.timelineIdentity.lineId, String(animators[1]));

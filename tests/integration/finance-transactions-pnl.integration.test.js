@@ -239,11 +239,11 @@ test('finance amount and P&L regressions with migrated disposable PostgreSQL and
    const created=await api('POST','/transactions',{type:'expense',amount:' 00100 ',date:'2099-03-15'});assert.equal(created.status,201);assert.equal(created.body.amount,100);
    const id=created.body.id;
    assert.equal((await api('PUT','/transactions/'+id,{amount:'200'})).status,200);
-   assert.equal((await pool.query('SELECT amount FROM finance_transactions WHERE id=$1',[id])).rows[0].amount,200);
+   assert.equal(Number((await pool.query('SELECT amount FROM finance_transactions WHERE id=$1',[id])).rows[0].amount),200);
    assert.equal((await api('PUT','/transactions/'+id,{description:'Synthetic partial update'})).status,200);
-   const row=(await pool.query('SELECT amount,description FROM finance_transactions WHERE id=$1',[id])).rows[0];assert.equal(row.amount,200);assert.equal(row.description,'Synthetic partial update');
+   const row=(await pool.query('SELECT amount,description FROM finance_transactions WHERE id=$1',[id])).rows[0];assert.equal(Number(row.amount),200);assert.equal(row.description,'Synthetic partial update');
    assert.equal((await api('PUT','/transactions/'+id,{amount:2147483647})).status,200);
-   assert.equal((await pool.query('SELECT amount FROM finance_transactions WHERE id=$1',[id])).rows[0].amount,2147483647);
+   assert.equal(Number((await pool.query('SELECT amount FROM finance_transactions WHERE id=$1',[id])).rows[0].amount),2147483647);
    assert.equal((await api('PUT','/transactions/'+id,{amount:200})).status,200);
   });
   await t.test('recorded payments, a returned deposit and a changed category keep the debt and the received money right', async () => {
@@ -263,7 +263,7 @@ test('finance amount and P&L regressions with migrated disposable PostgreSQL and
     return row ? Number(row.price) - Number(row.collected_amount) : 0;
    };
    const pay = (amount, expectedDebt) => api('POST', '/debts/pay-fixture/mark-paid', { amount, expectedDebt, paymentMethod: 'cash', date: '2001-02-03' });
-   const stored = async () => (await pool.query("SELECT paid_amount,payment_status FROM bookings WHERE id='pay-fixture'")).rows[0];
+   const stored = async () => (await pool.query("SELECT paid_amount::float8 AS paid_amount,payment_status FROM bookings WHERE id='pay-fixture'")).rows[0];
    assert.equal(await debt(), 7900);
    const first = await pay(2500, 7900);
    assert.equal(first.status, 200, JSON.stringify(first.body));

@@ -8,6 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const https = require('node:https');
 const { EventEmitter } = require('node:events');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { DAY, createTwoCompanies } = require('../helpers/two-companies');
 
 const OLD_COMPANIES = ['dar', 'maysternya_doli', 'crm'];
@@ -49,6 +50,37 @@ async function chatsOf(action) {
     const result = await action();
     await settle();
     return { chats: sent.map(item => item.chat), result };
+}
+// The second notice reads the group first, then waits with everything else until the first one has saved the new number.
+async function noticeReadsBeforeTheMove(db, key, old) {
+    const { pool } = require('../../db');
+    const notice = new AsyncLocalStorage();
+    const query = pool.query;
+    let hasRead, reads = 0;
+    const read = new Promise(resolve => { hasRead = resolve; });
+    const send = text => notice.run(text, () => telegram.sendTelegramMessage(PARK_GROUP, text, { company: 'dar', standardNotice: true }));
+    const numberSaved = async () => {
+        for (let i = 0; i < 200; i += 1) {
+            if ((await db.query('SELECT value FROM settings WHERE key = $1', [key])).rows[0].value !== old) return;
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        throw new Error('the new number was not saved');
+    };
+    pool.query = async function (sql, values) {
+        const groups = notice.getStore() === 'second' && Array.isArray(values?.[0]) && values[0].includes(key);
+        const later = groups ? reads++ > 0 : false;
+        if (later) await numberSaved();
+        const result = await query.call(this, sql, values);
+        if (groups && !later) hasRead();
+        return result;
+    };
+    try {
+        const second = send('second');
+        await read;
+        return await Promise.all([send('first'), second]);
+    } finally {
+        pool.query = query;
+    }
 }
 const booking = company => ({ id: `BK-OUT-${company}`, date: DAY, time: '12:00', status: 'confirmed', programName: 'Synthetic',
     label: 'Synthetic', room: 'Synthetic room', businessContext: company, business_context: company, createdBy: 'synthetic', category: 'synthetic' });
@@ -327,6 +359,12 @@ test('the own group of a company takes its standard notices', async t => {
         await db.query("UPDATE settings SET value = $1 WHERE key = 'telegram_directory_company_dar'", [`${OLD}:`]);
         const both = await chatsOf(() => Promise.all([1, 2].map(() => telegram.sendTelegramMessage(PARK_GROUP, 'Synthetic', { company: 'dar', standardNotice: true }))));
         assert.equal(both.chats.filter(chat => chat === NEW).length, 2);
+        // The number is saved right after the second notice has read the old one.
+        await db.query("UPDATE settings SET value = $1 WHERE key = 'telegram_directory_company_dar'", [`${OLD}:`]);
+        const exact = await chatsOf(() => noticeReadsBeforeTheMove(db, 'telegram_directory_company_dar', `${OLD}:`));
+        assert.deepEqual(exact.result.map(answer => answer?.ok), [true, true], JSON.stringify(exact.result));
+        assert.deepEqual(['first', 'second'].map(text => sent.filter(item => item.chat === NEW && JSON.parse(item.body).text === text).length), [1, 1]);
+        assert.deepEqual([...new Set(exact.chats)].sort(), [NEW, OLD].sort(), 'nothing goes to another group');
         const again = await choose('crm', `${OLD}:`);
         assert.equal(again.status, 400);
         assert.match(again.message, /змінив номер/);

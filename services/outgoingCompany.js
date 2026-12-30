@@ -42,8 +42,9 @@ async function isParkGroup(chatId) {
 
 const companyGroupKey = company => `telegram_directory_company_${company}`;
 
-// The groups chosen for the companies of the list. A group of Park never counts as a group of another company.
-async function companyGroups() {
+// The groups chosen for the companies of the list, null when they cannot be read.
+// A group of Park never counts as a group of another company.
+async function readCompanyGroups() {
     try {
         const { rows } = await pool.query('SELECT key, value FROM settings WHERE key = ANY($1)',
             [STANDARD_NOTICE_PAIRS.map(pair => companyGroupKey(pair.company))]);
@@ -55,19 +56,32 @@ async function companyGroups() {
         return groups;
     } catch (err) {
         log.warn('Groups of the companies are not available', { code: err.code });
-        return [];
+        return null;
     }
 }
 
-async function companyGroup(company) {
+async function companyGroups() {
+    return await readCompanyGroups() || [];
+}
+
+async function companyGroup(company, groups = null) {
     if (!STANDARD_NOTICE_PAIRS.some(pair => pair.company === company)) return null;
-    return (await companyGroups()).find(group => group.company === company) || null;
+    return (groups || await companyGroups()).find(group => group.company === company) || null;
+}
+
+/**
+ * The groups for one message. Choosing the group and checking it have to use the same reading: Telegram may give
+ * the group a new number in between, and the check would take the old number for a group of Park.
+ * Null when nothing was read; then the check reads for itself.
+ */
+async function groupsForMessage(chatId, method) {
+    return TEXT_METHODS.test(method) && !isPersonalChat(chatId) ? readCompanyGroups() : null;
 }
 
 // A standard notice meant for a group goes to the own group of the company, when there is one.
-async function ownNoticeGroup({ company, chatId, method, standardNotice }) {
+async function ownNoticeGroup({ company, chatId, method, standardNotice, groups = null }) {
     if (standardNotice !== true || !/^send/.test(method) || isPersonalChat(chatId)) return null;
-    return companyGroup(company);
+    return companyGroup(company, groups);
 }
 
 function groupError(message) {
@@ -136,9 +150,9 @@ async function listCompanyGroups() {
 
 // The bot of Park is added to groups of Park and to the chosen groups of the companies.
 // A company with an own bot owns the other groups of that bot.
-async function chatOwner(chatId, botCompany) {
+async function chatOwner(chatId, botCompany, groups = null) {
     if (isPersonalChat(chatId)) return null;
-    const own = (await companyGroups()).find(group => group.chatId === String(chatId).trim());
+    const own = (groups || await companyGroups()).find(group => group.chatId === String(chatId).trim());
     if (own) return own.company;
     if (!botCompany || botCompany === DEFAULT_BUSINESS_CONTEXT) return DEFAULT_BUSINESS_CONTEXT;
     return await isParkGroup(chatId) ? DEFAULT_BUSINESS_CONTEXT : botCompany;
@@ -157,12 +171,13 @@ function refusal(company) {
  * Null when the message may go, otherwise the answer for the sender.
  * `recipientCompany` names the owner of a personal recipient, for example of a contractor.
  * `standardNotice` marks a notice of the CRM itself, see STANDARD_NOTICE_PAIRS.
+ * `groups` is the reading the group was chosen from, see groupsForMessage.
  */
-async function refuseOtherCompany({ company, chatId, method = 'sendMessage', botCompany = null, recipientCompany = null, standardNotice = false }) {
+async function refuseOtherCompany({ company, chatId, method = 'sendMessage', botCompany = null, recipientCompany = null, standardNotice = false, groups = null }) {
     if (!TEXT_METHODS.test(method)) return null;
-    const owner = recipientCompany || await chatOwner(chatId, botCompany);
+    const owner = recipientCompany || await chatOwner(chatId, botCompany, groups);
     if (!owner || owner === company) return null;
-    const allowed = standardNotice === true && !recipientCompany && sendsStandardNotices(company, owner) && !(await companyGroup(company));
+    const allowed = standardNotice === true && !recipientCompany && sendsStandardNotices(company, owner) && !(await companyGroup(company, groups));
     return allowed ? null : refusal(company);
 }
 
@@ -187,6 +202,6 @@ function ruleWritesToPark(company, actions) {
 }
 
 module.exports = {
-    DEFAULT_BUSINESS_CONTEXT, PARK_GROUP_SETTINGS, STANDARD_NOTICE_PAIRS, companyGroup, listCompanyGroups, moveCompanyGroup, ownNoticeGroup, setCompanyGroup, isParkGroup, isParkRule, isPersonalChat, refuseOtherCompany,
+    DEFAULT_BUSINESS_CONTEXT, PARK_GROUP_SETTINGS, STANDARD_NOTICE_PAIRS, companyGroup, groupsForMessage, listCompanyGroups, moveCompanyGroup, ownNoticeGroup, setCompanyGroup, isParkGroup, isParkRule, isPersonalChat, refuseOtherCompany,
     ruleActionWritesToPark, ruleWritesToPark, sendsStandardNotices
 };

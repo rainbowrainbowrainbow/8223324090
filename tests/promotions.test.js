@@ -142,6 +142,7 @@ function exactMock(fields={}, {cap=20,on=true,loyalty=0,offer}={}) {
     return { query:async sql=>{
         if (sql.includes('promotion_settings')) return {rows:[{cap_percent:cap,exact_discounts:on,has_switch:true}]};
         if (sql.includes("extra_data->'promotion' AS offer")) return {rows:offer===undefined?[]:[{offer}]};
+        if (sql.includes('FROM payment_orders')) return {rows:[{received:false}]};
         return db.query(sql);
     }};
 }
@@ -224,6 +225,23 @@ test('a saved booking keeps the rounding it was priced with, in its preview and 
     // Another code is a new discount, so today's switch decides.
     const other = await quoteBooking(exactMock({ value: 12.5 }, { offer: { ...old, code: 'OTHER' } }), { ...input, bookingId: 'B', originalPrice: 101 });
     assert.equal(other.finalPrice, 88.38);
+});
+
+test('money taken by the register keeps the code of an exact booking, as an ordinary payment does', async () => {
+    const promotion = { code: input.code, source: 'code', category: 'workshop', originalPrice: 101, eligiblePrice: 101,
+        discountAmount: 12.62, finalPrice: 88.38, roundingPolicy: 'net-half-up-v1' };
+    const row = { id: 'R', status: 'confirmed', price: 101, paid_amount: 0, customer_id: 9, extra_data: { promotion } };
+    const db = { query: async (sql, values) => {
+        if (sql.includes('FROM payment_orders')) return { rows: [{ received: true }] };
+        if (sql.includes('FROM promotion_uses')) return { rows: [{ customer_id: 9, offer: promotion }] };
+        assert.match(sql, /UPDATE bookings SET/, 'the rules of today are not asked');
+        return { rows: [{ ...row, price: values[0] }] };
+    } };
+    const save = change => syncBookingPromo(db, { ...input, originalPrice: 101, eligiblePrice: 101, row, user: leader, ...change });
+    assert.equal((await save({})).price, 88.38);
+    for (const change of [{ code: '' }, { code: 'OTHER' }, { originalPrice: 120 }]) {
+        await assert.rejects(save(change), { code: 'promo_paid', status: 409 });
+    }
 });
 
 test('the cashier charges the same kopecks as the booking form, line by line', async () => {

@@ -292,7 +292,7 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
 
     await t.test('two register sales and a refund of the one-kopeck sale bring back exactly one kopeck', async () => {
         // Synthetic register rows: no provider is called and nothing is fiscalised.
-        const id = made.register = await book('P101', { promoCode: 'HALF125', promoExpectedPrice: 88.38 });
+        const id = made.register = await book('P101', { promoCode: 'HALF125', promoExpectedPrice: 88.38, customerId: null });
         await moveToToday(id);
         const { id: profile } = await one(`INSERT INTO fiscal_profiles(crm_profile_key, legal_entity_key, legal_entity_name)
             VALUES ('event_genix', 'fractional_fixture', 'Fixture') RETURNING id`);
@@ -307,6 +307,16 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         await sale(8837, 'card_terminal');
         assert.equal((await debtOf(id)).debt, 0.01);
         const kopeck = await sale(1, 'cash');
+        assert.equal((await debtOf(id)).debt, 0);
+        // The register leaves paid_amount alone, yet a whole-hryvnia price could not hold its kopecks: the code stays.
+        const current = await call('GET', '/api/bookings/detail/' + id).then(body => body.booking || body);
+        const save = (fields, status) => call('PUT', '/api/bookings/' + id, { ...current, programBasePrice: 101, price: 101,
+            promoCode: 'HALF125', promoExpectedPrice: 88.38, ...fields }, status);
+        for (const change of [{ promoCode: '', promoExpectedPrice: 101 }, { promoCode: 'TEN', promoExpectedPrice: 90.9 }]) {
+            assert.equal((await save(change, 409)).code, 'promo_paid');
+        }
+        await save({ notes: 'після каси' });
+        assert.deepEqual(await stored(id).then(row => [row.price, row.paid_amount]), ['88.38', '0']);
         assert.equal((await debtOf(id)).debt, 0);
         // The balance cached in the booking may stay above the register after a refund.
         await pool.query(`UPDATE bookings SET paid_amount = 88.38, payment_status = 'paid' WHERE id = $1`, [id]);
@@ -476,6 +486,28 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         const total = await one(`SELECT c.total_spent::text AS kept, SUM(b.price)::text AS counted FROM customers c JOIN bookings b ON b.customer_id = c.id
             WHERE c.id = $1 AND b.status = 'confirmed' GROUP BY c.id`, [customerId]);
         assert.equal(total.kept, total.counted);
+    });
+
+    await t.test('90,90 and 90,10 are 90,50 on average in every report, whole prices keep a whole average', async () => {
+        await createCode('P1079', 10.79);
+        const withCode = (promoCode, promoExpectedPrice) => ['P101', { promoCode, promoExpectedPrice, customerId: null, createdBy: 'fixture' }];
+        const averages = [];
+        for (const [month, bookings] of [['2099-05', [withCode('TEN', 90.9), withCode('P1079', 90.1)]], ['2099-06', [['P101', { createdBy: 'fixture' }], ['P2200', { createdBy: 'fixture' }]]]]) {
+            for (const booking of bookings) await pool.query('UPDATE bookings SET date = $2 WHERE id = $1', [await book(...booking), month + '-04']);
+            const range = `from=${month}-04&to=${month}-04`;
+            const [overview, list, conversion, sales, revenue] = await Promise.all([`analytics/overview?${range}`, `analytics/bookings?${range}`,
+                `analytics/conversion?year=2099&month=${Number(month.slice(5))}`, `analytics/product-sales?month=${month}`, `stats/revenue?${range}`]
+                .map(route => call('GET', '/api/' + route)));
+            averages.push([overview.bookings.avgCheck, list.totals.avg_check, conversion.managers[0].avg_check, sales.totals.avgPrice, revenue.totals.average]);
+        }
+        assert.deepEqual(averages, [Array(5).fill(90.5), Array(5).fill(1151)]);
+        const { programs } = await call('GET', '/api/center/program-performance?from=2099-05-04&to=2099-05-04');
+        assert.equal(programs[0].avg_price, 90.5);
+        // The first screen of the centre and the trends count today.
+        const { average } = await one(`SELECT ROUND(AVG(price), 2)::float8 AS average FROM bookings
+            WHERE date = $1 AND status = 'confirmed' AND linked_to IS NULL`, [today]);
+        assert.equal((await call('GET', '/api/center/overview')).kpi.today.avgCheck, average);
+        assert.equal((await call('GET', '/api/stats/trends?period=day')).current.average, average);
     });
 
     await t.test('rows written before the schema change are still the same', async () => {

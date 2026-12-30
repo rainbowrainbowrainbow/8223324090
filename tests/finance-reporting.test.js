@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { getForecastPeriod, shiftCalendarDate, buildForecastSummary,
     buildHistoricalAverage } = require('../utils/financeReporting');
+const { averageUah } = require('../utils/financeAmounts');
 
 test('forecast uses the Kyiv calendar date and an inclusive horizon', () => {
     const now = new Date('2026-12-31T22:30:00Z');
@@ -63,4 +64,11 @@ test('historical averages count all 90 calendar days, including 12 empty Mondays
     assert.deepEqual(history.find(row => row.dow === 1), { dow: 1, avg_revenue: 100,
         avg_count: 1, calendar_day_count: 13 });
     assert.ok(history.filter(row => row.dow !== 1).every(row => row.avg_revenue === 0 && row.avg_count === 0));
+});
+
+test('an average keeps kopecks when an averaged amount has them, even if their sum is whole', () => {
+    const mondays = (...revenue) => buildHistoricalAverage(['2026-10-05', '2026-10-12'].map((date, week) => ({ date, expected_revenue: revenue[week] })),
+        { from: '2026-10-05', to: '2026-10-18', days: 14 }).find(row => row.dow === 1).avg_revenue;
+    assert.deepEqual([mondays(90.9, 90.1), mondays(91, 90), mondays(90.9, 0), mondays(0, 0)], [90.5, 91, 45.45, 0]);
+    assert.deepEqual([averageUah([90.9, 90.1]), averageUah([88.38, 88.38, 0.01]), averageUah([91, 90]), averageUah([])], [90.5, 58.92, 91, 0]);
 });

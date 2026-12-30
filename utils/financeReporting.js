@@ -81,17 +81,17 @@ function buildForecastSummary(rows, period) {
 
 function buildHistoricalAverage(rows, period) {
     const byDate = new Map(rows.map(row => [row.date, row]));
-    const weekdays = Array.from({ length: 7 }, (_, dow) => ({ dow, revenue: 0, count: 0, calendar_day_count: 0 }));
+    const weekdays = Array.from({ length: 7 }, (_, dow) => ({ dow, revenues: [], count: 0, calendar_day_count: 0 }));
     for (let day = 0; day < period.days; day++) {
         const date = shiftCalendarDate(period.from, day);
         const weekday = weekdays[new Date(`${date}T00:00:00Z`).getUTCDay()];
         const row = byDate.get(date) || {};
-        weekday.revenue = addUah(weekday.revenue, row.expected_revenue);
+        weekday.revenues.push(Number(row.expected_revenue || 0));
         weekday.count += Number(row.booking_count || 0);
         weekday.calendar_day_count++;
     }
     return weekdays.map(row => ({ dow: row.dow,
-        avg_revenue: averageUah(row.revenue, row.calendar_day_count),
+        avg_revenue: averageUah(row.revenues),
         avg_count: Math.round(row.count / row.calendar_day_count * 100) / 100,
         calendar_day_count: row.calendar_day_count }));
 }

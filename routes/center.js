@@ -18,7 +18,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
-const { addUah, averageUahSql, averageUah } = require('../utils/financeAmounts');
+const { addUah, averageUahSql } = require('../utils/financeAmounts');
 const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { canUseAction, pageCapabilityDecision, requireAction, requirePageCapability, authenticateToken } = require('../middleware/auth');
 const { includesParkRecords, requireParkRecords } = require('../middleware/businessScopeGuard');
@@ -300,7 +300,8 @@ router.get('/overview', async (req, res) => {
                         COALESCE(SUM(b.price), 0)::float8 AS projected_revenue,
                         COUNT(*)::int AS bookings,
                         COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed_bookings,
-                        COUNT(*) FILTER (WHERE b.status = 'preliminary')::int AS preliminary_bookings
+                        COUNT(*) FILTER (WHERE b.status = 'preliminary')::int AS preliminary_bookings,
+                        ${averageUahSql("CASE WHEN b.status = 'confirmed' THEN COALESCE(b.price, 0) END")} AS avg_check
                     FROM bookings b
                     WHERE ${businessBookingSql('b')} AND b.date::date >= $1::date
                       AND b.date::date <= $2::date
@@ -334,7 +335,7 @@ router.get('/overview', async (req, res) => {
                 bookings,
                 confirmedBookings,
                 preliminaryBookings: parseInt(row.preliminary_bookings || 0),
-                avgCheck: averageUah(revenue, confirmedBookings),
+                avgCheck: Number(row.avg_check || 0),
                 topProgram: topProgramResult.rows[0]?.program_name || '—'
             };
         }

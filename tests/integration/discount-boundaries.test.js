@@ -54,8 +54,9 @@ test('discount edits, price validation and loyalty tiers keep their boundaries',
     });
     const auth = require('../../middleware/auth');
     const authenticate = auth.authenticateToken;
+    let role = 'director';
     auth.authenticateToken = (req, res, next) => {
-        req.user = { id: 1, username: 'fixture', role: 'director', businessContext: 'event_genix' };
+        req.user = { id: 1, username: 'fixture', role, businessContext: 'event_genix' };
         next();
     };
     const app = express();
@@ -123,8 +124,15 @@ test('discount edits, price validation and loyalty tiers keep their boundaries',
     await call('POST', 'discounts', fractional, 422);
     await call('POST', 'discounts', { ...fractional, value: 12.5 }, 422);
     await call('PUT', 'promos/exact', { enabled: 'yes' }, 422);
-    await call('PUT', 'promos/exact', { enabled: true }, 200);
-    assert.equal((await call('GET', 'promos', undefined, 200)).exactDiscounts, true);
+    // All four edit codes, but only the owner and the director may change how money is rounded.
+    for (const [who, status] of [['senior_manager', 403], ['vice_director', 403], ['director', 200], ['creator', 200]]) {
+        role = who;
+        const settings = await call('GET', 'promos', undefined, 200);
+        assert.deepEqual([settings.canManage, settings.canSwitchExact], [true, status === 200], who);
+        await call('PUT', 'promos/exact', { enabled: true }, status);
+        assert.equal((await call('GET', 'promos', undefined, 200)).exactDiscounts, status === 200, who);
+    }
+    role = 'director';
 
     for (const value of [12.555, '12,555', 150, -20, '1e1', null, '', false]) {
         await call('POST', 'discounts', { ...fractional, value }, 422);

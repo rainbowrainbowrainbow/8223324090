@@ -360,7 +360,7 @@ async function loadProductSalesData(query = {}, user = null, businessScope = nul
         return acc;
     }, { count: 0, revenue: 0 });
     totals.programCount = summary.length;
-    totals.avgPrice = averageUah(totals.revenue, totals.count);
+    totals.avgPrice = averageUah(details.map(row => row.price));
 
     return {
         success: true,

@@ -3,6 +3,7 @@
 const { normalizeBusinessContext } = require('./businessContext');
 const { canUseAction } = require('../middleware/auth');
 const { uahDecimalToMinorUnits } = require('./payments/money');
+const { paymentsMinorSql } = require('./leadBookingPayment');
 
 // Stored in the offer of a booking priced to the kopeck. Without it the booking keeps whole hryvnias.
 const EXACT_POLICY = 'net-half-up-v1';
@@ -202,6 +203,12 @@ async function saveBookingQuote(client, row, context, quote) {
     return { ...updated, promoCode: quote.code };
 }
 
+// The register and the manual ledger leave paid_amount alone. Their kopecks fit only a price kept to the kopeck.
+async function hasOtherPayments(client, id) {
+    const { rows: [row] } = await client.query(`SELECT ${paymentsMinorSql} > 0 AS received FROM bookings b WHERE b.id=$1`, [id]);
+    return row?.received === true;
+}
+
 async function syncBookingPromo(client, {row,user,code,businessContext,originalPrice,eligiblePrice,category,customerId,expectedPrice}) {
     const previous=row?.extra_data?.promotion;
     if (code===undefined && !previous && !row?.discount_code_id) return row;
@@ -210,7 +217,8 @@ async function syncBookingPromo(client, {row,user,code,businessContext,originalP
     const gross=originalPrice ?? previous?.originalPrice ?? row.original_price ?? row.price;
     const requested=cleanCode(code ?? previous?.code);
     if (!requested && !customerId && !row.customer_id && !previous && !row.discount_code_id) return row;
-    if (['paid','partial'].includes(row.payment_status) || Number(row.paid_amount)>0) {
+    if (['paid','partial'].includes(row.payment_status) || Number(row.paid_amount)>0
+        || (previous?.roundingPolicy===EXACT_POLICY && await hasOtherPayments(client,row.id))) {
         if (!previous) fail('paid','Оплату вже внесено. Застосувати нову знижку не можна.',409);
         // The edit path has already populated price with a freshly calculated gross.
         // Recover the immutable paid snapshot instead of running today's rules on it.

@@ -182,7 +182,8 @@ router.get('/promos', requireLoyaltyRevenue, report, async (req,res) => {
         const history=await pool.query(`SELECT changed_at,actor,previous,current_value FROM promotion_history
             WHERE business_context=$1 AND rule_id IS NULL ORDER BY id DESC LIMIT 20`,args);
         res.json({today:promo.todayKyiv(),...settings,
-            canManage:canUseAction(req.user,'promos.manage'),history:history.rows});
+            canManage:canUseAction(req.user,'promos.manage'),
+            canSwitchExact:canUseAction(req.user,'promos.manage') && canUseAction(req.user,'manage_settings'),history:history.rows});
     } catch(err) { replyError(res,err); }
 });
 
@@ -197,7 +198,8 @@ router.put('/promos/cap', requireLoyaltyRevenue, manage, async (req,res) => {
 });
 
 // Whole-hryvnia or exact percentages for new discounts of one business. Saved bookings keep the rule they were priced with.
-router.put('/promos/exact', requireLoyaltyRevenue, manage, async (req,res) => {
+// It changes how money is rounded, so editing codes is not enough: this is a setting of the owner and the director.
+router.put('/promos/exact', requireLoyaltyRevenue, manage, requireAction('manage_settings'), async (req,res) => {
     try {
         const {enabled}=req.body;
         if (typeof enabled!=='boolean') promo.fail('exact','Вкажіть, увімкнути чи вимкнути копійки.');

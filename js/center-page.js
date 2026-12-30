@@ -4315,8 +4315,8 @@ async function openPromoDirectory(root) {
         if (settings.exactDiscounts===null || settings.exactDiscounts===undefined) return '';
         const on=settings.exactDiscounts;
         return `<div class="pc-top pc-exact"><div><b>Копійки у відсотках · ${on?'увімкнено':'вимкнено'}</b>
-            <small>${on?'101 ₴ зі знижкою 12,5% = 88,38 ₴.':'Зараз сума округлюється до гривні: 101 ₴ зі знижкою 12,5% = 88 ₴.'} Збережені бронювання не перераховуються.</small></div>
-            ${settings.canManage?button('exact',on?'Вимкнути копійки':'Увімкнути копійки'):''}</div>`;
+            <small>${on?'101 ₴ зі знижкою 12,5% = 88,38 ₴.':'Зараз сума округлюється до гривні: 101 ₴ зі знижкою 12,5% = 88 ₴.'} Збережені бронювання не перераховуються.${settings.canSwitchExact?'':' Змінює власник або директор.'}</small></div>
+            ${settings.canSwitchExact?button('exact',on?'Вимкнути копійки':'Увімкнути копійки'):''}</div>`;
     }
     // The size of a code in hundredths, or the reason why it cannot be saved. The server repeats the same checks.
     function promoSize(text, percent) {

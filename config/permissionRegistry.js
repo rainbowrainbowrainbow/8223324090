@@ -1037,9 +1037,11 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('routes/catalogs.js', "requireAction('manage_settings')", { enforces: true }),
             source('routes/omnichannel.js', "manageLeadAssistantSettings = requireAction('manage_settings')", { enforces: true }),
             source('routes/products.js', "requireAction('manage_settings')", { enforces: true }),
-            source('routes/location-rounds.js', "requireAction('manage_settings')", { enforces: true })
+            source('routes/location-rounds.js', "requireAction('manage_settings')", { enforces: true }),
+            source('routes/loyalty.js', "requireAction('manage_settings')", { enforces: true })
         ],
         apiConsumers: [
+            api('routes/loyalty.js', 'PUT /api/loyalty/promos/exact: kopecks in new percentage discounts', 'manage_settings'),
             api('routes/location-rounds.js', '/api/location-rounds rules, QR codes, presence settings and round marks; in the test only for location_round_settings.test_user_id', 'manage_settings'),
             api('routes/backup.js', '/api/backup recovery metadata and restore', 'manage_settings'),
             api('routes/chat-event-cards.js', 'GET /api/chat-cards/rules, PATCH /api/chat-cards/rules/:code', 'manage_settings'),

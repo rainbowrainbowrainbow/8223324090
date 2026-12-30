@@ -6,9 +6,11 @@
  */
 const crypto = require('node:crypto');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
+const { businessRecipientSql } = require('../businessUserAccess');
 const { SupplierError, badField } = require('./errors');
 const input = require('./input');
 const journal = require('./journal');
+const { ofPark } = require('./parkWarehouse');
 const { CATEGORIES, VERIFICATION } = require('./policy');
 
 // The fields of `contractors` that people edit in a card. Receipts and ratings write other columns, so they never
@@ -95,9 +97,15 @@ async function loadProfile(db, contractorId, { lock = false } = {}) {
     return rows[0] || null;
 }
 
+/** SQL: does the account `alias` work in Park now? Contractors belong to Park, so only such a person answers for one. */
+function worksInParkSql(params, alias) {
+    return `(${alias}.is_active IS DISTINCT FROM FALSE ${businessRecipientSql(DEFAULT_BUSINESS_CONTEXT, params, alias).condition})`;
+}
+
 async function assertResponsible(db, userId) {
-    const { rows } = await db.query('SELECT 1 FROM users WHERE id = $1 AND is_active IS DISTINCT FROM FALSE', [userId]);
-    if (!rows.length) throw badField('responsibleUserId', 'Відповідального не знайдено або обліковий запис вимкнено.');
+    const params = [userId];
+    const { rows } = await db.query(`SELECT 1 FROM users u WHERE u.id = $1 AND ${worksInParkSql(params, 'u')}`, params);
+    if (!rows.length) throw badField('responsibleUserId', 'Відповідального не знайдено серед працівників або його обліковий запис вимкнено.');
 }
 
 /** What an old card gives, before anybody has marked it: the same rule as in the directory. */
@@ -110,7 +118,7 @@ async function guessKind(db, contractorId) {
 async function saveProfile(client, { contractorId, body, actor }) {
     const next = readProfile(body);
     const current = await loadProfile(client, contractorId, { lock: true });
-    if (next.responsible_user_id) await assertResponsible(client, next.responsible_user_id);
+    if (next.responsible_user_id && next.responsible_user_id !== current?.responsible_user_id) await assertResponsible(client, next.responsible_user_id);
     const known = current || await guessKind(client, contractorId);
     const row = Object.fromEntries(PROFILE_FIELDS.map(field => [field, (next[field] === undefined ? known[field] : next[field]) ?? null]));
     if (!row.supplies_goods && !row.provides_services) throw badField('goods', 'Позначте, що дає постачальник: товари, послуги або обидва.');
@@ -127,24 +135,62 @@ async function saveProfile(client, { contractorId, body, actor }) {
     return rows[0];
 }
 
-/** The same company must not get a second card. `allowDuplicate` is the answer «це інша компанія». */
-async function assertNoTwin(client, { name, phone, companyCode, telegram }) {
-    // One creation at a time: a double click waits here and then finds the card of the first one.
+// What a supplier is recognised by: a twin is looked for by these, and a change of them is written down with both values.
+function identityOf(contractor, profile) {
+    return {
+        name: contractor.name, phone: contractor.phone || null, telegram: contractor.telegram_username || null,
+        legalName: profile?.legal_name || null, companyCode: profile?.tax_code || null
+    };
+}
+
+function identityChanges(before, after) {
+    return Object.keys(after).filter(field => after[field] !== before[field]).map(field => ({ field, from: before[field], to: after[field] }));
+}
+
+/**
+ * The same company must not get a second card, neither by a new card nor by a change of an old one (`exceptId`). Only the
+ * sent values are compared. The person answers «це інша компанія» with `allowDuplicate`, and then nobody calls this.
+ */
+async function assertNoTwin(client, { name, phone, companyCode, telegram }, { exceptId = 0, hint = '' } = {}) {
+    // One at a time: a double click waits here and then finds the card of the first one.
     await client.query("SELECT pg_advisory_xact_lock(hashtext('supplier_card_create')::bigint)");
     const digits = String(phone || '').replace(/\D/g, '');
     const { rows } = await client.query(
         `SELECT c.id, c.name, c.is_active FROM contractors c LEFT JOIN contractor_supplier_profiles p ON p.contractor_id = c.id
-          WHERE lower(btrim(regexp_replace(c.name, '\\s+', ' ', 'g'))) = lower(btrim(regexp_replace($1, '\\s+', ' ', 'g')))
+          WHERE c.id <> $5
+            AND (lower(btrim(regexp_replace(c.name, '\\s+', ' ', 'g'))) = lower(btrim(regexp_replace($1::text, '\\s+', ' ', 'g')))
              OR (length($2) >= 9 AND right(regexp_replace(COALESCE(c.phone, ''), '\\D', '', 'g'), 9) = right($2, 9))
              OR ($3::text IS NOT NULL AND p.tax_code = $3)
-             OR ($4::text IS NOT NULL AND lower(c.telegram_username) = lower($4))
+             OR ($4::text IS NOT NULL AND lower(c.telegram_username) = lower($4)))
           ORDER BY c.is_active DESC, c.id LIMIT 1`,
-        [name, digits, companyCode || null, telegram || null]
+        [name || null, digits, companyCode || null, telegram || null, exceptId]
     );
     if (rows.length) {
-        throw new SupplierError(409, 'supplier_exists', `Схожа картка вже є: ${rows[0].name}${rows[0].is_active ? '' : ' (в архіві)'}.`,
+        throw new SupplierError(409, 'supplier_exists', `Схожа картка вже є: ${rows[0].name}${rows[0].is_active ? '' : ' (в архіві)'}.${hint && ' ' + hint}`,
             { existing: { id: rows[0].id, name: rows[0].name } });
     }
+}
+
+/**
+ * After an edit from any screen: refuse a twin, take the verification back when the legal details have changed (whoever
+ * vouched for the old ones has not seen the new ones), and write the change down. Returns true when the verification fell.
+ */
+async function finishEdit(client, { before, after, allowDuplicate, hint, actor }) {
+    const contractorId = after.contractor.id;
+    if (cardRevision(before.contractor, before.profile) === cardRevision(after.contractor, after.profile)) return false;
+    const changes = identityChanges(identityOf(before.contractor, before.profile), identityOf(after.contractor, after.profile));
+    if (changes.length && allowDuplicate !== true) {
+        await assertNoTwin(client, Object.fromEntries(changes.map(({ field, to }) => [field, to])), { exceptId: contractorId, hint });
+    }
+    const archived = (before.contractor.is_active !== false) !== (after.contractor.is_active !== false);
+    const event = archived ? after.contractor.is_active === false ? 'supplier.archived' : 'supplier.restored' : 'supplier.edited';
+    const parentEventId = await journal.record(client, event, { actor, contractorId, details: changes.length ? { changes } : {} });
+    if (after.profile?.verification_status !== 'verified' || !changes.some(({ field }) => ['legalName', 'companyCode'].includes(field))) return false;
+    await client.query(
+        `UPDATE contractor_supplier_profiles SET verification_status = 'candidate', verification_note = NULL, verified_by_user_id = NULL, verified_at = NULL,
+                updated_at = NOW() WHERE contractor_id = $1`, [contractorId]);
+    await journal.record(client, 'supplier.candidate', { actor, contractorId, parentEventId, details: { from: 'verified', reason: 'details_changed' } });
+    return true;
 }
 
 const LIKE = value => `%${String(value).replace(/[\\%_]/g, '\\$&')}%`;
@@ -169,7 +215,7 @@ function shapeSummary(row) {
         reviewOn: row.review_on || null,
         phone: row.phone || null,
         telegramUsername: row.telegram_username || null,
-        responsible: row.responsible_user_id ? { id: row.responsible_user_id, name: row.responsible_name || null } : null,
+        responsible: row.responsible_user_id ? { id: row.responsible_user_id, name: row.responsible_name || null, works: row.responsible_works === true } : null,
         leadTimeDays: row.lead_time_days ?? null,
         rating,
         stockItemCount: Number(row.stock_item_count || 0),
@@ -178,10 +224,11 @@ function shapeSummary(row) {
     };
 }
 
-const SUMMARY_SELECT = `SELECT c.*, to_char(p.review_on, 'YYYY-MM-DD') AS review_on, p.verification_status, p.responsible_user_id,
+const summarySelect = params => `SELECT c.*, to_char(p.review_on, 'YYYY-MM-DD') AS review_on, p.verification_status, p.responsible_user_id,
         ${GOODS_SQL} AS goods, ${SERVICES_SQL} AS services,
-        COALESCE(NULLIF(u.name, ''), u.username) AS responsible_name,
-        (SELECT COUNT(*) FROM contractor_stock_links l WHERE l.contractor_id = c.id) AS stock_item_count,
+        COALESCE(NULLIF(u.name, ''), u.username) AS responsible_name, ${worksInParkSql(params, 'u')} AS responsible_works,
+        (SELECT COUNT(*) FROM contractor_stock_links l JOIN warehouse_stock ws ON ws.id = l.warehouse_stock_id AND ${ofPark('ws')}
+          WHERE l.contractor_id = c.id) AS stock_item_count,
         (SELECT COUNT(*) FROM contractor_ratings r WHERE r.contractor_id = c.id) AS total_ratings,
         (SELECT COUNT(*) FROM procurement_lists pl WHERE pl.contractor_id = c.id AND pl.status IN ('draft', 'approved', 'in_progress', 'purchased')) AS open_purchase_count`;
 const SUMMARY_FROM = `FROM contractors c
@@ -202,7 +249,7 @@ async function listSuppliers(db, query = {}) {
             OR COALESCE(c.ordering_notes, '') ILIKE ${like} OR COALESCE(p.legal_name, '') ILIKE ${like} OR COALESCE(p.tax_code, '') ILIKE ${like}
             OR COALESCE(p.contacts::text, '') ILIKE ${like}
             ${digits.length >= 3 ? `OR regexp_replace(COALESCE(c.phone, ''), '\\D', '', 'g') LIKE ${bind(`%${digits}%`)}` : ''}
-            OR EXISTS (SELECT 1 FROM contractor_stock_links l JOIN warehouse_stock ws ON ws.id = l.warehouse_stock_id
+            OR EXISTS (SELECT 1 FROM contractor_stock_links l JOIN warehouse_stock ws ON ws.id = l.warehouse_stock_id AND ${ofPark('ws')}
                         WHERE l.contractor_id = c.id AND (ws.name ILIKE ${like} OR COALESCE(l.contractor_sku, '') ILIKE ${like})))`);
     }
     if (query.kind === 'goods') where.push(GOODS_SQL);
@@ -213,7 +260,7 @@ async function listSuppliers(db, query = {}) {
     const limit = Math.min(Math.max(input.id(query.limit) || 100, 1), 200);
     const offset = input.id(query.offset) || 0;
     const { rows } = await db.query(
-        `${SUMMARY_SELECT}, COUNT(*) OVER () AS total ${SUMMARY_FROM}
+        `${summarySelect(params)}, COUNT(*) OVER () AS total ${SUMMARY_FROM}
           WHERE ${where.join(' AND ')}
           ORDER BY (COALESCE(p.verification_status, 'candidate') = 'suspended'), c.is_preferred DESC NULLS LAST, lower(c.name), c.id
           LIMIT ${bind(limit)} OFFSET ${bind(offset)}`,
@@ -225,7 +272,8 @@ async function listSuppliers(db, query = {}) {
 
 /** Everything about one supplier. */
 async function getSupplier(db, contractorId) {
-    const { rows: [row] } = await db.query(`${SUMMARY_SELECT} ${SUMMARY_FROM} WHERE c.id = $1`, [contractorId]);
+    const params = [contractorId];
+    const { rows: [row] } = await db.query(`${summarySelect(params)} ${SUMMARY_FROM} WHERE c.id = $1`, params);
     if (!row) throw new SupplierError(404, 'supplier_not_found', 'Картку не знайдено. Можливо, її видалили.');
     const profile = await loadProfile(db, contractorId);
     const verifier = profile?.verified_by_user_id
@@ -235,8 +283,8 @@ async function getSupplier(db, contractorId) {
                 l.lead_time_days, l.minimum_order_qty, l.is_primary, l.updated_at,
                 (SELECT COUNT(*) FROM contractor_stock_links other WHERE other.warehouse_stock_id = l.warehouse_stock_id AND other.is_primary) AS primaries
            FROM contractor_stock_links l
-           JOIN warehouse_stock ws ON ws.id = l.warehouse_stock_id
-           LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
+           JOIN warehouse_stock ws ON ws.id = l.warehouse_stock_id AND ${ofPark('ws')}
+           LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND ${ofPark('wl')}
           WHERE l.contractor_id = $1 ORDER BY ws.is_active DESC, ws.name, ws.id LIMIT 200`, [contractorId]);
     const purchases = await db.query(
         `SELECT pl.id, pl.title, pl.status, pl.planned_date, pl.total_estimated, pl.total_actual, pl.updated_at,
@@ -335,18 +383,25 @@ async function setVerification(client, { contractorId, body = {}, actor }) {
     await journal.record(client, 'supplier.' + status, { actor, contractorId, details: { from: before, note } });
 }
 
-/** A card with a story is switched off, not erased: its prices and purchases must stay readable. */
+/** A card with a story is switched off, not erased: its prices, purchases and ratings must stay readable. */
 async function deleteBlocker(db, contractorId) {
     const { rows: [row] } = await db.query(
         `SELECT EXISTS (SELECT 1 FROM procurement_lists WHERE contractor_id = $1)
-             OR EXISTS (SELECT 1 FROM procurement_items WHERE contractor_id = $1) AS purchases,
-                EXISTS (SELECT 1 FROM contractor_supplier_profiles WHERE contractor_id = $1 AND verification_status <> 'candidate') AS verified`, [contractorId]);
+             OR EXISTS (SELECT 1 FROM procurement_items WHERE contractor_id = $1)
+             OR EXISTS (SELECT 1 FROM auto_order_requests WHERE contractor_id = $1) AS purchases,
+                EXISTS (SELECT 1 FROM contractor_tasks WHERE contractor_id = $1)
+             OR EXISTS (SELECT 1 FROM contractor_ratings WHERE contractor_id = $1)
+             OR EXISTS (SELECT 1 FROM contractor_escalations WHERE contractor_id = $1) AS work,
+                EXISTS (SELECT 1 FROM contractor_stock_links WHERE contractor_id = $1 AND last_price IS NOT NULL) AS prices,
+                EXISTS (SELECT 1 FROM procurement_journal WHERE contractor_id = $1 AND event IN ('supplier.verified', 'supplier.suspended')) AS verified`, [contractorId]);
     if (row.purchases) return 'За карткою є закупівлі';
+    if (row.work) return 'За карткою є завдання або оцінки';
+    if (row.prices) return 'За карткою є ціни';
     if (row.verified) return 'Картку вже перевіряли';
     return null;
 }
 
 module.exports = {
-    CONTRACTOR_FIELDS, assertNoTwin, assertRevision, cardRevision, deleteBlocker, getSupplier, listSuppliers, loadProfile, lockContractor,
+    CONTRACTOR_FIELDS, assertNoTwin, assertRevision, cardRevision, deleteBlocker, finishEdit, getSupplier, listSuppliers, loadProfile, lockContractor,
     readProfile, saveProfile, setVerification
 };

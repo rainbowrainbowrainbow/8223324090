@@ -4,7 +4,8 @@
   supplier was checked
 - Area: Склад, закупівлі, постачальники · Severity: High
 - Red: no (a new action in code). It **narrows** what managers do today, so the owner confirms it before a release
-- Decided: 2026-12-30 as a proposal, asked through the coordinator. Until the owner answers, it lives only in `claude/suppliers`
+- Decided: 2026-12-30, by the author of the branch (Claude) as a proposal, **not by the owner**. The owner has been asked through
+  the coordinator; until the answer it lives only in `claude/suppliers`
 - Source: owner's package 4, «замовлення не йде без погодження відповідальної людини»
 
 ## Decision

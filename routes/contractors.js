@@ -16,6 +16,7 @@ const cards = require('../services/suppliers/cards');
 const input = require('../services/suppliers/input');
 const journal = require('../services/suppliers/journal');
 const { SupplierError, badField, inTransaction, sendSupplierError } = require('../services/suppliers/errors');
+const { ofPark } = require('../services/suppliers/parkWarehouse');
 const { APPROVE_RIGHT, CATEGORIES, MANAGE_RIGHT, MONEY_RIGHT, VERIFICATION } = require('../services/suppliers/policy');
 const log = createLogger('Contractors');
 
@@ -194,8 +195,8 @@ router.get('/:id/order-context', async (req, res) => {
             const stockRes = await pool.query(`
                 SELECT ws.*, wl.name AS location_name
                 FROM warehouse_stock ws
-                LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
-                WHERE ws.id = $1
+                LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND ${ofPark('wl')}
+                WHERE ws.id = $1 AND ${ofPark('ws')}
             `, [stockItemId]);
             stockItem = stockRes.rows[0] || null;
         }
@@ -205,7 +206,7 @@ router.get('/:id/order-context', async (req, res) => {
                 SELECT pi.*, pl.title AS list_title, wl.name AS target_location_name
                 FROM procurement_items pi
                 JOIN procurement_lists pl ON pl.id = pi.list_id
-                LEFT JOIN warehouse_locations wl ON wl.id = pl.target_location_id
+                LEFT JOIN warehouse_locations wl ON wl.id = pl.target_location_id AND ${ofPark('wl')}
                 WHERE pi.id = $1
             `, [procurementItemId]);
             procurementItem = procRes.rows[0] || null;
@@ -213,8 +214,8 @@ router.get('/:id/order-context', async (req, res) => {
                 const stockRes = await pool.query(`
                     SELECT ws.*, wl.name AS location_name
                     FROM warehouse_stock ws
-                    LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
-                    WHERE ws.id = $1
+                    LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND ${ofPark('wl')}
+                    WHERE ws.id = $1 AND ${ofPark('ws')}
                 `, [procurementItem.warehouse_stock_id || procurementItem.stock_id]);
                 stockItem = stockRes.rows[0] || null;
             }
@@ -338,6 +339,9 @@ const CARD_FIELDS = Object.freeze({
     minimumOrderNote: ['minimum_order_note', value => value || null]
 });
 
+// The settings page has no «це інша компанія» button, so its refusal says where the button is.
+const TWIN_HINT = 'Якщо це інша компанія, збережіть її на сторінці «Склад», вкладка «Постачальники».';
+
 // POST /api/contractors — create contractor; `supplier` adds the supplier part of the same card
 router.post('/', requireContractorRevenueFieldWrite, async (req, res) => {
     try {
@@ -349,20 +353,18 @@ router.post('/', requireContractorRevenueFieldWrite, async (req, res) => {
         const fields = Object.entries(CARD_FIELDS);
         const actor = journal.userActor(req.user);
         const contractor = await inTransaction(pool, async client => {
-            if (body.supplier && body.supplier.allowDuplicate !== true) {
+            if (body.supplier?.allowDuplicate !== true) {
                 await cards.assertNoTwin(client, {
-                    name: body.name, phone: body.phone, companyCode: body.supplier.companyCode, telegram: body.telegram_username
-                });
+                    name: body.name, phone: body.phone, companyCode: body.supplier?.companyCode, telegram: body.telegram_username
+                }, { hint: body.supplier ? '' : TWIN_HINT });
             }
             const { rows: [row] } = await client.query(
                 `INSERT INTO contractors (invite_token, ${fields.map(([, [column]]) => column).join(', ')})
                  VALUES ($1, ${fields.map((_, index) => `$${index + 2}`).join(', ')}) RETURNING *`,
                 [inviteToken, ...fields.map(([key, [, read]]) => read(body[key]))]
             );
-            if (body.supplier) {
-                await cards.saveProfile(client, { contractorId: row.id, body: body.supplier, actor });
-                await journal.record(client, 'supplier.created', { actor, contractorId: row.id });
-            }
+            if (body.supplier) await cards.saveProfile(client, { contractorId: row.id, body: body.supplier, actor });
+            await journal.record(client, 'supplier.created', { actor, contractorId: row.id });
             return row;
         });
 
@@ -383,29 +385,30 @@ router.put('/:id', requireContractorRevenueFieldWrite, async (req, res) => {
         }
         const fields = Object.entries(CARD_FIELDS).filter(([key]) => body[key] !== undefined);
         const actor = journal.userActor(req.user);
-        const contractor = await inTransaction(pool, async client => {
+        const saved = await inTransaction(pool, async client => {
             const current = await cards.lockContractor(client, id);
             await cards.assertRevision(client, current, body.supplier?.expectedRevision);
+            const before = { contractor: current, profile: await cards.loadProfile(client, id, { lock: true }) };
             const { rows: [row] } = await client.query(
                 `UPDATE contractors SET ${fields.map(([, [column]], index) => `${column} = $${index + 2}, `).join('')}updated_at = NOW()
                   WHERE id = $1 RETURNING *`,
                 [id, ...fields.map(([key, [, read]]) => read(body[key]))]
             );
-            if (body.supplier) {
-                await cards.saveProfile(client, { contractorId: id, body: body.supplier, actor });
-                await journal.record(client, 'supplier.edited', { actor, contractorId: id });
-            }
-            return row;
+            const profile = body.supplier ? await cards.saveProfile(client, { contractorId: id, body: body.supplier, actor }) : before.profile;
+            const verificationReset = await cards.finishEdit(client, {
+                before, after: { contractor: row, profile }, allowDuplicate: body.supplier?.allowDuplicate, hint: body.supplier ? '' : TWIN_HINT, actor
+            });
+            return { contractor: row, verificationReset };
         });
 
         log.info(`Contractor updated: id=${id}`);
-        res.json({ success: true, contractor });
+        res.json({ success: true, ...saved });
     } catch (err) {
         sendSupplierError(res, err, log, 'Update contractor error');
     }
 });
 
-// DELETE /api/contractors/:id — only a card without a story; one with purchases is moved to the archive instead
+// DELETE /api/contractors/:id — only a card without a story; one with purchases, prices or work is moved to the archive instead
 router.delete('/:id', async (req, res) => {
     try {
         const id = requireContractorId(req);
@@ -414,7 +417,7 @@ router.delete('/:id', async (req, res) => {
             const blocker = await cards.deleteBlocker(client, id);
             if (blocker) {
                 throw new SupplierError(409, 'supplier_has_history',
-                    `${blocker}, тому стерти її не можна. Перенесіть картку в архів: історія лишиться.`);
+                    `${blocker}, тому стерти її не можна. Перенесіть картку в архів на сторінці «Склад», вкладка «Постачальники»: історія лишиться.`);
             }
             await client.query('DELETE FROM contractors WHERE id = $1', [id]);
         });

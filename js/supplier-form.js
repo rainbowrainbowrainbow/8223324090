@@ -174,6 +174,7 @@
         showError('');
         el('contractorFormTitle').textContent = editing ? 'Редагувати постачальника' : 'Новий постачальник';
         el('cf-min-amount-field').hidden = !seesMoney();
+        el('cf-verified-note').hidden = editing?.status !== 'verified';
         for (const details of el('contractorForm').querySelectorAll('details')) details.open = false;
         openDialog();
         el('cf-name').focus();
@@ -226,7 +227,7 @@
         if (answer.ok) {
             const id = answer.data.contractor?.id;
             reallyClose();
-            root.showNotification('Картку збережено', 'success');
+            root.showNotification(answer.data.verificationReset ? 'Картку збережено. Реквізити змінились, тому постачальника треба перевірити знову.' : 'Картку збережено', 'success');
             void root.loadWarehouseContractors();
             void root.Suppliers.load();
             if (id) { root.Suppliers.goTo(id); void root.Suppliers.openCard(id); }
@@ -236,7 +237,7 @@
             const existing = answer.data.existing || {};
             showError(answer.data.error, [
                 ['Відкрити наявну картку', () => { reallyClose(); root.Suppliers.goTo(existing.id); }],
-                ['Це інша компанія, створити', () => saveContractor({ allowDuplicate: true })]
+                [editing ? 'Це інша компанія, зберегти' : 'Це інша компанія, створити', () => saveContractor({ allowDuplicate: true })]
             ]);
         } else if (answer.data.code === 'supplier_changed') {
             showError(answer.data.error + ' Ваш текст лишився у формі.', [['Показати нову версію', takeNewVersion]]);

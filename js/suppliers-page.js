@@ -18,8 +18,9 @@
     var CHANNELS = { phone: 'телефон', telegram: 'Telegram', mixed: 'будь-як' };
     var EVENTS = {
         'supplier.created': 'Створено картку', 'supplier.edited': 'Змінено картку', 'supplier.verified': 'Перевірено',
-        'supplier.suspended': 'Призупинено', 'supplier.candidate': 'Знято перевірку'
+        'supplier.suspended': 'Призупинено', 'supplier.candidate': 'Знято перевірку', 'supplier.archived': 'Перенесено в архів', 'supplier.restored': 'Повернуто з архіву'
     };
+    var DETAILS = { name: 'Назва', phone: 'Телефон', telegram: 'Telegram', legalName: 'Юридична назва', companyCode: 'Код' };
     var filters = { q: '', kind: '', status: '', category: '', archived: '' };
     var rows = [];
     var nextOffset = null;
@@ -119,7 +120,8 @@
             line('Пошта', item.email && '<a href="mailto:' + esc(item.email) + '">' + esc(item.email) + '</a>') +
             line('Сайт', item.website && link(item.website, item.website.replace(/^https?:\/\//, '').replace(/\/$/, ''))) +
             line('Звʼязок', esc(CHANNELS[item.preferredChannel] || '')) +
-            line('Відповідальний', item.responsible ? esc(item.responsible.name || 'Обліковий запис вимкнено') : '<span class="sup-warn">Не призначено</span>') + '</dl>' +
+            line('Відповідальний', !item.responsible ? '<span class="sup-warn">Не призначено</span>' : esc(item.responsible.name || 'Обліковий запис видалено') +
+                (item.responsible.works === false ? ' <span class="sup-warn">Більше не працює, оберіть іншу людину</span>' : '')) + '</dl>' +
             (people ? '<ul class="sup-people">' + people + '</ul>' : '');
     }
 
@@ -185,8 +187,12 @@
 
     function historyHtml(item) {
         return item.history.length ? '<details class="sup-history"><summary>Історія картки</summary><ul class="sup-people">' + item.history.map(function (event) {
-            return '<li>' + esc(EVENTS[event.event] || event.details.title || event.event) + '<span class="sup-sub">' +
-                esc([event.actor, dayText(event.at)].filter(Boolean).join(', ')) + '</span></li>';
+            var details = event.details || {};
+            var title = EVENTS[event.event] || details.title || event.event;
+            return '<li>' + esc(title + (details.reason === 'details_changed' ? ': змінились реквізити' : '')) +
+                (details.changes || []).map(function (change) {
+                    return '<span class="sup-sub">' + esc((DETAILS[change.field] || change.field) + ': було «' + (change.from || 'порожньо') + '», стало «' + (change.to || 'порожньо') + '»') + '</span>';
+                }).join('') + '<span class="sup-sub">' + esc([event.actor, dayText(event.at)].filter(Boolean).join(', ')) + '</span></li>';
         }).join('') + '</ul></details>' : '';
     }
 

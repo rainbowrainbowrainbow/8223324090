@@ -13,6 +13,7 @@ const { allowAccountantPageRead } = require('../middleware/accountant-page-read'
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
+const { assertParkNumbers, ofPark, stockNotFound } = require('../services/suppliers/parkWarehouse');
 const log = createLogger('Procurement');
 const {
     buildHermesRequestHash, claimHermesIdempotencyKey, storeHermesIdempotencyResponse
@@ -181,8 +182,8 @@ router.post('/from-stock-item/:stockItemId', requireProcurementRevenue, async (r
         const stock = await client.query(`
             SELECT ws.*, wl.name AS location_name
             FROM warehouse_stock ws
-            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
-            WHERE ws.id = $1 AND ws.is_active = true
+            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND ${ofPark('wl')}
+            WHERE ws.id = $1 AND ws.is_active = true AND ${ofPark('ws')}
         `, [stockItemId]);
         if (!stock.rowCount) return res.status(404).json({ success: false, error: 'Stock item not found' });
 
@@ -204,6 +205,7 @@ router.post('/from-stock-item/:stockItemId', requireProcurementRevenue, async (r
         const today = new Date().toISOString().slice(0, 10);
 
         await client.query('BEGIN');
+        await assertParkNumbers(client, { locations: [targetLocationId] });
         const list = await client.query(`
             INSERT INTO procurement_lists (
                 title, department, planned_date, notes, created_by,
@@ -289,7 +291,7 @@ router.get('/', async (req, res) => {
                 COUNT(pi.id) FILTER (WHERE pi.is_purchased = true)::int AS purchased_count
             FROM procurement_lists pl
             LEFT JOIN staff s ON pl.assigned_to = s.id
-            LEFT JOIN warehouse_locations wl ON wl.id = pl.target_location_id
+            LEFT JOIN warehouse_locations wl ON wl.id = pl.target_location_id AND ${ofPark('wl')}
             LEFT JOIN contractors c ON c.id = pl.contractor_id
             LEFT JOIN procurement_items pi ON pi.list_id = pl.id
             ${where}
@@ -329,7 +331,7 @@ router.get('/:id', async (req, res) => {
                    ${PROCUREMENT_SUBSTITUTION_SELECT}
             FROM procurement_lists pl
             LEFT JOIN staff s ON pl.assigned_to = s.id
-            LEFT JOIN warehouse_locations wl ON wl.id = pl.target_location_id
+            LEFT JOIN warehouse_locations wl ON wl.id = pl.target_location_id AND ${ofPark('wl')}
             LEFT JOIN contractors c ON c.id = pl.contractor_id
             WHERE pl.id = $1
         `, [id]);
@@ -349,9 +351,9 @@ router.get('/:id', async (req, res) => {
                    wl.name AS target_location_name
             FROM procurement_items pi
             JOIN procurement_lists pl ON pl.id = pi.list_id
-            LEFT JOIN warehouse_stock ws ON COALESCE(pi.warehouse_stock_id, pi.stock_id) = ws.id
+            LEFT JOIN warehouse_stock ws ON COALESCE(pi.warehouse_stock_id, pi.stock_id) = ws.id AND ${ofPark('ws')}
             LEFT JOIN contractors c ON c.id = COALESCE(pi.contractor_id, pl.contractor_id)
-            LEFT JOIN warehouse_locations wl ON wl.id = COALESCE(pl.target_location_id, ws.location_id)
+            LEFT JOIN warehouse_locations wl ON wl.id = COALESCE(pl.target_location_id, ws.location_id) AND ${ofPark('wl')}
             WHERE pi.list_id = $1
             ORDER BY pi.is_purchased, pi.id
         `, [id]);
@@ -377,6 +379,7 @@ router.post('/', async (req, res) => {
         if (department && !VALID_DEPARTMENTS.includes(department)) {
             return res.status(400).json({ error: 'invalid department' });
         }
+        await assertParkNumbers(pool, { locations: [toOptionalInt(targetLocationId)] });
 
         const result = await pool.query(`
             INSERT INTO procurement_lists (
@@ -394,7 +397,7 @@ router.post('/', async (req, res) => {
         res.status(201).json({ success: true, list: mapListRow(result.rows[0]) });
     } catch (err) {
         log.error('POST / error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return procurementFailure(res, err);
     }
 });
 
@@ -417,6 +420,7 @@ router.put('/:id', async (req, res) => {
         const existing = await client.query('SELECT * FROM procurement_lists WHERE id = $1 FOR UPDATE', [id]);
         if (!existing.rowCount) throw httpError(404, 'Procurement list not found');
         const cur = existing.rows[0];
+        if (targetLocationId !== undefined) await assertParkNumbers(client, { locations: [toOptionalInt(targetLocationId)] });
         if (status === 'delivered') {
             const pending = await client.query(
                 `SELECT 1 FROM procurement_items WHERE list_id = $1 AND ${PENDING_RECEIPT} LIMIT 1`, [id]
@@ -495,6 +499,7 @@ router.post('/:id/items', requireProcurementRevenueFieldWrite, async (req, res) 
         if (!name || typeof name !== 'string' || name.trim().length === 0) {
             throw httpError(400, 'name is required');
         }
+        await assertParkNumbers(client, { stock: [toOptionalInt(stockId), toOptionalInt(warehouseStockId)] });
 
         const result = await client.query(`
             INSERT INTO procurement_items (
@@ -560,6 +565,7 @@ router.put('/:id/items/:itemId', requireProcurementRevenue, async (req, res) => 
         if (ordered < received) {
             throw httpError(409, 'Кількість менша за вже отриману.');
         }
+        await assertParkNumbers(client, { stock: [toOptionalInt(stockId), toOptionalInt(warehouseStockId)] });
         const result = await client.query(`
             UPDATE procurement_items SET
                 name = $1, quantity = $2, unit = $3,
@@ -743,7 +749,7 @@ router.get('/suggestions/low-stock', async (req, res) => {
                    kitchen.linked_menu_items,
                    COALESCE(kitchen.base_menu_usage, 0) AS base_menu_usage
             FROM warehouse_stock ws
-            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
+            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND ${ofPark('wl')}
             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
             LEFT JOIN LATERAL (
                 SELECT
@@ -752,13 +758,13 @@ router.get('/suggestions/low-stock', async (req, res) => {
                     COALESCE(SUM(psr.quantity), 0)::int AS base_menu_usage
                 FROM product_stock_requirements psr
                 JOIN products p ON p.id = psr.product_id
-                WHERE psr.stock_id = ws.id
+                WHERE psr.stock_id = ws.id AND ${ofPark('p')}
                   AND COALESCE(p.domain, 'program') = 'kitchen'
                   AND p.kitchen_type = 'menu'
                   AND COALESCE(p.tech_card_mode, 'simple') = 'detailed'
                   AND COALESCE(p.is_active, true) = true
             ) kitchen ON true
-            WHERE ws.is_active = true AND ws.quantity <= ws.min_quantity
+            WHERE ws.is_active = true AND ws.quantity <= ws.min_quantity AND ${ofPark('ws')}
             ORDER BY (ws.min_quantity - ws.quantity) DESC, ws.category, ws.name
         `);
 
@@ -808,7 +814,7 @@ router.get('/suggestions/kitchen-demand', async (req, res) => {
                    kitchen.linked_menu_items,
                    kitchen.base_menu_usage
             FROM warehouse_stock ws
-            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
+            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND ${ofPark('wl')}
             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
             JOIN LATERAL (
                 SELECT
@@ -817,13 +823,13 @@ router.get('/suggestions/kitchen-demand', async (req, res) => {
                     COALESCE(SUM(psr.quantity), 0)::int AS base_menu_usage
                 FROM product_stock_requirements psr
                 JOIN products p ON p.id = psr.product_id
-                WHERE psr.stock_id = ws.id
+                WHERE psr.stock_id = ws.id AND ${ofPark('p')}
                   AND COALESCE(p.domain, 'program') = 'kitchen'
                   AND p.kitchen_type = 'menu'
                   AND COALESCE(p.tech_card_mode, 'simple') = 'detailed'
                   AND COALESCE(p.is_active, true) = true
             ) kitchen ON kitchen.linked_menu_count > 0
-            WHERE ws.is_active = true
+            WHERE ws.is_active = true AND ${ofPark('ws')}
             ORDER BY
                 CASE WHEN ws.quantity <= ws.min_quantity THEN 0 ELSE 1 END,
                 (ws.quantity - ws.min_quantity),
@@ -953,8 +959,8 @@ function httpError(statusCode, message) {
 
 async function resolveDefaultLocationId(client) {
     const result = await client.query(
-        `SELECT id FROM warehouse_locations
-         WHERE slug = 'office' AND is_active = true
+        `SELECT wl.id FROM warehouse_locations wl
+         WHERE wl.slug = 'office' AND wl.is_active = true AND ${ofPark('wl')}
          LIMIT 1`
     );
     return result.rows[0]?.id || null;
@@ -984,15 +990,13 @@ async function ensureReceiptStock(client, item, locationId, username) {
         return created.rows[0];
     }
 
-    const stock = await client.query('SELECT * FROM warehouse_stock WHERE id = $1 FOR UPDATE', [stockId]);
-    if (!stock.rowCount) throw httpError(404, 'Linked stock item not found');
+    const stock = await client.query(`SELECT ws.* FROM warehouse_stock ws WHERE ws.id = $1 AND ${ofPark('ws')} FOR UPDATE`, [stockId]);
     const row = stock.rows[0];
-
-    if (item.selectedExistingStock && (!row.is_active || (row.business_context || DEFAULT_BUSINESS_CONTEXT) !== DEFAULT_BUSINESS_CONTEXT
-        || row.unit !== item.unit
+    if (item.selectedExistingStock && (!row?.is_active || row.unit !== item.unit
         || !row.location_id || String(row.location_id) !== String(locationId))) {
         throw httpError(409, 'Товар або локацію змінено. Оберіть товар повторно.');
     }
+    if (!row) throw stockNotFound();
     if (!row.location_id && locationId) {
         const updated = await client.query(
             `UPDATE warehouse_stock SET location_id = $1, updated_at = NOW(), updated_by = $2 WHERE id = $3 RETURNING *`,
@@ -1003,13 +1007,14 @@ async function ensureReceiptStock(client, item, locationId, username) {
 
     if (locationId && row.location_id && String(row.location_id) !== String(locationId)) {
         const sibling = await client.query(
-            `SELECT * FROM warehouse_stock
-             WHERE is_active = true
-               AND location_id = $1
-               AND name = $2
-               AND category = $3
-               AND unit = $4
-               AND COALESCE(owner, 'park') = COALESCE($5, 'park')
+            `SELECT ws.* FROM warehouse_stock ws
+             WHERE ws.is_active = true
+               AND ws.location_id = $1
+               AND ws.name = $2
+               AND ws.category = $3
+               AND ws.unit = $4
+               AND COALESCE(ws.owner, 'park') = COALESCE($5, 'park')
+               AND ${ofPark('ws')}
              LIMIT 1 FOR UPDATE`,
             [locationId, row.name, row.category, row.unit, row.owner || 'park']
         );
@@ -1072,6 +1077,8 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
         || (item.target_location_id && String(item.target_location_id) !== String(locationId)))) {
         throw httpError(409, 'Позицію змінено. Оновіть закупівлю та оберіть товар повторно.');
     }
+    // The place of a chosen item is compared with the item itself.
+    if (!selectedExistingStock) await assertParkNumbers(client, { locations: [locationId] });
     const stock = await ensureReceiptStock(client, {
         ...item,
         selectedExistingStock,

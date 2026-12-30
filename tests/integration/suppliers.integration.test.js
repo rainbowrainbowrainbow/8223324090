@@ -130,6 +130,57 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
         await db.query('DELETE FROM contractors WHERE name = $1 AND id <> $2', ['Лінія догляду QA', goods.id]);
     });
 
+    await t.test('neither the settings page nor an edit makes a twin', async () => {
+        // The settings page sends no supplier part.
+        for (const body of [{ name: 'Лінія догляду QA' }, { name: 'Інша назва QA', phone: '+38 000 000 02 01' }]) {
+            const twin = await api(manager, 'POST', '/api/contractors', body);
+            assert.deepEqual([twin.status, twin.data.code, twin.data.existing?.id], [409, 'supplier_exists', goods.id], JSON.stringify(body));
+            assert.match(twin.data.error, /вкладка «Постачальники»/, 'the settings page has no button for another company');
+        }
+        const other = await addSupplier('Сусід QA', { phone: '+380000000801', telegram_username: 'synthetic_neighbour' }, { supplier: { companyCode: '00000801' } });
+        const edit = (body, person = manager) => api(person, 'PUT', '/api/contractors/' + other.id, body);
+        for (const body of [{ name: 'лінія догляду  QA' }, { phone: '0000000201' }, { telegram_username: 'Synthetic_Care' }, { supplier: { companyCode: '00000201' } }]) {
+            const twin = await edit(body);
+            assert.deepEqual([twin.status, twin.data.code, twin.data.existing?.id], [409, 'supplier_exists', goods.id], JSON.stringify(body));
+        }
+        const kept = await card(root, other.id);
+        assert.deepEqual([kept.name, kept.phone, kept.telegramUsername, kept.companyCode], ['Сусід QA', '+380000000801', 'synthetic_neighbour', '00000801']);
+        // The person says it is another company; from then on other fields are saved without a question.
+        assert.equal((await edit({ phone: '+380000000201', supplier: { allowDuplicate: true } })).status, 200);
+        assert.equal((await edit({ notes: 'синтетична нотатка', phone: '+380000000201' })).status, 200);
+        assert.equal((await api(root, 'DELETE', '/api/contractors/' + other.id)).status, 200);
+    });
+
+    await t.test('a change of the legal details takes the verification back, a change of the phone is written down', async () => {
+        const firm = await addSupplier('Реквізити QA', { phone: '+380000000901' }, { supplier: { legalName: 'Синтетична стара', companyCode: '00000901' } });
+        const verified = async () => { assert.equal((await f.verify(firm.id, director)).status, 200); };
+        const edit = body => api(manager, 'PUT', '/api/contractors/' + firm.id, body);
+        await verified();
+        // The settings page sends everything it knows, also what has not changed: that is not an event.
+        const lines = (await card(root, firm.id)).history.length;
+        assert.equal((await edit({ name: 'Реквізити QA', specialty: ['consumable'], phone: '+380000000901' })).status, 200);
+        assert.equal((await edit({ name: 'Реквізити QA', specialty: ['consumable'], phone: '+380000000901' })).status, 200);
+        assert.ok((await card(root, firm.id)).history.length - lines <= 1, 'the same values are written down once at most');
+        const phone = await edit({ phone: '+380000000902' });
+        assert.deepEqual([phone.status, phone.data.verificationReset], [200, false]);
+        let shown = await card(root, firm.id);
+        assert.equal(shown.status, 'verified');
+        assert.deepEqual([shown.history[0].event, shown.history[0].actor, shown.history[0].details.changes],
+            ['supplier.edited', manager.user.name, [{ field: 'phone', from: '+380000000901', to: '+380000000902' }]]);
+        for (const supplier of [{ legalName: 'Синтетична нова' }, { companyCode: '00000902' }]) {
+            const changed = await edit({ supplier });
+            assert.deepEqual([changed.status, changed.data.verificationReset], [200, true], JSON.stringify(supplier));
+            shown = await card(root, firm.id);
+            assert.deepEqual([shown.status, shown.verification.by, shown.verification.note], ['candidate', null, null]);
+            assert.deepEqual(shown.history.slice(0, 2).map(item => item.event), ['supplier.candidate', 'supplier.edited']);
+            await verified();
+        }
+        // A suspended supplier does not become a new one after an edit.
+        assert.equal((await api(director, 'POST', `/api/contractors/${firm.id}/verification`, { status: 'suspended', note: 'Синтетична причина' })).status, 200);
+        assert.equal((await edit({ supplier: { legalName: 'Синтетична третя' } })).status, 200);
+        assert.equal((await card(root, firm.id)).status, 'suspended');
+    });
+
     await t.test('prices are hidden without the money right, a role without the purchases right sees nothing', async () => {
         const hidden = await api(admin, 'GET', `/api/contractors/${goods.id}/card`);
         assert.equal(hidden.status, 200);
@@ -168,6 +219,16 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
         assert.equal((await api(root, 'PUT', '/api/contractors/' + electrician.id, { is_active: false })).status, 200);
         assert.ok(!names(await directory(root)).includes('Електрик QA'));
         assert.deepEqual(names(await directory(root, '?archived=true')), ['Електрик QA']);
+        assert.equal((await card(root, electrician.id)).history[0].event, 'supplier.archived');
+        // What else hangs on the card would disappear together with it.
+        for (const [index, [sql, params]] of [['INSERT INTO contractor_ratings (contractor_id, reliability_score, quality_score) VALUES ($1, 5, 5)', []],
+            ["INSERT INTO contractor_tasks (contractor_id, title) VALUES ($1, 'Синтетичне завдання')", []],
+            ['INSERT INTO contractor_stock_links (contractor_id, warehouse_stock_id, last_price) VALUES ($1, $2, 12)', [slippers.id]]].entries()) {
+            const kept = await addSupplier('Картка з історією QA ' + index);
+            await db.query(sql, [kept.id, ...params]);
+            const answer = await api(root, 'DELETE', '/api/contractors/' + kept.id);
+            assert.deepEqual([answer.status, answer.data.code], [409, 'supplier_has_history'], sql);
+        }
         const empty = await addSupplier('Порожня картка QA');
         assert.equal((await api(root, 'DELETE', '/api/contractors/' + empty.id)).status, 200);
         assert.equal((await api(root, 'GET', `/api/contractors/${empty.id}/card`)).status, 404);

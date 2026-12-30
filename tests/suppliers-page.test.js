@@ -46,7 +46,7 @@ test('nothing that people typed becomes markup', () => {
         status: 'verified', verification: { by: EVIL, note: EVIL, at: '2031-05-12' }, contacts: [{ name: EVIL, role: EVIL, phone: EVIL, email: EVIL }], documents: [{ title: EVIL, url: EVIL }],
         stockItems: [{ stockItemId: 1, name: EVIL, unit: EVIL, quantity: 1, locationName: EVIL, supplierSku: EVIL, lastPrice: 5 }],
         purchases: [{ id: 1, title: EVIL, status: 'draft', ordered: 1, received: 0 }], ratings: [{ comment: EVIL, by: EVIL, at: '2031-05-12' }],
-        history: [{ action: 'supplier.edited', by: EVIL, at: '2031-05-12', details: {} }]
+        history: [{ event: 'supplier.edited', actor: EVIL, at: '2031-05-12', details: { changes: [{ field: 'phone', from: EVIL, to: EVIL }] } }]
     });
     for (const markup of [Suppliers.rowHtml(card), Suppliers.cardHtml(card, BOSS)]) {
         const { document } = new JSDOM(markup).window;
@@ -61,6 +61,19 @@ test('the card offers only what the person may do', () => {
     assert.ok(!buttons(NOBODY).some(label => /Редагувати|архів|перевірку|Призупинити/.test(label)));
     assert.ok(!buttons({ ...BOSS, canVerify: false }).some(label => /перевірку|Призупинити/.test(label)), 'a manager does not vouch for a supplier');
     assert.match(Suppliers.cardHtml(supplier(), NOBODY), /має перевірити/);
+});
+
+test('the history says what has changed, a person who left is not offered as responsible', () => {
+    const text = extra => new JSDOM(Suppliers.cardHtml(supplier(extra), NOBODY)).window.document.body.textContent;
+    const card = text({
+        responsible: { id: 3, name: 'Синтетична Особа', works: false },
+        history: [{ event: 'supplier.candidate', actor: 'Менеджер', at: '2031-05-12', details: { from: 'verified', reason: 'details_changed' } },
+            { event: 'supplier.edited', actor: 'Менеджер', at: '2031-05-12', details: { changes: [{ field: 'companyCode', from: null, to: '00000901' }] } }]
+    });
+    assert.match(card, /Знято перевірку: змінились реквізити/);
+    assert.match(card, /Код: було «порожньо», стало «00000901»/);
+    assert.match(card, /Синтетична Особа Більше не працює/);
+    assert.doesNotMatch(text({ responsible: { id: 3, name: 'Синтетична Особа', works: true } }), /Більше не працює/);
 });
 
 /** The page with a fake server: `answers(url, options)` returns `{ status, body }` or a promise of it. */
@@ -152,4 +165,37 @@ test('the form sends only what was changed, and sums stay with those who see the
     const [, , sent] = state.calls.find(([method]) => method === 'PUT');
     assert.deepEqual(sent, { supplier: { returnTerms: '30 днів', expectedRevision: 'r1' } });
     assert.equal(el('contractorFormModal').open, false);
+});
+
+test('a change of the legal details is announced, a twin on an edit is a question', async t => {
+    const card = supplier({ status: 'verified', statusLabel: 'Перевірений', companyCode: '00000901' });
+    let twin = true;
+    const { w, state, settle, el } = openPage(t, (url, options) => {
+        if (options.method === 'PUT') {
+            return twin ? { status: 409, body: { success: false, code: 'supplier_exists', error: 'Схожа картка вже є: Сусід.', existing: { id: 9, name: 'Сусід' } } }
+                : { status: 200, body: { success: true, contractor: { id: 7 }, verificationReset: true } };
+        }
+        return url.includes('/card') ? { status: 200, body: { success: true, supplier: card, rights: BOSS } } : directory(['Лінія догляду']);
+    });
+    await w.Suppliers.openCard(7);
+    w.openContractorForm(7);
+    assert.equal(el('cf-verified-note').hidden, false, 'the person is warned before saving');
+    el('cf-company-code').value = '00000902';
+    await w.saveContractor();
+    const answer = Array.from(el('contractorFormError').querySelectorAll('button')).find(button => button.textContent === 'Це інша компанія, зберегти');
+    twin = false;
+    answer.click();
+    await settle();
+    const [, , sent] = state.calls.filter(([method]) => method === 'PUT').at(-1);
+    assert.deepEqual(sent, { supplier: { companyCode: '00000902', expectedRevision: 'r1', allowDuplicate: true } });
+    assert.match(state.notices.at(-1)[1], /треба перевірити знову/);
+    w.openContractorForm();
+    assert.equal(el('cf-verified-note').hidden, true);
+});
+
+test('the settings page does not bring a card back from the archive', () => {
+    const settings = fs.readFileSync(path.join(__dirname, '../js/settings.js'), 'utf8');
+    const submit = settings.slice(settings.indexOf('async function handleContractorSubmit'), settings.indexOf('const pendingContractorDeletes'));
+    assert.match(submit, /\.\.\.\(editId \? \{\} : \{ is_active: true \}\)/);
+    assert.equal(submit.match(/is_active/g).length, 1);
 });

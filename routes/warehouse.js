@@ -88,6 +88,9 @@ function businessScopeSql(alias = '', paramRef = '$1') {
     return `COALESCE(${column}, ${BUSINESS_SQL_DEFAULT}) = ${paramRef}`;
 }
 
+// Contractors carry no business, so they belong to Park: the stock of another company neither accepts nor shows them.
+const PARK_CONTRACTOR_JOIN = `LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${businessScopeSql('ws', BUSINESS_SQL_DEFAULT)}`;
+
 // Map DB row to API response (snake_case -> camelCase)
 function mapStockRow(row) {
     return {
@@ -107,7 +110,7 @@ function mapStockRow(row) {
         locationId: row.location_id || null,
         locationName: row.location_name || null,
         locationSlug: row.location_slug || null,
-        preferredContractorId: row.preferred_contractor_id || null,
+        preferredContractorId: (row.business_context || DEFAULT_BUSINESS_CONTEXT) === DEFAULT_BUSINESS_CONTEXT ? row.preferred_contractor_id || null : null,
         preferredContractorName: row.preferred_contractor_name || null,
         purchaseUnitPrice: row.purchase_unit_price !== undefined ? Number(row.purchase_unit_price || 0) : 0,
         sku: row.sku || null,
@@ -251,11 +254,11 @@ async function validateWarehouseReferences(locationId, preferredContractorId, bu
         if (!location.rowCount) errors.push('locationId does not point to an active warehouse location');
     }
     if (preferredContractorId) {
-        const contractor = await pool.query(
+        const contractor = businessContext === DEFAULT_BUSINESS_CONTEXT && await pool.query(
             'SELECT id FROM contractors WHERE id = $1 AND is_active = true',
             [preferredContractorId]
         );
-        if (!contractor.rowCount) errors.push('preferredContractorId does not point to an active contractor');
+        if (!contractor?.rowCount) errors.push('preferredContractorId does not point to an active contractor');
     }
     return errors;
 }
@@ -560,7 +563,7 @@ router.get('/', async (req, res) => {
                 c.last_ordered_at
              FROM warehouse_stock ws
              LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
-             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+             ${PARK_CONTRACTOR_JOIN}
              ${where}
              ORDER BY wl.sort_order NULLS LAST, ws.category, ws.sort_order NULLS LAST, ws.name`,
             params
@@ -571,7 +574,7 @@ router.get('/', async (req, res) => {
             `SELECT COUNT(*)
              FROM warehouse_stock ws
              LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
-             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+             ${PARK_CONTRACTOR_JOIN}
              ${where ? where + ' AND' : 'WHERE'} ws.quantity <= ws.min_quantity`,
             params
         );
@@ -1039,7 +1042,7 @@ router.get('/:id', async (req, res) => {
                    c.name AS preferred_contractor_name, c.last_order_price, c.last_ordered_at
             FROM warehouse_stock ws
             LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
-            LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+            ${PARK_CONTRACTOR_JOIN}
             WHERE ws.id = $1 AND ${businessScopeSql('ws', '$2')}
         `, [id, businessContext]);
         if (result.rows.length === 0) {

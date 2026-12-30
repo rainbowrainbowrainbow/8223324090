@@ -12,7 +12,9 @@ card had no place for. The old rows are not changed by any migration.
 
 ## Stage 1. Access
 
-`docs/access-decisions/ACCESS-2026-12-30-park-procurement-open.md`: the section works again for members of Park, and only there.
+`docs/access-decisions/ACCESS-2026-12-30-park-procurement-open.md`: the section works again for members of Park, and only there. Stock,
+places and dishes do have a business, so every query of a purchase or a card joins them through `services/suppliers/parkWarehouse.js`, and
+a number that comes with a request is checked there: a purchase of Park never reads or moves the warehouse of another company.
 
 ## Stage 2. Directory and card
 
@@ -29,9 +31,14 @@ Rules of saving:
 
 1. `PUT` changes only the fields that were sent. Before, the settings page and the warehouse page erased each other's fields.
 2. `supplier.expectedRevision` is a fingerprint of the editable fields. A card changed meanwhile answers 409 `supplier_changed`; the text stays in the form.
-3. A new card with the same name, phone, company code or Telegram answers 409 `supplier_exists` with the existing card. The person can say it is another company.
-4. A card with purchases or a verdict is not deleted (409 `supplier_has_history`): it goes to the archive.
-5. Sums (`minOrderAmount`, `lastPrice`, totals) are absent for people without `view_revenue`; the form then does not send them.
+3. The same name, phone, company code or Telegram as in another card answers 409 `supplier_exists` with the existing card: for a new card, for
+   a changed field of an old one, and from the settings page too. The person can say it is another company (`supplier.allowDuplicate`).
+4. A change of the legal name or the company code of a verified supplier takes the verification back: whoever vouched for the old details has not
+   seen the new ones. A change of the name, phone, Telegram, legal name or code is written into the history with both values.
+5. A card with purchases, prices, work, ratings or a verdict is not deleted (409 `supplier_has_history`): it goes to the archive. Editing on
+   the settings page does not bring it back.
+6. A responsible person is an active account that works in Park now. When the person leaves, the card says so.
+7. Sums (`minOrderAmount`, `lastPrice`, totals) are absent for people without `view_revenue`; the form then does not send them.
 
 ## Who may do what
 

@@ -6,7 +6,8 @@
 - Red: no (access in code, pre-approved by the owner on 2026-12-28); no record is changed
 - Decided: 2026-12-30, by the coordinator under the owner's standing approval of 2026-12-28 for access changes in code.
   The owner is asked separately whether the section opens on the site today
-- Source: implementation branch `claude/suppliers`, its own commit, so it can be released or taken back alone
+- Source: implementation branch `claude/suppliers`: the commit that opens the section and the one that adds the border of the warehouse
+  (`services/suppliers/parkWarehouse.js`). The first must not be released without the second
 
 ## Why it was closed, and what closes it now
 
@@ -24,6 +25,17 @@ The section opens the same way as Сертифікати, Art and Чат (`servi
 
 Another business is refused as before, also the owner who has it selected, and also by a guessed number.
 
+## The border of the warehouse
+
+Stock, places and dishes do have a business, and the routes of purchases did not look at it: while the section was closed, nobody
+noticed. An independent review found that Park could read and move the stock of another company through a purchase. Now:
+
+- every query of `routes/procurement.js`, `routes/contractors.js` and of the supplier card takes only the warehouse of Park;
+- a number of a foreign item or place is refused on every write with the same answer as a missing one, and a receipt never moves it;
+- the other way round, the stock of another company neither accepts nor shows a contractor of Park (`routes/warehouse.js`): this was
+  possible on the site before;
+- only a person who works in Park can be responsible for a supplier.
+
 ## Decision
 
 | Who works in Park | Before | Now |
@@ -39,7 +51,9 @@ Another business is refused as before, also the owner who has it selected, and a
 - Not checked, because nobody here reads the live database: whether people of another business added contractors or
   purchases before 2026-09-13, when the check of the business appeared. Such rows, if any, are now seen in Park.
 - Still closed: handing a purchase over to a substitute (`services/staffSubstitutionSources.js`) and photo drafts of the warehouse.
-- Tests: `tests/integration/park-procurement-access.integration.test.js`, `tests/park-legacy-module-access.test.js`,
+- A purchase that already holds a foreign number, if there is one, stays readable without the foreign name. It is received after an own item is chosen.
+- Tests: `tests/integration/park-procurement-access.integration.test.js`,
+  `tests/integration/procurement-company-borders.integration.test.js`, `tests/park-legacy-module-access.test.js`,
   `tests/legacy-containment-frontend.test.js`.
 
 ## Rollback

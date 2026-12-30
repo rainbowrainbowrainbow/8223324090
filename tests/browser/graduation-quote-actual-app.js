@@ -25,6 +25,7 @@ const SATURDAY = '2099-06-06';
 const NEXT_DAY = '2099-06-07';
 const BANQUET_DAY = '2099-06-13';
 const UNDO_DAY = '2099-06-14';
+const KITCHEN_DAY = '2099-06-20';
 const PACKAGE = 'Найкращий діджей';
 const NOTE = 'Торт о 13:00, без горіхів';
 
@@ -43,7 +44,7 @@ async function run() {
             VALUES ('event_genix', $1, 'room', $2, true)`, [rooms[name].id, rooms[name].name]);
     }
     const hosts = { first: 'Ведучий Перший QA', second: 'Ведуча Друга QA' };
-    for (const date of [SATURDAY, NEXT_DAY, BANQUET_DAY, UNDO_DAY]) {
+    for (const date of [SATURDAY, NEXT_DAY, BANQUET_DAY, UNDO_DAY, KITCHEN_DAY]) {
         for (const [key, name] of Object.entries(hosts)) {
             await db.query(`INSERT INTO lines_by_date (business_context, date, line_id, name, color, from_sheet)
                 VALUES ('event_genix', $1, $2, $3, '#008060', false)`, [date, `qa-host-${key}-${suffix}`, name]);
@@ -212,6 +213,8 @@ async function run() {
             }), `the sums are hidden at ${size.name}`);
         }
     }
+    /** What a person can press in the card. */
+    const actionsOf = async card => (await card.locator('button:visible').allInnerTexts()).map(name => name.trim());
     const cardAddress = booking => `/?date=${booking.date}&open=booking-details&booking=${booking.id}`;
     /** Everything of the booking except what was changed on purpose. */
     function assertSameBooking(after, before, changed = {}) {
@@ -277,6 +280,7 @@ async function run() {
             assert.deepEqual(await card.locator('form').evaluate(form => [form.elements.date.value, form.elements.time.value, form.elements.kidsCount.value, form.elements.room.value]),
                 [NEXT_DAY, '12:07', '27', rooms.Q3.id]);
             await waitText(card.locator('[data-client]'), customers.first.name);
+            assert.deepEqual(await actionsOf(card), ['Зберегти', 'Скасувати', 'Замінити програму'], 'a graduation without a banquet has no banquet form');
             await shot(page, 'regression-card');
             await card.getByRole('button', { name: 'Зберегти' }).click();
             await card.waitFor({ state: 'detached' });
@@ -515,7 +519,7 @@ async function run() {
             await (await openBanquetForm(page)).getByRole('button', { name: 'Відкрити картку випускного' }).click();
             const card = page.locator('#graduationBookingCard');
             await card.locator(`select[name=room] option[value="${rooms.Q2.id}"]`).waitFor({ state: 'attached' });
-            assert.match(await text(card.locator('[data-banquet]')), /Випускний у банкеті разом із: Кухонне замовлення о 13:00/);
+            assert.match(await text(card.locator('[data-banquet]')), /Випускний у банкеті разом із: Кухня о 13:00\./);
             assert.deepEqual([await card.locator('input[name=date]').isDisabled(), await card.locator('input[name=customer]').isVisible(), await card.locator('[data-program]').isVisible()],
                 [true, false, false], 'the day and the client belong to the banquet');
             const theirs = await open(colleague, PHONE, { dark: true, address: cardAddress(graduation) });
@@ -591,6 +595,52 @@ async function run() {
             await saveBanquetForm(page, 'Друга примітка');
             assertAgreed(await bookingRow(graduation.id), before, { notes: 'Друга примітка' });
             assertAgreed(await bookingRow(animation.id), saved);
+            assert.deepEqual(page.failures, []);
+        },
+
+        async 'a kitchen added to a booked graduation joins it and is changed alone'() {
+            await db.query("UPDATE businesses SET access_mode = 'compatibility' WHERE id = $1", [app.park.id]);
+            const { booking } = await bookedQuote(manager, `Кухня ${suffix}`, { date: KITCHEN_DAY, room: rooms.Q2, host: hosts.first });
+            const before = await bookingRow(booking.id);
+            const page = await open(manager, DESKTOP, { address: `/?date=${KITCHEN_DAY}&timelineView=rooms` });
+            await waitForQuietTimeline(page);
+            await page.getByRole('button', { name: 'Нова бронь' }).first().click();
+            const panel = page.locator('#bookingPanel');
+            await page.locator('#bookingTime').selectOption('13:00');
+            // The form learns whose party is in the room later than it checks whether the room is free.
+            const refused = Promise.withResolvers();
+            await page.route('**/api/banquets/by-booking/**', async route => { await refused.promise; await route.continue(); }, { times: 1 });
+            await page.locator('#roomSelect').selectOption(rooms.Q2.name);
+            await waitText(panel, /Кімната зайнята: Випускний: Найкращий діджей о 12:07\./);
+            refused.resolve();
+            await waitText(panel, /Банкет буде створено з активності 12:07/);
+            await page.waitForFunction(() => BookingDrawerState.bookingTimePreflight.status === 'free');
+            assert.doesNotMatch(await text(panel), /Кімната зайнята/);
+            for (const [field, value] of [['#banquetGuests', '31'], ['#banquetAdults', '4'], ['#banquetTables', '5']]) await page.locator(field).fill(value);
+            if (!await page.locator('#bookingGuestArrivalTime').inputValue()) await page.locator('#bookingGuestArrivalTime').fill('12:00');
+            await saveBanquetForm(page, 'Нагетси, компот');
+
+            const { rows: party } = await db.query(`SELECT member.booking_id, member.role FROM banquet_group_bookings member
+                JOIN banquet_group_bookings mine ON mine.group_id = member.group_id WHERE mine.booking_id = $1 ORDER BY member.sort_order, member.id`, [before.id]);
+            assert.deepEqual(party.map(member => member.role), ['primary', 'kitchen']);
+            assert.equal(party[0].booking_id, before.id, 'the graduation leads the party');
+            const kitchen = await bookingRow(party[1].booking_id);
+            assert.deepEqual([kitchen.time, kitchen.banquet_guests, kitchen.banquet_adults, kitchen.banquet_tables, kitchen.customer_id], ['13:00', 31, 4, 5, before.customer_id]);
+            assertAgreed(await bookingRow(before.id), before);
+
+            await page.goto(app.origin + cardAddress(before), { waitUntil: 'domcontentloaded' });
+            const card = await openCard(page);
+            assert.match(await text(card.locator('[data-banquet]')), /Випускний у банкеті разом із: Кухня о 13:00\./);
+            const notice = await openBanquetForm(page, card.getByRole('button', { name: 'Відкрити форму банкету' }));
+            assert.doesNotMatch(await text(notice), /Гостей і кухню|Кухню додають/);
+            await page.locator('#banquetAdults').fill('5');
+            await page.locator('#bookingTime').selectOption('13:30');
+            await saveBanquetForm(page, 'Нагетси, компот; без горіхів');
+            const changed = await bookingRow(kitchen.id);
+            assert.deepEqual([changed.time, changed.banquet_guests, changed.banquet_adults, changed.banquet_tables, changed.extra_data.bookingWorkspace.comments.kitchen],
+                ['13:30', 31, 5, 5, 'Нагетси, компот; без горіхів']);
+            assertAgreed(await bookingRow(before.id), before);
+            assert.deepEqual([await income(before.id), await income(kitchen.id)], [[before.price], [changed.price]], 'each part has its own income, once');
             assert.deepEqual(page.failures, []);
         },
 

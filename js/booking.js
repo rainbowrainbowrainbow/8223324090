@@ -18303,17 +18303,17 @@ function buildAgreedGraduationPrimaryPatch(baseBooking) {
 }
 
 // The banquet form names every agreed graduation of the banquet and locks the fields that belong to its card: the start
-// while it is the start of the graduation, and for a graduation that leads the banquet also the guests and the kitchen.
+// while it is the start of the graduation, and the guests and the kitchen while the banquet has no separate kitchen.
 function syncAgreedGraduationNotice(context = null) {
     document.getElementById('bookingAgreedGraduation')?.remove?.();
     const agreed = context?.groupId ? [context.primaryBooking, ...context.activities].filter(isAgreedGraduationBooking) : [];
-    const leads = agreed.length > 0 && agreed[0] === context.primaryBooking;
+    const ownsKitchen = agreed.length > 0 && agreed[0] === context.primaryBooking && context.packageOwnerBookingId === context.primaryBookingId;
     const lock = (block, locked) => {
         if (!block?.style) return;
         block.inert = locked;
         block.style.opacity = locked ? '0.5' : '';
     };
-    lock(document.getElementById('banquetFields'), leads);
+    lock(document.getElementById('banquetFields'), ownsKitchen);
     lock(document.getElementById('bookingTime')?.parentElement, agreed.length > 0 && isAgreedGraduationBooking(banquetEditStartBooking(context)));
     if (!agreed.length) return;
     const notice = document.createElement('section');
@@ -18321,8 +18321,9 @@ function syncAgreedGraduationNotice(context = null) {
     notice.className = 'booking-section';
     notice.innerHTML = `<div class="booking-section-heading"><div>
         <strong>Випускний у цьому банкеті</strong>
-        <small>Програму, ціну й час випускного погоджено, ця форма їх не змінює. Дата, спільна кімната й статус банкету діють і на нього.${leads
-        ? ' Гостей і кухню теж погоджено у випускному.' : ''}</small>
+        <small>Програму, ціну й час випускного погоджено, ця форма їх не змінює. Дата, спільна кімната й статус банкету діють і на нього.${!ownsKitchen ? ''
+        : BookingFormParts.carriesKitchen(context.primaryBooking) ? ' Гостей і кухню теж погоджено у випускному.'
+            : ' Кухню додають новою бронню в цій самій кімнаті.'}</small>
     </div></div>` + agreed.map(booking => {
         const end = addMinutesToTime(booking.time, Number(booking.duration || 0));
         const name = booking.programName || booking.label || 'Випускний';
@@ -19718,7 +19719,7 @@ async function openGraduationBookingCard(booking, options) {
     modal.innerHTML = `<form style="display:grid;gap:12px;min-width:0">
         <h2 id="gradEditTitle">Випускний</h2>
         <strong data-info style="overflow-wrap:anywhere"></strong>
-        <div data-banquet hidden style="display:grid;gap:8px;overflow-wrap:anywhere"><span></span><button type="button" style="justify-self:start">Відкрити форму банкету</button></div>
+        <div data-banquet hidden style="overflow-wrap:anywhere"><span style="display:block;margin-bottom:8px"></span><button type="button">Відкрити форму банкету</button></div>
         <div style="display:flex;flex-wrap:wrap;gap:12px">
             <label>Дата <input required type="date" name="date"></label>
             <label>Початок <input required type="time" step="60" name="time"></label>
@@ -19765,9 +19766,11 @@ async function openGraduationBookingCard(booking, options) {
     const room = fields.room;
     room.add(new Option(booking.room || 'Поточна кімната', roomId, true, true));
     if (banquet) {
+        // A kitchen has the name of the client in its place for a programme.
+        const isKitchen = item => roomBookingLooksLikeKitchen(item) && !BookingFormParts.hasProgramme(item);
         const others = (banquet.snapshot?.members || []).map(member => member.booking || {})
             .filter(item => item.id && String(item.id) !== String(booking.id))
-            .map(item => (item.programName || item.label || 'Бронювання') + ' о ' + String(item.time || '').slice(0, 5));
+            .map(item => (isKitchen(item) ? 'Кухня' : item.programName || item.label || 'Бронювання') + ' о ' + String(item.time || '').slice(0, 5));
         const block = el('[data-banquet]');
         block.hidden = false;
         block.querySelector('span').textContent = 'Випускний у банкеті' + (others.length ? ' разом із: ' + others.join(', ') : '')

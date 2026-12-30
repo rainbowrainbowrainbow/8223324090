@@ -6,8 +6,9 @@ const express = require('express');
 const router = express.Router();
 const { pool } = require('../db');
 const { authenticateToken, canUseAction } = require('../middleware/auth');
-const { DEFAULT_WIDGETS, DEFAULT_PANEL_WIDGETS, getDefaultWidgets } = require('../config/roles');
+const { DEFAULT_PANEL_WIDGETS, getDefaultWidgets } = require('../config/roles');
 const { canAccessDashboardWidget, accessibleDashboardWidgets } = require('../services/dashboardWidgetAccess');
+const { dashboardWidgetCatalog } = require('../services/dashboardWidgetCatalog');
 const { canReadStaffSchedule } = require('../services/parkStaffScheduleAccess');
 const { createLogger } = require('../utils/logger');
 const { getKyivDateStr } = require('../services/booking');
@@ -38,6 +39,9 @@ const SALES_LEAD_TYPE_FILTER = "COALESCE(lead_type, 'quality') = 'quality'";
 
 // All routes require authentication
 router.use(authenticateToken);
+
+// The pages of «Пазл» have their own storage; the config below stays for the dashboard before it.
+router.use('/pages', require('./dashboard-pages'));
 
 function shapeDashboardRevenue(req, res, next) {
     return installRevenueResponseShaper(
@@ -889,15 +893,6 @@ function buildPersistedDashboardConfig(existingRaw, body, viewer) {
 }
 
 // GET /api/dashboard/config — user's dashboard configuration
-function dashboardWidgetCatalog(user) {
-    return dashboardSignals.buildDashboardWidgetCatalog({
-        role: user?.role,
-        defaultWidgetsByRole: DEFAULT_WIDGETS,
-        getDefaultWidgets,
-        canAccess: type => canAccessDashboardWidget(user, type)
-    });
-}
-
 router.get('/config', async (req, res) => {
     try {
         const result = await pool.query(

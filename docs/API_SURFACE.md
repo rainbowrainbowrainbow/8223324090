@@ -27,6 +27,7 @@ focused route tests in the same pack.
 | `/api/telegram-crm/bot` | `routes/telegram-crm.js` | Service-authenticated private Telegram pilot |
 | `/api/achievements` | `routes/achievements.js` | achievements |
 | `/api/customers/birthday-calls` | `routes/birthday-calls.js` | call queue before a child's birthday: answers, results and the on/off switch (Park only, off by default) |
+| `/api/dashboard/pages` | `routes/dashboard-pages.js` | the pages a person has put together on the dashboard «Пазл»: own set per business, revisions, conflicts between devices and which dashboard opens |
 | `/api/afisha/announcements` | `routes/afisha-announcements.js` | recipient settings, previews, publication and delivery history |
 | `/api/afisha` | `routes/afisha.js` | afisha, atomic schedule changes, group announcement settings and delivery history |
 | `/api/agents` | `routes/agents.js` | agents |

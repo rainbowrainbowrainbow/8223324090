@@ -15,6 +15,13 @@ const GENERIC_API_ROUTE_MOUNTS = [
 
 const NESTED_API_ROUTE_MOUNTS = [
     {
+        mount: '/api/dashboard/pages',
+        routeFile: 'routes/dashboard-pages.js',
+        parentRouteFile: 'routes/dashboard.js',
+        owner: 'dashboard',
+        reason: 'The pages of «Пазл» inherit sign-in and the dashboard module; each account reads and saves only its own set in the open business.'
+    },
+    {
         mount: '/api/customers/birthday-calls',
         routeFile: 'routes/birthday-calls.js',
         parentRouteFile: 'routes/customers.js',

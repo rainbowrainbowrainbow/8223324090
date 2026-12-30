@@ -1,0 +1,39 @@
+# Dashboard «Пазл»
+
+Everybody puts together a compact working desk and sees at once what needs a decision.
+The look is chosen by the owner from three concepts; until then only the parts that do not depend on it are written.
+
+## Pages
+
+- Starting pages: «Огляд», «Команда», «Бізнес». Own pages with own names. A person changes the set, the order and the sizes.
+- The first page opens. The last page cannot be removed. At most 12 pages, 30 cards on a page, a name of 40 characters.
+- One card type stands once on a page and may stand on several pages.
+- A person who has saved nothing sees the starting pages. They follow the rights of the person, not a list of roles: a card that
+  may not be opened is skipped, «Команда» and «Бізнес» exist only with two cards about their subject.
+- `js/dashboard-pages-model.js` is the one description of a set for the server and the browser.
+
+## Storage
+
+- `dashboard_page_versions` (564): one set per person and business. Every save adds a row with the next revision.
+  In «Усі бізнеси» the set of the main business is shown.
+- The client sends the revision it has started from. Another revision on the server means a conflict (409): the answer holds the
+  current set, the refused variant is kept aside, and the person chooses. Nothing is overwritten silently.
+- The same set sent twice is one version, so a lost answer does not create a conflict with oneself.
+- History: the last 30 versions and 5 variants put aside, for this person and business only.
+- `dashboard_views`: which dashboard opens. Without a row it is the old one, so nobody is moved without asking.
+- `dashboard_configs`, the settings of the old dashboard and of the side panel, is never read or written by the pages.
+
+`GET|PUT /api/dashboard/pages`, `GET /api/dashboard/pages/versions`, `PUT /api/dashboard/pages/view`.
+
+## Rights
+
+- A set holds only names and places of cards. Every number comes from its own address with its own right.
+- A card whose right was taken away stays in its place and says «Немає доступу». It is not offered in the catalogue.
+
+## Not done
+
+New page rights, new calculations, changes in HR, links between journals by a name, an incident centre.
+
+## Checks
+
+`npm run test:integration:dashboard-pages` (disposable database), `node --test tests/dashboard-pages.test.js`.

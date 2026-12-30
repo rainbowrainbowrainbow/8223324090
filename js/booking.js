@@ -13608,13 +13608,14 @@ function getBookingFormData() {
 }
 
 // The timeline behind the form may redraw itself at this very moment and refuse the answer as stale, although the day
-// has not changed. Ask once more, so that a save does not fail because of it.
-async function readAgainIfTimelineMoved(read) {
-    try {
-        return await read();
-    } catch (error) {
-        if (error?.code !== 'timeline_stale_request') throw error;
-        return read();
+// has not changed. Ask again, so that a save does not fail because of it.
+async function readAgainIfTimelineMoved(read, attempts = 3) {
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            return await read();
+        } catch (error) {
+            if (error?.code !== 'timeline_stale_request' || attempt >= attempts) throw error;
+        }
     }
 }
 
@@ -13867,7 +13868,7 @@ async function validateSelectedActivitySchedule(formData = {}, options = {}) {
         ? window.BookingPriceControls?.participation(programs)?.selected || [] : [];
     const allBookings = formData.roomEvent
         ? await getAnimatorBookingsForBookingDate({ forceAnimatorView: true })
-        : await getBookingsForDate(bookingFormDate(), { force: options.force !== false });
+        : await readAgainIfTimelineMoved(() => getBookingsForDate(bookingFormDate(), { force: options.force !== false }));
     if (!isCurrentValidation()) return staleResult();
     clearSelectedActivityPreflightState();
     const existingBookings = existingScheduleBookingsForValidation(allBookings, options.excludeId || null);

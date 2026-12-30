@@ -120,12 +120,27 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await page.focus(key('screens'));
             await page.keyboard.press('ArrowRight');
             assert.equal(await place(), 'Огляд, екран 3 із 3');
+            await page.dispatchEvent('.pz-screens', 'touchstart'); // the finger takes over while the screens are still turning
             await page.$eval('.pz-screens', box => box.scrollTo({ left: 3 * box.clientWidth, behavior: 'instant' }));
             await until('a swipe opens the next page', async () => await tab() === 'Команда');
             await page.click(key('tab:overview'));
             assert.equal(await place(), 'Огляд, екран 1 із 3');
             const reachable = await page.$$eval('.pz-screen', screens => screens.filter(screen => !screen.inert).length);
             assert.equal(reachable, 1);
+        });
+
+        test('a page that is slow while it turns still arrives where the person sent it', async t => {
+            const { page } = await open(t, { gadget: 'phone' });
+            await page.click(key('tab:business'));
+            await until('the last page is open', () => page.$eval('.pz-screens', box => box.scrollLeft > 4 * box.clientWidth));
+            // The first step of the turning is followed by a pause, as on a loaded phone.
+            await page.evaluate(() => {
+                document.querySelector('.pz-screens').addEventListener('scroll', () => { for (const end = performance.now() + 200; performance.now() < end;); }, { once: true });
+                document.querySelector('[data-key="tab:overview"]').click();
+            });
+            await until('the first screen is in its place', () => page.$eval('.pz-screens', box => box.scrollLeft < 1));
+            await page.waitForTimeout(250);
+            assert.equal(await page.textContent('[data-part="place"]'), 'Огляд, екран 1 із 3');
         });
 
         test('«Назад» from a list and a reload return to the same screen', async t => {

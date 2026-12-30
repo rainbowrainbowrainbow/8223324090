@@ -240,6 +240,7 @@ const DashboardPuzzle = (() => {
         root.addEventListener('keydown', keydown);
         root.addEventListener('pointerdown', dragStart);
         part('screens').addEventListener('scroll', scrolled, { passive: true });
+        for (const hand of ['pointerdown', 'touchstart', 'wheel']) part('screens').addEventListener(hand, () => { heading = null; }, { passive: true });
         part('sheet').addEventListener('close', () => {
             sheet = '';
             focusOn(sheetOpener);
@@ -442,7 +443,10 @@ const DashboardPuzzle = (() => {
     function drawPlace({ smooth = false } = {}) {
         const box = part('screens');
         const left = current * box.clientWidth;
-        if (Math.abs(box.scrollLeft - left) > 1) box.scrollTo({ left, behavior: smooth && !isCalm() ? 'smooth' : 'instant' });
+        if (Math.abs(box.scrollLeft - left) > 1) {
+            heading = left;
+            box.scrollTo({ left, behavior: smooth && !isCalm() ? 'smooth' : 'instant' });
+        }
         [...box.children].forEach((item, index) => { item.inert = index !== current; });
 
         const open = openPage()?.id;
@@ -518,11 +522,22 @@ const DashboardPuzzle = (() => {
     }
 
     let settling = 0;
+    let heading = null; // where the script itself is turning to, until it is there or a hand takes over
+    let passed = null;
+    /** A swipe opens the screen it stops at. A pause halfway through our own turning (a loaded phone) is not a swipe. */
     function scrolled() {
         clearTimeout(settling);
         settling = setTimeout(() => {
             const box = part('screens');
-            const index = Math.round(box.scrollLeft / (box.clientWidth || 1));
+            const left = box.scrollLeft;
+            if (heading !== null && Math.abs(left - heading) > 1) {
+                if (left === passed) box.scrollTo({ left: heading, behavior: 'instant' });
+                passed = left;
+                scrolled();
+                return;
+            }
+            heading = passed = null;
+            const index = Math.round(left / (box.clientWidth || 1));
             if (isShown() && !drag && index !== current && screens[index]) goTo(index);
         }, 110);
     }

@@ -1521,8 +1521,10 @@ async function checkAutoReport() {
             topProgramParams
         );
 
-        // Whole sums keep the look they have in this report, sums with kopecks use the common one.
-        const sumText = value => Number.isInteger(Number(value)) ? Number(value).toLocaleString() : uahText(value, { grouped: true });
+        // Whole sums keep the look they have in this report. A comma before kopecks must not also split thousands,
+        // so one sum with kopecks switches the message to the common look.
+        const whole = [stats.revenue, stats.avg_check].every(value => Number.isInteger(Number(value)));
+        const sumText = value => whole ? Number(value).toLocaleString() : uahText(value, { grouped: true });
         let text = `📊 <b>ЩОДЕННИЙ ЗВІТ — ${dateFormatted}</b>\n`;
         text += `━━━━━━━━━━━━━━━━━\n\n`;
         text += `📅 Бронювань: <b>${stats.total}</b> (підтверджено: ${stats.confirmed})\n`;

@@ -12,7 +12,7 @@ const { requireAction } = require('../middleware/auth');
 const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { businessBookingSql } = require('../services/financeQaReadScope');
-const { averageUahSql } = require('../utils/financeAmounts');
+const { averageUahSql, hasKopecksSql } = require('../utils/financeAmounts');
 const {
     resolveBusinessScope,
     requireBusinessScope,
@@ -278,6 +278,7 @@ router.get('/revenue', async (req, res) => {
                 COALESCE(SUM(b.price), 0)::float8 AS revenue,
                 COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.price ELSE 0 END), 0)::float8 AS confirmed_revenue,
                 COUNT(*) FILTER (WHERE b.status = 'confirmed')::int AS confirmed_count,
+                ${hasKopecksSql("CASE WHEN b.status = 'confirmed' THEN b.price END")} AS confirmed_has_kopecks,
                 COUNT(*)::int AS count
             FROM bookings b
             WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
@@ -320,6 +321,8 @@ router.get('/revenue', async (req, res) => {
                 revenue: r.revenue,
                 confirmedRevenue: r.confirmed_revenue,
                 confirmedCount: r.confirmed_count,
+                // The centre averages several days itself, and a day of 90.90 + 90.10 adds up to a whole 181.
+                ...(r.confirmed_has_kopecks ? { confirmedHasKopecks: true } : {}),
                 count: r.count
             }))
         };

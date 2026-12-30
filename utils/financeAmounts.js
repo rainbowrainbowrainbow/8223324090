@@ -21,8 +21,9 @@ const addUah = (left, right) => (Math.round(Number(left || 0) * 100) + Math.roun
 
 // A sum always keeps its kopecks. An average stays whole, as it was, until one of the averaged amounts has kopecks.
 // The amounts decide, not their sum: 90.90 and 90.10 add up to a whole 181, and their average is 90.50.
+const hasKopecksSql = amount => `bool_or((${amount}) % 1 <> 0)`;
 const averageUahSql = amount =>
-    `COALESCE(ROUND(AVG(${amount}), CASE WHEN bool_or((${amount}) % 1 <> 0) THEN 2 ELSE 0 END), 0)::float8`;
+    `COALESCE(ROUND(AVG(${amount}), CASE WHEN ${hasKopecksSql(amount)} THEN 2 ELSE 0 END), 0)::float8`;
 function averageUah(amounts, count = amounts.length) {
     if (!(count > 0)) return 0;
     const total = amounts.reduce(addUah, 0);
@@ -38,4 +39,4 @@ function uahText(value, { grouped = false } = {}) {
         : amount.toFixed(digits).replace('.', ',');
 }
 
-module.exports = { MAX_FINANCE_AMOUNT, normalizeFinanceTransactionAmount, addUah, averageUahSql, averageUah, uahText };
+module.exports = { MAX_FINANCE_AMOUNT, normalizeFinanceTransactionAmount, addUah, hasKopecksSql, averageUahSql, averageUah, uahText };

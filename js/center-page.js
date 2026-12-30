@@ -2947,15 +2947,18 @@ function centerMoneyRanges(now = new Date()) {
 }
 
 function centerMoneySum(daily, { from, to }) {
-    const sum = { value: 0, count: 0 };
+    let [kopecks, count, hasKopecks] = [0, 0, false];
     for (const row of daily) {
         const date = String(row.date || '').slice(0, 10);
         if (date < from || date > to) continue;
-        sum.value += Number(row.confirmedRevenue) || 0;
-        sum.count += Number(row.confirmedCount) || 0;
+        kopecks += Math.round((Number(row.confirmedRevenue) || 0) * 100);
+        count += Number(row.confirmedCount) || 0;
+        hasKopecks ||= row.confirmedHasKopecks === true;
     }
-    sum.average = sum.count ? Math.round(sum.value / sum.count) : null;
-    return sum;
+    const value = kopecks / 100;
+    // The rule of every report: the average stays whole until one of the prices has kopecks.
+    const average = hasKopecks ? Math.round(kopecks / count) / 100 : Math.round(value / count);
+    return { value, count, average: count ? average : null };
 }
 
 // Running total for every day of the range, index 0 = first day.

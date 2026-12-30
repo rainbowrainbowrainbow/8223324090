@@ -359,6 +359,8 @@ describe('static-only scheduler job behavior coverage', () => {
         for (const [revenue, average, expected] of [
             ['4320', 2160, ['Виручка: <b>4,320 ₴', 'Сер. чек: <b>2,160 ₴']],
             ['181.00', 90.5, ['Виручка: <b>181 ₴', 'Сер. чек: <b>90,50 ₴']],
+            // One message never uses the comma both for thousands and for kopecks.
+            ['7361.00', 2453.67, ['Виручка: <b>7 361 ₴', 'Сер. чек: <b>2 453,67 ₴']],
             ['3868.74', 1934.37, ['Виручка: <b>3 868,74 ₴', 'Сер. чек: <b>1 934,37 ₴']]
         ]) {
             resetState({ time: '20:00' });

@@ -502,6 +502,7 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         await createCode('P1079', 10.79);
         const withCode = (promoCode, promoExpectedPrice) => ['P101', { promoCode, promoExpectedPrice, customerId: null, createdBy: 'fixture' }];
         const averages = [];
+        const days = [];
         for (const [month, bookings] of [['2099-05', [withCode('TEN', 90.9), withCode('P1079', 90.1)]], ['2099-06', [['P101', { createdBy: 'fixture' }], ['P2200', { createdBy: 'fixture' }]]]]) {
             for (const booking of bookings) await pool.query('UPDATE bookings SET date = $2 WHERE id = $1', [await book(...booking), month + '-04']);
             const range = `from=${month}-04&to=${month}-04`;
@@ -509,8 +510,16 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
                 `analytics/conversion?year=2099&month=${Number(month.slice(5))}`, `analytics/product-sales?month=${month}`, `stats/revenue?${range}`]
                 .map(route => call('GET', '/api/' + route)));
             averages.push([overview.bookings.avgCheck, list.totals.avg_check, conversion.managers[0].avg_check, sales.totals.avgPrice, revenue.totals.average]);
+            // The centre adds whole days up itself: 90.90 + 90.10 is 181, so the day says whether a price in it has kopecks.
+            days.push(...revenue.daily.map(day => [day.confirmedRevenue, day.confirmedCount, day.confirmedHasKopecks]));
         }
         assert.deepEqual(averages, [Array(5).fill(90.5), Array(5).fill(1151)]);
+        assert.deepEqual(days, [[181, 2, true], [2301, 2, undefined]]);
+        // Its card counts confirmed bookings, so a preliminary price with kopecks does not mark the day.
+        const [whole, preliminary] = [await book('P101', { createdBy: 'fixture' }), await book(...withCode('TEN', 90.9))];
+        await pool.query(`UPDATE bookings SET date = '2099-07-04', status = CASE id WHEN $1 THEN 'preliminary' ELSE status END WHERE id IN ($1, $2)`, [preliminary, whole]);
+        const { daily: [day] } = await call('GET', '/api/stats/revenue?from=2099-07-04&to=2099-07-04');
+        assert.deepEqual([day.revenue, day.confirmedRevenue, day.confirmedCount, day.confirmedHasKopecks], [191.9, 101, 1, undefined]);
         const { programs } = await call('GET', '/api/center/program-performance?from=2099-05-04&to=2099-05-04');
         assert.equal(programs[0].avg_price, 90.5);
         // The first screen of the centre and the trends count today.

@@ -79,6 +79,17 @@ Files: `js/dashboard-puzzle.js` (the page), `js/dashboard-puzzle-cards.js` (what
   preparation. Leads: no contact for more than 48 hours. The second number is shown only when it is known.
 - «Прихід на роботу» opens the «Сьогодні» tab of HR, which has no filter in its address.
 
+## Adding a card (the incident centre, for example)
+
+The page knows nothing about single cards, so another package adds one without touching `js/dashboard-puzzle.js`:
+
+1. `DASHBOARD_WIDGET_REGISTRY` in `services/dashboardSignals.js`: type and title. `services/dashboardWidgetAccess.js`: its right.
+2. The answer: `GET /api/dashboard/widgets/<type>` like its neighbours, with `meta.sourceStates`, so that a failure is not a zero.
+3. `DW.registry.register(type, render)` in `js/dashboard-widgets/`: the old dashboard and the names of the data layer.
+4. `CARDS[type]` in `js/dashboard-puzzle-cards.js`: `read(data)` returns `value` (one number), `caption`, `rows`, `total`, `href`. The number
+   equals the list behind `href`; that list shows its filter by `dashboardFilter`, see «From a number to the list».
+5. `MODULE` in `services/dashboardPages.js` when a business may have the section switched off; `START` when it belongs to a starting page.
+
 ## Not done
 
 New page rights, new calculations, changes in HR, links between journals by a name, an incident centre.

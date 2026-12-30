@@ -7,6 +7,7 @@
 const { getKyivDateStr } = require('../booking');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
 const approval = require('./approval');
+const chatCard = require('./chatCard');
 const { GOODS_SQL, SERVICES_SQL } = require('./cards');
 const compare = require('./compare');
 const { SupplierError, badField } = require('./errors');
@@ -22,7 +23,7 @@ const { stockFacts } = require('./stockFacts');
 const SELECT = `n.id, n.kind, n.title, n.category, n.warehouse_stock_id, n.location_id, n.quantity, n.unit, to_char(n.needed_on, 'YYYY-MM-DD') AS needed_on,
     n.budget_amount, n.is_urgent, n.reported_quantity, n.requirements, n.status, n.close_reason, n.procurement_list_id, n.task_id, n.delegation_id,
     n.owner_user_id, n.version, n.created_at, n.updated_at, wl.name AS location_name, pl.title AS list_title, pl.status AS list_status,
-    pl.requires_approval, pl.ordered_at, ${approval.latestSql('pl.id')} AS list_approval,
+    pl.planned_date AS list_planned_on, pl.requires_approval, pl.ordered_at, ${approval.latestSql('pl.id')} AS list_approval,
     EXISTS (SELECT 1 FROM procurement_items got WHERE got.list_id = pl.id AND got.received_quantity > 0) AS list_received,
     COALESCE(NULLIF(author.name, ''), author.username) AS author_name, COALESCE(NULLIF(owner.name, ''), owner.username) AS owner_name`;
 const FROM = `FROM procurement_needs n
@@ -36,7 +37,7 @@ const person = (id, name) => (id ? { id, name: name || null } : null);
 function shapePurchase(row) {
     if (!row.procurement_list_id) return null;
     const state = stateOf({ status: row.list_status, requires_approval: row.requires_approval, ordered_at: row.ordered_at }, row.list_approval, { received: row.list_received });
-    return { id: row.procurement_list_id, title: row.list_title, status: row.list_status, state, stateLabel: STATES[state] };
+    return { id: row.procurement_list_id, title: row.list_title, status: row.list_status, state, stateLabel: STATES[state], expectedOn: row.list_planned_on || null };
 }
 
 function shapeNeed(row) {
@@ -88,6 +89,7 @@ async function addSource(client, needId, { kind = 'manual', messageId = null, ch
          VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`,
         [needId, SOURCES.includes(kind) ? kind : 'manual', channelId, messageId, reportedQuantity, note, personOf(actor)]
     );
+    if (messageId) await chatCard.attach(client, messageId);
 }
 
 /**
@@ -176,6 +178,14 @@ async function openNeedOf(db, stockItemId) {
     const { rows } = await db.query("SELECT id FROM procurement_needs WHERE business_context = $1 AND status = 'open' AND warehouse_stock_id = $2 ORDER BY id LIMIT 1",
         [DEFAULT_BUSINESS_CONTEXT, stockItemId]);
     return rows.length ? Number(rows[0].id) : null;
+}
+
+/** Everything that one chat message has started, the present and the finished. */
+async function needsOfMessage(db, messageId) {
+    const { rows } = await db.query(
+        `SELECT ${SELECT} ${FROM} WHERE n.business_context = $1 AND n.id IN (SELECT need_id FROM procurement_need_sources WHERE chat_message_id = $2) ORDER BY n.id DESC LIMIT 5`,
+        [DEFAULT_BUSINESS_CONTEXT, messageId]);
+    return rows.map(shapeNeed);
 }
 
 async function listNeeds(db, { status = 'open' } = {}) {
@@ -285,4 +295,4 @@ async function compareFor(db, need, { priority = 'price' } = {}) {
     };
 }
 
-module.exports = { addSource, assertOpen, assertVersion, closeNeed, compareFor, editNeed, getNeed, linkWork, listNeeds, loadNeed, offersFor, openNeed, openNeedOf, shapeNeed, shapeVariant };
+module.exports = { addSource, assertOpen, assertVersion, closeNeed, compareFor, editNeed, getNeed, linkWork, listNeeds, loadNeed, needsOfMessage, offersFor, openNeed, openNeedOf, shapeNeed, shapeVariant };

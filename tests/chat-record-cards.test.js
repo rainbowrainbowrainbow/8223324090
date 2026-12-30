@@ -29,6 +29,16 @@ test('a client cannot write a card, and the push asks who may have one', () => {
     assert.equal(mayBeLimited({ metadata: {} }), false);
 });
 
+test('what became of a shortage: a line for each thing, the link only when the server gave it', () => {
+    const card = cardHtml({ kind: 'purchase_need', state: 'active', needs: [
+        { title: 'Капці <b>', state: 'open', text: 'Замовлено, чекаємо 14 травня', url: '/warehouse#needs/5' }, { title: 'Шампунь', state: 'done', text: 'Отримано' }, { title: 'Електрик', state: 'dropped', text: 'Вирішили не замовляти' }
+    ] }, {}, moment);
+    assert.match(card, /Капці &lt;b&gt;<\/strong><p>Замовлено, чекаємо 14 травня[\s\S]*href="\/warehouse#needs\/5">Відкрити потребу[\s\S]*Шампунь[\s\S]*Отримано[\s\S]*Електрик/);
+    assert.equal(card.match(/<a /g).length, 1);
+    assert.equal(card.match(/is-muted/g).length, 2, 'what is over is quieter');
+    assert.match(cardHtml({ kind: 'purchase_need', state: 'closed' }, {}, moment), /недоступний/);
+});
+
 test('a card shows what the server sent and nothing it did not', () => {
     const booking = cardHtml({ kind: 'booking', state: 'active', fields: [field('date', '10 травня'), field('time', '14:00–16:00'), field('room', 'Зал <1>'), field('menu', 'Довге меню')] }, {}, moment);
     assert.match(booking, /10 травня · 14:00–16:00/);

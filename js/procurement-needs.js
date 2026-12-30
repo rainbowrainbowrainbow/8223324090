@@ -178,6 +178,10 @@
         `<li>${page().esc(EVENTS[event.event] || root.ProcurementOrders.eventText(event) || event.event)}${event.details.reason ? `<span class="sup-sub">${page().esc(event.details.reason)}</span>` : ''}
         <span class="sup-sub">${page().esc([event.actor, page().dayText(event.at)].filter(Boolean).join(', '))}</span></li>`).join('')}</ul></details>` : '');
 
+    /** An agent was looking for a supplier: its task and what it did stay one press away. */
+    const workHtml = item => (!item.taskId && !item.delegationId ? '' : `<p>${[item.taskId && `<a class="sup-link" href="${page().esc(root.TaskLinks.taskUrl(item.taskId, { businessContext: 'event_genix' }))}">Задача</a>`,
+        item.delegationId && `<a class="sup-link" href="/agents?work=${item.delegationId}">Робота агента</a>`].filter(Boolean).join(' · ')}</p>`);
+
     function viewHtml(item, can) {
         const { esc, amount, money, dayText } = page();
         const open = item.status === 'open';
@@ -187,7 +191,8 @@
             ${item.closeReason ? `<p class="sup-quote">${esc(item.closeReason)}</p>` : ''}
             <div class="need-top"><section class="need-part"><h4>Що потрібно</h4><dl class="sup-lines">${line('Кількість', `<b>${esc(amount(item.quantity, item.unit))}</b>`)}${line('До якого дня', item.neededOn ? esc(dayText(item.neededOn)) : 'не вказано')}
                 ${can.canSeePrices ? line('Бюджет', item.budgetAmount ? esc(money(item.budgetAmount)) : 'не вказано') : ''}${line('Вимоги', esc(item.requirements))}${line('Веде', esc(item.owner?.name || 'не призначено'))}</dl>
-                ${open ? '<div class="sup-actions"><button type="button" class="btn-page-secondary" data-need-edit>Змінити</button><button type="button" class="btn-page-secondary" data-need-close>Закрити потребу</button></div>' : ''}
+                ${workHtml(item)}
+                ${open ? '<div class="sup-actions"><button type="button" class="btn-page-secondary" data-need-edit>Змінити</button><button type="button" class="btn-page-secondary" data-need-agent hidden>Доручити агенту</button><button type="button" class="btn-page-secondary" data-need-close>Закрити потребу</button></div>' : ''}
                 <form id="needCloseForm" hidden><label class="sup-field" for="needCloseReason"><span>Чому закриваємо без закупівлі</span><input type="text" id="needCloseReason" maxlength="500" placeholder="наприклад: знайшли запас"></label>
                     <div id="needCloseError" class="sup-error" role="alert" hidden></div>
                     <div class="sup-actions"><button type="submit" class="btn-page-primary">Закрити потребу</button><button type="button" class="btn-page-secondary" data-close-cancel>Скасувати</button></div></form></section>
@@ -202,10 +207,17 @@
         el('needTitle').textContent = need.title;
         el('needBody').innerHTML = (said ? `<p class="need-warn" role="alert">${page().esc(said)}</p>` : '') + viewHtml(need, rights);
         said = '';
+        void offerAgent();
         if (need.status === 'open' && rights.canSeePrices) {
             if (comparison) el('needCompare').innerHTML = compareHtml(comparison, need);
             else void compare();
         }
+    }
+
+    /** «Доручити агенту»: only where agents are switched on and this person may give them work. */
+    async function offerAgent() {
+        const button = el('needBody').querySelector('[data-need-agent]');
+        if (button && await root.AgentWork?.available('supplier_need')) button.hidden = false;
     }
 
     async function compare() {
@@ -226,22 +238,38 @@
         if (comparison && el('needCompare')) void compare();
     }
 
+    /** A need by its number, or «message-12» from the chat: then the form opens with what CRM has understood, for a person to check. */
     async function open(id) {
-        const number = Number(id) || null;
+        const fromChat = /^message-[1-9]\d*$/.test(id);
+        const number = fromChat ? id : Number(id) || null;
         if (!number || !available()) return;
         const mine = ++viewRequest;
         const again = openId === number && need;
         openId = number;
         if (!again) {
             need = null;
-            el('needTitle').textContent = 'Потреба';
+            el('needTitle').textContent = fromChat ? 'Нова потреба' : 'Потреба';
             el('needBody').innerHTML = '<p class="sup-empty" role="status">Завантажуємо…</p>';
         }
         page().openDialog(el('needDialog'));
-        const answer = await page().request('/procurement/needs/' + number);
+        const answer = await page().request('/procurement/needs/' + (fromChat ? id.replace('-', '/') : number));
         if (mine !== viewRequest || openId !== number) return;
+        if (answer.ok && fromChat) { close({ stay: true }); void openFromChat(answer.data); return; }
         if (answer.ok) { show(answer.data); return; }
         el('needBody').innerHTML = answer.status === 404 ? `<p role="alert">${page().esc(page().failureText(answer, ''))}</p>` : errorHtml(answer, 'Потреба не відкрилась.', 'data-need-retry');
+    }
+
+    function openFromChat({ message, hint, needs: written, rights: can }) {
+        rights = can;
+        return openForm({
+            stockItem: hint.stockItem, title: hint.search, reportedQuantity: hint.reportedQuantity ?? '',
+            source: { kind: 'chat', messageId: message.messageId, text: `${message.author || 'Повідомлення'}, чат «${message.channelName}»: ${message.text}`, written }
+        });
+    }
+
+    /** The link from the chat has done its work: «back» leads to the chat and not to the same form. */
+    function leaveMessage(id) {
+        if (/^#needs\/message-/.test(root.location.hash)) root.history.replaceState(null, '', id ? '#needs/' + id : '#procurement');
     }
 
     function goTo(id) {
@@ -285,6 +313,9 @@
         else if (target.matches('[data-supplier-new]')) { close({ stay: true }); page().goTo(null); root.openContractorForm(); }
         else if (target.matches('[data-purchase]')) { close({ stay: true }); root.location.hash = '#procurement/' + target.dataset.purchase; }
         else if (target.matches('[data-need-edit]')) openForm({ need });
+        else if (target.matches('[data-need-agent]')) {
+            void root.AgentWork.openDelegate({ source: { kind: 'supplier_need', id: String(need.id) }, title: 'Підібрати постачальника: ' + need.title, roleKey: 'procurement', onDone: () => { if (openId) void open(openId); } });
+        }
         else if (target.matches('[data-need-close]')) { el('needCloseForm').hidden = false; el('needCloseReason').focus(); }
         else if (target.matches('[data-close-cancel]')) el('needCloseForm').hidden = true;
         else root.ProcurementOrders.onNeedClick(target, { need });
@@ -345,7 +376,8 @@
         root.document.querySelector('input[name="nf-kind"][value="stock"]').checked = true;
         el('needFormTitle').textContent = known ? 'Змінити потребу' : 'Нова потреба';
         el('needFormSource').hidden = !source?.text;
-        el('needFormSource').textContent = source?.text || '';
+        el('needFormSource').innerHTML = !source?.text ? '' : esc(source.text) + (source.written || []).map(other =>
+            `<br><button type="button" class="sup-link" data-open-need="${other.id}">Уже записано: ${esc(other.title)}</button>`).join('');
         el('nf-reported').value = known?.reportedQuantity ?? reportedQuantity;
         picker.set(null);
         syncForm();
@@ -376,7 +408,7 @@
 
     function closeForm() {
         if (saving) return;
-        if (JSON.stringify(payload()) === form.initial || el('needFormDialog').dataset.asked) { reallyClose(); return; }
+        if (JSON.stringify(payload()) === form.initial || el('needFormDialog').dataset.asked) { reallyClose(); leaveMessage(); return; }
         el('needFormDialog').dataset.asked = 'true';
         showError('Потребу ще не збережено. Натисніть «Скасувати» ще раз, щоб закрити без збереження.');
     }
@@ -402,6 +434,7 @@
             root.showNotification(edited ? 'Потребу змінено' : answer.data.joined ? 'Цю нестачу вже записано. Повідомлення додано до відкритої потреби.' : 'Потребу записано', 'success');
             void load();
             show(answer.data);
+            leaveMessage(answer.data.need.id);
             goTo(answer.data.need.id);
             page().openDialog(el('needDialog'));
             return;
@@ -424,14 +457,14 @@
         el('needForm').addEventListener('click', event => {
             if (event.target.closest('[data-form-close]')) closeForm();
             const other = event.target.closest('[data-open-need]');
-            if (other) { reallyClose(); goTo(Number(other.dataset.openNeed)); }
+            if (other) { reallyClose(); leaveMessage(other.dataset.openNeed); goTo(Number(other.dataset.openNeed)); }
         });
         el('needFormDialog').addEventListener('cancel', event => { event.preventDefault(); closeForm(); });
         root.addEventListener('crmBusinessContextChanged', forget);
         root.addEventListener('crmBusinessProfileChanged', () => {
             if (!visible() || context() === askedContext) return;
             forget();
-            const record = /^#needs\/(\d+)$/.exec(root.location.hash);
+            const record = /^#needs\/(\d+|message-\d+)$/.exec(root.location.hash);
             if (record) void open(record[1]);
         });
     }

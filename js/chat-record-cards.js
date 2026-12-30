@@ -1,5 +1,5 @@
 /*
- * ChatRecordCards - a booking, a customer, a product, a room to clean or a request to take inside a chat message.
+ * ChatRecordCards - a booking, a customer, a product, a room to clean, what is being bought or a request to take inside a chat message.
  *
  * The message holds only the kind of the record. What is on the card comes from /api/chat-cards/records, already
  * cut for this person, and is never stored. Created by js/chat-event-cards.js. Spec: docs/specs/chat-record-cards.md
@@ -27,6 +27,7 @@
         customer: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
         product: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><path d="M7.5 7.5h.01"/>',
         cleaning: '<path d="M14 3 11 12"/><path d="M6 12h11l2 9H4z"/><path d="M9 17v4M14 17v4"/>',
+        purchase_need: '<path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.2L20 8H6"/><path d="M9.5 20h.01M17 20h.01"/>',
         event_feedback: '<path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z"/>',
         request: '<path d="M18 11V6a2 2 0 0 0-4 0v4V4a2 2 0 0 0-4 0v7V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-3a2 2 0 0 0-4 0z"/>',
         problem: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
@@ -96,6 +97,14 @@
         return '<button type="button" class="chat-event-btn' + (primary ? ' is-primary' : '') + '" data-record-action="' + action + '"' + (ui.busy ? ' disabled' : '') + '>' + label + '</button>';
     }
 
+    /** «Закінчуються капці»: a line for everything that is bought because of these words, and where it is now. */
+    function needHtml(card) {
+        return card.needs.map(function (need) {
+            return head(need.state === 'done' ? 'done' : 'purchase_need', need.title, need.text, need.state !== 'open') +
+                (need.url ? '<div class="chat-event-actions"><a class="chat-event-btn" href="' + esc(need.url) + '">Відкрити потребу</a></div>' : '');
+        }).join('');
+    }
+
     /** «Прохання»: the words are the message itself, the card says whose it is now. */
     function requestHtml(card, ui, moment) {
         var at = card.at ? moment(card.at) : '';
@@ -119,6 +128,7 @@
         if (card.kind === 'cleaning' && (card.state === 'open' || card.state === 'done')) return cleaningHtml(card, ui, moment);
         if (card.kind === 'request' && card.state !== 'closed') return requestHtml(card, ui, moment);
         if (card.kind === 'event_feedback' && (card.state === 'open' || card.state === 'early')) return feedbackHtml(card, ui);
+        if (card.kind === 'purchase_need' && card.state === 'active') return needHtml(card);
         if (card.state !== 'active') return head(card.kind, '', CLOSED, true);
         var field = card.fields.reduce(function (all, item) { all[item.key] = item.value; return all; }, {});
         var line = function (keys) { return keys.map(function (key) { return field[key]; }).filter(Boolean).join(' · '); };

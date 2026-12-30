@@ -105,6 +105,21 @@ counted from every part in the story, not from the last price. «Решти не
 API: `POST /api/procurement/needs/:id/draft`, `GET /api/procurement/orders/:id`, `POST …/:id/request`, `…/decision`, `…/place`; the receipt, edits and
 cancelling go through the old `/api/procurement/:id` routes, which ask `services/suppliers/orders.js` first. The screen is `js/procurement-orders.js`.
 
+## Stage 5. From the words in the chat to the shelf
+
+«Закінчуються капці, залишилось 100 шт» → the menu of the message → «Потреба в закупівлі» (for people with the right, not in the chat of CRM and not on a
+poll) → `/warehouse#needs/message-<id>` → the form of a need, filled in.
+
+- **What CRM understands** (`services/suppliers/messageHint.js`, `GET /api/procurement/needs/message/:messageId`): the count that the message calls the rest
+  and one item of the warehouse when only one fits best; otherwise words for the search. It never guesses another number, writes nothing, and a person
+  checks the form. A message that this person may not read and a deleted one look the same: 404. A need that this message has already begun is named.
+- **What the chat says back** (`services/suppliers/chatCard.js`, kind `purchase_need` in `chat_record_cards`): under the message everybody who reads the chat
+  sees what is bought and where it is now, from «Записано, шукаємо постачальника» to «Отримано». No supplier, sum or reason; a link only for people who work
+  with purchases. The line is counted when it is asked; the message and its text do not change. A message that already has a card keeps it.
+  Every saved change of a need or a purchase tells the open chats to ask again (only numbers travel).
+- **«Доручити агенту»** in the window of a need: the button appears when `window.AgentWork` (branch `claude/ai-agents`) is on the page and switched on for this
+  person. An agent has the actions of `services/suppliers/agentActions.js`; it may prepare a draft and never orders.
+
 ## Who may do what
 
 | | See the directory and needs | Edit cards, open needs | See and add prices, compare | Verify, approve |
@@ -114,10 +129,12 @@ cancelling go through the old `/api/procurement/:id` routes, which ask `services
 | admin | yes | yes | no | no |
 | reception, animators, cooks and other roles | no | no | no | no |
 
+The state of a need under its chat message is seen by everybody who reads that chat.
 `warehouse.procurement.manage` and the page `/warehouse` are as before. The accountant already held this right; it is not changed here.
 
 ## Tests
 
 - `npm run test:integration:suppliers` (disposable PostgreSQL); `npm run test:browser:suppliers` and `npm run test:browser:procurement` (real app
   and clicks, 320–1440, both themes); `tests/suppliers-page.test.js`, `tests/suppliers-compare.test.js`, `tests/procurement-needs-page.test.js`,
-  `tests/procurement-orders-page.test.js`.
+  `tests/procurement-orders-page.test.js`, `tests/supplier-chat.test.js`. The whole way of the slippers by clicks: `tests/browser/supplier-chat-scenario.js`
+  (part of `test:browser:procurement`).

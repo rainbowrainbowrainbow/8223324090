@@ -200,3 +200,67 @@ test('a second price for the same thing is a question: replace the old one or ke
     assert.deepEqual([sent().previousOfferId, sent().allowSecond], [77, undefined]);
     assert.equal(el('offerDialog').open, false);
 });
+
+test('words of the chat open the form with what CRM has understood, and «back» does not lead to it again', async t => {
+    const said = { messageId: 12, author: EVIL, channelName: EVIL, text: EVIL };
+    let failing = true;
+    const { w, state, settle, el } = page(t, (url, options) => {
+        if (url.endsWith('/needs/message/77')) return { status: 404, body: { success: false, code: 'message_not_found', error: 'Повідомлення не знайдено. Можливо, його видалили.' } };
+        if (url.endsWith('/needs/message/12')) {
+            return failing ? { status: 503, body: {} } : { status: 200, body: { success: true, message: said, needs: [{ id: 9, title: EVIL }], rights: BOSS, hint: { reportedQuantity: 100, stockItem: { id: 5, name: 'Капці', quantity: 90, unit: 'пара' }, search: '' } } };
+        }
+        if (url.endsWith('/needs/stock/5')) return { status: 200, body: { success: true, stock: need().stock, openNeedId: null } };
+        if (options.method === 'POST') return { status: 201, body: { success: true, need: need(), rights: BOSS } };
+        return url.endsWith('/needs/3') ? { status: 200, body: { success: true, need: need(), rights: BOSS } } : null;
+    });
+    await settle();
+    const from = async number => { w.location.hash = '#needs/message-' + number; await w.ProcurementNeeds.open('message-' + number); await settle(); };
+    await from(12);
+    assert.equal(el('needFormDialog').open || false, false);
+    failing = false;
+    el('needBody').querySelector('[data-need-retry]').click();
+    await settle();
+    assert.deepEqual([el('needDialog').open, el('needFormDialog').open, el('nf-reported').value, el('nf-quantity').value], [false, true, '100', '40']);
+    assertNoMarkup(el('needFormSource').innerHTML);
+    assert.match(el('needFormSource').textContent, /Уже записано: /);
+    el('needForm').querySelector('.sup-close, [data-form-close]').click();
+    assert.match(el('needFormError').textContent, /ще не збережено/, 'the count of CRM is not thrown away by one press');
+    el('needForm').querySelector('.sup-close, [data-form-close]').click();
+    assert.deepEqual([el('needFormDialog').open, w.location.hash], [false, '#procurement']);
+    await from(12);
+    const before = w.history.length;
+    el('needForm').dispatchEvent(new w.Event('submit', { cancelable: true }));
+    await settle();
+    const [, , sent] = state.calls.find(([method]) => method === 'POST');
+    assert.deepEqual([sent.source, sent.stockItemId, sent.reportedQuantity], [{ kind: 'chat', messageId: 12 }, 5, '100']);
+    assert.deepEqual([w.location.hash, w.history.length, el('needDialog').open], ['#needs/3', before, true]);
+    await from(77);
+    assert.match(el('needBody').textContent, /Повідомлення не знайдено/);
+});
+
+test('an agent is offered only where agents are on, its task stays one press away', async t => {
+    const answer = extra => ({ status: 200, body: { success: true, need: need(extra), rights: { ...BOSS, canSeePrices: false } } });
+    let known = {};
+    const { w, settle, el } = page(t, url => (url.endsWith('/needs/3') ? answer(known) : null));
+    const button = () => el('needBody').querySelector('[data-need-agent]');
+    const open = async () => { await w.ProcurementNeeds.open(3); await settle(); };
+    await settle();
+    await open();
+    assert.equal(button().hidden, true, 'the agents are not on the site yet');
+    const given = [];
+    let on = false;
+    w.TaskLinks = require('../js/task-links');
+    w.AgentWork = { available: async kind => on && kind === 'supplier_need', openDelegate: async work => { given.push(work); } };
+    await open();
+    assert.equal(button().hidden, true, 'switched off');
+    on = true;
+    known = { taskId: 41, delegationId: 7 };
+    await open();
+    assert.equal(button().hidden, false);
+    button().click();
+    assert.deepEqual([{ ...given[0].source }, given[0].title, given[0].roleKey], [{ kind: 'supplier_need', id: '3' }, 'Підібрати постачальника: Капці одноразові', 'procurement']);
+    assert.deepEqual(Array.from(el('needBody').querySelectorAll('a.sup-link'), link => link.getAttribute('href')), ['/profile?tab=myday&open=41&businessContext=event_genix', '/agents?work=7']);
+    known = { status: 'closed' };
+    await open();
+    assert.equal(button(), null);
+});

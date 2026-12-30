@@ -7,9 +7,10 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { canUseAction, requireAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
-const { sourceOf, withMessages } = require('../services/suppliers/chatSource');
-const { inTransaction, sendSupplierError } = require('../services/suppliers/errors');
+const { readMessage, sourceOf, withMessages } = require('../services/suppliers/chatSource');
+const { SupplierError, inTransaction, sendSupplierError } = require('../services/suppliers/errors');
 const { userActor } = require('../services/suppliers/journal');
+const { hintOf } = require('../services/suppliers/messageHint');
 const needs = require('../services/suppliers/needs');
 const orders = require('../services/suppliers/orders');
 const { CATEGORIES } = require('../services/suppliers/policy');
@@ -47,11 +48,20 @@ router.get('/stock/:stockItemId', answer('Stock facts error', async req => {
     return { stock: facts, openNeedId: await needs.openNeedOf(pool, facts.item.id), rights: rightsOf(req.user) };
 }));
 
+// «Потреба в закупівлі» under a chat message: its text and what CRM has understood from it. A person checks both.
+router.get('/message/:messageId', answer('Message for a need error', async req => {
+    const message = await readMessage(pool, req.user, req.params.messageId);
+    if (!message) throw new SupplierError(404, 'message_not_found', 'Повідомлення не знайдено. Можливо, його видалили.');
+    const written = (await needs.needsOfMessage(pool, message.messageId)).filter(need => need.status === 'open');
+    return { message, hint: await hintOf(pool, message.text), needs: written.map(({ id, title }) => ({ id, title })), rights: rightsOf(req.user) };
+}));
+
 router.post('/', guardBudget, answer('Open need error', async (req, res) => {
     const body = req.body || {};
     const source = await sourceOf(pool, req.user, body.source);
     const saved = await inTransaction(pool, client => needs.openNeed(client, { body, source, actor: userActor(req.user) }));
     if (!saved.joined) res.status(201);
+    res.locals.needId = saved.id;
     return { joined: saved.joined, ...await oneNeed(req, saved.id) };
 }));
 

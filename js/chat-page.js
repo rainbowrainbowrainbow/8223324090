@@ -4401,6 +4401,7 @@
         var channel = _currentChannel || {};
         return {
             isDm: !!channel.isDm,
+            canPurchase: typeof canAccess === 'function' && canAccess('warehouse.procurement.manage') && getLegacyBusinessSurfaceAvailability('contractors_procurement').available,
             readOnly: channel.type === 'crm',
             canModerate: typeof canAccess === 'function' && canAccess('chat.messages.moderate'),
             writeBlocked: _ownMuteUntil[channel.id] > Date.now()
@@ -4589,6 +4590,9 @@
                     break;
                 case 'readers':
                     _showMessageReaders(_contextMsg.id);
+                    break;
+                case 'purchase-need':
+                    if (_contextMsg) window.location.assign('/warehouse#needs/message-' + _contextMsg.id);
                     break;
                 case 'create-task':
                     if (_contextMsg) _createAITaskFromMsg(_contextMsg, _contextMsg.el);

@@ -9,6 +9,7 @@
 const { getKyivDateStr } = require('../booking');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
 const { moduleOpen, sectionOpen } = require('../agentWork/people');
+const chatCard = require('./chatCard');
 const { sourceOf } = require('./chatSource');
 const { SupplierError } = require('./errors');
 const input = require('./input');
@@ -178,7 +179,7 @@ const prepareDraft = {
      * Records the need and, when the named supplier fits, prepares its draft: `draftId`. Without one there is only the need
      * (`draftId: null`, `blocked`), and a person chooses. A purchase that is already there is answered as `duplicateOf` and is not changed.
      */
-    async execute({ db, principal, people, params, work }) {
+    async execute({ db, principal, people, params, work, afterCommit = [] }) {
         const actor = { type: 'agent', agentId: principal.agentId, onBehalfOfUserId: principal.initiatorUserId };
         const askedId = params.needId || (work?.sourceKind === 'supplier_need' ? input.id(work.sourceId) : null) || (params.stockItemId && await needs.openNeedOf(db, params.stockItemId));
         const known = askedId ? needs.shapeNeed(await needs.loadNeed(db, askedId, { lock: true })) : null;
@@ -191,7 +192,10 @@ const prepareDraft = {
 
         const already = purchaseOf(known, facts);
         if (already) {
-            if (known && from.messageId) await needs.addSource(db, known.id, { ...from, actor });
+            if (known && from.messageId) {
+                await needs.addSource(db, known.id, { ...from, actor });
+                afterCommit.push(() => chatCard.announceSoon({ needId: known.id }));
+            }
             const { items } = await orders.loadPurchase(db, already);
             const same = items.filter(item => !facts || item.stock_item_id === facts.item.id);
             return {
@@ -211,6 +215,7 @@ const prepareDraft = {
             await needs.editNeed(db, { needId: id, body: { quantity: params.quantity, neededOn: known.neededOn ? undefined : params.neededBy }, actor });
         }
         await needs.linkWork(db, id, { taskId: principal.rootTaskId || principal.taskId, delegationId: principal.delegationId });
+        afterCommit.push(() => chatCard.announceSoon({ needId: id }));
 
         const need = needs.shapeNeed(await needs.loadNeed(db, id));
         const { chosen, blocked } = choose(await needs.compareFor(db, need), params);

@@ -38,6 +38,9 @@ router.use((req, res, next) => installRevenueResponseShaper(
     canUseAction(req.user, 'view_revenue')
 ));
 
+// The people who wrote about a shortage see in the chat how its purchase goes.
+router.use(require('../services/suppliers/chatCard').announceSaved);
+
 // What has to be bought and the comparison of offers. Before `/:id`: a need is not a purchase.
 router.use('/needs', require('./procurement-needs'));
 // The approval and the order of one purchase.

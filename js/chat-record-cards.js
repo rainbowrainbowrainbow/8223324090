@@ -182,9 +182,9 @@
             if (field) markUnsaved(box, state);
             if (field && focused === 'text') { field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length); focused = ''; }
             var bubble = box.closest('.chat-message');
+            if (bubble && html) bubble.classList.remove('media-only'); // a photo without words has no frame, a card needs one
             var text = bubble && bubble.querySelector('.chat-bubble-content');
             if (text && text.textContent.trim() === TEXTS[state.view.kind]) bubble.classList.add('has-event-card');
-            if (bubble) bubble.classList.remove('media-only'); // a photo without words has no frame, a card needs one
             if (focused) {
                 var again = box.querySelector('[data-record-action="' + focused + '"]') || box.querySelector('a, button');
                 if (again) again.focus({ preventScroll: true });

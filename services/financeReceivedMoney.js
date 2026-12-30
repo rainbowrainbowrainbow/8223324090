@@ -137,6 +137,33 @@ async function readHeldBookings(client, { from, to, scope }) {
 }
 
 /**
+ * Today's delivered bookings by the Kyiv clock: `finished` plus `ahead` is today's part of
+ * readHeldBookings. Without a duration an event takes two hours, as in services/scheduler.js;
+ * without a readable time it stays ahead until the day is over.
+ */
+async function readHeldToday(client, { scope }) {
+    const { rows: [today] } = await client.query(`
+        SELECT COALESCE(SUM(price) FILTER (WHERE finished), 0) AS finished_total,
+            COUNT(*) FILTER (WHERE finished)::int AS finished_count,
+            COALESCE(SUM(price) FILTER (WHERE NOT finished), 0) AS ahead_total,
+            COUNT(*) FILTER (WHERE NOT finished)::int AS ahead_count
+        FROM (SELECT b.price, CASE WHEN b.time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]'
+                THEN b.date::date + LEFT(b.time, 5)::time + make_interval(mins => COALESCE(b.duration, 120))
+                    <= NOW() AT TIME ZONE 'Europe/Kyiv' ELSE FALSE END AS finished
+            FROM bookings b
+            WHERE ${businessBookingSql('b')} AND ${contextSql('b.business_context', '$1')}
+              AND b.date::date = ${KYIV_TODAY_SQL}
+              AND b.linked_to IS NULL AND b.status = 'confirmed') held
+    `, [contextsOf(scope)]);
+    return {
+        finishedTotal: Number(today.finished_total),
+        finishedCount: today.finished_count,
+        aheadTotal: Number(today.ahead_total),
+        aheadCount: today.ahead_count
+    };
+}
+
+/**
  * Income that belongs to no booking (for example a kiosk). `byRecognitionDate` puts it in the
  * period it was earned in, for reports that place their expenses by the same date.
  */
@@ -217,5 +244,5 @@ async function readShiftCash(client, { openedAt, scope }) {
 
 module.exports = {
     BOOKING_PAYMENT_TYPE, bookingValueRowSql, contextsOf, receivedMovementsSql,
-    readHeldBookings, readReceivedMoney, readOtherIncome, readMoneySummary, mergeDailyMoney, readShiftCash
+    readHeldBookings, readHeldToday, readReceivedMoney, readOtherIncome, readMoneySummary, mergeDailyMoney, readShiftCash
 };

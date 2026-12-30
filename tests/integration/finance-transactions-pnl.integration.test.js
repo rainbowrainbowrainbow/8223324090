@@ -180,6 +180,30 @@ test('finance amount and P&L regressions with migrated disposable PostgreSQL and
    assert.equal(dar.body.totalDebt, 900);
    assert.equal(dar.body.hasMore, false);
   });
+  await t.test("today's delivered value is split by the Kyiv clock without changing the day total", async () => {
+   const { readHeldBookings, readHeldToday } = require('../../services/financeReceivedMoney');
+   const { rows: [now] } = await pool.query(`SELECT (NOW() AT TIME ZONE 'Europe/Kyiv')::date::text AS day,
+    FLOOR(EXTRACT(EPOCH FROM (NOW() AT TIME ZONE 'Europe/Kyiv')::time) / 60)::int AS minutes`);
+   const today = scope => readHeldToday(pool, { scope });
+   const before = await today('event_genix');
+   const dayBefore = (await readHeldBookings(pool, { from: now.day, to: now.day, scope: 'event_genix' })).total;
+   await pool.query(`INSERT INTO bookings(id,date,time,duration,line_id,status,price,linked_to,business_context,room,room_resource_id) VALUES
+    ('held-over',$1,'00:00',$2,'fixture','confirmed',1000,NULL,'event_genix','Fixture room','fixture-room'),
+    ('held-runs',$1,'00:00',$2::int+30,'fixture','confirmed',200,NULL,'event_genix','Fixture room','fixture-room'),
+    ('held-late',$1,'23:59',NULL,'fixture','confirmed',30,NULL,'event_genix','Fixture room','fixture-room'),
+    ('held-no-time',$1,'ввечері',60,'fixture','confirmed',4,NULL,'event_genix','Fixture room','fixture-room'),
+    ('held-copy',$1,'00:00',0,'fixture','confirmed',5000,'held-over','event_genix','Fixture room','fixture-room'),
+    ('held-draft',$1,'00:00',0,'fixture','preliminary',5000,NULL,'event_genix','Fixture room','fixture-room'),
+    ('held-dar',$1,'00:00',0,'fixture','confirmed',700,NULL,'dar','Fixture room','fixture-room')`, [now.day, now.minutes]);
+   const after = await today('event_genix');
+   assert.deepEqual({ total: after.finishedTotal - before.finishedTotal, count: after.finishedCount - before.finishedCount }, { total: 1000, count: 1 });
+   assert.deepEqual({ total: after.aheadTotal - before.aheadTotal, count: after.aheadCount - before.aheadCount }, { total: 234, count: 3 });
+   const day = await readHeldBookings(pool, { from: now.day, to: now.day, scope: 'event_genix' });
+   assert.equal(day.total - dayBefore, 1234);
+   assert.equal(after.finishedTotal + after.aheadTotal, day.total, 'both parts make the same day total as before');
+   await pool.query("DELETE FROM bookings WHERE id LIKE 'held-%'");
+  });
+
   await t.test('category names are trimmed and system identities cannot be renamed', async () => {
    for (const name of ['', '   ', null, 42, true, [], {}]) {
     assert.equal((await api('POST', '/categories', { name, type: 'expense' })).status, 400);

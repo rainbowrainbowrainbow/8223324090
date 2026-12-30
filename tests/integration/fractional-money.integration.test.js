@@ -422,6 +422,10 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         for (const amountMinor of ['5000', '3837', '1']) receipts.push(await run('booking_receipt', { accountId, bookingId, amountMinor }));
         await assert.rejects(run('booking_receipt', { accountId, bookingId, amountMinor: '1' }), { status: 409 });
         assert.equal((await debtOf(bookingId)).debt, 0);
+        // Like the register, the ledger leaves paid_amount alone and still holds the code.
+        const current = await call('GET', '/api/bookings/detail/' + bookingId).then(body => body.booking || body);
+        const removed = await call('PUT', '/api/bookings/' + bookingId, { ...current, programBasePrice: 101, price: 101, promoCode: '', promoExpectedPrice: 101 }, 409);
+        assert.deepEqual([removed.code, (await stored(bookingId)).paid_amount], ['promo_paid', '0']);
         await run('refund', { originalId: receipts[2].operationId, amountMinor: '1', reason: 'Fixture' });
         assert.equal((await debtOf(bookingId)).debt, 0.01);
         await pay(bookingId, payment(0.01, 0.01), 409);

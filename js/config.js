@@ -260,9 +260,17 @@ function normalizePriceAmount(amount) {
     return Number.isFinite(value) ? Math.round(value * 100) / 100 : 0;
 }
 
+// Whole hryvnias stay short, a sum with kopecks always shows both digits: 4 320 ₴, 90,90 ₴.
 function formatPrice(amount) {
     const value = normalizePriceAmount(amount);
-    return `${new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(value)} ₴`;
+    const digits = Number.isInteger(value) ? 0 : 2;
+    return `${new Intl.NumberFormat('uk-UA', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)} ₴`;
+}
+
+// A typed sum or percent in hundredths: "88,38" and "88.38" → 8838. null for any other text, never a guess.
+function parseHundredths(text) {
+    const match = /^(\d{1,13})(?:[.,](\d{1,2}))?$/.exec(String(text ?? '').trim());
+    return match ? Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0')) : null;
 }
 
 // ==========================================

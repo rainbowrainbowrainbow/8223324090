@@ -23,7 +23,7 @@ test('discount edits, price validation and loyalty tiers keep their boundaries',
         CREATE SCHEMA discount_boundary_test;
         SET LOCAL search_path TO discount_boundary_test;
         CREATE TABLE customers (id SERIAL PRIMARY KEY);
-        CREATE TABLE bookings (id TEXT PRIMARY KEY, payment_status TEXT, status TEXT, extra_data JSONB);
+        CREATE TABLE bookings (id TEXT PRIMARY KEY, price INT, payment_status TEXT, status TEXT, extra_data JSONB);
         CREATE TABLE payment_orders (id BIGINT PRIMARY KEY, payment_status TEXT, status TEXT, source_snapshot JSONB);
         CREATE TABLE payment_refunds (id BIGINT, money_refund_status TEXT, fiscal_refund_status TEXT);
         CREATE TABLE sales_discount_rules (business_context TEXT, code TEXT, name TEXT,
@@ -104,6 +104,73 @@ test('discount edits, price validation and loyalty tiers keep their boundaries',
     const quote = await call('POST', 'promos/quote', { code: rule.code, originalPrice: '101.00' }, 200);
     assert.equal(quote.finalPrice, 81);
     assert.equal(quote.discountAmount, 20);
+    // Whole hryvnias stay the only choice until the database can hold kopecks.
+    assert.equal((await call('GET', 'promos', undefined, 200)).exactDiscounts, null);
+    await call('PUT', 'promos/exact', { enabled: true }, 409);
+
+    // Drafts, applied to this transaction only. They are not in db/migrations before the owner approves them.
+    const draft = name => fs.readFileSync(path.join(__dirname, '../fixtures/fractional-money', name), 'utf8');
+    await client.query('SAVEPOINT whole_money');
+    await assert.rejects(client.query(draft('548_exact_discount_switch.sql')), /kopecks/);
+    await client.query('ROLLBACK TO whole_money');
+    await client.query('ALTER TABLE bookings ALTER COLUMN price TYPE numeric');
+    for (const name of ['545_fractional_promo_percent.sql', '548_exact_discount_switch.sql']) await client.query(draft(name));
+
+    // The new columns alone change nothing: the same code, the same whole-hryvnia sum, the same refusals.
+    assert.equal((await call('GET', 'promos', undefined, 200)).exactDiscounts, false);
+    assert.deepEqual(await call('POST', 'promos/quote', { code: rule.code, originalPrice: '101.00' }, 200), quote);
+    const fractional = { name: 'Fraction', code: 'FRACTION', type: 'percent', value: '12,5' };
+    await call('POST', 'discounts', fractional, 422);
+    await call('POST', 'discounts', { ...fractional, value: 12.5 }, 422);
+    await call('PUT', 'promos/exact', { enabled: 'yes' }, 422);
+    await call('PUT', 'promos/exact', { enabled: true }, 200);
+    assert.equal((await call('GET', 'promos', undefined, 200)).exactDiscounts, true);
+
+    for (const value of [12.555, '12,555', 150, -20, '1e1', null, '', false]) {
+        await call('POST', 'discounts', { ...fractional, value }, 422);
+    }
+    const created = await call('POST', 'discounts', fractional, 201);
+    assert.equal(created.value, 12.5);
+    const fractionEndpoint = 'discounts/' + created.id;
+    const readBack = async () => (await call('GET', 'discounts', undefined, 200)).find(item => item.id === created.id);
+    assert.equal((await readBack()).value, 12.5);
+    await call('PUT', fractionEndpoint, { type: 'fixed' }, 422);
+    await call('PUT', fractionEndpoint, { value: 12.555 }, 422);
+    interleave = () => call('PUT', fractionEndpoint, { value: 12.55 }, 200);
+    await call('PUT', fractionEndpoint, { name: 'Stale' }, 409);
+    assert.equal((await readBack()).name, fractional.name);
+    const pay = async originalPrice => {
+        const { finalPrice, discountAmount, source } = await call('POST', 'promos/quote', { code: fractional.code, originalPrice }, 200);
+        return [finalPrice, discountAmount, source];
+    };
+    assert.deepEqual(await pay(4320), [3777.84, 542.16, 'code']);
+    await call('PUT', fractionEndpoint, { value: '12.50' }, 200);
+    assert.deepEqual(await pay(101), [88.38, 12.62, 'code']);
+    assert.deepEqual(await pay('101.02'), [88.39, 12.63, 'code']);
+    await call('PUT', fractionEndpoint, { value: 10 }, 200);
+    assert.deepEqual(await pay(101), [90.90, 10.10, 'code']);
+    await call('PUT', fractionEndpoint, { value: 0 }, 200);
+    assert.deepEqual(await pay(101), [101, 0, 'none']);
+    await call('PUT', fractionEndpoint, { value: 100 }, 200);
+    assert.deepEqual(await pay(101), [80.80, 20.20, 'code']);
+    await call('PUT', fractionEndpoint, { value: '0,01' }, 200);
+    assert.equal((await readBack()).value, 0.01);
+    assert.deepEqual(await pay(101), [100.99, 0.01, 'code']);
+    for (const value of ['12.555', '-0.1', '100.01']) {
+        await client.query('SAVEPOINT invalid_rate');
+        await assert.rejects(client.query('UPDATE discount_codes SET value=$1 WHERE id=$2', [value, created.id]), { code: '23514' });
+        await client.query('ROLLBACK TO invalid_rate');
+    }
+
+    // The change of the switch is in the same journal as the change of the limit.
+    const { history } = await call('GET', 'promos', undefined, 200);
+    assert.equal(history[0].current_value.exact_discounts, true);
+    assert.equal(history[0].actor, 'fixture');
+    await call('PUT', fractionEndpoint, { value: 12.5 }, 200);
+    await call('PUT', 'promos/exact', { enabled: false }, 200);
+    assert.deepEqual(await pay(101), [88, 13, 'code']);
+    assert.equal((await call('PUT', fractionEndpoint, { name: 'Renamed' }, 200)).value, 12.5);
+    await call('PUT', fractionEndpoint, { value: 12.25 }, 422);
 
     const tier = await call('POST', 'tiers', { name: 'Fixture' }, 201);
     assert.equal(tier.discount_percent, 0);

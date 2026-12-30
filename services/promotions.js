@@ -2,6 +2,10 @@
 
 const { normalizeBusinessContext } = require('./businessContext');
 const { canUseAction } = require('../middleware/auth');
+const { uahDecimalToMinorUnits } = require('./payments/money');
+
+// Stored in the offer of a booking priced to the kopeck. Without it the booking keeps whole hryvnias.
+const EXACT_POLICY = 'net-half-up-v1';
 
 function fail(code, message, status = 422) {
     throw Object.assign(new Error(message), { code: 'promo_' + code, status });
@@ -20,8 +24,36 @@ const activeUses = "(state='paid' OR (state='reserved' AND (expires_at IS NULL O
 
 function money(value) {
     const cents = Math.round(Number(value) * 100);
-    if (!Number.isSafeInteger(cents) || cents < 0 || cents > 214748364700) fail('amount', 'Перевірте вартість послуг.');
+    // The tolerance forgives binary noise of a kopeck sum, never a third decimal typed by a person.
+    if (!Number.isSafeInteger(cents) || cents < 0 || cents > 214748364700
+        || Math.abs(Number(value) * 100 - cents) > 1e-4) fail('amount', 'Перевірте вартість послуг.');
     return cents;
+}
+
+// 12,5 | "12.50" | 12.55 → hundredths of a percent, from the written digits and not from a binary product.
+function percentBps(value) {
+    let bps = -1;
+    if (typeof value === 'number' || typeof value === 'string') {
+        try { bps = Number(uahDecimalToMinorUnits(String(value).replace(',', '.'))); } catch { /* not a decimal */ }
+    }
+    if (bps < 0 || bps > 10000) fail('value', 'Введіть від 0 до 100%, не більше двох знаків після коми.');
+    return bps;
+}
+
+// The one formula of an exact percentage. Kopecks and hundredths of a percent stay whole numbers,
+// so the only rounding is this division: the sum to pay, half a kopeck up.
+function payableAfterPercent(gross, eligible, bps) {
+    return Number((BigInt(gross) * 10000n - BigInt(eligible) * BigInt(bps) + 5000n) / 10000n);
+}
+
+// exactDiscounts is null while the database keeps whole hryvnias: its column arrives after the exact money columns.
+async function loadSettings(client, context) {
+    const { rows: [row] } = await client.query(`SELECT max(cap_percent) AS cap_percent,
+            bool_or((to_jsonb(s)->>'exact_discounts')::boolean) AS exact_discounts,
+            EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='promotion_settings'::regclass
+                AND attname='exact_discounts' AND NOT attisdropped) AS has_switch
+        FROM promotion_settings s WHERE business_context=$1`, [context]);
+    return { capPercent: row?.cap_percent || 20, exactDiscounts: row?.has_switch ? row.exact_discounts === true : null };
 }
 
 function checkApply(user) {
@@ -60,11 +92,13 @@ async function verifyLimits(client, rule, customerId, reference) {
 
 // Inputs here are cents. The caller supplies trusted server prices for all durable writes.
 async function selectPromotion(client, options) {
-    const { businessContext, customerId, lines, bookingId, lock = false, catalog = false } = options;
+    const { businessContext, customerId, lines, bookingId, lock = false, catalog = false, previous } = options;
     const code = cleanCode(options.code);
     const rule = code ? await loadRule(client, businessContext, code, lock) : null;
-    const { rows: [settings] } = await client.query('SELECT cap_percent FROM promotion_settings WHERE business_context=$1', [businessContext]);
-    const capPercent = settings?.cap_percent || 20;
+    const { capPercent, exactDiscounts } = await loadSettings(client, businessContext);
+    // A booking keeps the rounding it was priced with, whatever the switch says today.
+    const exact = rule?.type === 'percent'
+        && (previous && cleanCode(previous.code) === code ? previous.roundingPolicy === EXACT_POLICY : exactDiscounts === true);
     let customer;
     if (customerId) {
         if (!Number.isSafeInteger(Number(customerId)) || Number(customerId)<1) fail('customer', 'Оберіть клієнта зі списку.');
@@ -86,17 +120,21 @@ async function selectPromotion(client, options) {
     if (rule) await verifyLimits(client, rule, customerId, bookingId);
     const quantum = options.quantum || 100;
     const clamp = (raw, base) => Math.min(Math.round(raw / quantum) * quantum, Math.floor(base * capPercent / (100 * quantum)) * quantum);
+    const bps = exact ? percentBps(rule.value) : 0;
+    const appliedBps = Math.min(bps, capPercent * 100);
     const desired = rule ? rule.type==='fixed' ? money(rule.value) : subtotal * Number(rule.value) / 100 : 0;
-    const discount = clamp(desired, subtotal);
+    const discount = exact ? gross - payableAfterPercent(gross, subtotal, appliedBps) : clamp(desired, subtotal);
     const loyalty = clamp(eligible * loyaltyPercent/100, eligible);
     const existing = options.existing || 0;
     const savings = Math.max(discount, loyalty, existing);
     const source = !savings ? 'none' : savings===existing ? 'catalog' : savings===loyalty ? 'loyalty' : 'code';
-    if (rule && !savings) fail('small','Сума надто мала для знижки в межах установленого обмеження.');
+    if (rule && !savings && !exact) fail('small','Сума надто мала для знижки в межах установленого обмеження.');
     const reason = {code:'Промокод застосовано.', loyalty:'Лояльність вигідніша. Промокод не списано.',
         catalog:'Вигідніше чинне правило каси. Промокод не списано.', none:'Знижок немає.'}[source];
-    const capped = (source==='code' ? desired : source==='loyalty' ? eligible*loyaltyPercent/100 : savings) > savings + quantum/2;
+    const capped = source==='code' && exact ? bps > appliedBps
+        : (source==='code' ? desired : source==='loyalty' ? eligible*loyaltyPercent/100 : savings) > savings + quantum/2;
     return {
+        ...(source==='code' && exact ? { roundingPolicy: EXACT_POLICY } : {}),
         ruleId: source==='code' ? Number(rule.rule_id) : null,
         code: source==='code' ? code : '', source, reason: reason+(capped ? ' Застосовано межу '+capPercent+'%.' : ''),
         originalPrice:gross/100, discountAmount:savings/100, finalPrice:(gross-savings)/100,
@@ -105,10 +143,16 @@ async function selectPromotion(client, options) {
     };
 }
 
-async function quoteBooking(client, params, lock=false) {
+async function quoteBooking(client, params, lock=false, previous=null) {
     const amount=money(params.originalPrice);
     const eligible=Math.min(amount,money(params.eligiblePrice ?? params.originalPrice));
-    const result=await selectPromotion(client,{...params,lock,lines:[{category:params.category,amount,eligible}],quantum:100});
+    if (!lock && params.bookingId && cleanCode(params.code)) {
+        // The preview of a saved booking must promise the same sum as its save.
+        const { rows: [saved] } = await client.query(`SELECT extra_data->'promotion' AS offer FROM bookings
+            WHERE id=$1 AND COALESCE(business_context,'event_genix')=$2`, [String(params.bookingId),params.businessContext]);
+        previous=saved?.offer;
+    }
+    const result=await selectPromotion(client,{...params,previous,lock,lines:[{category:params.category,amount,eligible}],quantum:100});
     return {...result,eligiblePrice:eligible/100,category:params.category};
 }
 
@@ -193,7 +237,7 @@ async function syncBookingPromo(client, {row,user,code,businessContext,originalP
     const customer=customerId ?? row.customer_id;
     const quote=await quoteBooking(client,{businessContext:context,code:requested,customerId:customer,bookingId:row.id,
         originalPrice:gross,eligiblePrice:eligiblePrice ?? (originalPrice==null ? previous?.eligiblePrice : gross),
-        category:category || previous?.category || row.category},true);
+        category:category || previous?.category || row.category},true,previous);
     if (expectedPrice != null && money(expectedPrice)!==money(quote.finalPrice)) fail('changed','Ціна змінилася. Перевірте підсумок ще раз.',409);
     if (!previous && !row.discount_code_id && !quote.discountAmount) return row;
     if (row.status!=='confirmed' || !quote.discountAmount || row.discount_code_id!==quote.ruleId) {
@@ -205,5 +249,5 @@ async function syncBookingPromo(client, {row,user,code,businessContext,originalP
     return saveBookingQuote(client, row, context, quote);
 }
 
-module.exports = { syncBookingPromo, cancelBookingPromo, checkApply, quoteBooking, recordUse,
-    selectPromotion, activeUses, group, cleanCode, money, fail, todayKyiv };
+module.exports = { syncBookingPromo, cancelBookingPromo, checkApply, quoteBooking, recordUse, selectPromotion,
+    loadSettings, percentBps, payableAfterPercent, activeUses, group, cleanCode, money, fail, todayKyiv };

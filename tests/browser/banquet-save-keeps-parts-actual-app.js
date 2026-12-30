@@ -46,7 +46,7 @@ async function run() {
         page.saves = [];
         page.on('request', request => {
             const change = `${request.method()} ${new URL(request.url()).pathname}`;
-            if (/^PUT \/api\/(banquets|bookings)\/|^POST .*\/activity-booking$/.test(change)) page.saves.push(change);
+            if (/^PUT \/api\/(banquets|bookings)\/|^POST .*\/(activity-booking|bookings)$/.test(change)) page.saves.push(change);
         });
         return page;
     }
@@ -136,6 +136,22 @@ async function run() {
         assert.equal(page.saves.length, 1, 'one request is sent');
     }
 
+    /** «Свята», an empty place of the second host, a programme in the room of a party; the client comes from that party. */
+    async function newProgramme(page, event, time) {
+        await openTimeline(page, event, 'animators');
+        await openFromTimeline(page, page.locator(`.grid-cell[data-line="${event.hosts[1].id}"][data-time="${time}"]`), page.locator('#bookingPanel'));
+        await chooseProgramme(page);
+        await page.locator('#roomSelect').selectOption(event.room.name);
+        await page.waitForFunction(() => document.getElementById('selectedCustomerId').value);
+        await slotIsFree(page);
+    }
+    async function chooseProgramme(page) {
+        const programme = page.locator('.program-icon[data-program-id="anim60"]');
+        await programme.scrollIntoViewIfNeeded();
+        await page.press(programme);
+    }
+    const slotIsFree = page => page.waitForFunction(() => bookingTimePreflightState().status === 'free');
+
     /** Opens the form, types a new comment and saves; only that comment may differ afterwards. */
     const newComment = (structure, openForm, commented, comment) => async page => {
         const event = await party(structure);
@@ -224,20 +240,55 @@ async function run() {
             await linkedKitchen(page, event);
             await page.press(page.locator('#bookingModal .booking-detail-more-actions summary'));
             await page.press(page.getByRole('button', { name: 'Додати активну програму', exact: true }));
-            const slotIsFree = () => page.waitForFunction(() => bookingTimePreflightState().status === 'free');
             await page.locator('#bookingPanel').waitFor();
             await page.waitForFunction(() => document.getElementById('selectedCustomerId').value && document.getElementById('roomSelect').value);
-            const programme = page.locator('.program-icon[data-program-id="anim60"]');
-            await programme.scrollIntoViewIfNeeded();
-            await page.press(programme);
-            await slotIsFree();
+            await chooseProgramme(page);
+            await slotIsFree(page);
             await page.locator('#bookingTime').selectOption('14:15');
-            await slotIsFree();
+            await slotIsFree(page);
             await save(page);
             const { members } = await banquetOf(event.ids.kitchen);
             const [added] = members.map(member => member.booking).filter(booking => booking.id !== event.ids.kitchen);
             assert.deepEqual([members.length, added.programId, added.time, added.room], [2, 'anim60', '14:15', event.room.name]);
             assert.deepEqual(await state(event.ids), before);
+        },
+        async 'a second party of the day in the same room'(page) {
+            const event = await party({ first: 'programme' });
+            const before = await state(event.ids);
+            const { rows: [other] } = await db.query(
+                "INSERT INTO customers (business_context, name, phone) VALUES ('event_genix', $1, '+380000000003') RETURNING id, name", [`Друге Свято ${event.date}`]);
+            await newProgramme(page, event, '13:00');
+            await page.press(page.locator('#bookingChangeCustomerBtn'));
+            await page.locator('#customerSearch').fill(other.name);
+            await page.press(page.locator('#customerSearchResults .customer-search-item', { hasText: other.name }));
+            // The press takes the focus from the comment, which redraws the notice: the button has to work at once.
+            await type(page, '#bookingNotes', NOTE);
+            const separate = page.locator('[data-booking-standalone-override]');
+            await page.press(separate);
+            await separate.waitFor({ state: 'hidden' });
+            await page.locator('#bookingTime').selectOption('17:00');
+            await slotIsFree(page);
+            await save(page);
+            const { rows } = await db.query(`SELECT booking.time, booking.room, booking.program_id, member.group_id FROM bookings booking
+                LEFT JOIN banquet_group_bookings member ON member.booking_id = booking.id WHERE booking.customer_id = $1`, [other.id]);
+            assert.deepEqual(rows, [{ time: '17:00', room: event.room.name, program_id: 'anim60', group_id: null }]);
+            assert.deepEqual(await state(event.ids), before);
+        },
+        async 'the time of a new programme moves to the other banquet of the same client'(page) {
+            const event = await party({ first: 'programme' });
+            const evening = await party({ first: 'programme' }, { place: event, programmeFields: { time: '17:00' }, kitchenFields: { time: '18:00' } });
+            const before = [await state(event.ids), await state(evening.ids)];
+            const { group } = await banquetOf(evening.ids.programme);
+            await newProgramme(page, event, '13:00');
+            await page.locator('#bookingTime').selectOption('19:00');
+            await page.getByText('Новий час відповідає іншому банкету').first().waitFor();
+            await page.locator('#bookingBanquetGroupSelect').selectOption(String(group.id));
+            await slotIsFree(page);
+            await save(page);
+            const { members } = await banquetOf(evening.ids.programme);
+            const [added] = members.map(member => member.booking).filter(booking => !Object.values(evening.ids).includes(booking.id));
+            assert.deepEqual([members.length, added.programId, added.time, added.room], [3, 'anim60', '19:00', event.room.name]);
+            assert.deepEqual([await state(event.ids), await state(evening.ids)], before);
         },
         async 'one booking without a banquet: a save and its undo'(page) {
             const event = await party({ first: 'both' }, { programmeFields: { banquetContext: undefined } });

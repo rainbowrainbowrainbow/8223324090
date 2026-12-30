@@ -468,7 +468,7 @@ function renderActiveBanquetContextBanner() {
     const roleLabel = bookingActiveBanquetRoleIntentLabel(roleIntent);
     banner.classList.toggle('is-mismatch', mismatch || !hasGroup);
     banner.classList.toggle('is-standalone-ready', Boolean(BookingDrawerState.standaloneBookingOverride));
-    banner.innerHTML = `
+    const html = `
         <div class="booking-active-banquet-context__main">
             <strong>${escapeHtml(title)}</strong>
             ${metaParts.length ? `<span>${metaParts.map(part => escapeHtml(part)).join(' · ')}</span>` : ''}
@@ -480,11 +480,15 @@ function renderActiveBanquetContextBanner() {
             <button type="button" data-booking-standalone-override>Створити окремо</button>
         </div>
     `;
+    // A field that loses focus redraws the form between the press and the release of a button: a new button loses the click.
+    if (!banner.innerHTML || banner.drawnHtml !== html) banner.innerHTML = html;
+    banner.drawnHtml = html;
     banner.hidden = false;
     banner.classList.remove('hidden');
 }
 
 function renderBookingBanquetGroupSelector(options = {}) {
+    if (typeof recheckBookingSlotForAnotherParty === 'function') recheckBookingSlotForAnotherParty();
     const section = document.getElementById('bookingBanquetGroupSection');
     const select = document.getElementById('bookingBanquetGroupSelect');
     const hint = document.getElementById('bookingBanquetGroupHint');

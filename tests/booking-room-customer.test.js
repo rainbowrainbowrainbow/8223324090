@@ -28,9 +28,10 @@ async function openDrawer(t) {
         pickRoomBanquetSourceBooking: room => room === 'A' ? source : null,
         fetchFreshRoomBanquetSourceBooking: async () => null,
         apiGetCustomer: async id => ({ id, name: 'Example', phone: '555' }),
-        renderBookingPackageSummary() {}, renderBookingBanquetGroupSelector() {},
-        scheduleBookingBanquetGroupCandidatesRefresh() {}, syncBookingGuestArrivalField() {},
-        escapeHtml: String, formatDate: String, buildExtraData: () => ({}),
+        renderBookingPackageSummary() {},
+        syncBookingGuestArrivalField() {},
+        escapeHtml: String, formatDate: String, formatPrice: String,
+        timeToMinutes: time => time.split(':').reduce((hours, minutes) => Number(hours) * 60 + Number(minutes)), buildExtraData: () => ({}),
         buildBookingWorkspaceExtraData: () => ({}), getBookingLineSnapshot: () => null,
         getTimelineBookingPresentation: () => ({ mode: 'park' })
     });
@@ -255,4 +256,122 @@ test('a refusal that came before the party of the room was known is checked agai
     await change;
     await new Promise(resolve => w.setTimeout(resolve, 20));
     assert.equal(state.bookingTimePreflight.status, 'free');
+});
+
+const LATER = { ...ACTIVITY, id: 'later', time: '15:00', customerId: 88, label: 'Later' };
+
+/** The form over the bookings of a day: the room finds its party by the rules of the site, its lists and buttons work. */
+async function openDay(t, day, draft, groups = {}) {
+    const drawer = await openDrawer(t);
+    const { w, field } = drawer;
+    w.document.body.insertAdjacentHTML('beforeend', '<input id="bookingTime"><div id="bookingActiveBanquetContext"></div>' +
+        '<div id="bookingBanquetGroupSection"><select id="bookingBanquetGroupSelect"></select></div>');
+    Object.assign(w, {
+        pickRoomBanquetSourceBooking: (name = field('roomSelect').value, time = field('bookingTime').value) =>
+            w.pickRoomBanquetSourceBookingFromBookings(day, name, time),
+        apiGetBanquetByBooking: async id => (groups[id] ? { success: true, group: { id: groups[id], primaryBookingId: id, customerId: 77 } } : { success: false }),
+        apiGetBanquetCandidates: async ({ customerId }) => ({ success: true, candidates: Number(customerId) === 77
+            ? Object.entries(groups).map(([primaryBookingId, groupId]) => ({ groupId, primaryBookingId, customerId: 77 })) : [] }),
+        getBookingFormData: () => ({ time: field('bookingTime').value, duration: 60, room: field('roomSelect').value, lineId: 'demo', ...draft }),
+        getBookingsForDate: async () => day
+    });
+    w.initBookingPackageWorkspace();
+    const settled = () => new Promise(resolve => w.setTimeout(resolve, 20));
+    return {
+        ...drawer,
+        async time(value) {
+            field('bookingTime').value = value;
+            const token = w.nextBookingTimeChangeToken();
+            await w.refreshBookingRoomSelectionContextForTimeChange(token);
+            await w.validateBookingTimeChangePreflight(token);
+        },
+        async room(name) {
+            await drawer.room(name);
+            await settled();
+        },
+        async client(id) {
+            // The search opens with «Змінити», which takes the previous client off.
+            if (field('selectedCustomerId').value) w.clearSelectedCustomerLink();
+            await w.selectCustomerFromSearch({ id, name: 'Client ' + id });
+            await settled();
+        },
+        async banquet(groupId) {
+            field('bookingBanquetGroupSelect').value = groupId;
+            field('bookingBanquetGroupSelect').dispatchEvent(new w.Event('change'));
+            await settled();
+        },
+        async alone() {
+            w.document.querySelector('#bookingActiveBanquetContext [data-booking-standalone-override]').click();
+            await settled();
+        },
+        path: () => w.resolveBookingCreatePath({ formData: draft })
+    };
+}
+
+test('a second party of the day in the same room is saved whatever was chosen first: the time, the room or the client', async t => {
+    for (const order of ['TRC', 'TCR', 'RTC', 'RCT', 'CTR', 'CRT']) {
+        const { w, state, field, time, room, client, alone, path } = await openDay(t, [ACTIVITY], NEW_KITCHEN);
+        const steps = { T: () => time('15:00'), R: () => room('A'), C: () => client(88) };
+        for (const step of order) await steps[step]();
+        if (path().blocked) await alone();
+        assert.deepEqual([w.bookingTimeContextIssue(), path().kind, state.bookingTimePreflight.status, field('selectedCustomerId').value],
+            ['', 'normal_booking', 'free', '88'], order);
+    }
+});
+
+test('the answer about the slot follows the party that the booking joins, and the client of the room may come back', async t => {
+    const { state, time, room, client, path } = await openDay(t, [ACTIVITY], NEW_KITCHEN);
+    await time('11:30');
+    await room('A');
+    const joins = () => [path().kind, Boolean(path().blocked), state.bookingTimePreflight.status];
+    assert.deepEqual(joins(), ['source_activity_to_kitchen', false, 'free']);
+    await client(88);
+    assert.deepEqual(joins().slice(1), [true, 'conflict'], 'another client joins nothing, so the room is taken');
+    await client(77);
+    assert.deepEqual(joins(), ['source_activity_to_kitchen', false, 'free']);
+});
+
+test('a client who was chosen by hand joins the own party, not the one that stands closer to the time', async t => {
+    for (const order of ['RC', 'CR']) {
+        const { time, room, client, path } = await openDay(t, [ACTIVITY, LATER], NEW_KITCHEN);
+        await time('11:30');
+        const steps = { R: () => room('A'), C: () => client(88) };
+        for (const step of order) await steps[step]();
+        assert.deepEqual([path().kind, path().sourceBookingId], ['source_activity_to_kitchen', 'later'], order);
+    }
+});
+
+test('the question about the other banquet of a client is answered by the list of banquets or by the room', async t => {
+    const evening = { ...KITCHEN, id: 'kitchen-B', time: '16:00' };
+    const answers = { second: form => form.banquet('second'), 'no banquet': form => form.banquet(''), room: form => form.room('A') };
+    for (const [answer, give] of Object.entries(answers)) {
+        const form = await openDay(t, [KITCHEN, evening], NEW_ACTIVITY, { 'kitchen-A': 'first', 'kitchen-B': 'second' });
+        await form.time('11:30');
+        await form.room('A');
+        assert.deepEqual([form.path().kind, form.path().groupId], ['existing_group_activity', 'first']);
+        await form.time('16:30');
+        assert.match(form.w.bookingTimeContextIssue(), /^Новий час відповідає іншому банкету/);
+        await give(form);
+        assert.deepEqual([form.w.bookingTimeContextIssue(), form.path().groupId || null], ['', answer === 'no banquet' ? null : 'second'], answer);
+    }
+});
+
+test('a choice of the room does not hide a time outside the working hours', async t => {
+    const { w, room } = await openDay(t, [ACTIVITY], NEW_KITCHEN);
+    w.setBookingTimeContextIssue('Поза робочими годинами');
+    await room('A');
+    assert.equal(w.bookingTimeContextIssue(), 'Поза робочими годинами');
+});
+
+test('a button of the banquet notice stays the same button while the notice says the same', async t => {
+    const { w, state } = await openDay(t, [], NEW_KITCHEN);
+    const button = () => w.document.querySelector('[data-booking-standalone-override]');
+    state.activeBanquetIntent = 'add_to_existing';
+    w.renderBookingBanquetGroupSelector();
+    const pressed = button();
+    w.renderBookingBanquetGroupSelector();
+    assert.ok(pressed && pressed === button());
+    state.activeBanquetIntent = null;
+    w.renderBookingBanquetGroupSelector();
+    assert.equal(button(), null);
 });

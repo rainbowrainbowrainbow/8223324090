@@ -1375,8 +1375,12 @@ function roomBookingTargetOverlapRank(booking = {}, targetTime = '') {
 }
 
 function pickBestRoomBanquetSourceBooking(candidates = [], targetTime = '') {
+    // The party of the client who is already chosen comes before a party of somebody else that stands closer to the time.
+    const chosenCustomerId = bookingBanquetGroupSelectedCustomerId();
+    const isOfChosenCustomer = booking => Number(Boolean(chosenCustomerId) && String(roomBookingCustomerId(booking)) === String(chosenCustomerId));
     return candidates.sort((a, b) =>
-        roomBookingTargetOverlapRank(a, targetTime) - roomBookingTargetOverlapRank(b, targetTime)
+        isOfChosenCustomer(b) - isOfChosenCustomer(a)
+        || roomBookingTargetOverlapRank(a, targetTime) - roomBookingTargetOverlapRank(b, targetTime)
         || scoreRoomCustomerSourceBooking(a, targetTime) - scoreRoomCustomerSourceBooking(b, targetTime)
         || Number(roomBookingHasBanquetContext(b)) - Number(roomBookingHasBanquetContext(a))
         || Number(Boolean(roomBookingCustomerId(b))) - Number(Boolean(roomBookingCustomerId(a)))
@@ -8016,6 +8020,7 @@ function initBookingPackageWorkspace() {
         }
         BookingDrawerState.selectedBanquetGroupId = selectedValue;
         BookingDrawerState.manualBanquetGroupSelection = Boolean(BookingDrawerState.selectedBanquetGroupId);
+        answerBookingTimeBanquetQuestion();
         renderBookingBanquetGroupSelector();
         syncBookingGuestArrivalField();
         renderBookingPackageSummary();
@@ -8052,6 +8057,7 @@ function initBookingPackageWorkspace() {
         BookingDrawerState.activeBanquetRoleIntent = null;
         BookingDrawerState.standaloneBookingOverride = true;
         if (typeof clearAutoFilledBanquetGuestsFromRoom === 'function') clearAutoFilledBanquetGuestsFromRoom();
+        answerBookingTimeBanquetQuestion();
         renderBookingBanquetGroupSelector();
         renderBookingPackageSummary();
         renderBookingCustomerSearchState('Бронювання буде створено окремо, без прив’язки до активного банкету.');
@@ -9394,6 +9400,7 @@ async function handleBookingRoomSelectionContextChange() {
         renderBookingPackageSummary();
         return;
     }
+    answerBookingTimeBanquetQuestion();
     const roomName = String(document.getElementById('roomSelect')?.value || '').trim();
     clearPreviousRoomCustomer(roomName);
     if (!roomName || ['rental', 'reserve'].includes(BookingDrawerState.roomMode)) {
@@ -9422,6 +9429,8 @@ async function handleBookingRoomSelectionContextChange() {
         renderBookingPackageSummary();
         return;
     }
+    // The room has answered, so the question that was left by the previous client is over.
+    BookingDrawerState.activeBanquetIntent = null;
     syncAutoFilledBanquetGuestsFromRoom(sourceBooking);
     const immediateBanquetContext = attachBookingRoomSourceContext(sourceBookingToBanquetContext(sourceBooking), roomSourceContext);
     if (immediateBanquetContext.groupId) {
@@ -9470,7 +9479,6 @@ async function handleBookingRoomSelectionContextChange() {
     }
     syncBookingGuestArrivalField();
     renderBookingPackageSummary();
-    recheckBookingSlotWithRoomParty();
 }
 
 function clearSelectedCustomerLink() {
@@ -9649,6 +9657,11 @@ async function selectCustomerFromSearch(customer) {
     const clearedMismatchedBanquet = clearSelectedBanquetGroupIfCustomerMismatch();
     if (hadAutoRoomContext || clearedMismatchedBanquet) {
         renderBookingCustomerSearchState(ROOM_SELECTION_CUSTOMER_CHANGED_MESSAGE);
+    }
+    // A booking of this client in the chosen room is offered in the same way as when the room is chosen after the client.
+    const roomBooking = AppState.editingBookingId ? null : pickRoomBanquetSourceBooking();
+    if (roomBooking && String(roomBookingCustomerId(roomBooking)) === String(bookingBanquetGroupSelectedCustomerId())) {
+        await handleBookingRoomSelectionContextChange();
     }
 }
 
@@ -11444,6 +11457,7 @@ function clearBookingTimePreflightState(options = {}) {
     state.issues = [];
     state.token = 0;
     state.checkedAt = null;
+    state.checkedFor = null;
     if (changed || options.render) renderBookingTimeHint();
     if (changed && options.updateSubmit !== false) updateBookingSubmitState();
 }
@@ -11455,6 +11469,7 @@ function setBookingTimePreflightState(status, message = '', options = {}) {
     state.issues = Array.isArray(options.issues) ? options.issues.filter(Boolean) : [];
     state.token = Number(options.token || 0) || 0;
     state.checkedAt = ['free', 'conflict', 'failed'].includes(state.status) ? new Date().toISOString() : null;
+    state.checkedFor = options.checkedFor || null;
     renderBookingTimeHint();
     if (options.updateSubmit !== false) updateBookingSubmitState();
     return state;
@@ -11513,8 +11528,14 @@ function setBookingTimeContextIssue(message = '', options = {}) {
     const nextMessage = String(message || '').trim();
     const changed = String(BookingDrawerState.bookingTimeContextIssue || '') !== nextMessage;
     BookingDrawerState.bookingTimeContextIssue = nextMessage;
+    BookingDrawerState.bookingTimeAsksBanquet = Boolean(nextMessage) && options.asksBanquet === true;
     if (changed || options.render) renderBookingTimeHint();
     if (changed && options.updateSubmit !== false) updateBookingSubmitState();
+}
+
+// A room, a client or a banquet chosen by hand answers what the form asked about the banquet of the new time.
+function answerBookingTimeBanquetQuestion() {
+    if (BookingDrawerState.bookingTimeAsksBanquet) setBookingTimeContextIssue('');
 }
 
 function bookingOutsideWorkingHoursMessage(result = {}) {
@@ -11857,6 +11878,7 @@ async function validateBookingTimeChangePreflight(token = BookingDrawerState.boo
     const excludeId = bookingEditConflictExcludeIds();
     const programs = Array.isArray(formData.activityPrograms) ? formData.activityPrograms.filter(Boolean) : [];
     let issues = [];
+    let checkedFor = null;
 
     try {
         if (formData.hasEvent && bookingMultiActivityEnabled() && programs.length > 1) {
@@ -11880,6 +11902,7 @@ async function validateBookingTimeChangePreflight(token = BookingDrawerState.boo
             if (!isLatestBookingTimeChangeToken(token)) return null;
             const existingBookings = existingScheduleBookingsForValidation(bookings, excludeId);
             issues = bookingTimeSingleSlotPreflightIssues(formData, existingBookings);
+            checkedFor = { existingBookings, joinedBookingId: bookingTimeJoinedBookingId(formData, existingBookings) };
         }
     } catch (err) {
         if (!isLatestBookingTimeChangeToken(token)) return null;
@@ -11890,11 +11913,11 @@ async function validateBookingTimeChangePreflight(token = BookingDrawerState.boo
 
     if (!isLatestBookingTimeChangeToken(token)) return null;
     if (issues.length) {
-        setBookingTimePreflightState('conflict', issues[0].message, { token, issues });
+        setBookingTimePreflightState('conflict', issues[0].message, { token, issues, checkedFor });
         renderBookingPackageSummary();
         return { valid: false, issues };
     }
-    setBookingTimePreflightState('free', 'Слот попередньо вільний. Сервер перевірить остаточно при збереженні.', { token });
+    setBookingTimePreflightState('free', 'Слот попередньо вільний. Сервер перевірить остаточно при збереженні.', { token, checkedFor });
     renderBookingPackageSummary();
     return { valid: true, issues: [] };
 }
@@ -11920,9 +11943,13 @@ function scheduleBookingTimePreflightRefresh(delay = BOOKING_TIME_PREFLIGHT_DEBO
     }, Math.max(0, Number(delay) || 0));
 }
 
-// The party of the room is known only after an answer of the server, so a refusal that came before it is checked again.
-function recheckBookingSlotWithRoomParty() {
-    if (bookingTimePreflightState().status === 'conflict') scheduleBookingTimePreflightRefresh(0);
+// The answer about the slot holds for the party that the booking joins. The party is known only after an answer of the server,
+// and a person may choose another client or banquet later: then the slot is checked again.
+function recheckBookingSlotForAnotherParty() {
+    const { checkedFor } = bookingTimePreflightState();
+    if (!checkedFor) return;
+    const joinedBookingId = bookingTimeJoinedBookingId(getBookingFormData(), checkedFor.existingBookings);
+    if (joinedBookingId !== checkedFor.joinedBookingId) scheduleBookingTimePreflightRefresh(0);
 }
 
 function shiftSelectedActivityScheduleDraftsByBookingTimeDelta(previousTime, nextTime) {
@@ -11983,9 +12010,12 @@ async function resolveRoomSelectionBanquetContextCandidate(sourceBooking = {}, s
 
 async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDrawerState.bookingTimeChangeToken) {
     if (!isParkTimelineBookingMode() || AppState.editingBookingId || AppState.leadConversionContext?.leadRequestId) return;
-    // The person chose the banquet, or the kitchen from whose card the programme is added: a new time does not change that.
+    // The person chose the banquet, a separate booking, or the kitchen from whose card the programme is added: a new time
+    // does not change that.
     const bridge = BookingDrawerState.roomBookingAnimationBridge;
     if ((BookingDrawerState.activeBanquetIntent === 'add_to_existing' && BookingDrawerState.explicitBanquetContext?.groupId)
+        || (BookingDrawerState.manualBanquetGroupSelection && BookingDrawerState.selectedBanquetGroupId)
+        || BookingDrawerState.standaloneBookingOverride
         || (bridge?.sourceBookingId && !bridge.groupId)) {
         setBookingTimeContextIssue('', { updateSubmit: false });
         renderBookingBanquetGroupSelector();
@@ -12016,11 +12046,19 @@ async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDr
                     staleReason: 'stale_source_time'
                 };
             }
-            setBookingTimeContextIssue('Для нового часу не знайдено попереднє джерельне бронювання в цій кімнаті. Оберіть банкет/кімнату вручну або створіть окремо.');
+            setBookingTimeContextIssue('Для нового часу не знайдено попереднє джерельне бронювання в цій кімнаті. Оберіть банкет/кімнату вручну або створіть окремо.', { asksBanquet: true });
             renderBookingBanquetGroupSelector();
         } else {
             setBookingTimeContextIssue('', { updateSubmit: false });
         }
+        return;
+    }
+
+    // The client was chosen by hand and has no booking in this room: another party stands there on the same day, no more.
+    if (hasManualCustomerConflictWithRoom(sourceBooking)) {
+        clearAutoFilledBanquetFromRoomSelection();
+        setBookingTimeContextIssue('', { updateSubmit: false });
+        renderBookingPackageSummary();
         return;
     }
 
@@ -12034,7 +12072,7 @@ async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDr
     if (selectedCustomerId && sourceCustomerId && String(selectedCustomerId) !== String(sourceCustomerId)) {
         BookingDrawerState.roomSourceContext = { ...sourceContext, staleReason: 'stale_source_customer' };
         BookingDrawerState.roomSelectionBanquetContext = attachBookingRoomSourceContext(sourceBookingToBanquetContext(sourceBooking), BookingDrawerState.roomSourceContext);
-        setBookingTimeContextIssue('У вибраній кімнаті на новий час інший клієнт. Клієнта не змінено; оберіть кімнату, клієнта або банкет вручну.');
+        setBookingTimeContextIssue('У вибраній кімнаті на новий час інший клієнт. Клієнта не змінено; оберіть кімнату, клієнта або банкет вручну.', { asksBanquet: true });
         renderBookingBanquetGroupSelector();
         renderBookingPackageSummary();
         return;
@@ -12062,7 +12100,7 @@ async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDr
             roomSourceContext: BookingDrawerState.roomSourceContext,
             staleReason: 'banquet_changed_needs_confirmation'
         };
-        setBookingTimeContextIssue('Новий час відповідає іншому банкету. Автоперемикання заблоковано — підтвердьте банкет вручну або створіть окреме бронювання.');
+        setBookingTimeContextIssue('Новий час відповідає іншому банкету. Автоперемикання заблоковано — підтвердьте банкет вручну або створіть окреме бронювання.', { asksBanquet: true });
         renderBookingBanquetGroupSelector();
         renderBookingPackageSummary();
         return;
@@ -12083,7 +12121,6 @@ async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDr
     setBookingTimeContextIssue('', { updateSubmit: false });
     renderBookingBanquetGroupSelector();
     renderBookingPackageSummary();
-    recheckBookingSlotWithRoomParty();
 }
 
 function refreshBookingTimeDependentsAfterChange(timeValue, options = {}) {
@@ -12116,7 +12153,7 @@ function refreshBookingTimeDependentsAfterChange(timeValue, options = {}) {
     refreshBookingRoomSelectionContextForTimeChange(token).catch(error => {
         if (!isLatestBookingTimeChangeToken(token)) return;
         console.warn('[Booking] Failed to refresh room context after time change', error);
-        setBookingTimeContextIssue('Не вдалося оновити банкетний контекст для нового часу. Перевірте кімнату/банкет вручну.');
+        setBookingTimeContextIssue('Не вдалося оновити банкетний контекст для нового часу. Перевірте кімнату/банкет вручну.', { asksBanquet: true });
     });
     scheduleBookingTimePreflightRefresh(BOOKING_TIME_PREFLIGHT_DEBOUNCE_MS, token);
     return time;

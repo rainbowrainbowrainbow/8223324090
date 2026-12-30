@@ -9470,6 +9470,7 @@ async function handleBookingRoomSelectionContextChange() {
     }
     syncBookingGuestArrivalField();
     renderBookingPackageSummary();
+    recheckBookingSlotWithRoomParty();
 }
 
 function clearSelectedCustomerLink() {
@@ -11773,6 +11774,16 @@ function firstBookingTimeConflict(existingBookings = [], predicate, candidate = 
     return (existingBookings || []).find(booking => predicate(booking) && selectedActivityScheduleOverlaps(candidate, booking)) || null;
 }
 
+// The save puts a new kitchen into one banquet with the activity of its room, and a new activity with the kitchen, so the
+// booking that the new one joins does not make that room busy. Two activities at once still do, and so do two kitchens.
+function bookingTimeJoinedBookingId(formData = {}, existingBookings = []) {
+    if (AppState.editingBookingId || typeof resolveBookingCreatePath !== 'function') return '';
+    const { blocked, endpoint, sourceBookingId } = resolveBookingCreatePath({ formData });
+    if (blocked || !sourceBookingId || !String(endpoint).startsWith('/api/banquets/')) return '';
+    const joined = existingBookings.find(booking => String(booking.id) === sourceBookingId);
+    return joined && BookingFormParts.hasProgramme(joined) !== Boolean(formData.hasEvent) ? sourceBookingId : '';
+}
+
 function bookingTimeSingleSlotPreflightIssues(formData = {}, existingBookings = []) {
     const issues = [];
     if (!formData.time || !(Number(formData.duration || 0) > 0)) return issues;
@@ -11825,7 +11836,9 @@ function bookingTimeSingleSlotPreflightIssues(formData = {}, existingBookings = 
         }
     }
     if (candidate.room && isOperationalBookingRoomValue(candidate.room)) {
-        const roomConflict = existingBookings.find(booking => bookingTimeRoomConflictMatches(candidate, booking)) || null;
+        const joinedId = bookingTimeJoinedBookingId(formData, existingBookings);
+        const roomConflict = existingBookings.find(booking => String(booking.id) !== joinedId
+            && bookingTimeRoomConflictMatches(candidate, booking)) || null;
         if (roomConflict) {
             issues.push(bookingTimePreflightIssue(
                 'booking_time_room_conflict',
@@ -11907,6 +11920,11 @@ function scheduleBookingTimePreflightRefresh(delay = BOOKING_TIME_PREFLIGHT_DEBO
     }, Math.max(0, Number(delay) || 0));
 }
 
+// The party of the room is known only after an answer of the server, so a refusal that came before it is checked again.
+function recheckBookingSlotWithRoomParty() {
+    if (bookingTimePreflightState().status === 'conflict') scheduleBookingTimePreflightRefresh(0);
+}
+
 function shiftSelectedActivityScheduleDraftsByBookingTimeDelta(previousTime, nextTime) {
     if (!bookingMultiActivityEnabled()) return [];
     const programs = getSelectedActivityPrograms();
@@ -11965,7 +11983,10 @@ async function resolveRoomSelectionBanquetContextCandidate(sourceBooking = {}, s
 
 async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDrawerState.bookingTimeChangeToken) {
     if (!isParkTimelineBookingMode() || AppState.editingBookingId || AppState.leadConversionContext?.leadRequestId) return;
-    if (BookingDrawerState.activeBanquetIntent === 'add_to_existing' && BookingDrawerState.explicitBanquetContext?.groupId) {
+    // The person chose the banquet, or the kitchen from whose card the programme is added: a new time does not change that.
+    const bridge = BookingDrawerState.roomBookingAnimationBridge;
+    if ((BookingDrawerState.activeBanquetIntent === 'add_to_existing' && BookingDrawerState.explicitBanquetContext?.groupId)
+        || (bridge?.sourceBookingId && !bridge.groupId)) {
         setBookingTimeContextIssue('', { updateSubmit: false });
         renderBookingBanquetGroupSelector();
         return;
@@ -12062,6 +12083,7 @@ async function refreshBookingRoomSelectionContextForTimeChange(token = BookingDr
     setBookingTimeContextIssue('', { updateSubmit: false });
     renderBookingBanquetGroupSelector();
     renderBookingPackageSummary();
+    recheckBookingSlotWithRoomParty();
 }
 
 function refreshBookingTimeDependentsAfterChange(timeValue, options = {}) {

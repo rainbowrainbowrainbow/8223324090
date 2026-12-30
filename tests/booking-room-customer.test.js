@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
-const js = ['booking-drawer-state', 'booking-banquet-selector', 'booking'].map(file =>
+const js = ['booking-activity-schedule', 'timeline-interaction-model', 'booking-form-parts', 'booking-drawer-state', 'booking-banquet-selector', 'booking-save-path', 'booking'].map(file =>
     fs.readFileSync(path.join(__dirname, '..', 'js', file + '.js'), 'utf8')).join('\n');
 const source = { id: 'room-A', room: 'A', time: '11:00', customerId: 77, customerName: 'Example' };
 
@@ -189,4 +189,70 @@ test('explicit lead and banquet handoffs keep their customer', async t => {
         if (kind === 'lead') assert.equal(payload().leadId, 12);
         else assert.equal(state.selectedBanquetGroupId, '22');
     }
+});
+
+const ACTIVITY = { ...source, duration: 60, lineId: 'host', category: 'animation', label: 'Animation' };
+const KITCHEN = { ...source, id: 'kitchen-A', duration: 120, lineId: 'banquet-service', category: 'custom', programCode: 'KITCHEN', label: 'Kitchen' };
+const NEW_KITCHEN = { hasEvent: false, kitchenEnabled: true, scenario: 'kitchen_only' };
+const NEW_ACTIVITY = { hasEvent: true, kitchenEnabled: false, activityPrograms: [{ id: 'anim60', category: 'animation' }] };
+
+/** What the form says about a new booking of 11:30-12:30 in room A among the given bookings of that day. */
+async function checkSlot(w, draft, day) {
+    Object.assign(w, {
+        getBookingFormData: () => ({ time: '11:30', duration: 60, room: 'A', lineId: 'demo', ...draft }),
+        getBookingsForDate: async () => day
+    });
+    const { issues } = await w.validateBookingTimeChangePreflight(0);
+    return issues.map(issue => issue.message).join();
+}
+
+test('a new kitchen may stand in the room with the activity that it joins, and with nobody else', async t => {
+    const { w, room } = await openDrawer(t);
+    w.pickRoomBanquetSourceBooking = () => ACTIVITY;
+    await room('A');
+    assert.equal(await checkSlot(w, NEW_KITCHEN, [ACTIVITY]), '');
+    const stranger = { ...ACTIVITY, id: 'stranger', time: '12:00', label: 'Stranger' };
+    assert.equal(await checkSlot(w, NEW_KITCHEN, [ACTIVITY, stranger]), 'Кімната зайнята: Stranger о 12:00.');
+    w.AppState.editingBookingId = 'saved-kitchen';
+    assert.equal(await checkSlot(w, NEW_KITCHEN, [ACTIVITY]), 'Кімната зайнята: Animation о 11:00.', 'an edit joins nothing');
+    w.AppState.editingBookingId = null;
+    await w.selectCustomerFromSearch({ id: 88, name: 'Another' });
+    assert.equal(await checkSlot(w, NEW_KITCHEN, [ACTIVITY]), 'Кімната зайнята: Animation о 11:00.', 'another client joins nothing');
+});
+
+test('a programme added from the card of a kitchen may stand in its room, also after a change of the time', async t => {
+    const { w, state, field } = await openDrawer(t);
+    field('roomSelect').value = 'A';
+    field('selectedCustomerId').value = '77';
+    const roomSourceContext = w.setBookingRoomSourceContext(KITCHEN, { sourceRole: 'kitchen', generationId: 1 });
+    state.roomBookingAnimationBridge = { sourceBookingId: KITCHEN.id, sourceBooking: KITCHEN, sourceCustomerId: 77, roomSourceContext };
+    assert.equal(await checkSlot(w, NEW_ACTIVITY, [KITCHEN]), '');
+    w.pickRoomBanquetSourceBooking = () => KITCHEN;
+    await w.refreshBookingRoomSelectionContextForTimeChange(w.nextBookingTimeChangeToken());
+    assert.equal(await checkSlot(w, NEW_ACTIVITY, [KITCHEN]), '', 'the chosen kitchen stays chosen');
+    assert.equal(w.resolveBookingCreatePath({ formData: NEW_ACTIVITY }).kind, 'source_kitchen_to_activity');
+});
+
+test('a kitchen with a banquet of its own takes a programme at the same time, a programme does not', async t => {
+    const { w, state, room } = await openDrawer(t);
+    w.apiGetBanquetByBooking = async () => ({ success: true, group: { id: 'party', primaryBookingId: state.roomSourceContext.sourceBookingId, customerId: 77 } });
+    for (const [main, conflict] of [[KITCHEN, ''], [{ ...ACTIVITY, programId: 'quest' }, 'Кімната зайнята: Animation о 11:00.']]) {
+        w.pickRoomBanquetSourceBooking = () => main;
+        await room('A');
+        const path = w.resolveBookingCreatePath({ formData: NEW_ACTIVITY });
+        assert.deepEqual([path.kind, path.sourceBookingId], ['existing_group_activity', main.id]);
+        assert.equal(await checkSlot(w, NEW_ACTIVITY, [main]), conflict);
+    }
+});
+
+test('a refusal that came before the party of the room was known is checked again', async t => {
+    const { w, state, room } = await openDrawer(t);
+    const party = Promise.withResolvers();
+    Object.assign(w, { pickRoomBanquetSourceBooking: () => ACTIVITY, apiGetBanquetByBooking: () => party.promise });
+    const change = room('A');
+    assert.equal(await checkSlot(w, NEW_KITCHEN, [ACTIVITY]), 'Кімната зайнята: Animation о 11:00.');
+    party.resolve({ success: false });
+    await change;
+    await new Promise(resolve => w.setTimeout(resolve, 20));
+    assert.equal(state.bookingTimePreflight.status, 'free');
 });

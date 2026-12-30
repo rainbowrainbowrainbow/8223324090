@@ -29,7 +29,7 @@ async function run() {
     const app = await createParkWorkFixture(['manager']);
     const { db } = app;
     const [manager] = app.actors;
-    const { party, state } = await createBanquetParties(app, manager);
+    const { party, state, banquetOf } = await createBanquetParties(app, manager);
     const browser = await requirePlaywright()[ENGINE].launch({ headless: true });
 
     async function open(size) {
@@ -45,7 +45,8 @@ async function run() {
         page.press = locator => (size.touch ? locator.tap() : locator.click());
         page.saves = [];
         page.on('request', request => {
-            if (request.method() === 'PUT' && /\/api\/(banquets|bookings)\//.test(request.url())) page.saves.push(request.url());
+            const change = `${request.method()} ${new URL(request.url()).pathname}`;
+            if (/^PUT \/api\/(banquets|bookings)\/|^POST .*\/activity-booking$/.test(change)) page.saves.push(change);
         });
         return page;
     }
@@ -102,10 +103,13 @@ async function run() {
         await formReady(page);
     }
     /** A link to the kitchen: the timeline hides its block when the banquet has a programme of its own. */
-    async function linkedKitchenForm(page, { date, ids }) {
+    async function linkedKitchen(page, { date, ids }) {
         await page.goto(`${app.origin}/?date=${date}&timelineView=rooms&open=booking-details&booking=${ids.kitchen}`, { waitUntil: 'load' });
         await cardEdit(page).first().waitFor();
         await waitForQuietTimeline(page);
+    }
+    async function linkedKitchenForm(page, event) {
+        await linkedKitchen(page, event);
         await page.press(cardEdit(page).first());
         await formReady(page);
     }
@@ -212,6 +216,27 @@ async function run() {
             }, { times: 1 });
             await save(page);
             before.programme.comments.activity = NOTE;
+            assert.deepEqual(await state(event.ids), before);
+        },
+        async 'a programme is added from the card of a kitchen at the time of the kitchen'(page) {
+            const event = await party({ first: 'only kitchen' });
+            const before = await state(event.ids);
+            await linkedKitchen(page, event);
+            await page.press(page.locator('#bookingModal .booking-detail-more-actions summary'));
+            await page.press(page.getByRole('button', { name: 'Додати активну програму', exact: true }));
+            const slotIsFree = () => page.waitForFunction(() => bookingTimePreflightState().status === 'free');
+            await page.locator('#bookingPanel').waitFor();
+            await page.waitForFunction(() => document.getElementById('selectedCustomerId').value && document.getElementById('roomSelect').value);
+            const programme = page.locator('.program-icon[data-program-id="anim60"]');
+            await programme.scrollIntoViewIfNeeded();
+            await page.press(programme);
+            await slotIsFree();
+            await page.locator('#bookingTime').selectOption('14:15');
+            await slotIsFree();
+            await save(page);
+            const { members } = await banquetOf(event.ids.kitchen);
+            const [added] = members.map(member => member.booking).filter(booking => booking.id !== event.ids.kitchen);
+            assert.deepEqual([members.length, added.programId, added.time, added.room], [2, 'anim60', '14:15', event.room.name]);
             assert.deepEqual(await state(event.ids), before);
         },
         async 'one booking without a banquet: a save and its undo'(page) {

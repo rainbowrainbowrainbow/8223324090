@@ -92,9 +92,9 @@ async function createBanquetParties(app, actor) {
             const data = ok(await api('POST', `/api/banquets/${group.id}/activity-booking`, { sourceBookingId: group.primaryBookingId, booking }));
             ids[key] = (data.booking || data.activityBooking).id;
         };
-        if (first === 'kitchen') {
+        if (first === 'kitchen' || first === 'only kitchen') {
             ids.kitchen = (await create('/api/bookings', kitchenOrder(place, { banquetContext, ...kitchenFields }))).booking.id;
-            await add('programme', ids.kitchen, programme(place, animation, host, '12:00', programmeFields));
+            if (first === 'kitchen') await add('programme', ids.kitchen, programme(place, animation, host, '12:00', programmeFields));
         } else {
             const both = first === 'both';
             const base = priceOf(animation);

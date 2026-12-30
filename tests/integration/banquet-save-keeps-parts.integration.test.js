@@ -282,6 +282,21 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
         assert.deepEqual(silent(await state(event.ids)), silent(before));
     });
 
+    await t.test('a kitchen stands in the room together with a programme of two hosts, but not with a stranger', async () => {
+        const kitchenFields = { time: '12:15' };
+        const place = await freshDay();
+        const [, , second] = place.hosts;
+        const { ids } = await party({ first: 'programme' }, { place, kitchenFields,
+            programmeFields: { hosts: 2, secondAnimator: second.name, secondAnimatorLineId: second.id, secondAnimatorLineName: second.name } });
+        const { members } = await banquetOf(ids.programme);
+        assert.deepEqual(members.map(member => member.bookingId).sort(), Object.values(ids).sort());
+
+        const busy = await freshDay();
+        const { rows: [stranger] } = await db.query("INSERT INTO customers (business_context, name, phone) VALUES ($1, 'Інший Клієнт', '+380000000003') RETURNING id", [CONTEXT]);
+        ok(await api('POST', '/api/bookings', programme(busy, animation, busy.hosts[1], '13:00', { customerId: stranger.id })));
+        await assert.rejects(party({ first: 'programme' }, { place: busy, kitchenFields }), /409 MEMBER_BOOKING_ROOM_CONFLICT/);
+    });
+
     const CLIENT_PINATA = { programId: 'pinata', programCode: 'Пін', programName: 'Піньята', label: 'Пін(15)', category: 'pinata', duration: 15, price: 350,
         pinataMode: 'client', clientPinataServicePrice: 350, clientPinataServiceNote: 'Піньята клієнта, висить біля сцени' };
     /** A party with such programmes and a third one, which has a paid extra host of its own. */

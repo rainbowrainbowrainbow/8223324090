@@ -2027,7 +2027,11 @@ async function assertActivitySlotAvailable(db, booking, businessContext, { group
 
 async function assertMemberRoomSlotAvailable(db, booking, businessContext, { groupId = null, sourceBookingId = null } = {}) {
     await lockBookingConflictResources(db, [booking], businessContext);
+    // A second host has a row of its own that is no member of the banquet, but stands in the room with its activity.
+    const members = await getMembershipRows(db, groupId, businessContext);
+    const secondHosts = await getTechnicalChildren(db, members.map(row => row.booking_id), businessContext);
     const roomConflict = await checkRoomConflict(db, booking.date, booking.room, booking.time, booking.duration || 0, {
+        excludeIds: secondHosts.map(row => row.id),
         banquetGroupId: groupId,
         sourceBookingId,
         candidateBooking: booking,

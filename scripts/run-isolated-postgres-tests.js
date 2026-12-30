@@ -35,6 +35,7 @@ const MODES = {
     'booking-confirmed-tasks': ['tests/integration/booking-confirmed-tasks.integration.test.js'],
     graduation: [
         'tests/integration/graduation-quotes.integration.test.js',
+        'tests/integration/graduation-roster.integration.test.js',
         'tests/integration/graduation-booking.integration.test.js',
         'tests/integration/graduation-booking-number.integration.test.js'
     ],
@@ -209,6 +210,7 @@ const MODES = {
         'tests/integration/booking-task-rules-postgres.integration.test.js',
         'tests/integration/booking-confirmed-tasks.integration.test.js',
         'tests/integration/graduation-quotes.integration.test.js',
+        'tests/integration/graduation-roster.integration.test.js',
         'tests/integration/graduation-booking.integration.test.js',
         'tests/integration/graduation-booking-number.integration.test.js',
         'tests/integration/booking-shift-owner-postgres.integration.test.js',

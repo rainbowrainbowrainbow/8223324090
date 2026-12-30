@@ -40,10 +40,21 @@ const {
     DEFAULT_DIPLOMA_TEMPLATE,
     toCamelTemplate,
     normalizeChildInput,
+    CHILD_LIMITS,
+    childInputIssues,
+    childNameKey,
+    repeatedChildNames,
     normalizeDiplomaWordingMode,
     mapChildRow,
+    printableLabel,
+    keepsAutoWish,
     pickWish,
+    ROSTER_MAX_ROWS,
     parseRosterImport,
+    markRosterMatches,
+    countText,
+    rosterTable,
+    ROSTER_EXPORT_COLUMNS,
     buildDiplomaDocument,
     buildDiplomaPdfBuffer,
     buildRosterPrintSheet,
@@ -391,11 +402,11 @@ function mapChildPackRow(row, childrenCountOverride = null) {
     return {
         id: row.id,
         name: row.name,
-        institutionLabel: row.institution_label,
+        institutionLabel: printableLabel(row.institution_label) || null,
         schoolName: row.school_name,
         classLabel: row.class_label,
         groupLabel: row.group_label,
-        diplomaContextText: row.diploma_context_text,
+        diplomaContextText: printableLabel(row.diploma_context_text) || null,
         wordingMode: row.wording_mode || 'standard',
         note: row.note,
         graduationQuoteId: row.graduation_quote_id,
@@ -419,7 +430,7 @@ function childPackContextText(pack) {
         [pack.schoolName || pack.school_name, pack.classLabel || pack.class_label, pack.groupLabel || pack.group_label].filter(Boolean).join(' '),
         pack.name
     ];
-    return String(candidates.find(value => String(value || '').trim()) || '').trim();
+    return candidates.map(printableLabel).find(Boolean) || '';
 }
 
 function routeTimeToMinutes(value) {
@@ -453,15 +464,17 @@ function normalizeChildPackInput(body = {}, fallback = {}) {
     const groupLabel = String(src.groupLabel ?? src.group_label ?? '').trim();
     const labelFromParts = [schoolName, classLabel, groupLabel].filter(Boolean).join(' ').trim();
     const name = String(src.name ?? src.title ?? src.institutionLabel ?? src.institution_label ?? fallback.name ?? labelFromParts ?? '').trim();
-    const institutionLabel = String(src.institutionLabel ?? src.institution_label ?? labelFromParts ?? name ?? '').trim();
-    const diplomaContextText = String(src.diplomaContextText ?? src.diploma_context_text ?? institutionLabel ?? name ?? '').trim();
+    // The number of a quote names the list for the staff and is never offered for printing.
+    const ownName = printableLabel(name);
+    const institutionLabel = String(src.institutionLabel ?? src.institution_label ?? labelFromParts ?? ownName ?? '').trim();
+    const diplomaContextText = String(src.diplomaContextText ?? src.diploma_context_text ?? institutionLabel ?? ownName ?? '').trim();
     return {
         name: name || diplomaContextText || fallback.name || 'Graduation list',
-        institutionLabel: institutionLabel || diplomaContextText || name || null,
+        institutionLabel: institutionLabel || diplomaContextText || ownName || null,
         schoolName: schoolName || null,
         classLabel: classLabel || null,
         groupLabel: groupLabel || null,
-        diplomaContextText: diplomaContextText || institutionLabel || name || null,
+        diplomaContextText: diplomaContextText || institutionLabel || ownName || null,
         wordingMode: normalizeDiplomaWordingMode(src.wordingMode || src.wording_mode),
         note: String(src.note ?? '').trim() || null
     };
@@ -538,16 +551,17 @@ function quoteAlreadyBooked(booking) {
 }
 
 /** The change belongs to the state that the manager has on the screen, not to whatever is saved now. */
-function assertQuoteVersion(quote, updatedAt) {
+function assertVersion(row, updatedAt, code, message) {
     if (updatedAt === undefined || updatedAt === null || updatedAt === '') return;
-    if (new Date(updatedAt).getTime() === new Date(quote.updated_at).getTime()) return;
-    throw new GraduationRefusal(409, 'graduation_quote_changed',
-        'Кошик уже змінили в іншому вікні. Відкрийте його чинну версію або збережіть свою копію.',
-        { details: { updatedAt: quote.updated_at } });
+    if (new Date(updatedAt).getTime() === new Date(row.updated_at).getTime()) return;
+    throw new GraduationRefusal(409, code, message, { details: { updatedAt: row.updated_at } });
 }
 
+const assertQuoteVersion = (quote, updatedAt) => assertVersion(quote, updatedAt, 'graduation_quote_changed',
+    'Кошик уже змінили в іншому вікні. Відкрийте його чинну версію або збережіть свою копію.');
+
 async function getChildPackById(db, id, businessContext = DEFAULT_BUSINESS_CONTEXT) {
-    if (!id) return null;
+    if (!isRowId(id)) return null;
     const params = [id];
     const contextCondition = pushGraduationContextCondition(params, businessContext, 'p');
     const result = await db.query(
@@ -602,12 +616,14 @@ async function linkPackToQuote(db, packId, quoteId, { bookingId = null, business
          WHERE id = $2 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
         [packId, quoteId, businessContext]
     );
+    // Only what is not linked yet: an untouched list and its children keep their version.
     await db.query(
         `UPDATE graduation_child_packs
          SET graduation_quote_id = COALESCE(graduation_quote_id, $1),
              booking_id = COALESCE($2, booking_id),
              updated_at = NOW()
-         WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
+         WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4
+           AND (graduation_quote_id IS NULL OR booking_id IS DISTINCT FROM COALESCE($2, booking_id))`,
         [quoteId, bookingId, packId, businessContext]
     );
     await db.query(
@@ -627,7 +643,8 @@ async function linkPackToQuote(db, packId, quoteId, { bookingId = null, business
              booking_id = COALESCE($2, booking_id),
              updated_at = NOW()
          WHERE child_pack_id = $3
-           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4`,
+           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4
+           AND (graduation_quote_id IS NULL OR booking_id IS DISTINCT FROM COALESCE($2, booking_id))`,
         [quoteId, bookingId, packId, businessContext]
     );
     return getChildPackById(db, packId, businessContext);
@@ -1161,19 +1178,37 @@ router.get('/packages/:slug', async (req, res) => {
     }
 });
 
-/** A repeated save of the same quote gives the first result; the same key with other conditions is refused. */
-function graduationQuoteReceipt(req, businessContext) {
+/** The key of one saving: a repeat gives the first result, the same key with other content is refused. */
+function graduationReceipt(req, businessContext, kind, extra = {}) {
     const { requestId, ...content } = req.body || {};
     if (requestId === undefined || requestId === null) return null;
     if (typeof requestId !== 'string' || !/^[\w.-]{8,128}$/.test(requestId)) {
-        throw new GraduationRefusal(400, 'graduation_request_invalid', 'Оновіть сторінку й збережіть кошик ще раз.');
+        throw new GraduationRefusal(400, 'graduation_request_invalid', 'Оновіть сторінку й збережіть ще раз.');
     }
     const hash = value => createHash('sha256').update(value).digest('hex');
     return {
-        integrationId: 'graduation-quote:' + hash(JSON.stringify([businessContext, req.user.id ?? req.user.username])),
+        integrationId: `${kind}:` + hash(JSON.stringify([businessContext, req.user.id ?? req.user.username])),
         idempotencyKey: requestId,
-        requestHash: hash(stableJsonStringify(content))
+        requestHash: hash(stableJsonStringify({ ...content, ...extra }))
     };
+}
+
+/** The first result of a repeated request, or null when this request is the first one. */
+async function claimGraduationReceipt(client, receipt, conflictText) {
+    if (!receipt) return null;
+    try {
+        const claim = await claimHermesIdempotencyKey({ ...receipt, pool: client });
+        return claim.state === 'replay' ? claim.record.response_body : null;
+    } catch (err) {
+        if (err.code !== IDEMPOTENCY_KEY_CONFLICT) throw err;
+        throw new GraduationRefusal(409, 'graduation_request_conflict', conflictText);
+    }
+}
+
+async function storeGraduationReceipt(client, receipt, responseBody) {
+    if (receipt && !await storeHermesIdempotencyResponse({ ...receipt, pool: client, responseStatus: 201, responseBody })) {
+        throw new Error('Graduation receipt is missing');
+    }
 }
 
 /** The next free number of this company and year. Saved numbers never change, a removed quote leaves its gap. */
@@ -1190,20 +1225,11 @@ async function nextGraduationQuoteNumber(client, businessContext) {
 }
 
 async function createGraduationQuote(client, body, receipt, user, businessContext) {
-    if (receipt) {
-        let claim;
-        try {
-            claim = await claimHermesIdempotencyKey({ ...receipt, pool: client });
-        } catch (err) {
-            if (err.code !== IDEMPOTENCY_KEY_CONFLICT) throw err;
-            throw new GraduationRefusal(409, 'graduation_request_conflict',
-                'Цей кошик уже збережено з іншими умовами. Відкрийте список кошиків і перевірте його.');
-        }
-        if (claim.state === 'replay') {
-            const quote = await getQuoteRow(client, claim.record.response_body.id, businessContext);
-            if (!quote) throw new GraduationRefusal(409, 'graduation_quote_not_found', 'Цей кошик уже вилучено. Створіть новий.');
-            return { quote, pack: await loadQuoteChildPack(client, quote, businessContext), replayed: true };
-        }
+    const first = await claimGraduationReceipt(client, receipt, 'Цей кошик уже збережено з іншими умовами. Відкрийте список кошиків і перевірте його.');
+    if (first) {
+        const quote = await getQuoteRow(client, first.id, businessContext);
+        if (!quote) throw new GraduationRefusal(409, 'graduation_quote_not_found', 'Цей кошик уже вилучено. Створіть новий.');
+        return { quote, pack: await loadQuoteChildPack(client, quote, businessContext), replayed: true };
     }
     const quoteNumber = await nextGraduationQuoteNumber(client, businessContext);
     const result = await client.query(
@@ -1223,9 +1249,7 @@ async function createGraduationQuote(client, body, receipt, user, businessContex
     );
     const pack = await ensureQuoteChildPack(client, result.rows[0], body, user.username, businessContext);
     const quote = await getQuoteRow(client, result.rows[0].id, businessContext);
-    if (receipt && !await storeHermesIdempotencyResponse({ ...receipt, pool: client, responseStatus: 201, responseBody: { id: quote.id } })) {
-        throw new Error('Graduation quote receipt is missing');
-    }
+    await storeGraduationReceipt(client, receipt, { id: quote.id });
     return { quote, pack, replayed: false };
 }
 
@@ -1236,7 +1260,7 @@ router.post('/quotes', requireGraduationWork, requireAction('view_revenue'), asy
         const body = req.body || {};
         const issue = quoteInputIssue(body, true);
         if (issue) throw new GraduationRefusal(400, 'graduation_quote_invalid', issue[1], { field: issue[0] });
-        const receipt = graduationQuoteReceipt(req, businessContext);
+        const receipt = graduationReceipt(req, businessContext, 'graduation-quote');
         if (!await requireGraduationQuoteReferences(body, businessContext, res)) return;
 
         const { quote, pack, replayed } = await inGraduationTransaction(client => (
@@ -1845,23 +1869,100 @@ async function getGraduationQuoteOr404(id, res, businessContext = DEFAULT_BUSINE
     return quote;
 }
 
-async function loadDiplomaChildren(quoteId, childPackId = null, businessContext = DEFAULT_BUSINESS_CONTEXT) {
-    const result = childPackId
-        ? await pool.query(
-            `SELECT * FROM graduation_children
-             WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
-             ORDER BY sort_order ASC, id ASC`,
-            [quoteId, childPackId, businessContext]
-        )
-        : await pool.query(
-            `SELECT * FROM graduation_children
-             WHERE graduation_quote_id = $1
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             ORDER BY sort_order ASC, id ASC`,
-            [quoteId, businessContext]
-        );
+async function loadDiplomaChildren(db, quoteId, childPackId, businessContext = DEFAULT_BUSINESS_CONTEXT) {
+    const result = await db.query(
+        `SELECT * FROM graduation_children
+         WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
+           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
+         ORDER BY sort_order ASC, id ASC`,
+        [quoteId, childPackId, businessContext]
+    );
     return result.rows.map(mapChildRow);
+}
+
+/** The children of a quote and what their diplomas have in common. Looking changes nothing. */
+async function loadDiplomas(id, businessContext, { needsChildren = false } = {}) {
+    const quote = isRowId(id) ? await getQuoteRow(pool, id, businessContext) : null;
+    if (!quote) throw new GraduationRefusal(404, 'graduation_quote_not_found', 'Кошик не знайдено. Оновіть список.');
+    const pack = await loadQuoteChildPack(pool, quote, businessContext);
+    const children = await loadDiplomaChildren(pool, quote.id, pack?.id || null, businessContext);
+    if (needsChildren && !children.length) {
+        throw new GraduationRefusal(400, 'graduation_roster_empty', 'У списку ще немає дітей. Додайте їх, потім друкуйте.');
+    }
+    const context = mapQuoteRow(quote, pack);
+    // The year on a diploma is the year of the event: a moved booking moves it too.
+    const booking = (await loadQuoteBookings(pool, [quote], businessContext)).get(quote.booking_id);
+    if (isActiveQuoteBooking(booking)) context.eventDate = booking.date;
+    return { quote, pack, children, context };
+}
+
+/** The list as it is now, closed for other changes until this one is saved. */
+async function lockGraduationRoster(client, quoteId, user, businessContext) {
+    const quote = await lockQuoteRow(client, quoteId, businessContext);
+    const pack = await ensureQuoteChildPack(client, quote, {}, user.username, businessContext);
+    // Two quotes may share one list.
+    await client.query('SELECT id FROM graduation_child_packs WHERE id = $1 FOR UPDATE', [pack.id]);
+    return { quote, pack, children: await loadDiplomaChildren(client, quote.id, pack.id, businessContext) };
+}
+
+const graduationListGone = () => new GraduationRefusal(404, 'graduation_list_not_found', 'Цього списку дітей уже немає. Оновіть сторінку.');
+
+/** The line of the list stands on every diploma: it has to fit there. */
+function graduationListInput(input) {
+    if ((input.diplomaContextText || '').length <= CHILD_LIMITS.classLabel) return input;
+    throw new GraduationRefusal(400, 'graduation_list_invalid', `Рядок на дипломі довший за ${CHILD_LIMITS.classLabel} символів.`, { field: 'diplomaContextText' });
+}
+
+const graduationChildGone = () => new GraduationRefusal(404, 'graduation_child_not_found', 'Цієї дитини вже немає у списку.');
+
+function graduationChildInput(body) {
+    const [issue] = childInputIssues(body || {});
+    if (issue) throw new GraduationRefusal(400, 'graduation_child_invalid', issue[1], { field: issue[0] });
+    return normalizeChildInput(body || {});
+}
+
+/** A changed diploma has to be saved to PDF again. */
+const diplomaStatusAfterChange = status => (['printed', 'exported'].includes(status) ? 'generated' : status);
+
+const lastSortOrder = children => Math.max(0, ...children.map(child => Number(child.sortOrder) || 0));
+
+async function insertGraduationChild(client, { quote, pack }, child, sortOrder, sourceMode, businessContext) {
+    const result = await client.query(
+        `INSERT INTO graduation_children
+            (graduation_quote_id, booking_id, full_name, first_name, last_name, gender, gender_source,
+             gender_confidence, class_label, custom_wish, auto_wish, final_wish,
+             diploma_title_override, diploma_status, sort_order, child_pack_id, source_mode, business_context)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+         RETURNING *`,
+        [
+            quote.id, quote.booking_id || null, child.fullName, child.firstName, child.lastName,
+            child.gender, child.genderSource, child.genderConfidence, child.classLabel || null,
+            child.customWish || null, child.autoWish || null, child.finalWish || null,
+            child.diplomaTitleOverride || null, child.diplomaStatus, sortOrder, pack.id, sourceMode, businessContext
+        ]
+    );
+    return result.rows[0];
+}
+
+/** Adds the new children of a checked list. A name that is already there is skipped unless its line was chosen as a namesake. */
+async function importGraduationChildren(client, quoteId, rows, allowed, receipt, user, businessContext) {
+    const first = await claimGraduationReceipt(client, receipt, 'Цей список уже надіслано з іншим вибором. Перевірте список дітей і почніть додавання знову.');
+    if (first) return { ...first, replayed: true };
+    const roster = await lockGraduationRoster(client, quoteId, user, businessContext);
+    const marked = markRosterMatches(rows, roster.children);
+    const isWanted = row => allowed.has(row.line) || (!row.match && row.repeatOf === null);
+    const children = [];
+    let sortOrder = lastSortOrder(roster.children);
+    for (const row of marked.filter(isWanted)) {
+        sortOrder += 1;
+        children.push(mapChildRow(await insertGraduationChild(client, roster, row, sortOrder, 'import', businessContext)));
+    }
+    const result = {
+        imported: children.length,
+        skipped: marked.filter(row => !isWanted(row)).map(({ line, fullName, match, repeatOf }) => ({ line, fullName, match, repeatOf }))
+    };
+    await storeGraduationReceipt(client, receipt, result);
+    return { ...result, children, replayed: false };
 }
 
 async function markDiplomaExport(quoteId, templateId, exportKind, childrenCount, username, businessContext = DEFAULT_BUSINESS_CONTEXT) {
@@ -1917,28 +2018,28 @@ router.get('/child-packs', requireGraduationWork, async (req, res) => {
 router.post('/child-packs', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const input = normalizeChildPackInput(req.body || {});
+        const input = graduationListInput(normalizeChildPackInput(req.body || {}));
         const quoteId = req.body?.quoteId || req.body?.graduationQuoteId || req.body?.graduation_quote_id || null;
         const bookingId = req.body?.bookingId || req.body?.booking_id || null;
-        let quote = null;
-        if (quoteId) {
-            quote = await getQuoteRow(pool, quoteId, businessContext);
-            if (!quote) return res.status(404).json({ error: 'Quote not found' });
-        }
         if (!await requireGraduationBookingReference(bookingId, businessContext, res)) return;
-        const pack = await createChildPack(pool, input, {
-            quoteId: quote?.id || null,
-            bookingId: bookingId || quote?.booking_id || null,
-            username: req.user.username,
-            businessContext
+        const pack = await inGraduationTransaction(async client => {
+            if (!quoteId) return createChildPack(client, input, { bookingId, username: req.user.username, businessContext });
+            const quote = await lockQuoteRow(client, quoteId, businessContext);
+            // The list that was made together with the quote has no name yet: the children in it get the named list, not an empty one.
+            const current = await loadQuoteChildPack(client, quote, businessContext);
+            if (current && !printableLabel(current.name) && current.graduation_quote_id === quote.id) {
+                await updateChildPack(client, current.id, input, businessContext);
+                return linkPackToQuote(client, current.id, quote.id, { bookingId: quote.booking_id || null, businessContext });
+            }
+            const created = await createChildPack(client, input, {
+                quoteId: quote.id, bookingId: bookingId || quote.booking_id || null, username: req.user.username, businessContext
+            });
+            return linkPackToQuote(client, created.id, quote.id, { bookingId: quote.booking_id || null, businessContext });
         });
-        if (quote) await linkPackToQuote(pool, pack.id, quote.id, { bookingId: quote.booking_id || null, businessContext });
-        const fresh = await getChildPackById(pool, pack.id, businessContext);
-        const opsAutomation = quote ? await syncGraduationOpsSafe(quote.id, req.user, 'child_pack_create', businessContext) : null;
-        res.status(201).json({ ...mapChildPackRow(fresh || pack), opsAutomation });
+        const opsAutomation = quoteId ? await syncGraduationOpsSafe(quoteId, req.user, 'child_pack_create', businessContext) : null;
+        res.status(201).json({ ...mapChildPackRow(pack), opsAutomation });
     } catch (err) {
-        log.error('Create graduation child pack error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Create graduation child pack error');
     }
 });
 
@@ -1946,34 +2047,53 @@ router.get('/child-packs/:packId', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const pack = await getChildPackById(pool, req.params.packId, businessContext);
-        if (!pack) return res.status(404).json({ error: 'Child pack not found' });
+        if (!pack) throw graduationListGone();
         const rows = await pool.query(
             `SELECT * FROM graduation_children
              WHERE child_pack_id = $1
                AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
              ORDER BY sort_order ASC, id ASC`,
-            [req.params.packId, businessContext]
+            [pack.id, businessContext]
         );
         res.json({ pack: mapChildPackRow(pack), children: rows.rows.map(mapChildRow) });
     } catch (err) {
-        log.error('Get graduation child pack error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Get graduation child pack error');
     }
 });
 
 router.put('/child-packs/:packId', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const current = await getChildPackById(pool, req.params.packId, businessContext);
-        if (!current) return res.status(404).json({ error: 'Child pack not found' });
-        const input = normalizeChildPackInput(req.body || {}, { name: current.name });
-        const updated = await updateChildPack(pool, req.params.packId, input, businessContext);
-        const quoteId = updated.graduation_quote_id || current.graduation_quote_id || null;
+        const body = req.body?.childPack || req.body?.pack || req.body || {};
+        const updated = await inGraduationTransaction(async client => {
+            const { packId } = req.params;
+            if (isRowId(packId)) await client.query('SELECT id FROM graduation_child_packs WHERE id = $1 FOR UPDATE', [packId]);
+            const current = await getChildPackById(client, packId, businessContext);
+            if (!current) throw graduationListGone();
+            assertVersion(current, body.updatedAt, 'graduation_list_changed', 'Цей список уже змінили в іншому вікні. Нижче чинні дані: повторіть зміну.');
+            // What was not sent stays; the label of the place is put together again from its parts.
+            const input = graduationListInput(normalizeChildPackInput({ ...mapChildPackRow(current), institutionLabel: undefined, ...body }, { name: current.name }));
+            const saved = await updateChildPack(client, current.id, input, businessContext);
+            const line = childPackContextText(current);
+            const changedLine = line !== childPackContextText(saved);
+            if (changedLine || current.wording_mode !== saved.wording_mode) {
+                // A copy of the previous line in a child follows the list; the diplomas have to be saved to PDF again.
+                await client.query(
+                    `UPDATE graduation_children SET
+                        class_label = CASE WHEN class_label = $2 THEN NULL ELSE class_label END,
+                        diploma_status = CASE WHEN diploma_status IN ('printed', 'exported') THEN 'generated' ELSE diploma_status END,
+                        updated_at = NOW()
+                     WHERE child_pack_id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
+                    [current.id, changedLine ? line : null, businessContext]
+                );
+            }
+            return getChildPackById(client, current.id, businessContext);
+        });
+        const quoteId = updated.graduation_quote_id || null;
         const opsAutomation = quoteId ? await syncGraduationOpsSafe(quoteId, req.user, 'child_pack_update', businessContext) : null;
         res.json({ ...mapChildPackRow(updated), opsAutomation });
     } catch (err) {
-        log.error('Update graduation child pack error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Update graduation child pack error');
     }
 });
 
@@ -1981,20 +2101,16 @@ router.post('/child-packs/:packId/link-quote', requireGraduationWork, async (req
     try {
         const businessContext = graduationBusinessContext(req);
         const quoteId = req.body?.quoteId || req.body?.graduationQuoteId || req.body?.graduation_quote_id;
-        if (!quoteId) return res.status(400).json({ error: 'quoteId is required' });
-        const quote = await getQuoteRow(pool, quoteId, businessContext);
-        if (!quote) return res.status(404).json({ error: 'Quote not found' });
-        const pack = await linkPackToQuote(pool, req.params.packId, quote.id, { bookingId: quote.booking_id || null, businessContext });
-        if (!pack) return res.status(404).json({ error: 'Child pack not found' });
+        const { quote, pack } = await inGraduationTransaction(async client => {
+            const locked = await lockQuoteRow(client, quoteId, businessContext);
+            const linked = await linkPackToQuote(client, req.params.packId, locked.id, { bookingId: locked.booking_id || null, businessContext });
+            if (!linked) throw graduationListGone();
+            return { quote: await getQuoteRow(client, locked.id, businessContext), pack: linked };
+        });
         const opsAutomation = await syncGraduationOpsSafe(quote.id, req.user, 'child_pack_link', businessContext);
-        res.json(shapeGraduationRevenuePayload({
-            pack: mapChildPackRow(pack),
-            quote: mapQuoteRow(await getQuoteRow(pool, quote.id, businessContext), pack),
-            opsAutomation
-        }, req));
+        res.json(shapeGraduationRevenuePayload({ pack: mapChildPackRow(pack), quote: mapQuoteRow(quote, pack), opsAutomation }, req));
     } catch (err) {
-        log.error('Link graduation child pack error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Link graduation child pack error');
     }
 });
 
@@ -2052,29 +2168,20 @@ router.patch('/diploma/template', requireAction('manage_settings'), async (req, 
 // GET /api/graduation/quotes/:id/children — diploma roster
 router.get('/quotes/:id/children', requireGraduationWork, async (req, res) => {
     try {
-        const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
+        const { pack, children, context } = await loadDiplomas(req.params.id, graduationBusinessContext(req));
         const summary = {
             total: children.length,
             needsGenderReview: children.filter(c => c.genderSource !== 'manual' && c.genderSource !== 'imported').length,
             customWishes: children.filter(c => !!c.customWish).length,
             generated: children.filter(c => ['generated', 'printed', 'exported'].includes(c.diplomaStatus)).length,
+            repeatedNames: repeatedChildNames(children),
             childPackId: pack?.id || null,
             diplomaContextText: childPackContextText(pack),
             wordingMode: pack?.wording_mode || 'standard'
         };
-        res.json(shapeGraduationRevenuePayload({
-            quote: mapQuoteRow(quote, pack),
-            pack: mapChildPackRow(pack),
-            children,
-            summary
-        }, req));
+        res.json(shapeGraduationRevenuePayload({ quote: context, pack: mapChildPackRow(pack), children, summary }, req));
     } catch (err) {
-        log.error('List graduation children error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'List graduation children error');
     }
 });
 
@@ -2082,89 +2189,52 @@ router.get('/quotes/:id/children', requireGraduationWork, async (req, res) => {
 router.post('/quotes/:id/children', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const child = normalizeChildInput(req.body || {});
-        const maxSort = await pool.query(
-            `SELECT COALESCE(MAX(sort_order), 0) AS max_sort
-             FROM graduation_children
-             WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
-            [req.params.id, pack?.id || null, businessContext]
-        );
-        const sortOrder = Number(maxSort.rows[0]?.max_sort || 0) + 1;
-        const result = await pool.query(
-            `INSERT INTO graduation_children
-                (graduation_quote_id, booking_id, full_name, first_name, last_name, gender, gender_source,
-                 gender_confidence, class_label, custom_wish, auto_wish, final_wish,
-                 diploma_title_override, diploma_status, sort_order, child_pack_id, source_mode, business_context)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-             RETURNING *`,
-            [
-                req.params.id, quote.booking_id || null, child.fullName, child.firstName, child.lastName,
-                child.gender, child.genderSource, child.genderConfidence, child.classLabel || childPackContextText(pack) || null,
-                child.customWish || null, child.autoWish || null, child.finalWish || null,
-                child.diplomaTitleOverride || null, child.diplomaStatus, sortOrder, pack?.id || null, 'manual',
-                businessContext
-            ]
-        );
+        const child = graduationChildInput(req.body);
+        const saved = await inGraduationTransaction(async client => {
+            const roster = await lockGraduationRoster(client, req.params.id, req.user, businessContext);
+            const namesake = roster.children.find(item => childNameKey(item.fullName) === childNameKey(child.fullName));
+            if (namesake && req.body.allowNamesake !== true) {
+                throw new GraduationRefusal(409, 'graduation_child_exists',
+                    `У списку вже є ${[namesake.fullName, namesake.classLabel].filter(Boolean).join(', ')}.`,
+                    { details: { id: namesake.id, fullName: namesake.fullName, classLabel: namesake.classLabel } });
+            }
+            return insertGraduationChild(client, roster, child, lastSortOrder(roster.children) + 1, 'manual', businessContext);
+        });
         const opsAutomation = await syncGraduationOpsSafe(req.params.id, req.user, 'child_create', businessContext);
-        res.status(201).json({ ...mapChildRow(result.rows[0]), opsAutomation });
+        res.status(201).json({ ...mapChildRow(saved), opsAutomation });
     } catch (err) {
-        log.error('Create graduation child error', err);
-        res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Create graduation child error');
     }
 });
 
-// POST /api/graduation/quotes/:id/children/import — paste roster lines
+// POST /api/graduation/quotes/:id/children/import — a pasted list. `preview` only checks it; saving takes all lines or none.
 router.post('/quotes/:id/children/import', requireGraduationWork, async (req, res) => {
-    const client = await pool.connect();
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(client, quote, {}, req.user.username, businessContext);
-        const parsed = parseRosterImport(req.body?.text || req.body?.roster || '');
-        if (parsed.length === 0) return res.status(400).json({ error: 'No roster rows found' });
-        await client.query('BEGIN');
-        const maxSort = await client.query(
-            `SELECT COALESCE(MAX(sort_order), 0) AS max_sort
-             FROM graduation_children
-             WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
-            [req.params.id, pack?.id || null, businessContext]
-        );
-        let sortOrder = Number(maxSort.rows[0]?.max_sort || 0);
-        const inserted = [];
-        for (const child of parsed) {
-            sortOrder += 1;
-            const result = await client.query(
-                `INSERT INTO graduation_children
-                    (graduation_quote_id, booking_id, full_name, first_name, last_name, gender, gender_source,
-                     gender_confidence, class_label, custom_wish, auto_wish, final_wish,
-                     diploma_title_override, diploma_status, sort_order, child_pack_id, source_mode, business_context)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-                 RETURNING *`,
-                [
-                    req.params.id, quote.booking_id || null, child.fullName, child.firstName, child.lastName,
-                    child.gender, child.genderSource, child.genderConfidence, child.classLabel || childPackContextText(pack) || null,
-                    child.customWish || null, child.autoWish || null, child.finalWish || null,
-                    child.diplomaTitleOverride || null, child.diplomaStatus, sortOrder, pack?.id || null, 'import',
-                    businessContext
-                ]
-            );
-            inserted.push(mapChildRow(result.rows[0]));
+        const body = req.body || {};
+        const rows = parseRosterImport(body.text || body.roster);
+        if (!rows.length) throw new GraduationRefusal(400, 'graduation_roster_empty', 'Вставте список: один рядок — одна дитина.');
+        if (rows.length > ROSTER_MAX_ROWS) {
+            throw new GraduationRefusal(400, 'graduation_roster_too_long', `За один раз можна додати до ${ROSTER_MAX_ROWS} дітей. Розділіть список на частини.`);
         }
-        await client.query('COMMIT');
+        if (body.preview === true) {
+            const { children } = await loadDiplomas(req.params.id, businessContext);
+            return res.json({ preview: true, rows: markRosterMatches(rows, children) });
+        }
+        const broken = rows.filter(row => row.issues.length);
+        if (broken.length) {
+            throw new GraduationRefusal(400, 'graduation_roster_invalid',
+                `Нікого не додано. Виправте ${broken.length === 1 ? 'рядок' : 'рядки'} ${broken.map(row => row.line).join(', ')}.`, { details: { rows: broken } });
+        }
+        const receipt = graduationReceipt(req, businessContext, 'graduation-roster', { quoteId: req.params.id });
+        const allowed = new Set((Array.isArray(body.allow) ? body.allow : []).map(Number));
+        const result = await inGraduationTransaction(client => (
+            importGraduationChildren(client, req.params.id, rows, allowed, receipt, req.user, businessContext)
+        ));
         const opsAutomation = await syncGraduationOpsSafe(req.params.id, req.user, 'children_import', businessContext);
-        res.status(201).json({ imported: inserted.length, children: inserted, opsAutomation });
+        res.status(result.imported && !result.replayed ? 201 : 200).json({ ...result, opsAutomation });
     } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        log.error('Import graduation children error', err);
-        res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Internal server error' });
-    } finally {
-        client.release();
+        return sendGraduationFailure(res, err, 'Import graduation children error');
     }
 });
 
@@ -2172,46 +2242,54 @@ router.post('/quotes/:id/children/import', requireGraduationWork, async (req, re
 router.put('/quotes/:id/children/:childId', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const child = normalizeChildInput(req.body || {});
-        const result = await pool.query(
-            `UPDATE graduation_children SET
-                booking_id = COALESCE($1, booking_id),
-                child_pack_id = COALESCE($16, child_pack_id),
-                full_name = $2,
-                first_name = $3,
-                last_name = $4,
-                gender = $5,
-                gender_source = $6,
-                gender_confidence = $7,
-                class_label = $8,
-                custom_wish = $9,
-                auto_wish = $10,
-                final_wish = $11,
-                diploma_title_override = $12,
-                diploma_status = $13,
-                updated_at = NOW()
-             WHERE id = $14
-               AND (graduation_quote_id = $15 OR child_pack_id = $16)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $17
-             RETURNING *`,
-            [
-                quote.booking_id || null, child.fullName, child.firstName, child.lastName,
-                child.gender, child.genderSource, child.genderConfidence, child.classLabel || childPackContextText(pack) || null,
-                child.customWish || null, child.autoWish || null,
-                (child.customWish || child.finalWish || child.autoWish || null),
-                child.diplomaTitleOverride || null, child.diplomaStatus,
-                req.params.childId, req.params.id, pack?.id || null, businessContext
-            ]
-        );
-        if (result.rows.length === 0) return res.status(404).json({ error: 'Child not found' });
+        const input = graduationChildInput(req.body);
+        const saved = await inGraduationTransaction(async client => {
+            const { quote, pack, children } = await lockGraduationRoster(client, req.params.id, req.user, businessContext);
+            const current = children.find(item => String(item.id) === req.params.childId);
+            if (!current) throw graduationChildGone();
+            assertVersion({ updated_at: current.updatedAt }, req.body.updatedAt, 'graduation_child_changed',
+                'Дані цієї дитини вже змінили в іншому вікні. Нижче чинний список: перевірте його й повторіть зміну.');
+            const child = { ...input, id: current.id, autoWish: current.autoWish };
+            if (child.autoWish && !keepsAutoWish(child)) {
+                child.autoWish = pickWish(child, new Set(children.filter(item => item !== current).map(item => item.autoWish)), children.indexOf(current));
+            }
+            child.finalWish = child.customWish || child.autoWish || null;
+            const reprint = ['fullName', 'classLabel', 'finalWish', 'diplomaTitleOverride'].some(key => (child[key] || '') !== (current[key] || ''));
+            const result = await client.query(
+                `UPDATE graduation_children SET
+                    booking_id = COALESCE($1, booking_id),
+                    child_pack_id = COALESCE($16, child_pack_id),
+                    full_name = $2,
+                    first_name = $3,
+                    last_name = $4,
+                    gender = $5,
+                    gender_source = $6,
+                    gender_confidence = $7,
+                    class_label = $8,
+                    custom_wish = $9,
+                    auto_wish = $10,
+                    final_wish = $11,
+                    diploma_title_override = $12,
+                    diploma_status = $13,
+                    updated_at = NOW()
+                 WHERE id = $14
+                   AND (graduation_quote_id = $15 OR child_pack_id = $16)
+                   AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $17
+                 RETURNING *`,
+                [
+                    quote.booking_id || null, child.fullName, child.firstName, child.lastName,
+                    child.gender, child.genderSource, child.genderConfidence, child.classLabel || null,
+                    child.customWish || null, child.autoWish || null, child.finalWish,
+                    child.diplomaTitleOverride || null, reprint ? diplomaStatusAfterChange(current.diplomaStatus) : current.diplomaStatus,
+                    current.id, quote.id, pack.id, businessContext
+                ]
+            );
+            return result.rows[0];
+        });
         const opsAutomation = await syncGraduationOpsSafe(req.params.id, req.user, 'child_update', businessContext);
-        res.json({ ...mapChildRow(result.rows[0]), opsAutomation });
+        res.json({ ...mapChildRow(saved), opsAutomation });
     } catch (err) {
-        log.error('Update graduation child error', err);
-        res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Update graduation child error');
     }
 });
 
@@ -2221,66 +2299,55 @@ router.delete('/quotes/:id/children/:childId', requireGraduationWork, async (req
         const businessContext = graduationBusinessContext(req);
         const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
         if (!quote) return;
-        const result = await pool.query(
+        const result = isRowId(req.params.childId) ? await pool.query(
             `DELETE FROM graduation_children
              WHERE id = $1
                AND (graduation_quote_id = $2 OR child_pack_id = $3)
                AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4
              RETURNING id`,
-            [req.params.childId, req.params.id, quote.child_pack_id || null, businessContext]
-        );
-        if (result.rows.length === 0) return res.status(404).json({ error: 'Child not found' });
+            [req.params.childId, quote.id, quote.child_pack_id || null, businessContext]
+        ) : { rows: [] };
+        if (result.rows.length === 0) throw graduationChildGone();
         const opsAutomation = await syncGraduationOpsSafe(req.params.id, req.user, 'child_delete', businessContext);
         res.json({ success: true, opsAutomation });
     } catch (err) {
-        log.error('Delete graduation child error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Delete graduation child error');
     }
 });
 
-// POST /api/graduation/quotes/:id/children/wishes — generate non-duplicate wishes for roster
+// POST /api/graduation/quotes/:id/children/wishes — wishes for the children that have none, without repeats while the texts last
 router.post('/quotes/:id/children/wishes', requireGraduationWork, async (req, res) => {
-    const client = await pool.connect();
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(client, quote, {}, req.user.username, businessContext);
-        const rows = await client.query(
-            `SELECT * FROM graduation_children
-             WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
-             ORDER BY sort_order ASC, id ASC`,
-            [req.params.id, pack?.id || null, businessContext]
-        );
-        const used = new Set();
-        const updated = [];
-        await client.query('BEGIN');
-        for (let i = 0; i < rows.rows.length; i += 1) {
-            const child = mapChildRow(rows.rows[i]);
-            const autoWish = pickWish(child, used, i);
-            const finalWish = child.customWish || autoWish;
-            const result = await client.query(
-                `UPDATE graduation_children SET
-                    auto_wish = $1,
-                    final_wish = $2,
-                    diploma_status = CASE WHEN diploma_status = 'draft' THEN 'generated' ELSE diploma_status END,
-                    updated_at = NOW()
-                 WHERE id = $3 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4
-                 RETURNING *`,
-                [autoWish, finalWish, child.id, businessContext]
-            );
-            updated.push(mapChildRow(result.rows[0]));
-        }
-        await client.query('COMMIT');
+        const updated = await inGraduationTransaction(async client => {
+            const { children } = await lockGraduationRoster(client, req.params.id, req.user, businessContext);
+            const used = new Set();
+            const kept = new Set(children.filter(child => keepsAutoWish(child) && !used.has(child.autoWish) && used.add(child.autoWish)));
+            const changed = [];
+            for (const [index, child] of children.entries()) {
+                const autoWish = kept.has(child) ? child.autoWish : pickWish(child, used, index);
+                const finalWish = child.customWish || autoWish;
+                if (autoWish === child.autoWish && finalWish === child.finalWish && child.diplomaStatus !== 'draft') continue;
+                const status = child.diplomaStatus === 'draft' ? 'generated'
+                    : finalWish === child.finalWish ? child.diplomaStatus : diplomaStatusAfterChange(child.diplomaStatus);
+                const result = await client.query(
+                    `UPDATE graduation_children SET
+                        auto_wish = $1,
+                        final_wish = $2,
+                        diploma_status = $3,
+                        updated_at = NOW()
+                     WHERE id = $4 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $5
+                     RETURNING *`,
+                    [autoWish, finalWish, status, child.id, businessContext]
+                );
+                changed.push(mapChildRow(result.rows[0]));
+            }
+            return changed;
+        });
         const opsAutomation = await syncGraduationOpsSafe(req.params.id, req.user, 'children_wishes', businessContext);
         res.json({ updated: updated.length, children: updated, opsAutomation });
     } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        log.error('Generate diploma wishes error', err);
-        res.status(500).json({ error: 'Internal server error' });
-    } finally {
-        client.release();
+        return sendGraduationFailure(res, err, 'Generate diploma wishes error');
     }
 });
 
@@ -2288,20 +2355,15 @@ router.post('/quotes/:id/children/wishes', requireGraduationWork, async (req, re
 router.get('/quotes/:id/diplomas/preview', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const quoteContext = mapQuoteRow(quote, pack);
+        const { children, context } = await loadDiplomas(req.params.id, businessContext);
         const template = toCamelTemplate(await ensureDefaultDiplomaTemplate(businessContext));
         const childId = req.query.childId;
-        let children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
-        if (childId) children = children.filter(child => String(child.id) === String(childId));
-        const html = buildDiplomaDocument(children.slice(0, 1), template, quoteContext, { title: 'Preview диплома' });
+        const shown = childId ? children.filter(child => String(child.id) === String(childId)) : children.slice(0, 1);
+        if (childId && !shown.length) throw graduationChildGone();
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.send(html);
+        res.send(buildDiplomaDocument(shown, template, context, { title: 'Перегляд диплома' }));
     } catch (err) {
-        log.error('Diploma preview error', err);
-        res.status(500).send('Internal server error');
+        return sendGraduationFailure(res, err, 'Diploma preview error');
     }
 });
 
@@ -2309,53 +2371,33 @@ router.get('/quotes/:id/diplomas/preview', requireGraduationWork, async (req, re
 router.get('/quotes/:id/diplomas/export/pdf', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const quoteContext = mapQuoteRow(quote, pack);
+        const { quote, children, context } = await loadDiplomas(req.params.id, businessContext, { needsChildren: true });
         const templateRow = await ensureDefaultDiplomaTemplate(businessContext);
         const template = toCamelTemplate(templateRow);
-        const children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
-        const wantsHtml = ['1', 'true', 'yes'].includes(String(req.query.html || '').toLowerCase())
-            || ['html', 'print'].includes(String(req.query.format || '').toLowerCase());
-        const autoPrint = ['1', 'true', 'yes'].includes(String(req.query.print || '').toLowerCase());
-
-        if (wantsHtml) {
-            await markDiplomaExport(req.params.id, templateRow.id, 'pdf_batch', children.length, req.user.username, businessContext);
-            await pool.query(
-                `UPDATE graduation_children
-                 SET diploma_status = CASE WHEN diploma_status IN ('draft', 'generated') THEN 'exported' ELSE diploma_status END,
-                     updated_at = NOW()
-                 WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-                   AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
-                [req.params.id, pack?.id || null, businessContext]
-            );
-            const html = buildDiplomaDocument(children, template, quoteContext, {
-                autoPrint,
-                title: `Дипломи ${quote.quote_number || req.params.id}`
-            });
-            res.setHeader('Content-Type', 'text/html; charset=utf-8');
-            return res.send(html);
-        }
-
-        const pdf = await buildDiplomaPdfBuffer(children, template, quoteContext);
-        await markDiplomaExport(req.params.id, templateRow.id, 'pdf_batch', children.length, req.user.username, businessContext);
+        const flag = value => ['1', 'true', 'yes'].includes(String(value || '').toLowerCase());
+        const wantsHtml = flag(req.query.html) || ['html', 'print'].includes(String(req.query.format || '').toLowerCase());
+        const file = wantsHtml
+            ? buildDiplomaDocument(children, template, context, { autoPrint: flag(req.query.print), title: `Дипломи ${quote.quote_number || quote.id}` })
+            : await buildDiplomaPdfBuffer(children, template, context);
+        await markDiplomaExport(quote.id, templateRow.id, 'pdf_batch', children.length, req.user.username, businessContext);
+        // Only the children that are in this file.
         await pool.query(
             `UPDATE graduation_children
-             SET diploma_status = CASE WHEN diploma_status IN ('draft', 'generated') THEN 'exported' ELSE diploma_status END,
-                 updated_at = NOW()
-             WHERE (graduation_quote_id = $1 OR child_pack_id = $2)
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
-            [req.params.id, pack?.id || null, businessContext]
+             SET diploma_status = 'exported', updated_at = NOW()
+             WHERE id = ANY($1::int[]) AND diploma_status IN ('draft', 'generated')
+               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+            [children.map(child => child.id), businessContext]
         );
-        const filename = `${safeExportFilename(quote.quote_number || req.params.id)}_diplomas.pdf`;
+        if (wantsHtml) {
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            return res.send(file);
+        }
         res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        res.setHeader('Content-Length', pdf.length);
-        res.send(pdf);
+        res.setHeader('Content-Disposition', `attachment; filename="${safeExportFilename(quote.quote_number || quote.id)}_diplomas.pdf"`);
+        res.setHeader('Content-Length', file.length);
+        res.send(file);
     } catch (err) {
-        log.error('Diploma PDF export error', err);
-        res.status(err.statusCode || 500).send(err.statusCode ? err.message : 'Internal server error');
+        return sendGraduationFailure(res, err, 'Diploma PDF export error');
     }
 });
 
@@ -2363,19 +2405,14 @@ router.get('/quotes/:id/diplomas/export/pdf', requireGraduationWork, requireActi
 router.get('/quotes/:id/diplomas/export/csv', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
+        const { quote, children, context } = await loadDiplomas(req.params.id, businessContext, { needsChildren: true });
         const templateRow = await ensureDefaultDiplomaTemplate(businessContext);
-        const children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
-        await markDiplomaExport(req.params.id, templateRow.id, 'csv', children.length, req.user.username, businessContext);
-        const filename = `graduation_children_${safeExportFilename(quote.quote_number || req.params.id)}.csv`;
+        await markDiplomaExport(quote.id, templateRow.id, 'csv', children.length, req.user.username, businessContext);
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        res.send(buildRosterCsv(children));
+        res.setHeader('Content-Disposition', `attachment; filename="graduation_children_${safeExportFilename(quote.quote_number || quote.id)}.csv"`);
+        res.send(buildRosterCsv(children, context));
     } catch (err) {
-        log.error('Diploma CSV export error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Diploma CSV export error');
     }
 });
 
@@ -2383,43 +2420,26 @@ router.get('/quotes/:id/diplomas/export/csv', requireGraduationWork, requireActi
 router.get('/quotes/:id/diplomas/export/xlsx', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const templateRow = await ensureDefaultDiplomaTemplate(businessContext);
-        const children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
-        await markDiplomaExport(req.params.id, templateRow.id, 'xlsx', children.length, req.user.username, businessContext);
-
+        const { quote, children, context } = await loadDiplomas(req.params.id, businessContext, { needsChildren: true });
         const workbook = new ExcelJS.Workbook();
         workbook.creator = 'Event Genix';
         const sheet = workbook.addWorksheet('Дипломи');
-        sheet.columns = [
-            { header: 'ID', key: 'id', width: 8 },
-            { header: 'ПІБ', key: 'fullName', width: 28 },
-            { header: 'Ім’я', key: 'firstName', width: 16 },
-            { header: 'Прізвище', key: 'lastName', width: 18 },
-            { header: 'Стать', key: 'gender', width: 12 },
-            { header: 'Джерело статі', key: 'genderSource', width: 16 },
-            { header: 'Клас / група', key: 'classLabel', width: 14 },
-            { header: 'Власне побажання', key: 'customWish', width: 34 },
-            { header: 'Автопобажання', key: 'autoWish', width: 34 },
-            { header: 'Фінальне побажання', key: 'finalWish', width: 42 },
-            { header: 'Статус', key: 'diplomaStatus', width: 14 }
-        ];
+        sheet.columns = ROSTER_EXPORT_COLUMNS.map(column => ({ ...column }));
         sheet.getRow(1).font = { bold: true };
         sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEADCA8' } };
-        for (const child of children) sheet.addRow(child);
+        // Every value is written as text: a name that begins with «=» stays a name.
+        for (const child of rosterTable(children, context)) sheet.addRow(child);
         sheet.eachRow((row) => {
             row.alignment = { vertical: 'top', wrapText: true };
         });
-        const filename = `graduation_children_${safeExportFilename(quote.quote_number || req.params.id)}.xlsx`;
+        const file = await workbook.xlsx.writeBuffer();
+        const templateRow = await ensureDefaultDiplomaTemplate(businessContext);
+        await markDiplomaExport(quote.id, templateRow.id, 'xlsx', children.length, req.user.username, businessContext);
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        await workbook.xlsx.write(res);
-        res.end();
+        res.setHeader('Content-Disposition', `attachment; filename="graduation_children_${safeExportFilename(quote.quote_number || quote.id)}.xlsx"`);
+        res.send(Buffer.from(file));
     } catch (err) {
-        log.error('Diploma XLSX export error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return sendGraduationFailure(res, err, 'Diploma XLSX export error');
     }
 });
 
@@ -2427,28 +2447,20 @@ router.get('/quotes/:id/diplomas/export/xlsx', requireGraduationWork, requireAct
 router.get('/quotes/:id/diplomas/print-sheet', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
-        const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
-        if (!quote) return;
-        const pack = await ensureQuoteChildPack(pool, quote, {}, req.user.username, businessContext);
-        const quoteContext = mapQuoteRow(quote, pack);
+        const { quote, children, context } = await loadDiplomas(req.params.id, businessContext, { needsChildren: true });
         const templateRow = await ensureDefaultDiplomaTemplate(businessContext);
-        const children = await loadDiplomaChildren(req.params.id, pack?.id || null, businessContext);
-        await markDiplomaExport(req.params.id, templateRow.id, 'print_sheet', children.length, req.user.username, businessContext);
+        await markDiplomaExport(quote.id, templateRow.id, 'print_sheet', children.length, req.user.username, businessContext);
         const autoPrint = ['1', 'true', 'yes'].includes(String(req.query.print || '').toLowerCase());
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.send(buildRosterPrintSheet(children, quoteContext, { autoPrint }));
+        res.send(buildRosterPrintSheet(children, context, { autoPrint }));
     } catch (err) {
-        log.error('Diploma print sheet error', err);
-        res.status(500).send('Internal server error');
+        return sendGraduationFailure(res, err, 'Diploma print sheet error');
     }
 });
 
 const durationText = minutes => [Math.floor(minutes / 60) && `${Math.floor(minutes / 60)} год`, minutes % 60 && `${minutes % 60} хв`].filter(Boolean).join(' ');
 
-function childrenText(count) {
-    const tail = count % 100 > 10 && count % 100 < 20 ? 0 : count % 10;
-    return `${count} ${tail === 1 ? 'дитина' : tail > 1 && tail < 5 ? 'дитини' : 'дітей'}`;
-}
+const childrenText = count => countText(count, ['дитина', 'дитини', 'дітей']);
 
 /** What was agreed in the quote. The catalogue adds only descriptions: its later names, lengths and removals change nothing. */
 async function loadGraduationProposal(db, q, businessContext) {

@@ -44,13 +44,19 @@ const DEFAULT_DIPLOMA_TEMPLATE = {
 const COMMON_GIRL_NAMES = new Set([
     'анна', 'аня', 'анастасія', 'настя', 'софія', 'софія', 'марія', 'маша', 'вікторія', 'віка',
     'поліна', 'олена', 'аліна', 'аріна', 'дарина', 'діана', 'катерина', 'каріна', 'єва', 'вероніка',
-    'валерія', 'варвара', 'злата', 'юлія', 'яна', 'ксенія', 'мія', 'мілана', 'соломія', 'емілія'
+    'валерія', 'варвара', 'злата', 'юлія', 'яна', 'ксенія', 'мія', 'мілана', 'соломія', 'емілія',
+    'аліса', 'ангеліна', 'дарʼя', 'дарія', 'евеліна', 'єлизавета', 'зоряна', 'іванна', 'інна', 'ірина', 'камілла', 'кіра',
+    'леся', 'лілія', 'любов', 'людмила', 'маргарита', 'марʼяна', 'меланія', 'мирослава', 'надія', 'наталія', 'оксана',
+    'олександра', 'ольга', 'світлана', 'стефанія', 'тетяна', 'уляна', 'христина', 'ярина', 'ярослава'
 ]);
 
 const COMMON_BOY_NAMES = new Set([
     'артем', 'максим', 'олександр', 'саша', 'данило', 'дмитро', 'матвій', 'михайло', 'богдан',
     'іван', 'кіріл', 'кирил', 'лев', 'марко', 'тимофій', 'тимур', 'єгор', 'захар', 'роман',
-    'денис', 'андрій', 'назар', 'павло', 'владислав', 'ілья', 'микита', 'олексій', 'ярослав'
+    'денис', 'андрій', 'назар', 'павло', 'владислав', 'ілья', 'микита', 'олексій', 'ярослав',
+    'антон', 'арсен', 'арсеній', 'артур', 'вадим', 'василь', 'віктор', 'віталій', 'володимир', 'гліб', 'григорій', 'давид',
+    'євген', 'ілля', 'ігор', 'кирило', 'костянтин', 'лука', 'макар', 'микола', 'мирон', 'олег', 'остап', 'петро', 'платон',
+    'руслан', 'сава', 'святослав', 'сергій', 'станіслав', 'степан', 'тарас', 'юрій', 'яків'
 ]);
 
 const WISH_POOLS = {
@@ -136,20 +142,27 @@ function splitName(fullName) {
     };
 }
 
+const GENDER_WORDS = new Map(Object.entries({
+    boy: ['boy', 'male', 'm', 'м', 'х', 'хл', 'хлоп', 'хлопчик', 'хлопець', 'ч', 'чол', 'чоловік', 'чоловіча', 'мальчик'],
+    girl: ['girl', 'female', 'f', 'ж', 'д', 'дів', 'дівч', 'дівчинка', 'дівчина', 'жін', 'жінка', 'жіноча', 'девочка'],
+    neutral: ['neutral', 'н', 'нейтрально'],
+    unspecified: ['unspecified', 'unknown', '', '-', '–', '—', 'не вказано']
+}).flatMap(([gender, words]) => words.map(word => [word, gender])));
+
+const knownGender = value => GENDER_WORDS.get(String(value || '').trim().toLowerCase().replace(/\.$/, ''));
+
 function normalizeGender(value) {
-    const raw = String(value || '').trim().toLowerCase();
-    if (['boy', 'male', 'm', 'х', 'хлопчик', 'хлопець'].includes(raw)) return 'boy';
-    if (['girl', 'female', 'f', 'ж', 'дівчинка', 'дівчина'].includes(raw)) return 'girl';
-    if (['neutral', 'нейтрально', 'н'].includes(raw)) return 'neutral';
-    if (['unspecified', 'unknown', ''].includes(raw)) return 'unspecified';
-    return VALID_GENDERS.has(raw) ? raw : 'unspecified';
+    return knownGender(value) || 'unspecified';
 }
 
+/** Lists put the surname first as often as last, so a known first name counts in any place. */
 function suggestGenderFromName(name) {
-    const first = splitName(name).firstName.toLowerCase();
+    const words = splitName(name).fullName.toLowerCase().replace(/['’`]/g, 'ʼ').split(' ');
+    const [first] = words;
     if (!first) return { gender: 'neutral', source: 'unknown', confidence: 'low' };
-    if (COMMON_GIRL_NAMES.has(first)) return { gender: 'girl', source: 'suggested', confidence: 'high' };
-    if (COMMON_BOY_NAMES.has(first)) return { gender: 'boy', source: 'suggested', confidence: 'high' };
+    const girl = words.some(word => COMMON_GIRL_NAMES.has(word) || /(івна|ївна)$/.test(word));
+    const boy = words.some(word => COMMON_BOY_NAMES.has(word) || /(ович|йович)$/.test(word));
+    if (girl !== boy) return { gender: girl ? 'girl' : 'boy', source: 'suggested', confidence: 'high' };
     if (first.endsWith('а') || first.endsWith('я')) return { gender: 'girl', source: 'suggested', confidence: 'low' };
     if (first.endsWith('о') || first.endsWith('р') || first.endsWith('н') || first.endsWith('й')) {
         return { gender: 'boy', source: 'suggested', confidence: 'low' };
@@ -202,6 +215,44 @@ function normalizeChildInput(input = {}, { importMode = false } = {}) {
     };
 }
 
+/** What fits into its place on the A4 page and stays readable. */
+const CHILD_LIMITS = Object.freeze({ fullName: 120, classLabel: 80, customWish: 300 });
+
+/** Everything that stops a child from being saved, as pairs of field and explanation. */
+function childInputIssues(input = {}) {
+    const text = (...keys) => String(keys.map(key => input[key]).find(Boolean) ?? '').replace(/\s+/g, ' ').trim();
+    const fullName = text('fullName', 'full_name', 'name');
+    const issues = [];
+    if (!fullName) issues.push(['fullName', 'Немає ПІБ дитини.']);
+    else if (/\d/.test(fullName) || !/\p{L}/u.test(fullName)) issues.push(['fullName', `У ПІБ «${fullName.slice(0, 40)}» є цифри. Клас має бути в окремому полі.`]);
+    else if (fullName.length > CHILD_LIMITS.fullName) issues.push(['fullName', `ПІБ довше за ${CHILD_LIMITS.fullName} символів.`]);
+    if (text('classLabel', 'class_label').length > CHILD_LIMITS.classLabel) issues.push(['classLabel', `Клас довший за ${CHILD_LIMITS.classLabel} символів.`]);
+    if (text('customWish', 'custom_wish').length > CHILD_LIMITS.customWish) issues.push(['customWish', `Побажання довше за ${CHILD_LIMITS.customWish} символів.`]);
+    return issues;
+}
+
+const LATIN_TWINS = { a: 'а', b: 'в', c: 'с', e: 'е', h: 'н', i: 'і', k: 'к', m: 'м', o: 'о', p: 'р', t: 'т', x: 'х', y: 'у' };
+
+/** The same person written in another way: letter case, spaces, apostrophe, hyphen, Latin twins, surname first. */
+function childNameKey(name) {
+    return String(name || '').normalize('NFKC').toLocaleLowerCase('uk-UA')
+        .replace(/[a-z]/g, letter => LATIN_TWINS[letter] || letter)
+        .replace(/['’‘ʼ`´′]/g, '')
+        .split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort().join(' ');
+}
+
+/** Names that stand in the list more than once: a hint to look, never a decision about who is who. */
+function repeatedChildNames(children = []) {
+    const groups = Map.groupBy(children, child => childNameKey(child.fullName));
+    return [...groups.values()].filter(group => group.length > 1).map(group => ({ fullName: group[0].fullName, count: group.length }));
+}
+
+/** The number of a quote or a stock name is a label for the staff: it is never printed for a child. */
+function printableLabel(value) {
+    const text = String(value ?? '').trim();
+    return /^(GRAD-\d{4}-\d+|Graduation (\d+|list))$/i.test(text) ? '' : text;
+}
+
 function mapChildRow(row) {
     return {
         id: row.id,
@@ -213,7 +264,7 @@ function mapChildRow(row) {
         gender: row.gender,
         genderSource: row.gender_source,
         genderConfidence: row.gender_confidence,
-        classLabel: row.class_label,
+        classLabel: printableLabel(row.class_label) || null,
         customWish: row.custom_wish,
         autoWish: row.auto_wish,
         finalWish: row.final_wish,
@@ -233,9 +284,16 @@ function hashIndex(seed, length) {
     return hash[0] % length;
 }
 
+const wishPool = child => WISH_POOLS[child.gender === 'girl' || child.gender === 'boy' ? child.gender : 'neutral'];
+
+/** An automatic wish stays with the child while it suits the gender: a correction of the list does not reshuffle the class. */
+function keepsAutoWish(child) {
+    return Boolean(child.autoWish) && wishPool(child).includes(child.autoWish);
+}
+
 function pickWish(child, used = new Set(), index = 0) {
     const gender = child.gender === 'girl' || child.gender === 'boy' ? child.gender : 'neutral';
-    const pool = WISH_POOLS[gender] || WISH_POOLS.neutral;
+    const pool = wishPool(child);
     const start = hashIndex(`${child.fullName}:${child.id || index}:${gender}`, pool.length);
     for (let offset = 0; offset < pool.length; offset += 1) {
         const wish = pool[(start + offset + index) % pool.length];
@@ -247,16 +305,62 @@ function pickWish(child, used = new Set(), index = 0) {
     return pool[start];
 }
 
+const ROSTER_MAX_ROWS = 300;
+const ROSTER_COLUMNS = ['fullName', 'gender', 'classLabel', 'customWish'];
+const ROSTER_HEADINGS = [
+    ['fullName', /^(п\.? ?і\.? ?б\.?|учень|учениця|учні|дитина|діти|прізвище.+ім.?я.*|ім.?я.+прізвище.*)$/i],
+    ['namePart', /^(прізвище|ім.?я|по батькові)$/i],
+    ['gender', /^стать$/i],
+    ['classLabel', /^(клас|група|клас ?\/ ?група)$/i],
+    ['customWish', /^(власне )?побажання$/i]
+];
+
+/** The cells of one line: columns copied from a spreadsheet come with tabs, typed lists with semicolons. */
+function rosterCells(line) {
+    return line.split(line.includes('\t') ? '\t' : ';').map(cell => cell.trim().replace(/^"(.*)"$/, '$1').replace(/""/g, '"').trim());
+}
+
+/** The first line may name the columns; without a column for the name it is an ordinary line. */
+function rosterHeading(cells) {
+    const columns = cells.map(cell => ROSTER_HEADINGS.find(([, words]) => words.test(cell))?.[0] || null);
+    return columns.some(column => column === 'fullName' || column === 'namePart') ? columns : null;
+}
+
+/** Every filled line of a pasted list with its number and everything that has to be corrected. Nothing is dropped silently. */
 function parseRosterImport(text) {
-    const lines = String(text || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    return lines.map((line) => {
-        const parts = line.split(';').map(part => part.trim());
-        return normalizeChildInput({
-            fullName: parts[0],
-            gender: parts[1] || '',
-            classLabel: parts[2] || '',
-            customWish: parts[3] || ''
-        }, { importMode: true });
+    const lines = String(text ?? '').normalize('NFC').replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '').split(/\r\n|\r|\n/)
+        .map((content, index) => ({ line: index + 1, cells: rosterCells(content) }))
+        .filter(({ cells }) => cells.some(Boolean));
+    const heading = lines.length ? rosterHeading(lines[0].cells) : null;
+    return lines.slice(heading ? 1 : 0).map(({ line, cells }) => {
+        // «1;Марія…»: a column with the number of the line.
+        if (!heading && cells.length > 1 && /^№? ?\d{1,3}[.)]?$/.test(cells[0])) cells = cells.slice(1);
+        const columns = heading || ROSTER_COLUMNS;
+        const joined = (key, separator = ' ') => cells.filter((_, index) => (columns[index] || (heading ? null : 'customWish')) === key)
+            .filter(Boolean).join(separator);
+        const input = {
+            fullName: (joined('fullName') || joined('namePart')).replace(/^([-–—•*]|\d{1,3}[.)]?)\s+(?=\p{L})|^\d{1,3}[.)](?=\p{L})/u, ''),
+            gender: joined('gender'),
+            classLabel: joined('classLabel'),
+            customWish: joined('customWish', '; ')
+        };
+        const issues = childInputIssues(input).map(([, problem]) => problem);
+        if (!knownGender(input.gender)) issues.push(`Стать «${input.gender.slice(0, 40)}» не розпізнано: напишіть «дівчинка», «хлопчик» або залиште порожньо.`);
+        // A line without a name still shows what else stands in it.
+        return { ...normalizeChildInput({ ...input, fullName: input.fullName || '?' }, { importMode: true }), fullName: input.fullName.replace(/\s+/g, ' ').trim(), line, issues };
+    });
+}
+
+/** Marks the lines whose name is already in the list or stands above. What to do with them is decided by a person. */
+function markRosterMatches(rows, children = []) {
+    const listed = new Map(children.map(child => [childNameKey(child.fullName), child]).reverse());
+    const above = new Map();
+    return rows.map(row => {
+        const key = childNameKey(row.fullName);
+        const child = listed.get(key);
+        const repeatOf = above.get(key) ?? null;
+        if (repeatOf === null) above.set(key, row.line);
+        return { ...row, match: child ? { id: child.id, fullName: child.fullName, classLabel: child.classLabel || null } : null, repeatOf };
     });
 }
 
@@ -285,7 +389,7 @@ function resolveDiplomaContextText(quote = {}, child = {}) {
         pack.group_label,
         pack.name
     ];
-    return String(candidates.find(value => String(value || '').trim()) || '').trim();
+    return candidates.map(printableLabel).find(Boolean) || '';
 }
 
 function resolveDiplomaWordingMode(quote = {}) {
@@ -447,7 +551,7 @@ ${diplomaBandsCss()}
 </head>
 <body>
 <div class="diploma-toolbar">
-    <div><strong>${escHtml(title)}</strong><div>${childList.length} дипломів, А4 · книжкова орієнтація</div></div>
+    <div><strong>${escHtml(title)}</strong><div>${countText(childList.length, ['диплом', 'дипломи', 'дипломів'])}, А4 · книжкова орієнтація</div></div>
     <button type="button" onclick="window.print()">Друк / зберегти PDF</button>
 </div>
 ${pages || '<div class="diploma-toolbar"><strong>Немає дітей у списку дипломів</strong></div>'}
@@ -711,17 +815,42 @@ function buildDiplomaPdfBuffer(children, template, quote = {}) {
     });
 }
 
+const GENDER_LABELS = { girl: 'Дівчинка', boy: 'Хлопчик', neutral: 'Нейтрально', unspecified: 'Не вказано' };
+const GENDER_SOURCE_LABELS = { manual: 'Вручну', imported: 'Зі списку', suggested: 'Підказка', unknown: 'Перевірити' };
+const DIPLOMA_STATUS_LABELS = { draft: 'Чернетка', generated: 'Готовий', exported: 'Збережено в PDF', printed: 'Надруковано' };
+
+/** The children as people read them: words instead of codes, the class that the diploma really shows. */
+function rosterTable(children, quote = {}) {
+    return (children || []).map(child => ({
+        id: child.id,
+        fullName: child.fullName,
+        firstName: child.firstName || '',
+        lastName: child.lastName || '',
+        gender: GENDER_LABELS[child.gender] || GENDER_LABELS.unspecified,
+        genderSource: GENDER_SOURCE_LABELS[child.genderSource] || GENDER_SOURCE_LABELS.unknown,
+        classLabel: resolveDiplomaContextText(quote, child),
+        customWish: child.customWish || '',
+        autoWish: child.autoWish || '',
+        finalWish: child.customWish || child.finalWish || child.autoWish || '',
+        diplomaStatus: DIPLOMA_STATUS_LABELS[child.diplomaStatus] || DIPLOMA_STATUS_LABELS.draft
+    }));
+}
+
+function countText(count, [one, few, many]) {
+    const tail = count % 100 > 10 && count % 100 < 20 ? 0 : count % 10;
+    return `${count} ${tail === 1 ? one : tail > 1 && tail < 5 ? few : many}`;
+}
+
 function buildRosterPrintSheet(children, quote = {}, { autoPrint = false } = {}) {
-    const contextText = resolveDiplomaContextText(quote, {});
-    const rows = (children || []).map((child, idx) => `
+    const rows = rosterTable(children, quote).map((child, idx) => `
         <tr>
             <td>${idx + 1}</td>
             <td>${escHtml(child.fullName)}</td>
             <td>${escHtml(child.gender)}</td>
             <td>${escHtml(child.genderSource)}</td>
-            <td>${escHtml(child.classLabel || '')}</td>
-            <td>${escHtml(child.finalWish || child.autoWish || child.customWish || '')}</td>
-            <td>${escHtml(child.diplomaStatus || 'draft')}</td>
+            <td>${escHtml(child.classLabel)}</td>
+            <td>${escHtml(child.finalWish)}</td>
+            <td>${escHtml(child.diplomaStatus)}</td>
         </tr>`).join('');
     return `<!DOCTYPE html>
 <html lang="uk">
@@ -745,7 +874,7 @@ td:nth-child(6) { max-width: 340px; }
 <div class="toolbar">
     <div>
         <h1>Список дітей на дипломи</h1>
-        <div class="meta">${escHtml(quote.quote_number || quote.quoteNumber || '')} - ${children.length} дітей</div>
+        <div class="meta">${escHtml(quote.quote_number || quote.quoteNumber || '')} · ${countText((children || []).length, ['дитина', 'дитини', 'дітей'])}</div>
     </div>
     <button type="button" onclick="window.print()">Друк</button>
 </div>
@@ -765,22 +894,24 @@ function csvEscape(value) {
     return `"${str.replace(/"/g, '""')}"`;
 }
 
-function buildRosterCsv(children) {
-    const header = ['ID', 'ПІБ', 'Ім’я', 'Прізвище', 'Стать', 'Джерело статі', 'Клас / група', 'Власне побажання', 'Автопобажання', 'Фінальне побажання', 'Статус'];
-    const rows = (children || []).map(child => [
-        child.id,
-        child.fullName,
-        child.firstName,
-        child.lastName,
-        child.gender,
-        child.genderSource,
-        child.classLabel || '',
-        child.customWish || '',
-        child.autoWish || '',
-        child.finalWish || '',
-        child.diplomaStatus || 'draft'
-    ].map(csvEscape).join(';'));
-    return '\uFEFF' + header.map(csvEscape).join(';') + '\n' + rows.join('\n');
+const ROSTER_EXPORT_COLUMNS = Object.freeze([
+    { header: 'ID', key: 'id', width: 8 },
+    { header: 'ПІБ', key: 'fullName', width: 28 },
+    { header: 'Ім’я', key: 'firstName', width: 16 },
+    { header: 'Прізвище', key: 'lastName', width: 18 },
+    { header: 'Стать', key: 'gender', width: 12 },
+    { header: 'Джерело статі', key: 'genderSource', width: 16 },
+    { header: 'Клас / група', key: 'classLabel', width: 14 },
+    { header: 'Власне побажання', key: 'customWish', width: 34 },
+    { header: 'Автопобажання', key: 'autoWish', width: 34 },
+    { header: 'Фінальне побажання', key: 'finalWish', width: 42 },
+    { header: 'Статус', key: 'diplomaStatus', width: 18 }
+]);
+
+function buildRosterCsv(children, quote = {}) {
+    const rows = [ROSTER_EXPORT_COLUMNS.map(column => column.header),
+        ...rosterTable(children, quote).map(child => ROSTER_EXPORT_COLUMNS.map(column => child[column.key]))];
+    return '\uFEFF' + rows.map(cells => cells.map(csvEscape).join(';')).join('\n');
 }
 
 module.exports = {
@@ -789,14 +920,25 @@ module.exports = {
     toCamelTemplate,
     suggestGenderFromName,
     normalizeChildInput,
+    CHILD_LIMITS,
+    childInputIssues,
+    childNameKey,
+    repeatedChildNames,
     mapChildRow,
+    printableLabel,
+    keepsAutoWish,
     pickWish,
+    ROSTER_MAX_ROWS,
     parseRosterImport,
+    markRosterMatches,
     normalizeDiplomaWordingMode,
     resolveDiplomaContextText,
     resolveDiplomaDescription,
     buildDiplomaDocument,
     buildDiplomaPdfBuffer,
+    countText,
+    rosterTable,
+    ROSTER_EXPORT_COLUMNS,
     buildRosterPrintSheet,
     buildRosterCsv
 };

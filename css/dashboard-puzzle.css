@@ -8,15 +8,21 @@
     --pz-lead: #065f46;
     --pz-warning-soft: #fffbeb;
     --pz-numbers: "Space Grotesk", Inter, system-ui, sans-serif;
+    --pz-window: var(--eg-viewport-height, 100vh);
     position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
-    min-height: calc(var(--eg-viewport-height, 100dvh) - var(--pz-top, 64px) - var(--pz-bottom, 0px));
+    min-height: calc(var(--pz-window) - var(--pz-top, 64px) - var(--pz-bottom, 0px));
     border-radius: 20px;
     background: var(--dash-canvas);
     color: var(--dash-text);
     font: 400 14px/1.4 Inter, system-ui, sans-serif;
+}
+
+/* The shell's own height follows a zoom by two fingers, and the cards would change their places under them. */
+@supports (height: 100dvh) {
+    .puzzle { --pz-window: 100dvh; }
 }
 
 .dark-mode .puzzle {
@@ -213,6 +219,7 @@ body[data-crm-page="dashboard"]:has(.puzzle:not([hidden])) .main-app { min-heigh
 
 /* The tight look, see fit() in the script. */
 .puzzle .is-tight:is([data-shape="s"], [data-shape="m"]) :is(.pz-head > *, .pz-number span, .pz-row-title) { font-size: 12px; }
+.puzzle .is-tight .pz-week span { display: none; }
 .is-tight[data-shape="s"] .pz-title { -webkit-line-clamp: 3; }
 @container (min-height: 165px) {
     .is-tight .pz-rows:not(.is-one) { --pz-line: 62px; }

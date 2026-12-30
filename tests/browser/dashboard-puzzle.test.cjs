@@ -436,6 +436,74 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await page.waitForSelector('.pz-notice', { state: 'hidden' });
         });
 
+        for (const gadget of ['phone', 'tall']) {
+            test(`a notice moves no card and cuts nothing, ${gadget}`, async t => {
+                const crm = createCrm({ role: 'creator' });
+                crm.save([{ id: 'overview', name: '', cards: ALL_CARDS.map(type => ({ type, size: 'm' })) }]);
+                const { context, page } = await open(t, { gadget, crm, calm: true });
+                const screens = () => page.$$eval('.pz-screen', list => list.map(screen => [...screen.querySelectorAll('.pz-piece')].map(piece => piece.dataset.card).join(' ')));
+                const before = await screens();
+                await context.setOffline(true);
+                await page.waitForSelector('.pz-notice >> text=Немає інтернету');
+                assert.deepEqual(await cutsOnAllScreens(page), []);
+                assert.deepEqual(await screens(), before, 'without a connection');
+
+                await context.setOffline(false);
+                crm.fail = { pages: 503 };
+                await page.reload();
+                await page.waitForSelector('.pz-notice >> text=Сервер не відповів');
+                assert.deepEqual(await cutsOnAllScreens(page), []);
+                assert.deepEqual(await screens(), before, 'without an answer');
+                assert.ok(await page.$eval('.pz-notice', notice => notice.offsetHeight) <= 62, 'a notice is short');
+            });
+        }
+
+        test('a phone turned on its side gets the rows that fit, also with a notice or while the cards are arranged', async t => {
+            for (const state of ['notice', 'arranging']) {
+                const { context, page } = await open(t, { gadget: 'phone' });
+                if (state === 'notice') await context.setOffline(true);
+                else await arrange(page);
+                await page.setViewportSize({ width: 844, height: 390 });
+                await until(`two rows, ${state}`, () => page.$eval('.pz-screens', box => box.style.getPropertyValue('--pz-rows') === '2'));
+            }
+        });
+
+        test('a window made lower step by step while the cards are arranged gets the rows that fit', async t => {
+            const { page } = await open(t);
+            await arrange(page);
+            for (let height = 880; height >= 460; height -= 20) {
+                await page.setViewportSize({ width: 1440, height });
+                await page.evaluate(() => new Promise(requestAnimationFrame));
+            }
+            await until('two rows', () => page.$eval('.pz-screens', box => box.style.getPropertyValue('--pz-rows') === '2'));
+        });
+
+        test('letters enlarged by the phone cut no sum and no word', async t => {
+            if (engine !== 'chromium') return t.skip('here only an iPhone itself enlarges letters');
+            for (const [gadget, percent, size] of [['phone', 125, 's'], ['phone', 125, 'm'], ['phone', 150, 's'], ['small', 125, 's'], ['small', 125, 'm']]) {
+                const crm = createCrm({ role: 'creator' });
+                crm.save([{ id: 'overview', name: '', cards: ALL_CARDS.map(type => ({ type, size })) }]);
+                const { page } = await open(t, { gadget, crm, calm: true });
+                await page.addStyleTag({ content: `html { text-size-adjust: ${percent}%; }` });
+                await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+                assert.ok(await page.$eval('#puzzleKeys', words => parseFloat(getComputedStyle(words).fontSize)) > 17, 'the letters are larger');
+                // Still larger, or on the smallest phone, a long title may be shortened; a number never.
+                const cuts = (await cutsOnAllScreens(page)).filter(cut => (gadget === 'phone' && percent === 125) || /«.*\d.*»/.test(cut));
+                assert.deepEqual(cuts, [], `${gadget}, ${percent} %, ${size}`);
+            }
+        });
+
+        test('a zoom by two fingers moves no card', async t => {
+            const { context, page } = await open(t, { gadget: 'phone' });
+            const before = await onScreen(page);
+            // WebKit has no command for it: there the page only hears of a zoom, as from a real one.
+            if (engine === 'chromium') await (await context.newCDPSession(page)).send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+            else await page.evaluate(() => { Object.defineProperty(visualViewport, 'height', { get: () => 422 }); visualViewport.dispatchEvent(new Event('resize')); });
+            await until('the shell knows of the zoom', () => page.evaluate(() => document.documentElement.style.getPropertyValue('--eg-viewport-height') === '422px'));
+            await page.evaluate(async () => { for (let frame = 0; frame < 10; frame += 1) await new Promise(requestAnimationFrame); });
+            assert.deepEqual(await onScreen(page), before);
+        });
+
         for (const [choice, words] of [['theirs', 'Взяти варіант з телефона'], ['mine', 'Лишити мій']]) {
             test(`changed on two devices: «${words}»`, async t => {
                 const { page, crm } = await open(t);

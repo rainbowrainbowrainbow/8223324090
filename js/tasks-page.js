@@ -291,7 +291,14 @@ const TASK_CENTER_SCOPES = Object.freeze(['all', 'work', 'personal', 'private', 
 let _assigneeList = [];
 let _assigneeLoadFailed = false;
 let taskPlanningUnscheduledLimit = 50;
-let taskCenterQueryState = { mode: 'overview', queue: 'inbox', ownerUserId: '', dateFrom: '', dateTo: '', status: [], priority: [], category: '', scope: 'all', source: '', search: '', bookingOverdue: false, personalOverdue: false };
+let taskCenterQueryState = { mode: 'overview', queue: 'inbox', ownerUserId: '', dateFrom: '', dateTo: '', status: [], priority: [], category: '', scope: 'all', source: '', search: '', bookingOverdue: false, personalOverdue: false, teamOverdue: false };
+// Lists opened from a number on the dashboard: what the number means, and what is left without this filter.
+const TASK_DASHBOARD_FILTERS = Object.freeze({
+    personalOverdue: Object.freeze({ title: 'Мої прострочені задачі', reason: 'лише твої задачі, строк яких минув', all: { mine: true } }),
+    teamOverdue: Object.freeze({ title: 'Прострочені задачі команди', reason: 'лише задачі, строк яких минув' }),
+    bookingOverdue: Object.freeze({ title: 'Прострочена підготовка подій', reason: 'лише прострочена підготовка до бронювань' })
+});
+let taskDashboardFilterTotal = { loadSeq: -1, total: null };
 let taskSavedViews = [];
 let taskSavedViewsRevision = 0;
 let taskCenterSavedViewSaving = false;
@@ -328,7 +335,7 @@ function normalizeTaskCenterQueryState(input = {}) {
         mode,
         queue,
         mine: queue === 'team' && (merged?.mine === true || input.mine === true)
-            && input.bookingOverdue !== true && input.personalOverdue !== true,
+            && input.bookingOverdue !== true && input.personalOverdue !== true && input.teamOverdue !== true,
         ownerUserId,
         dateFrom,
         dateTo: dateFrom && dateTo && dateTo < dateFrom ? dateFrom : dateTo,
@@ -346,8 +353,20 @@ function normalizeTaskCenterQueryState(input = {}) {
         unassigned: input.unassigned === true,
         automatic: input.automatic === true,
         bookingOverdue: input.bookingOverdue === true,
-        personalOverdue: input.personalOverdue === true && input.bookingOverdue !== true
+        personalOverdue: input.personalOverdue === true && input.bookingOverdue !== true,
+        teamOverdue: input.teamOverdue === true && input.personalOverdue !== true && input.bookingOverdue !== true
     };
+}
+
+function taskDashboardFilter(state = taskCenterQueryState) {
+    return TASK_DASHBOARD_FILTERS[Object.keys(TASK_DASHBOARD_FILTERS).find(key => state[key])] || null;
+}
+
+// Only the filter from the dashboard goes away; the business and the person's own filters stay.
+function withoutTaskDashboardFilter(state = taskCenterQueryState) {
+    return normalizeTaskCenterQueryState({
+        ...state, bookingOverdue: false, personalOverdue: false, teamOverdue: false, ...taskDashboardFilter(state)?.all
+    });
 }
 
 function taskCenterQueryStateFromUrl(params = new URLSearchParams(window.location.search)) {
@@ -370,7 +389,8 @@ function taskCenterQueryStateFromUrl(params = new URLSearchParams(window.locatio
         unassigned: params.get('unassigned') === '1',
         automatic: params.get('automatic') === '1',
         bookingOverdue: params.get('source_type') === 'booking' && params.get('overdue') === '1',
-        personalOverdue: params.get('dashboardFilter') === 'my-overdue'
+        personalOverdue: params.get('dashboardFilter') === 'my-overdue',
+        teamOverdue: params.get('dashboardFilter') === 'team-overdue'
     });
 }
 
@@ -408,6 +428,7 @@ function taskCenterUrlForState(state = taskCenterQueryState) {
         url.searchParams.set('overdue', '1');
     }
     if (normalized.personalOverdue) url.searchParams.set('dashboardFilter', 'my-overdue');
+    if (normalized.teamOverdue) url.searchParams.set('dashboardFilter', 'team-overdue');
     return url;
 }
 
@@ -1328,7 +1349,7 @@ function taskCenterSelectOptions(values, labels, emptyLabel) {
 function countTaskCenterFilters(state) {
     return [state.mine, state.overdue, state.unassigned, state.automatic, state.ownerUserId, state.dateFrom, state.dateTo,
         state.status.length, state.priority.length, state.category, state.source,
-        state.scope && state.scope !== 'all', state.bookingOverdue, state.personalOverdue].filter(Boolean).length;
+        state.scope && state.scope !== 'all', taskDashboardFilter(state)].filter(Boolean).length;
 }
 
 function renderTaskCenterQueryControls() {
@@ -1343,8 +1364,8 @@ function renderTaskCenterQueryControls() {
         shell.appendChild(host);
     }
     const state = taskCenterQueryState;
-    const drilldownActive = state.bookingOverdue || state.personalOverdue;
-    const drilldownLabel = state.personalOverdue ? 'Мої прострочені задачі' : 'Прострочена підготовка подій';
+    const drilldownLabel = taskDashboardFilter(state)?.title || '';
+    const drilldownActive = Boolean(drilldownLabel);
     const categoryOptions = [`<option value="">\u0423\u0441\u0456 \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u0457</option>`, ...getTopLevelTaskCategoryOrder().map(category =>
         `<option value="${escapeHtml(category)}" ${state.category === category ? 'selected' : ''}>${escapeHtml(getCategoryConfig(category).label)}</option>`
     )].join('');
@@ -1464,7 +1485,7 @@ function renderTaskCenterQueryControls() {
             taskCenterSearchTimer = null;
             updateTaskCenterQueryState(normalizeTaskCenterQueryState({ mode, queue }));
         } else if (quickFilter) updateTaskCenterQueryState({ [quickFilter]: !taskCenterQueryState[quickFilter] });
-        if (event.target.closest('[data-task-clear-dashboard-overdue]')) updateTaskCenterQueryState({ bookingOverdue: false, personalOverdue: false });
+        if (event.target.closest('[data-task-clear-dashboard-overdue]')) updateTaskCenterQueryState(withoutTaskDashboardFilter());
         if (event.target.closest('[data-task-save-view]')) void saveCurrentTaskCenterView();
         const remove = event.target.closest('[data-task-delete-saved-view]');
         if (remove?.dataset.taskSavedViewId) void deleteTaskCenterSavedView(remove.dataset.taskSavedViewId);
@@ -1495,7 +1516,7 @@ async function persistTaskSavedViews(nextViews) {
 }
 
 async function saveCurrentTaskCenterView() {
-    if (taskCenterSavedViewSaving || taskCenterQueryState.bookingOverdue || taskCenterQueryState.personalOverdue) return;
+    if (taskCenterSavedViewSaving || taskDashboardFilter()) return;
     if (typeof formModal !== 'function') {
         showNotification('\u0424\u043e\u0440\u043c\u0430 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043d\u043d\u044f \u0432\u0438\u0433\u043b\u044f\u0434\u0443 \u0442\u0438\u043c\u0447\u0430\u0441\u043e\u0432\u043e \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u0430.', 'error');
         return;
@@ -1623,7 +1644,7 @@ function applyTaskViewShell(view = currentView) {
 function activateTaskView(view = 'inbox', { mode = taskCenterModeForView(view), skipUrl = false } = {}) {
     const nextView = TASK_CENTER_LEGACY_VIEWS.includes(view) ? view : 'inbox';
     assistantTaskFilter = '';
-    taskCenterQueryState = { ...taskCenterQueryState, bookingOverdue: false, personalOverdue: false, teamTasks: false };
+    taskCenterQueryState = { ...taskCenterQueryState, bookingOverdue: false, personalOverdue: false, teamOverdue: false, teamTasks: false };
     setBoardView(nextView, mode);
     taskCenterQueryState = normalizeTaskCenterQueryState({ ...taskCenterQueryState, mode: currentTaskMode, queue: nextView });
     if (!skipUrl) syncTaskCenterUrl();
@@ -1803,10 +1824,11 @@ async function initPage() {
             renderBoard();
         });
         document.addEventListener('click', (e) => {
-            const clear = e.target.closest('[data-explain-clear="tasks"]');
+            const clear = e.target.closest('[data-explain-clear^="tasks"]');
             if (!clear) return;
             e.preventDefault();
-            resetTaskFilters();
+            if (clear.dataset.explainClear === 'tasks-dashboard') updateTaskCenterQueryState(withoutTaskDashboardFilter());
+            else resetTaskFilters();
         });
 
         // Templates
@@ -1931,15 +1953,14 @@ async function apiPatchTaskStatus(id, status) {
     }
 }
 
-async function apiGetTasksPage({ view = currentView, page = 1, limit = 100, signal } = {}) {
+async function apiGetTasksPage({ view = currentView, page = 1, limit = 100, signal, state = taskCenterQueryState } = {}) {
     const params = new URLSearchParams({
         pagination: '1',
         view: String(view || 'inbox'),
         page: String(Math.max(1, Number(page) || 1)),
         limit: String(Math.max(1, Math.min(500, Number(limit) || 100)))
     });
-    const state = taskCenterQueryState;
-    if (state.bookingOverdue || state.personalOverdue) {
+    if (state.bookingOverdue || state.personalOverdue || state.teamOverdue) {
         params.set('view', 'board');
         params.set('include_duplicates', '1');
     } else if (state.mine && view === 'team') {
@@ -1952,6 +1973,7 @@ async function apiGetTasksPage({ view = currentView, page = 1, limit = 100, sign
         params.set('overdue', '1');
     }
     if (state.personalOverdue) params.set('dashboardFilter', 'my-overdue');
+    if (state.teamOverdue) params.set('dashboardFilter', 'team-overdue');
     if (state.ownerUserId) params.set('owner_user_id', state.ownerUserId);
     if (state.overdue) params.set('overdue_work', '1');
     if (state.unassigned) params.set('unassigned', '1');
@@ -2266,9 +2288,8 @@ async function syncRoundSettingsLink() {
     link.hidden = !allowed || taskBusinessContext() !== 'event_genix';
 }
 
-function taskOverviewModeActive() {
-    const state = taskCenterQueryState;
-    return currentView === 'inbox' && state.scope === 'all'
+function taskOverviewModeActive(state = taskCenterQueryState, view = currentView) {
+    return view === 'inbox' && state.scope === 'all'
         && !state.automatic && !state.unassigned && !state.overdue && !state.ownerUserId
         && !state.search && !state.dateFrom && !state.dateTo && !state.source && !state.category
         && !state.status.length && !state.priority.length;
@@ -2299,8 +2320,8 @@ async function loadTaskOverview(options = {}) {
         renderBoard();
     }
 }
-function taskTeamControlModeActive() {
-    return currentView === 'capacity' || (currentView === 'next' && currentTaskMode === 'planning');
+function taskTeamControlModeActive(view = currentView, mode = currentTaskMode) {
+    return view === 'capacity' || (view === 'next' && mode === 'planning');
 }
 
 function normalizeTaskTeamControlFilters() {
@@ -2343,7 +2364,8 @@ async function loadTaskTeamControl(options = {}) {
 }
 async function loadAllTasks(options = {}) {
     const { fatal = false, append = false, silent = false } = options;
-    const dashboardOverdue = typeof taskCenterQueryState !== 'undefined' && (taskCenterQueryState.bookingOverdue || taskCenterQueryState.personalOverdue);
+    const dashboardOverdue = typeof taskCenterQueryState !== 'undefined'
+        && (taskCenterQueryState.bookingOverdue || taskCenterQueryState.personalOverdue || taskCenterQueryState.teamOverdue);
     if (!append && !dashboardOverdue && taskOverviewModeActive()) return loadTaskOverview({ fatal });
     if (!append && !dashboardOverdue && taskTeamControlModeActive()) return loadTaskTeamControl({ fatal });
     if (!append) {
@@ -2358,6 +2380,8 @@ async function loadAllTasks(options = {}) {
         taskPagination = { ...taskPagination, loadingMore: true };
         renderTaskPagination(board);
     }
+    // The filter can be cleared while the list is still loading, and also when it has failed.
+    if (dashboardOverdue && !append && !silent) updateTaskExplainability();
     try {
         const targetPage = append ? Math.max(1, Number(taskPagination.nextPage) || Number(taskPagination.page || 0) + 1) : 1;
         const requestKey = taskListRequestKey();
@@ -2617,7 +2641,39 @@ function taskEmptyState(view, unfilteredCount = 0, columnLabel = '') {
     return `<div class="empty-state">${escapeHtml(title)}<br><small>${escapeHtml(message)}</small></div>`;
 }
 
+// «2 із 14 · Фільтр із дашборду · причина · Показати всі»
+function renderTaskDashboardFilter(filter) {
+    const loaded = taskPagination.requestKey === taskListRequestKey();
+    const shown = loaded ? Number(taskPagination.total || 0) : null;
+    if (loaded && taskDashboardFilterTotal.loadSeq !== taskLoadSeq) void loadTaskDashboardFilterTotal();
+    const total = taskDashboardFilterTotal.loadSeq === taskLoadSeq ? taskDashboardFilterTotal.total : null;
+    const count = shown === null ? '' : total !== null && total >= shown ? `${shown} із ${total} · ` : `${shown} · `;
+    return Explainability.renderFilterSummary([{ value: filter.reason }], {
+        label: `${count}Фільтр із дашборду`,
+        clearAction: 'tasks-dashboard',
+        clearLabel: 'Показати всі'
+    });
+}
+
+// How many tasks the same list has without the filter. Not known (an overview, a failure): the strip shows only its own count.
+async function loadTaskDashboardFilterTotal() {
+    const loadSeq = taskLoadSeq;
+    taskDashboardFilterTotal = { loadSeq, total: null };
+    const all = withoutTaskDashboardFilter();
+    if (taskOverviewModeActive(all, all.queue) || taskTeamControlModeActive(all.queue, all.mode)) return;
+    try {
+        const { pagination } = await apiGetTasksPage({ view: all.queue, limit: 1, state: all });
+        if (taskDashboardFilterTotal.loadSeq !== loadSeq) return;
+        taskDashboardFilterTotal.total = Number(pagination.total);
+        updateTaskExplainability();
+    } catch (err) {
+        console.warn('Dashboard filter total was not loaded', err);
+    }
+}
+
 function updateTaskExplainability() {
+    const dashboardFilter = taskDashboardFilter();
+    if (window.Explainability) Explainability.setRegion('taskDashboardFilter', dashboardFilter ? renderTaskDashboardFilter(dashboardFilter) : '');
     const filters = [];
     const visibilityNote = getVisibilityNote();
     const canReset = currentCategory !== 'all' || currentSubcategory !== 'all' || currentView !== 'inbox' || currentScopeFilter !== 'all';
@@ -2908,10 +2964,10 @@ function renderBoard() {
     updateTaskExplainability();
     renderMaysternyaTaskOpsBar();
     renderOperationsSummary();
-    if (taskCenterQueryState.bookingOverdue || taskCenterQueryState.personalOverdue) {
+    const dashboardFilter = taskDashboardFilter();
+    if (dashboardFilter) {
         const tasks = sortTasksForDisplay(filterByCategory(allTasks));
-        const label = taskCenterQueryState.personalOverdue ? 'Мої прострочені задачі' : 'Прострочена підготовка подій';
-        container.innerHTML = `<h2>${label} · ${Number(taskPagination.total || 0)}</h2>${tasks.length
+        container.innerHTML = `<h2>${dashboardFilter.title} · ${Number(taskPagination.total || 0)}</h2>${tasks.length
             ? tasks.map(task => renderTaskCard(task)).join('')
             : '<div class="empty-state">Немає доступних задач за цими умовами.</div>'}`;
         renderTaskPagination(container);

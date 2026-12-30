@@ -597,6 +597,25 @@ body.dark-mode .workspace-command-bar,
     margin-top: 12px;
 }
 
+/* On a phone the reason wraps beside the button instead of pushing it to a line of its own. */
+@media (max-width: 480px) {
+    .explain-filter-summary {
+        flex-wrap: nowrap;
+        margin: 8px 0;
+        padding: 8px 10px;
+    }
+
+    .explain-filter-main {
+        flex: 1 1 0;
+        gap: 4px 8px;
+    }
+
+    .explain-clear-btn {
+        flex: 0 0 auto;
+        max-width: 45%;
+    }
+}
+
 body.dark-mode .explain-filter-summary {
     background: rgba(16,185,129,0.12);
     border-color: rgba(16,185,129,0.28);

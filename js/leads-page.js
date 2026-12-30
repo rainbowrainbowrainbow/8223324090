@@ -1075,7 +1075,7 @@ async function loadLeads({ preservePosition = false, finishedToggle = null } = {
     if (tbody && !preservePosition) tbody.innerHTML = `<tr><td colspan="${LEAD_TABLE_COLUMN_COUNT}" class="empty-state">Завантаження...</td></tr>`;
     syncLeadPresentationUi();
     syncLeadBoardControlsUi();
-    if (!preservePosition) renderLeadExplainability();
+    if (!preservePosition) renderLeadExplainability({ loading: true });
     currentTypeFilter = leadTypeForCurrentQueue();
     leadCustomerSearchMatches = [];
     leadCustomerSearchQuery = '';
@@ -1803,13 +1803,26 @@ function getLeadFilterSummary() {
     ].filter(Boolean);
 }
 
-function renderLeadExplainability() {
+// «2 із 4 · »: how many of the active leads the number on the dashboard was about. Other filters of the person make
+// the second number unknown, so only the first one is left.
+function dashboardLeadSelectionCount() {
+    const shown = currentView === 'kanban'
+        ? kanbanVisibleStageKeys().reduce((sum, stage) => sum + normalizeLeadCount(leadKanbanPagination[stage]?.total), 0)
+        : normalizeLeadCount(leadPagination.total);
+    const narrowed = currentLeadQueue !== DEFAULT_LEAD_QUEUE || currentLeadMineOnly || currentDateFilter || currentFilter
+        || currentLeadReturnLater || document.getElementById('leadsSearch')?.value?.trim();
+    const active = narrowed || !leadStatsData ? 0 : leadQueueCountsFromStats().active;
+    return active >= shown && active > 0 ? `${shown} із ${active} · ` : `${shown} · `;
+}
+
+function renderLeadExplainability({ loading = false } = {}) {
     if (!window.Explainability) return;
     const filters = getLeadFilterSummary();
     const fromDashboard = isDashboardLeadSelection();
-    const html = Explainability.renderFilterSummary(filters, {
-        label: fromDashboard ? 'Вибірка з дашборду' : 'Фільтри лідів',
-        clearAction: filters.length ? 'leads' : '',
+    // «Незавершені» is a part of the number itself, so it is not named once more.
+    const html = Explainability.renderFilterSummary(fromDashboard ? filters.filter(filter => filter.value !== 'Незавершені') : filters, {
+        label: fromDashboard ? `${loading ? '' : dashboardLeadSelectionCount()}Фільтр із дашборду` : 'Фільтри лідів',
+        clearAction: filters.length ? (fromDashboard ? 'leads-dashboard' : 'leads') : '',
         clearLabel: fromDashboard ? 'Показати всі' : 'Скинути фільтри'
     });
     Explainability.setRegion('leadsExplainability', html);
@@ -6364,10 +6377,14 @@ function setupEvents() {
         });
     }
     document.addEventListener('click', (e) => {
-        const clear = e.target.closest('[data-explain-clear="leads"]');
+        const clear = e.target.closest('[data-explain-clear^="leads"]');
         if (!clear) return;
         e.preventDefault();
-        resetLeadFilters();
+        if (clear.dataset.explainClear === 'leads-dashboard') {
+            // Only what came with the number goes away: the queue, search, date, «Мої» and the order stay.
+            clearDashboardLeadSelection();
+            applyLeadBoardFilterChange();
+        } else resetLeadFilters();
     });
     document.addEventListener('click', (e) => {
         const createFromCustomer = e.target.closest('[data-lead-customer-create-lead]');

@@ -1623,6 +1623,8 @@ router.get('/', async (req, res) => {
             conditions.push(`(COALESCE(t.focus_rank, 0) > 0 OR t.scheduled_start_at IS NULL OR t.scheduled_start_at <= NOW())`);
             idx = params.length + 1;
         }
+        // The same rows as «Прострочено» of the team card (routes/dashboard.js, team_tasks).
+        if (dashboardFilter === 'team-overdue') conditions.push(taskKpiCanonicalOverdueSql('t'));
 
         // `pagination=1` is an opt-in response contract. Keep the historical array
         // response intact for integrations that call /api/tasks without it.

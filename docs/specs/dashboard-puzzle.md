@@ -40,6 +40,15 @@ The look is chosen by the owner from three concepts; until then only the parts t
 - Four different answers of a card: nothing for today, no right, this business does not keep such data, the source failed.
   A failure offers a retry and never shows a number.
 
+## From a number to the list
+
+- A number opens the list it was counted from. Above the list stands a strip: «2 із 14 · Фільтр із дашборду», the reason and
+  «Показати всі». One click removes only this filter; the business, search and the person's own filters stay. A reload keeps
+  the filter, «Назад» brings it back, the counters follow the data.
+- Tasks: `dashboardFilter=my-overdue` (then «all» are my tasks), `dashboardFilter=team-overdue` (the team card), booking
+  preparation. Leads: no contact for more than 48 hours. The second number is shown only when it is known.
+- «Прихід на роботу» opens the «Сьогодні» tab of HR, which has no filter in its address.
+
 ## Not done
 
 New page rights, new calculations, changes in HR, links between journals by a name, an incident centre.
@@ -47,4 +56,6 @@ New page rights, new calculations, changes in HR, links between journals by a na
 ## Checks
 
 `npm run test:integration:dashboard-pages` (disposable database), `node --test tests/dashboard-pages.test.js
-tests/dashboard-attendance.test.js tests/dashboard-widgets-ui.test.js`.
+tests/dashboard-attendance.test.js tests/dashboard-widgets-ui.test.js tests/dashboard-task-drilldown.test.js
+tests/dashboard-leads-drilldown.test.js`, in a browser `node --test tests/browser/dashboard-task-filters.test.cjs
+tests/browser/dashboard-lead-filters.test.cjs`.

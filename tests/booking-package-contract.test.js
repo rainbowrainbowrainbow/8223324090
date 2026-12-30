@@ -999,6 +999,8 @@ function createMultiActivityScheduleHarness(options = {}) {
         },
         scheduleSelectedActivityConflictRefresh: () => {},
         bookingEditConflictExcludeIds: () => null,
+        roomPartiesInQuestion: () => [],
+        askWhichRoomParty: () => false,
         pickRoomBanquetSourceBooking: options.pickRoomBanquetSourceBooking || (() => null),
         fetchFreshRoomBanquetSourceBooking: options.fetchFreshRoomBanquetSourceBooking || (async () => null),
         renderBookingBanquetGroupSelector: () => {

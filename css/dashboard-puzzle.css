@@ -332,6 +332,8 @@ body[data-crm-page="dashboard"]:has(.puzzle:not([hidden])) .main-app { min-heigh
 
 /* --- Arranging --- */
 
+/* A press that missed a piece chooses no words. */
+.is-editing { -webkit-user-select: none; user-select: none; }
 .is-editing .pz-piece { border-style: dashed; }
 .is-editing .pz-content { opacity: .72; }
 .is-editing .pz-head > * { padding-inline-end: 32px; }

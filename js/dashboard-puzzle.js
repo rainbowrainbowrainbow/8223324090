@@ -239,6 +239,8 @@ const DashboardPuzzle = (() => {
         root.addEventListener('change', event => { if (event.target.dataset.rename) rename(event.target); });
         root.addEventListener('keydown', keydown);
         root.addEventListener('pointerdown', dragStart);
+        // Chosen words under a piece: Chrome would drag the words and leave the piece where it is.
+        root.addEventListener('dragstart', event => { if (editing) event.preventDefault(); });
         part('screens').addEventListener('scroll', scrolled, { passive: true });
         for (const hand of ['pointerdown', 'touchstart', 'wheel']) part('screens').addEventListener(hand, () => { ours = false; }, { passive: true });
         part('sheet').addEventListener('close', () => {
@@ -828,8 +830,8 @@ const DashboardPuzzle = (() => {
     async function drawVersions() {
         const list = await store.versions();
         if (sheet !== 'pages') return;
-        const { revision, pages } = state();
-        earlier = (list || []).filter(version => version.revision !== revision && !Model.samePages(version.pages, pages)).slice(0, 8);
+        // Compared with the pages on the screen: the number of the last save may still be on its way.
+        earlier = (list || []).filter(version => !Model.samePages(version.pages, state().pages)).slice(0, 8);
         const when = version => new Date(version.savedAt).toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
         const about = version => [`сторінок: ${version.pages.length}`, `карток: ${version.pages.reduce((sum, page) => sum + page.cards.length, 0)}`, DEVICES[version.device]?.[1]].filter(Boolean).join(', ');
         put(part('versions'), !list ? '<p class="pz-hint">Попередні варіанти не завантажились.</p>'

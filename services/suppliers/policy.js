@@ -41,4 +41,13 @@ function freshPriceDays(category) {
     return FRESH_PRICE_DAYS[category] || FRESH_PRICE_DAYS.default;
 }
 
-module.exports = { APPROVE_RIGHT, CATEGORIES, FRESH_PRICE_DAYS, MANAGE_RIGHT, MAX_PRICE_DAYS, MONEY_RIGHT, VERIFICATION, freshPriceDays };
+// How long an approval of an order may be used. A price that ends earlier ends the approval too.
+const APPROVAL_HOURS = 72;
+
+// Which department a purchase belongs to in the list of purchases.
+const DEPARTMENTS = Object.freeze({
+    craft: 'animators', props: 'animators', prizes: 'animators', decor: 'animators', pinata: 'animators', consumable: 'cleaning', office: 'admin', food: 'cafe', tech: 'tech'
+});
+const departmentOf = category => DEPARTMENTS[category] || 'admin';
+
+module.exports = { APPROVAL_HOURS, APPROVE_RIGHT, CATEGORIES, FRESH_PRICE_DAYS, MANAGE_RIGHT, MAX_PRICE_DAYS, MONEY_RIGHT, VERIFICATION, departmentOf, freshPriceDays };

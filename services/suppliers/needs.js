@@ -6,6 +6,7 @@
  */
 const { getKyivDateStr } = require('../booking');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
+const approval = require('./approval');
 const { GOODS_SQL, SERVICES_SQL } = require('./cards');
 const compare = require('./compare');
 const { SupplierError, badField } = require('./errors');
@@ -15,11 +16,14 @@ const money = require('./money');
 const offers = require('./offers');
 const { assertParkNumbers, ofPark } = require('./parkWarehouse');
 const { CATEGORIES } = require('./policy');
+const { STATES, stateOf } = require('./purchaseState');
 const { stockFacts } = require('./stockFacts');
 
 const SELECT = `n.id, n.kind, n.title, n.category, n.warehouse_stock_id, n.location_id, n.quantity, n.unit, to_char(n.needed_on, 'YYYY-MM-DD') AS needed_on,
     n.budget_amount, n.is_urgent, n.reported_quantity, n.requirements, n.status, n.close_reason, n.procurement_list_id, n.task_id, n.delegation_id,
     n.owner_user_id, n.version, n.created_at, n.updated_at, wl.name AS location_name, pl.title AS list_title, pl.status AS list_status,
+    pl.requires_approval, pl.ordered_at, ${approval.latestSql('pl.id')} AS list_approval,
+    EXISTS (SELECT 1 FROM procurement_items got WHERE got.list_id = pl.id AND got.received_quantity > 0) AS list_received,
     COALESCE(NULLIF(author.name, ''), author.username) AS author_name, COALESCE(NULLIF(owner.name, ''), owner.username) AS owner_name`;
 const FROM = `FROM procurement_needs n
     LEFT JOIN warehouse_locations wl ON wl.id = n.location_id AND ${ofPark('wl')}
@@ -29,13 +33,19 @@ const FROM = `FROM procurement_needs n
 
 const person = (id, name) => (id ? { id, name: name || null } : null);
 
+function shapePurchase(row) {
+    if (!row.procurement_list_id) return null;
+    const state = stateOf({ status: row.list_status, requires_approval: row.requires_approval, ordered_at: row.ordered_at }, row.list_approval, { received: row.list_received });
+    return { id: row.procurement_list_id, title: row.list_title, status: row.list_status, state, stateLabel: STATES[state] };
+}
+
 function shapeNeed(row) {
     return {
         id: Number(row.id), kind: row.kind, title: row.title, category: row.category, categoryLabel: CATEGORIES[row.category] || row.category,
         stockItemId: row.warehouse_stock_id, locationId: row.location_id, locationName: row.location_name || null, quantity: row.quantity, unit: row.unit,
         neededOn: row.needed_on, budgetAmount: row.budget_amount, isUrgent: row.is_urgent, reportedQuantity: row.reported_quantity, requirements: row.requirements,
         status: row.status, closeReason: row.close_reason, taskId: row.task_id, delegationId: row.delegation_id === null ? null : Number(row.delegation_id),
-        purchase: row.procurement_list_id ? { id: row.procurement_list_id, title: row.list_title, status: row.list_status } : null,
+        purchase: shapePurchase(row),
         owner: person(row.owner_user_id, row.owner_name), createdBy: row.author_name || null, version: row.version, createdAt: row.created_at, updatedAt: row.updated_at
     };
 }
@@ -146,6 +156,9 @@ async function closeNeed(client, { needId, body = {}, actor }) {
     const current = await loadNeed(client, needId, { lock: true });
     assertOpen(current);
     assertVersion(current, body.expectedVersion);
+    if (current.procurement_list_id && !['cancelled', 'delivered'].includes(current.list_status)) {
+        throw new SupplierError(409, 'need_has_purchase', `За цією потребою є закупівля №${current.procurement_list_id}. Спершу отримайте або скасуйте її.`, { purchaseId: current.procurement_list_id });
+    }
     const status = body.status === 'closed' ? 'closed' : 'cancelled';
     const reason = input.text(body.reason, 'reason', 500, { required: true, label: 'Причина' });
     await client.query('UPDATE procurement_needs SET status = $2, close_reason = $3, version = version + 1, updated_at = NOW() WHERE id = $1', [current.id, status, reason]);

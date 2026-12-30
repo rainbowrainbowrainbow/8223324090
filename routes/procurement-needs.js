@@ -11,6 +11,7 @@ const { sourceOf, withMessages } = require('../services/suppliers/chatSource');
 const { inTransaction, sendSupplierError } = require('../services/suppliers/errors');
 const { userActor } = require('../services/suppliers/journal');
 const needs = require('../services/suppliers/needs');
+const orders = require('../services/suppliers/orders');
 const { CATEGORIES } = require('../services/suppliers/policy');
 const { stockFacts } = require('../services/suppliers/stockFacts');
 const log = createLogger('ProcurementNeeds');
@@ -57,7 +58,13 @@ router.post('/', guardBudget, answer('Open need error', async (req, res) => {
 router.get('/:id', answer('Need error', req => oneNeed(req, req.params.id)));
 
 router.put('/:id', guardBudget, answer('Edit need error', async req => {
-    await inTransaction(pool, client => needs.editNeed(client, { needId: req.params.id, body: req.body || {}, actor: userActor(req.user) }));
+    const actor = userActor(req.user);
+    await inTransaction(pool, async client => {
+        const { procurement_list_id: listId } = await needs.loadNeed(client, req.params.id, { lock: true });
+        await needs.editNeed(client, { needId: req.params.id, body: req.body || {}, actor });
+        // The budget and the day are a part of what was approved.
+        if (listId) await orders.changed(client, (await orders.lockPurchase(client, listId)).id, actor);
+    });
     return oneNeed(req, req.params.id);
 }));
 
@@ -70,6 +77,13 @@ router.post('/:id/close', answer('Close need error', async req => {
 router.get('/:id/compare', requireAction('view_revenue'), answer('Compare offers error', async req => {
     const need = needs.shapeNeed(await needs.loadNeed(pool, req.params.id));
     return { comparison: await needs.compareFor(pool, need, { priority: req.query.priority }) };
+}));
+
+// «Підготувати замовлення»: the chosen offer becomes a draft of a purchase. Nothing leaves the CRM here.
+router.post('/:id/draft', requireAction('view_revenue'), answer('Prepare order error', async (req, res) => {
+    const prepared = await inTransaction(pool, client => orders.prepareDraft(client, { needId: req.params.id, body: req.body || {}, actor: userActor(req.user) }));
+    if (prepared.result === 'created') res.status(201);
+    return { result: prepared.result, purchaseId: prepared.listId, ...await oneNeed(req, req.params.id) };
 }));
 
 module.exports = router;

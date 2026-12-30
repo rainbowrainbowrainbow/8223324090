@@ -36,6 +36,9 @@ test('procurement receipts, item edits and delivery agree on stock and actual to
         const result = await call('POST', '', {
             title: 'QA ' + randomUUID(), department: 'animators', plannedDate: '2032-03-14'
         }, 201);
+        // The purchases here are from before the rule of approval: they are still received and edited by the old rules.
+        // The new ones are in procurement-orders.integration.test.js.
+        await pool.query('UPDATE procurement_lists SET requires_approval = false WHERE id = $1', [result.list.id]);
         return '/' + result.list.id;
     }
 

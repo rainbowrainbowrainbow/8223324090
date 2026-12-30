@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createSuppliersFixture } = require('../helpers/suppliers-fixture');
+const { approveAndOrder } = require('../helpers/purchase-approval');
 const { placeActors } = require('../helpers/two-companies');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true';
@@ -13,7 +14,7 @@ const MARK = 'ЧУЖИЙ_СКЛАД';
 
 test('purchases of Park and the stock of another company', { skip: !enabled }, async t => {
     const f = await createSuppliersFixture(['director', 'manager', 'manager', 'admin']);
-    const { db, api, one, location, addStock, addSupplier, card, suffix } = f;
+    const { db, root, api, one, location, addStock, addSupplier, card, suffix } = f;
     const [director, manager, foreign, both] = f.actors;
     t.after(async () => {
         await db.end();
@@ -118,7 +119,8 @@ test('purchases of Park and the stock of another company', { skip: !enabled }, a
         await db.query("UPDATE warehouse_locations SET slug = 'office-away' WHERE slug = 'office'");
         await db.query("UPDATE warehouse_locations SET slug = 'office' WHERE id = $1", [theirPlace.id]);
         const list = await purchase({ title: 'Без локації' });
-        const item = await line(list.id, { name: 'Рядок без локації' });
+        const item = await line(list.id, { name: 'Рядок без локації', estimatedPrice: 5 });
+        await approveAndOrder((method, path, body) => api(root, method, path, body), list.id);
         const received = await api(manager, 'POST', `/api/procurement/${list.id}/items/${item.id}/receive`, { receivedQty: 3 });
         assert.equal(received.status, 200);
         assert.notEqual(received.data.targetLocationId, theirPlace.id);

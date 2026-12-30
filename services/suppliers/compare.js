@@ -112,4 +112,4 @@ function compareOffers(need, offers, { today, priority = 'price' }) {
     return { priority, fitting, rest };
 }
 
-module.exports = { REASONS, addDays, compareOffers, evaluate, freshUntil, fullPrice, lastTrustedDay, orderQuantity };
+module.exports = { REASONS, addDays, compareOffers, evaluate, freshUntil, fullPrice, lastTrustedDay, orderQuantity, reasonsOf };

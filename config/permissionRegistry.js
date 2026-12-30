@@ -1002,7 +1002,8 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/graduation.js', '/api/graduation financial mutations and exports', 'view_revenue'),
             api('routes/print.js', '/api/print/jobs revenue-bearing payloads', 'view_revenue'),
             api('routes/contractors.js', '/api/contractors/:id/offers prices of a supplier', 'view_revenue'),
-            api('routes/procurement-needs.js', 'GET /api/procurement/needs/:id/compare', 'view_revenue'),
+            api('routes/procurement-needs.js', 'GET /api/procurement/needs/:id/compare, POST /:id/draft', 'view_revenue'),
+            api('routes/procurement-orders.js', 'POST /api/procurement/orders/:id/request, /:id/place', 'view_revenue'),
             api('routes/procurement.js', '/api/procurement/export-xlsx', 'view_revenue'),
             api('routes/sales.js', '/api/sales/booking-upsells', 'view_revenue'),
             api('routes/reports.js', '/api/reports financial reports', 'view_revenue'),
@@ -1628,7 +1629,8 @@ const ACTION_PERMISSIONS = Object.freeze([
         frontendConsumers: [source('js/suppliers-page.js', 'can.canVerify')],
         backendConsumers: [source('services/suppliers/policy.js', "'warehouse.procurement.approve'", { enforces: true })],
         apiConsumers: [
-            api('routes/contractors.js', 'POST /api/contractors/:id/verification', 'warehouse.procurement.approve')
+            api('routes/contractors.js', 'POST /api/contractors/:id/verification', 'warehouse.procurement.approve'),
+            api('routes/procurement-orders.js', 'POST /api/procurement/orders/:id/decision', 'warehouse.procurement.approve')
         ],
         notes: 'ACCESS-2026-12-30-procurement-approval. A purchase created after this right appeared needs an approval; an AI agent never holds it.'
     }),

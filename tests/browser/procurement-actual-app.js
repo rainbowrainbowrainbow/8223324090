@@ -89,7 +89,7 @@ async function pricesInTheCard(h, { cards }) {
     pass('price: a newer one keeps the earlier one, another tab does not overwrite it');
     await other.context().close();
 
-    const extra = await h.api(actor('manager'), 'POST', `/api/contractors/${cards.care.id}/offers`, { kind: 'goods', title: 'Бахіли сині', category: 'consumable', unit: 'пара', unitPrice: '2', sourceKind: 'call', sourceNote: 'Марта' });
+    const extra = await h.api(actor('manager'), 'POST', `/api/contractors/${cards.care.id}/offers`, { kind: 'goods', title: 'Бахіли сині', category: 'consumable', unit: 'пара', unitPrice: '2', sourceKind: 'call', sourceNote: 'Марта', checkedOn: today });
     assert.equal(extra.status, 201);
     await page.reload();
     const gone = block.locator('[data-offer]', { hasText: 'Бахіли сині' });
@@ -207,7 +207,7 @@ async function needAndComparison(h, { cards, stock }) {
     await page.locator('#needForm [type="submit"]').click();
     await page.locator('#needCompare', { hasText: 'Іскра Сервіс' }).waitFor();
     assert.ok((await words(page.locator('#needCompare'))).includes('Немає чинної ціни'));
-    const call = await h.api(root, 'POST', `/api/contractors/${cards.electrician.id}/offers`, { kind: 'service', title: 'Виклик електрика', category: 'repair', unit: 'виклик', unitPrice: '800', deliveryPrice: '0', leadTimeDays: 1, sourceKind: 'call', sourceNote: 'Синтетичний майстер' });
+    const call = await h.api(root, 'POST', `/api/contractors/${cards.electrician.id}/offers`, { kind: 'service', title: 'Виклик електрика', category: 'repair', unit: 'виклик', unitPrice: '800', deliveryPrice: '0', leadTimeDays: 1, sourceKind: 'call', sourceNote: 'Синтетичний майстер', checkedOn: today });
     assert.equal(call.status, 201);
     await page.locator('[data-priority="price"]').click();
     await page.locator('#needCompare .need-offer', { hasText: '800 ₴' }).waitFor();

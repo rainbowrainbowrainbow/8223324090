@@ -61,3 +61,26 @@ test('«Прибрано» is one button, busy while it saves, and gone when the
     assert.match(done, /Прибрано[\s\S]*Зал 1 · о 17:20 · Роман/);
     assert.doesNotMatch(done, /<button/);
 });
+
+test('a page that slept asks about its messages: a card may have come meanwhile', async t => {
+    const { JSDOM } = require('jsdom');
+    const dom = new JSDOM([11, 12, 13].map(id => `<div class="chat-message" data-message-id="${id}"><div class="chat-bubble-content">Слова ${id}</div></div>`).join('') + '<div class="chat-message" data-message-id="null"></div>');
+    t.after(() => dom.window.close());
+    const { document } = dom.window;
+    const asked = [];
+    let cards = [];
+    const service = require('../js/chat-record-cards').create({
+        window: dom.window, moment, grow: (_box, change) => change(), openSheet() {},
+        api: async (_method, path) => { asked.push(path.split('messages=')[1]); return { cards }; }
+    });
+    const settle = () => new Promise(done => setTimeout(done, 15));
+    const wake = async () => { dom.window.dispatchEvent(new dom.window.Event('ws:reconnected')); await settle(); };
+    await wake();
+    assert.deepEqual([asked, document.querySelectorAll('[data-record-card]').length], [['11,12,13'], 0], 'an ordinary message stays ordinary');
+    assert.equal(service.messageHtml({ id: 11, metadata: {} }), '', 'and gets no empty place when it is drawn again');
+    cards = [{ messageId: 12, kind: 'purchase_need', state: 'active', needs: [{ title: 'Капці', state: 'open', text: 'Записано' }] }];
+    await wake();
+    assert.match(document.querySelector('[data-message-id="12"] [data-record-card="12"]').textContent, /Капці\s*Записано/);
+    await wake();
+    assert.equal(document.querySelectorAll('[data-record-card]').length, 1, 'one card, however often the page wakes');
+});

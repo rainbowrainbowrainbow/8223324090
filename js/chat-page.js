@@ -918,7 +918,8 @@
         if (_chatActionError && !['GET', 'HEAD'].includes(String(method).toUpperCase())) {
             throw new Error(_chatActionError);
         }
-        var opts = { method: method, headers: _headers() };
+        // After «back» a browser takes answers from its memory without asking, and the chat would show yesterday's cards.
+        var opts = { method: method, headers: _headers(), cache: 'no-cache' };
         var epoch = _chatContextEpoch;
         var scope = _chatScopeKey();
         var session = typeof captureApiAuthSessionSnapshot === 'function' ? captureApiAuthSessionSnapshot() : null;

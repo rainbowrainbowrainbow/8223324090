@@ -202,7 +202,7 @@
         async function load() {
             timer = 0;
             if (loading) return;
-            var ids = Array.from(wanted).filter(function (id) { return boxesOf(id).length; }).slice(0, BATCH);
+            var ids = Array.from(wanted).filter(function (id) { return boxesOf(id).length || textOf(id); }).slice(0, BATCH);
             if (!ids.length) { wanted.clear(); return; }
             ids.forEach(function (id) { wanted.delete(id); });
             loading = true;
@@ -212,7 +212,9 @@
                 failures = 0;
                 var found = new Map(((data && data.cards) || []).map(function (view) { return [view.messageId, view]; }));
                 ids.forEach(function (id) {
+                    if (!found.has(id) && !cards.has(id)) return; // a message without a card
                     var state = stateOf(id);
+                    if (!boxesOf(id).length) attach(id);
                     if (state.busy) return;
                     if (found.has(id)) state.view = found.get(id);
                     else if (state.view) state.view = { kind: state.view.kind, state: 'closed' };
@@ -245,9 +247,11 @@
             paint(id);
         }
 
-        /** A booking number in a text gets its card a moment after the message. */
+        function textOf(id) { return doc.querySelector('.chat-message[data-message-id="' + id + '"] .chat-bubble-content'); }
+
+        /** A message may get its card later: a booking number in it is found, a manager writes down what has to be bought. */
         function attach(id) {
-            var text = doc.querySelector('.chat-message[data-message-id="' + id + '"] .chat-bubble-content');
+            var text = textOf(id);
             if (!text) return;
             var box = doc.createElement('div');
             box.className = 'chat-event-card';
@@ -259,11 +263,13 @@
             return Array.from(doc.querySelectorAll('[data-record-card]'), function (box) { return Number(box.dataset.recordCard); });
         }
 
+        /** Nobody told a page that slept. The newest messages without a card are asked about too: one may have come meanwhile. */
         function refresh() {
             failures = 0;
             clearTimeout(timer);
             timer = 0;
-            want(visibleIds());
+            var newest = Array.from(doc.querySelectorAll('.chat-message[data-message-id]'), function (message) { return Number(message.dataset.messageId); });
+            want(visibleIds().concat(newest.filter(Boolean).slice(-BATCH)));
         }
 
         win.addEventListener('ws:chat', function (event) {

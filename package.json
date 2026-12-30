@@ -24,6 +24,7 @@
     "test:integration:suppliers": "node scripts/run-isolated-postgres-tests.js suppliers",
     "test:browser:suppliers": "node scripts/run-isolated-postgres-tests.js suppliers-browser",
     "test:browser:procurement": "node scripts/run-isolated-postgres-tests.js procurement-browser",
+    "test:browser:supplier-chat": "node scripts/run-isolated-postgres-tests.js supplier-chat-browser",
     "test:integration:chat-guests": "node scripts/run-isolated-postgres-tests.js chat-guests",
     "test:integration:afisha-announcements": "node --test --test-concurrency=1 --test-force-exit tests/integration/afisha-announcement-postgres.test.js tests/integration/afisha-publication-postgres.test.js tests/integration/afisha-month-postgres.test.js",
     "test:browser:timeline-marketing": "node tests/browser/timeline-marketing-browser-smoke.js",

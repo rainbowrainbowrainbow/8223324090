@@ -136,5 +136,5 @@ The state of a need under its chat message is seen by everybody who reads that c
 
 - `npm run test:integration:suppliers` (disposable PostgreSQL); `npm run test:browser:suppliers` and `npm run test:browser:procurement` (real app
   and clicks, 320–1440, both themes); `tests/suppliers-page.test.js`, `tests/suppliers-compare.test.js`, `tests/procurement-needs-page.test.js`,
-  `tests/procurement-orders-page.test.js`, `tests/supplier-chat.test.js`. The whole way of the slippers by clicks: `tests/browser/supplier-chat-scenario.js`
-  (part of `test:browser:procurement`).
+  `tests/procurement-orders-page.test.js`, `tests/supplier-chat.test.js`. The whole way of the slippers by clicks, from the chat to the shelf:
+  `npm run test:browser:supplier-chat`.

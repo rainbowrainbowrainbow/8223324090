@@ -159,6 +159,7 @@ body.dark-mode .sup-dialog {
 .sup-price { flex: none; max-width: 45%; font-weight: 700; text-align: right; }
 .sup-price .sup-sub { display: block; }
 .sup-quote { padding-left: 12px; border-left: 3px solid var(--std-line); white-space: pre-line; overflow-wrap: anywhere; }
+#needFormSource { margin-bottom: 14px; }
 .sup-empty { color: var(--std-muted); }
 
 .sup-link {

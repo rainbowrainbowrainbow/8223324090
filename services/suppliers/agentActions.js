@@ -50,7 +50,9 @@ function readCategory(params) {
 const authorize = async ({ user, businessContext }) => moduleOpen(user, businessContext, 'warehouse') && sectionOpen(user, businessContext, 'contractors_procurement', 'POST');
 
 // Prices are in every answer, so whoever has no right to see sums gets none of them through an agent.
-const COMMON = { risk: 'ordinary', requires: { page: '/warehouse', actions: [MANAGE_RIGHT, MONEY_RIGHT] }, businesses: [DEFAULT_BUSINESS_CONTEXT], audience: 'task', authorize };
+const RIGHTS = Object.freeze({ page: '/warehouse', actions: Object.freeze([MANAGE_RIGHT, MONEY_RIGHT]) });
+// Sums and suppliers are in the answer of every action, so a report is read only by those who may see them.
+const COMMON = { risk: 'ordinary', requires: RIGHTS, reveals: RIGHTS, businesses: [DEFAULT_BUSINESS_CONTEXT], audience: 'task', authorize };
 
 /** «40 пар» counted as «40 шт» would be another order. */
 function assertUnit(item, unit) {

@@ -4,7 +4,7 @@
  */
 const router = require('express').Router();
 const { createHash } = require('node:crypto');
-const { pool } = require('../db');
+const { pool, generateBookingNumber } = require('../db');
 const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
 const { canUseAction, requireAction, requirePageCapability, pageCapabilityDecision } = require('../middleware/auth');
 const {
@@ -22,7 +22,6 @@ const {
     mapBookingRowWithVersion
 } = require('../services/booking');
 const { canonicalizeBookingRoomResource, timelineResourceAvailability } = require('../services/timelineResources');
-const { generateBookingNumber } = require('../db');
 const { insertHistory } = require('../services/historyLog');
 const {
     IDEMPOTENCY_KEY_CONFLICT,

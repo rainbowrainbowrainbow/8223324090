@@ -238,6 +238,25 @@ test('enabled Park membership catalogs match the registry while other legacy nam
     } finally { h.close(); }
 });
 
+test('purchases of a Park member open only by the flag of the server', async () => {
+    const h = await setup();
+    try {
+        const w = h.w;
+        const available = () => w.getLegacyBusinessSurfaceAvailability('contractors_procurement').available;
+        w.fixtureProfile.membershipMode = 'membership';
+        w.fixtureProfile.activeProfile = { legacySurfaces: { contractors_procurement: { available: true } } };
+        assert.equal(available(), true);
+        w.fixtureScope.mode = 'all';
+        assert.equal(available(), false);
+        w.fixtureScope.mode = 'single';
+        w.fixtureProfile.activeProfile.legacySurfaces.contractors_procurement.available = false;
+        assert.equal(available(), false);
+        w.fixtureProfile.activeProfile.legacySurfaces.contractors_procurement.available = true;
+        h.switch('dar');
+        assert.equal(available(), false);
+    } finally { h.close(); }
+});
+
 test('module and recovery-flag refresh invalidates old denials and stale responses without changing other surface access', async () => {
     const h = await setup();
     try {

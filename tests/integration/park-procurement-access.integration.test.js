@@ -1,0 +1,75 @@
+'use strict';
+
+// Contractors and purchases have no business of their own, so they belong to Park. They are open to members of Park only.
+// Who may do what: docs/access-decisions/ACCESS-2026-12-30-park-procurement-open.md
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
+
+const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true';
+
+test('contractors and purchases of Park', { skip: !enabled }, async t => {
+    const f = await createParkWorkFixture(['director', 'manager', 'admin', 'accountant', 'art_director', 'reception', 'animator']);
+    const { db, root, api } = f;
+    const [director, manager, admin, accountant, artDirector, reception, animator] = f.actors;
+    t.after(async () => { await db.end(); await require('../../db').pool.end(); });
+    const contractor = (await db.query("INSERT INTO contractors (name, phone) VALUES ('SYNTHETIC_CONTRACTOR', '+380000000901') RETURNING id")).rows[0].id;
+    const list = (await db.query("INSERT INTO procurement_lists (title, contractor_id) VALUES ('SYNTHETIC_PURCHASE', $1) RETURNING id", [contractor])).rows[0].id;
+    const READS = ['/api/contractors', `/api/contractors/${contractor}`, '/api/contractors/overview', '/api/procurement', `/api/procurement/${list}`];
+    const WRITES = [['PUT', `/api/contractors/${contractor}`, { name: 'CHANGED' }], ['POST', '/api/contractors', { name: 'ADDED' }], ['DELETE', `/api/contractors/${contractor}`],
+        ['PUT', `/api/procurement/${list}`, { title: 'CHANGED' }], ['POST', '/api/procurement', { title: 'ADDED', department: 'admin' }], ['DELETE', `/api/procurement/${list}`]];
+    const records = async () => (await db.query(`SELECT (SELECT json_agg(c ORDER BY id) FROM contractors c) AS contractors,
+        (SELECT json_agg(p ORDER BY id) FROM procurement_lists p) AS lists`)).rows[0];
+    const surface = async (person, context = 'event_genix') => {
+        const { data } = await api(person, 'GET', '/api/auth/business-profile', undefined, context);
+        const profile = data.businessProfile || data;
+        return { mode: profile.membershipMode, value: profile.businesses.find(item => item.key === context)?.legacySurfaces?.contractors_procurement };
+    };
+
+    await t.test('members of Park with the page and the right work with them', async () => {
+        for (const person of [root, director, manager, admin, accountant]) {
+            for (const path of READS) assert.equal((await api(person, 'GET', path)).status, 200, `${person.role} ${path}`);
+            assert.deepEqual(await surface(person), { mode: 'membership', value: { available: true, code: null } }, person.role);
+        }
+        const added = await api(manager, 'POST', '/api/contractors', { name: 'SYNTHETIC_ADDED' });
+        assert.equal(added.status, 200);
+        assert.equal((await api(manager, 'POST', '/api/procurement', { title: 'SYNTHETIC_ADDED', department: 'admin', plannedDate: '2032-03-14' })).status, 201);
+    });
+
+    const refused = async (person, label, context) => {
+        const before = await records();
+        for (const path of READS) {
+            const answer = await api(person, 'GET', path, undefined, context);
+            assert.equal(answer.status, 403, `${label} GET ${path}`);
+            assert.ok(!JSON.stringify(answer.data).includes('SYNTHETIC'), label);
+        }
+        for (const [method, path, body] of WRITES) assert.equal((await api(person, method, path, body, context)).status, 403, `${label} ${method} ${path}`);
+        assert.deepEqual(await records(), before, label + ': nothing changed');
+    };
+
+    await t.test('without the page or the right the answer is a refusal', async () => {
+        for (const person of [artDirector, reception, animator]) {
+            await refused(person, person.role);
+            assert.equal((await surface(person)).value.available, false, person.role);
+        }
+    });
+
+    await t.test('another business and several businesses at once get nothing, even the owner', async () => {
+        await refused(root, 'owner in another business', 'dar');
+        const { rows: [org] } = await db.query('SELECT organization_id FROM businesses WHERE id = $1', [f.dar.id]);
+        await db.query(`INSERT INTO business_memberships (organization_id, business_id, user_id, role) VALUES ($1, $2, $3, 'director')`, [org.organization_id, f.dar.id, director.id]);
+        await refused(director, 'director of both, the other one selected', 'dar');
+        assert.equal((await surface(director, 'dar')).value.available, false);
+        for (const query of ['?businessScope=all', '?businessScope=multi&businessContexts=event_genix,dar']) {
+            for (const path of ['/api/contractors', '/api/procurement']) assert.equal((await api(director, 'GET', path + query)).status, 403, path + query);
+        }
+        assert.equal((await api(director, 'GET', '/api/contractors')).status, 200, 'Park is still open to the same person');
+    });
+
+    await t.test('a page or a membership taken away closes them at once', async () => {
+        await db.query("UPDATE business_memberships SET page_denylist = ARRAY['/warehouse'] WHERE user_id = $1 AND business_id = $2", [manager.id, f.park.id]);
+        await refused(manager, 'the page is denied');
+        await db.query('UPDATE business_memberships SET business_id = $2 WHERE user_id = $1', [admin.id, f.dar.id]);
+        await refused(admin, 'works in another business now');
+    });
+});

@@ -4,7 +4,8 @@ const { BUSINESS_SCOPE_SINGLE, DEFAULT_BUSINESS_CONTEXT, resolveBusinessScope } 
 const { resolveCapability } = require('./accountAccessPolicy');
 const { userBusinessModuleState } = require('./businessModuleRegistry');
 
-const SURFACE_PAGES = Object.freeze({ certificates: ['/certificates', '/certificates/new', '/certificates/batch', '/certificates/check'], art: ['/art'], chat: ['/chat'] });
+const SURFACE_PAGES = Object.freeze({ certificates: ['/certificates', '/certificates/new', '/certificates/batch', '/certificates/check'], art: ['/art'], chat: ['/chat'],
+    contractors_procurement: ['/warehouse'] });
 
 // The authorized recovery keeps these existing namespaces exclusive to Park.
 // Fresh server-resolved membership identity remains mandatory; it never enables
@@ -49,6 +50,7 @@ function canUseParkLegacySurface(req, surface, scope = resolveBusinessScope(req)
         && resolveCapability(req.user, '/chat', { type: 'page' }).allowed;
     const path = String(req.path || '/').toLowerCase().replace(/\/$/, '') || '/';
     const page = surface === 'art' ? '/art'
+        : surface === 'contractors_procurement' ? '/warehouse'
         : method === 'POST' && path === '/' ? '/certificates/new'
             : method === 'POST' && path === '/batch' ? '/certificates/batch'
                 : (['GET', 'HEAD'].includes(method) && path.startsWith('/code/'))

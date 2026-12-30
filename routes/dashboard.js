@@ -1010,7 +1010,9 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                            t.task_mode, t.task_kind, t.visibility, t.workflow_state, t.focus_rank,
                            ${dashboardTaskTimingSelect('t')},
                            u.name AS owner_name, u.username AS owner_username,
-                           ${TASK_SUBSTITUTION_SELECT}
+                           ${TASK_SUBSTITUTION_SELECT},
+                           COUNT(*) OVER()::int AS list_total,
+                           COUNT(*) FILTER (WHERE ${taskKpiCanonicalOverdueSql('t')}) OVER()::int AS list_overdue
                     FROM tasks t
                     LEFT JOIN users u ON u.id = t.owner_user_id
                     WHERE ${dashboardActionableTaskSql('t')}
@@ -1022,8 +1024,10 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                         ${taskKpiWorkloadDateSql('t')} ASC NULLS LAST
                     LIMIT 10
                 `, params);
-                const tasks = taskWidgetPayload(result.rows).map(row => dashboardFocusTask(row, getKyivDateStr()));
-                data = { tasks, intelligence: buildTaskOperationsSummary(tasks) };
+                const tasks = taskWidgetPayload(result.rows.map(({ list_total: _total, list_overdue: _overdue, ...row }) => row))
+                    .map(row => dashboardFocusTask(row, getKyivDateStr()));
+                // The list is capped at 10; the totals count the same tasks without the cap.
+                data = { tasks, total: result.rows[0]?.list_total ?? tasks.length, overdueCount: result.rows[0]?.list_overdue ?? 0, intelligence: buildTaskOperationsSummary(tasks) };
                 break;
             }
 
@@ -1309,7 +1313,7 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                 const [absences, pendingLeaves, birthdays] = await Promise.all([
                     dashboardSource(meta, 'absent', `SELECT s.name, ss.status FROM staff_schedule ss JOIN staff s ON s.id = ss.staff_id
                         WHERE ss.date = $1 AND ss.status IN ('sick','vacation') AND s.is_active = true ${absenceScope} ORDER BY s.name`, absenceParams),
-                    staffAccess.available ? dashboardSource(meta, 'pendingLeaves', `SELECT lr.id, s.name, lr.type, lr.date_from, lr.date_to FROM leave_requests lr
+                    staffAccess.available ? dashboardSource(meta, 'pendingLeaves', `SELECT lr.id, s.name, lr.type, lr.date_from, lr.date_to, COUNT(*) OVER()::int AS total FROM leave_requests lr
                         JOIN staff s ON s.id = lr.staff_id WHERE lr.status = 'pending' ORDER BY lr.created_at DESC LIMIT 5`) : dashboardUnavailableSource(meta, 'pendingLeaves', staffAccess),
                     staffAccess.available ? dashboardSource(meta, 'birthdays', `SELECT name, birth_date FROM staff WHERE is_active = true AND birth_date IS NOT NULL
                         AND to_char(birth_date::date, 'MM-DD') IN (

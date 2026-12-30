@@ -23,6 +23,11 @@ const card = type => `.pz-screen:not([inert]) .pz-piece[data-card="${type}"]`;
 const onScreen = page => page.$$eval('.pz-screen:not([inert]) .pz-piece', pieces => pieces.map(piece => piece.dataset.card));
 const focused = page => page.evaluate(() => document.activeElement.dataset.key || document.activeElement.tagName);
 const settled = page => page.waitForFunction(() => document.querySelector('.pz-screen:not([inert]) .pz-piece, .pz-empty') && !document.querySelector('.pz-screen:not([inert]) .pz-piece[data-state="loading"]'));
+/** Opens arranging and waits until the pieces have slid to their places: a click on a moving one may miss it. */
+const arrange = async page => {
+    await page.click(key('edit'));
+    await page.waitForFunction(() => document.querySelector('.is-editing') && ![...document.querySelectorAll('.pz-piece')].some(piece => piece.getAnimations().length));
+};
 const saved = crm => Object.fromEntries((crm.sets[0]?.pages || []).map(page => [page.id, page.cards.map(item => item.type)]));
 const until = async (what, check) => {
     for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -77,7 +82,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
 
         test('on a phone the way back is in «Сторінки»', async t => {
             const { page, crm } = await open(t, { gadget: 'phone' });
-            await page.click(key('edit'));
+            await arrange(page);
             await page.click(key('pages'));
             await page.click(key('sheet-classic'));
             await page.waitForSelector('#dashboardPuzzleButton', { state: 'visible' });
@@ -207,7 +212,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
 
         test('a mouse drags a card to a place and through the edge to another page', async t => {
             const { page, crm } = await open(t);
-            await page.click(key('edit'));
+            await arrange(page);
             const drag = async (from, to) => {
                 const [a, b] = [await page.locator(card(from)).boundingBox(), typeof to === 'string' ? await page.locator(card(to)).boundingBox() : to];
                 await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
@@ -243,7 +248,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
 
         test('a finger drags by the dots, the rest of the piece turns the screen', { skip: engine === 'chromium' ? false : 'only Chromium can send a real touch' }, async t => {
             const { context, page, crm } = await open(t, { gadget: 'phone', calm: true });
-            await page.click(key('edit'));
+            await arrange(page);
             const hand = await context.newCDPSession(page);
             const touch = (type, x, y) => hand.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
             const middle = async selector => {
@@ -271,7 +276,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             const { page, crm } = await open(t, { role: 'animator', gadget: 'phone' });
             const may = crm.answer('GET', new URL('https://crm.test/api/dashboard/pages'))[1];
             const has = new Set(may.pages[0].cards.map(item => item.type));
-            await page.click(key('edit'));
+            await arrange(page);
             await page.click(key('add'));
             const offered = await page.$$eval('[data-do="take"]', buttons => buttons.map(button => button.dataset.value));
             assert.ok(offered.length);
@@ -290,7 +295,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await page.reload();
             await until('the saved set is shown', async () => (await tabs())[0] === 'Мій ранок');
 
-            await page.click(key('edit'));
+            await arrange(page);
             await page.click(key('pages'));
             await page.click(key('page-add'));
             await page.keyboard.type('Свята');
@@ -305,7 +310,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await page.click(key('finish'));
             await until('the pages are saved', () => crm.sets.length === 2);
 
-            await page.click(key('edit'));
+            await arrange(page);
             await page.click(key('pages'));
             await page.click('[data-do="version"]');
             assert.deepEqual(await tabs(), ['Мій ранок', 'Команда']);
@@ -352,7 +357,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await page.waitForSelector('.pz-notice >> text=Немає інтернету');
             assert.match(await page.locator(card('tasks')).innerText(), /7/);
             crm.fail = { save: 0, pages: 0 };
-            await page.click(key('edit'));
+            await arrange(page);
             await page.click(key('pick:overview:tasks'));
             await page.click(key('remove'));
             await page.click(key('finish'));
@@ -370,7 +375,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             test(`changed on two devices: «${words}»`, async t => {
                 const { page, crm } = await open(t);
                 const start = crm.answer('GET', new URL('https://crm.test/api/dashboard/pages'))[1].pages;
-                await page.click(key('edit'));
+                await arrange(page);
                 await page.focus(key('pick:overview:tasks'));
                 await page.keyboard.press('Delete');
                 crm.save([{ ...start[0], cards: start[0].cards.slice(0, 3) }], 'phone');
@@ -409,7 +414,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             const { page } = await open(t, { gadget: 'phone' });
             const rows = () => page.$eval('.pz-screens', box => box.style.getPropertyValue('--pz-rows'));
             const before = await rows();
-            await page.click(key('edit'));
+            await arrange(page);
             await page.click(key('pages'));
             await page.setViewportSize({ width: 390, height: 460 });
             await page.waitForTimeout(150);
@@ -422,7 +427,7 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
         test('every control has a name and a place for a finger', async t => {
             for (const gadget of ['phone', 'pc']) {
                 const { page } = await open(t, { gadget });
-                await page.click(key('edit'));
+                await arrange(page);
                 await page.click(key('pick:overview:tasks'));
                 const small = await page.$$eval('#dashboardPuzzle :is(button, a, input)', controls => controls.filter(control => control.offsetParent && !control.closest('[inert]')).flatMap(control => {
                     const { width, height } = control.getBoundingClientRect();

@@ -257,7 +257,7 @@ const DashboardPuzzle = (() => {
         if (!isShown() || drag || part('sheet').open) return;
         const card = anchor();
         if (measure()) draw({ card });
-        else pieces().forEach(fit);
+        fit(pieces());
     }
 
     /** Reads the free space; returns true when the grid has changed. The tools of arranging do not count. */
@@ -345,47 +345,57 @@ const DashboardPuzzle = (() => {
         const answer = DW.compact.read(type);
         piece.dataset.state = answer.state;
         piece.setAttribute('aria-busy', String(answer.state === 'loading'));
-        if (put(piece.firstElementChild, headMarkup(type, page, shape, answer) + bodyMarkup(type, page, shape, answer))) fit(piece);
+        if (put(piece.firstElementChild, headMarkup(type, page, shape, answer) + bodyMarkup(type, page, shape, answer))) fitSoon(piece);
     }
 
+    let unfit = new Set();
     const isCut = words => words.scrollHeight > words.clientHeight + 2 || words.scrollWidth > words.clientWidth + 1;
 
+    /** All changed pieces are measured together, just before they are seen: a size read after every change costs a slow phone a second. */
+    function fitSoon(piece) {
+        if (!unfit.size) requestAnimationFrame(() => fit([...unfit].filter(item => item.isConnected)));
+        unfit.add(piece);
+    }
+
     /** Whole words and whole rows only. Where a word does not fit, the piece gets the tight look: smaller letters, a note under its row. */
-    function fit(piece) {
-        const number = piece.querySelector('.pz-number b');
-        if (number) {
-            number.style.fontSize = '';
-            const part = number.clientWidth / number.scrollWidth;
-            if (part < 1) number.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(number).fontSize) * part)}px`;
-        }
-        piece.classList.remove('is-tight');
-        fitRows(piece);
-        if (![...piece.querySelectorAll('.pz-title, .pz-row-title, .pz-number span')].some(isCut)) return;
-        piece.classList.add('is-tight');
-        fitRows(piece);
+    function fit(list) {
+        unfit = new Set();
+        const numbers = list.map(piece => piece.querySelector('.pz-number b')).filter(Boolean);
+        numbers.forEach(number => { number.style.fontSize = ''; });
+        list.forEach(piece => piece.classList.remove('is-tight'));
+        const sizes = numbers.map(number => (number.scrollWidth > number.clientWidth
+            ? `${Math.floor(parseFloat(getComputedStyle(number).fontSize) * number.clientWidth / number.scrollWidth)}px` : ''));
+        numbers.forEach((number, place) => { number.style.fontSize = sizes[place]; });
+        fitRows(list);
+        const tight = list.filter(piece => [...piece.querySelectorAll('.pz-title, .pz-row-title, .pz-number span')].some(isCut));
+        tight.forEach(piece => piece.classList.add('is-tight'));
+        if (tight.length) fitRows(tight);
     }
 
     /** A narrow block says its time or nothing, rows without a place are counted by the title. */
-    function fitRows(piece) {
-        for (const words of piece.querySelectorAll('.pz-lines i > span')) {
-            for (const text of [words.dataset.name, words.dataset.time, '']) {
-                words.textContent = text;
-                if (words.scrollWidth <= words.clientWidth) break;
-            }
+    function fitRows(list) {
+        let blocks = list.flatMap(piece => [...piece.querySelectorAll('.pz-lines i > span')]);
+        for (const words of ['name', 'time', 'nothing']) {
+            blocks.forEach(block => { block.textContent = block.dataset[words] || ''; });
+            blocks = blocks.filter(block => block.scrollWidth > block.clientWidth);
         }
-        const box = piece.querySelector('[data-fit]');
-        const more = piece.querySelector('.pz-more');
-        if (!box || !more) return;
-        const look = getComputedStyle(box);
-        const side = Number(look.getPropertyValue('--pz-side')) || 1;
-        const room = Math.floor((box.getBoundingClientRect().height + 0.5) / parseFloat(look.getPropertyValue('--pz-line')));
-        const keep = count => [...box.children].forEach((row, place) => { row.hidden = place >= count; });
-        let lines = Math.max(piece.dataset.shape === 'm' ? 0 : 1, room) * side;
-        keep(lines);
-        while (lines > side && box.scrollHeight > box.clientHeight + 1) keep(lines -= side); // a row may be higher than the lowest one
-        const rest = lines && box.dataset.total ? box.dataset.total - Math.min(lines, box.children.length) : 0;
-        more.hidden = rest < 1;
-        more.textContent = `ще ${rest}`;
+        const lists = list.map(piece => ({ box: piece.querySelector('[data-fit]'), more: piece.querySelector('.pz-more'), least: piece.dataset.shape === 'm' ? 0 : 1 }))
+            .filter(({ box, more }) => box && more);
+        for (const item of lists) {
+            const look = getComputedStyle(item.box);
+            item.side = Number(look.getPropertyValue('--pz-side')) || 1;
+            item.lines = Math.max(item.least, Math.floor((item.box.getBoundingClientRect().height + 0.5) / parseFloat(look.getPropertyValue('--pz-line')))) * item.side;
+        }
+        for (let long = lists; long.length;) {
+            long.forEach(({ box, lines }) => [...box.children].forEach((row, place) => { row.hidden = place >= lines; }));
+            long = long.filter(({ box, lines, side }) => lines > side && box.scrollHeight > box.clientHeight + 1); // a row may be higher than the lowest one
+            long.forEach(item => { item.lines -= item.side; });
+        }
+        for (const { box, more, lines } of lists) {
+            const rest = lines && box.dataset.total ? box.dataset.total - Math.min(lines, box.children.length) : 0;
+            more.hidden = rest < 1;
+            more.textContent = `ще ${rest}`;
+        }
     }
 
     function headMarkup(type, page, shape, { state: answered, icon: sign, model, stale, time }) {

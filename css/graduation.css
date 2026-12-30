@@ -2174,6 +2174,45 @@ main.page-std .grad-page .grad-tabs .grad-tab.active { color: #08654f; backgroun
 .grad-overview-grid dl div { display:flex; padding-block: 7px; justify-content:space-between; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--gray-200); }
 .grad-overview-grid dd { font-weight: 800; }
 
+
+.grad-page .grad-field input[type="date"] { width: 168px; }
+.grad-page .grad-field input[type="time"] { width: 124px; }
+.grad-page .grad-category-items { padding-right: 4px; }
+
+/* One quote from saving to booking. */
+.grad-page [hidden], .grad-booking-dialog [hidden] { display: none !important; }
+.grad-quote-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--gray-800); }
+.grad-quote-state .grad-btn { width: auto; margin-left: auto; }
+.grad-quote-badge { padding: 4px 9px; border-radius: 8px; background: var(--gray-100); color: var(--gray-700); font-size: 14px; font-weight: 700; }
+.grad-quote-message, .grad-price-notice { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid var(--gray-300); border-radius: 12px; background: var(--gray-50); color: var(--gray-800); font-size: 14px; overflow-wrap: anywhere; }
+.grad-quote-message p, .grad-price-notice p { margin: 0; }
+.grad-quote-message.grad-quote-problem { border: 2px solid var(--danger); }
+.grad-customer-linked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; color: var(--gray-800); overflow-wrap: anywhere; }
+.grad-customer-linked .grad-btn { width: auto; }
+.grad-notes { width: 100%; box-sizing: border-box; min-height: 64px; padding: 8px 12px; border: 1px solid var(--gray-300); border-radius: 8px; background: var(--white); color: var(--gray-900); font: inherit; font-size: 16px; resize: vertical; }
+.grad-page .grad-customer-option { width: 100%; min-height: 44px; gap: 10px; border: 0; border-bottom: 1px solid var(--gray-100); background: none; font: inherit; text-align: left; overflow-wrap: anywhere; }
+.grad-page a.grad-btn, .grad-booking-dialog a.grad-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; text-align: center; text-decoration: none; }
+.grad-page .grad-btn:disabled, .grad-booking-dialog .grad-btn:disabled { opacity: .6; cursor: default; }
+.grad-quote-pair .grad-quote-actions { flex-wrap: wrap; }
+.grad-quote-pair .grad-quote-info { flex-wrap: wrap; }
+.grad-quote-status select { max-width: 100%; min-height: 44px; padding: 6px 10px; border: 1px solid var(--gray-300); border-radius: 8px; background: var(--white); color: var(--gray-800); font: inherit; font-size: 16px; }
+
+.grad-booking-dialog { box-sizing: border-box; width: min(590px, 95vw); max-height: 92dvh; margin: auto; padding: 20px; overflow: auto; border: 1px solid var(--gray-300); border-radius: 18px; background: var(--white); color: var(--gray-800); font-size: 16px; line-height: 1.4; box-shadow: var(--shadow-xl); }
+.grad-booking-dialog::backdrop { background: rgba(7, 28, 40, .55); }
+.grad-booking-dialog form { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.grad-booking-dialog h2 { margin: 0; padding: 14px 18px; border-radius: 12px; background: #113e35; color: #fff; }
+.grad-booking-dialog p { margin: 0; }
+.grad-booking-when, .grad-booking-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.grad-booking-dialog label { min-width: 0; font-weight: 700; }
+.grad-booking-dialog :is(input, select) { display: block; box-sizing: border-box; max-width: 100%; min-height: 44px; margin-top: 4px; padding: 7px 10px; border: 1px solid #789589; border-radius: 8px; background: var(--white); color: var(--gray-900); font: inherit; font-weight: 400; }
+.grad-booking-dialog select { width: 100%; }
+.grad-booking-dialog .grad-booking-past { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.grad-booking-dialog .grad-booking-past input { flex: none; width: 24px; min-height: 24px; margin: 0; }
+.grad-booking-dialog .grad-btn-primary { background: #05664c; color: #fff; }
+.grad-booking-dialog .grad-btn { width: auto; }
+.grad-booking-dialog [data-issue]:not(:empty) { padding: 12px; border: 2px solid var(--danger); border-radius: 12px; }
+.grad-booking-dialog :is(input, select, button, a):focus-visible { outline: 3px solid #b58029; outline-offset: 2px; }
+
 @media (min-width: 681px) and (max-width: 1024px) {
     main.page-std .grad-page .grad-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); mask-image: none; -webkit-mask-image: none; }
     main.page-std .grad-page .grad-tabs::after { display: none; }

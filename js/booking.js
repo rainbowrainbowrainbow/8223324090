@@ -7551,6 +7551,8 @@ function bookingDetailModalTitle(booking = {}, fallback = 'Бронювання'
             || fallback;
     }
 
+    // A graduation is saved with its full name in both fields: say it once.
+    if (label && label === programName) return programName;
     return [label || programCode, programName].filter(Boolean).join(': ') || fallback;
 }
 

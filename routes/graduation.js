@@ -207,7 +207,7 @@ function graduationBookingConversionStatus(businessContext = DEFAULT_BUSINESS_CO
         supported: false,
         businessContext: entry.key,
         code: GRADUATION_BOOKING_CONTEXT_UNSUPPORTED,
-        error: 'Graduation booking conversion is available only for Event Genix until resource mapping is configured for this business'
+        error: 'Забронювати випускний із кошика поки можна лише в парку: для цієї компанії ще не налаштовано кімнати.'
     };
 }
 
@@ -298,6 +298,8 @@ class GraduationRefusal extends Error {
         super(error);
         this.status = status;
         this.body = { success: false, code, error, ...extra };
+        // Pages read `details`: the field to correct is there as well.
+        if (extra.field) this.body.details = { ...extra.details, field: extra.field };
     }
 }
 
@@ -768,7 +770,7 @@ async function requireGraduationPackageReference(packageId, businessContext, res
     if (result.rows.length > 0) return true;
     res.status(400).json({
         success: false,
-        error: 'Package is not available in this business context',
+        error: 'Цього пакета немає в каталозі компанії. Виберіть інший пакет.',
         code: 'graduation_package_context_mismatch'
     });
     return false;
@@ -788,7 +790,7 @@ async function requireGraduationServiceReferences(selectedServices, businessCont
     if (missing.length === 0) return true;
     res.status(400).json({
         success: false,
-        error: 'One or more services are not available in this business context',
+        error: 'Деяких послуг кошика немає в каталозі компанії. Приберіть їх і збережіть ще раз.',
         code: 'graduation_service_context_mismatch',
         details: { serviceIds: missing }
     });
@@ -1234,7 +1236,7 @@ router.post('/quotes', requireGraduationWork, requireAction('view_revenue'), asy
         const businessContext = graduationBusinessContext(req);
         const body = req.body || {};
         const issue = quoteInputIssue(body, true);
-        if (issue) return res.status(400).json({ success: false, field: issue[0], error: issue[1] });
+        if (issue) throw new GraduationRefusal(400, 'graduation_quote_invalid', issue[1], { field: issue[0] });
         const receipt = graduationQuoteReceipt(req, businessContext);
         if (!await requireGraduationQuoteReferences(body, businessContext, res)) return;
 
@@ -1351,7 +1353,7 @@ router.put('/quotes/:id', requireGraduationWork, requireQuoteRevenueForFinancial
 
         const b = req.body || {};
         const issue = quoteInputIssue(b);
-        if (issue) return res.status(400).json({ success: false, field: issue[0], error: issue[1] });
+        if (issue) throw new GraduationRefusal(400, 'graduation_quote_invalid', issue[1], { field: issue[0] });
         // The saved customer may have been archived since: only a newly chosen one must be active.
         const { customerId, customer_id: legacyCustomerId, ...references } = b;
         const chosenCustomer = customerId || legacyCustomerId || null;

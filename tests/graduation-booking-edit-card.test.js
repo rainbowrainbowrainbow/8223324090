@@ -53,3 +53,15 @@ test('card rejects unrelated fields, wrong context, inactive booking and incompl
     assert.equal(prepare({ ...fixture(), category: 'custom' }, { notes: 'new' }).status, 409);
     assert.equal(prepare({ ...fixture(), status: 'cancelled' }, { notes: 'new' }).status, 409);
 });
+test('the booking card names a graduation once and keeps the code of other programs', () => {
+    const code = fs.readFileSync(path.join(__dirname, '../js/booking.js'), 'utf8').replace(/\r\n/g, '\n');
+    const start = code.indexOf('function bookingDetailModalTitle(');
+    const title = vm.runInNewContext(`${code.slice(start, code.indexOf('\n}\n', start) + 2)}\nbookingDetailModalTitle`,
+        { shouldHideBookingWorkspaceScenarioDetail: () => false });
+    const name = 'Випускний: Найкращий діджей';
+    assert.equal(title({ label: name, programName: name }), name);
+    assert.equal(title({ label: null, programName: name }), name);
+    assert.equal(title({ label: 'КВ1(60)', programName: 'Квест' }), 'КВ1(60): Квест');
+    assert.equal(title({ programCode: 'АН', programName: 'Анімація' }), 'АН: Анімація');
+    assert.equal(title({}), 'Бронювання');
+});

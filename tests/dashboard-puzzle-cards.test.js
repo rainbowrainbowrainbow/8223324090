@@ -40,6 +40,7 @@ function openWindow({ answers = {}, allowed = () => true, business = 'event_geni
 const describe = (type, payload, others, options) => plain(openWindow(options).DashboardWidgets.compact.describe(type, payload, others));
 const said = model => [model.value, model.caption, model.tone, model.href];
 const lines = model => model.rows.map(row => [row.title, row.note].filter(Boolean).join(' · '));
+const spaced = text => text.replace(/\s/g, ' '); // sums are written with a no-break space
 
 const task = (id, title, extra = {}) => ({ id, title, status: 'todo', priority: 'medium', business_context: 'event_genix', effectiveDate: DATE, dueState: 'today', is_overdue: false, ...extra });
 
@@ -194,6 +195,31 @@ test('money only with its right, and only what the source says', () => {
     assert.deepEqual([finance.caption, finance.href, lines(finance)], ['за цінами підтверджених бронювань', '/finance', ['Бронювань сьогодні · 6']]);
     assert.doesNotMatch(JSON.stringify(describe('finance_today', { bookingValue: 100, expenses: 7777, bookings: 1 })), /7777|прибут|зароб/i);
     assert.equal(describe('finance_today', { bookingValue: 100 }, {}, { allowed: key => key !== '/finance' }).href, '', 'a number may be seen without the page behind it');
+
+    // Held, ahead and received are three sums of their own; a missing one says why and is never zero.
+    const ready = { held: 'ready', received: 'ready' };
+    const today = (day, extra = {}) => describe('finance_today', { bookingValue: 48250, bookings: 6, day, ...extra });
+    const parts = { held: { total: 31400, count: 3 }, ahead: { total: 16850, count: 3 }, received: { total: 27088.4, count: 5 }, sourceStates: ready };
+    const whole = today(parts);
+    assert.deepEqual([spaced(whole.value), whole.caption, lines(whole).map(spaced)], ['31 400 ₴', 'вже проведено, 3 свята', ['Ще попереду · 16 850 ₴', 'Отримано грошей · 27 088,40 ₴', 'Бронювань сьогодні · 6']]);
+    const morning = today({ ...parts, held: { total: 0, count: 0 }, received: { total: -1200, count: 0 } });
+    assert.deepEqual([spaced(morning.value), morning.caption, spaced(lines(morning)[1])], ['0 ₴', 'вже проведено', 'Отримано грошей · −1 200 ₴'], 'refunds may outweigh payments');
+    const failed = today({ held: null, ahead: null, received: null, sourceStates: { held: 'error', received: 'error' } });
+    assert.deepEqual([spaced(failed.value), failed.caption, lines(failed).slice(0, 3), failed.rows[0].tone], ['48 250 ₴', 'за цінами підтверджених бронювань',
+        ['Вже проведено · не вдалося оновити', 'Ще попереду · не вдалося оновити', 'Отримано грошей · не вдалося оновити'], 'warning']);
+    const limited = today({ held: null, ahead: null, received: null, sourceStates: { held: 'not_applicable', received: 'not_applicable' } });
+    assert.deepEqual(lines(limited).slice(0, 3), ['Вже проведено · недоступно', 'Ще попереду · недоступно', 'Отримано грошей · недоступно']);
+
+    const totals = [21300, 0, 18750, 36200, 74900, 96150, 48250];
+    const days = totals.map((total, day) => ({ date: `2026-12-${10 + day}`, total }));
+    const week = describe('director_pnl', { week: { bookingValue: 214300 }, month: { bookingValue: 612480 }, daily: { days, sourceStates: { days: 'ready' } } });
+    assert.deepEqual([week.chart.kind, week.chart.bars.map(bar => bar.mark), week.chart.bars[6].today], ['bars', ['', '', '', '', '', '96,2', '48,3'], true], 'the highest day and today are named');
+    assert.match(spaced(week.chart.bars[5].text), /^\S+, 15 груд\.: 96 150 ₴$/);
+    assert.equal(week.chart.bars[5].part, 1);
+    const quiet = describe('director_pnl', { week: { bookingValue: 0 }, daily: { days: days.map(day => ({ ...day, total: 0 })), sourceStates: { days: 'ready' } } });
+    assert.deepEqual([spaced(quiet.value), quiet.chart.bars.map(bar => bar.part), quiet.chart.bars.map(bar => bar.mark).join('')], ['0 ₴', Array(7).fill(0), '0']);
+    const without = describe('director_pnl', { week: { bookingValue: 5 }, daily: { days: null, sourceStates: { days: 'error' } } });
+    assert.deepEqual([without.chart, lines(without)[1]], [null, 'По днях · не вдалося оновити']);
 
     const stats = { bookingsToday: 5, unconfirmedBookings: 0, activeTasks: 3, overdueTasks: 1, coldLeads: 0, revenueToday: 98765, links: { bookingsToday: '/' } };
     assert.match(JSON.stringify(describe('quick_stats', stats)), /98\s765/);

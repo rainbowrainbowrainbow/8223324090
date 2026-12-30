@@ -442,10 +442,12 @@ function findCuts() {
         const parts = [...content.children].map(box).filter(part => part.height);
         if (parts.some(part => part.bottom > own.bottom + 1 || part.right > own.right + 1)) say('a part leaves the piece');
         if (parts.some((part, index) => index && part.top < parts[index - 1].bottom - 1.5)) say('parts lie on each other');
-        for (const text of content.querySelectorAll('.pz-title, .pz-number *, .pz-row-title, .pz-rows small, .pz-week *, .pz-stages span, .pz-lines b, .pz-lines i span, .pz-message *')) {
+        for (const text of content.querySelectorAll('.pz-title, .pz-number *, .pz-row-title, .pz-rows small, .pz-week *, .pz-unit, .pz-bars [aria-hidden], .pz-stages span, .pz-lines b, .pz-lines i span, .pz-message *')) {
             if (!text.getClientRects().length || getComputedStyle(text).display === 'inline') continue;
             if (text.scrollWidth > text.clientWidth + 1 || text.scrollHeight > text.clientHeight + 2) say(`«${text.textContent.trim()}» is cut`);
         }
+        const bars = [...content.querySelectorAll('.pz-bars i')].map(bar => box(bar).height);
+        if (bars.length && Math.max(...bars) < 18) say('the bars are too low to compare');
         for (const list of content.querySelectorAll('[data-fit]')) {
             if ([...list.children].some(row => !row.hidden && box(row).bottom > box(list).bottom + 1)) say('a row is cut');
         }

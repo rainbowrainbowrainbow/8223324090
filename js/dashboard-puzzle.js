@@ -406,6 +406,7 @@ const DashboardPuzzle = (() => {
             return `<div class="pz-steps" role="img" aria-label="${esc(label)}">${Array.from({ length: marks }, (_, place) => `<i${place < Math.round(done / total * marks) ? ' class="is-done"' : ''}></i>`).join('')}</div>`;
         },
         week: ({ days }) => `<ol class="pz-week">${days.map(item => `<li class="${item.works ? 'is-work' : ''}${item.today ? ' is-today' : ''}"><b>${esc(item.label)}</b><span>${esc(item.text)}</span></li>`).join('')}</ol>`,
+        bars: ({ unit, bars }) => `<p class="pz-unit">${esc(unit)}</p><ol class="pz-bars">${bars.map(bar => `<li class="${bar.today ? 'is-today' : ''}" title="${esc(bar.text)}"><b aria-hidden="true">${esc(bar.mark)}</b><i style="--pz-part:${bar.part.toFixed(3)}"></i><span aria-hidden="true">${esc(bar.label)}</span><span class="dashboard-sr-only">${esc(bar.text)}</span></li>`).join('')}</ol>`,
         stages({ stages }) {
             const most = Math.max(...stages.map(stage => stage.value));
             return `<ul class="pz-stages" data-fit>${stages.map(stage => `<li><span>${esc(stage.label)}</span><i><u style="width:${(stage.value / most * 100).toFixed(1)}%"></u></i><b>${stage.value}</b></li>`).join('')}</ul>`;
@@ -427,7 +428,7 @@ const DashboardPuzzle = (() => {
         const [small, line, wide] = [shape === 's', shape === 'm', shape === 'x'];
         const numberWith = (words, tone, brief) => `<p class="pz-number${brief ? ' has-brief' : ''}"><b style="--pz-length:${model.value.length}">${esc(model.value)}</b><span${tone ? ` class="is-${tone}"` : ''}>${esc(words)}</span>${brief ? `<small>${esc(brief)}</small>` : ''}</p>`;
         if (model.empty) return small ? numberWith('поки немає') : `<div class="pz-message is-empty">${icon('check', 24)}<span>${esc(model.empty)}</span></div>`;
-        const number = numberWith((small && model.brief) || model.caption, model.tone, line && model.brief);
+        const number = numberWith((small && model.brief) || model.caption, model.tone, (line || model.chart?.kind === 'bars') && model.brief);
         if (small) return number;
         const { chart, total } = model;
         const rows = rowsMarkup(line ? model.rows.slice(0, 1) : model.rows, total);
@@ -435,6 +436,7 @@ const DashboardPuzzle = (() => {
         if (chart?.kind === 'week') return number + (line ? '' : rows) + CHARTS.week(chart);
         if (line || !chart) return number + rows;
         if (chart.kind === 'lanes') return (wide ? '' : number) + CHARTS.lanes(chart, wide);
+        if (chart.kind === 'bars') return `${number}<ul class="pz-rows is-one is-line">${model.rows.map(rowMarkup).join('')}</ul>${CHARTS.bars(chart)}`;
         return number + CHARTS.stages(chart) + (chart.silent ? `<ul class="pz-rows is-one">${rowMarkup(model.rows[0])}</ul>` : '');
     }
 

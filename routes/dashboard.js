@@ -16,6 +16,7 @@ const { buildTaskVisibilityScope, buildTaskCoAssigneeMatch, normalizeUserId, tas
 const { TASK_SUBSTITUTION_SELECT } = require('../services/taskSubstitutionReadModel');
 const { buildTaskOperationsSummary, deriveTaskIntelligence } = require('../services/taskIntelligence');
 const dashboardPeople = require('../services/dashboardPeople');
+const { loadMoneyOfDays, loadMoneyOfToday } = require('../services/dashboardMoney');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { businessBookingSql } = require('../services/financeQaReadScope');
 const { buildWorkQueue } = require('../services/workQueue');
@@ -1214,14 +1215,15 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                 const bookingCountBusinessCondition = appendDashboardBusinessScope(bookingCountParams, businessScope, 'b');
                 const expenseParams = [finToday];
                 const expenseBusinessCondition = appendDashboardBusinessScope(expenseParams, businessScope, 'ft');
-                const [revenue, expenses, bookingCount] = await Promise.all([
+                const [revenue, expenses, bookingCount, day] = await Promise.all([
                     dashboardSource(meta, 'bookingValue', `SELECT COALESCE(SUM(b.price), 0) as total FROM bookings b WHERE ${businessBookingSql('b')} AND b.date = $1 AND b.status = 'confirmed' AND NULLIF(BTRIM(COALESCE(b.linked_to::text, '')), '') IS NULL ${revenueVisibility.sql} ${revenueBusinessCondition}`, revenueParams),
                     dashboardSource(meta, 'expenses', `SELECT COALESCE(SUM(ft.amount), 0) as total FROM finance_transactions ft WHERE ft.date = $1 AND ft.type = 'expense' ${expenseBusinessCondition}`, expenseParams),
-                    dashboardSource(meta, 'bookings', `SELECT COUNT(*) as count FROM bookings b WHERE b.date = $1 AND ${dashboardSignals.bookingsTodaySql('b')} ${bookingCountVisibility.sql} ${bookingCountBusinessCondition}`, bookingCountParams)
+                    dashboardSource(meta, 'bookings', `SELECT COUNT(*) as count FROM bookings b WHERE b.date = $1 AND ${dashboardSignals.bookingsTodaySql('b')} ${bookingCountVisibility.sql} ${bookingCountBusinessCondition}`, bookingCountParams),
+                    loadMoneyOfToday(pool, { user: req.user, scope: businessScope, today: finToday })
                 ]);
                 data = { bookingValue: dashboardNumber(revenue, 'total'), revenue: dashboardNumber(revenue, 'total'),
                     expenses: dashboardNumber(expenses, 'total'), bookings: dashboardNumber(bookingCount, 'count'),
-                    date: finToday, meta: { ...meta, notCalculated: ['profit'], metricContracts: { revenue: 'compatibility alias for bookingValue: SUM confirmed bookings.price, not payments or profit',
+                    day, date: finToday, meta: { ...meta, notCalculated: ['profit'], metricContracts: { revenue: 'compatibility alias for bookingValue: SUM confirmed bookings.price, not payments or profit',
                         expenses: 'SUM recorded expense transactions for selected date and business', profit: 'not calculated from booking prices; field omitted' } } };
                 break;
             }
@@ -1348,8 +1350,10 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                     return { from, to: today, bookingValue: dashboardNumber(bookings, 'total'), revenue: dashboardNumber(bookings, 'total'),
                         expenses: dashboardNumber(expenses, 'total') };
                 }
-                const [week, month] = await Promise.all([period(ws, 'week'), period(monthStart, 'month')]);
-                data = { week, month,
+                const dates = Array.from({ length: 7 }, (_, place) => addDays(today, place - 6));
+                const [week, month, daily] = await Promise.all([period(ws, 'week'), period(monthStart, 'month'),
+                    loadMoneyOfDays(pool, { user: req.user, scope: businessScope, dates })]);
+                data = { week, month, daily,
                     meta: { ...meta, notCalculated: ['profit', 'staffCount', 'dailyStaffCost'], metricContracts: { revenue: 'compatibility alias for confirmed parent booking prices; not payments',
                         expenses: 'recorded expense transactions', profit: 'not calculated; booking prices do not establish accounting profit' } } };
                 break;

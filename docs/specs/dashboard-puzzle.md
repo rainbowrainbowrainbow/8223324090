@@ -69,6 +69,21 @@ Files: `js/dashboard-puzzle.js` (the page), `js/dashboard-puzzle-cards.js` (what
 - Four different answers of a card: nothing for today, no right, this business does not keep such data, the source failed.
   A failure offers a retry and never shows a number.
 
+## Money
+
+Display only, within the owner's permission RED-EG-PUZZLE-MONEY-01 of 2026-12-30. No payment, price, record or right changes.
+
+- «Фінанси сьогодні»: «вже проведено» (confirmed bookings of today whose end has passed by the Kyiv clock), «Ще попереду» (the
+  rest of today) and «Отримано грошей» (payments, deposits and the register of today minus refunds, may be negative). The first
+  two together are the day total the card had before; the third is the number of the reconciliation in «Центр».
+- «Вартість бронювань»: the week, the month and bars of the last seven days, today included. Income without a booking (a kiosk)
+  is not in the bars, while the daily chart of «Фінанси» adds it.
+- `services/dashboardMoney.js` calculates nothing: it asks the readers of `services/financeReceivedMoney.js`.
+- Rights are those of the cards: `finance_today` for creator, director, vice_director, senior_manager, accountant,
+  `director_pnl` for creator and director. «Отримано» also needs the page `/center`. Others get 403.
+- A person who sees only a part of the bookings gets «недоступно» for these sums; a source that failed says «не вдалося
+  оновити». Neither is ever a zero. Kopecks are printed with two digits.
+
 ## From a number to the list
 
 - A number opens the list it was counted from. Above the list stands a strip: «2 із 14 · Фільтр із дашборду», the reason and
@@ -87,7 +102,7 @@ New page rights, new calculations, changes in HR, links between journals by a na
 - `node --test tests/dashboard-pages.test.js tests/dashboard-pages-store.test.js tests/dashboard-mosaic.test.js
   tests/dashboard-puzzle-cards.test.js tests/dashboard-attendance.test.js tests/dashboard-widgets-ui.test.js
   tests/dashboard-task-drilldown.test.js tests/dashboard-leads-drilldown.test.js`
-- With a disposable database: `npm run test:integration:dashboard-pages`.
+- With a disposable database: `npm run test:integration:dashboard-pages` (pages and money).
 - In a browser with an invented CRM: `npm run test:browser:dashboard-puzzle` (every card in every size on 11 gadgets, both engines;
   an absent engine is skipped), `node --test tests/browser/dashboard-task-filters.test.cjs tests/browser/dashboard-lead-filters.test.cjs`.
 - In a browser with the real app and a disposable database: `npm run test:browser:dashboard-puzzle:isolated`.

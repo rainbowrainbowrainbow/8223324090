@@ -75,8 +75,12 @@ const answers = () => ({
         task(11, 'Помити костюми', -2, { owner_name: 'Назар Дубів' }), task(12, 'Полагодити гірлянду', -1), task(13, 'Зібрати скриню скарбів', -1, { owner_name: 'Остап Гай' }), task(14, 'Підготувати Космос до 16:00', 0, { owner_name: 'Марта Лісова' }), task(15, 'Роздрукувати запрошення', 0, { owner_name: 'Соломія Зоря' })
     ], meta: ready('tasks') },
     bookings_today: { date: DATE, href: `/?date=${DATE}`, count: BOOKINGS.length, bookings: BOOKINGS.map(item => ({ id: item.id, start_time: item.time, status: item.status, program: item.programName, room: item.room, href: `/?date=${DATE}&bookingId=${item.id}` })), meta: ready('bookings') },
-    finance_today: { bookingValue: 48250, bookings: 6, meta: ready('bookingValue', 'bookings') },
-    director_pnl: { week: { bookingValue: 214300 }, month: { bookingValue: 612480 }, meta: ready('week', 'month') },
+    finance_today: { date: DATE, bookingValue: 48250, bookings: 7, meta: ready('bookingValue', 'bookings'), day: {
+        held: { total: 31400, count: 3 }, ahead: { total: 16850, count: 3 }, received: { total: 27088.4, count: 5 }, sourceStates: { held: 'ready', received: 'ready' }
+    } },
+    director_pnl: { week: { bookingValue: 214300 }, month: { bookingValue: 612480 }, meta: ready('week', 'month'), daily: {
+        days: [21300, 0, 18750, 36200, 74900, 96150, 48250].map((total, day) => ({ date: on(day - 6), total })), sourceStates: { days: 'ready' }
+    } },
     reports_today: { newCount: 2, income: 32100, expense: 5400, meta: ready('reports') },
     staff_today: { date: DATE, href: `/staff?scheduleDate=${DATE}`, counts: { now: 4, later: 2 }, groups: [{ now: STAFF.slice(0, 4), later: STAFF.slice(4) }], absent: [{ id: 9, name: 'Леся Мак', status: 'sick' }], meta: ready('schedule') },
     team_online: { users: ['Марта Лісова', 'Остап Гай', 'Соломія Зоря', 'Назар Дубів', 'Вігор Полин'].map((name, id) => ({ id, name, isOnline: true })), meta: { onlineCount: 5, ...ready('presence') } },

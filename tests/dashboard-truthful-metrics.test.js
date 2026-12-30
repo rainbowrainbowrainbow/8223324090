@@ -334,12 +334,13 @@ test('finance scopes every source and preserves failed expenses as unknown inste
     const queries = [];
     const fakePool = { query: async (sql, params) => {
         const text = normalizedSql(sql); queries.push(text);
-        assert.ok(params.includes('event_genix'));
+        assert.ok(params.flat().includes('event_genix'));
         if (/FROM finance_transactions ft/.test(text)) {
             assert.match(text, /COALESCE\(ft.business_context, 'event_genix'\)/);
             throw new Error('planned finance source failure');
         }
         assert.match(text, /COALESCE\(b.business_context, 'event_genix'\)/);
+        if (/AS finished_total/.test(text)) return { rows: [{ finished_total: '1400', finished_count: 2, ahead_total: '500', ahead_count: 1 }] };
         return { rows: [/SUM/.test(text) ? { total: '1900' } : { count: '3' }] };
     } };
     await withDashboardApp(fakePool, async baseUrl => {
@@ -354,8 +355,10 @@ test('finance scopes every source and preserves failed expenses as unknown inste
         assert.equal(data.meta.partial, true);
         assert.equal(data.meta.sourceStates.expenses, 'error');
         assert.equal(data.meta.warnings[0].source, 'expenses');
+        // «Проведено», «попереду» and «отримано» of «Пазл»: a source that failed leaves no sum, not a zero.
+        assert.deepEqual(data.day, { held: { total: 1400, count: 2 }, ahead: { total: 500, count: 1 }, received: null, sourceStates: { held: 'ready', received: 'error' } });
     });
-    assert.equal(queries.length, 3);
+    assert.equal(queries.length, 5);
 });
 
 test('new stage leads expose full matching count rather than preview length', async () => {

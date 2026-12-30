@@ -254,11 +254,13 @@ async function cameFrom(db, people, work) {
 
 // ---------- Order ----------
 
-const byPerson = () => new SupplierError(403, 'order_by_person', 'Замовляє людина: відкрийте закупівлю, отримайте погодження й натисніть «Позначити як замовлене».');
+const BY_PERSON = 'Замовляє людина: відкрийте закупівлю, отримайте погодження й натисніть «Позначити як замовлене».';
+const byPerson = () => new SupplierError(403, 'order_by_person', BY_PERSON);
 
 /** Known, so that the refusal is explained and written down. There is nothing behind it: the CRM does not write to suppliers. */
 const placeOrder = {
-    ...COMMON, key: 'procurement.place_order', title: 'Замовити в постачальника', risk: 'critical', writes: true,
+    // `personOnly`: the gateway of the agents answers with these words itself and never offers the action as a permission.
+    ...COMMON, key: 'procurement.place_order', title: 'Замовити в постачальника', risk: 'critical', writes: true, personOnly: BY_PERSON,
     normalize: reading(params => {
         const listId = input.id(params.listId);
         if (!listId) throw bad('Вкажіть закупівлю.');

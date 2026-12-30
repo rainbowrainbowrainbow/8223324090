@@ -314,7 +314,11 @@
         else if (target.matches('[data-purchase]')) { close({ stay: true }); root.location.hash = '#procurement/' + target.dataset.purchase; }
         else if (target.matches('[data-need-edit]')) openForm({ need });
         else if (target.matches('[data-need-agent]')) {
-            void root.AgentWork.openDelegate({ source: { kind: 'supplier_need', id: String(need.id) }, title: 'Підібрати постачальника: ' + need.title, roleKey: 'procurement', onDone: () => { if (openId) void open(openId); } });
+            void root.AgentWork.openDelegate({
+                source: { kind: 'supplier_need', id: String(need.id) }, title: 'Підібрати постачальника: ' + need.title, roleKey: 'procurement',
+                // The count is what to buy, not what has to be on the shelf: the agent does not take the stock away from it again.
+                input: { stockItemId: need.stockItemId, buyQuantity: need.quantity, neededBy: need.neededOn }, onDone: () => { if (openId) void open(openId); }
+            });
         }
         else if (target.matches('[data-need-close]')) { el('needCloseForm').hidden = false; el('needCloseReason').focus(); }
         else if (target.matches('[data-close-cancel]')) el('needCloseForm').hidden = true;

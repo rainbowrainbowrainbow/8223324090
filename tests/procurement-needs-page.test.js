@@ -258,7 +258,8 @@ test('an agent is offered only where agents are on, its task stays one press awa
     await open();
     assert.equal(button().hidden, false);
     button().click();
-    assert.deepEqual([{ ...given[0].source }, given[0].title, given[0].roleKey], [{ kind: 'supplier_need', id: '3' }, 'Підібрати постачальника: Капці одноразові', 'procurement']);
+    assert.deepEqual([{ ...given[0].source }, given[0].title, given[0].roleKey, { ...given[0].input }],
+        [{ kind: 'supplier_need', id: '3' }, 'Підібрати постачальника: Капці одноразові', 'procurement', { stockItemId: 5, buyQuantity: 40, neededBy: '2031-05-15' }]);
     assert.deepEqual(Array.from(el('needBody').querySelectorAll('a.sup-link'), link => link.getAttribute('href')), ['/profile?tab=myday&open=41&businessContext=event_genix', '/agents?work=7']);
     known = { status: 'closed' };
     await open();

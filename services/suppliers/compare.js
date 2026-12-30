@@ -4,7 +4,7 @@
  * Which offer is better for one need. Pure: rows in, an explained order out. The rules are from docs/specs/suppliers.md.
  * Every number that a person sees next to an offer is counted here, on the server, in exact kopecks.
  */
-const { freshPriceDays } = require('./policy');
+const { MAX_PRICE_DAYS, freshPriceDays } = require('./policy');
 const money = require('./money');
 
 const DAY_MS = 86_400_000;
@@ -15,9 +15,14 @@ function orderQuantity(needed, { packSize, minOrderQuantity }) {
     return Math.ceil(Math.max(needed, minOrderQuantity) / packSize) * packSize;
 }
 
+/** However long a supplier promises a price, somebody checks it again within a year. */
+const lastTrustedDay = checkedOn => addDays(checkedOn, MAX_PRICE_DAYS);
+
 /** The last day when a price may be used: its own «діє до», otherwise so many days after it was checked. */
 function freshUntil(offer) {
-    return offer.validUntil || addDays(offer.checkedOn, freshPriceDays(offer.category));
+    if (!offer.validUntil) return addDays(offer.checkedOn, freshPriceDays(offer.category));
+    const limit = lastTrustedDay(offer.checkedOn);
+    return offer.validUntil < limit ? offer.validUntil : limit;
 }
 
 /** Everything that has to be paid, in kopecks; null when a part of it is not known. */
@@ -107,4 +112,4 @@ function compareOffers(need, offers, { today, priority = 'price' }) {
     return { priority, fitting, rest };
 }
 
-module.exports = { REASONS, addDays, compareOffers, evaluate, freshUntil, fullPrice, orderQuantity };
+module.exports = { REASONS, addDays, compareOffers, evaluate, freshUntil, fullPrice, lastTrustedDay, orderQuantity };

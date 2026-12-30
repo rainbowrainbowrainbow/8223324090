@@ -89,7 +89,7 @@
     function purchaseLines(lines) {
         const { esc, dayText } = page();
         return '<ul class="sup-people">' + lines.map(item => `<li><button type="button" class="sup-link" data-purchase="${item.listId}">${esc(item.title)}</button>
-            <span class="sup-sub">${esc([item.supplier, item.plannedOn ? 'на ' + dayText(item.plannedOn) : 'без дати', item.received ? `отримано ${item.received} з ${item.ordered}` : ''].filter(Boolean).join(' · '))}</span></li>`
+            <span class="sup-sub">${esc([item.supplier, item.plannedOn ? (item.overdue ? 'мало приїхати ' : 'на ') + dayText(item.plannedOn) : 'без дати', item.received ? `отримано ${item.received} з ${item.ordered}` : ''].filter(Boolean).join(' · '))}</span></li>`
         ).join('') + '</ul>';
     }
 
@@ -101,12 +101,14 @@
         const unit = stock.item.unit;
         const mismatch = item.reportedQuantity !== null && item.reportedQuantity !== stock.onShelf;
         const early = stock.orders.filter(order => order.inTime);
-        const other = stock.orders.filter(order => !order.inTime);
+        const late = stock.orders.filter(order => order.overdue);
+        const other = stock.orders.filter(order => !order.inTime && !order.overdue);
         const enough = stock.onShelf + stock.incoming >= stock.item.minQuantity;
         const warnings = [
             mismatch && `Порахували ${amount(item.reportedQuantity, unit)}, а за обліком ${amount(stock.onShelf, unit)}. Перерахуйте товар і виправте облік, перш ніж замовляти.`,
             stock.drafts.length && 'Закупівлю цього товару вже почали готувати. Перевірте чернетку, щоб не замовити двічі.',
             early.length && `Уже замовлено й приїде вчасно: ${amount(stock.incoming, unit)}.`,
+            late.length && 'Замовлення прострочене: ' + late.map(order => `«${order.title}» мало приїхати ${dayText(order.plannedOn)}`).join(', ') + '. У розрахунок воно не входить: уточніть у постачальника.',
             other.length && 'Є замовлення, які не встигають або не мають дати. У розрахунок вони не входять: уточніть строк.',
             enough && 'Запасу вистачає: на складі й у дорозі не менше за мінімум.'
         ].filter(Boolean);

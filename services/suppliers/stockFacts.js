@@ -1,6 +1,7 @@
 'use strict';
 
 /** What is on the shelf, what is on its way and what somebody has already begun to order: facts with their sources. */
+const { getKyivDateStr } = require('../booking');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
 const input = require('./input');
 const { ofPark, stockNotFound } = require('./parkWarehouse');
@@ -10,7 +11,7 @@ const ORDERED = ['approved', 'in_progress', 'purchased'];
 const PLANNED_DAY = "CASE WHEN pl.planned_date ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN pl.planned_date END";
 
 /**
- * `neededOn` decides which orders help: one without a day, or with a later one, is shown but not counted.
+ * `neededOn` decides which orders help: one without a day, with a later one or with a day that has passed is shown but not counted.
  * → { item, onShelf, incoming, orders, drafts, weeklyUse, suggested }
  */
 async function stockFacts(db, stockItemId, { neededOn = null, exceptListId = null } = {}) {
@@ -31,10 +32,12 @@ async function stockFacts(db, stockItemId, { neededOn = null, exceptListId = nul
     const { rows: [use] } = await db.query(
         `SELECT COALESCE(-SUM(h.change), 0)::int AS used FROM warehouse_history h
           WHERE h.stock_id = $1 AND h.business_context = $2 AND h.change < 0 AND h.created_at > NOW() - INTERVAL '7 days'`, [item.id, DEFAULT_BUSINESS_CONTEXT]);
+    const today = getKyivDateStr();
     const open = lines.map(line => ({
         listId: line.id, title: line.title, status: line.status, plannedOn: line.planned_on, supplier: line.supplier || null, ordered: line.ordered,
         received: line.received, left: line.ordered - line.received,
-        inTime: line.status !== 'draft' && Boolean(line.planned_on) && (!neededOn || line.planned_on <= neededOn)
+        overdue: line.status !== 'draft' && Boolean(line.planned_on) && line.planned_on < today,
+        inTime: line.status !== 'draft' && Boolean(line.planned_on) && line.planned_on >= today && (!neededOn || line.planned_on <= neededOn)
     }));
     const incoming = open.filter(line => line.inTime).reduce((sum, line) => sum + line.left, 0);
     return {

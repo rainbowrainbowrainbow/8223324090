@@ -94,8 +94,8 @@ async function openNeed(client, { body = {}, source = {}, actor }) {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [facts ? 'procurement_need:stock:' + facts.item.id : 'procurement_need:' + row.title.toLowerCase()]);
     const open = facts ? await openNeedOf(client, facts.item.id) : (await client.query(
         `SELECT id FROM procurement_needs WHERE business_context = $1 AND status = 'open' AND warehouse_stock_id IS NULL AND kind = $2 AND category = $3
-            AND lower(btrim(title)) = lower(btrim($4)) AND location_id IS NOT DISTINCT FROM $5 ORDER BY id LIMIT 1`,
-        [DEFAULT_BUSINESS_CONTEXT, row.kind, row.category, row.title, row.location_id])).rows[0]?.id;
+            AND lower(btrim(title)) = lower(btrim($4)) AND lower(unit) = lower($6) AND location_id IS NOT DISTINCT FROM $5 ORDER BY id LIMIT 1`,
+        [DEFAULT_BUSINESS_CONTEXT, row.kind, row.category, row.title, row.location_id, row.unit])).rows[0]?.id;
     const said = { ...source, reportedQuantity: row.reported_quantity, note: input.text(body.note, 'note', 500, { label: 'Коментар' }) ?? null, actor };
     if (open) {
         await addSource(client, open, said);

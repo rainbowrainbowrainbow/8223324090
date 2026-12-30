@@ -34,9 +34,11 @@ const VERIFICATION = Object.freeze({
 
 // A price without «діє до» counts as fresh for this many days after it was checked.
 const FRESH_PRICE_DAYS = Object.freeze({ default: 30, food: 7 });
+// «Діє до» cannot be further than this from the day of the check.
+const MAX_PRICE_DAYS = 365;
 
 function freshPriceDays(category) {
     return FRESH_PRICE_DAYS[category] || FRESH_PRICE_DAYS.default;
 }
 
-module.exports = { APPROVE_RIGHT, CATEGORIES, FRESH_PRICE_DAYS, MANAGE_RIGHT, MONEY_RIGHT, VERIFICATION, freshPriceDays };
+module.exports = { APPROVE_RIGHT, CATEGORIES, FRESH_PRICE_DAYS, MANAGE_RIGHT, MAX_PRICE_DAYS, MONEY_RIGHT, VERIFICATION, freshPriceDays };

@@ -189,6 +189,17 @@
         input.focus();
     }
 
+    /** This supplier already has a current price for the same thing: the person decides what happens to it. */
+    function showTwin({ error, offer, canKeepBoth }) {
+        const { esc, money, dayText } = page();
+        const box = el('offerError');
+        box.hidden = false;
+        box.innerHTML = `<p>${esc(error)} Зараз: ${esc(money(offer.unitPrice, offer.currency))} за ${esc(unitOf(offer.unit))}, перевірено ${esc(dayText(offer.checkedOn))}.</p>
+            ${previous ? '' : `<button type="button" class="btn-page-secondary" data-offer-replace="${offer.id}">Оновити наявну ціну</button>
+                ${canKeepBoth ? '<button type="button" class="btn-page-secondary" data-offer-both>Лишити обидві</button>' : ''}`}`;
+        box.focus();
+    }
+
     function reallyClose() {
         page().closeDialog(el('offerDialog'));
         previous = null;
@@ -201,9 +212,10 @@
         showError('Ціну ще не збережено. Натисніть «Скасувати» ще раз, щоб закрити без збереження.');
     }
 
-    async function save() {
+    /** `choice` is the answer to showTwin: which price to replace, or that both stay. */
+    async function save(choice = {}) {
         if (saving) return;
-        const data = payload();
+        const data = { ...payload(), ...choice };
         if (!previous && kind() === 'stock' && !data.stockItemId) { showError('Оберіть товар складу зі списку.'); picker.focus(); return; }
         if (!data.unitPrice) { showError('Вкажіть ціну.', 'unitPrice'); return; }
         if (!data.sourceKind) { showError('Вкажіть, звідки ця ціна.', 'sourceKind'); return; }
@@ -222,7 +234,8 @@
             if (page().current()?.id === id) page().showCard(answer.data);
             return;
         }
-        if (answer.status === 0) showError('Відповіді від сервера немає. Натисніть «Зберегти ціну» ще раз: другої ціни не буде.');
+        if (answer.data.code === 'offer_exists' && answer.data.offer) showTwin(answer.data);
+        else if (answer.status === 0) showError('Відповіді від сервера немає. Натисніть «Зберегти ціну» ще раз: другої ціни не буде.');
         else showError(answer.data.error || 'Ціну не збережено. Спробуйте ще раз.', answer.data.field);
     }
 
@@ -233,7 +246,12 @@
         form.addEventListener('submit', event => { event.preventDefault(); void save(); });
         form.addEventListener('change', event => { if (event.target.name === 'of-kind') syncKind(); });
         el('of-unit').addEventListener('input', syncKind);
-        form.addEventListener('click', event => { if (event.target.closest('[data-offer-close]')) closeForm(); });
+        form.addEventListener('click', event => {
+            const button = event.target.closest('button');
+            if (button?.matches('[data-offer-close]')) closeForm();
+            else if (button?.matches('[data-offer-replace]')) void save({ previousOfferId: Number(button.dataset.offerReplace) });
+            else if (button?.matches('[data-offer-both]')) void save({ allowSecond: true });
+        });
         el('offerDialog').addEventListener('cancel', event => { event.preventDefault(); closeForm(); });
         el('supplierCard').addEventListener('click', onCardClick);
         root.addEventListener('crmBusinessContextChanged', reallyClose);

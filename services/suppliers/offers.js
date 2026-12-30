@@ -56,10 +56,12 @@ function readOffer(body, stock, today) {
     const currency = body.currency || 'UAH';
     if (!CURRENCIES.includes(currency)) throw badField('currency', 'Оберіть валюту зі списку.');
     if (!SOURCES[body.sourceKind]) throw badField('sourceKind', 'Вкажіть, звідки ця ціна.');
-    const checkedOn = input.day(body.checkedOn, 'checkedOn', 'Коли перевірено') || today;
+    const checkedOn = input.day(body.checkedOn, 'checkedOn', 'Коли перевірено');
+    if (!checkedOn) throw badField('checkedOn', 'Коли перевірено: вкажіть день.');
     if (checkedOn > today) throw badField('checkedOn', 'Коли перевірено: ця дата ще не настала.');
     const validUntil = input.day(body.validUntil, 'validUntil', 'Діє до') || null;
     if (validUntil && validUntil < checkedOn) throw badField('validUntil', 'Діє до: дата раніша за день перевірки.');
+    if (validUntil && validUntil > compare.lastTrustedDay(checkedOn)) throw badField('validUntil', 'Діє до: не далі ніж рік від дня перевірки. Потім ціну треба перевірити знову.');
     const row = {
         warehouse_stock_id: stock?.id || null, kind: service ? 'service' : 'goods',
         title: input.text(body.title ?? stock?.name, 'title', 255, { required: true, label: 'Що продають' }), category,
@@ -95,21 +97,33 @@ async function loadOffer(db, contractorId, offerId, { lock = false } = {}) {
 }
 
 const requestKeyOf = body => (typeof body.requestKey === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(body.requestKey) ? body.requestKey : null);
-const sameValue = (saved, sent) => (saved === null || sent === null || !/^\d+(\.\d+)?$/.test(sent) ? saved === sent || String(saved) === String(sent) : Number(saved) === Number(sent));
+const NUMBERS = new Set(['unit_price', 'delivery_price', 'commission_percent', 'tax_percent', 'extra_amount']);
+const sameValue = (column, saved, sent) => (NUMBERS.has(column) && saved !== null && sent !== null ? Number(saved) === Number(sent) : (saved ?? null) === (sent ?? null));
 
-/** The first try of the same form, if it reached the base. A different price under the same key is not swallowed: the person is told. */
-async function savedBefore(client, contractorId, requestKey, body) {
-    const { rows: [saved] } = await client.query(`SELECT ${SELECT} ${FROM} WHERE o.contractor_id = $1 AND o.request_key = $2`, [contractorId, requestKey]);
-    if (!saved) return null;
-    const sent = { unit_price: body.unitPrice, delivery_price: body.deliveryPrice, pack_size: body.packSize, min_order_quantity: body.minOrderQuantity, currency: body.currency };
-    const changed = Object.entries(sent).some(([column, value]) => {
-        if (value === undefined || (value === '' && column !== 'delivery_price')) return false;
-        return !sameValue(saved[column], value === '' || value === null ? null : String(value).trim().replace(',', '.'));
-    });
-    if (changed) {
-        throw new SupplierError(409, 'offer_saved', 'Ціну вже збережено з першої спроби. Закрийте вікно, перевірте її в картці й оновіть, якщо треба.');
-    }
-    return { id: Number(saved.id), repeated: true };
+/** The first try of the same form, if it reached the base. */
+async function savedBefore(client, contractorId, requestKey) {
+    if (!requestKey) return null;
+    const { rows } = await client.query(`SELECT ${SELECT} ${FROM} WHERE o.contractor_id = $1 AND o.request_key = $2`, [contractorId, requestKey]);
+    return rows[0] || null;
+}
+
+/**
+ * Two current prices of one supplier for one thing would leave the old, cheaper one in the comparison. Only prices for another
+ * minimum («від 20» and «від 50») live side by side, and a person has to say so.
+ */
+async function assertOnlyPrice(client, { contractorId, row, previous, allowSecond }) {
+    const { rows } = await client.query(
+        `SELECT ${SELECT} ${FROM} WHERE o.contractor_id = $1 AND o.business_context = $2 AND o.closed_at IS NULL AND o.id IS DISTINCT FROM $3
+            AND CASE WHEN $4::int IS NOT NULL THEN o.warehouse_stock_id = $4
+                ELSE o.warehouse_stock_id IS NULL AND o.kind = $5 AND lower(btrim(o.title)) = lower(btrim($6)) AND lower(o.unit) = lower($7) END
+          ORDER BY o.id DESC`,
+        [contractorId, DEFAULT_BUSINESS_CONTEXT, previous?.id || null, row.warehouse_stock_id, row.kind, row.title, row.unit]);
+    const twin = rows.find(offer => offer.min_order_quantity === row.min_order_quantity);
+    if (!twin && (!rows.length || previous || allowSecond)) return;
+    const offer = shapeOffer(twin || rows[0]);
+    throw new SupplierError(409, 'offer_exists', twin
+        ? `У постачальника вже є чинна ціна на «${offer.title}». Оновіть її, щоб у порівнянні не лишилась стара.`
+        : `У постачальника вже є чинна ціна на «${offer.title}» з іншим мінімальним замовленням. Оновіть її або лишіть обидві.`, { offer, canKeepBoth: !twin });
 }
 
 /**
@@ -118,15 +132,19 @@ async function savedBefore(client, contractorId, requestKey, body) {
  */
 async function addOffer(client, { contractorId, body = {}, actor }) {
     const requestKey = requestKeyOf(body);
-    const before = requestKey && await savedBefore(client, contractorId, requestKey, body);
-    if (before) return before;
-    const today = getKyivDateStr();
+    const saved = await savedBefore(client, contractorId, requestKey);
     const previous = body.previousOfferId ? await loadOffer(client, contractorId, body.previousOfferId, { lock: true }) : null;
-    if (previous?.closed_at) throw new SupplierError(409, 'offer_changed', 'Цю ціну вже замінили або прибрали. Оновіть картку, щоб побачити чинну.');
+    if (previous?.closed_at && !saved) throw new SupplierError(409, 'offer_changed', 'Цю ціну вже замінили або прибрали. Оновіть картку, щоб побачити чинну.');
     // A new version is about the same thing as the old one: what was not sent stays as it was written there.
     const stock = await loadStock(client, previous ? previous.warehouse_stock_id : body.stockItemId);
     const row = readOffer(previous && !stock
-        ? { ...body, kind: previous.kind, category: body.category || previous.category, title: body.title ?? previous.title, unit: body.unit ?? previous.unit } : body, stock, today);
+        ? { ...body, kind: previous.kind, category: body.category || previous.category, title: body.title ?? previous.title, unit: body.unit ?? previous.unit } : body, stock, getKyivDateStr());
+    if (saved) {
+        // Other numbers under the same key are not swallowed: the person is told.
+        if (Object.entries(row).every(([column, value]) => sameValue(column, saved[column], value))) return { id: Number(saved.id), repeated: true };
+        throw new SupplierError(409, 'offer_saved', 'Ціну вже збережено з першої спроби. Закрийте вікно, перевірте її в картці й оновіть, якщо треба.');
+    }
+    await assertOnlyPrice(client, { contractorId, row, previous, allowSecond: body.allowSecond === true });
     if (previous) await client.query("UPDATE supplier_offers SET closed_at = NOW(), closed_reason = 'replaced' WHERE id = $1", [previous.id]);
     const columns = Object.keys(row);
     const { rows: [added] } = await client.query(

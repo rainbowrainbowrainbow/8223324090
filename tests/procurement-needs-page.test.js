@@ -72,6 +72,10 @@ test('the warehouse facts warn before an order: a wrong count, a draft, an order
     assert.doesNotMatch(text({ reportedQuantity: 0 }), /Перерахуйте/);
     assert.match(text(stock({ drafts: [order] })), /вже почали готувати/);
     assert.match(text(stock({ orders: [order] })), /не мають дати/);
+    const late = text(stock({ orders: [{ ...order, plannedOn: '2031-05-01', overdue: true }] }));
+    assert.match(late, /Замовлення прострочене: «P-241» мало приїхати 1 травня 2031\. У розрахунок воно не входить/);
+    assert.match(late, /Лінія · мало приїхати 1 травня 2031/);
+    assert.doesNotMatch(late, /приїде вчасно|не мають дати/);
     assert.match(text(stock({ onShelf: 45, incoming: 10, suggested: 0 })), /Запасу вистачає/);
     assert.match(text({ stock: null }), /немає на обліку складу/);
 });
@@ -164,4 +168,35 @@ test('a late answer about another item does not fill the form', async t => {
     await settle();
     assert.equal(el('nf-quantity').value, '12');
     assert.match(el('nf-facts').textContent, /Бракує 12 пар/);
+});
+
+test('a second price for the same thing is a question: replace the old one or keep both', async t => {
+    const services = { goods: false, services: true };
+    let answer = { status: 409, body: { success: false, code: 'offer_exists', error: 'У постачальника вже є чинна ціна на «' + EVIL + '».', offer: offer({ id: 77, unitPrice: '50.0000', unit: 'виклик' }), canKeepBoth: true } };
+    const { w, state, settle, el } = page(t, (url, options) => (options.method === 'POST' ? answer : null));
+    await settle();
+    w.Suppliers.showCard({ supplier: supplier(services), rights: BOSS });
+    const open = async () => {
+        w.SupplierOffers.openForm(w.Suppliers.current());
+        Object.entries({ 'of-title': 'Виклик', 'of-unit': 'виклик', 'of-price': '80', 'of-source': 'call', 'of-note': 'Іван' }).forEach(([id, value]) => { el(id).value = value; });
+        el('offerForm').dispatchEvent(new w.Event('submit', { cancelable: true }));
+        await settle();
+    };
+    const button = text => Array.from(el('offerError').querySelectorAll('button')).find(item => item.textContent === text);
+    const sent = () => state.calls.filter(([method]) => method === 'POST').at(-1)[2];
+    await open();
+    assert.match(plain(el('offerError').innerHTML), /вже є чинна ціна .* Зараз: 50 ₴ за виклик, перевірено 12 травня 2031/);
+    assertNoMarkup(el('offerError').innerHTML);
+    button('Лишити обидві').click();
+    await settle();
+    assert.deepEqual([sent().allowSecond, sent().unitPrice, sent().previousOfferId], [true, '80', undefined]);
+    answer = { status: 409, body: { ...answer.body, canKeepBoth: false } };
+    el('offerForm').dispatchEvent(new w.Event('submit', { cancelable: true }));
+    await settle();
+    assert.equal(button('Лишити обидві'), undefined, 'equal minimums cannot live side by side');
+    answer = { status: 201, body: { success: true, supplier: supplier({ ...services, offers: [offer()] }), rights: BOSS } };
+    button('Оновити наявну ціну').click();
+    await settle();
+    assert.deepEqual([sent().previousOfferId, sent().allowSecond], [77, undefined]);
+    assert.equal(el('offerDialog').open, false);
 });

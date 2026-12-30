@@ -49,7 +49,8 @@ test('suppliers: prices, needs and comparison', { skip: !enabled }, async t => {
 
     await t.test('the form is checked on the server', async () => {
         for (const [body, field] of [[{ unitPrice: '0' }, 'unitPrice'], [{ unitPrice: 'багато' }, 'unitPrice'], [{ sourceKind: 'слух' }, 'sourceKind'],
-            [{ sourceNote: '' }, 'sourceNote'], [{ checkedOn: addDays(today, 1) }, 'checkedOn'], [{ validUntil: addDays(today, -1) }, 'validUntil'],
+            [{ sourceNote: '' }, 'sourceNote'], [{ checkedOn: addDays(today, 1) }, 'checkedOn'], [{ checkedOn: '' }, 'checkedOn'], [{ validUntil: addDays(today, -1) }, 'validUntil'],
+            [{ checkedOn: '2020-01-01', validUntil: '2099-01-01' }, 'validUntil'], [{ validUntil: addDays(today, 366) }, 'validUntil'],
             [{ sourceUrl: 'javascript:alert(1)' }, 'sourceUrl'], [{ packSize: 0 }, 'packSize'], [{ currency: 'BTC' }, 'currency'], [{ taxPercent: '101' }, 'taxPercent']]) {
             const answer = await price(manager, care.id, body);
             assert.deepEqual([answer.status, answer.data.field], [400, field], JSON.stringify(body));
@@ -67,6 +68,9 @@ test('suppliers: prices, needs and comparison', { skip: !enabled }, async t => {
         const corrected = await price(manager, other.id, { requestKey: 'one-press-of-the-button', unitPrice: '31' });
         assert.deepEqual([corrected.status, corrected.data.code], [409, 'offer_saved']);
         assert.equal((await price(manager, other.id, { requestKey: 'one-press-of-the-button', unitPrice: '29,00', deliveryPrice: '100.0' })).status, 200, 'the same price written another way');
+        for (const body of [{ taxPercent: '20' }, { commissionPercent: '2' }, { leadTimeDays: 4 }, { extraAmount: '15' }, { validUntil: addDays(today, 5) }]) {
+            assert.equal((await price(manager, other.id, { requestKey: 'one-press-of-the-button', ...body })).data.code, 'offer_saved', JSON.stringify(body));
+        }
         assert.equal(await count('supplier_offers WHERE contractor_id = $1', [other.id]), 1);
         for (const person of [admin, reception, animator]) {
             assert.equal((await price(person, other.id, {})).status, 403, person.role);
@@ -81,6 +85,35 @@ test('suppliers: prices, needs and comparison', { skip: !enabled }, async t => {
         assert.deepEqual([gone.status, gone.data.supplier.offers.length], [200, 0]);
         assert.equal((await api(root, 'DELETE', '/api/contractors/' + other.id)).status, 409, 'a card with prices is not erased');
         await api(root, 'PUT', '/api/contractors/' + other.id, { is_active: false });
+    });
+
+    await t.test('one supplier has one current price for one thing, unless the minimum differs', async () => {
+        // Not the slippers: these prices must stay out of the comparison below.
+        const cups = await addStock({ name: 'Стаканчики QA', sku: 'CUPS-QA' });
+        const cupPrice = (person, id, body) => price(person, id, { stockItemId: cups.id, ...body });
+        const twins = await addSupplier('Дві ціни QA');
+        const old = (await cupPrice(manager, twins.id, { unitPrice: '50', checkedOn: addDays(today, -20) })).data.supplier.offers[0];
+        const second = await cupPrice(manager, twins.id, { unitPrice: '80' });
+        assert.deepEqual([second.status, second.data.code, second.data.offer.id, second.data.offer.unitPrice, second.data.canKeepBoth], [409, 'offer_exists', old.id, '50.0000', false]);
+        assert.equal((await cupPrice(manager, twins.id, { unitPrice: '80', allowSecond: true })).status, 409, 'equal minimums never live side by side');
+        const tier = { unitPrice: '40', minOrderQuantity: 100 };
+        const question = await cupPrice(manager, twins.id, tier);
+        assert.deepEqual([question.status, question.data.canKeepBoth], [409, true]);
+        assert.equal((await cupPrice(manager, twins.id, { ...tier, allowSecond: true })).status, 201);
+        const updated = await cupPrice(manager, twins.id, { unitPrice: '80', previousOfferId: old.id });
+        assert.deepEqual(updated.data.supplier.offers.map(offer => [offer.unitPrice, offer.minOrderQuantity]).sort(), [['40.0000', 100], ['80.0000', 1]]);
+        const [lowest] = updated.data.supplier.offers.filter(offer => offer.minOrderQuantity === 1);
+        assert.equal((await cupPrice(manager, twins.id, { unitPrice: '70', minOrderQuantity: 100, previousOfferId: lowest.id })).data.code, 'offer_exists', 'a new version does not become a twin either');
+        // Two people press «+ Ціна» at the same moment: one price.
+        const race = await addSupplier('Одночасні ціни QA');
+        const both = await Promise.all([cupPrice(manager, race.id, { unitPrice: '10' }), cupPrice(root, race.id, { unitPrice: '11' })]);
+        assert.deepEqual(both.map(answer => answer.status).sort(), [201, 409]);
+        // A thing without a stock row is recognised by its name and unit.
+        const loose = body => price(manager, race.id, { stockItemId: null, kind: 'goods', category: 'props', title: 'Мильні бульбашки', unit: 'шт', ...body });
+        assert.equal((await loose({})).status, 201);
+        assert.equal((await loose({ title: ' мильні БУЛЬБАШКИ ' })).data.code, 'offer_exists');
+        assert.equal((await loose({ unit: 'ящик' })).status, 201);
+        for (const id of [twins.id, race.id]) await api(root, 'PUT', '/api/contractors/' + id, { is_active: false });
     });
 
     // The offers of the prototype, moved to today: needed in three days, 40 pairs, the budget is 1500.
@@ -151,10 +184,13 @@ test('suppliers: prices, needs and comparison', { skip: !enabled }, async t => {
         await purchase('Пізня QA', 'approved', 7, 0, addDays(today, 9));
         await purchase('Без дати QA', 'in_progress', 6, 0, null);
         await purchase('Чернетка QA', 'draft', 30, 0, addDays(today, 1));
+        await purchase('Прострочена QA', 'purchased', 18, 0, addDays(today, -1));
+        await purchase('Сьогодні QA', 'purchased', 3, 0, today);
         await db.query("INSERT INTO warehouse_history (stock_id, change, reason) VALUES ($1, -12, 'видано'), ($1, 5, 'прихід')", [slippers.id]);
         const { stock } = (await api(manager, 'GET', '/api/procurement/needs/' + needId)).data.need;
-        assert.deepEqual([stock.incoming, stock.suggested, stock.weeklyUse], [10, 40, 12], '4 packs of 10, less what is on the way');
-        assert.deepEqual(stock.orders.map(line => [line.title, line.left, line.inTime]), [['P-241 QA', 10, true], ['Пізня QA', 7, false], ['Без дати QA', 6, false]]);
+        assert.deepEqual([stock.incoming, stock.suggested, stock.weeklyUse], [13, 37, 12], 'the minimum of 50, less what is on the way');
+        assert.deepEqual(stock.orders.map(line => [line.title, line.left, line.inTime, line.overdue]),
+            [['Прострочена QA', 18, false, true], ['Сьогодні QA', 3, true, false], ['P-241 QA', 10, true, false], ['Пізня QA', 7, false, false], ['Без дати QA', 6, false, false]]);
         assert.deepEqual(stock.drafts.map(line => line.title), ['Чернетка QA']);
     });
 
@@ -191,6 +227,9 @@ test('suppliers: prices, needs and comparison', { skip: !enabled }, async t => {
         const { comparison } = (await api(manager, 'GET', `/api/procurement/needs/${need.id}/compare`)).data;
         assert.deepEqual(comparison.variants.map(item => [item.title, item.price.total]), [['Виклик і заміна розетки', '800.00']]);
         assert.deepEqual(comparison.withoutPrice.map(item => item.name), ['Сантехнік Q3']);
+        // Another unit is another need: three packs are not one kilogram.
+        const coffee = unit => api(manager, 'POST', '/api/procurement/needs', { kind: 'goods', category: 'food', title: 'Кава QA', quantity: 1, unit });
+        assert.deepEqual([(await coffee('кг')).data.joined, (await coffee('шт')).data.joined, (await coffee('КГ')).data.joined], [false, false, true]);
         // The same words again: the same need. The same message twice: one source.
         assert.equal((await api(manager, 'POST', '/api/procurement/needs', { ...body, title: ' розетка на рецепції ' })).data.joined, true);
         assert.equal((await api(manager, 'GET', '/api/procurement/needs/' + need.id)).data.need.sources.length, 1);

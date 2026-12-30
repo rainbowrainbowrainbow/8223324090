@@ -56,6 +56,16 @@ test('«швидше» changes the order and never the rules', () => {
     assert.deepEqual(names(compareOffers(NEED, offers, { today: TODAY, priority: 'speed' }).fitting), ['Лінія догляду', 'Текстиль Плюс'], 'the fastest one is still over the budget');
 });
 
+test('«діє до» is trusted for a year after the check and not longer', () => {
+    const until = (checkedOn, validUntil, category = 'consumable') => freshUntil({ checkedOn, validUntil, category });
+    assert.equal(until('2020-01-01', '2099-01-01'), '2020-12-31');
+    assert.equal(until('2031-05-10', '2031-12-31'), '2031-12-31');
+    assert.equal(until('2031-05-10', null), '2031-06-09');
+    assert.equal(until('2031-05-10', null, 'food'), '2031-05-17');
+    const old = evaluate({ ...CARE, checkedOn: '2020-01-01', validUntil: '2099-01-01' }, NEED, TODAY);
+    assert.deepEqual([old.fits, old.reasons.map(reason => reason.code)], [false, ['stale_price']]);
+});
+
 test('every reason has its own border', () => {
     const codes = (extra, need = {}, today = TODAY) => evaluate({ ...CARE, ...extra }, { ...NEED, ...need }, today).reasons.map(reason => reason.code);
     assert.deepEqual(codes({}), []);

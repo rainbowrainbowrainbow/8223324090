@@ -45,18 +45,21 @@ Rules of saving:
 **A price** (`supplier_offers`, 559) is a version that is never rewritten: a trigger refuses a change of a saved row, «Оновити ціну» closes it and
 adds the next one with a link to it. A price has a day of the check and a source (a link, or who named it); without them it is not saved.
 
-- It may be used until its own «діє до», otherwise 30 days after the check, 7 days for food (`policy.js`). After that it is shown as old and
-  cannot be the advice.
+- It may be used until its own «діє до», but not longer than a year after the check; without «діє до» 30 days after the check, 7 days for food
+  (`policy.js`). After that it is shown as old and cannot be the advice.
+- One supplier has one current price for one thing: «+ Ціна» on it answers 409 `offer_exists` with that price, and the person updates it. Two prices
+  live side by side only for different minimums («від 20» and «від 50»), when the person says so (`allowSecond`).
 - «Є в наявності», the delivery and the term are «невідомо» when nobody asked. Unknown is never counted as zero.
-- One opened form has one `requestKey`: a second press or a repeated try finds the saved price; other numbers under the same key answer 409 `offer_saved`.
+- One opened form has one `requestKey`: a second press or a repeated try finds the saved price; any other value under the same key answers 409 `offer_saved`.
 
 **A need** (`procurement_needs`, `procurement_need_sources`, 560) is what has to be bought, by which day and for how much at most.
 
-- One open need per item: the next report of the same shortage joins it. The count to buy is not added up; the last counted rest, the earliest day
+- One open need per item (without a stock row: per name, unit, category and place): the next report of the same shortage joins it. The count to buy is not added up; the last counted rest, the earliest day
   and «терміново» are taken over, and every report stays in the list with its author.
 - Sources: by hand, a stock row (🛒), a chat message (only its number is stored; the text is read from the chat for those who may read it), an agent.
-- The warehouse facts are counted at every opening: on the shelf by the records, on the way (only orders that have a day and arrive in time), given out in 7
-  days, «бракує» = minimum − shelf − on the way. A counted rest that differs from the records is a warning: count first, then order.
+- The warehouse facts are counted at every opening: on the shelf by the records, on the way (only orders that have a day and arrive in time; an
+  order whose day has passed is shown as overdue and is not counted), given out in 7 days, «бракує» = minimum − shelf − on the way. A counted
+  rest that differs from the records is a warning: count first, then order.
 - `expectedVersion` on every change: another tab gets 409 `need_changed`.
 
 **The comparison** (`compare.js`, exact kopecks in `money.js`): whole packs, not less than the minimum; goods + delivery + commission + tax + other payments.

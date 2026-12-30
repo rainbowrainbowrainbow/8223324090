@@ -389,6 +389,8 @@ router.put('/:groupId/booking-set', requireAction('edit_booking'), async (req, r
             packageOwnerBookingId: packageOwnerAliases.packageOwnerBookingId,
             packageOwnerPatch: packageOwnerAliases.packageOwnerPatch,
             activities: req.body?.activities,
+            removedActivityIds: req.body?.removedActivityIds,
+            shownParts: req.body?.shownParts,
             expectedGroupUpdatedAt: req.body?.expectedGroupUpdatedAt || req.body?.expected_group_updated_at,
             businessContext,
             user: req.user

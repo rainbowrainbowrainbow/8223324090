@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
 const requirePlaywright = require('../helpers/playwright');
+const { cancelledFetchUrl } = require('./page-error-tracker');
 const { kyivClock } = require('../../services/dashboardPeople');
 
 const PRICE = 73519; // found in an answer it can only be the price of the invented celebration
@@ -73,7 +74,8 @@ async function run() {
         }, { token: actor.token, user: actor.user });
         const page = await context.newPage();
         const answers = [];
-        page.on('pageerror', error => errors.push(`${actor.role}: ${error.message}`));
+        // A request that a reload or the way back has cancelled is an error of the page in Safari.
+        page.on('pageerror', error => { if (!cancelledFetchUrl(error)?.startsWith(`${f.origin}/api/`)) errors.push(`${actor.role}: ${error.message}`); });
         page.on('response', response => {
             if (new URL(response.url()).pathname.startsWith('/api/')) response.text().then(body => answers.push([new URL(response.url()).pathname, body]), () => {});
         });
@@ -102,6 +104,7 @@ async function run() {
         const boss = await open(director, DESKTOP, { choose: true });
         assert.equal(await boss.number('tasks'), '12');
         assert.equal(await boss.number('leads_new'), '4');
+        await boss.number('finance_today');
         assert.match(await boss.page.locator(card('finance_today')).first().innerText(), SUM, 'the director sees the value of the day');
 
         // Plan, arrival and presence in the CRM are three different numbers.
@@ -132,7 +135,9 @@ async function run() {
         await phone.page.locator('[data-key="pick:overview:tasks"]').click();
         await phone.page.locator('[data-key="earlier"]').click();
         await phone.page.locator('[data-key="remove"]').click();
+        const saved = phone.page.waitForResponse(answer => answer.request().method() === 'PUT' && new URL(answer.url()).pathname === '/api/dashboard/pages');
         await phone.page.locator('[data-key="finish"]').click();
+        assert.equal((await saved).status(), 200);
         await phone.page.locator('[data-key="edit"]').waitFor();
         await phone.page.waitForFunction(() => !document.querySelector('.pz-notice:not([hidden])'));
         const [kept] = (await f.db.query('SELECT revision, device FROM dashboard_page_versions WHERE user_id = $1 ORDER BY id DESC LIMIT 1', [director.id])).rows;

@@ -20,9 +20,11 @@ const DESKTOP = { name: '1440', width: 1440, height: 900 };
 const PHONE = { name: '390', width: 390, height: 844, touch: true };
 const LANDSCAPE = { name: '844', width: 844, height: 390, touch: true };
 const NARROW = { name: '280', width: 280, height: 653, touch: true };
+const ZOOMED = { name: 'zoom-200', width: 720, height: 450 };
 const SATURDAY = '2099-06-06';
 const NEXT_DAY = '2099-06-07';
 const BANQUET_DAY = '2099-06-13';
+const UNDO_DAY = '2099-06-14';
 const PACKAGE = 'Найкращий діджей';
 const NOTE = 'Торт о 13:00, без горіхів';
 
@@ -41,7 +43,7 @@ async function run() {
             VALUES ('event_genix', $1, 'room', $2, true)`, [rooms[name].id, rooms[name].name]);
     }
     const hosts = { first: 'Ведучий Перший QA', second: 'Ведуча Друга QA' };
-    for (const date of [SATURDAY, NEXT_DAY, BANQUET_DAY]) {
+    for (const date of [SATURDAY, NEXT_DAY, BANQUET_DAY, UNDO_DAY]) {
         for (const [key, name] of Object.entries(hosts)) {
             await db.query(`INSERT INTO lines_by_date (business_context, date, line_id, name, color, from_sheet)
                 VALUES ('event_genix', $1, $2, $3, '#008060', false)`, [date, `qa-host-${key}-${suffix}`, name]);
@@ -96,8 +98,11 @@ async function run() {
     }
 
     const quotesOf = async note => (await db.query('SELECT * FROM graduation_quotes WHERE notes = $1 ORDER BY id', [note])).rows;
-    const bookingsOf = async quoteId => (await db.query("SELECT * FROM bookings WHERE extra_data->>'quoteId' = $1", [String(quoteId)])).rows;
-    const bookingRow = async id => (await db.query('SELECT * FROM bookings WHERE id = $1', [id])).rows[0];
+    // A column with kopecks comes from the driver as text, so a sum is always read as a number.
+    const readBookings = async (where, value) => (await db.query(`SELECT * FROM bookings WHERE ${where} = $1`, [String(value)])).rows
+        .map(row => ({ ...row, price: Number(row.price) }));
+    const bookingsOf = quoteId => readBookings("extra_data->>'quoteId'", quoteId);
+    const bookingRow = async id => (await readBookings('id', id))[0];
 
     async function fillQuote(page, { kids = '27', note, customer = customers.first }) {
         await page.locator('.grad-tab[data-tab="packages"]').click();
@@ -173,19 +178,58 @@ async function run() {
         if (await confirm.isVisible()) await confirm.click();
         await panel.waitFor({ state: 'hidden' });
     }
+    /** From the card of a graduation to a new programme in the form, before the save. */
+    async function chooseNewProgramme(page) {
+        await waitForQuietTimeline(page);
+        await (await openCard(page)).getByRole('button', { name: 'Замінити програму' }).click();
+        const slime = page.locator('.program-icon[data-program-id="mk_slime"]');
+        await slime.waitFor();
+        await page.waitForFunction(() => ['loaded', 'restricted', 'unavailable', 'failed'].includes(BookingDrawerState.depositHydration?.status));
+        assert.equal(await page.evaluate(() => isRoomFirstTimelineView()), false, 'programmes are chosen in «Свята»');
+        await waitForQuietTimeline(page);
+        await slime.click();
+    }
+    async function askToReplace(page) {
+        await page.locator('#bookingForm .btn-submit', { hasText: 'Зберегти зміни' }).click();
+        const question = page.locator('.confirm-dialog');
+        await question.waitFor();
+        await question.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+        return question;
+    }
+    /** At every size both answers and the old and new sum are on the screen without scrolling. */
+    async function questionFits(page, question) {
+        for (const size of [PHONE, LANDSCAPE, NARROW, ZOOMED]) {
+            await page.setViewportSize({ width: size.width, height: size.height });
+            for (const answer of await question.getByRole('button').all()) {
+                const box = await answer.boundingBox();
+                assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height,
+                    `«${await answer.innerText()}» is out of the screen at ${size.name}: ${JSON.stringify(box)}`);
+            }
+            assert.ok(await question.locator('.confirm-message').evaluate(message => {
+                const sum = document.createRange();
+                sum.selectNodeContents([...message.childNodes].find(node => node.textContent.startsWith('Сума: ')));
+                return sum.getBoundingClientRect().bottom <= message.getBoundingClientRect().bottom;
+            }), `the sums are hidden at ${size.name}`);
+        }
+    }
     const cardAddress = booking => `/?date=${booking.date}&open=booking-details&booking=${booking.id}`;
     /** Everything of the booking except what was changed on purpose. */
     function assertSameBooking(after, before, changed = {}) {
         const plain = row => { const copy = structuredClone(row); delete copy.updated_at; return copy; };
         assert.deepEqual(plain(after), { ...plain(before), ...changed });
     }
-    /** The agreed event: 25 125, 37 minutes as 17 + 20, 27 children, 31 guests, 4 adults, 5 tables, cash, a kitchen text typed by hand. */
-    async function agreedEvent(id, { date, time = '12:07', line = 'manual_animator_CGR', room, customer = customers.first, kitchen = true }) {
+    /**
+     * The agreed event: 25 125, 37 minutes as 17 + 20, 27 children, 31 guests, 4 adults, 5 tables, cash, a kitchen text typed by hand.
+     * With `menu` a part of the sum is a menu in the same record.
+     */
+    async function agreedEvent(id, { date, time = '12:07', line = 'manual_animator_CGR', room, customer = customers.first, kitchen = true, menu = 0 }) {
         const at = minutes => { const all = Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) + minutes; return `${Math.floor(all / 60)}:${String(all % 60).padStart(2, '0')}`; };
         const parts = [['Перша частина', 0, 17], ['Друга частина', 17, 20]];
         const extra = {
             kidsCount: 27, eventStartTime: time, eventEndTime: at(37), eventTimeMode: 'manual', quotePrice: 25125,
             ...(kitchen ? { kitchen: { mode: 'manual', guests: 31, adults: 4, text: 'Нагетси, компот; без горіхів' } } : {}),
+            ...(menu ? { bookingPackage: { schemaVersion: 2, programBasePrice: 25125 - menu, positionsSubtotal: menu, entryCharge: null, entrySubtotal: 0, finalTotal: 25125,
+                menuPositions: [{ id: 'qa-pizza', title: 'Піца', quantity: 3, unitPrice: menu / 3, subtotal: menu }], serviceEvents: [], source: 'booking_workspace' } } : {}),
             serviceTiming: parts.map(([name, from, length], index) => ({ serviceId: index + 1, name, startTime: at(from), endTime: at(from + length), durationMin: length })),
             graduationSegments: parts.map(([title, from, length]) => ({ title, startOffsetMin: from, durationMin: length,
                 startTime: at(from), endTime: at(from + length), roomResourceId: room.id, room: room.name }))
@@ -194,13 +238,25 @@ async function run() {
                 kids_count, banquet_guests, banquet_adults, banquet_tables, banquet_menu, payment_method, status, notes, customer_id, extra_data, created_by)
             VALUES ($1, 'event_genix', $2, $3, $4, $5, $6, 'Випускний: Погоджена подія', 'Випускний: Погоджена подія', 'graduation', 37, 25125,
                 27, $7, $8, $9, $10, 'cash', 'confirmed', 'Перша примітка', $11, $12, $13)`,
-        [id, date, time, line, room.name, room.id, ...(kitchen ? [31, 4, 5, 'Меню вписано вручну'] : [null, null, null, null]), customer.id, JSON.stringify(extra), manager.username]);
+        [id, date, time, line, room.name, room.id, ...(kitchen ? [31, 4, 5, menu ? 'Піца - 3 порції × 300 грн' : 'Меню вписано вручну'] : [null, null, null, null]), customer.id, JSON.stringify(extra), manager.username]);
         return bookingRow(id);
     }
     const linkedRecords = async id => (await db.query(
         `SELECT (SELECT json_agg(f ORDER BY f.id) FROM (SELECT id, amount, type, booking_id FROM finance_transactions WHERE booking_id = $1) f) AS finance,
                 (SELECT json_agg(c ORDER BY c.id) FROM (SELECT id, full_name, booking_id FROM graduation_children WHERE booking_id = $1) c) AS children,
                 (SELECT json_agg(p ORDER BY p.id) FROM (SELECT id, name, booking_id FROM graduation_child_packs WHERE booking_id = $1) p) AS packs`, [id])).rows[0];
+    const income = async id => ((await linkedRecords(id)).finance || []).map(row => Number(row.amount));
+    /**
+     * An undone change: every value is back, and what the change had added to the record is empty. The undo is a full save, so
+     * the server counts a package again and keeps the banquet terms of the day, as it does for every booking.
+     */
+    function assertUndone(after, before) {
+        const { bookingPackage, ...agreed } = before.extra_data;
+        const { bookingPackage: counted, banquetTerms, banquetTermsSnapshot, ...kept } = after.extra_data;
+        assertSameBooking(after, before, { pinata_mode: 'none', extra_data: after.extra_data });
+        assert.deepEqual(Object.fromEntries(Object.entries(kept).filter(([key, value]) => key in agreed || value !== null)), agreed);
+        assert.deepEqual([counted.finalTotal, counted.menuPositions.length], [before.price, bookingPackage?.menuPositions.length || 0]);
+    }
 
     const cases = {
         async 'from a quote to an edited booking, desktop'() { await fullPath(DESKTOP, { dark: false, room: rooms.Q1, host: hosts.first, note: `${NOTE} · ПК` }); },
@@ -539,58 +595,96 @@ async function run() {
         },
 
         async 'a new programme shows what ends before the save and can be undone'() {
-            const before = await agreedEvent(`QA-P1-${suffix}`, { date: BANQUET_DAY, time: '18:07', room: rooms.Q2, line: `qa-host-first-${suffix}` });
+            const before = await agreedEvent(`QA-P1-${suffix}`,
+                { date: BANQUET_DAY, time: '18:07', room: rooms.Q2, line: `qa-host-first-${suffix}`, menu: 900 });
             const { id } = before;
-            /** From the card to a chosen programme and the question before the save. */
-            const chooseSlime = async page => {
-                await waitForQuietTimeline(page);
-                await (await openCard(page)).getByRole('button', { name: 'Замінити програму' }).click();
-                const slime = page.locator('.program-icon[data-program-id="mk_slime"]');
-                await slime.waitFor();
-                await page.waitForFunction(() => ['loaded', 'restricted', 'unavailable', 'failed'].includes(BookingDrawerState.depositHydration?.status));
-                assert.equal(await page.evaluate(() => isRoomFirstTimelineView()), false, 'programmes are chosen in «Свята»');
+            const openQuestion = async page => {
+                await chooseNewProgramme(page);
                 const heading = await text(page.locator('#bookingForm .booking-context-card'));
                 assert.match(heading, /Діти: 27\b/, 'the children of the graduation, not its 31 guests');
-                await waitForQuietTimeline(page);
-                await slime.click();
-                await page.locator('#bookingForm .btn-submit', { hasText: 'Зберегти зміни' }).click();
-                const question = page.locator('.confirm-dialog');
-                await question.waitFor();
+                const question = await askToReplace(page);
                 assert.equal(await text(question.locator('.confirm-message')), 'Замінити погоджений випускний? '
-                    + 'Було: Випускний: Погоджена подія 18:07–18:44 (37 хв) · 25 125 ₴ · дітей: 27 '
-                    + 'Стане: МК Слайми 18:07–18:52 (45 хв) · 10 530 ₴ · дітей: 27 '
+                    + 'Сума: 25 125 ₴ → 11 430 ₴, з них кухня 900 ₴ Час: 18:07–18:44 → 18:07–18:52 '
+                    + 'Програма: Випускний: Погоджена подія → МК Слайми Дітей: 27 '
                     + 'Погоджена сума й частини випускного більше не діятимуть. Гості, кухня, клієнт і завдаток лишаються.');
                 return question;
             };
 
             const phone = await open(colleague, PHONE, { dark: true, address: `${cardAddress(before)}&timelineView=rooms` });
-            const doubt = await chooseSlime(phone);
+            const doubt = await openQuestion(phone);
             await fits(phone, 'the question on a phone');
             await shot(phone, 'new-programme-phone');
+            await questionFits(phone, doubt);
             await doubt.getByRole('button', { name: 'Повернутися до форми' }).click();
             await doubt.waitFor({ state: 'detached' });
             await phone.locator('#bookingForm .btn-submit:enabled', { hasText: 'Зберегти зміни' }).waitFor();
             assert.deepEqual(await bookingRow(id), before, 'a refusal saves nothing');
 
             const page = await open(manager, DESKTOP, { address: `${cardAddress(before)}&timelineView=animators` });
-            const question = await chooseSlime(page);
+            const question = await openQuestion(page);
             await shot(page, 'new-programme');
             await question.getByRole('button', { name: 'Замінити програму' }).click();
             await page.locator('#bookingPanel').waitFor({ state: 'hidden' });
             const replaced = await bookingRow(id);
             assertSameBooking(replaced, before, { program_id: 'mk_slime', program_code: replaced.program_code, program_name: 'МК Слайми', label: replaced.label,
-                category: 'masterclass', duration: 45, price: 10530, hosts: 1, pinata_mode: 'none', extra_data: replaced.extra_data });
+                category: 'masterclass', duration: 45, price: 11430, hosts: 1, pinata_mode: 'none', extra_data: replaced.extra_data });
             assert.deepEqual(replaced.extra_data.kitchen, before.extra_data.kitchen, 'the agreed kitchen stays');
-            const income = async () => ((await linkedRecords(id)).finance || []).map(row => Number(row.amount));
-            assert.deepEqual(await income(), [10530]);
+            assert.deepEqual(await income(id), [11430]);
 
             await waitForQuietTimeline(page);
             await page.locator('#undoBtn').click();
             await page.locator('.notification, .toast').filter({ hasText: 'Редагування скасовано' }).first().waitFor();
-            const back = await bookingRow(id);
-            assertSameBooking(back, before, { pinata_mode: 'none', extra_data: { ...back.extra_data, ...before.extra_data } });
-            assert.deepEqual(await income(), [25125], 'the agreed sum is back, once');
+            assertUndone(await bookingRow(id), before);
+            assert.deepEqual(await income(id), [25125], 'the agreed sum is back, once');
             assert.deepEqual([...page.failures, ...phone.failures], []);
+        },
+
+        async 'undo and redo of a new programme keep the sum of a graduation from a quote'() {
+            const { booking } = await bookedQuote(manager, `Повернення ${suffix}`, { date: UNDO_DAY, time: '14:07', room: rooms.Q1, host: hosts.first });
+            const before = await bookingRow(booking.id);
+            assert.equal(before.extra_data.bookingPackage, undefined, 'a quote leaves no package that could name the sum');
+            const agreed = before.price;
+            const paidHosts = async () => (await db.query(`SELECT line_id, price FROM bookings
+                WHERE linked_to = $1 AND program_id = 'anim_extra' AND status <> 'cancelled'`, [before.id])).rows.map(row => [row.line_id, Number(row.price)]);
+
+            const page = await open(manager, DESKTOP, { address: `${cardAddress(before)}&timelineView=animators` });
+            await chooseNewProgramme(page);
+            await page.locator('label', { has: page.locator('#extraHostToggle') }).click();
+            await page.locator('#extraHostAnimatorSelect option', { hasText: hosts.second }).waitFor({ state: 'attached' });
+            await page.locator('#extraHostAnimatorSelect').selectOption(hosts.second);
+            await page.locator('#bookingNotes').fill('Коментар нової програми');
+            const question = await askToReplace(page);
+            assert.match(await text(question.locator('.confirm-message')), / → 11 055 ₴ Час: 14:07–\d\d:\d\d → 14:07–14:52 /, 'the paid extra host is in the new sum');
+            await question.getByRole('button', { name: 'Замінити програму' }).click();
+            await page.locator('#bookingPanel').waitFor({ state: 'hidden' });
+
+            const replaced = await bookingRow(before.id);
+            const withNewProgramme = async when => {
+                const { price, program_id: programme, notes } = await bookingRow(before.id);
+                assert.deepEqual([price, programme, notes], [11055, 'mk_slime', 'Коментар нової програми'], when);
+                assert.deepEqual([await paidHosts(), await income(before.id)], [[[`qa-host-second-${suffix}`, 525]], [11055]], when);
+            };
+            const asAgreed = async when => {
+                assertUndone(await bookingRow(before.id), before);
+                assert.deepEqual([await paidHosts(), await income(before.id)], [[], [agreed]], when);
+            };
+            const press = async (what, done) => {
+                await waitForQuietTimeline(page);
+                const answer = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().includes(`/api/bookings/${before.id}`));
+                await what();
+                assert.equal((await answer).status(), 200);
+                await page.locator('.notification, .toast').filter({ hasText: done }).first().waitFor();
+            };
+            const undo = () => press(() => page.locator('#undoBtn').click(), 'Редагування скасовано');
+            await withNewProgramme('after the replacement');
+            await undo();
+            await asAgreed('after an undo');
+            await press(() => page.keyboard.press('Control+y'), 'Редагування повторено');
+            await withNewProgramme('after a redo');
+            assert.equal((await bookingRow(before.id)).price, replaced.price);
+            await undo();
+            await asAgreed('after a second undo');
+            assert.deepEqual(page.failures, []);
         },
 
         async 'leaving the card and a busy room change nothing'() {

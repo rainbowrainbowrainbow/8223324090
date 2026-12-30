@@ -15500,7 +15500,7 @@ async function handleBookingSubmit(e) {
                     unlockSubmitBtn();
                     return;
                 }
-                if (!await confirmGraduationProgramReplacement(oldBooking, booking)) {
+                if (!await confirmGraduationProgramReplacement(oldBooking, booking, formData)) {
                     unlockSubmitBtn();
                     return;
                 }
@@ -15598,9 +15598,19 @@ async function handleBookingSubmit(e) {
             // v5.51: Save undo for edit (store old state)
             if (oldBooking && editPath.kind !== 'banquet_booking_set') {
                 const saved = updateResult?.booking;
+                // The server keeps what a request leaves out. So an undo empties what this edit added: a package would
+                // go on counting the new price, and a paid extra host would stay.
+                const added = Object.fromEntries(Object.keys(saved?.extraData || {}).map(key => [key, null]));
+                const oldHost = oldBooking.extraData?.extraHost;
                 pushUndo('edit', {
                     // An undo restores the whole booking, also what the form did not show.
-                    old: { ...oldBooking, shownParts: { programme: true, kitchen: true, comment: 'all' } }, updated: { ...booking },
+                    old: {
+                        ...oldBooking,
+                        ...(saved?.extraData ? { extraData: { ...added, ...oldBooking.extraData } } : {}),
+                        ...(booking.extraHost === undefined ? {} : { extraHost: oldHost ? { lineId: oldHost.lineId, name: oldHost.name } : null }),
+                        shownParts: { programme: true, kitchen: true, comment: 'all' }
+                    },
+                    updated: { ...booking },
                     version: saved?.updatedAt || saved?.updatedAtVersion
                         ? { updatedAt: saved.updatedAt || null, updatedAtVersion: saved.updatedAtVersion || null }
                         : undefined
@@ -19627,22 +19637,22 @@ function replacesGraduationProgram() {
     return Boolean(target) && target === AppState.editingBookingId;
 }
 
-// A new programme ends the agreed terms of a graduation, so a person sees both sides before the save.
-function confirmGraduationProgramReplacement(saved, booking) {
-    const terms = item => [
-        `${item.time}–${addMinutesToTime(item.time, Number(item.duration || 0))} (${Number(item.duration || 0)} хв)`,
-        formatPrice(item.price),
-        item.kidsCount ? `дітей: ${item.kidsCount}` : ''
-    ].filter(Boolean).join(' · ');
+// A new programme ends the agreed terms of a graduation, so a person sees both sides before the save. The sum comes first:
+// a low window shows only the first lines, the rest scrolls.
+function confirmGraduationProgramReplacement(saved, booking, formData) {
+    // The form counts the programme. The server also adds a paid extra host, a discount and the kitchen that is not on the screen.
+    const unseenKitchen = bookingFormShownParts(formData).kitchen ? 0 : BookingFormParts.storedKitchenTotal(saved);
+    const extraHost = booking.extraHost ? BookingPriceControls.participation(getSelectedActivityPrograms()).amount : 0;
+    const newPrice = booking.promoExpectedPrice ?? toBookingMoney(Number(booking.price) + extraHost + unseenKitchen);
+    const change = (before, after) => (before === after ? after : `${before} → ${after}`);
+    const times = item => `${item.time}–${addMinutesToTime(item.time, Number(item.duration || 0))}`;
     const quoteNumber = saved.extraData?.quoteNumber;
     return confirmModal([
         'Замінити погоджений випускний?',
-        '',
-        `Було: ${saved.programName || saved.label || 'Випускний'}`,
-        terms(saved),
-        '',
-        `Стане: ${booking.programName}`,
-        terms(booking),
+        `Сума: ${change(formatPrice(saved.price), formatPrice(newPrice))}${unseenKitchen ? `, з них кухня ${formatPrice(unseenKitchen)}` : ''}`,
+        `Час: ${change(times(saved), times(booking))}`,
+        `Програма: ${change(saved.programName || saved.label || 'Випускний', booking.programName)}`,
+        ...(booking.kidsCount ? [`Дітей: ${change(String(saved.kidsCount || 0), String(booking.kidsCount))}`] : []),
         '',
         'Погоджена сума й частини випускного більше не діятимуть. Гості, кухня, клієнт і завдаток лишаються.',
         ...(quoteNumber ? [`Кошик ${quoteNumber} лишиться зі старою сумою.`] : [])
@@ -19651,6 +19661,7 @@ function confirmGraduationProgramReplacement(saved, booking) {
         okText: 'Замінити програму',
         cancelText: 'Повернутися до форми',
         safeDefault: true,
+        scrollable: true,
         initialFocus: '.confirm-cancel'
     });
 }

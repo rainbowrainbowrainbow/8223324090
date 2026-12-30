@@ -25,6 +25,18 @@ The look is chosen by the owner from three concepts; until then only the parts t
 
 `GET|PUT /api/dashboard/pages`, `GET /api/dashboard/pages/versions`, `PUT /api/dashboard/pages/view`.
 
+## On the device
+
+- `js/dashboard-pages-store.js` holds the set in the browser and has no DOM. The request goes through the shared sign-in of
+  `js/api.js` and names one business, so a person may arrange the own pages in «Усі бізнеси» too.
+- Every change is kept on the device at once as a draft with the revision it started from. One arranging is one version: it is
+  saved by «Готово» or when the tab is hidden. «Крок назад» and «Скасувати» work also after such a save.
+- Without a connection the set is shown from the device, the draft waits and goes by itself later. A refused save keeps the
+  draft and says why.
+- Another device was faster: the person takes one of the two variants, the other stays among the earlier ones.
+- A set changed elsewhere appears on return to the tab, unless something is still unsent here.
+- An account that may not read the pages (403) or a server without them (404) opens the old dashboard without a message.
+
 ## Rights
 
 - A set holds only names and places of cards. Every number comes from its own address with its own right.
@@ -56,6 +68,6 @@ New page rights, new calculations, changes in HR, links between journals by a na
 ## Checks
 
 `npm run test:integration:dashboard-pages` (disposable database), `node --test tests/dashboard-pages.test.js
-tests/dashboard-attendance.test.js tests/dashboard-widgets-ui.test.js tests/dashboard-task-drilldown.test.js
+tests/dashboard-pages-store.test.js tests/dashboard-attendance.test.js tests/dashboard-widgets-ui.test.js tests/dashboard-task-drilldown.test.js
 tests/dashboard-leads-drilldown.test.js`, in a browser `node --test tests/browser/dashboard-task-filters.test.cjs
 tests/browser/dashboard-lead-filters.test.cjs`.

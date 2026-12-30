@@ -3,6 +3,8 @@
 // Pages of the dashboard «Пазл» against the running app and real PostgreSQL. Spec: docs/specs/dashboard-puzzle.md
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const model = require('../../js/dashboard-pages-model');
+const { createDashboardPages } = require('../../js/dashboard-pages-store');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true';
@@ -157,6 +159,39 @@ test('pages of the dashboard', { skip: !enabled }, async t => {
         assert.equal((await api(animator, 'PUT', PAGES + '/view', { view: 'other' })).status, 400);
         assert.equal((await api(animator, 'PUT', PAGES + '/view', { view: 'classic' })).status, 200);
         assert.equal((await read(animator)).view, 'classic');
+    });
+
+    await t.test('the pages of the browser agree with the server on two devices', async () => {
+        const memory = () => { const items = new Map(); return { getItem: key => items.get(key) ?? null, setItem: (key, value) => items.set(key, value) }; };
+        const deviceOf = name => createDashboardPages({
+            request: async (method, path, body) => { const answer = await api(director, method, path, body); return { status: answer.status, body: answer.data }; },
+            storage: memory(), userId: director.id, business: 'event_genix', device: () => name
+        });
+        const [phone, desktop] = [deviceOf('phone'), deviceOf('desktop')];
+        const shown = store => types(store.getState().pages[0]);
+        await Promise.all([phone.sync(), desktop.sync()]);
+        assert.deepEqual([phone.getState().status, phone.getState().source, phone.getState().view], ['ready', 'template', 'classic']);
+        const start = shown(phone);
+
+        desktop.edit(pages => model.removeCard(pages, 'overview', start[0]));
+        assert.equal(await desktop.finish(), true);
+        phone.edit(pages => model.moveCard(pages, 'overview', start[1], 0));
+        assert.equal(await phone.finish(), false);
+        assert.deepEqual([phone.getState().conflict.revision, phone.getState().conflict.device], [1, 'desktop']);
+        assert.equal(await phone.resolve('mine'), true);
+        assert.deepEqual(await desktop.sync(), { replaced: true });
+        assert.deepEqual([shown(desktop), desktop.getState().device, desktop.getState().revision], [[start[1], start[0], ...start.slice(2)], 'phone', 2]);
+
+        // The variant of the computer is among the earlier ones and can be returned.
+        const earlier = (await desktop.versions()).find(version => version.revision === 1);
+        desktop.edit(() => earlier.pages);
+        assert.equal(await desktop.finish(), true);
+        await phone.sync();
+        assert.deepEqual([shown(phone), phone.getState().revision], [start.slice(1), 3]);
+
+        assert.equal(await phone.setView('pages'), true);
+        await desktop.sync();
+        assert.equal(desktop.getState().view, 'pages');
     });
 
     await t.test('a missing table is a failure, not an empty dashboard', async () => {

@@ -79,12 +79,14 @@ async function loadNeed(db, needId, { lock = false } = {}) {
 }
 
 const SOURCES = ['manual', 'chat', 'low_stock', 'agent'];
+/** Who answers for it: the person, also when an agent does it in their name. The journal says which of the two it was. */
+const personOf = actor => actor.userId || actor.onBehalfOfUserId || null;
 
 async function addSource(client, needId, { kind = 'manual', messageId = null, channelId = null, note = null, reportedQuantity = null, actor }) {
     await client.query(
         `INSERT INTO procurement_need_sources (need_id, source_kind, chat_channel_id, chat_message_id, reported_quantity, note, created_by_user_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`,
-        [needId, SOURCES.includes(kind) ? kind : 'manual', channelId, messageId, reportedQuantity, note, actor.userId || null]
+        [needId, SOURCES.includes(kind) ? kind : 'manual', channelId, messageId, reportedQuantity, note, personOf(actor)]
     );
 }
 
@@ -120,7 +122,7 @@ async function openNeed(client, { body = {}, source = {}, actor }) {
     const { rows: [added] } = await client.query(
         `INSERT INTO procurement_needs (business_context, created_by_user_id, owner_user_id, ${columns.join(', ')})
          VALUES ($1, $2, $3, ${columns.map((_, index) => `$${index + 4}`).join(', ')}) RETURNING id`,
-        [DEFAULT_BUSINESS_CONTEXT, actor.userId || null, actor.userId || null, ...Object.values(row)]
+        [DEFAULT_BUSINESS_CONTEXT, personOf(actor), personOf(actor), ...Object.values(row)]
     );
     await addSource(client, added.id, said);
     await journal.record(client, 'need.opened', { actor, needId: added.id, details: { title: row.title, quantity: row.quantity, unit: row.unit, neededOn: row.needed_on } });
@@ -164,6 +166,10 @@ async function closeNeed(client, { needId, body = {}, actor }) {
     await client.query('UPDATE procurement_needs SET status = $2, close_reason = $3, version = version + 1, updated_at = NOW() WHERE id = $1', [current.id, status, reason]);
     await journal.record(client, 'need.' + status, { actor, needId: current.id, details: { reason } });
 }
+
+/** The task and the work of an agent this need belongs to. The first one stays. */
+const linkWork = (client, needId, { taskId = null, delegationId = null }) => client.query(
+    'UPDATE procurement_needs SET task_id = COALESCE(task_id, $2), delegation_id = COALESCE(delegation_id, $3) WHERE id = $1', [needId, taskId, delegationId]);
 
 /** The open need of an item, so that a second button leads to it instead of a second need. */
 async function openNeedOf(db, stockItemId) {
@@ -279,4 +285,4 @@ async function compareFor(db, need, { priority = 'price' } = {}) {
     };
 }
 
-module.exports = { assertOpen, assertVersion, closeNeed, compareFor, editNeed, getNeed, listNeeds, loadNeed, offersFor, openNeed, openNeedOf, shapeNeed, shapeVariant };
+module.exports = { addSource, assertOpen, assertVersion, closeNeed, compareFor, editNeed, getNeed, linkWork, listNeeds, loadNeed, offersFor, openNeed, openNeedOf, shapeNeed, shapeVariant };

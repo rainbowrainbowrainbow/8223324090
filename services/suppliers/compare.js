@@ -59,7 +59,7 @@ function reasonsOf(offer, need, { today, quantity, price, arrivesOn }) {
         supplier.status === 'suspended' && 'suspended',
         supplier.status === 'candidate' && 'not_verified',
         today > freshUntil(offer) && 'stale_price',
-        offer.unit !== need.unit && 'unit',
+        need.unit && offer.unit !== need.unit && 'unit',
         offer.currency !== 'UAH' && 'currency',
         offer.currency === 'UAH' && offer.deliveryPrice === null && 'delivery_unknown',
         price && need.budgetAmount && price.total > money.kopecks(need.budgetAmount) && 'over_budget',

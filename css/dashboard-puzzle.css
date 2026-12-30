@@ -389,5 +389,7 @@ body[data-crm-page="dashboard"]:has(.puzzle:not([hidden])) .main-app { min-heigh
 }
 
 @media (prefers-reduced-motion: reduce) {
+    /* The page too: css/base.css makes a tiny transition of every change, and a height that comes late moves the cards once more. */
+    .puzzle,
     .puzzle * { animation: none !important; transition: none !important; }
 }

@@ -138,6 +138,14 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             }
         });
 
+        test('where less motion is asked for, the page gets its height at once and the cards do not move twice', async t => {
+            const { page } = await open(t, { gadget: 'lying', calm: true });
+            assert.equal(await page.$eval('#dashboardPuzzle', box => {
+                box.style.minHeight = '500px';
+                return box.offsetHeight;
+            }), 500);
+        });
+
         test('a row that comes back when there is more room says only what fits in it', async t => {
             const crm = createCrm({ role: 'creator' });
             crm.save([{ id: 'own-large', name: 'Велика', cards: [{ type: 'day_timeline', size: 'l' }, { type: 'staff_today', size: 'l' }] }]);

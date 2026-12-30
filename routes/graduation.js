@@ -2444,6 +2444,58 @@ router.get('/quotes/:id/diplomas/print-sheet', requireGraduationWork, requireAct
     }
 });
 
+const durationText = minutes => [Math.floor(minutes / 60) && `${Math.floor(minutes / 60)} год`, minutes % 60 && `${minutes % 60} хв`].filter(Boolean).join(' ');
+
+function childrenText(count) {
+    const tail = count % 100 > 10 && count % 100 < 20 ? 0 : count % 10;
+    return `${count} ${tail === 1 ? 'дитина' : tail > 1 && tail < 5 ? 'дитини' : 'дітей'}`;
+}
+
+/** What was agreed in the quote. The catalogue adds only descriptions: its later names, lengths and removals change nothing. */
+async function loadGraduationProposal(db, q, businessContext) {
+    const program = await loadGraduationProgram(db, q);
+    const booking = (await loadQuoteBookings(db, [q], businessContext)).get(q.booking_id);
+    const booked = isActiveQuoteBooking(booking);
+    // A quote without a date has only a default start, which the client was never offered.
+    const date = booked ? booking.date : graduationDateText(q.event_date);
+    const start = date ? routeTimeToMinutes(booked ? booking.time : q.event_start_time) : null;
+    const agreedEnd = routeTimeToMinutes(q.event_end_time);
+    const length = booked ? booking.duration
+        : start !== null && agreedEnd !== null && agreedEnd > start ? agreedEnd - start : program.duration;
+
+    const selected = (Array.isArray(q.selected_services) ? q.selected_services : [])
+        .map(item => (item && typeof item === 'object' ? item : { serviceId: item }));
+    const idOf = item => Number(item.serviceId ?? item.service_id ?? item.id);
+    const { rows } = await db.query(
+        `SELECT id, name, description, duration_min FROM graduation_services
+         WHERE id = ANY($1::int[]) AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+        [selected.map(idOf).filter(Number.isSafeInteger), businessContext]
+    );
+    const catalogue = new Map(rows.map(row => [row.id, row]));
+    const timing = new Map((start === null ? program.timing : moveServiceTiming(program, start)).map(item => [idOf(item), item]));
+    const positions = selected.map(item => {
+        const known = catalogue.get(idOf(item));
+        const time = timing.get(idOf(item));
+        const minutes = Number(time?.durationMin ?? item.durationMin ?? known?.duration_min) || 0;
+        return {
+            name: item.name || known?.name || 'Послуга',
+            description: known?.description || '',
+            start: start === null ? null : routeTimeToMinutes(time?.startTime),
+            when: [start !== null && time?.startTime && time?.endTime ? `${time.startTime}–${time.endTime}` : '', minutes ? durationText(minutes) : '']
+                .filter(Boolean).join(' · ')
+        };
+    });
+    // By the clock; what has no time of its own, such as the entry, closes the list.
+    if (start !== null) positions.sort((a, b) => (a.start ?? 24 * 60) - (b.start ?? 24 * 60));
+    return {
+        positions,
+        when: date ? [new Date(`${date}T12:00:00Z`).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+            start === null ? '' : length ? `${minutesToTime(start)}–${minutesToTime(start + length)}` : `початок о ${minutesToTime(start)}`]
+            .filter(Boolean).join(', ') : '',
+        duration: length ? durationText(length) : ''
+    };
+}
+
 // GET /api/graduation/quotes/:id/proposal — генерація КП (HTML)
 // Query-token support for window.open lives in middleware/apiAuthBoundary.js.
 router.get('/quotes/:id/proposal', requireGraduationWork, requireAction('export_data'), requireAction('view_revenue'), async (req, res) => {
@@ -2451,26 +2503,9 @@ router.get('/quotes/:id/proposal', requireGraduationWork, requireAction('export_
         const businessContext = graduationBusinessContext(req);
         const presentation = graduationBusinessPresentation(businessContext, req.user);
         const { id } = req.params;
-        const q = await getQuoteRow(pool, id, businessContext);
-        if (!q) {
-            return res.status(404).json({ error: 'Quote not found' });
-        }
-
-        const services = q.selected_services || [];
-
-        // Get service details
-        const serviceIds = services.map(s => s.serviceId || s.service_id);
-        let serviceDetails = [];
-        if (serviceIds.length > 0) {
-            const svcResult = await pool.query(
-                `SELECT * FROM graduation_services
-                 WHERE id = ANY($1::int[])
-                   AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-                 ORDER BY sort_order`,
-                [serviceIds, businessContext]
-            );
-            serviceDetails = svcResult.rows;
-        }
+        const q = await getGraduationQuoteOr404(id, res, businessContext);
+        if (!q) return;
+        const proposal = await loadGraduationProposal(pool, q, businessContext);
 
         let packageName = 'Індивідуальний випускний';
         if (q.package_id) {
@@ -2482,17 +2517,15 @@ router.get('/quotes/:id/proposal', requireGraduationWork, requireAction('export_
             if (pkg.rows.length > 0) packageName = pkg.rows[0].name;
         }
 
-        const totalDuration = serviceDetails.reduce((sum, s) => sum + (s.duration_min || 0), 0);
-
         const html = `<!DOCTYPE html>
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Комерційна пропозиція — ${packageName}</title>
+<title>Комерційна пропозиція — ${_escH(packageName)}</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-body{font-family:'Nunito',sans-serif;background:#0D0D0D;color:#fff;padding:40px 20px}
+body{font-family:'Nunito',sans-serif;background:#0D0D0D;color:#fff;padding:40px 20px;overflow-wrap:anywhere}
 .proposal{max-width:800px;margin:0 auto;background:linear-gradient(135deg,rgba(30,30,30,0.95),rgba(20,20,20,0.98));border-radius:24px;padding:48px;border:1px solid rgba(201,168,76,0.3)}
 h1{font-size:28px;color:#C9A84C;text-align:center;margin-bottom:8px}
 .subtitle{text-align:center;color:#999;margin-bottom:32px;font-size:16px}
@@ -2503,7 +2536,7 @@ h1{font-size:28px;color:#C9A84C;text-align:center;margin-bottom:8px}
 .services-list{margin:24px 0}
 .services-list h2{font-size:20px;color:#C9A84C;margin-bottom:16px}
 .service-item{background:rgba(255,255,255,0.04);border-radius:12px;padding:16px;margin-bottom:12px;border:1px solid rgba(255,255,255,0.06)}
-.service-item h3{font-size:16px;margin-bottom:6px;display:flex;justify-content:space-between}
+.service-item h3{font-size:16px;margin-bottom:6px;display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between}
 .service-item h3 span{color:#C9A84C}
 .service-item p{color:#aaa;font-size:13px;line-height:1.5}
 .total-block{background:linear-gradient(135deg,rgba(201,168,76,0.15),rgba(201,168,76,0.05));border-radius:16px;padding:24px;margin-top:24px;border:1px solid rgba(201,168,76,0.3);text-align:center}
@@ -2512,34 +2545,39 @@ h1{font-size:28px;color:#C9A84C;text-align:center;margin-bottom:8px}
 .total-block .duration{color:#999;margin-top:8px;font-size:14px}
 .footer{text-align:center;margin-top:32px;color:#666;font-size:13px}
 .footer a{color:#C9A84C}
-@media print{body{background:#fff;color:#333}.proposal{border:none;box-shadow:none}.service-item{border-color:#eee}.total-block{border-color:#C9A84C}}
+.print{display:block;min-height:44px;margin:24px auto 0;padding:10px 24px;border:0;border-radius:12px;background:#C9A84C;color:#0D0D0D;font:inherit;font-weight:700;cursor:pointer}
+.print:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@media (max-width:520px){body{padding:12px}.proposal{padding:24px 16px}}
+@page{size:A4;margin:14mm}
+@media print{body{padding:0;background:#fff;color:#222}.proposal{max-width:none;padding:0;border:none;background:none;box-shadow:none}h1,.services-list h2,.service-item h3 span,.total-block .price{color:#6b5314}.subtitle,.service-item p,.total-block .duration,.footer{color:#444}.total-block .per-child{color:#222}.service-item{background:none;border-color:#ccc;break-inside:avoid}.total-block{background:none;border-color:#C9A84C;break-inside:avoid}.print{display:none}}
 </style>
 </head>
 <body>
 <div class="proposal">
 <h1>${_escH(presentation.proposalTitle)}</h1>
-<p class="subtitle">${packageName} — ${q.kids_count} дітей</p>
+<p class="subtitle">${_escH(packageName)} — ${childrenText(q.kids_count)}${proposal.when ? `<br>${_escH(proposal.when)}` : ''}</p>
 
 <div class="services-list">
 <h2>Програма свята</h2>
-${serviceDetails.map(s => `
+${proposal.positions.map(item => `
 <div class="service-item">
-<h3>${_escH(s.name)} <span>${s.duration_min ? s.duration_min + ' хв' : ''}</span></h3>
-<p>${_escH(s.description) || ''}</p>
+<h3>${_escH(item.name)} <span>${_escH(item.when)}</span></h3>
+<p>${_escH(item.description)}</p>
 </div>`).join('')}
 </div>
 
 <div class="total-block">
 <div class="price">${formatUAH(q.total_all)}</div>
-<div class="per-child">${formatUAH(q.total_per_child)} за дитину</div>
-${q.discount_percent > 0 ? `<div style="color:#4CAF50;margin-top:4px">Знижка: ${q.discount_percent}%</div>` : ''}
-<div class="duration">Тривалість: ${totalDuration} хв (${Math.round(totalDuration / 60 * 10) / 10} год)</div>
+<div class="per-child">${formatUAH(q.total_all / q.kids_count)} у середньому за дитину</div>
+${q.discount_percent > 0 ? `<div style="color:#4CAF50;margin-top:4px">Знижку ${Number(q.discount_percent).toLocaleString('uk-UA')}% враховано</div>` : ''}
+${proposal.duration ? `<div class="duration">Тривалість: ${proposal.duration}</div>` : ''}
 </div>
 
 <div class="footer">
 <p>${_escH(presentation.proposalFooter)}</p>
-<p>Пропозиція ${q.quote_number} від ${new Date(q.created_at).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' })}</p>
+<p>Пропозиція ${_escH(q.quote_number)} від ${new Date(q.created_at).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' })}</p>
 </div>
+<button type="button" class="print" onclick="window.print()">Друк або PDF</button>
 </div>
 </body>
 </html>`;
@@ -2655,9 +2693,10 @@ router.get('/customers/search', requireGraduationWork, async (req, res) => {
     }
 });
 
+/** Kopecks are shown when there are any: a rounded sum would not match the agreed one. */
 function formatUAH(amount) {
-    if (!amount) return '0 ₴';
-    return Math.round(amount).toLocaleString('uk-UA') + ' ₴';
+    const value = Math.round((Number(amount) || 0) * 100) / 100;
+    return value.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₴';
 }
 
 // --- Catalog auto-tasks on price changes ---

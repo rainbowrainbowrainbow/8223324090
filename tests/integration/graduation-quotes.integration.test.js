@@ -148,6 +148,42 @@ test('graduation quotes are saved once and changed only from their current versi
         assert.equal((await api('GET', '/quotes/99999999999')).status, 404);
     });
 
+    await t.test('the client sees what was agreed, whatever happened to the catalogue later', async () => {
+        const proposal = async (id, actor = manager) => {
+            const answer = await fetch(`${app.origin}/api/graduation/quotes/${id}/proposal`, { headers: app.headers(actor) });
+            return { status: answer.status, text: (await answer.text()).replace(/<style>[\s\S]*<\/style>/, '').replace(/[\u00a0\u202f]/g, ' ') };
+        };
+        const service = async (name, minutes) => (await db.query(
+            `INSERT INTO graduation_services (name, description, duration_min, price_per_child, category, business_context)
+             VALUES ($1, 'Опис послуги', $2, 100, 'main', $3) RETURNING id`, [name, minutes, context])).rows[0].id;
+        const first = await service('Перше шоу', 60);
+        const second = await service('Друге шоу', 60);
+        const { data: made } = await create({
+            totalAll: 25125.5, packageId: null,
+            selectedServices: [{ serviceId: second, name: 'Друге <b>шоу</b>', price: 400 }, { serviceId: first, name: 'Перше шоу', price: 500 }],
+            serviceTiming: [
+                { serviceId: first, name: 'Перше шоу', startTime: '12:07', endTime: '12:24', durationMin: 17 },
+                { serviceId: second, name: 'Друге <b>шоу</b>', startTime: '12:24', endTime: '12:44', durationMin: 20 }]
+        });
+        await db.query("UPDATE graduation_services SET name = 'Нова назва', duration_min = 90, price_per_child = 999 WHERE id = $1", [first]);
+        await db.query('DELETE FROM graduation_services WHERE id = $1', [second]);
+        const page = await proposal(made.id);
+        assert.equal(page.status, 200);
+        for (const part of ['27 дітей', '30 травня 2099 р., 12:07–12:44', '12:07–12:24 · 17 хв', '12:24–12:44 · 20 хв', 'Друге &lt;b&gt;шоу&lt;/b&gt;',
+            '25 125,50 ₴', '930,57 ₴ у середньому за дитину', 'Знижку 12,5% враховано', 'Тривалість: 37 хв', made.quoteNumber]) {
+            assert.ok(page.text.includes(part), `the page has «${part}»`);
+        }
+        assert.ok(page.text.indexOf('Перше шоу') < page.text.indexOf('Друге &lt;b&gt;'), 'the programme goes by the clock');
+        assert.doesNotMatch(page.text, /Нова назва|<b>|undefined|null|NaN/);
+
+        const { data: open } = await create({ eventDate: null, eventStartTime: '10:00', eventEndTime: null, eventTimeMode: 'floating', kidsCount: 21, discountPercent: 0 });
+        const undated = await proposal(open.id);
+        assert.ok(undated.text.includes('21 дитина'));
+        assert.doesNotMatch(undated.text, /10:00|12:07|Знижку/, 'a default start is not promised to the client');
+        assert.equal((await proposal(made.id, marketer)).status, 403);
+        assert.equal((await proposal('abc')).status, 404);
+    });
+
     await t.test('rights', async () => {
         const { data: made } = await create();
         assert.equal((await create({}, accountant)).status, 403, 'an accountant only reads');

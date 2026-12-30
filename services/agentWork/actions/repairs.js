@@ -2,23 +2,25 @@
 
 /** Breakages. A repair is the same task the location rounds and checklists create, so it is in the same list of repairs. */
 const { repairTaskSql } = require('../../repairs');
-const { buildTaskVisibilityScope } = require('../../taskPolicy');
 const { moduleOpen } = require('../people');
+const { visibleTaskSql } = require('../taskAccess');
 const params = require('./params');
 const { createPersonTask, mayAssign } = require('./tasks');
 
 const TASKS = Object.freeze({ page: '/tasks', actions: ['tasks.create'] });
+// What somebody needs to read the answer, when that is less than what is needed to ask.
+const READERS = Object.freeze({ page: '/tasks' });
 
 const findOpen = {
-    key: 'repairs.find_open', title: 'Шукати схожі заявки на ремонт', risk: 'ordinary', writes: false, requires: TASKS, businesses: null, audience: 'task',
+    key: 'repairs.find_open', title: 'Шукати схожі заявки на ремонт', risk: 'ordinary', writes: false, requires: TASKS, reveals: READERS, businesses: null, audience: 'task',
     normalize: input => ({ subject: params.text(input.subject, 120, { required: true, name: 'що зламалося' }), place: params.text(input.place, 120, { name: 'місце' }) }),
     resource: () => ({ type: 'repairs', id: 'open' }),
     authorize: async ({ user, businessContext }) => moduleOpen(user, businessContext, 'tasks'),
     async execute({ db, people, businessContext, params: input }) {
         const like = value => params.stems(value).map(params.likeStem);
         const values = [businessContext, like(input.subject), input.place ? like(input.place) : null];
-        // Only what both people behind this work may see.
-        const visible = `${buildTaskVisibilityScope(people.owner, values, 't')} ${buildTaskVisibilityScope(people.initiator, values, 't')}`;
+        // Only what everybody behind this work may see: the person who answers for it will read the titles.
+        const visible = [people.owner, people.initiator, people.responsible].filter(Boolean).map(person => `AND ${visibleTaskSql(person, values, 't')}`).join(' ');
         const { rows } = await db.query(
             `SELECT t.id, t.title, t.date, COALESCE(NULLIF(owner.name, ''), owner.username) AS owner_name, t.created_at AT TIME ZONE 'UTC' AS created_at
                FROM tasks t LEFT JOIN users owner ON owner.id = t.owner_user_id
@@ -36,7 +38,7 @@ const findOpen = {
 
 const PEOPLE_ROLE = 'maintenance';
 const people = {
-    key: 'repairs.people', title: 'Бачити, хто робить ремонт', risk: 'ordinary', writes: false, requires: TASKS, businesses: null, audience: 'task',
+    key: 'repairs.people', title: 'Бачити, хто робить ремонт', risk: 'ordinary', writes: false, requires: TASKS, reveals: READERS, businesses: null, audience: 'task',
     normalize: () => ({}),
     resource: () => ({ type: 'people', id: PEOPLE_ROLE }),
     authorize: async ({ user, businessContext }) => moduleOpen(user, businessContext, 'tasks'),
@@ -51,7 +53,7 @@ const people = {
         const lists = [];
         for (const actor of [owner, initiator]) lists.push(await getAssignableTaskOwners(ids, { pool: db, actor, businessScope: businessContext }));
         const items = lists[0].filter(one => lists[1].some(other => Number(other.id) === Number(one.id))).map(one => ({ userId: Number(one.id), name: one.label }));
-        return { summary: `Ремонт можуть узяти: ${items.length}`, data: { items }, sources: [] };
+        return { summary: `Ремонт можуть узяти: ${items.length}`, data: { items }, sources: items.map(item => ({ type: 'person', id: String(item.userId) })) };
     }
 };
 

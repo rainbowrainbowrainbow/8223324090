@@ -14,8 +14,9 @@ const { eligibleAgents, loadAgent, mayDelegateTo, requirePerson, whyUnavailable 
 const { audit, recordEvent } = require('./audit');
 const { LIMITS, ROLES, STATE_LABELS, TEXT } = require('./constants');
 const { refuse } = require('./errors');
-const { can, canOpen, personName } = require('./people');
+const { can, personName } = require('./people');
 const { WORK_COLUMNS, WORK_TABLES, finishWork, inTransaction, lockTree, openDescendants, queueRun } = require('./store');
+const { seenTask, usesTasks, visibleTaskSql } = require('./taskAccess');
 
 const SOURCES = Object.freeze(['task', 'agents_page', 'chat_message', 'supplier_need', 'schedule', 'event']);
 const FLEXIBILITY = Object.freeze(['fixed', 'flexible', 'auto']);
@@ -57,27 +58,18 @@ const brief = work => ({
     agent: { id: work.agent_id, name: work.agent_name, avatar: work.avatar }, state: work.state, stateLabel: STATE_LABELS[work.state], version: work.version
 });
 
-async function seenTask(db, person, businessContext, taskId) {
-    try {
-        return await require('../taskExecution').getVisibleTask(taskId, person, { pool: db, businessScope: businessContext });
-    } catch (error) {
-        if (error?.statusCode === 404 || error?.statusCode === 400) return null;
-        throw error;
-    }
-}
-
 /** Open tasks that share words with this text, for «Можливо, така задача вже є». */
 async function similarTasks(db, person, businessContext, text) {
     const stems = params.stems(text).filter(stem => !/^\d+$/.test(stem));
     if (stems.length < 2) return [];
     const values = [businessContext, stems.map(params.likeStem)];
-    const visible = require('../taskPolicy').buildTaskVisibilityScope(person, values, 'task');
+    const visible = visibleTaskSql(person, values);
     const { rows } = await db.query(
         `SELECT task.id, task.title, task.date, COALESCE(NULLIF(owner.name, ''), owner.username) AS owner_name,
                 (SELECT COUNT(*) FROM unnest($2::text[]) AS stem WHERE LOWER(task.title) LIKE stem)::int AS hits
            FROM tasks task LEFT JOIN users owner ON owner.id = task.owner_user_id
           WHERE COALESCE(task.business_context, 'event_genix') = $1 AND ${OPEN_TASK} AND task.created_at > NOW() - INTERVAL '30 days'
-            AND LOWER(task.title) LIKE ANY ($2::text[]) ${visible}
+            AND LOWER(task.title) LIKE ANY ($2::text[]) AND ${visible}
           ORDER BY hits DESC, task.id DESC LIMIT 20`, values);
     return rows.filter(row => row.hits >= 2).slice(0, 3).map(row => ({ id: row.id, title: row.title, due: dayText(row.date), ownerName: row.owner_name, url: taskUrl(row.id) }));
 }
@@ -112,7 +104,9 @@ async function preview(db, { user, businessContext, source: rawSource, title = n
         similar: task || open ? [] : await similarTasks(db, person, businessContext, text),
         agents: agents.map(agent => ({
             id: agent.id, name: agent.name, avatar: agent.avatar, roleKey: agent.roleKey, roleLabel: agent.roleLabel, owner: agent.owner, mine: agent.mine, executor: agent.executor,
-            suggested: agent.roleKey === wanted, plan: ROLES[agent.roleKey]?.plan || '', criterion: ROLES[agent.roleKey]?.criterion || '', deadlineMode: agent.deadlineMode || 'ask'
+            suggested: agent.roleKey === wanted, plan: ROLES[agent.roleKey]?.plan || '', criterion: ROLES[agent.roleKey]?.criterion || '',
+            // The person sees the real day and may change it; an agent that always asks offers none.
+            due: (agent.deadlineMode || 'ask') === 'ask' ? null : addDays(todayKyivDate(), agent.defaultDueDays ?? 1)
         })),
         today: todayKyivDate()
     };
@@ -186,7 +180,8 @@ async function delegate(db, input) {
     const source = readSource(input.source);
     const goal = params.text(input.goal, TEXT.goal, { name: 'що зробити' });
     const criterion = params.text(input.criterion, TEXT.criterion, { name: 'коли готово' });
-    const flexibility = input.flexibility === undefined ? 'fixed' : FLEXIBILITY.includes(input.flexibility) ? input.flexibility : params.day('bad', { name: 'правило строку' });
+    const flexibility = input.flexibility === undefined ? 'fixed' : input.flexibility;
+    if (!FLEXIBILITY.includes(flexibility)) throw refuse('bad_params', 400, 'Невідоме правило строку.');
     const latestDue = params.day(input.latestDue, { name: 'останній день' });
     const idempotencyKey = params.text(input.idempotencyKey, 120, { required: true, name: 'ключ запиту' });
     const afterCommit = [];
@@ -298,15 +293,20 @@ const childResult = (work, reused) => ({
 async function statesForSource(db, { user, businessContext, kind, ids }) {
     const { person } = await requirePerson(db, user, businessContext);
     const wanted = [...new Set((Array.isArray(ids) ? ids : []).map(String))].slice(0, 100);
-    if (!wanted.length || !canOpen(person, '/tasks')) return [];
+    if (!wanted.length || !usesTasks(person, businessContext)) return [];
     const values = [businessContext, wanted];
     if (kind !== 'task') values.push(String(kind));
-    const visible = require('../taskPolicy').buildTaskVisibilityScope(person, values, 'task');
+    const visible = visibleTaskSql(person, values);
     const { rows } = await db.query(
         `SELECT DISTINCT ON (key) * FROM (SELECT ${WORK_COLUMNS}, ${kind === 'task' ? 'work.task_id::text' : 'work.source_id'} AS key
             FROM ${WORK_TABLES} WHERE work.business_context = $1 AND ${kind === 'task' ? 'work.task_id::text = ANY($2::text[])' : 'work.source_id = ANY($2::text[]) AND work.source_kind = $3'}
-             AND work.state <> 'stopped' ${visible}) found ORDER BY key, id DESC`, values);
-    return rows.map(work => ({ sourceId: work.key, ...brief(work) }));
+             AND work.state <> 'stopped' AND ${visible}) found ORDER BY key, id DESC`, values);
+    const { rolesOf } = require('./decisions');
+    return rows.map(work => ({
+        sourceId: work.key, ...brief(work), mine: Number(work.responsible_user_id) === Number(person.id),
+        // The page of the work opens only for people who have a part in it.
+        url: Object.values(rolesOf(person, work)).some(Boolean) ? `/agents?work=${work.id}` : null
+    }));
 }
 
-module.exports = { SOURCES, brief, createChild, delegate, findOpenBySource, preview, seenTask, statesForSource, suggestRole };
+module.exports = { SOURCES, brief, createChild, delegate, findOpenBySource, preview, statesForSource, suggestRole };

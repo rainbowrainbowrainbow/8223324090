@@ -29,7 +29,8 @@ const KINDS = Object.freeze({
     announcement: require('./personalAnnouncement'),
     shift_start: require('./personalShift'),
     deposit: require('./personalDeposit'),
-    schedule_wishes: require('./personalWishes')
+    schedule_wishes: require('./personalWishes'),
+    agent_work: require('./personalAgentWork')
 });
 const PERSONAL_RULE_CODES = Object.freeze(Object.values(KINDS).map(kind => kind.rule).filter(Boolean));
 

@@ -26,9 +26,13 @@ const REASON_LABELS = Object.freeze({
     executor_error: 'Агент не впорався після кількох спроб.',
     timeout: 'Агент працював занадто довго.',
     bad_outcome: 'Агент відповів незрозуміло для CRM.',
+    answer_unclear: 'Агент не зрозумів відповідей. Перегляньте їх і вирішіть самі або поясніть у задачі.',
     budget: 'Вичерпано місячний бюджет агента.',
     tree_limit: 'Забагато кроків в одній роботі. Перевірте, чи агенти не ходять по колу.',
     not_connected: 'Підключення цього агента ще не налаштовано.',
+    not_in_pilot: 'Агентів увімкнено ще не для всіх, хто причетний до цієї роботи.',
+    foreign_business: 'Задача належить іншій компанії.',
+    risk: 'Є ознаки небезпеки.',
     approval_rejected: 'У погодженні відмовлено.',
     approval_expired: 'Час на погодження минув.'
 });
@@ -43,6 +47,7 @@ const LIMITS = Object.freeze({
     runSeconds: 60,
     leaseSeconds: 150,
     retrySeconds: Object.freeze([10, 60]),
+    lookAgainSeconds: 20,
     parallelRuns: 3         // of one server process
 });
 
@@ -83,4 +88,6 @@ const EXECUTORS = Object.freeze({
 
 const AVATARS = Object.freeze(['spark', 'cart', 'boxes', 'wrench', 'note', 'leaf', 'star', 'compass']);
 
-module.exports = { AVATARS, CLOSED_STATES, EXECUTORS, LIMITS, OPEN_STATES, REASON_LABELS, ROLES, STATE_LABELS, TEXT, WORKING_STATES };
+const reasonText = code => (code ? REASON_LABELS[code] || 'Агент не зміг продовжити.' : null);
+
+module.exports = { AVATARS, CLOSED_STATES, EXECUTORS, LIMITS, OPEN_STATES, REASON_LABELS, ROLES, STATE_LABELS, TEXT, WORKING_STATES, reasonText };

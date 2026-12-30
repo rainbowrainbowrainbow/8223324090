@@ -11,6 +11,7 @@ const { audit, recordEvent } = require('./audit');
 const { TEXT } = require('./constants');
 const { refuse } = require('./errors');
 const { finishWork, inTransaction, lockTree, lockWork, openDescendants, queueRun } = require('./store');
+const { seenTask } = require('./taskAccess');
 
 const notFound = () => refuse('work_not_found', 404, 'Роботу не знайдено.');
 const same = (left, right) => Boolean(left) && Number(left) === Number(right);
@@ -29,11 +30,16 @@ async function workFor(client, person, id, businessContext) {
     const work = await lockWork(client, id, businessContext);
     if (!work) throw notFound();
     const roles = rolesOf(person, work);
-    if (!Object.values(roles).some(Boolean) || !await require('./delegations').seenTask(client, person, businessContext, work.task_id)) throw notFound();
+    if (!Object.values(roles).some(Boolean) || !await seenTask(client, person, businessContext, work.task_id)) throw notFound();
     return { work, roles };
 }
 
 const kick = () => require('./dispatcher').kick();
+
+/** Nobody accepts a report or lets a step through that they may not read: the words stay closed, so the press is closed too. */
+async function requireReader(client, person, work) {
+    if (!await require('./views').readsWork(client, person, work)) throw refuse('report_closed', 403, 'Дані цього звіту вам закриті, тож вирішує той, хто має до них доступ.');
+}
 
 /** The answer continues the same task. A question of an earlier round, or one already answered, takes no second answer. */
 async function answerQuestion(db, { user, businessContext, questionId, answer }) {
@@ -67,6 +73,8 @@ async function decideApproval(db, { user, businessContext, approvalId, factsHash
         // The work first, the approval second: the agent takes the locks in the same order.
         await lockTree(client, head.delegation_id);
         const work = await lockWork(client, head.delegation_id, businessContext);
+        const { rows: [asked] } = await client.query('SELECT level FROM action_approvals WHERE id = $1', [Number(approvalId)]);
+        if (asked.level === 'responsible' && rolesOf(person, work).responsible) await requireReader(client, person, work);
         const approval = await approvals.decideWithin(client, { user: person, businessContext, approvalId, factsHash, decision, comment });
         if (approval.repeated) return { approval, work };
         await recordEvent(client, work, 'approval.decided', person.id);
@@ -79,12 +87,13 @@ async function decideApproval(db, { user, businessContext, approvalId, factsHash
     return result.approval;
 }
 
+/** Ends a part another agent did, together with the main work. `person` is who ended it, or null when the CRM does not know. */
 async function closeChild(client, person, child, businessContext) {
     const { cancelTask, completeTask } = require('../taskExecution');
     const accepted = child.state === 'ready_for_review';
-    await finishWork(client, child, accepted ? 'accepted' : 'stopped', { reason: accepted ? null : 'parent_closed', personId: person.id });
-    if (accepted) await client.query("UPDATE ai_agent_reports SET decision = 'accepted', decided_by_user_id = $2, decided_at = NOW() WHERE delegation_id = $1 AND round = $3 AND decision IS NULL", [child.id, person.id, child.round]);
-    if (['done', 'archived', 'cancelled'].includes(child.task_status)) return;
+    await finishWork(client, child, accepted ? 'accepted' : 'stopped', { reason: accepted ? null : 'parent_closed', personId: person?.id || null });
+    if (accepted) await client.query("UPDATE ai_agent_reports SET decision = 'accepted', decided_by_user_id = $2, decided_at = NOW() WHERE delegation_id = $1 AND round = $3 AND decision IS NULL", [child.id, person?.id || null, child.round]);
+    if (!person || ['done', 'archived', 'cancelled'].includes(child.task_status)) return;
     const options = { pool: client, businessScope: businessContext, sourceSurface: 'agent_work' };
     await client.query('SAVEPOINT child_task');
     try {
@@ -112,6 +121,7 @@ async function decideWork(db, { user, businessContext, id, decision, comment, ve
         if (work.state === 'accepted' && decision === 'accept' && same(work.closed_by_user_id, person.id)) return work.id;
         if (work.state !== 'ready_for_review') throw refuse('not_ready', 409, 'Зараз немає звіту, який можна прийняти. Оновіть сторінку.');
         if (Number(version) !== work.version) throw refuse('changed', 409, 'Звіт змінився. Перегляньте його ще раз.');
+        await requireReader(client, person, work);
         await client.query('UPDATE ai_agent_reports SET decision = $3, comment = $4, decided_by_user_id = $5, decided_at = NOW() WHERE delegation_id = $1 AND round = $2',
             [work.id, work.round, decision === 'accept' ? 'accepted' : 'returned', note, person.id]);
         await audit(client, { businessContext, kind: 'decision', decision: 'info', code: decision === 'accept' ? 'accepted' : 'returned', agentId: work.agent_id, actorUserId: person.id, delegationId: work.id, taskId: work.task_id });
@@ -189,4 +199,4 @@ async function wakeParent(client, work) {
     return true;
 }
 
-module.exports = { answerQuestion, decideApproval, decideWork, retryWork, rolesOf, stopWork, wakeParent };
+module.exports = { answerQuestion, closeChild, decideApproval, decideWork, retryWork, rolesOf, stopWork, wakeParent };

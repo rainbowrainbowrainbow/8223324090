@@ -56,6 +56,10 @@ const PAGE_PERMISSION_TEST_CONTRACTS = Object.freeze({
     '/': pageContract('/', { canonicalUrl: '/', directUrl: '/' }),
     '/maysternya-doli': pageContract('/maysternya-doli'),
     '/tasks': pageContract('/tasks'),
+    '/agents': pageContract('/agents', {
+        frontendScenario: 'The menu entry appears only while agents are on for this person, or for a person who may turn them on',
+        backendScenario: 'GET /api/agent-work/v1/status answers for this person; every other address is closed while agents are off'
+    }),
     '/chat': pageContract('/chat'),
     '/chat-settings': pageContract('/chat-settings'),
     '/center': pageContract('/center'),
@@ -306,6 +310,32 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         mutation: true,
         sensitive: true,
         testFiles: ['tests/task-permissions-parity.test.js']
+    }),
+    'agents.use': actionContract('agents.use', {
+        frontendScenario: '«Доручити агенту» on a message and in a task card, and the page of agents',
+        backendScenario: 'POST /api/agent-work/v1/delegations; every action of an agent asks for the rights of its owner and of the person who gave the work',
+        mutation: true, sensitive: true, allowStatus: 202,
+        testFiles: ['tests/integration/agent-work.integration.test.js', 'tests/integration/agent-work-gateway.integration.test.js']
+    }),
+    'agents.manage_team': actionContract('agents.manage_team', {
+        frontendScenario: 'Agents of other people and their unfinished work on the page of agents',
+        backendScenario: 'PATCH /api/agent-work/v1/agents/:id and POST /agents/:id/status for an agent of another person',
+        mutation: true, sensitive: true,
+        testFiles: ['tests/integration/agent-work.integration.test.js', 'tests/integration/agent-work-gateway.integration.test.js'],
+        notes: 'Does not open a task this person may not see.'
+    }),
+    'agents.approve_critical': actionContract('agents.approve_critical', {
+        frontendScenario: 'The button «Погодити» of a critical action',
+        backendScenario: 'POST /api/agent-work/v1/approvals/:id/decision for money, rights, deletion and messages to the outside',
+        mutation: true, sensitive: true,
+        testFiles: ['tests/integration/agent-work-gateway.integration.test.js'],
+        notes: 'Checked again at the moment the action is done.'
+    }),
+    'agents.settings.manage': actionContract('agents.settings.manage', {
+        frontendScenario: 'Settings and the safety journal on the page of agents',
+        backendScenario: 'PUT /api/agent-work/v1/settings and GET /audit',
+        mutation: true, sensitive: true,
+        testFiles: ['tests/integration/agent-work.integration.test.js']
     }),
     'tasks.bulk': actionContract('tasks.bulk', {
         backendScenario: 'multi-id POST /api/tasks/bulk guard',

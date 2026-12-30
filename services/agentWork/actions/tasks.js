@@ -3,17 +3,13 @@
 /** Tasks are the ordinary CRM tasks: an agent reads its own one, gives a task to a person and moves its own term within the limits a person set. */
 const { refuse } = require('../errors');
 const { moduleOpen } = require('../people');
+const { seenTask } = require('../taskAccess');
 const params = require('./params');
 
 const TASKS = Object.freeze({ page: '/tasks', actions: [] });
 const quiet = async work => { try { await work(); return true; } catch (error) { if (error?.statusCode && error.statusCode < 500) return false; throw error; } };
 
 const dayText = value => (value ? String(value).slice(0, 10) : null);
-
-/** Whether this person can see the task the work belongs to. */
-async function seesTask(db, user, businessContext, taskId) {
-    return moduleOpen(user, businessContext, 'tasks') && quiet(() => require('../../taskExecution').getVisibleTask(taskId, user, { pool: db, businessScope: businessContext }));
-}
 
 const mayAssign = async (db, user, businessContext, ownerUserId) => moduleOpen(user, businessContext, 'tasks')
     && quiet(() => require('../../taskExecution').getAssignableTaskOwner(ownerUserId, { pool: db, actor: user, businessScope: businessContext }));
@@ -45,7 +41,7 @@ const readTask = {
     key: 'tasks.read', title: 'Читати свою задачу', risk: 'ordinary', writes: false, requires: TASKS, businesses: null, audience: 'task',
     normalize: () => ({}),
     resource: (_params, work) => ({ type: 'task', id: String(work.taskId) }),
-    authorize: ({ db, user, businessContext, work }) => seesTask(db, user, businessContext, work.taskId),
+    authorize: async ({ db, user, businessContext, work }) => Boolean(await seenTask(db, user, businessContext, work.taskId)),
     async execute({ db, principal }) {
         const { rows: [task] } = await db.query('SELECT id, title, description, date, priority, status, version FROM tasks WHERE id = $1', [principal.taskId]);
         return {
@@ -83,14 +79,8 @@ const moveDue = {
     normalize: input => ({ date: params.day(input.date, { required: true, name: 'новий строк' }), reason: params.text(input.reason, 300, { required: true, name: 'причина' }) }),
     resource: (_params, work) => ({ type: 'task', id: String(work.taskId) }),
     async authorize({ db, user, businessContext, work }) {
-        if (!moduleOpen(user, businessContext, 'tasks')) return false;
-        const { canRescheduleTask } = require('../../taskPolicy');
-        try {
-            return canRescheduleTask(user, await require('../../taskExecution').getVisibleTask(work.taskId, user, { pool: db, businessScope: businessContext }));
-        } catch (error) {
-            if (error?.statusCode === 404) return false;
-            throw error;
-        }
+        const task = await seenTask(db, user, businessContext, work.taskId);
+        return Boolean(task) && require('../../taskPolicy').canRescheduleTask(user, task);
     },
     async execute({ db, principal, people, businessContext, params: input, idempotencyKey, work }) {
         const { rows: [task] } = await db.query('SELECT date FROM tasks WHERE id = $1 FOR UPDATE', [principal.taskId]);
@@ -109,4 +99,4 @@ const moveDue = {
 };
 
 module.exports = [readTask, createForPerson, moveDue];
-Object.assign(module.exports, { createPersonTask, mayAssign, seesTask });
+Object.assign(module.exports, { createPersonTask, mayAssign });

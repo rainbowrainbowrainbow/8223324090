@@ -13,6 +13,9 @@ const { LIMITS, TEXT } = require('./constants');
 const { executorFor } = require('./executors');
 const { loadRun, localDay, perform, runRefusal } = require('./gateway');
 const { hashOf, plain } = require('./facts');
+const { afterChange } = require('./notices');
+const { loadPerson } = require('./people');
+const { TASK_ACTION_TYPES } = require('../taskActionConstants');
 const { finishWork, inTransaction, lockTree, lockWork, openDescendants, queueRun, setState } = require('./store');
 
 const log = createLogger('AgentWork');
@@ -29,7 +32,7 @@ async function claim(db) {
     return inTransaction(db, async client => {
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended('agent-work:claim', 0))");
         const { rows: [next] } = await client.query(
-            `SELECT run.id, run.delegation_id FROM ai_agent_runs run
+            `SELECT run.id, run.delegation_id, run.agent_id, work.business_context FROM ai_agent_runs run
                JOIN ai_agent_delegations work ON work.id = run.delegation_id AND work.state = 'queued'
                JOIN ai_agents agent ON agent.id = run.agent_id AND agent.status = 'active'
                JOIN ai_agent_settings setting ON setting.business_context = work.business_context AND setting.mode <> 'off' AND NOT setting.halted
@@ -40,22 +43,22 @@ async function claim(db) {
               ORDER BY CASE task.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'low' THEN 3 ELSE 2 END, run.run_after, run.id LIMIT 1`);
         if (!next) return null;
         await lockTree(client, next.delegation_id);
+        // The agent before the rows of the work, as everywhere: «Пауза» takes them in the same order.
+        await client.query('SELECT id FROM ai_agents WHERE id = $1 FOR SHARE', [next.agent_id]);
         const { rows: [run] } = await client.query(
             `UPDATE ai_agent_runs SET state = 'running', claim_token = gen_random_uuid(), started_at = NOW(), lease_until = NOW() + make_interval(secs => $2)
               WHERE id = $1 AND state = 'queued' RETURNING id, claim_token, delegation_id, attempt`, [next.id, LIMITS.leaseSeconds]);
-        if (!run) return null;
+        // Somebody stopped it a moment ago; the queue may hold more.
+        if (!run) return { blocked: true };
         const handle = Object.freeze({ runId: run.id, claimToken: run.claim_token });
-        const { rows: [head] } = await client.query('SELECT business_context FROM ai_agent_delegations WHERE id = $1', [run.delegation_id]);
-        const work = await lockWork(client, run.delegation_id, head.business_context);
+        const work = await lockWork(client, run.delegation_id, next.business_context);
         await setState(client, work, 'running');
         await client.query('UPDATE ai_agent_delegations SET started_at = COALESCE(started_at, NOW()) WHERE id = $1', [work.id]);
         // Everything that could have changed while the work waited in the queue is asked before the agent starts.
         const row = await loadRun(client, handle);
         const stop = await blockedBefore(client, row, handle);
         if (stop) {
-            await endRun(client, handle.runId, 'failed', stop);
-            if (stop === 'task_closed') await finishWork(client, work, 'stopped', { reason: stop });
-            else await failWork(client, work, stop);
+            await settleRefused(client, row, stop);
             return { blocked: true };
         }
         await recordEvent(client, work, 'work.claimed');
@@ -102,8 +105,8 @@ async function buildWork(db, { work, row }) {
         db.query("SELECT round, comment FROM ai_agent_reports WHERE delegation_id = $1 AND decision = 'returned' ORDER BY round", [work.id])
     ]);
     return Object.freeze(plain({
-        goal: work.goal, criterion: work.criterion, round: work.round, input: work.input, source: work.source_kind, title: work.task_title,
-        agent: { name: work.agent_name, roleKey: work.role_key }, priority: work.task_priority, due: work.task_date ? String(work.task_date).slice(0, 10) : null,
+        taskId: work.task_id, goal: work.goal, criterion: work.criterion, round: work.round, input: work.input, source: work.source_kind, title: work.task_title,
+        agent: { name: work.agent_name, roleKey: work.role_key }, responsibleUserId: work.responsible_user_id, priority: work.task_priority, due: work.task_date ? String(work.task_date).slice(0, 10) : null,
         flexibility: work.flexibility, latestDue: row.latest_due ? localDay(row.latest_due) : null, today: require('../taskScheduling').todayKyivDate(),
         answers: questions.rows.map(item => ({ key: item.question_key, question: item.question, answer: item.answer, round: item.round })),
         steps: children.rows.map(child => ({ step: child.step_key, state: child.state, reason: child.state_reason, taskId: child.task_id, agentName: child.agent_name, summary: child.summary, body: child.body })),
@@ -159,13 +162,18 @@ const OUTCOMES = {
         return recordEvent(client, work, 'work.needs_input');
     },
     async wait_agents(client, work) {
-        const { rows: [children] } = await client.query(
-            `SELECT COUNT(*)::int AS all, COUNT(*) FILTER (WHERE state IN ('queued', 'running', 'needs_input', 'needs_approval', 'waiting_agents', 'paused'))::int AS busy
-               FROM ai_agent_delegations WHERE parent_id = $1`, [work.id]);
-        if (!children.all) return failWork(client, work, 'bad_outcome');
-        if (!children.busy) return queueRun(client, work, 'children_done');
-        await setState(client, work, 'waiting_agents');
-        return recordEvent(client, work, 'work.waiting_agents');
+        const { rows: [steps] } = await client.query(
+            `WITH RECURSIVE above AS (SELECT id, parent_id FROM ai_agent_delegations WHERE id = $1
+                UNION SELECT up.id, up.parent_id FROM ai_agent_delegations up JOIN above ON above.parent_id = up.id)
+             SELECT COUNT(*) FILTER (WHERE parent_id = $1)::int AS own, COUNT(*) FILTER (WHERE parent_id = $1 AND busy)::int AS own_busy, COUNT(*) FILTER (WHERE busy)::int AS busy
+               FROM (SELECT parent_id, state IN ('queued', 'running', 'needs_input', 'needs_approval', 'waiting_agents', 'paused') AS busy
+                       FROM ai_agent_delegations WHERE root_task_id = $2 AND id NOT IN (SELECT id FROM above)) steps`, [work.id, work.root_task_id]);
+        if (!steps.own && !steps.busy) return failWork(client, work, 'bad_outcome');
+        await recordEvent(client, work, 'work.waiting_agents');
+        if (steps.own_busy) return setState(client, work, 'waiting_agents');
+        // A step somebody else in this work already asked for: nobody will wake us, so the agent looks again a little later.
+        // Every look is a run, and the limit of runs of one work ends a wait that has no end.
+        return queueRun(client, work, steps.own ? 'children_done' : 'other_step', { delaySeconds: steps.own ? 0 : LIMITS.lookAgainSeconds });
     },
     async wait_approval(client, work) {
         const { rows: [asked] } = await client.query("SELECT COUNT(*) FILTER (WHERE state = 'open')::int AS open, COUNT(*)::int AS all FROM action_approvals WHERE delegation_id = $1", [work.id]);
@@ -254,13 +262,16 @@ async function runOne(db, claimed, options = {}) {
 
 /** Takes runs until there are none left. Answers how many it has done. */
 async function drain(db = database(), options = {}) {
-    let done = 0;
+    let taken = 0;
     for (;;) {
         const claimed = await claim(db);
-        if (!claimed) return done;
-        if (!claimed.blocked) await runOne(db, claimed, options);
-        done += 1;
-        await require('./groupCard').announce(db).catch(error => log.warn(`Chat cards were not refreshed: ${error.message}`));
+        if (!claimed) return taken;
+        taken += 1;
+        // Open pages see that the agent has really started, and later what it answered.
+        await afterChange(db);
+        if (claimed.blocked) continue;
+        await runOne(db, claimed, options);
+        await afterChange(db);
     }
 }
 
@@ -275,7 +286,8 @@ function kick() {
     working += 1;
     setImmediate(async () => {
         try {
-            await drain();
+            // Also with an empty queue: a person may have just accepted or stopped something.
+            if (!await drain()) await afterChange(database());
         } catch (error) {
             log.error(`Agent work queue: ${error.message}`);
         } finally {
@@ -292,6 +304,14 @@ async function returnLostRuns(db) {
     return rows.length;
 }
 
+/** The person who closed the task on its own page, or null when it was the CRM itself. */
+async function whoClosed(client, work) {
+    const { rows: [last] } = await client.query(
+        `SELECT actor_user_id FROM task_action_history WHERE task_id = $1 AND actor_user_id IS NOT NULL AND action_type = ANY($2::text[]) ORDER BY id DESC LIMIT 1`,
+        [work.task_id, [TASK_ACTION_TYPES.COMPLETED, TASK_ACTION_TYPES.CANCELLED, TASK_ACTION_TYPES.STATUS_CHANGED]]);
+    return last ? loadPerson(client, last.actor_user_id, work.business_context) : null;
+}
+
 /** The task was closed or taken from its owner somewhere else in the CRM: the work follows it. */
 async function followTasks(db) {
     const { rows } = await db.query(
@@ -304,10 +324,12 @@ async function followTasks(db) {
             if (!work || ['accepted', 'stopped'].includes(work.state) || !['done', 'archived', 'cancelled'].includes(work.task_status)) return;
             // «Готово» pressed on the task itself, with a report on the desk, is the same decision as «Прийняти».
             const accepted = work.state === 'ready_for_review' && work.task_status === 'done';
-            for (const child of await openDescendants(client, work)) await finishWork(client, child, child.state === 'ready_for_review' && accepted ? 'accepted' : 'stopped', { reason: accepted ? null : 'parent_closed' });
-            if (accepted) await client.query("UPDATE ai_agent_reports SET decision = 'accepted', decided_at = NOW() WHERE delegation_id = $1 AND round = $2 AND decision IS NULL", [work.id, work.round]);
-            await finishWork(client, work, accepted ? 'accepted' : 'stopped', { reason: accepted ? null : 'task_closed' });
-            await require('./decisions').wakeParent(client, work);
+            const person = await whoClosed(client, work);
+            const { closeChild, wakeParent } = require('./decisions');
+            for (const child of await openDescendants(client, work)) await closeChild(client, person, accepted || child.state !== 'ready_for_review' ? child : { ...child, state: 'stopped' }, row.business_context);
+            if (accepted) await client.query("UPDATE ai_agent_reports SET decision = 'accepted', decided_by_user_id = $3, decided_at = NOW() WHERE delegation_id = $1 AND round = $2 AND decision IS NULL", [work.id, work.round, person?.id || null]);
+            await finishWork(client, work, accepted ? 'accepted' : 'stopped', { reason: accepted ? null : 'task_closed', personId: person?.id || null });
+            await wakeParent(client, work);
         });
     }
     // A sensitive step waits for the person who answers for the task. When that is somebody else now, they are asked anew.
@@ -350,7 +372,6 @@ async function checkAgentWork(db = database()) {
     await returnLostRuns(db);
     await require('./agents').revokeAgentsWithoutOwner(db);
     await followTasks(db);
-    await require('./groupCard').announce(db);
     kick();
     return { on: true };
 }

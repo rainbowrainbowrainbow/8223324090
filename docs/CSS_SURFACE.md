@@ -136,6 +136,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/timeline-board.css` | timeline | `shell` | active | Desktop presentation of the park animator timeline: heading, toolbar, grid frame, event cards and legend. |
 | `css/roadmap.css` | shared-sidebar | `shared` | active | Internal product roadmap overlay, loaded on demand from the profile menu. |
 | `css/timeline.css` | timeline | `shell` | active | Root booking timeline styles. |
+| `css/agents.css` | agents | `shared` | active | AI agents: the page, the delegation window and the agent line in a task card. |
 | `css/job-instructions.css` | job-instructions | `page-scoped` | active | Job instructions page styles. |
 | `css/training.css` | training | `page-scoped` | active | Training workspace styles for materials, tests, progress, leaderboard, and onboarding. |
 | `landing/style.css` | landing | `landing-scoped-large` | active-large | Public landing site styles outside the authenticated CRM CSS directory. |

@@ -5,7 +5,7 @@
  * (which agent, whose work, which business, which rights) comes from the database at this very moment.
  *
  * Allowed = the action is known ∩ this agent has it ∩ its owner may do it ∩ the person who gave the work may do it
- * ∩ both may touch this very record ∩ an approval, when the action needs one. Anything unclear is a refusal.
+ * ∩ the records are of this company ∩ both may touch this very record ∩ an approval, when the action needs one. Anything unclear is a refusal.
  * Every call leaves one line in ai_agent_audit, also a refused one.
  */
 const { createLogger } = require('../../utils/logger');
@@ -16,6 +16,7 @@ const { LIMITS } = require('./constants');
 const { AgentWorkError, refuse } = require('./errors');
 const { hashOf, plain } = require('./facts');
 const { loadPerson, missingRight } = require('./people');
+const { findForeignRecord } = require('./recordCompany');
 const { inPilot, loadSettings } = require('./settings');
 const { lockTree } = require('./store');
 
@@ -64,7 +65,8 @@ async function loadPeople(client, run) {
     if (!owner) throw refuse('owner_inactive', 403, 'Власник агента більше не працює в цій компанії.');
     const initiator = Number(run.initiator_user_id) === Number(run.owner_user_id) ? owner : await loadPerson(client, run.initiator_user_id, run.business_context);
     if (!initiator) throw refuse('initiator_inactive', 403, 'Людина, яка доручила роботу, більше не працює в цій компанії.');
-    return { owner, initiator };
+    const responsible = await loadPerson(client, run.responsible_user_id, run.business_context);
+    return { owner, initiator, responsible };
 }
 
 /** The approval this very change needs: spends a given one, or asks for it and answers with its number. */
@@ -126,6 +128,8 @@ async function runAction(client, handle, call, registry, trace) {
     const params = plain(action.normalize(input));
     const resource = action.resource(params, work);
     Object.assign(trace, { resourceType: resource.type, resourceId: resource.id, payloadHash: hashOf(params) });
+    const company = records => findForeignRecord(client, { action, businessContext: run.business_context, records });
+    if (await company([resource, ...(action.records ? action.records(params, work) : [])])) throw refuse('record_not_found', 404, 'Такого запису в цій компанії немає.');
     const scope = { db: client, businessContext: run.business_context, params, work };
     if (await action.authorize({ ...scope, user: people.owner }) !== true) throw refuse('owner_no_access', 403, 'Власник агента не має доступу до цього запису.');
     if (people.initiator !== people.owner && await action.authorize({ ...scope, user: people.initiator }) !== true) {
@@ -149,6 +153,12 @@ async function runAction(client, handle, call, registry, trace) {
 
     const afterCommit = [];
     const done = await action.execute({ ...scope, principal, people, idempotencyKey: key, afterCommit });
+    // The answer names every record it comes from. A foreign one, or no names at all, is a fault of the action: everything it did is undone.
+    const foreign = Array.isArray(done?.sources) ? await company(done.sources) : { type: 'unknown', id: null };
+    if (foreign) {
+        log.error(`Agent action ${action.key} answered with a record outside the company: ${foreign.type} ${foreign.id}`);
+        throw refuse('foreign_record', 403, 'CRM зупинила цю дію: вона торкнулася даних іншої компанії.');
+    }
     const result = plain(done);
     if (action.writes) {
         await client.query(

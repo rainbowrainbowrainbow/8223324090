@@ -25,6 +25,7 @@ function problemWith(definition) {
     const unknown = actions.find(action => !ACTION_PERMISSION_BY_KEY[action]);
     if (unknown) return `requires.actions ${unknown}`;
     if (['normalize', 'resource', 'authorize', 'execute'].some(name => typeof definition[name] !== 'function')) return 'functions';
+    if (definition.records !== undefined && typeof definition.records !== 'function') return 'records';
     if (definition.risk !== 'ordinary' && typeof definition.approval?.facts !== 'function') return 'approval.facts';
     if (definition.approval?.permission && !ACTION_PERMISSION_BY_KEY[definition.approval.permission]) return 'approval.permission';
     return null;

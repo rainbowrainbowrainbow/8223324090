@@ -12,7 +12,7 @@ async function loadVisibleMessage(db, user, messageId) {
     const id = Number(messageId);
     if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) return null;
     const { rows: [message] } = await db.query(
-        `SELECT message.id, message.channel_id, message.user_id, message.content, message.created_at AT TIME ZONE 'UTC' AS created_at, message.is_bot,
+        `SELECT message.id, message.channel_id, message.user_id, message.content, message.created_at AT TIME ZONE 'UTC' AS created_at, message.is_bot, message.seq, message.thread_root_id,
                 COALESCE(NULLIF(author.name, ''), author.username) AS author_name, channel.name AS channel_name
            FROM chat_messages message JOIN users author ON author.id = message.user_id JOIN chat_channels channel ON channel.id = message.channel_id
           WHERE message.id = $1 AND message.deleted_at IS NULL AND (message.expires_at IS NULL OR message.expires_at > NOW())`, [id]);

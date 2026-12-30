@@ -29,6 +29,7 @@ focused route tests in the same pack.
 | `/api/customers/birthday-calls` | `routes/birthday-calls.js` | call queue before a child's birthday: answers, results and the on/off switch (Park only, off by default) |
 | `/api/afisha/announcements` | `routes/afisha-announcements.js` | recipient settings, previews, publication and delivery history |
 | `/api/afisha` | `routes/afisha.js` | afisha, atomic schedule changes, group announcement settings and delivery history |
+| `/api/agent-work/v1` | `routes/agent-work.js` | AI agents as members of the team: agents with an owner and rights, delegations bound to a CRM task, questions, approvals, reports, stop and the protected journal. Signed-in people only; an agent itself has no address and no token. While agents are off in a business everything but `/status`, `/settings`, `/people` and `/audit` answers 404. See `docs/specs/agent-work.md`. |
 | `/api/agents` | `routes/agents.js` | agents |
 | `/api/analytics` | `routes/analytics.js` | analytics |
 | `/api/art-director` | `routes/art-director.js` | art-director |

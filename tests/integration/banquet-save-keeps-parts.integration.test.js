@@ -58,7 +58,7 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
         const shown = rooms && kitchenSection;
         const primary = await detail(group.primaryBookingId);
         const kitchen = ids.kitchen ? await detail(ids.kitchen) : null;
-        const others = [ids.programme, ids.second].filter(id => id && id !== primary.id);
+        const others = [ids.programme, ids.second, ids.hosted].filter(id => id && id !== primary.id);
         const whole = booking => ({ ...pick(booking, [...SHARED_FIELDS, ...PROGRAMME_FIELDS, ...EMPTIED_FIELDS]) });
         const comments = { kitchen: null, activity: null, internal: null, [shown ? 'kitchen' : rooms ? 'internal' : 'activity']: typed };
         const activities = rooms ? [] : await Promise.all(others.map(async id => {
@@ -107,7 +107,7 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
         body.primaryPatch.extraData = {};
         if (programmeInPrimary) Object.assign(body.primaryPatch, { time: primary.time, ...pick(primary, ['lineId', 'lineName', 'resourceId', 'resourceType', 'programId']) });
         if (!rooms) {
-            for (const id of [ids.programme, ids.second]) {
+            for (const id of [ids.programme, ids.second, ids.hosted]) {
                 if (!id || id === primary.id) continue;
                 const { programId, time } = await detail(id);
                 body.activities.push({ bookingId: id, programId, time, extraData: id === commented.id ? { bookingWorkspace } : {} });
@@ -279,6 +279,67 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
         ok(await currentForm(event, PROGRAMME_CARD, COMMENTS.activity, body => Object.assign(body.primaryPatch, { time: '12:30' })));
         for (const key of ['programme', 'linked']) before[key].time = '12:30';
         assert.deepEqual(silent(await state(event.ids)), silent(before));
+    });
+
+    // The form asks only for the name and the length of a programme that is not in the catalogue, so it has no price.
+    const OWN_PROGRAMME = { programId: 'custom', programCode: 'Інше', programName: 'Квест від батьків', label: 'Квест(50)', category: 'custom', duration: 50, price: 0 };
+    const CLIENT_PINATA = { programId: 'pinata', programCode: 'Пін', programName: 'Піньята', label: 'Пін(15)', category: 'pinata', duration: 15, price: 350,
+        pinataMode: 'client', clientPinataServicePrice: 350, clientPinataServiceNote: 'Піньята клієнта, висить біля сцени' };
+    /** A party with such programmes and a third one, which has a paid extra host of its own. */
+    async function unusualParty(first) {
+        const place = await freshDay();
+        const event = await party({ first, second: true }, { place, programmeFields: OWN_PROGRAMME, secondFields: CLIENT_PINATA });
+        const { group } = await banquetOf(event.ids.programme);
+        const booking = programme(place, animation, place.hosts[0], '16:30');
+        const paidHost = { programId: 'anim_extra', lineId: place.hosts[2].id, lineName: place.hosts[2].name, date: place.date, time: '16:30',
+            duration: booking.duration, status: 'confirmed' };
+        const added = ok(await api('POST', `/api/banquets/${group.id}/activity-booking`,
+            { sourceBookingId: group.primaryBookingId, booking, linkedBookings: [paidHost] }));
+        event.ids.hosted = (added.booking || added.activityBooking).id;
+        event.ids.host = (await db.query('SELECT id FROM bookings WHERE linked_to = $1', [event.ids.hosted])).rows[0].id;
+        return event;
+    }
+    for (const first of ['programme', 'kitchen']) {
+        await t.test(`${first} first: a programme of the client's own, a pinata and a paid extra host stay as they were`, async () => {
+            for (const [name, form] of Object.entries(forms)) {
+                for (const view of CARDS) {
+                    const event = await unusualParty(first);
+                    const before = await state(event.ids);
+                    assert.equal(before.host.program_id, 'anim_extra');
+                    assert.ok(before.hosted.price > priceOf(animation));
+                    ok(await form(event, view, COMMENTS.activity));
+                    assert.deepEqual(silent(await state(event.ids)), silent(before), `${name}, ${view.card} card, kitchen section ${view.kitchenSection}`);
+                }
+            }
+        });
+        await t.test(`${first} first: a paid extra host moves with the party to another day and keeps the agreed sum`, async () => {
+            const event = await unusualParty(first);
+            const next = await freshDay();
+            for (const host of event.hosts) {
+                await db.query("INSERT INTO lines_by_date (business_context, date, line_id, name, color, from_sheet) VALUES ($1, $2, $3, $4, '#008060', false)",
+                    [CONTEXT, next.date, host.id, host.name]);
+            }
+            const before = await state(event.ids);
+            ok(await currentForm(event, KITCHEN_CARD, COMMENTS.kitchen, (body, kitchen) => {
+                for (const patch of new Set([body.primaryPatch, kitchen])) Object.assign(patch, { date: next.date });
+            }));
+            const after = await state(event.ids);
+            for (const key of ['programme', 'second', 'hosted', 'host']) assert.deepEqual(after[key], { ...before[key], date: next.date }, key);
+        });
+    }
+
+    await t.test('a tab that is behind the saved party is refused and changes nothing', async () => {
+        for (const [name, form] of Object.entries(forms)) {
+            for (const view of [PROGRAMME_CARD, KITCHEN_CARD]) {
+                const event = await party({ first: 'programme', second: true });
+                const { group: { updatedAt } } = await banquetOf(event.ids.programme);
+                ok(await currentForm(event, PROGRAMME_CARD, 'Збережено в іншій вкладці'));
+                const before = await state(event.ids);
+                const late = await form(event, view, 'Пізніша примітка', body => { body.expectedGroupUpdatedAt = updatedAt; });
+                assert.equal(late.status, 409, `${name}, ${view.card} card: ${late.data?.code}`);
+                assert.deepEqual(await state(event.ids), before);
+            }
+        }
     });
 
     await t.test('a changed status of one card is the status of the whole party', async () => {

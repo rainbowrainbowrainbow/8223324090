@@ -39,7 +39,7 @@ const turned = page => page.waitForFunction(() => {
 });
 const saved = crm => Object.fromEntries((crm.sets[0]?.pages || []).map(page => [page.id, page.cards.map(item => item.type)]));
 const until = async (what, check) => {
-    for (let attempt = 0; attempt < 100; attempt += 1) {
+    for (let attempt = 0; attempt < 300; attempt += 1) { // as long as a step of the page itself
         if (await check()) return;
         await new Promise(resolve => { setTimeout(resolve, 50); });
     }
@@ -191,22 +191,33 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
         });
 
         test('while the server compares the set, the page neither complains nor rearranges itself', async t => {
-            const { page, crm } = await open(t, { gadget: 'phone' });
-            await page.route('**/api/dashboard/pages', async route => { await new Promise(resolve => { setTimeout(resolve, 400); }); await route.fallback(); });
+            const crm = createCrm({ role: 'creator' });
+            crm.save([{ id: 'overview', name: '', cards: ALL_CARDS.map(type => ({ type, size: 'm' })) }]);
+            const { page } = await open(t, { gadget: 'phone', crm });
+            let answer;
+            const silence = new Promise(resolve => { answer = resolve; });
+            await page.route(/\/api\/(dashboard|hr|bookings|afisha)\//, async route => { await silence; await route.fallback(); });
             await page.addInitScript(() => {
-                window.seen = new Set();
+                window.seen = []; // what every frame with screens has shown
                 const look = () => {
                     const box = document.querySelector('.pz-screens');
-                    if (box?.children.length) window.seen.add(`${box.children.length} screens ${document.querySelector('.pz-notice').innerText}`.trim());
+                    if (box?.children.length) window.seen.push(`${box.children.length} screens ${document.querySelector('.pz-notice').innerText}`.trim());
                     requestAnimationFrame(look);
                 };
                 requestAnimationFrame(look);
             });
+            // Counted in frames, not in milliseconds: a loaded engine may draw the first one late.
+            const tenMoreFrames = async () => { const count = await page.evaluate(() => window.seen.length); await page.waitForFunction(least => window.seen.length >= least, count + 10); };
             crm.asked.length = 0;
             await page.reload();
-            await until('the server is asked', () => crm.asked.includes('GET /api/dashboard/pages'));
-            await page.waitForTimeout(300);
-            assert.deepEqual(await page.evaluate(() => [...window.seen].map(words => words.replace(/\d+/, 'N'))), ['N screens']);
+            await tenMoreFrames();
+            assert.equal(crm.asked.includes('GET /api/dashboard/pages'), false, 'the server is still silent');
+            answer();
+            await until('the server has answered', () => crm.asked.includes('GET /api/dashboard/pages'));
+            await settled(page);
+            await tenMoreFrames();
+            const shown = [...new Set(await page.evaluate(() => window.seen))];
+            assert.match(shown.join(' | '), /^\d+ screens$/, 'one arrangement and no notice in all the frames');
         });
 
         test('«Назад» from a list and a reload return to the same screen', async t => {

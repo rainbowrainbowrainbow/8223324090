@@ -78,9 +78,10 @@ async function standing(client, run, handle) {
 }
 
 /** The approval this very change needs: spends a given one, or asks for it and answers with its number. */
-async function settleApproval(client, { action, run, params, resource, principal }) {
+async function settleApproval(client, { action, run, params, resource, principal, scope, people }) {
     if (action.risk === 'ordinary') return null;
-    const facts = plain(await action.approval.facts(params, { principal, businessContext: run.business_context }));
+    // The facts are read by the action from the CRM, not taken from the words of the agent.
+    const facts = plain(await action.approval.facts(params, { ...scope, principal, people }));
     // A critical thing is decided by the holders of a right, a sensitive one by the person who answers for the task at this moment:
     // after the task has gone to somebody else, a «yes» of the person before says nothing.
     const critical = action.risk === 'critical';
@@ -165,13 +166,13 @@ async function runAction(client, handle, call, registry, trace) {
         }
     }
     const principal = principalOf(run);
-    const approval = await settleApproval(client, { action, run, params, resource, principal });
+    const everyone = { ...people, responsible: await loadPerson(client, run.responsible_user_id, run.business_context) };
+    const approval = await settleApproval(client, { action, run, params, resource, principal, scope, people: everyone });
     if (approval?.waiting) return { code: 'needs_approval', result: { waiting: 'approval', approvalId: approval.waiting } };
     trace.approvalId = approval?.spent;
 
     const afterCommit = [];
-    const responsible = await loadPerson(client, run.responsible_user_id, run.business_context);
-    const done = await action.execute({ ...scope, principal, people: { ...people, responsible }, idempotencyKey: key, afterCommit });
+    const done = await action.execute({ ...scope, principal, people: everyone, idempotencyKey: key, afterCommit });
     // The answer names every record it comes from. A foreign one, or no names at all, is a fault of the action: everything it did is undone.
     const foreign = Array.isArray(done?.sources) ? await company(done.sources) : { type: 'unknown', id: null };
     if (foreign) {

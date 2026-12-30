@@ -1349,7 +1349,7 @@ function taskCenterSelectOptions(values, labels, emptyLabel) {
 function countTaskCenterFilters(state) {
     return [state.mine, state.overdue, state.unassigned, state.automatic, state.ownerUserId, state.dateFrom, state.dateTo,
         state.status.length, state.priority.length, state.category, state.source,
-        state.scope && state.scope !== 'all', taskDashboardFilter(state)].filter(Boolean).length;
+        state.scope && state.scope !== 'all', state.bookingOverdue, state.personalOverdue, state.teamOverdue].filter(Boolean).length;
 }
 
 function renderTaskCenterQueryControls() {
@@ -2320,8 +2320,8 @@ async function loadTaskOverview(options = {}) {
         renderBoard();
     }
 }
-function taskTeamControlModeActive(view = currentView, mode = currentTaskMode) {
-    return view === 'capacity' || (view === 'next' && mode === 'planning');
+function taskTeamControlModeActive() {
+    return currentView === 'capacity' || (currentView === 'next' && currentTaskMode === 'planning');
 }
 
 function normalizeTaskTeamControlFilters() {
@@ -2660,7 +2660,8 @@ async function loadTaskDashboardFilterTotal() {
     const loadSeq = taskLoadSeq;
     taskDashboardFilterTotal = { loadSeq, total: null };
     const all = withoutTaskDashboardFilter();
-    if (taskOverviewModeActive(all, all.queue) || taskTeamControlModeActive(all.queue, all.mode)) return;
+    const planning = all.queue === 'capacity' || (all.queue === 'next' && all.mode === 'planning');
+    if (planning || taskOverviewModeActive(all, all.queue)) return;
     try {
         const { pagination } = await apiGetTasksPage({ view: all.queue, limit: 1, state: all });
         if (taskDashboardFilterTotal.loadSeq !== loadSeq) return;

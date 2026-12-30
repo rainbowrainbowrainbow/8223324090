@@ -49,6 +49,7 @@ async function seed({ db, api, actors: [director, , animator, late] }) {
     };
     const hour = (shifted, minutes) => `${String(Math.min(23, Math.max(0, Math.floor(kyivClock().nowMinutes / 60) + shifted))).padStart(2, '0')}:${minutes}`;
     const shift = { professionKey: 'animator', shiftStart: hour(-2, '00'), shiftEnd: hour(3, '59') }; // whatever the hour, they work now
+    await db.query('DELETE FROM staff_schedule'); // the CRM fills an empty database with an invented week: from 08:00 it would add people to the shift
     for (const { staffId } of [animator, late]) await done('/api/staff/schedule', 'PUT', { staffId, date: today, status: 'working', primaryProfessionKey: 'animator', ...shift, segments: [{ ...shift, breakMinutes: 0 }] });
     await done('/api/hr/clock-in', 'POST', { staff_id: animator.staffId });
 }
@@ -107,7 +108,7 @@ async function run() {
         const journal = (await f.api(director, 'GET', '/api/hr/today')).data.data.filter(person => person.shift);
         const arrived = journal.filter(person => person.record?.clock_in).length;
         assert.equal(arrived, 1);
-        assert.match(await boss.number('attendance_today'), /^1/);
+        assert.equal(await boss.number('attendance_today'), '1 із 2');
         assert.equal(await boss.number('staff_today'), '2');
         const online = (await f.api(director, 'GET', '/api/dashboard/widgets/team_online')).data.data;
         assert.equal(await boss.number('team_online'), String(online.meta?.onlineCount ?? online.users.filter(user => user.isOnline).length));

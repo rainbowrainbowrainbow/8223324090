@@ -20,7 +20,7 @@ test('purchases of Park and the stock of another company', { skip: !enabled }, a
         await require('../../db').pool.end();
     });
     await placeActors(f, { foreign: [foreign], both: [both] });
-    await db.query('UPDATE businesses SET modules = modules || \'["warehouse"]\'::jsonb WHERE id = $1', [f.dar.id]);
+    await db.query('UPDATE businesses SET modules = modules || \'["warehouse","programs"]\'::jsonb WHERE id = $1', [f.dar.id]);
     const theirPlace = await one("INSERT INTO warehouse_locations (slug, name, business_context) VALUES ($1, $2, 'dar') RETURNING id", ['foreign-' + suffix, MARK + ' полиця']);
     const theirs = await one(`INSERT INTO warehouse_stock (name, category, quantity, min_quantity, unit, location_id, purchase_unit_price, sku, notes, business_context)
         VALUES ($1, 'food', 1, 9, 'шт', $2, 777, $3, $4, 'dar') RETURNING id`, [MARK + ' товар', theirPlace.id, 'FR-' + suffix, MARK + ' нотатка']);
@@ -54,6 +54,9 @@ test('purchases of Park and the stock of another company', { skip: !enabled }, a
     });
 
     await t.test('a number of the other company is refused on every write', async () => {
+        for (const [id, status] of [['abc', 404], ['0', 404], ['99999999999', 400]]) {
+            assert.equal((await api(manager, 'POST', '/api/procurement/from-stock-item/' + id, {})).status, status, id);
+        }
         const list = await purchase();
         const item = await line(list.id, { warehouseStockId: ours.id });
         const loose = await line(list.id, { name: 'Рядок без товару' });
@@ -143,6 +146,10 @@ test('purchases of Park and the stock of another company', { skip: !enabled }, a
             assert.ok(!/меж QA|4321/.test(names(answer)), path + ' gives neither the name nor the last price');
         }
         assert.equal((await asForeign('GET', '/api/warehouse/' + theirs.id)).data.preferredContractorId ?? null, null);
+        const techCard = await asForeign('GET', `/api/products/${dish.id}/tech-card`);
+        assert.equal(techCard.status, 200);
+        assert.ok(names(techCard).includes(MARK + ' товар'), 'the ingredient of the own dish is there');
+        assert.ok(!/меж QA|4321/.test(names(techCard)), 'the technical card does not name the contractor of Park');
         // Park still sees the contractor of its own item.
         assert.equal((await api(manager, 'PUT', '/api/warehouse/' + ours.id, { name: 'Капці для меж', category: 'consumable', minQuantity: 10, unit: 'шт', locationId: location.id,
             preferredContractorId: supplier.id })).status, 200);

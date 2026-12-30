@@ -181,8 +181,8 @@ router.get('/overview', async (req, res) => {
 // GET /api/contractors/:id/order-context - machine-readable contact + ordering draft
 router.get('/:id/order-context', async (req, res) => {
     try {
-        const { stockItemId, procurementItemId } = req.query;
-        const contractorResult = await pool.query('SELECT * FROM contractors WHERE id = $1', [req.params.id]);
+        const [stockItemId, procurementItemId] = [input.id(req.query.stockItemId), input.id(req.query.procurementItemId)];
+        const contractorResult = await pool.query('SELECT * FROM contractors WHERE id = $1', [input.id(req.params.id)]);
         if (!contractorResult.rowCount) {
             return res.status(404).json({ success: false, error: 'Contractor not found' });
         }

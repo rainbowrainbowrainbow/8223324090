@@ -184,7 +184,7 @@ router.post('/from-stock-item/:stockItemId', requireProcurementRevenue, async (r
             FROM warehouse_stock ws
             LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND ${ofPark('wl')}
             WHERE ws.id = $1 AND ws.is_active = true AND ${ofPark('ws')}
-        `, [stockItemId]);
+        `, [toOptionalInt(stockItemId)]);
         if (!stock.rowCount) return res.status(404).json({ success: false, error: 'Stock item not found' });
 
         const item = stock.rows[0];

@@ -249,7 +249,10 @@
             paint(id);
         }
 
-        function bubbleOf(id) { return doc.querySelector('.chat-message[data-message-id="' + id + '"] .chat-bubble'); }
+        function bubbleOf(id) {
+            var message = doc.querySelector('.chat-message[data-message-id="' + id + '"]');
+            return message && (message.querySelector('.chat-bubble') || message);
+        }
 
         /**
          * A message may get its card later: a booking number in it is found, a manager writes down what has to be bought.

@@ -97,7 +97,7 @@
         return from.slice(0, 7) === until.slice(0, 7) ? Number(from.slice(8)) + '–' + day(until) : day(from) + ' – ' + day(until);
     }
 
-    var AGENT_ACTIONS = { question: 'Відповісти', approval: 'Переглянути умови', report: 'Переглянути результат' };
+    var AGENT_ACTIONS = { question: 'Відповісти', approval: 'Переглянути умови', report: 'Переглянути результат', schedule: 'Переглянути розклад' };
 
     var wishText = function (days) { return days.length ? 'Просиш вільні: ' + dayNumbers(days) : 'Тобі все підходить'; };
 

@@ -392,6 +392,7 @@ async function checkAgentWork(db = database()) {
     await returnLostRuns(db);
     await require('./agents').stopAgentsWithoutOwner(db);
     await followTasks(db);
+    await require('./schedules').startDue(db);
     kick();
     return { on: true };
 }

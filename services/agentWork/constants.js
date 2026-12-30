@@ -42,6 +42,45 @@ const REASON_LABELS = Object.freeze({
     approval_expired: 'Час на погодження минув.'
 });
 
+// Why the CRM has stopped a schedule: a person looks at it and starts it again.
+const SCHEDULE_REASONS = Object.freeze({
+    person_no_section: 'У людини, для якої працює розклад, більше немає доступу до розділу «Агенти».',
+    person_no_right: 'Людина, для якої працює розклад, більше не може створювати задачі.',
+    agent_revoked: 'Агента від’єднано. Виберіть іншого.',
+    agent_closed: 'Цей агент більше не бере роботу від вас. Виберіть іншого.',
+    grant_changed: 'Права агента змінилися. Перегляньте їх і продовжте розклад.'
+});
+// What came of the last day of a schedule.
+const OUTCOME_LABELS = Object.freeze({
+    started: 'агент почав роботу', still_open: 'не почав, бо попередня робота ще відкрита', missed: 'пропущено, бо агенти тоді не працювали',
+    agent_unavailable: 'не почав, бо агент був на паузі', refused: 'не почав, бо CRM відмовила'
+});
+
+// The journal of the director, by the kind of a line. A code without words is shown as it is: nothing is hidden.
+const JOURNAL_LABELS = Object.freeze({
+    settings: { off: 'Агентів вимкнено', pilot: 'Агентів увімкнено для вибраних людей', on: 'Агентів увімкнено для всіх', off_halted: 'Агентів вимкнено', pilot_halted: 'Усіх агентів спинено', on_halted: 'Усіх агентів спинено' },
+    agent: { created: 'Агента створено', changed: 'Налаштування агента змінено', owner_changed: 'Агента передано іншій людині', rights_narrowed: 'Права агента зменшено', active: 'Агента запущено', paused: 'Агента поставлено на паузу', revoked: 'Агента від’єднано' },
+    schedule: { created: 'Розклад створено', changed: 'Розклад змінено', paused: 'Розклад поставлено на паузу', resumed: 'Розклад продовжено', removed: 'Розклад прибрано' },
+    delegation: { assigned: 'Роботу доручено', passed_on: 'Частину роботи передано іншому агентові' },
+    decision: { answered: 'Агентові відповіли', accepted: 'Результат прийнято', returned: 'Результат повернуто', stopped: 'Роботу спинено', retried: 'Роботу запущено ще раз' },
+    approval: { approved: 'Погоджено', rejected: 'У погодженні відмовлено' },
+    run: { late_result: 'Запізнілий результат не прийнято' }
+});
+// Why the CRM has refused an action; the reasons that also stop a work are in REASON_LABELS.
+const DENIAL_LABELS = Object.freeze({
+    unknown_action: 'Такої дії для агентів немає.', person_only: 'Це робить лише людина.', not_granted: 'Агентові цього не дозволено.',
+    owner_no_right: 'Власник агента не має такого права.', initiator_no_right: 'Людина, яка доручила роботу, не має такого права.',
+    owner_no_access: 'Цей запис закритий для власника агента.', initiator_no_access: 'Цей запис закритий для людини, яка доручила роботу.',
+    record_not_found: 'Такого запису немає.', foreign_record: 'Це дані іншої компанії.', private_words: 'Це слова із закритого чату.',
+    stale_run: 'Цей запуск уже завершено.', work_stopped: 'Роботу вже спинено.', agents_off: 'Агентів вимкнено.', agents_halted: 'Усіх агентів спинено.',
+    approval_busy: 'Про це вже чекає інше погодження.', approval_closed: 'Це погодження вже закрито.', approval_mismatch: 'Умови змінилися після погодження.', approval_not_found: 'Такого погодження немає.',
+    approval_pending: 'Погодження ще немає.', approval_revoked: 'Погодження вже не діє.', approval_used: 'Погодження вже використано.', bad_approval: 'Запит на погодження неповний.', bad_decision: 'Невідоме рішення.',
+    due_in_past: 'Цей день уже минув.', due_is_fixed: 'Цей строк змінює лише людина.', due_limit: 'Строк пізніший, ніж дозволила людина.', due_too_early: 'Строк раніший, ніж поставила людина.',
+    agent_not_found: 'Такий агент не бере цієї роботи.', cycle: 'Агенти передають роботу одне одному по колу.', too_deep: 'Роботу передали забагато разів.', too_many_steps: 'В одній роботі забагато кроків.',
+    task_without_owner: 'У задачі немає відповідального.', source_gone: 'Повідомлення вже недоступне.',
+    key_required: 'Агент не назвав крок.', key_reused: 'Цей крок уже виконано з іншими даними.', bad_params: 'Агент дав неправильні дані.', crm_error: 'Збій у CRM.'
+});
+
 // What an agent may answer itself when it cannot go on.
 const AGENT_FAILURES = Object.freeze(['answer_unclear', 'gave_up']);
 
@@ -98,4 +137,4 @@ const AVATARS = Object.freeze(['spark', 'cart', 'boxes', 'wrench', 'note', 'leaf
 
 const reasonText = code => (code ? REASON_LABELS[code] || 'Агент не зміг продовжити.' : null);
 
-module.exports = { AGENT_FAILURES, AVATARS, CLOSED_STATES, EXECUTORS, LIMITS, OPEN_STATES, REASON_LABELS, ROLES, STATE_LABELS, TEXT, WORKING_STATES, reasonText };
+module.exports = { AGENT_FAILURES, AVATARS, CLOSED_STATES, DENIAL_LABELS, EXECUTORS, JOURNAL_LABELS, LIMITS, OPEN_STATES, OUTCOME_LABELS, REASON_LABELS, ROLES, SCHEDULE_REASONS, STATE_LABELS, TEXT, WORKING_STATES, reasonText };

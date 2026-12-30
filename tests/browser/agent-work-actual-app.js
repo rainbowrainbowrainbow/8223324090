@@ -3,8 +3,8 @@
 // Real app, disposable database, real clicks: AI agents from the switch to «Прийняти».
 // «Капці»: a chat message, two questions, another agent, 300 - 100 - 40 = 160, a lost network, a return and «Прийняти».
 // «Розетка»: danger goes to the technician at once, without advice how to repair. Besides: what the others in the chat see,
-// a private chat, a task card, a signal of danger and the review for the director, small and turned phones, and nothing left
-// of it all when the switch is off. With the section of suppliers the agent also prepares the draft of the purchase.
+// a private chat, a task card, a signal of danger and the review for the director, a schedule that begins by itself, small and
+// turned phones, and nothing left of it all when the switch is off. With the section of suppliers the agent also prepares the draft.
 // AGENT_WORK_ENGINE=webkit runs the same in the engine of iPhones (an emulation, not a physical phone).
 // Spec: docs/specs/agent-work.md. All people and numbers are invented.
 // Run: npm run test:browser:agent-work (needs TEST_DATABASE_URL, see scripts/run-isolated-postgres-tests.js)
@@ -18,7 +18,8 @@ const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
 const { dismissPushBanner } = require('../helpers/push-banner');
 const requirePlaywright = require('../helpers/playwright');
 const { placeActors } = require('../helpers/two-companies');
-const { todayKyivDate } = require('../../services/taskScheduling');
+const { startDue } = require('../../services/agentWork/schedules');
+const { addDays, todayKyivDate } = require('../../services/taskScheduling');
 const { trackPageErrors } = require('./page-error-tracker');
 
 const ENGINE = process.env.AGENT_WORK_ENGINE === 'webkit' ? 'webkit' : 'chromium';
@@ -140,6 +141,8 @@ async function run() {
     /** Nothing leaves the screen, and on a phone every button fits a finger. */
     const fits = async (page, name) => {
         const found = await page.evaluate(() => {
+            // The scroll bar of the site takes 6 px in WebKit of Linux, so a page without anything too wide still moves by these 6 px there.
+            window.scrollTo(0, window.scrollY);
             const width = document.documentElement.clientWidth;
             const seen = element => { const box = element.getBoundingClientRect(); return box.width && box.height && element.checkVisibility({ visibilityProperty: true }) ? box : null; };
             const title = element => `${element.tagName.toLowerCase()}.${element.className.baseVal ?? element.className} «${element.textContent.trim().slice(0, 30)}»`;
@@ -479,6 +482,99 @@ async function run() {
         assert.deepEqual([await dialog(other).count(), await other.getByText('Небезпечні спроби').count()], [0, 0]);
         await other.context().close();
         pass('something dangerous: a personal message, the review of a week and a line on the page, for the director only');
+
+        // ---- «За розкладом»: the agent begins by itself, for the person who has made the schedule ----
+        const rulesOf = page => page.getByRole('region', { name: 'За розкладом' });
+        await phone.goto(f.origin + '/agents', { waitUntil: 'domcontentloaded' });
+        await rulesOf(phone).getByText('Агент може сам починати ту саму роботу у вибрані дні.').waitFor();
+        await rulesOf(phone).getByRole('button', { name: 'Новий розклад' }).click();
+        await dialog(phone).getByRole('button', { name: 'Створити розклад' }).click();
+        await dialog(phone).getByText('Напишіть, що треба зробити.').waitFor();
+        await dialog(phone).getByLabel('Кому доручати').selectOption({ label: 'Помічник' });
+        await dialog(phone).getByLabel('Що треба зробити').fill('Зібрати підсумок дня для ранкової зміни');
+        const days = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
+        for (const day of days.slice(0, 5)) await dialog(phone).getByLabel(day, { exact: true }).uncheck();
+        await dialog(phone).getByRole('button', { name: 'Створити розклад' }).click();
+        await dialog(phone).getByText('Виберіть хоча б один день тижня.').waitFor();
+        assert.equal(await dialog(phone).getByLabel('Що треба зробити').inputValue(), 'Зібрати підсумок дня для ранкової зміни', 'a refusal keeps what is written');
+        for (const day of days) await dialog(phone).getByLabel(day, { exact: true }).check();
+        assert.equal(await dialog(phone).getByText('Виберіть хоча б один день тижня.').count(), 0, 'the refusal goes away with the correction');
+        await dialog(phone).getByLabel('О котрій').fill('08:30');
+        await shot(phone, '34-new-schedule-390');
+        await fits(phone, 'new schedule 390');
+        await dialog(phone).getByRole('button', { name: 'Створити розклад' }).click();
+        const daily = rulesOf(phone).locator('[data-rule]', { hasText: 'Зібрати підсумок дня' });
+        await daily.getByText('Помічник · щодня о 08:30').waitFor();
+        await daily.getByText(/Наступного разу: (сьогодні|завтра) о 08:30\./).waitFor();
+        await daily.scrollIntoViewIfNeeded();
+        await shot(phone, '35-schedule-390');
+        const { rows: [rule] } = await db.query('SELECT id, agent_id, owner_user_id FROM ai_agent_schedules');
+        assert.equal(rule.owner_user_id, director.id);
+        // The hour has come. The job of the app begins the work within a minute, nobody presses anything.
+        await db.query("UPDATE ai_agent_schedules SET minute_of_day = 0, next_run_at = date_trunc('milliseconds', NOW()) WHERE id = $1", [rule.id]);
+        await daily.getByText(/Останній раз: сьогодні, агент почав роботу\./).waitFor({ timeout: 80_000 });
+        const { rows: began } = await db.query("SELECT work.id, task.owner_user_id FROM ai_agent_delegations work JOIN tasks task ON task.id = work.task_id WHERE work.source_kind = 'schedule'");
+        assert.deepEqual(began.map(work => work.owner_user_id), [director.id], 'one work, and the person answers for it');
+        await daily.getByRole('link', { name: 'Остання робота' }).click();
+        await dialog(phone).getByText('Почалося за розкладом.').waitFor();
+        await dialog(phone).getByRole('button', { name: 'Прийняти' }).click();
+        await dialog(phone).locator('.ag-work-top').getByText('Прийнято').waitFor();
+        await phone.keyboard.press('Escape');
+        await dialog(phone).waitFor({ state: 'detached' });
+
+        // The agent has lost a right: the next day begins nothing, and the person is asked to look.
+        await db.query('UPDATE ai_agent_schedules SET minute_of_day = 510 WHERE id = $1', [rule.id]);
+        const { grants } = (await call(director, 'GET', '/agents')).agents.find(agent => agent.id === rule.agent_id);
+        await call(director, 'PATCH', `/agents/${rule.agent_id}`, { grants: grants.slice(1) });
+        assert.deepEqual(await startDue(db, { now: new Date(`${addDays(todayKyivDate(), 1)}T12:00:00Z`) }), [[rule.id, 'grant_changed']]);
+        const stopped = phone.locator('.ag-attention', { hasText: 'Розклад спинився' });
+        await stopped.getByText('Права агента змінилися. Перегляньте їх і продовжте розклад.').waitFor();
+        await stopped.scrollIntoViewIfNeeded();
+        await shot(phone, '36-schedule-stopped-390');
+        await fits(phone, 'schedule stopped 390');
+        await stopped.getByRole('button', { name: 'Переглянути розклад' }).click();
+        await dialog(phone).getByRole('button', { name: 'Зберегти й продовжити' }).click();
+        await stopped.waitFor({ state: 'detached' });
+        await daily.getByText('Працює').waitFor();
+        assert.equal((await one('SELECT status FROM ai_agent_schedules WHERE id = $1', [rule.id])).status, 'active');
+
+        // Somebody else's: a manager of agents may stop it or take it away, and cannot give orders in the name of that person.
+        const { id: shared } = (await call(director, 'GET', '/agents')).agents.find(agent => agent.name === 'Закупівлі');
+        await call(manager, 'POST', '/schedules', { agentId: shared, title: 'Звірити рукавички щопонеділка', weekdays: [1], time: '10:00' });
+        const wideRules = await openAgents(director, DESKTOP);
+        const foreign = rulesOf(wideRules).locator('[data-rule]', { hasText: 'Звірити рукавички' });
+        await foreign.getByText(`Закупівлі · пн о 10:00 · від імені: ${NAMES.manager}`).waitFor();
+        await foreign.scrollIntoViewIfNeeded();
+        await shot(wideRules, '37-schedules-1280');
+        await foreign.getByRole('button', { name: 'Подивитися' }).click();
+        await dialog(wideRules).getByText('Змінити або продовжити розклад може лише людина, від імені якої він працює.').waitFor();
+        assert.equal(await dialog(wideRules).locator('form, input, select, textarea').count(), 0);
+        await dialog(wideRules).getByRole('button', { name: 'Прибрати' }).click();
+        await shot(wideRules, '38-schedule-of-another-1280');
+        await fits(wideRules, 'schedule of another 1280');
+        await dialog(wideRules).getByRole('button', { name: 'Так, прибрати' }).click();
+        await foreign.waitFor({ state: 'detached' });
+        // The journal says all of it in words, not in codes.
+        for (const [page, size] of [[wideRules, '1280'], [phone, '390']]) {
+            await page.goto(f.origin + '/agents?safety=1', { waitUntil: 'domcontentloaded' });
+            await dialog(page).getByText('Журнал дій агентів').click();
+            const lines = dialog(page).locator('[data-ag-journal] li');
+            await lines.filter({ hasText: 'Розклад прибрано' }).first().waitFor();
+            const texts = await lines.allTextContents();
+            for (const words of [/Зміна[\s\S]*Розклад створено/, new RegExp(`Розклад прибраноЗакупівлі · ${NAMES.director} · від імені: ${NAMES.manager} · `), new RegExp(`Роботу дорученоПомічник · ${NAMES.director} · задача №\\d+`), /Розклад спинився[\s\S]*Права агента змінилися/, /Дозволено[\s\S]*Роботу доручено[\s\S]*задача №\d+/, /Відмовлено[\s\S]*Це дані іншої компанії\./, /Результат прийнято/]) assert.ok(texts.some(text => words.test(text)), String(words));
+            assert.deepEqual(texts.filter(text => /[a-z]{3,}/.test(text)), [], 'no line has a code');
+            await dialog(page).locator('[data-ag-journal]').evaluate(node => node.scrollIntoView({ block: 'start' }));
+            await page.waitForTimeout(300);
+            await shot(page, `39-journal-${size}`);
+            await fits(page, `journal ${size}`);
+        }
+        await phone.keyboard.press('Escape');
+        await wideRules.context().close();
+        const noTasks = await openAgents(waiter, PHONE);
+        await noTasks.getByRole('heading', { name: 'Команда агентів' }).waitFor();
+        assert.equal(await rulesOf(noTasks).count(), 0, 'who may not create tasks has no schedules');
+        await noTasks.context().close();
+        pass('a schedule: made by clicks, begun by the CRM itself, stopped after a change of rights, and a manager can only take it away');
 
         // ---- Every size and both themes ----
         for (const [size, dark, name] of [[SMALL, false, '20-page-320'], [PHONE, true, '21-page-dark-390'], [TURNED, false, '22-page-turned-844'], [DESKTOP, true, '23-page-dark-1280']]) {

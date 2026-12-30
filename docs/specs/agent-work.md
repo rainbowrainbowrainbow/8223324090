@@ -104,6 +104,21 @@ Requests of other sections are shown in «Потребує моєї уваги»
 `ask` never guesses, `template` and `auto` show the day before the press. A task is `fixed`, `flexible` (to a named day) or `auto`. An agent moves a date only forward, at most seven
 days from the day a person has set, in any number of steps; every move is in the history of the task.
 
+## A schedule
+
+«За розкладом» on the page «Агенти» (`schedules.js`, table `ai_agent_schedules`): the same work on chosen days of the week at a time on the clock in Kyiv, with an optional last day. A schedule only presses
+«Доручити» for the person who has made it: the start goes through the same `delegate()` with the rights this person and the agent have at that moment, the person answers for the task.
+
+- The minute job of agents starts what is due. A day begins at most once: its key is `schedule:<id>:<day>`, so a second server, a crash after the start or another hour on the same day end in the same work.
+- It never piles up. While the previous work is open, also a failed one or one nobody has accepted, the day is left out. Days that passed while nothing worked are not caught up; late on its own day it still begins.
+- A pause of the agent leaves the day out. These stop the schedule until a person looks: the person has lost the section or `tasks.create`; the agent is disconnected or closed for them;
+  the agent has lost rights or got another owner (`grant_version`). A stopped schedule is a line in «Потребує моєї уваги» and, in the park, a personal card 09:00–20:00. When the person has no section any more, the managers get the line.
+- Off or «Спинити всіх»: nothing begins and nothing is settled, so on the same day it still begins after they are on again.
+- Only its own person changes it or starts it again, with `version`: a manager who could would give orders with the rights of somebody else. Managers of agents see every schedule of their company, may pause and remove it,
+  and do not get the link to the work. At most 20 for a person.
+- A request cannot call itself a schedule: `source.kind` `schedule` is accepted only from `schedules.js`.
+- When the clock is moved forward, an hour that does not exist becomes the next one; the hour that comes twice begins once.
+
 ## Limits
 
 Depth 4, 12 parts and 60 runs in one work, 40 actions and 60 seconds in a run, 5 questions in a round, 3 attempts, then a person. One work at a time and 50 runs a day for a new agent;
@@ -137,16 +152,18 @@ Counted from the journal every time (`safety.js`), nothing is stored. Only numbe
 turn agents on, `/settings`, `/people`, `/audit` and `/safety`.
 
 `GET /status`, `GET|PUT /settings`, `GET /people`, `GET /audit`, `GET /safety`, `GET /overview`, `GET /attention`, `GET|POST /agents`, `GET /agents/eligible`, `GET /agents/options`, `PATCH /agents/:id`,
-`POST /agents/:id/status`, `POST /delegations/preview`, `GET|POST /delegations` (202), `GET /delegations/:id`, `POST /delegations/:id/decision|stop|retry`, `POST /questions/:id/answer`, `POST /approvals/:id/decision`.
+`POST /agents/:id/status`, `POST /delegations/preview`, `GET|POST /delegations` (202), `GET /delegations/:id`, `POST /delegations/:id/decision|stop|retry`, `POST /questions/:id/answer`, `POST /approvals/:id/decision`,
+`POST /schedules` (201), `PATCH /schedules/:id` (needs `version`), `POST /schedules/:id/status` (`active`, `paused`, `removed`). The list of schedules is in `/overview`.
 
 Every decision carries what the person saw (`version`, `factsHash`), so an old screen changes nothing.
 
 ## Tables
 
 552 `action_approvals`; 553 `ai_agents`, `ai_agent_grants`, `ai_agent_settings`; 554 `ai_agent_delegations`, `ai_agent_runs`, `ai_agent_questions`, `ai_agent_reports`;
-555 `ai_agent_actions` (receipts), `ai_agent_events`, `ai_agent_audit` (append-only by a trigger). All empty after the migration. 556 and 557 are not used.
+555 `ai_agent_actions` (receipts), `ai_agent_events`, `ai_agent_audit` (append-only by a trigger). 556 `ai_agent_schedules`.
+All empty after the migrations. 557 is not used.
 
-`ai_agent_audit`: who, what, when, why refused; codes and numbers of the CRM only, any other text becomes `unknown`. `ai_agent_events`: the course of the work, ids only.
+`ai_agent_audit`: who, what, when, why refused; codes and numbers of the CRM only, any other text becomes `unknown`. The page shows the codes in words (`journalWords`), a code without words as it is. `ai_agent_events`: the course of the work, ids only.
 It is not the common event bus, which every signed-in page can read.
 
 Lock order: tree of the work → agent → run and works → approvals.
@@ -194,14 +211,14 @@ what it writes for others; the key is a secret of production (Red).
 
 ## Not done
 
-- Work by a schedule or an event of the CRM.
+- Work by an event of the CRM (a new booking, a low stock).
 - An agent with a model, an address for outside agents, messages of agents in a chat.
 - Reserves of the warehouse: the CRM has none, so the calculation says so.
 - Purchases in «Дар»: the action exists only in the park.
 
 ## How to check
 
-`npm run test:integration:agent-work` (the door with hijacked agents, the signals, then the running app), `npm run test:browser:agent-work` (both scenarios by clicks; `AGENT_WORK_ENGINE=webkit`),
+`npm run test:integration:agent-work` (the door with hijacked agents, the signals, the schedules, then the running app), `npm run test:browser:agent-work` (both scenarios by clicks; `AGENT_WORK_ENGINE=webkit`),
 `node --test tests/agent-work.test.js tests/agent-work-actions.test.js`.
 
 Rollback without a release: «Налаштування» → «Вимкнено». Rollback of the code: the previous application starts with these tables and does not read them; keep the journal.

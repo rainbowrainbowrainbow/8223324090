@@ -4,7 +4,7 @@
  * Two journals. ai_agent_audit is the protected one: every request, refusal and decision, numbers and codes only,
  * never a text, a name or a sum. ai_agent_events is the course of one piece of work that people see.
  */
-const { ROLES } = require('./constants');
+const { DENIAL_LABELS, JOURNAL_LABELS, REASON_LABELS, ROLES, SCHEDULE_REASONS } = require('./constants');
 
 const COLUMNS = Object.freeze({
     businessContext: 'business_context', kind: 'kind', decision: 'decision', code: 'code', agentId: 'agent_id', ownerUserId: 'owner_user_id',
@@ -26,6 +26,15 @@ async function audit(db, entry) {
     await db.query(`INSERT INTO ai_agent_audit (${names.map(name => COLUMNS[name]).join(', ')}) VALUES (${names.map((_, index) => `$${index + 1}`).join(', ')})`, values);
 }
 
+/** One line of the protected journal in words: what it is about and, when the CRM has refused or stopped something, why. `title`: the name of the action. */
+function journalWords({ kind, code, decision }, title) {
+    if (kind === 'action') return { label: title || 'Невідома дія', reason: decision === 'deny' ? DENIAL_LABELS[code] || REASON_LABELS[code] || code : null };
+    const label = JOURNAL_LABELS[kind]?.[code];
+    if (label) return { label, reason: null };
+    if (kind === 'schedule') return { label: 'Розклад спинився', reason: SCHEDULE_REASONS[code] || code };
+    return kind === 'run' ? { label: 'Агент не закінчив роботу', reason: REASON_LABELS[code] || code } : { label: code, reason: null };
+}
+
 const EVENT_LABELS = Object.freeze({
     'work.assigned': 'Доручено', 'work.claimed': 'Агент почав', 'work.needs_input': 'Агент поставив запитання', 'work.answered': 'Є відповідь',
     'approval.requested': 'Потрібне погодження', 'approval.decided': 'Погодження вирішено', 'work.waiting_agents': 'Передав частину іншому агентові',
@@ -43,4 +52,4 @@ async function recordEvent(client, delegation, name, actorUserId = null) {
         [delegation.business_context, name, delegation.correlation_id, delegation.task_id, delegation.id, delegation.agent_id, actorUserId]);
 }
 
-module.exports = { EVENT_LABELS, audit, recordEvent };
+module.exports = { EVENT_LABELS, audit, journalWords, recordEvent };

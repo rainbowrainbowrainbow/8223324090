@@ -19,7 +19,8 @@ const { mayUse } = require('./settings');
 const { WORK_COLUMNS, WORK_TABLES, finishWork, inTransaction, lockTree, openDescendants, queueRun } = require('./store');
 const { seenTask, usesTasks, visibleTaskSql } = require('./taskAccess');
 
-const SOURCES = Object.freeze(['task', 'agents_page', 'chat_message', 'supplier_need', 'schedule', 'event']);
+// Where a person presses. A schedule begins by itself: only services/agentWork/schedules.js may say so, a request never.
+const SOURCES = Object.freeze(['task', 'agents_page', 'chat_message', 'supplier_need']);
 const FLEXIBILITY = Object.freeze(['fixed', 'flexible', 'auto']);
 const OPEN_TASK = "COALESCE(task.status, 'todo') NOT IN ('done', 'archived', 'cancelled')";
 const addDays = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
@@ -36,9 +37,9 @@ function suggestRole(text) {
     return Object.keys(ROLE_WORDS).find(role => ROLE_WORDS[role].some(word => words.includes(word))) || null;
 }
 
-function readSource(source) {
+function readSource(source, { bySchedule = false } = {}) {
     const kind = String(source?.kind || '');
-    if (!SOURCES.includes(kind)) throw refuse('bad_source', 400, 'Невідомо, звідки доручення.');
+    if (!(bySchedule ? kind === 'schedule' : SOURCES.includes(kind))) throw refuse('bad_source', 400, 'Невідомо, звідки доручення.');
     const id = source.id === undefined || source.id === null || source.id === '' ? null : String(source.id).slice(0, 80);
     if (!id && !['agents_page'].includes(kind)) throw refuse('bad_source', 400, 'Невідомо, звідки доручення.');
     return { kind, id };
@@ -179,7 +180,7 @@ async function delegate(db, input) {
     const { user, businessContext } = input;
     const { person, settings } = await requirePerson(db, user, businessContext);
     if (settings.halted) throw refuse('agents_halted', 409, 'Агентів зараз спинено. Спробуйте, коли їх знову запустять.');
-    const source = readSource(input.source);
+    const source = readSource(input.source, { bySchedule: input.bySchedule === true });
     const goal = params.text(input.goal, TEXT.goal, { name: 'що зробити' });
     const criterion = params.text(input.criterion, TEXT.criterion, { name: 'коли готово' });
     const flexibility = input.flexibility === undefined ? 'fixed' : input.flexibility;

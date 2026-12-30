@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Personal card «Агент чекає на вас»: a question, an approval, a finished report or a stop of the agent, for the person who decides.
+ * Personal card «Агент чекає на вас»: a question, an approval, a finished report, a stop of the agent or of its schedule, for the person who decides.
  * The words come from the work itself when its owner opens the card, so they are never in the message, the push or an event.
  * Agents work at any hour, people do not: outside 09:00-20:00 only signs of danger are sent. Off together with the section «Агенти».
  */
@@ -10,7 +10,7 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
 const DAY_STARTS = 9;
 const DAY_ENDS = 20;
 const LOOKBACK_HOURS = 72;
-const TITLES = Object.freeze({ question: 'Агент питає', approval: 'Потрібне ваше погодження', report: 'Готово до перевірки', failed: 'Агентові потрібна допомога' });
+const TITLES = Object.freeze({ question: 'Агент питає', approval: 'Потрібне ваше погодження', report: 'Готово до перевірки', failed: 'Агентові потрібна допомога', schedule: 'Розклад агента спинився' });
 
 const kyivHour = moment => Number(new Date(moment).toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Europe/Kyiv' })) % 24;
 const inWorkingHours = moment => kyivHour(moment) >= DAY_STARTS && kyivHour(moment) < DAY_ENDS;
@@ -53,6 +53,24 @@ async function collect(client, { participants, now = Date.now(), add }) {
         }
         if (chosen.length) await add(row.subject, chosen.map(person => Number(person.id)));
     }
+    if (inWorkingHours(now)) await collectStopped(client, { participants, settings, add });
+}
+
+/** Work that should begin by itself does not begin any more. Nobody would notice that, so the person it works for is told. */
+async function collectStopped(client, { participants, settings, add }) {
+    const { rows } = await client.query(
+        `SELECT 'schedule:' || rule.id || ':' || rule.version AS subject FROM ai_agent_schedules rule WHERE rule.status = 'paused' AND rule.status_reason IS NOT NULL AND rule.business_context = $1
+            AND rule.updated_at > NOW() - make_interval(hours => $2) AND NOT EXISTS (SELECT 1 FROM chat_personal_cards card WHERE card.kind = 'agent_work' AND card.subject_key = 'schedule:' || rule.id || ':' || rule.version)`,
+        [DEFAULT_BUSINESS_CONTEXT, LOOKBACK_HOURS]);
+    if (!rows.length) return;
+    const { mayUse } = require('../agentWork/settings');
+    const { stoppedSchedules } = require('../agentWork/schedules');
+    const chosen = new Map(rows.map(row => [row.subject, []]));
+    for (const person of participants.values()) {
+        if (!mayUse(person, settings)) continue;
+        for (const rule of await stoppedSchedules(client, person, settings, DEFAULT_BUSINESS_CONTEXT)) chosen.get(`schedule:${rule.id}:${rule.version}`)?.push(Number(person.id));
+    }
+    for (const [subject, people] of chosen) if (people.length) await add(subject, people);
 }
 
 // One opened chat asks about many cards of the same person at once: they share one answer.
@@ -75,13 +93,14 @@ async function view(db, user, card) {
         question: one.type === 'question' && String(one.question.id) === id,
         approval: one.type === 'approval' && String(one.approval.id) === id,
         report: one.type === 'review' && String(one.id) === id && String(one.round) === version,
-        failed: one.type === 'failed' && String(one.id) === id && String(one.version) === version
+        failed: one.type === 'failed' && String(one.id) === id && String(one.version) === version,
+        schedule: one.type === 'schedule' && String(one.scheduleId) === id && String(one.version) === version
     })[type]);
     if (!item) return { state: 'over', title: TITLES[type] || '' };
     return {
         state: 'open', type, title: TITLES[type], agentName: item.agent.name, risk: item.risk === true,
-        task: item.task && { id: item.task.id, title: item.task.title }, text: item.question?.text || item.approval?.title || item.summary || '',
-        url: `/agents?work=${item.id}`
+        task: item.task ? { id: item.task.id, title: item.task.title } : item.title ? { id: null, title: item.title } : null, text: item.question?.text || item.approval?.title || item.summary || '',
+        url: type === 'schedule' ? `/agents?schedule=${id}` : `/agents?work=${item.id}`
     };
 }
 

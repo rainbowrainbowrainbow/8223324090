@@ -11,12 +11,14 @@ const { pool } = require('../db');
 const { authenticateToken, requireAction } = require('../middleware/auth');
 const { registry } = require('../services/agentWork/actions');
 const agents = require('../services/agentWork/agents');
+const { journalWords } = require('../services/agentWork/audit');
 const { AVATARS, EXECUTORS, ROLES } = require('../services/agentWork/constants');
 const decisions = require('../services/agentWork/decisions');
 const delegations = require('../services/agentWork/delegations');
 const { AgentWorkError, refuse } = require('../services/agentWork/errors');
 const { can, loadPerson } = require('../services/agentWork/people');
 const safety = require('../services/agentWork/safety');
+const schedules = require('../services/agentWork/schedules');
 const settings = require('../services/agentWork/settings');
 const views = require('../services/agentWork/views');
 const { requireWritableBusinessScope, resolveBusinessScope } = require('../services/businessContext');
@@ -78,12 +80,12 @@ router.get('/people', handle(async ({ user, businessContext }) => {
 }));
 router.get('/audit', requireAction('agents.settings.manage'), handle(async ({ businessContext }, req) => {
     const { rows } = await pool.query(
-        `SELECT journal.id, journal.at, journal.kind, journal.decision, journal.code, journal.action_key, journal.agent_id, agent.name AS agent_name, journal.task_id, journal.delegation_id,
+        `SELECT journal.id, journal.at, journal.kind, journal.decision, journal.code, journal.action_key, journal.agent_id, agent.name AS agent_name, journal.task_id, journal.delegation_id, journal.actor_user_id, journal.initiator_user_id,
                 COALESCE(NULLIF(actor.name, ''), actor.username) AS actor_name, COALESCE(NULLIF(initiator.name, ''), initiator.username) AS initiator_name
            FROM ai_agent_audit journal LEFT JOIN ai_agents agent ON agent.id = journal.agent_id LEFT JOIN users actor ON actor.id = journal.actor_user_id LEFT JOIN users initiator ON initiator.id = journal.initiator_user_id
           WHERE journal.business_context = $1 AND ($2::bigint IS NULL OR journal.id < $2) AND ($3 = FALSE OR journal.decision = 'deny') ORDER BY journal.id DESC LIMIT 100`,
         [businessContext, /^\d{1,18}$/.test(req.query.before || '') ? req.query.before : null, req.query.only === 'deny']);
-    return { items: rows.map(row => ({ ...row, action: registry.get(row.action_key)?.title || row.action_key })) };
+    return { items: rows.map(row => ({ ...row, ...journalWords(row, registry.get(row.action_key)?.title) })) };
 }));
 router.get('/safety', requireAction('agents.settings.manage'), handle(who => safety.review(pool, who)));
 
@@ -129,5 +131,10 @@ router.post('/approvals/:id/decision', handle(async (who, req) => {
     const approval = await decisions.decideApproval(pool, { ...who, approvalId: req.params.id, factsHash: req.body?.factsHash, decision: req.body?.decision, comment: req.body?.comment });
     return { approval: { id: approval.id, state: approval.state, stateLabel: views.APPROVAL_LABELS[approval.state] } };
 }));
+
+// «За розкладом». The list comes with /overview; whose schedule it is comes from the session, as everywhere.
+router.post('/schedules', handle(async (who, req) => ({ schedule: await schedules.createSchedule(pool, { ...who, input: req.body || {} }) }), 201));
+router.patch('/schedules/:id', handle(async (who, req) => ({ schedule: await schedules.updateSchedule(pool, { ...who, id: req.params.id, input: req.body || {} }) })));
+router.post('/schedules/:id/status', handle(async (who, req) => ({ schedule: await schedules.setScheduleStatus(pool, { ...who, id: req.params.id, status: req.body?.status }) })));
 
 module.exports = router;

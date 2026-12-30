@@ -69,6 +69,7 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
             for (const path of ['/overview', '/attention', '/agents', '/agents/options', '/delegations', '/delegations/1']) assert.equal((await api(person, 'GET', BASE + path)).status, 404, person.role + path);
             assert.equal((await api(person, 'POST', BASE + '/agents', { name: 'x' })).status, 404);
             assert.equal((await api(person, 'POST', BASE + '/delegations', { idempotencyKey: key(), source: { kind: 'agents_page' } })).status, 404);
+            for (const [method, path] of [['POST', '/schedules'], ['PATCH', '/schedules/1'], ['POST', '/schedules/1/status']]) assert.equal((await api(person, method, BASE + path, { status: 'paused' })).status, 404, method + path);
         }
         for (const person of [waiter, manager]) {
             assert.equal((await api(person, 'GET', BASE + '/settings')).status, 403);
@@ -277,7 +278,8 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
 
     await t.test('the director sees the journal: codes and names of actions, no words of people', async () => {
         const { items } = await call(director, 'GET', '/audit');
-        assert.ok(items.length > 10 && items.some(item => item.action === 'Бачити залишки на складі'));
+        assert.ok(items.length > 10 && items.some(item => item.label === 'Бачити залишки на складі'));
+        for (const item of items) assert.ok(/[а-яіїєґ]/i.test(item.label) && !/^[a-z_]+$/.test(item.reason || ''), JSON.stringify(item));
         assert.ok(!noun(items).includes('капці') && !noun(items).includes('іскрить'));
         const denied = (await call(director, 'GET', '/audit?only=deny')).items;
         assert.ok(denied.every(item => item.decision === 'deny') && (purchasesOpen || denied.length), 'a closed page «Закупівлі» is in the journal');
@@ -315,8 +317,48 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         assert.deepEqual((await call(foreigner, 'GET', '/safety', undefined, 200, 'dar')).signals, [], 'sees only their own');
     });
 
+    let daily;
+    await t.test('a schedule belongs to the person who is signed in, and the app itself begins the work', async () => {
+        const input = { agentId: procurement.id, title: 'Звірити рукавички щоранку', weekdays: [1, 2, 3, 4, 5, 6, 7], time: '09:30', dueDays: 1 };
+        assert.equal((await call(waiter, 'POST', '/schedules', input, 403)).code, 'forbidden', 'who may not create tasks has no schedule either');
+        assert.equal((await call(manager, 'POST', '/schedules', { ...input, time: 'зранку' }, 400)).error, 'Вкажіть час, наприклад 09:00.');
+        // Nobody can name another person: these fields do not exist for the CRM.
+        daily = (await call(manager, 'POST', '/schedules', { ...input, ownerUserId: director.id, owner: { id: director.id }, businessContext: undefined, status: 'paused', nextAt: '2020-01-01' }, 201)).schedule;
+        assert.deepEqual([daily.owner.id, daily.mine, daily.status, daily.time, daily.last], [manager.id, true, 'active', '09:30', null]);
+        const listed = async person => (await call(person, 'GET', '/overview')).schedules.map(rule => [rule.id, rule.mine]);
+        assert.deepEqual([await listed(manager), await listed(director), await listed(accountant), await listed(waiter)], [[[daily.id, true]], [[daily.id, false]], [], []]);
+        for (const person of [director, accountant, waiter]) assert.equal((await call(person, 'PATCH', `/schedules/${daily.id}`, { ...input, version: daily.version }, 404)).code, 'schedule_not_found', person.role);
+        for (const person of [accountant, waiter]) await call(person, 'POST', `/schedules/${daily.id}/status`, { status: 'removed' }, 404);
+        assert.ok([403, 404].includes((await api(foreigner, 'POST', `${BASE}/schedules/${daily.id}/status`, { status: 'removed' })).status));
+        await call(foreigner, 'POST', `/schedules/${daily.id}/status`, { status: 'removed' }, 404, 'dar');
+        assert.equal((await call(director, 'POST', `/schedules/${daily.id}/status`, { status: 'paused' })).schedule.status, 'paused');
+        await call(director, 'POST', `/schedules/${daily.id}/status`, { status: 'active' }, 404);
+        assert.equal((await call(manager, 'POST', `/schedules/${daily.id}/status`, { status: 'active' })).schedule.status, 'active');
+        const changed = (await call(manager, 'PATCH', `/schedules/${daily.id}`, { ...input, title: 'Звірити рукавички', version: daily.version + 2 })).schedule;
+        assert.equal(changed.title, 'Звірити рукавички');
+
+        // A request that calls itself a schedule makes nothing.
+        const before = (await db.query('SELECT COUNT(*)::int AS n FROM tasks')).rows[0].n;
+        const fake = { agentId: procurement.id, source: { kind: 'schedule', id: String(daily.id) }, bySchedule: true, task: { title: 'Підміна' }, idempotencyKey: key() };
+        for (const path of ['/delegations', '/delegations/preview']) assert.equal((await call(manager, 'POST', path, fake, 400)).code, 'bad_source');
+        assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM tasks')).rows[0].n, before);
+
+        // The hour has come: the minute job of the app begins, not this process.
+        await db.query("UPDATE ai_agent_schedules SET minute_of_day = 0, next_run_at = date_trunc('milliseconds', NOW()) WHERE id = $1", [daily.id]);
+        const { rows: [begun] } = await until(async () => {
+            const found = await db.query("SELECT work.id, work.initiator_user_id, task.owner_user_id, task.title FROM ai_agent_delegations work JOIN tasks task ON task.id = work.task_id WHERE work.source_kind = 'schedule' AND work.source_id = $1", [String(daily.id)]);
+            return found.rowCount && found;
+        }, 'the work of the schedule', 70_000);
+        assert.deepEqual([begun.initiator_user_id, begun.owner_user_id, begun.title], [manager.id, manager.id, 'Звірити рукавички']);
+        await reach(manager, begun.id, 'needs_input', 'ready_for_review');
+        const told = (await call(manager, 'GET', '/overview')).schedules[0];
+        assert.deepEqual([told.last.label, told.last.workId, told.status], ['агент почав роботу', begun.id, 'active']);
+        assert.equal((await call(director, 'GET', '/overview')).schedules[0].last.workId, null, 'the work itself is opened from the list of works, by those who may');
+    });
+
     await t.test('off again: the section is gone, the tasks people have stay ordinary tasks', async () => {
         await call(director, 'PUT', '/settings', { mode: 'off' });
+        await call(manager, 'POST', `/schedules/${daily.id}/status`, { status: 'paused' }, 404);
         assert.equal((await call(director, 'GET', '/safety')).signals.length, 1, 'the review stays, like the journal');
         for (const person of everyone) assert.equal((await api(person, 'GET', BASE + '/overview')).status, 404);
         assert.equal((await card(director, slippersMessage)).state, 'hidden');

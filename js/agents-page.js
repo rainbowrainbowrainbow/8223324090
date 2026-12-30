@@ -5,7 +5,7 @@
 (function () {
     'use strict';
 
-    const { avatar, dayText, errorBox, esc, icon, loading, momentText, openDelegate, openDialog, request, status } = window.AgentWork;
+    const { avatar, dayKey, dayText, errorBox, esc, icon, loading, momentText, openDelegate, openDialog, request, status } = window.AgentWork;
     const REFRESH_MS = 10000;
     const CLOSED = ['accepted', 'stopped'];
     const TONES = { needs_input: 'wait', needs_approval: 'wait', ready_for_review: 'wait', failed: 'risk', running: 'live', waiting_agents: 'live', accepted: 'done' };
@@ -49,8 +49,14 @@
     const sectionHtml = item => `<article class="ag-card ag-attention is-approval"><header><span class="ag-kind">${icon('key', 16)}Погодження</span><time>${esc(momentText(item.waitingSince))}</time></header>
         <h3>${esc(item.title)}</h3>${item.by ? `<p class="ag-by"><span>Просить ${esc(item.by)}</span></p>` : ''}<div class="ag-ask">${factsHtml(item.facts)}<div class="ag-actions"><a class="ag-btn is-primary" href="${esc(item.url)}">${esc(item.button)}</a></div></div></article>`;
 
+    /** A schedule the CRM has stopped: nothing begins until its person looks at it. */
+    const stoppedHtml = item => `<article class="ag-card ag-attention is-failed"><header><span class="ag-kind">${icon('clock', 16)}Розклад спинився</span><time>${esc(momentText(item.waitingSince))}</time></header>
+        <h3>${esc(item.title)}</h3><p class="ag-by">${avatar(item.agent.avatar, true)}<span>${esc([item.agent.name, item.by ? `від імені: ${item.by}` : ''].filter(Boolean).join(' · '))}</span></p>
+        <p class="ag-ask-text">${esc(item.summary)}</p><div class="ag-actions">${button('rule', item.scheduleId, 'Переглянути розклад', { primary: true })}</div></article>`;
+
     function attentionHtml(item) {
         if (item.type === 'section') return sectionHtml(item);
+        if (item.type === 'schedule') return stoppedHtml(item);
         const [mark, label] = KINDS[item.type];
         const title = item.task ? `<a class="ag-open" href="${esc(item.url)}" data-ag-action="open" data-id="${item.id}">${esc(item.task.title)}</a>` : '<span>Робота, до якої у вас немає доступу</span>';
         const body = item.type === 'question' ? questionHtml(item.question, item.id)
@@ -99,6 +105,34 @@
     const teamHtml = () => `<section class="ag-section" aria-labelledby="agTeamTitle"><header class="ag-section-head"><h2 id="agTeamTitle">Команда агентів</h2>${button('new', 'new', `${icon('plus', 16)}Додати`)}</header>
         ${state.data.agents.length ? `<div class="ag-team">${state.data.agents.map(agentHtml).join('')}</div>` : '<p class="ag-card ag-empty">Ще немає жодного агента. Додайте першого: він робитиме лише те, що дозволено вам.</p>'}</section>`;
 
+    // ── «За розкладом» ──
+    const DAY_NAMES = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
+    const RULE_STATES = { active: ['Працює', 'done'], paused: ['На паузі', 'wait'], finished: ['Завершено', ''] };
+    const daysText = days => (days.length === 7 ? 'щодня' : days.join() === '1,2,3,4,5' ? 'у будні' : days.join() === '6,7' ? 'у вихідні' : days.map(day => DAY_NAMES[day - 1]).join(', '));
+    const ruleNote = rule => [rule.agent.name, `${daysText(rule.weekdays)} о ${rule.time}`, rule.mine ? '' : `від імені: ${rule.owner?.name || 'людини, якої вже немає'}`].filter(Boolean).join(' · ');
+    const givers = () => (can('tasks.create') ? state.data.agents.filter(agent => agent.canDelegate) : []);
+    const pauseButton = rule => (rule.status === 'active' ? button('rule-status', rule.id, 'Пауза', { extra: ' data-status="paused"', busyKey: `rule:${rule.id}` })
+        : rule.mine && rule.status === 'paused' && !rule.reason ? button('rule-status', rule.id, 'Продовжити', { extra: ' data-status="active"', busyKey: `rule:${rule.id}` }) : '');
+
+    function ruleHtml(rule) {
+        const [label, tone] = rule.reason ? ['Спинено', 'risk'] : RULE_STATES[rule.status];
+        const next = rule.nextAt ? `Наступного разу: ${dayText(dayKey(rule.nextAt))} о ${rule.time}.` : '';
+        const agent = rule.agent.status === 'active' ? '' : rule.agent.status === 'revoked' ? 'Агента від’єднано.' : 'Агент зараз на паузі, у цей час робота не почнеться.';
+        return `<article class="ag-card ag-agent" data-rule="${rule.id}"><header>${avatar(rule.agent.avatar)}<div><h3>${esc(rule.title)}</h3><p class="ag-note">${esc(ruleNote(rule))}</p></div>${chip(label, tone)}</header>
+            ${rule.reason ? `<p>${esc(rule.reason)}</p>` : ''}
+            <p class="ag-note">${esc([next, rule.status === 'active' ? agent : ''].filter(Boolean).join(' '))}${rule.last ? ` ${esc(`Останній раз: ${dayText(rule.last.day)}, ${rule.last.label}.`)}` : ''}</p>
+            <div class="ag-actions">${pauseButton(rule)}${button('rule', rule.id, rule.mine ? 'Змінити' : 'Подивитися')}${rule.last?.workId ? `<a class="ag-btn is-quiet" href="/agents?work=${rule.last.workId}" data-ag-action="open" data-id="${rule.last.workId}">Остання робота</a>` : ''}</div>
+            ${errorLine(`rule:${rule.id}`)}</article>`;
+    }
+
+    /** Without an agent and without a schedule there is nothing to say here. */
+    function rulesHtml() {
+        const { schedules } = state.data;
+        if (!schedules.length && !givers().length) return '';
+        return `<section class="ag-section" aria-labelledby="agRulesTitle"><header class="ag-section-head"><h2 id="agRulesTitle">За розкладом</h2>${givers().length ? button('new-rule', 'new-rule', `${icon('clock', 16)}Новий розклад`) : ''}</header>
+            ${schedules.length ? `<div class="ag-team">${schedules.map(ruleHtml).join('')}</div>` : '<p class="ag-card ag-empty">Агент може сам починати ту саму роботу у вибрані дні. Наприклад, щопонеділка звіряти запас.</p>'}</section>`;
+    }
+
     const haltedHtml = () => (state.data.halted ? `<div class="ag-panel is-risk" role="status"><p><strong>Усіх агентів спинено.</strong> Роботи й результати збережено, нові дії не виконуються.</p>${state.status.canSwitch ? `<div class="ag-actions">${button('unhalt', 'halt', 'Запустити знову')}</div>` : ''}</div>` : '');
 
     /** For those who may stop agents: the CRM has not allowed something dangerous today. */
@@ -109,7 +143,7 @@
         return `${haltedHtml()}${signalsHtml()}<div class="ag-columns"><div>
             <section class="ag-section" aria-labelledby="agAttentionTitle"><header class="ag-section-head"><h2 id="agAttentionTitle">Потребує моєї уваги${attention.length ? `<span class="ag-count">${attention.length}</span>` : ''}</h2></header>
                 ${attention.length ? attention.map(attentionHtml).join('') : `<p class="ag-card ag-empty is-good">${icon('check', 18)}Нічого не чекає на вас.</p>`}</section>
-            ${worksHtml()}</div>${teamHtml()}</div>`;
+            ${worksHtml()}</div><div>${teamHtml()}${rulesHtml()}</div></div>`;
     }
 
     // ── Painting keeps what a person types and where they are ──
@@ -198,7 +232,7 @@
 
     function openedHtml(work, ui) {
         const off = ui.busy ? ' disabled' : '';
-        const source = work.source?.kind === 'chat_message' ? (work.source.gone ? '<p class="ag-note">Повідомлення, з якого почалася робота, вже недоступне.</p>'
+        const source = work.source?.kind === 'schedule' ? '<p class="ag-note">Почалося за розкладом.</p>' : work.source?.kind === 'chat_message' ? (work.source.gone ? '<p class="ag-note">Повідомлення, з якого почалася робота, вже недоступне.</p>'
             : `<blockquote class="ag-quote"><p>${esc(work.source.text)}</p><footer>${esc([work.source.author, work.source.channel, momentText(work.source.at)].filter(Boolean).join(' · '))} · <a href="${esc(work.source.url)}">відкрити в чаті</a></footer></blockquote>`) : '';
         const waiting = work.approvals.filter(approval => approval.state === 'open');
         const told = work.approvals.filter(approval => approval.state !== 'open');
@@ -231,7 +265,7 @@
     function setAddress(id) {
         const url = new URL(window.location.href);
         if (id) url.searchParams.set('work', id); else url.searchParams.delete('work');
-        for (const name of ['new', 'safety']) url.searchParams.delete(name);
+        for (const name of ['new', 'safety', 'schedule']) url.searchParams.delete(name);
         window.history.replaceState(null, '', url);
     }
 
@@ -436,6 +470,99 @@
         if (!agent) body.querySelector('[name="name"]').focus();
     }
 
+    // ── A schedule: the same work on chosen days ──
+    const DUE_DAYS = [['0', 'Того самого дня'], ['1', 'Наступного дня'], ['2', 'За 2 дні'], ['3', 'За 3 дні'], ['7', 'За тиждень']];
+
+    /** Only its own person changes a schedule; the CRM says the same on the server. A manager may stop it. */
+    function ruleViewHtml(rule, ui) {
+        return `<div class="ag-work-top">${avatar(rule.agent.avatar)}<div><p><strong>${esc(rule.title)}</strong></p><p class="ag-note">${esc(ruleNote(rule))}</p></div></div>
+            ${rule.goal ? `<p>${esc(rule.goal)}</p>` : ''}${rule.reason ? `<div class="ag-panel is-risk"><p>${esc(rule.reason)}</p></div>` : ''}
+            <p class="ag-note">Змінити або продовжити розклад може лише людина, від імені якої він працює. Ви можете поставити його на паузу або прибрати.</p>
+            ${ui.error ? `<p class="ag-error" role="alert">${esc(ui.error)}</p>` : ''}
+            <div class="ag-actions"><button type="button" class="ag-btn" data-ag-close>Закрити</button>${removeHtml(ui)}</div>`;
+    }
+    const removeHtml = ui => (ui.confirm ? `<span class="ag-confirm">Прибрати розклад? Роботи, які вже почалися, залишаться. <button type="button" class="ag-btn is-danger" data-ag-remove="yes"${ui.busy ? ' disabled' : ''}>Так, прибрати</button><button type="button" class="ag-btn" data-ag-remove="no">Ні</button></span>`
+        : '<button type="button" class="ag-btn is-quiet" data-ag-remove="ask">Прибрати</button>');
+
+    function ruleFormHtml(rule, agents, ui) {
+        const { fields } = ui;
+        const due = DUE_DAYS.some(([key]) => key === fields.dueDays) ? DUE_DAYS : [...DUE_DAYS, [fields.dueDays, `За ${fields.dueDays} дн.`]];
+        const save = !rule ? 'Створити розклад' : rule.reason || rule.status === 'finished' ? 'Зберегти й продовжити' : 'Зберегти';
+        return `<form class="ag-form" novalidate>
+            ${rule?.reason ? `<div class="ag-panel is-risk"><p>${esc(rule.reason)}</p></div>` : ''}
+            <label class="ag-field"><span>Кому доручати</span><select name="agentId">${optionList(agents.map(agent => [String(agent.id), agent.name]), fields.agentId)}</select></label>
+            <label class="ag-field"><span>Що треба зробити</span><textarea name="title" rows="2" maxlength="200" required autocomplete="off" placeholder="Наприклад: перевірити капці, має бути 300 пар">${esc(fields.title)}</textarea></label>
+            <fieldset class="ag-field"><legend>У які дні</legend><div class="ag-days">${DAY_NAMES.map((name, index) => `<label><input type="checkbox" name="weekdays" value="${index + 1}"${fields.weekdays.includes(index + 1) ? ' checked' : ''}><span>${name}</span></label>`).join('')}</div></fieldset>
+            <label class="ag-field"><span>О котрій</span><input type="time" name="time" required value="${esc(fields.time)}"></label>
+            <details class="ag-more"${ui.more ? ' open' : ''}><summary>Уточнити завдання</summary>
+                <label class="ag-field"><span>Що агентові врахувати</span><textarea name="goal" rows="2" maxlength="600">${esc(fields.goal)}</textarea></label>
+                <label class="ag-field"><span>Строк задачі</span><select name="dueDays">${optionList(due, fields.dueDays)}</select></label>
+                <label class="ag-field"><span>Останній день, якщо потрібен</span><input type="date" name="untilDay" min="${esc(dayKey())}" value="${esc(fields.untilDay)}"></label></details>
+            <p class="ag-note">Агент починатиме від вашого імені й зможе лише те, що дозволено вам і його власнику. За результат відповідаєте ви. Поки попередня робота не закрита, нова не почнеться.</p>
+            ${ui.error ? `<p class="ag-error" role="alert">${esc(ui.error)}</p>` : ''}
+            <div class="ag-actions"><button type="submit" class="ag-btn is-primary"${ui.busy ? ' disabled' : ''}>${ui.busy ? 'Зберігаємо…' : save}</button><button type="button" class="ag-btn" data-ag-close>Скасувати</button>${rule ? removeHtml(ui) : ''}</div></form>`;
+    }
+
+    function openRule(id = null) {
+        const rule = id ? state.data.schedules.find(one => one.id === Number(id)) : null;
+        if (id && !rule) { notify('Цього розкладу вже немає', 'error'); return; }
+        const agents = givers();
+        // An agent that is paused or gone stays in the list, so nobody changes it by saving something else.
+        if (rule && !agents.some(agent => agent.id === rule.agent.id)) agents.unshift({ id: rule.agent.id, name: `${rule.agent.name} (зараз недоступний)` });
+        const ui = {
+            busy: false, error: '', confirm: false, more: Boolean(rule && (rule.goal || rule.untilDay)),
+            fields: { agentId: String(rule?.agent.id ?? agents[0]?.id ?? ''), title: rule?.title || '', goal: rule?.goal || '', weekdays: rule?.weekdays || [1, 2, 3, 4, 5], time: rule?.time || '09:00', dueDays: String(rule?.dueDays ?? 0), untilDay: rule?.untilDay || '' }
+        };
+        const { body, close } = openDialog({ title: rule ? 'Розклад' : 'Новий розклад', className: 'is-narrow', canClose: () => !ui.busy, onClose: () => setAddress(null) });
+        const draw = () => { body.innerHTML = rule && !rule.mine ? ruleViewHtml(rule, ui) : ruleFormHtml(rule, agents, ui); };
+        const read = () => {
+            const form = body.querySelector('form');
+            if (!form) return;
+            for (const name of ['agentId', 'title', 'goal', 'time', 'dueDays', 'untilDay']) ui.fields[name] = form.elements[name].value;
+            ui.fields.weekdays = [...form.querySelectorAll('[name="weekdays"]:checked')].map(box => Number(box.value));
+            ui.more = form.querySelector('.ag-more').open;
+        };
+        const refuse = (message, name) => { ui.error = message; draw(); body.querySelector(`[name="${name}"]`).focus(); };
+        async function save(work, done) {
+            ui.busy = true; ui.error = '';
+            draw();
+            try {
+                await work();
+                ui.busy = false;
+                close();
+                notify(done);
+                await load();
+            } catch (error) {
+                ui.busy = false; ui.error = error.message;
+                draw();
+                body.querySelector('.ag-error').scrollIntoView({ block: 'nearest' });
+            }
+        }
+        // The refusal goes away with the correction.
+        body.addEventListener('input', () => { ui.error = ''; body.querySelector('.ag-error')?.remove(); });
+        body.addEventListener('click', event => {
+            const remove = event.target.closest('[data-ag-remove]')?.dataset.agRemove;
+            if (!remove) return;
+            read();
+            ui.confirm = remove === 'ask';
+            if (remove === 'yes') void save(() => request(`/schedules/${rule.id}/status`, { method: 'POST', body: { status: 'removed' } }), 'Розклад прибрано');
+            else { draw(); body.querySelector(ui.confirm ? '[data-ag-remove="no"]' : '[data-ag-remove="ask"]').focus(); }
+        });
+        body.addEventListener('submit', event => {
+            event.preventDefault();
+            if (ui.busy) return;
+            read();
+            const { fields } = ui;
+            if (!fields.title.trim()) { refuse('Напишіть, що треба зробити.', 'title'); return; }
+            if (!fields.weekdays.length) { refuse('Виберіть хоча б один день тижня.', 'weekdays'); return; }
+            if (!fields.time) { refuse('Вкажіть, о котрій починати.', 'time'); return; }
+            const payload = { ...fields, agentId: Number(fields.agentId), title: fields.title.trim().replace(/\s+/g, ' '), dueDays: Number(fields.dueDays), untilDay: fields.untilDay || null, ...(rule ? { version: rule.version } : {}) };
+            void save(() => request(rule ? `/schedules/${rule.id}` : '/schedules', { method: rule ? 'PATCH' : 'POST', body: payload }), rule ? 'Розклад збережено' : 'Розклад створено');
+        });
+        draw();
+        if (!rule) body.querySelector('[name="title"]').focus();
+    }
+
     // ── Settings of the whole section and the journal ──
     const MODES = [['off', 'Вимкнено', 'Розділу не видно нікому, агенти не працюють.'], ['pilot', 'Для вибраних людей', 'Бачать і доручають лише люди зі списку.'], ['on', 'Для всіх', 'Усі працівники з правом «Агенти».']];
     const NUMBERS = [['given', 'Доручено робіт'], ['accepted', 'Прийнято'], ['stopped', 'Спинено'], ['actions', 'Виконано дій'], ['refused', 'Відмов CRM'], ['failures', 'Збоїв агентів']];
@@ -461,7 +588,9 @@
                 <label class="ag-check"><input type="checkbox" name="deny"${ui.onlyDeny ? ' checked' : ''}><span>Лише відмови</span></label>
                 ${ui.journal ? journalHtml(ui) : loading()}</details></form>`;
     }
-    const journalHtml = ui => (ui.journal.length ? `<ol class="ag-journal">${ui.journal.map(row => { const [label, tone] = DECISIONS[row.decision] || [row.decision, '']; return `<li>${chip(label, tone)}<span>${esc(row.action || row.code)}<small>${esc([row.agent_name, row.initiator_name ? `доручення від: ${row.initiator_name}` : row.actor_name, row.task_id ? `задача №${row.task_id}` : '', row.decision === 'deny' ? row.code : '', momentText(row.at)].filter(Boolean).join(' · '))}</small></span></li>`; }).join('')}</ol>${ui.more ? '<button type="button" class="ag-btn is-small" data-ag-journal-more>Показати ще</button>' : ''}`
+    /** Who did it, and for whom when that is somebody else: a manager may take away the schedule of another person. */
+    const whoDid = row => [row.actor_name, row.initiator_name && row.initiator_user_id !== row.actor_user_id ? `${row.kind === 'schedule' ? 'від імені' : 'доручення від'}: ${row.initiator_name}` : ''];
+    const journalHtml = ui => (ui.journal.length ? `<ol class="ag-journal">${ui.journal.map(row => { const [label, tone] = DECISIONS[row.decision] || [row.decision, '']; return `<li>${chip(label, tone)}<span>${esc(row.label)}${row.reason ? `<small>${esc(row.reason)}</small>` : ''}<small>${esc([row.agent_name, ...whoDid(row), row.task_id ? `задача №${row.task_id}` : '', momentText(row.at)].filter(Boolean).join(' · '))}</small></span></li>`; }).join('')}</ol>${ui.more ? '<button type="button" class="ag-btn is-small" data-ag-journal-more>Показати ще</button>' : ''}`
         : '<p class="ag-note">Записів ще немає.</p>');
 
     async function openSettings({ safety = false } = {}) {
@@ -552,6 +681,8 @@
             reject: () => act(Number(press.dataset.work), post(`/approvals/${id}/decision`, { decision: 'reject', factsHash: press.dataset.hash }), 'Відхилено'),
             retry: () => act(Number(id), post(`/delegations/${id}/retry`), 'Агент спробує ще раз'),
             pause: () => act(`agent:${id}`, post(`/agents/${id}/status`, { status: press.dataset.status }), press.dataset.status === 'paused' ? 'Агента поставлено на паузу' : 'Агент знову працює'),
+            rule: () => openRule(id), 'new-rule': () => openRule(),
+            'rule-status': () => act(`rule:${id}`, post(`/schedules/${id}/status`, { status: press.dataset.status }), press.dataset.status === 'paused' ? 'Розклад поставлено на паузу' : 'Розклад знову працює'),
             agent: () => openAgent(id), new: () => openAgent(), settings: () => openSettings(), safety: () => openSettings({ safety: true }), unhalt: () => halt(false), reload: () => { state.error = null; paint(true); void load({ fresh: true }); },
             view: () => { state.view = id; if (id === 'closed') state.closed = null; paint(true); void load(); },
             more: async () => {
@@ -614,6 +745,7 @@
         if (state.status?.canSwitch && params.get('safety') === '1') { setAddress(null); void openSettings({ safety: true }); }
         else if (state.status?.enabled && /^\d{1,9}$/.test(params.get('work') || '')) void openWork(params.get('work'));
         else if (state.status?.enabled && params.get('new') === '1') { setAddress(null); void openAgent(); }
+        else if (state.data && /^\d{1,9}$/.test(params.get('schedule') || '')) openRule(params.get('schedule'));
     }
 
     document.addEventListener('DOMContentLoaded', init);

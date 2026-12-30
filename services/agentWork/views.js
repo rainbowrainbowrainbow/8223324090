@@ -227,8 +227,12 @@ async function attention(db, { user, businessContext }) {
         const item = { type: 'approval', approval: { id: approval.id, title: approval.title, facts: factLines(approval.facts), factsHash: approval.factsHash, expiresAt: approval.expiresAt, canDecide: true }, waitingSince: approval.createdAt };
         items.set(work.id, { ...line(person, work), ...(task ? {} : { task: null, url: null }), ...item });
     }
+    // A schedule the CRM has stopped starts nothing until somebody looks at it, and nobody would notice work that does not come.
+    for (const rule of await require('./schedules').stoppedSchedules(db, person, settings, businessContext)) {
+        items.set(`schedule:${rule.id}`, { type: 'schedule', id: `schedule:${rule.id}`, scheduleId: rule.id, version: rule.version, task: null, title: rule.title, agent: rule.agent, summary: rule.reason, by: rule.mine ? null : rule.owner?.name || null, waitingSince: rule.updatedAt });
+    }
     const order = { urgent: 0, high: 1, normal: 2, low: 3 };
-    const kinds = { approval: 0, section: 0, question: 1, failed: 2, review: 3 };
+    const kinds = { approval: 0, section: 0, question: 1, failed: 2, schedule: 2, review: 3 };
     const list = [...items.values()].sort((left, right) => (right.risk === true) - (left.risk === true) || (order[left.task?.priority] ?? 2) - (order[right.task?.priority] ?? 2)
         || String(left.task?.due || '9').localeCompare(String(right.task?.due || '9')) || kinds[left.type] - kinds[right.type] || new Date(left.waitingSince) - new Date(right.waitingSince));
     return { items: list, halted: settings.halted };
@@ -261,7 +265,8 @@ const waitsFor = async (db, person, work, used, readers) => {
 async function overview(db, { user, businessContext }) {
     const [agents, waiting, work] = [await listAgents(db, { user, businessContext }), await attention(db, { user, businessContext }), await listWork(db, { user, businessContext })];
     const signals = can(await loadPerson(db, user.id, businessContext), MANAGE_RIGHT) ? await urgentToday(db, businessContext) : 0;
-    return { agents, attention: waiting.items, halted: waiting.halted, work: work.items, next: work.next, signals };
+    const schedules = await require('./schedules').listSchedules(db, { user, businessContext });
+    return { agents, attention: waiting.items, halted: waiting.halted, work: work.items, next: work.next, signals, schedules };
 }
 
 module.exports = { APPROVAL_LABELS, approverOf, attention, factLines, line, listWork, loadSteps, loadUsedActions, loadWork, openWork, overview, readsWork, whoDecides, workUrl };

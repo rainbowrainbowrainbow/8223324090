@@ -69,3 +69,17 @@ No new right. Holders of `agents.settings.manage` (creator, director), who alrea
 - a personal message «Безпека AI-агентів» in the park when the CRM has stopped an agent on the way to a record of another company or with words of a closed chat, and once a week.
 
 Numbers and names of agents and actions only, each company apart. No words of messages, no names of tasks. A card opened after the right was lost shows nothing.
+
+## 2026-12-30, third part: work by a schedule
+
+No new right. A schedule starts work for one person, with what this person may do at that moment.
+
+| Who | What they can do with a schedule |
+|---|---|
+| holders of `agents.use` and `tasks.create` | make one for themselves, with an agent they may give work to; change, pause, start again and remove their own |
+| everybody else with the section | nothing: they do not see that it exists |
+| holders of `agents.manage_team` (creator, director) | see all schedules of their company, pause and remove them. They cannot change one or start it again: it works with the rights of its person |
+
+The schedule stops by itself when its person has lost the section or the right to create tasks, or when the agent is disconnected, closed for this person, has lost rights or got another owner.
+Then its person sees it in «Потребує моєї уваги» and in a personal message; when they have no section any more, the managers of agents see it.
+Rollback without a release: «Спинити всіх» or «Вимкнено», nothing begins. The table 556 stays and is not read by the previous application.

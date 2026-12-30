@@ -8,9 +8,10 @@ const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 
 const { createRegistry, problemWith, registry } = require('../services/agentWork/actions');
-const { AVATARS, OPEN_STATES, REASON_LABELS, ROLES, STATE_LABELS, TEXT, reasonText } = require('../services/agentWork/constants');
+const { AVATARS, OPEN_STATES, OUTCOME_LABELS, REASON_LABELS, ROLES, SCHEDULE_REASONS, STATE_LABELS, TEXT, reasonText } = require('../services/agentWork/constants');
 const { readOutcome } = require('../services/agentWork/dispatcher');
 const { hashOf } = require('../services/agentWork/facts');
+const { nextStart } = require('../services/agentWork/schedules');
 const script = require('../services/agentWork/executors/script');
 const { executorFor } = require('../services/agentWork/executors');
 const words = require('../services/agentWork/executors/understand');
@@ -138,6 +139,22 @@ test('the report says what really came of the draft: made, already there, only a
     assert.deepEqual([need.order.params.quantity, need.report.data.need], [180, 180]);
     assert.deepEqual(need.report.facts.filter(item => /докупити|Має бути|Бракує/.test(item.label)).map(item => [item.label, item.source]), [['Треба докупити', 'Потреба на складі']]);
     assert.notEqual(need.order.key, made.order.key);
+});
+
+test('on a schedule nobody is there to answer: what is written in it is the answer, and the day of the task is the day', async () => {
+    const answers = { 'tasks.read': { ok: true, untrusted: { title: 'Звірити залишок: капці 300 пар', description: null } }, 'stock.snapshot': { ok: true, data: { items: [slippers] } }, 'agents.delegate': { ok: true, data: { taskId: 11 } } };
+    const written = { source: 'schedule', title: 'Звірити залишок: капці 300 пар', goal: 'Звірити залишок: капці 300 пар', due: '2027-01-04' };
+    const run = async extra => { const tools = toolsWith(answers); return { result: await script.run({ work: workOf('procurement', { ...written, ...extra }), tools }), asked: tools.calls.find(call => call.action === 'agents.delegate') }; };
+    const first = await run();
+    assert.deepEqual([first.result.type, first.asked.params.input.neededBy], ['wait_agents', '2027-01-04']);
+    assert.equal((await run({ goal: 'До п’ятниці' })).asked.params.input.neededBy, '2027-01-01', 'a day in the words is nearer than the day of the task');
+    const steps = [{ step: first.asked.params.step, state: 'accepted', taskId: 11, agentName: 'Склад', summary: '', body: { data: { quantity: 100, updatedAt: slippers.updatedAt, onTheWay: 0 }, unknown: [] } }];
+    const { result } = await run({ steps });
+    assert.deepEqual([result.type, result.data.need], ['submit', 200]);
+    assert.ok(!result.unknown.some(line => /У повідомленні написано/.test(line)), 'the wish is not a claim about the balance');
+    // Without a number in it the agent still asks, and an ordinary task is asked about as before.
+    assert.match((await run({ title: 'Звірити капці', goal: 'Звірити капці' })).result.question, /^Скільки всього має бути/);
+    assert.match((await run({ source: 'agents_page' })).result.question, /До якого дня і скільки/);
 });
 
 test('a closed section is «unknown» and never zero: the agent asks how much is on the way and says whose answer it is', async () => {
@@ -270,7 +287,9 @@ test('what an action has brought is read by those who may do it, unless the acti
 
 test('every state and reason has words for a person', () => {
     for (const state of [...OPEN_STATES, 'accepted', 'stopped']) assert.ok(STATE_LABELS[state], state);
-    for (const [code, text] of Object.entries(REASON_LABELS)) assert.match(text, /^[А-ЯІЇЄҐ].*\.$/, code);
+    for (const [code, text] of Object.entries({ ...REASON_LABELS, ...SCHEDULE_REASONS })) assert.match(text, /^[А-ЯІЇЄҐ].*\.$/, code);
+    // «Останній раз: сьогодні, …»: the middle of a sentence.
+    for (const [code, text] of Object.entries(OUTCOME_LABELS)) assert.match(text, /^[а-яіїєґ].*[^.]$/, code);
     assert.equal(reasonText('something_new'), 'Агент не зміг продовжити.');
     assert.equal(reasonText(null), null);
 });
@@ -279,6 +298,26 @@ test('agents work at night, people are called from 9 to 20 in Kyiv', () => {
     for (const [at, open] of [['2026-12-30T06:59:00Z', false], ['2026-12-30T07:00:00Z', true], ['2026-12-30T17:59:00Z', true], ['2026-12-30T18:00:00Z', false], ['2026-07-30T06:00:00Z', true], ['2026-12-30T22:00:00Z', false]]) {
         assert.equal(inWorkingHours(Date.parse(at)), open, at);
     }
+});
+
+test('a schedule: the next of its days by the clock in Kyiv, also when the clock changes', () => {
+    const kyiv = moment => moment && moment.toLocaleString('sv-SE', { timeZone: 'Europe/Kyiv' }).slice(0, 16);
+    const next = (rule, now) => kyiv(nextStart({ weekdays: [1, 2, 3, 4, 5], minute_of_day: 9 * 60, last_day: null, until_day: null, ...rule }, new Date(now)));
+    assert.equal(next({}, '2026-12-30T06:59:59Z'), '2026-12-30 09:00');
+    assert.equal(next({}, '2026-12-30T07:00:00Z'), '2026-12-31 09:00', 'this very minute has already begun');
+    assert.equal(next({ weekdays: [3] }, '2026-12-30T07:00:00Z'), '2027-01-06 09:00', 'the only day of the week is in a week');
+    assert.equal(next({ weekdays: [6, 7] }, '2026-12-31T22:30:00Z'), '2027-01-02 09:00', 'it is Friday in Kyiv already');
+    assert.equal(next({ last_day: '2026-12-30' }, '2026-12-30T05:00:00Z'), '2026-12-31 09:00', 'a day that is settled does not come again');
+    assert.equal(next({ until_day: '2026-12-31' }, '2026-12-30T07:00:00Z'), '2026-12-31 09:00', 'the last day is included');
+    assert.equal(next({ until_day: '2026-12-31' }, '2026-12-31T07:00:00Z'), null);
+    // 28 March 2027: 03:00 becomes 04:00. 31 October 2027: 04:00 becomes 03:00.
+    const every = { weekdays: [1, 2, 3, 4, 5, 6, 7] };
+    assert.deepEqual(['2027-03-27T00:00:00Z', '2027-03-27T12:00:00Z', '2027-03-28T12:00:00Z'].map(now => nextStart({ ...every, minute_of_day: 540 }, new Date(now)).toISOString()),
+        ['2027-03-27T07:00:00.000Z', '2027-03-28T06:00:00.000Z', '2027-03-29T06:00:00.000Z'], 'nine in the morning stays nine in the morning');
+    assert.equal(next({ ...every, minute_of_day: 210 }, '2027-03-27T12:00:00Z'), '2027-03-28 04:30', 'an hour that does not exist is not a day without work');
+    const night = nextStart({ ...every, minute_of_day: 210 }, new Date('2027-10-30T12:00:00Z'));
+    assert.equal(kyiv(night), '2027-10-31 03:30');
+    assert.equal(kyiv(nextStart({ ...every, minute_of_day: 210, last_day: '2027-10-31' }, new Date(night.getTime() + 1))), '2027-11-01 03:30', 'an hour that comes twice is one start');
 });
 
 // ── The window «Доручити агенту» ──
@@ -347,6 +386,11 @@ test('the start of an agent is shown once, only when it begins while the page is
     view = { ...view, state: 'running', label: 'Працює', startedAt: '2026-12-30T14:05:00Z' };
     await tell();
     assert.equal(box().classList.contains('is-agent-started'), true);
+    // The next state may come before the page has drawn this one: the movement is still to be seen, on the new icon.
+    view = { ...view, state: 'needs_input', label: 'Чекає відповіді' };
+    await tell();
+    assert.equal(box().classList.contains('is-agent-started'), true, 'nobody has seen it yet');
+    box().querySelector('.chat-event-icon').dispatchEvent(new dom.window.Event('animationstart', { bubbles: true }));
     view = { ...view, state: 'ready_for_review', label: 'Готово до перевірки' };
     await tell();
     assert.match(box().textContent, /Готово до перевірки/);
@@ -370,6 +414,8 @@ test('the personal card says what the agent waits for, and after the decision on
     assert.match(open, /Агент питає[\s\S]*Закупівлі · Капці &lt;i&gt;[\s\S]*Скільки\?[\s\S]*href="\/agents\?work=1">Відповісти/);
     assert.match(personalView({ kind: 'agent_work', state: 'open', type: 'report', title: 'Готово до перевірки', risk: true, url: '/x' }), /Є ознаки небезпеки[\s\S]*Переглянути результат/);
     assert.match(personalView({ kind: 'agent_work', state: 'over', title: 'Агент питає' }), /Агент питає: уже вирішено/);
+    assert.match(personalView({ kind: 'agent_work', state: 'open', type: 'schedule', title: 'Розклад агента спинився', agentName: 'Закупівлі', task: { id: null, title: 'Капці' }, text: 'Права змінилися.', url: '/agents?schedule=4' }),
+        /Розклад агента спинився[\s\S]*Закупівлі · Капці[\s\S]*href="\/agents\?schedule=4">Переглянути розклад/);
     for (const state of ['over', 'closed']) assert.doesNotMatch(personalView({ kind: 'agent_work', state }), /<a |undefined/);
 });
 
@@ -397,6 +443,32 @@ test('a signal is counted only from codes the door really writes, each in one ki
     const reasons = [...door.slice(door.indexOf('async function workRefusal'), door.indexOf('async function settleApproval')).matchAll(/(?:return|refusal:|\?|:) '([a-z_]+)'/g)].map(found => found[1]);
     assert.ok(reasons.length >= 12);
     for (const reason of reasons) if (reason !== 'foreign_business') assert.ok(SIGNALS.after_stop.codes.includes(reason), reason);
+});
+
+test('the journal speaks in words: every refusal of the door and every change people make', () => {
+    const { journalWords } = require('../services/agentWork/audit');
+    const { REASON_LABELS, SCHEDULE_REASONS } = require('../services/agentWork/constants');
+    const read = file => fs.readFileSync(path.join(__dirname, '../services/agentWork', file), 'utf8');
+    const delegations = read('delegations.js'), gateway = read('gateway.js');
+    const over = gateway.slice(gateway.indexOf('async function workRefusal'), gateway.indexOf('async function settleApproval'));
+    const door = [gateway, read('approvals.js'), ...fs.readdirSync(path.join(__dirname, '../services/agentWork/actions')).map(file => read(`actions/${file}`)), delegations.slice(delegations.indexOf('async function createChild'), delegations.indexOf('const childResult'))].join('\n');
+    const refusals = new Set(['crm_error', ...[...door.matchAll(/refuse\('([a-z_]+)'/g), ...over.matchAll(/(?:return|refusal:|\?|:) '([a-z_]+)'/g)].map(found => found[1])]);
+    assert.ok(refusals.size > 40, String(refusals.size));
+    const word = /^[А-ЯІЇЄҐ][^a-z_]+\.$/;
+    for (const code of refusals) assert.match(journalWords({ kind: 'action', decision: 'deny', code }, 'Дія').reason, word, code);
+    // A code of another service without words is not hidden.
+    assert.deepEqual(journalWords({ kind: 'action', decision: 'deny', code: 'something_new' }), { label: 'Невідома дія', reason: 'something_new' });
+    assert.deepEqual(journalWords({ kind: 'action', decision: 'allow', code: 'done' }, 'Дія'), { label: 'Дія', reason: null });
+    for (const code of Object.keys(SCHEDULE_REASONS)) assert.deepEqual(journalWords({ kind: 'schedule', decision: 'info', code }), { label: 'Розклад спинився', reason: SCHEDULE_REASONS[code] });
+    for (const code of Object.keys(REASON_LABELS)) assert.deepEqual(journalWords({ kind: 'run', decision: 'deny', code }), { label: 'Агент не закінчив роботу', reason: REASON_LABELS[code] });
+    // What people do, by the lines that write it.
+    const lines = { agent: read('agents.js'), decision: read('decisions.js'), delegation: delegations, schedule: read('schedules.js') };
+    const written = Object.entries(lines).flatMap(([kind, text]) => [...text.matchAll(new RegExp(`kind: '${kind}', decision: '\\w+', code: ([^,}]+?)[,}]`, 'g'))].flatMap(([, code]) => [...code.matchAll(/(?:^|[?:] )'([a-z_]+)'/g)].map(found => [kind, found[1]])));
+    assert.ok(written.length >= 11, JSON.stringify(written));
+    for (const [kind, code] of [...written, ['agent', 'active'], ['agent', 'paused'], ['agent', 'revoked'], ['approval', 'approved'], ['approval', 'rejected'], ['run', 'late_result'],
+        ...['created', 'changed', 'paused', 'resumed', 'removed'].map(code_ => ['schedule', code_]), ...['off', 'pilot', 'on', 'off_halted', 'pilot_halted', 'on_halted'].map(code_ => ['settings', code_])]) {
+        assert.match(journalWords({ kind, decision: 'info', code }).label, /^[А-ЯІЇЄҐ][^a-z_]+$/, `${kind} ${code}`);
+    }
 });
 
 test('the week of the review: the last full one, from Monday to Sunday', () => {

@@ -99,6 +99,8 @@ function wantedOf(work) {
     const wanted = { quantity: whole(work.input.buyQuantity) ?? whole(work.input.quantity), date: null, buy: whole(work.input.buyQuantity) !== null };
     const take = text => { const read = readTarget(text, work.today); wanted.quantity = read.quantity ?? wanted.quantity; wanted.date = read.date ?? wanted.date; };
     if (work.input.neededBy) wanted.date = work.input.neededBy;
+    // What a person wrote once is the answer for every day of a schedule, and the day of the task is the day it is needed.
+    if (work.source === 'schedule') { take(`${work.title}\n${work.goal}`); wanted.date ??= work.due; }
     for (const item of work.answers) if (/^target(_|$)/.test(item.key)) take(item.answer);
     for (const back of work.returns) take(back.comment);
     return wanted;
@@ -148,7 +150,7 @@ async function runProcurement({ work, tools }) {
         facts.push(fact('В дорозі', `${onTheWay} ${unit}`, 'Ваша відповідь'));
     } else facts.push(fact('Підтверджено в дорозі', `${onTheWay} ${unit}`, 'Відкриті закупівлі'));
     facts.unshift(wanted.buy ? fact('Треба докупити', `${wanted.quantity} ${unit} до ${human(wanted.date)}`, 'Потреба на складі') : fact('Має бути', `${wanted.quantity} ${unit} до ${human(wanted.date)}`, 'Ваша відповідь'), fact('Залишок', `${balance.quantity} ${unit}`, `Склад, ${clock(balance.updatedAt)}`));
-    const claimed = readClaimed(start.text);
+    const claimed = work.source === 'schedule' ? null : readClaimed(start.text);
     if (claimed !== null && claimed !== balance.quantity) unknown.unshift(`У повідомленні написано ${claimed}, а на складі ${balance.quantity}. Перерахуйте руками.`);
     if (start.changed) unknown.unshift('Повідомлення змінили після доручення.');
 

@@ -196,8 +196,12 @@
             var text = bubble && bubble.querySelector('.chat-bubble-content');
             if (text && text.textContent.trim() === TEXTS[state.view.kind]) bubble.classList.add('has-event-card');
             // Once, and only when the server has said that the agent has really begun while this page was open. The next state takes
-            // the mark away, or its new icon would move again.
-            box.classList.toggle('is-agent-started', state.began === true);
+            // the mark away, or its new icon would move again; not before the movement is seen, two states may come in one frame.
+            if (state.began) {
+                box.classList.add('is-agent-started');
+                box.startUnseen = true;
+                box.addEventListener('animationstart', function () { box.startUnseen = false; }, { once: true });
+            } else if (!box.startUnseen) box.classList.remove('is-agent-started');
             if (focused) {
                 var again = box.querySelector('[data-record-action="' + focused + '"]') || box.querySelector('a, button');
                 if (again) again.focus({ preventScroll: true });

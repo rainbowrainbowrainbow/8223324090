@@ -38,6 +38,7 @@
         stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
         plus: '<path d="M12 5v14M5 12h14"/>',
         next: '<path d="m9 6 6 6-6 6"/>',
+        clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         close: '<path d="M6 6l12 12M18 6 6 18"/>',
         gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.900 4.900 7 7M17 17l2.100 2.100M19.100 4.900 17 7M7 17l-2.100 2.100"/>'
     };

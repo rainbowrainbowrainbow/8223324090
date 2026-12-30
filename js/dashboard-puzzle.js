@@ -105,8 +105,8 @@ const DashboardPuzzle = (() => {
         if (!store) listen();
         connect();
         const opens = rememberedView(window.localStorage, window.AppState.currentUser.id) === 'pages';
+        agree(); // before the first drawing: until the answer there is nothing to complain about
         if (opens) show();
-        agree();
         return opens;
     }
 
@@ -240,7 +240,7 @@ const DashboardPuzzle = (() => {
         root.addEventListener('keydown', keydown);
         root.addEventListener('pointerdown', dragStart);
         part('screens').addEventListener('scroll', scrolled, { passive: true });
-        for (const hand of ['pointerdown', 'touchstart', 'wheel']) part('screens').addEventListener(hand, () => { heading = null; }, { passive: true });
+        for (const hand of ['pointerdown', 'touchstart', 'wheel']) part('screens').addEventListener(hand, () => { ours = false; }, { passive: true });
         part('sheet').addEventListener('close', () => {
             sheet = '';
             focusOn(sheetOpener);
@@ -377,7 +377,7 @@ const DashboardPuzzle = (() => {
         let blocks = list.flatMap(piece => [...piece.querySelectorAll('.pz-lines i > span')]);
         for (const words of ['name', 'time', 'nothing']) {
             blocks.forEach(block => { block.textContent = block.dataset[words] || ''; });
-            blocks = blocks.filter(block => block.scrollWidth > block.clientWidth);
+            blocks = blocks.filter(block => block.scrollWidth > block.clientWidth || block.offsetHeight > block.parentElement.clientHeight);
         }
         const lists = list.map(piece => ({ box: piece.querySelector('[data-fit]'), more: piece.querySelector('.pz-more'), least: piece.dataset.shape === 'm' ? 0 : 1 }))
             .filter(({ box, more }) => box && more);
@@ -475,10 +475,10 @@ const DashboardPuzzle = (() => {
 
     function drawPlace({ smooth = false } = {}) {
         const box = part('screens');
-        const left = current * box.clientWidth;
-        if (Math.abs(box.scrollLeft - left) > 1) {
-            heading = left;
-            box.scrollTo({ left, behavior: smooth && !isCalm() ? 'smooth' : 'instant' });
+        const way = wayToPlace();
+        if (ours || Math.abs(way) > 1) {
+            ours = true;
+            box.scrollTo({ left: box.scrollLeft + way, behavior: smooth && !isCalm() ? 'smooth' : 'instant' });
         }
         [...box.children].forEach((item, index) => { item.inert = index !== current; });
 
@@ -555,21 +555,31 @@ const DashboardPuzzle = (() => {
     }
 
     let settling = 0;
-    let heading = null; // where the script itself is turning to, until it is there or a hand takes over
+    let resting = 0;
+    let ours = false; // the strip is being turned by the script and not by a hand; until it has rested in its place
     let passed = null;
-    /** A swipe opens the screen it stops at. A pause halfway through our own turning (a loaded phone) is not a swipe. */
+
+    /** How far the open screen is from its place. Measured: the width of a phone may be a fraction. */
+    function wayToPlace() {
+        const own = part('screens').children[current];
+        return own ? own.getBoundingClientRect().left - part('screens').getBoundingClientRect().left : 0;
+    }
+
+    /** A swipe opens the screen it stops at. A pause halfway through our own turning (a loaded phone) or a jump right after it is not a swipe. */
     function scrolled() {
         clearTimeout(settling);
+        clearTimeout(resting);
         settling = setTimeout(() => {
             const box = part('screens');
             const left = box.scrollLeft;
-            if (heading !== null && Math.abs(left - heading) > 1) {
-                if (left === passed) box.scrollTo({ left: heading, behavior: 'instant' });
+            if (ours && Math.abs(wayToPlace()) > 1) {
+                if (left === passed) box.scrollTo({ left: left + wayToPlace(), behavior: 'instant' });
                 passed = left;
                 scrolled();
                 return;
             }
-            heading = passed = null;
+            passed = null;
+            if (ours) resting = setTimeout(() => { ours = false; }, 900);
             const index = Math.round(left / (box.clientWidth || 1));
             if (isShown() && !drag && index !== current && screens[index]) goTo(index);
         }, 110);
@@ -932,11 +942,11 @@ const DashboardPuzzle = (() => {
         DW.data.invalidate('all');
         DW.compact.forgetRefusals();
         connect();
+        agree();
         if (isShown()) {
             closeSheet();
             draw();
         }
-        agree();
     }
 
     async function comeBack() {

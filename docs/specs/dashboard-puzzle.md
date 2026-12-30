@@ -21,8 +21,11 @@ The look is «Мозаїка», chosen by the owner on 2026-12-30 from three con
 - Nothing is cut: where there is less room, a part goes away whole, a hidden row is counted in the title («ще 4»), a long
   sum gets smaller. A piece measures its own words, again when the web font has come: with a long name or a wider font of the
   device the note goes under its row. Everything that is tapped is at least 44 px high.
-- Screens turn by a swipe, the arrows below, the keys and the tabs. «Назад» and a reload return to the same screen. A swipe opens
-  the screen it stops at; our own smooth turning is finished even when a loaded phone pauses in the middle.
+- Screens turn by a swipe, the arrows below, the keys and the tabs, and the last act of the person wins. «Назад» and a reload
+  return to the same screen. A swipe opens the screen it stops at; our own smooth turning is finished even when a loaded phone
+  pauses in the middle, and what the browser moves by itself right after it goes back.
+- The saved set is shown at once and compared with the server behind it. While the server answers nothing is said and nothing
+  moves; «Не вдалося звірити сторінки із сервером» comes only after a failure.
 - Arranging needs no mouse: pick a piece by a tap or from the keyboard, move it by «Раніше» / «Далі» or the arrows, also over
   the edge to the neighbour page, choose the size by buttons, `Delete` removes, `Escape` finishes. Dragging works by a mouse and a finger.
 - The old dashboard stays the default. «Спробувати «Пазл»» opens the new one, «Старий дашборд» brings the old one back at once.

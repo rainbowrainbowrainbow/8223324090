@@ -266,6 +266,22 @@ test('a number is not shown when its own source has failed', async () => {
     assert.equal((await read('hr_overview', { absent: [], pendingLeaves: [], birthdays: [], meta: { ...states('absent:not_in_business', 'birthdays:not_in_business'), availability: 'not_in_business' } })).state, 'unavailable');
 });
 
+test('an address of one business is not asked while another one is open', async () => {
+    for (const [business, times] of [['event_genix', 1], ['dar', 0]]) {
+        const win = openWindow({ business });
+        const { compact } = win.DashboardWidgets;
+        const [answer, asked] = [win.fetch, []];
+        win.fetch = (url, ...rest) => { asked.push(url); return answer(url, ...rest); };
+        await compact.load('staff_today');
+        assert.equal(asked.filter(url => url.includes('/api/hr/today')).length, times, business);
+        assert.equal(asked.some(url => url.includes('/widgets/staff_today')), true);
+        if (times) continue;
+        await compact.load('attendance_today');
+        assert.equal(compact.read('attendance_today').state, 'unavailable');
+        assert.equal(asked.length, 1);
+    }
+});
+
 test('a refusal is forgotten when the right is back', async () => {
     const win = openWindow({ answers: { '/widgets/team_online': [403, { code: 'CAPABILITY_REQUIRED' }] } });
     const { compact } = win.DashboardWidgets;

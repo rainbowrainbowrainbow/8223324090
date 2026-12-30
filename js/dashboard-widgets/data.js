@@ -77,11 +77,14 @@
         };
     }
 
-    // «No right» and «this business does not keep such data» are different answers (D-04). An address of one business
-    // refuses everybody else with the code of a missing right, so there the open business decides.
-    async function refusalState(response, onlyBusiness) {
+    // An address of one business refuses everybody else with the code of a missing right, so there the open business decides.
+    function isElsewhere(onlyBusiness) {
         const { mode, activeContext } = util().businessScopeKey();
-        if (onlyBusiness && activeContext && (activeContext !== onlyBusiness || mode !== 'single')) return 'unavailable';
+        return Boolean(onlyBusiness && activeContext && (activeContext !== onlyBusiness || mode !== 'single'));
+    }
+
+    // «No right» and «this business does not keep such data» are different answers (D-04).
+    async function refusalState(response) {
         let code = '';
         try {
             code = String((await response.json())?.code || '');
@@ -92,13 +95,14 @@
     function request(type, context = requestContext(type)) {
         const pending = requests.get(context.key);
         if (pending) return pending;
+        const source = DW.registry.source?.(type);
+        if (isElsewhere(source?.business)) return Promise.resolve({ ok: false, status: 403, refusal: 'unavailable', result: null, requestKey: context.key });
         const headers = { 'Authorization': 'Bearer ' + global.localStorage.getItem('pzp_token') };
         const transport = type === 'funnel'
             ? global.fetch(util().scopedApiUrl('/api/dashboard/widgets/funnel'), { headers })
             : global.fetch(context.url, { headers });
-        const source = DW.registry.source?.(type);
         const pendingRequest = transport.then(async response => {
-            const refusal = response.status === 403 ? await refusalState(response, source?.business) : null;
+            const refusal = response.status === 403 ? await refusalState(response) : null;
             let result = response.ok ? await response.json().catch(() => ({ success: false, error: 'Invalid JSON' })) : null;
             // Source widgets read another API as is; wrap its answer in the widget envelope.
             if (source && result && result.success !== false) {

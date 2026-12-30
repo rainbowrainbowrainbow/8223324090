@@ -9,6 +9,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
 const { createBanquetParties, CONTEXT, SERVICE_LINE, COMMENTS, KITCHEN, EMPTY_KITCHEN } = require('../helpers/banquet-party-fixture');
+const { findLostParts, loadParties } = require('../../scripts/audit-banquet-lost-parts');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
     && process.env.REQUIRE_ISOLATED_TEST_TARGET === 'true';
@@ -313,5 +314,19 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
             before.id.comments.activity = 'Нова примітка';
             assert.deepEqual(await state({ id }), before, name);
         }
+    });
+
+    await t.test('the search for lost parts finds nothing after all these saves and finds a kitchen that the site had emptied', async () => {
+        const search = async () => findLostParts(await loadParties(db, { businessContext: CONTEXT, from: '2026-01-01' })).found;
+        assert.deepEqual(await search(), []);
+        const { ids } = await party({ first: 'programme' });
+        const { group } = await banquetOf(ids.programme);
+        const previous = await detail(ids.kitchen);
+        const updated = { ...previous, ...EMPTY_KITCHEN, extraData: { ...previous.extraData, bookingPackage: packageOf(EMPTY_KITCHEN, 0) } };
+        await db.query('UPDATE bookings SET banquet_guests = NULL, banquet_adults = NULL, banquet_tables = NULL, extra_data = $2 WHERE id = $1', [ids.kitchen, updated.extraData]);
+        const { rows: [{ id: journalId }] } = await db.query('INSERT INTO history (business_context, action, data) VALUES ($1, $2, $3) RETURNING id',
+            [CONTEXT, 'banquet_booking_set_package_owner_updated', { group_id: group.id, booking_id: ids.kitchen, previous, updated }]);
+        assert.deepEqual((await search()).map(({ lost, bookingId, journalId: found, guests, positions }) => ({ lost, bookingId, found, guests, positions })),
+            [{ lost: 'kitchen', bookingId: ids.kitchen, found: journalId, guests: KITCHEN.banquetGuests, positions: packageOf(KITCHEN, 0).menuPositions.length }]);
     });
 });

@@ -521,6 +521,27 @@ After apply, run verification in this order:
 Do not store raw production JSON in the repository or chat. Keep evidence
 aggregate-only unless an owner explicitly asks for a bounded operator review.
 
+## Parts lost by the booking form of 0.86.70 and older
+
+Until the fix in `services/banquetFormParts.js` a save of a party from the card
+of its programme emptied the menu, guests and tables of its kitchen, and a save
+from the card of the kitchen turned the programme into a request or cancelled
+it. `scripts/audit-banquet-lost-parts.js` lists the parties from today on that
+are still damaged. It is read-only (`BEGIN TRANSACTION READ ONLY`) and prints
+booking identifiers, dates, counts and sums, and the dishes with `--menu`.
+
+```powershell
+ssh eventgenix-railway-audit node scripts/audit-banquet-lost-parts.js --from=YYYY-MM-DD --to=YYYY-MM-DD
+```
+
+- Every line names the `history` record that holds the booking as it was: the
+  whole booking in `data.previous` for a banquet, `data.audit.from` and the
+  record before it for a booking without a banquet. A cancelled programme keeps
+  all its fields in `bookings`.
+- A comment may have been removed on purpose, so a manager checks each line.
+- The tool restores nothing. A manager can type the lost part again in the
+  booking form; a data fix needs its own explicit owner approval.
+
 ## Railway SSH operator flow
 Use the dedicated audit SSH key and the local SSH alias configured for operator
 audits. Do not use a personal catch-all key for routine recovery checks.

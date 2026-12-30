@@ -36,6 +36,20 @@ const {
 const { normalizePinataFields } = require('./pinataMode');
 const { sanitizeOffer, syncOffer } = require('./bookingPromotion');
 const { applyEffectiveBookingPrice } = require('./productPricing');
+const {
+    followBanquet,
+    followedStatus,
+    hiddenParts,
+    hiddenProgrammeSnapshot,
+    isWholeForm,
+    mentions,
+    priceShownParts,
+    quoteShownTickets,
+    readShownParts,
+    sameRoom,
+    shownInOldForm,
+    withoutHiddenParts
+} = require('./banquetFormParts');
 const { hostParticipation } = require('../js/booking-activity-schedule');
 const extraHostService = require('./bookingExtraHost');
 const { BanquetDepositError, upsertManagerBookingDeposit, syncDepositEventDate } = require('./banquetDeposits');
@@ -43,7 +57,6 @@ const { syncBanquetActualMenuTask } = require('./banquetMenuTaskSync');
 const { syncBookingPreparationTasks } = require('./bookingPreparationTaskSync');
 const { announceFirstConfirmation } = require('./bookingFirstConfirmation');
 const {
-    followBanquet,
     graduationCardInput,
     isAgreedGraduation,
     patchedGraduation,
@@ -2235,7 +2248,8 @@ async function insertLinkedActivityChildBooking(db, booking, rootBookingId, busi
 }
 
 function bookingSetExtraData(existingRow = {}, patch = {}) {
-    const existing = parseExtraData(existingRow);
+    // A copy: the pricing below writes into the package, while the row says what was saved before.
+    const existing = structuredClone(parseExtraData(existingRow));
     const input = patch.extraData ?? patch.extra_data;
     const incoming = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
     const merged = { ...existing, ...incoming };
@@ -2713,6 +2727,207 @@ async function cancelBookingSetActivity(db, groupId, primaryBookingId, bookingId
         || null;
 }
 
+// ---------- What the banquet form showed ----------
+// The form lists the programmes of a banquet or its kitchen, not always both. Whatever it did not list stays: it only
+// follows the common day, room, client and status, and nothing is cancelled without a person removing it.
+
+// A tab opened before the form began to say what it shows. It listed the main booking only with a programme from the
+// catalogue and no kitchen in it, and sent the stored programme back otherwise.
+function shownInOldBanquetForm({ primaryRow, primaryPatch, ownerRow, ownerPatch, activities }) {
+    const whole = isWholeForm(primaryPatch);
+    const form = shownInOldForm(primaryPatch, ownerPatch ? { scenario: null } : {});
+    const primaryListed = Boolean(cleanId(primaryRow.program_id)) && !isKitchenCandidate(primaryRow);
+    const programmes = activities.length > 0 || (primaryListed && whole && form.programme);
+    const kitchenForm = String(primaryPatch.programCode ?? '').trim().toUpperCase() === 'KITCHEN' && !isBanquetServiceLine(primaryRow);
+    const kitchen = ownerPatch ? kitchenForm || shownInOldForm(ownerPatch, { whole, scenario: null }).kitchen : form.kitchen;
+    // It had one costume and one children field for every programme and filled them from the main booking.
+    const children = primaryRow.program_id ? primaryRow.kids_count ?? primaryRow.banquet_guests : ownerRow.banquet_guests ?? ownerRow.kids_count;
+    return {
+        programmes,
+        primaryListed,
+        filled: whole ? { kidsCount: Number(children) || null, costume: primaryRow.costume } : null,
+        primary: { ...form, programme: whole ? primaryListed && programmes : true, kitchen: form.kitchen && !(whole && ownerPatch) },
+        owner: { ...form, programme: !whole, kitchen },
+        activity: { ...form, programme: true, kitchen: !whole }
+    };
+}
+
+function shownInBanquetForm(parts, { primaryPatch, primaryOwnsPackage }) {
+    const { programme, kitchen, comment } = parts;
+    return {
+        programmes: programme,
+        primary: { programme: programme && mentions(primaryPatch, 'programId'), kitchen: kitchen && primaryOwnsPackage, comment },
+        owner: { programme: false, kitchen, comment },
+        activity: { programme: true, kitchen: false, comment }
+    };
+}
+
+// The old form removed a programme by leaving it out. It never listed a programme without a catalogue number, nor the
+// second of two equal ones, so their absence says nothing.
+function removedInOldBanquetForm(primaryRow, primaryListed, activityRows, sentIds) {
+    const listed = new Set(primaryListed ? [cleanId(primaryRow.program_id)] : []);
+    return activityRows.filter(row => {
+        const programId = cleanId(row.program_id);
+        if (!programId || listed.has(programId)) return false;
+        listed.add(programId);
+        return !sentIds.has(cleanId(row.id));
+    }).map(row => cleanId(row.id));
+}
+
+function requestedActivityRemovals(value, existingRows, sentIds) {
+    if (value === undefined || value === null) return null;
+    const ids = Array.isArray(value) ? [...new Set(value.map(cleanId))] : [];
+    if (!Array.isArray(value) || ids.some(id => !id || !existingRows.has(id) || sentIds.has(id))) {
+        throw new BanquetGroupError('Склад банкету змінився. Оновіть сторінку й повторіть.', {
+            status: 409, code: 'BANQUET_ACTIVITY_REMOVAL_INVALID', details: { bookingIds: ids }
+        });
+    }
+    return ids;
+}
+
+// The place of a booking: a day, a time, a host line and a room.
+const placeOfRow = row => ({
+    id: row.id, date: row.date, time: row.time, duration: row.duration, lineId: row.line_id,
+    room: row.room, roomResourceId: row.room_resource_id || null
+});
+const placeOfBooking = booking => ({
+    id: booking.id, date: booking.date, time: booking.time, duration: booking.duration, lineId: booking.lineId,
+    room: booking.room, roomResourceId: booking.roomResourceId || null
+});
+
+// A kitchen order may share the room with a programme of its banquet. A graduation counts as a programme even when
+// guests and a kitchen text are written in it.
+function placeInBanquet(booking) {
+    const kitchen = isKitchenCandidate(booking) || isBanquetServiceLine(booking);
+    return { ...placeOfBooking(booking), ...(kitchen ? { banquetGuests: 0 } : {}) };
+}
+
+function placesClash(left, right) {
+    try {
+        assertBookingSetPairwiseConflicts([left, right]);
+        return false;
+    } catch (err) {
+        if (err instanceof BanquetGroupError) return true;
+        throw err;
+    }
+}
+
+function followedBanquet(row, { from, to }) {
+    const { patch, ambiguous } = followBanquet(row, { from, to });
+    if (ambiguous) {
+        throw new BanquetGroupError(
+            `«${row.label || row.program_name || 'Запис'}» цього банкету стоїть на інший день (${row.date}). Спершу звірте його дату, тоді переносьте банкет.`,
+            { status: 409, code: 'BANQUET_MEMBER_DATE_AMBIGUOUS', details: { bookingId: row.id, currentDate: row.date } }
+        );
+    }
+    return patch;
+}
+
+// The old form sent the room, the costume and the children of the main booking for every programme, also for one that
+// has its own (`filled`), and the name of the catalogue for a programme that a person had named.
+function listedActivityPatch(row, patch, { from, to }, filled = null) {
+    const sent = { ...patch };
+    if (filled?.kidsCount && Number(patch.kidsCount) === filled.kidsCount && row.kids_count
+        && (from.programId || Number(patch.price) === Number(row.original_price ?? row.price))) {
+        delete sent.kidsCount;
+    }
+    if (filled && (patch.costume || null) === (filled.costume || null)) delete sent.costume;
+    if (filled && cleanId(patch.programId) === cleanId(row.program_id) && row.category !== 'pinata') {
+        delete sent.programName;
+        delete sent.label;
+    }
+    if (!sameRoom(row, from) && ['room', 'roomResourceId'].some(key => mentions(patch, key))
+        && sameRoom({ room: patch.room, room_resource_id: patch.roomResourceId ?? patch.room_resource_id }, to)) {
+        for (const key of ['room', 'roomResourceId', 'room_resource_id']) delete sent[key];
+    }
+    return { ...(mentions(patch, 'date') ? {} : followedBanquet(row, { from, to })), ...sent };
+}
+
+// One booking that the form did not list, with its technical bookings.
+function planKeptMember(row, { from, to, technicalRows }) {
+    const patch = followedBanquet(row, { from, to });
+    const moved = 'date' in patch || 'room' in patch;
+    if (moved && readAdmissionTicketSnapshot(row)?.kind === 'v3') {
+        throw new BanquetGroupError(
+            'У цьому банкеті є вхідні квитки. Дату й кімнату змініть у картці кухні: там квитки перерахуються.',
+            { status: 409, code: 'TICKET_FULL_EDIT_REQUIRED', details: { bookingId: row.id } }
+        );
+    }
+    const booking = { ...mapBookingRow(row), ...patch };
+    if (moved) assertBookingWithinWorkingHoursForBanquetWrite(booking, { existingRow: row });
+    return {
+        row,
+        booking,
+        moved,
+        changed: Object.keys(patch).length > 0,
+        children: technicalRows.filter(child => String(child.linked_to || '') === String(row.id) && isActiveBookingRow(child))
+            .map(child => ({
+                row: child,
+                place: {
+                    ...placeOfRow(child),
+                    ...('date' in patch && child.date === row.date ? { date: patch.date } : {}),
+                    ...('room' in patch && child.room === row.room ? { room: patch.room, roomResourceId: patch.roomResourceId } : {})
+                },
+                status: 'status' in patch && child.status === row.status ? patch.status : child.status
+            }))
+    };
+}
+
+const keptPlaces = plan => [
+    { place: placeInBanquet(plan.booking), saved: placeInBanquet(mapBookingRow(plan.row)) },
+    // A second host occupies a line, not one more room.
+    ...plan.children.map(child => ({ place: { ...child.place, room: null }, saved: { ...placeOfRow(child.row), room: null } }))
+];
+
+const keptLockPlaces = plans => plans.filter(plan => plan.moved)
+    .flatMap(plan => [plan.row, ...plan.children.map(child => child.row)].map(placeOfRow)
+        .concat([placeOfBooking(plan.booking), ...plan.children.map(child => child.place)]));
+
+// `others` are the places of the rest of the banquet, now and as they were saved. The person did not see the kept
+// booking, so an overlap that is already there does not stop them; a new one does.
+async function assertKeptPlacesFree(client, plan, others, { context, groupId, primaryBookingId, excludeIds }) {
+    const own = keptPlaces(plan);
+    const ownIds = new Set(own.map(({ place }) => String(place.id)));
+    const name = plan.row.label || plan.row.program_name || 'Запис банкету';
+    const refuse = (code, conflictBookingId) => {
+        throw new BanquetGroupError(
+            `«${name}» цього банкету накладається на інший запис: зайнято ведучого або кімнату. Виберіть інший час чи кімнату.`,
+            { status: 409, code, details: { bookingId: plan.row.id, conflictBookingId } }
+        );
+    };
+    for (const mine of own) {
+        for (const other of others) {
+            if (ownIds.has(String(other.place.id || '')) || (other.saved && placesClash(mine.saved, other.saved))) continue;
+            if (placesClash(mine.place, other.place)) refuse('BANQUET_BOOKING_SET_KEPT_CONFLICT', other.place.id || null);
+        }
+    }
+    if (!plan.moved) return;
+    await assertBookingSetExternalConflicts(client, plan.booking, context, groupId, primaryBookingId, excludeIds);
+    for (const { place } of plan.children) {
+        const busy = await checkServerConflicts(client, place.date, place.lineId, place.time, place.duration || 0, excludeIds, context);
+        if (busy.overlap) refuse('BANQUET_BOOKING_SET_KEPT_CONFLICT', busy.conflictWith?.id || null);
+    }
+}
+
+async function saveKeptMember(client, { row, booking, children }, context) {
+    const { rows: [updated] } = await client.query(
+        `UPDATE bookings SET date=$1, room=$2, room_resource_id=$3, customer_id=$4, status=$5, updated_at=NOW()
+          WHERE id=$6
+            AND ${bookingContextSql('', '$7')}
+          RETURNING *`,
+        [booking.date, booking.room, booking.roomResourceId || null, booking.customerId || null, booking.status, row.id, context]
+    );
+    for (const { row: child, place, status } of children) {
+        await client.query(
+            `UPDATE bookings SET date=$1, room=$2, room_resource_id=$3, status=$4, updated_at=NOW()
+              WHERE id=$5
+                AND ${bookingContextSql('', '$6')}`,
+            [place.date, place.room, place.roomResourceId || null, status, child.id, context]
+        );
+    }
+    return updated;
+}
+
 // ---------- Agreed graduations inside a banquet ----------
 // Their price, guests, kitchen and segments were agreed with the client. A banquet save never calculates them
 // again and never cancels them by leaving them out: they only follow the shared day, room, client and status.
@@ -2735,33 +2950,6 @@ async function withGraduationText(check, bookingId) {
         const message = err instanceof BanquetGroupError && GRADUATION_CONFLICT_TEXT[err.code];
         if (!message) throw err;
         throw graduationError(message, err.code, { ...err.details, graduationBookingId: bookingId }, err.status);
-    }
-}
-
-// The place of a booking: a day, a time, a host line and a room.
-const placeOfRow = row => ({
-    id: row.id, date: row.date, time: row.time, duration: row.duration, lineId: row.line_id,
-    room: row.room, roomResourceId: row.room_resource_id || null
-});
-const placeOfBooking = booking => ({
-    id: booking.id, date: booking.date, time: booking.time, duration: booking.duration, lineId: booking.lineId,
-    room: booking.room, roomResourceId: booking.roomResourceId || null
-});
-
-// A kitchen order may share the room with a program of its banquet. A graduation counts as a program
-// even when guests and a kitchen text are written in it.
-function placeInBanquet(booking) {
-    const kitchen = isKitchenCandidate(booking) || isBanquetServiceLine(booking);
-    return { ...placeOfBooking(booking), ...(kitchen ? { banquetGuests: 0 } : {}) };
-}
-
-function placesClash(left, right) {
-    try {
-        assertBookingSetPairwiseConflicts([left, right]);
-        return false;
-    } catch (err) {
-        if (err instanceof BanquetGroupError) return true;
-        throw err;
     }
 }
 
@@ -3011,8 +3199,7 @@ async function persistDerivedBookingSetMetadata(
             source
         };
         delete extraData.banquet_group;
-        // An agreed graduation is opened and saved in its own card: do not age its version for nothing.
-        if (isAgreedGraduation(row) && isDeepStrictEqual(extraData, savedExtraData)) continue;
+        if (isDeepStrictEqual(extraData, savedExtraData)) continue;
         await db.query(
             `UPDATE bookings
                 SET extra_data=$1, updated_at=NOW()
@@ -3884,6 +4071,8 @@ async function updateBanquetBookingSet({
     packageOwnerBookingId = null,
     packageOwnerPatch = {},
     activities = [],
+    removedActivityIds: requestedRemovals = null,
+    shownParts = null,
     expectedGroupUpdatedAt,
     businessContext = DEFAULT_TIMELINE_CONTEXT,
     user = null
@@ -4027,9 +4216,20 @@ async function updateBanquetBookingSet({
         const customerPrimaryRow = resolvedCustomerId
             ? { ...primaryRow, customer_id: resolvedCustomerId }
             : primaryRow;
-        const effectivePrimaryPatch = primaryOwnsPackage
+        const sentPrimaryPatch = primaryOwnsPackage
             ? mergeBookingSetPatches(resolvedPrimaryPatch, packageOwnerPatch)
             : resolvedPrimaryPatch;
+        const formParts = readShownParts(shownParts);
+        const shown = formParts
+            ? shownInBanquetForm(formParts, { primaryPatch: sentPrimaryPatch, primaryOwnsPackage })
+            : shownInOldBanquetForm({
+                primaryRow,
+                primaryPatch: sentPrimaryPatch,
+                ownerRow: packageOwner.row,
+                ownerPatch: primaryOwnsPackage ? null : packageOwnerPatch,
+                activities
+            });
+        const effectivePrimaryPatch = withoutHiddenParts(primaryRow, sentPrimaryPatch, shown.primary);
 
         const seenDesiredIds = new Set();
         const desiredInputs = activities.map((item, index) => {
@@ -4065,10 +4265,31 @@ async function updateBanquetBookingSet({
             listedGraduationStatuses.set(String(bookingId), listedGraduationStatus(graduation, patch));
             return false;
         });
+        const removedActivityIds = requestedActivityRemovals(requestedRemovals, existingActivityRows, seenDesiredIds)
+            || (!formParts && shown.programmes
+                ? removedInOldBanquetForm(
+                    primaryRow,
+                    shown.primaryListed,
+                    activityMembershipRows.map(row => existingActivityRows.get(String(cleanId(row.booking_id)))),
+                    seenDesiredIds
+                )
+                : []);
+        for (const bookingId of removedActivityIds) {
+            if (agreedGraduations.has(bookingId)) {
+                throw graduationError('Випускний скасовують окремою дією в його картці.', 'BANQUET_BOOKING_SET_CANCELLED_MEMBER', { bookingId }, 400);
+            }
+        }
+        // A kitchen that was not on the screen is a kept booking like any other.
+        const ownerIsKept = !primaryOwnsPackage && !shown.owner.kitchen;
+        const keptBookingIds = [...new Set([
+            ...existingActivityIds,
+            ...(ownerIsKept ? [canonicalPackageOwnerBookingId] : [])
+        ])].filter(bookingId => !seenDesiredIds.has(bookingId) && !removedActivityIds.includes(bookingId)
+            && !agreedGraduations.has(bookingId) && (ownerIsKept || primaryOwnsPackage || bookingId !== canonicalPackageOwnerBookingId));
 
         const primaryPlan = primaryIsAgreed
             ? planAgreedGraduation(primaryRow, await canonicalGraduationRoom(
-                client, primaryRow, agreedPrimaryPatch(primaryRow, effectivePrimaryPatch, resolvedCustomerId), context
+                client, primaryRow, agreedPrimaryPatch(primaryRow, sentPrimaryPatch, resolvedCustomerId), context
             ), technicalRows)
             : null;
         const primaryBooking = primaryPlan?.booking || normalizeBookingSetRoot(primaryRow, effectivePrimaryPatch, {
@@ -4078,20 +4299,33 @@ async function updateBanquetBookingSet({
             user,
             role: 'primary'
         });
-        const desiredActivities = desiredInputs.map(({ bookingId, patch }) => ({
-            bookingId,
-            booking: normalizeBookingSetRoot(existingActivityRows.get(String(bookingId)) || null, patch, {
-                primaryBooking: customerPrimaryRow,
-                group: customerGroup,
-                businessContext: context,
-                user,
-                role: 'activity'
-            })
-        }));
-        const packageOwnerBooking = primaryOwnsPackage
+        const banquetMove = { from: mapBookingRow(primaryRow), to: primaryBooking };
+        const desiredActivities = desiredInputs.map(({ bookingId, patch }) => {
+            const row = existingActivityRows.get(String(bookingId)) || null;
+            const kept = row
+                ? listedActivityPatch(row, withoutHiddenParts(row, patch, shown.activity), banquetMove, shown.filled)
+                : patch;
+            return {
+                bookingId,
+                patch: kept,
+                booking: normalizeBookingSetRoot(row, kept, {
+                    primaryBooking: customerPrimaryRow,
+                    group: customerGroup,
+                    businessContext: context,
+                    user,
+                    role: 'activity',
+                    preserveBanquetFields: Boolean(row)
+                })
+            };
+        });
+        const ownerPatch = primaryOwnsPackage || ownerIsKept
+            ? {}
+            : withoutHiddenParts(packageOwner.row, packageOwnerPatch, shown.owner);
+        const packageOwnerBooking = primaryOwnsPackage || ownerIsKept
             ? primaryBooking
             : normalizeBookingSetRoot(packageOwner.row, {
-                ...packageOwnerPatch,
+                status: followedStatus(packageOwner.row, banquetMove),
+                ...ownerPatch,
                 date: primaryBooking.date,
                 room: primaryBooking.room,
                 roomResourceId: primaryBooking.roomResourceId || null,
@@ -4106,7 +4340,7 @@ async function updateBanquetBookingSet({
                 role: packageOwner.membership?.role || 'kitchen',
                 preserveBanquetFields: true
             });
-        const packageOwnerMenuChanged = bookingSetPatchHasMenuInput(packageOwnerPatch);
+        const packageOwnerMenuChanged = bookingSetPatchHasMenuInput(ownerPatch);
 
         if (!primaryPlan) assertBookingSetTechnicalChildrenStable(primaryRow, primaryBooking, technicalRows);
         for (const desired of desiredActivities) {
@@ -4116,7 +4350,7 @@ async function updateBanquetBookingSet({
                 technicalRows
             );
         }
-        if (!primaryOwnsPackage) {
+        if (!primaryOwnsPackage && !ownerIsKept) {
             assertBookingSetTechnicalChildrenStable(packageOwner.row, packageOwnerBooking, technicalRows);
         }
 
@@ -4124,6 +4358,8 @@ async function updateBanquetBookingSet({
             {
                 booking: primaryBooking,
                 existingRow: primaryRow,
+                patch: effectivePrimaryPatch,
+                shown: shown.primary,
                 kind: 'primary',
                 isPackageOwner: primaryOwnsPackage,
                 isAgreed: primaryIsAgreed
@@ -4131,14 +4367,18 @@ async function updateBanquetBookingSet({
             ...desiredActivities.map(item => ({
                 booking: item.booking,
                 existingRow: existingActivityRows.get(String(item.bookingId)) || null,
+                patch: item.patch,
+                shown: shown.activity,
                 kind: 'activity',
                 isPackageOwner: false
             }))
         ];
-        if (!primaryOwnsPackage) {
+        if (!primaryOwnsPackage && !ownerIsKept) {
             normalizedEntries.push({
                 booking: packageOwnerBooking,
                 existingRow: packageOwner.row,
+                patch: ownerPatch,
+                shown: shown.owner,
                 kind: 'package_owner',
                 isPackageOwner: true
             });
@@ -4163,44 +4403,49 @@ async function updateBanquetBookingSet({
             assertCreateActivityPayload(booking);
             assertBookingWithinWorkingHoursForBanquetWrite(booking, { existingRow });
             applyBookingSetPinataNormalization(booking);
+            const hidden = existingRow ? hiddenParts(existingRow, entry.shown) : { programme: false, kitchen: false };
+            const partlyShown = hidden.programme || hidden.kitchen;
+            const resolveTickets = () => resolveAndApplyAdmissionTicketQuote({
+                queryable: client,
+                businessContext: context,
+                booking,
+                existingBooking: existingRow,
+                newBanquetFlow: false
+            });
             let ticketResolution = null;
             if (entry.isPackageOwner) {
-                ticketResolution = await resolveAndApplyAdmissionTicketQuote({
-                    queryable: client,
-                    businessContext: context,
-                    booking,
-                    existingBooking: existingRow,
-                    newBanquetFlow: false
-                });
+                ticketResolution = await quoteShownTickets(booking, existingRow, entry.shown, resolveTickets);
             } else if (bookingHasTicketPayload(booking)) {
                 throw new BanquetGroupError('Only the canonical package owner can persist ticket data', {
                     status: 422,
                     code: 'TICKET_PACKAGE_OWNER_REQUIRED'
                 });
             } else if (entry.kind === 'primary') {
-                ticketResolution = await resolveAndApplyAdmissionTicketQuote({
-                    queryable: client,
-                    businessContext: context,
-                    booking,
-                    existingBooking: existingRow,
-                    newBanquetFlow: false
-                });
+                ticketResolution = await quoteShownTickets(booking, existingRow, entry.shown, resolveTickets);
             }
             const previousHost = parseExtraData(existingRow || {}).extraHost;
             sanitizeOffer(booking.extraData, existingRow);
             if (booking.extraData.bookingPackage) delete booking.extraData.bookingPackage.extraHostSubtotal;
-            if (previousHost && Number(booking.price) === Number(existingRow.price)) {
+            if (!partlyShown && previousHost && Number(booking.price) === Number(existingRow.price)) {
                 booking.price = Math.max(0, Number(existingRow.original_price ?? existingRow.price) - Number(previousHost.amount || 0));
             }
-            const priceSnapshot = await applyEffectiveBookingPrice(client, booking, { businessContext: context, existingBooking: existingRow });
-            await applyBookingPackageEntryCharge(client, booking, {
+            const priceProgramme = () => applyEffectiveBookingPrice(client, booking, { businessContext: context, existingBooking: existingRow });
+            const pricePackage = () => applyBookingPackageEntryCharge(client, booking, {
                 businessContext: context,
                 sourceBooking: existingRow,
                 primaryBooking: primaryRow,
                 preserveNoTicketPackage: Boolean(ticketResolution?.preserveNoTicketPackage)
             });
+            let priceSnapshot;
+            if (partlyShown) {
+                priceSnapshot = await priceShownParts(booking, existingRow, entry.patch, entry.shown, { priceProgramme, pricePackage });
+            } else {
+                priceSnapshot = await priceProgramme();
+                await pricePackage();
+            }
             if (priceSnapshot) priceSnapshot.finalPrice = booking.price;
-            entry.catalogSnapshot = priceSnapshot;
+            else if (hidden.programme && booking.extraData.priceSnapshot) booking.extraData.priceSnapshot.finalPrice = booking.price;
+            entry.catalogSnapshot = priceSnapshot || (hidden.programme && await hiddenProgrammeSnapshot(client, existingRow, context));
             if (entry.kind === 'package_owner' && !packageOwnerMenuChanged) {
                 booking.banquetMenu = existingRow?.banquet_menu ?? null;
             }
@@ -4222,13 +4467,15 @@ async function updateBanquetBookingSet({
         const reservedSlots = [...normalizedBookings, ...hostSlots];
         assertBookingSetPairwiseConflicts(reservedSlots);
         const graduationPlans = [...agreedGraduations].map(([bookingId, row]) => planFollowingGraduation(row, {
-            from: mapBookingRow(primaryRow),
-            to: primaryBooking,
-            status: listedGraduationStatuses.get(bookingId),
-            technicalRows
+            ...banquetMove, status: listedGraduationStatuses.get(bookingId), technicalRows
         }));
         const agreedPlans = [primaryPlan, ...graduationPlans].filter(Boolean);
-        await lockBookingConflictResources(client, [...reservedSlots, ...graduationLockPlaces(agreedPlans)], context);
+        const keptPlans = keptBookingIds.map(bookingId => planKeptMember(memberRowsById.get(bookingId), {
+            ...banquetMove, technicalRows
+        }));
+        await lockBookingConflictResources(
+            client, [...reservedSlots, ...keptLockPlaces(keptPlans), ...graduationLockPlaces(agreedPlans)], context
+        );
         const conflictExcludeIds = [
             ...membershipRows.map(row => row.booking_id),
             ...technicalRows.map(row => row.id)
@@ -4242,16 +4489,12 @@ async function updateBanquetBookingSet({
                 const saved = technicalRows.find(row => place.id && row.id === place.id);
                 return { place, saved: saved && { ...placeOfRow(saved), room: null } };
             }),
+            ...keptPlans.flatMap(keptPlaces),
             ...agreedPlans.flatMap(graduationPlaces)
         ];
-        for (const plan of agreedPlans) {
-            await assertGraduationPlacesFree(client, plan, occupied, {
-                context,
-                groupId: cleanGroupId,
-                primaryBookingId: cleanPrimaryBookingId,
-                excludeIds: conflictExcludeIds
-            });
-        }
+        const scope = { context, groupId: cleanGroupId, primaryBookingId: cleanPrimaryBookingId, excludeIds: conflictExcludeIds };
+        for (const plan of keptPlans) await assertKeptPlacesFree(client, plan, occupied, scope);
+        for (const plan of agreedPlans) await assertGraduationPlacesFree(client, plan, occupied, scope);
         for (const booking of primaryPlan ? normalizedBookings.slice(1) : normalizedBookings) {
             await assertBookingSetExternalConflicts(
                 client,
@@ -4284,8 +4527,6 @@ async function updateBanquetBookingSet({
             });
         }
 
-        const removedActivityIds = existingActivityIds.filter(bookingId => !seenDesiredIds.has(bookingId)
-            && !agreedGraduations.has(bookingId));
         for (const bookingId of removedActivityIds) {
             const cancelledActivityRow = await cancelBookingSetActivity(
                 client,
@@ -4378,21 +4619,33 @@ async function updateBanquetBookingSet({
             savedActivityRows.push(created);
         }
 
-        for (const plan of graduationPlans.filter(item => item.changed)) {
-            const updated = await saveAgreedGraduation(client, plan, context);
+        const followedRows = new Map();
+        for (const plan of [...keptPlans, ...graduationPlans].filter(item => item.changed)) {
+            const saveKept = graduationPlans.includes(plan) ? saveAgreedGraduation : saveKeptMember;
+            const updated = await saveKept(client, plan, context);
+            if (!updated) {
+                throw new BanquetGroupError('Banquet booking member not found', {
+                    status: 409,
+                    code: 'BANQUET_BOOKING_MEMBER_MISSING',
+                    details: { bookingId: plan.row.id }
+                });
+            }
             await syncDepositEventDate(client, plan.row, updated, context);
-            await logBanquetHistory(client, context, 'banquet_group_activity_booking_updated', user, {
+            await logBanquetHistory(client, context, 'banquet_group_booking_followed', user, {
                 group_id: cleanGroupId,
                 primary_booking_id: cleanPrimaryBookingId,
                 booking_id: plan.row.id,
                 previous: mapBookingRow(plan.row),
                 updated: mapBookingRow(updated)
             });
-            savedActivityRows.push(updated);
+            followedRows.set(cleanId(plan.row.id), updated);
         }
 
         let updatedPackageOwnerRow = primaryOwnsPackage ? updatedPrimaryRow : null;
-        if (!primaryOwnsPackage) {
+        if (ownerIsKept) {
+            updatedPackageOwnerRow = [...followedRows.values(), ...savedActivityRows, packageOwner.row]
+                .find(row => cleanId(row.id) === canonicalPackageOwnerBookingId);
+        } else if (!primaryOwnsPackage) {
             updatedPackageOwnerRow = await updateBookingSetRoot(
                 client,
                 canonicalPackageOwnerBookingId,
@@ -4422,7 +4675,7 @@ async function updateBanquetBookingSet({
         }
         await saveBookingSetHosts(client, hostPlans, context);
         const financeRowsById = new Map(
-            [updatedPrimaryRow, updatedPackageOwnerRow, ...savedActivityRows]
+            [updatedPrimaryRow, ownerIsKept ? null : updatedPackageOwnerRow, ...savedActivityRows, ...followedRows.values()]
                 .filter(row => row && !(primaryPlan && !primaryPlan.changed && row === primaryRow))
                 .map(row => [cleanId(row.id), row])
                 .filter(([bookingId]) => bookingId)
@@ -4433,7 +4686,7 @@ async function updateBanquetBookingSet({
                 .map(row => [cleanId(row.id), row])
         );
         for (const [bookingId, row] of financeRowsById) {
-            if (!isAgreedGraduation(row) && (row.extra_data?.promotion || row.discount_code_id)) {
+            if (!followedRows.has(bookingId) && !isAgreedGraduation(row) && (row.extra_data?.promotion || row.discount_code_id)) {
                 const entry = normalizedEntries.find(item => cleanId(item.existingRow?.id) === bookingId);
                 if (!entry) throw new BanquetGroupError('Перевірте знижку на програму.', { status: 409, code: 'PROMO_SOURCE_MISSING' });
                 await syncOffer(client, row, user, entry.booking, entry.catalogSnapshot, context);
@@ -4513,7 +4766,7 @@ async function updateBanquetBookingSet({
             ticket_booking_id: resolvedOwnerState.ticketBookingId || null,
             activity_booking_ids: savedActivityRows.map(row => row.id),
             cancelled_activity_booking_ids: removedActivityIds,
-            kept_graduation_booking_ids: [...agreedGraduations.keys()],
+            kept_booking_ids: [...keptBookingIds, ...agreedGraduations.keys()],
             activity_ids: derived.activityIds,
             expected_group_updated_at: expectedUpdatedAt,
             updated_group_at: timestampIso(updatedGroup.updated_at)
@@ -4535,6 +4788,7 @@ async function updateBanquetBookingSet({
             cleanPrimaryBookingId,
             canonicalPackageOwnerBookingId,
             ...savedActivityRows.map(row => cleanId(row.id)),
+            ...followedRows.keys(),
             ...removedActivityIds.map(cleanId)
         ].filter(Boolean))];
         const affectedDates = [...new Set([
@@ -4602,7 +4856,7 @@ async function updateBanquetBookingSet({
             packageOwnerBooking: packageOwnerBookingPayload,
             activityBookings: activityBookingPayloads,
             cancelledActivityBookingIds: removedActivityIds,
-            keptGraduationBookingIds: [...agreedGraduations.keys()],
+            keptBookingIds: [...keptBookingIds, ...agreedGraduations.keys()],
             banquetGroup: snapshot,
             serverVerified: true
         };

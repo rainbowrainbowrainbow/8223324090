@@ -102,6 +102,8 @@ const MODES = {
     ],
     recovery: ['tests/integration/full-backup-recovery.integration.test.js'],
     'banquet-recovery': ['tests/integration/banquet-production-recovery.integration.test.js'],
+    'banquet-save': ['tests/integration/banquet-save-keeps-parts.integration.test.js'],
+    'banquet-save-browser': ['tests/browser/banquet-save-keeps-parts-actual-app.js'],
     hr: ['tests/integration/hr-disposable.integration.test.js', 'tests/integration/staff-substitution-actual-db.integration.test.js'],
     'staff-deletion': ['tests/integration/park-hr-staff-deletion-migrated.test.js'],
     'job-instructions': ['tests/integration/job-instructions.test.js'],
@@ -218,6 +220,8 @@ const MODES = {
         'tests/integration/booking-shift-owner-postgres.integration.test.js',
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js',
+        // A saved banquet shares this CI step: the banquet-save mode is not run in CI.
+        'tests/integration/banquet-save-keeps-parts.integration.test.js',
         'tests/integration/automatic-task-repairs-postgres.integration.test.js',
         'tests/integration/recurring-task-recovery.integration.test.js'
     ],

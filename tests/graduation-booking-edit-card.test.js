@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const rules = require('../services/graduationBookingCard');
+const { followBanquet } = require('../services/banquetFormParts');
 
 function editor(allowed = true) {
     return (old, patch) => rules.graduationCardInput(old, patch, { canUseCustomers: () => allowed });
@@ -69,7 +70,7 @@ test('only a graduation without a catalog program is an agreed one', () => {
 test('a graduation follows its banquet only by the day, the common room, a missing client and the status', () => {
     const from = { date: '2027-05-28', room: 'Зала 1', roomResourceId: 'r1', customerId: 7, status: 'preliminary' };
     const row = { ...fixture(), status: 'preliminary', customer_id: 7 };
-    const follow = (to, extra = {}, status) => rules.followBanquet({ ...row, ...extra }, { from, to: { ...from, ...to }, status });
+    const follow = (to, extra = {}, status) => followBanquet({ ...row, ...extra }, { from, to: { ...from, ...to }, status });
     assert.deepEqual(follow({}), { patch: {} });
     assert.deepEqual(follow({ date: '2027-05-29' }), { patch: { date: '2027-05-29' } });
     assert.deepEqual(follow({ date: '2027-05-29' }, { date: '2027-05-30' }), { ambiguous: 'date' });

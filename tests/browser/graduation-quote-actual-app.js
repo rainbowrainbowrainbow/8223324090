@@ -9,6 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
 const requirePlaywright = require('../helpers/playwright');
+const { waitForQuietTimeline } = require('../helpers/browser-smoke-sync');
+const { trackPageErrors } = require('./page-error-tracker');
 
 const OUTPUT = process.env.GRADUATION_SHOT_DIR || path.resolve(__dirname, '../../output/graduation');
 // CI runs this file after My Day, once in each browser.
@@ -70,8 +72,7 @@ async function run() {
     }
     async function openTab(context, address = '/graduation') {
         const page = await context.newPage();
-        page.failures = [];
-        page.on('pageerror', error => page.failures.push(error.message));
+        Object.defineProperty(page, 'failures', { get: trackPageErrors(page, { origin: app.origin }).unexpected });
         await page.goto(app.origin + address, { waitUntil: 'domcontentloaded' });
         if (address === '/graduation') await page.locator('.grad-workspace').waitFor();
         return page;
@@ -153,8 +154,9 @@ async function run() {
         assert.deepEqual(agreed(after), agreed(before));
         assertSameBooking(after, before, { extra_data: after.extra_data, ...changed });
     }
-    async function openBanquetForm(page) {
-        await page.locator('#bookingModal').getByRole('button', { name: 'Редагувати', exact: true }).first().click();
+    async function openBanquetForm(page, from = page.locator('#bookingModal').getByRole('button', { name: 'Редагувати', exact: true }).first()) {
+        await waitForQuietTimeline(page);
+        await from.click();
         const notice = page.locator('#bookingAgreedGraduation');
         await notice.waitFor();
         // The deposit is the last thing the form reads: a note typed before it would be replaced by the saved one.
@@ -163,6 +165,7 @@ async function run() {
     }
     async function saveBanquetForm(page, note) {
         await page.locator('#bookingNotes').fill(note);
+        await waitForQuietTimeline(page);
         await page.locator('#bookingForm .btn-submit').click();
         const confirm = page.getByRole('button', { name: 'Зберегти бронювання', exact: true });
         const panel = page.locator('#bookingPanel');
@@ -481,7 +484,23 @@ async function run() {
             assert.equal(await theirCard.locator('textarea[name=notes]').inputValue(), 'Колега: додати кульки');
             await theirCard.getByRole('button', { name: 'Зберегти' }).click();
             await theirCard.waitFor({ state: 'detached' });
-            assertSameBooking(await bookingRow(graduation.id), moved, { notes: 'Колега: додати кульки' });
+            const noted = await bookingRow(graduation.id);
+            assertSameBooking(noted, moved, { notes: 'Колега: додати кульки' });
+
+            // «Свята» has nothing to save here without a programme, so the card opens the banquet form in «Кімнати».
+            await theirs.goto(`${app.origin}${cardAddress(graduation)}&timelineView=animators`, { waitUntil: 'domcontentloaded' });
+            const fromCard = (await openCard(theirs)).getByRole('button', { name: 'Відкрити форму банкету' });
+            assert.equal(await theirs.evaluate(() => isRoomFirstTimelineView()), false);
+            await openBanquetForm(theirs, fromCard);
+            await shot(theirs, 'banquet-form-from-card');
+            const heading = await text(theirs.locator('#bookingForm .booking-context-card'));
+            assert.ok(heading.includes(rooms.Q1.name) && !heading.includes(rooms.Q2.name), `the common room, not the own room of the graduation: ${heading}`);
+            assert.equal(await theirs.locator('#bookingTime').inputValue(), '13:00', 'the start of the kitchen');
+            await theirs.locator('#bookingTime').selectOption('13:30');
+            await saveBanquetForm(theirs, 'Кухня на пів години пізніше');
+            const later = await bookingRow(kitchen.id);
+            assert.deepEqual([later.time, later.extra_data.bookingWorkspace.comments.kitchen, later.banquet_menu], ['13:30', 'Кухня на пів години пізніше', 'Піца 4 шт']);
+            assertAgreed(await bookingRow(graduation.id), noted);
             assert.deepEqual([...page.failures, ...theirs.failures], []);
         },
 
@@ -496,14 +515,26 @@ async function run() {
 
             const page = await open(manager, DESKTOP, { address: cardAddress(animation) });
             const notice = await openBanquetForm(page);
-            assert.match(await text(notice), /Гостей і кухню теж погоджено у випускному\. Початок кожної іншої програми змінюють у її рядку/);
+            assert.match(await text(notice), /Гостей і кухню теж погоджено у випускному/);
             const locked = selector => page.locator(selector).evaluate(node => Boolean(node.closest('[inert]')));
-            assert.deepEqual([await locked('#banquetFields'), await locked('#bookingTime')], [true, true], 'what the card owns is not typed here');
+            assert.deepEqual([await locked('#banquetFields'), await locked('#bookingTime')], [true, false], 'what the card owns is not typed here');
+            assert.equal(await page.locator('#bookingTime').inputValue(), '17:00', 'the start of the opened programme, not of the graduation');
             await shot(page, 'banquet-form');
             await page.locator('#selectedActivitiesList [data-activity-time-id="anim120"]').selectOption('17:30');
             await saveBanquetForm(page, 'Гості приїдуть автобусом');
-            assertAgreed(await bookingRow(graduation.id), before, { notes: 'Гості приїдуть автобусом' });
-            assert.deepEqual([(await bookingRow(animation.id)).time, (await bookingRow(animation.id)).price], ['17:30', 2500], 'the other programme moves in its own row');
+            assertAgreed(await bookingRow(graduation.id), before);
+            const saved = await bookingRow(animation.id);
+            assert.deepEqual([saved.time, saved.price, saved.extra_data.bookingWorkspace.comments.activity], ['17:30', 2500, 'Гості приїдуть автобусом'],
+                'the comment and the start belong to the opened programme');
+
+            // In «Кімнати» the same banquet shows its kitchen, and here that is the agreed one: only the note can change.
+            await page.goto(`${app.origin}${cardAddress(graduation)}&timelineView=rooms`, { waitUntil: 'domcontentloaded' });
+            await openBanquetForm(page, (await openCard(page)).getByRole('button', { name: 'Відкрити форму банкету' }));
+            assert.deepEqual([await locked('#banquetFields'), await locked('#bookingTime')], [true, true]);
+            assert.equal(await page.locator('#bookingNotes').inputValue(), 'Перша примітка');
+            await saveBanquetForm(page, 'Друга примітка');
+            assertAgreed(await bookingRow(graduation.id), before, { notes: 'Друга примітка' });
+            assertAgreed(await bookingRow(animation.id), saved);
             assert.deepEqual(page.failures, []);
         },
 

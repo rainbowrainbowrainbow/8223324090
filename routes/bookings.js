@@ -73,6 +73,15 @@ const {
     validateSingleBookingActivitySetUpdate
 } = require('../services/banquetGroups');
 const { applyEffectiveBookingPrice, refreshMultiActivityPriceTotals, checkStoredChildCount } = require('../services/productPricing');
+const {
+    hiddenParts,
+    hiddenProgrammeSnapshot,
+    priceShownParts,
+    quoteShownTickets,
+    readShownParts,
+    shownInOldForm,
+    withoutHiddenParts
+} = require('../services/banquetFormParts');
 const extraHostService = require('../services/bookingExtraHost');
 const { syncBookingFinanceInTransaction } = require('../services/bookingFinanceSync');
 const {
@@ -6493,7 +6502,7 @@ router.post('/:id/preliminary', requireAction('edit_booking'), async (req, res) 
 router.put('/:id', requireAction('edit_booking'), async (req, res) => {
     const { id } = req.params;
     const graduationEdit = Object.hasOwn(req.body, 'graduationEdit');
-    const b = graduationEdit ? { updatedAt: req.body.updatedAt, updatedAtVersion: req.body.updatedAtVersion } : req.body;
+    let b = graduationEdit ? { updatedAt: req.body.updatedAt, updatedAtVersion: req.body.updatedAtVersion } : req.body;
     const clientUpdatedAt = b.updatedAt || null;
     const clientUpdatedAtVersion = b.updatedAtVersion || null;
     if (!validateId(id)) { return res.status(400).json({ error: 'Invalid booking ID' }); }
@@ -6505,7 +6514,11 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
     // v40: Merge missing fields from existing booking (before pool.connect to avoid leaks)
     const old = await getScopedBookingById(pool, id, businessContext);
     if (!old) { return res.status(404).json({ error: 'Booking not found' }); }
-    b.businessContext = businessContext;
+    // The form shows the programme of a booking or its kitchen, not always both. What it did not show stays as saved.
+    const shownParts = readShownParts(b.shownParts) || shownInOldForm(b);
+    const formPatch = withoutHiddenParts(old, b, shownParts);
+    delete formPatch.shownParts;
+    b = { ...formPatch, businessContext };
     if (!canEditBooking(req.user, old)) {
         return sendBookingDenied(req, res, old);
     }
@@ -6556,6 +6569,10 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         return res.status(409).json({ error: 'Змінюйте додаткового ведучого в основній броні.' });
     }
     if (b.kidsCount === undefined) b.kidsCount = old.kids_count;
+    if (b.costume === undefined) b.costume = old.costume;
+    if (b.notes === undefined) b.notes = old.notes;
+    if (b.groupName === undefined) b.groupName = old.group_name;
+    if (b.paymentMethod === undefined) b.paymentMethod = old.payment_method;
     if (b.banquetGuests === undefined) b.banquetGuests = old.banquet_guests;
     if (b.banquetAdults === undefined) b.banquetAdults = old.banquet_adults;
     if (b.banquetTables === undefined) b.banquetTables = old.banquet_tables;
@@ -6686,13 +6703,13 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             await client.query('ROLLBACK');
             return res.status(educationGroupError.status).json(educationGroupError.body);
         }
-        const ticketResolution = await resolveAndApplyAdmissionTicketQuote({
+        const ticketResolution = await quoteShownTickets(b, oldBooking, shownParts, () => resolveAndApplyAdmissionTicketQuote({
             queryable: client,
             businessContext,
             booking: b,
             existingBooking: oldBooking,
             newBanquetFlow: false
-        });
+        }));
         await lockBookingConflictResources(client, [oldBooking, b], businessContext);
         if (!b.linkedTo || graduationEdit) {
             // v19.13: Skip conflict checks if date/time/line/duration unchanged
@@ -6834,14 +6851,23 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         if (pinataServicePriced && (b.extraData.bookingPackage || b.extraData.booking_package || b.programBasePrice != null)) {
             b.programBasePrice = b.price;
         }
-        const priceSnapshot = await applyEffectiveBookingPrice(client, b, { businessContext, existingBooking: oldBooking });
-        await applyBookingPackageEntryCharge(client, b, {
+        const priceProgramme = () => applyEffectiveBookingPrice(client, b, { businessContext, existingBooking: oldBooking });
+        const pricePackage = () => applyBookingPackageEntryCharge(client, b, {
             businessContext,
             preserveNoTicketPackage: ticketResolution.preserveNoTicketPackage === true,
             menuWorkflowActor: req.user
         });
+        const hidden = hiddenParts(oldBooking, shownParts);
+        const partlyShown = hidden.programme || hidden.kitchen;
+        let priceSnapshot;
+        if (partlyShown) {
+            priceSnapshot = await priceShownParts(b, oldBooking, formPatch, shownParts, { priceProgramme, pricePackage });
+        } else {
+            priceSnapshot = await priceProgramme();
+            await pricePackage();
+        }
         if (!oldBooking.linked_to && businessContext === DEFAULT_TIMELINE_CONTEXT) {
-            if (!priceSnapshot && !pinataServicePriced && oldBooking.extra_data?.extraHost && b.programId === oldBooking.program_id
+            if (!partlyShown && !priceSnapshot && !pinataServicePriced && oldBooking.extra_data?.extraHost && b.programId === oldBooking.program_id
                 && Number(b.price) === Number(oldBooking.price) && !b.extraData?.bookingPackage) {
                 b.price = Number(oldBooking.price) - Number(oldBooking.extra_data.extraHost.amount);
             }
@@ -6855,6 +6881,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         // The graduation card saves only what was changed in it: no default in an empty field, no new banquet terms.
         if (graduationEdit) b.pinataMode = oldBooking.pinata_mode;
         if (priceSnapshot) priceSnapshot.finalPrice = b.price;
+        else if (hidden.programme && b.extraData?.priceSnapshot) b.extraData.priceSnapshot.finalPrice = b.price;
         if (!graduationEdit) await snapshotBanquetTermsForBooking(client, b);
         const updateExtraDataSql = bookingExtraDataSqlValue(b);
         if (kitchenServingChanged(req.user, businessContext, oldBooking.extra_data, updateExtraDataSql)) {
@@ -6949,7 +6976,8 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             });
         }
 
-        await syncOffer(client, updateResult.rows[0], req.user, b, priceSnapshot, businessContext);
+        const catalogSnapshot = priceSnapshot || (hidden.programme && await hiddenProgrammeSnapshot(client, oldBooking, businessContext));
+        await syncOffer(client, updateResult.rows[0], req.user, b, catalogSnapshot, businessContext);
         await syncBanquetActualMenuTask(client, updateResult.rows[0], { businessContext, actor: req.user });
         await syncBookingPreparationTasks(client, updateResult.rows[0], { businessContext, actor: req.user, previous: oldBooking });
         const savedBooking = mapBookingRowWithVersion(updateResult.rows[0]);

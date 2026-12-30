@@ -11,8 +11,6 @@ const TIME_FIELDS = ['eventStartTime', 'eventEndTime', 'startTime', 'endTime'];
 const CARD_FIELDS = ['date', 'time', 'kidsCount', 'notes', 'room', 'roomResourceId', 'customerId'];
 
 const clean = value => String(value ?? '').trim();
-const day = value => clean(value).slice(0, 10);
-const statusOf = row => clean(row?.status).toLowerCase() || 'confirmed';
 const clock = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
 
 // A graduation from the catalog has a program and is priced like any other program.
@@ -101,29 +99,6 @@ function writeGraduationNote(row, extra, notes) {
     workspace.comments[key] = notes || null;
 }
 
-const sameRoom = (row, place) => clean(row.room_resource_id) && clean(place.roomResourceId)
-    ? clean(row.room_resource_id) === clean(place.roomResourceId)
-    : clean(row.room) === clean(place.room);
-
-// What an agreed graduation takes from its banquet: the day, the common room, a missing client and the status.
-// Nothing else in it changes. `ambiguous` means a person has to decide first.
-function followBanquet(row, { from, to, status = null } = {}) {
-    const patch = {};
-    if (day(from.date) !== day(to.date)) {
-        if (day(row.date) !== day(from.date)) return { ambiguous: 'date' };
-        patch.date = day(to.date);
-    }
-    const roomMoved = clean(from.roomResourceId) !== clean(to.roomResourceId) || clean(from.room) !== clean(to.room);
-    if (roomMoved && sameRoom(row, from)) {
-        patch.room = to.room;
-        patch.roomResourceId = to.roomResourceId || null;
-    }
-    if (!row.customer_id && to.customerId) patch.customerId = to.customerId;
-    const next = status || (statusOf(row) === statusOf(from) ? statusOf(to) : statusOf(row));
-    if (next !== statusOf(row)) patch.status = next;
-    return { patch };
-}
-
 // The row with a patch in it, in the shape of a mapped booking. Null when a segment would leave the day.
 function patchedGraduation(row, booking, patch) {
     const extraData = graduationExtra(row);
@@ -159,7 +134,6 @@ function splitBanquetPatch(booking, patch = {}) {
 }
 
 module.exports = {
-    followBanquet,
     graduationCardInput,
     graduationExtra,
     isAgreedGraduation,

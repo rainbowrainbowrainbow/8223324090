@@ -3,6 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
+const { findLostParts, loadParties } = require('../../scripts/audit-banquet-lost-parts');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
     && process.env.REQUIRE_ISOLATED_TEST_TARGET === 'true';
@@ -104,7 +105,7 @@ test('an agreed graduation inside a banquet', { skip: !enabled }, async t => {
             const { status, data } = await save(group, { notes: 'Торт о 13:30' });
             assert.equal(status, 200, JSON.stringify(data));
             assert.deepEqual(data.cancelledActivityBookingIds, []);
-            assert.deepEqual(data.keptGraduationBookingIds, [id]);
+            assert.deepEqual(data.keptBookingIds, [id]);
             assert.deepEqual(terms(await row(id)), terms(before));
             assert.equal((await row(order)).notes, 'Торт о 13:30');
             assert.deepEqual((await banquet(id)).members.map(member => member.bookingId).sort(), [id, order].sort());
@@ -129,6 +130,20 @@ test('an agreed graduation inside a banquet', { skip: !enabled }, async t => {
         }
         const cancelled = await save(await banquet(id), {}, [{ bookingId: id, status: 'cancelled' }]);
         assert.equal(cancelled.status, 400);
+        const removed = await save(await banquet(id), {}, [], { removedActivityIds: [id], shownParts: { programme: true, kitchen: false, comment: 'activity' } });
+        assert.deepEqual([removed.status, removed.data.code], [400, 'BANQUET_BOOKING_SET_CANCELLED_MEMBER']);
+        assert.deepEqual(terms(await row(id)), terms(before));
+    });
+
+    await t.test('the kitchen beside a graduation moves its start alone', async () => {
+        const place = await freshDay();
+        const id = await graduation(place);
+        const order = await kitchen(place);
+        const before = await row(id);
+        const { status, data } = await save(await banquet(id), { time: '13:45' }, [],
+            { removedActivityIds: [], shownParts: { programme: false, kitchen: true, comment: 'kitchen' } });
+        assert.equal(status, 200, JSON.stringify(data));
+        assert.deepEqual([(await row(order)).time, (await row(order)).banquet_menu], ['13:45', 'Піца 4 шт']);
         assert.deepEqual(terms(await row(id)), terms(before));
     });
 
@@ -235,7 +250,11 @@ test('an agreed graduation inside a banquet', { skip: !enabled }, async t => {
         }, [{ bookingId: show }]);
         assert.equal(old.status, 409, JSON.stringify(old.data));
         assert.equal(old.data.code, 'BANQUET_GRADUATION_OWN_CARD_REQUIRED');
+        const newer = await save(group, { roomResourceType: 'room', extraData: {}, status: 'confirmed' }, [{ bookingId: show, programId: program.id }],
+            { removedActivityIds: [], shownParts: { programme: true, kitchen: false, comment: 'activity' } });
+        assert.deepEqual([newer.status, newer.data.code], [409, 'BANQUET_GRADUATION_OWN_CARD_REQUIRED'], 'a tab with the form that did not know graduations');
         assert.deepEqual(await row(id), before);
+        assert.deepEqual(await row(show), showBefore);
         const note = await save(group, { date: place.date, room: place.room.name, roomResourceId: place.room.id, customerId: customer.id, status: 'confirmed', notes: 'Нова примітка' }, [{ bookingId: show }]);
         assert.equal(note.status, 200, JSON.stringify(note.data));
         assert.deepEqual(terms(await row(id)), { ...terms(before), notes: 'Нова примітка' });
@@ -350,5 +369,11 @@ test('an agreed graduation inside a banquet', { skip: !enabled }, async t => {
         const { time, extra_data: extra, price, duration } = await row(id);
         assert.deepEqual([time, price, duration, extra.eventStartTime, extra.eventEndTime], ['12:22', 25125, 37, '12:22', '12:59']);
         assert.deepEqual(extra.graduationSegments.map(item => [item.startTime, item.endTime]), [['12:22', '12:39'], ['12:39', '12:59']]);
+    });
+
+    await t.test('the search for parties that lost a part finds nothing after all of these saves', async () => {
+        const report = findLostParts(await loadParties(db, { businessContext: context, from: '2099-06-01', to: '2099-07-01' }));
+        assert.ok(report.bookings > 20, String(report.bookings));
+        assert.deepEqual(report.found, []);
     });
 });

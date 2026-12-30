@@ -8,20 +8,11 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
+const { createBanquetParties, CONTEXT, SERVICE_LINE, COMMENTS, KITCHEN, EMPTY_KITCHEN } = require('../helpers/banquet-party-fixture');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
     && process.env.REQUIRE_ISOLATED_TEST_TARGET === 'true';
 
-const CONTEXT = 'event_genix';
-const SERVICE_LINE = { lineId: 'banquet-service', lineName: 'Банкет / кімната', resourceId: 'banquet-service', resourceType: 'room' };
-const MENU = [
-    { id: 'm1', title: 'Піца', quantity: 3, unitPrice: 300, subtotal: 900, servingTime: '14:30' },
-    { id: 'm2', title: 'Компот', quantity: 4, unitPrice: 120, subtotal: 480, servingTime: '14:30' }
-];
-const EVENTS = [{ id: 'e1', type: 'cake', title: 'Винос торта', time: '15:00' }];
-const COMMENTS = { kitchen: 'Без горіхів, торт свій', activity: 'Ведучий приїде раніше', internal: null };
-const KITCHEN = { menuPositions: MENU, serviceEvents: EVENTS, banquetGuests: 20, banquetAdults: 6, banquetTables: 2, banquetMenu: 'Піца x3, Компот x4' };
-const EMPTY_KITCHEN = { menuPositions: [], serviceEvents: [], banquetGuests: null, banquetAdults: null, banquetTables: null, banquetMenu: null };
 const PROGRAMME_FIELDS = ['lineId', 'lineName', 'resourceId', 'resourceType', 'programId', 'programCode', 'label', 'programName', 'category',
     'duration', 'price', 'hosts', 'secondAnimator', 'secondAnimatorLineId', 'secondAnimatorLineName', 'pinataMode', 'pinataNumber',
     'pinataFillerNumber', 'pinataFiller', 'clientPinataServicePrice', 'clientPinataServiceNote', 'costume', 'kidsCount'];
@@ -38,8 +29,9 @@ const PARTIES = {
     'a programme and a kitchen in one booking': { first: 'both' },
     'both in one booking and a second programme': { first: 'both', second: true }
 };
-// The card that the manager opened and whether the company has the kitchen section. A card with a programme always
-// opens in «Свята», where the kitchen is never shown.
+// What the manager opened and whether the company has the kitchen section. The card of a programme always opens in
+// «Свята», where the kitchen is never shown. The card of a kitchen and the panel of a banquet open in «Кімнати», where
+// the programmes are never shown, also when they are in the same booking.
 const CARDS = [
     { card: 'programme', kitchenSection: true },
     { card: 'programme', kitchenSection: false },
@@ -51,117 +43,9 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
     const app = await createParkWorkFixture(['manager']);
     const { db, suffix } = app;
     t.after(() => db.end());
-    const [manager] = app.actors;
-    const api = (method, path, body) => app.api(manager, method, path, body, CONTEXT);
-    const { rows: [customer] } = await db.query(
-        "INSERT INTO customers (business_context, name, phone) VALUES ($1, 'Тестовий Клієнт', '+380000000002') RETURNING id, name", [CONTEXT]);
-    const { rows: products } = await db.query(
-        "SELECT id, code, name, label, category, duration, price, is_per_child FROM products WHERE id IN ('anim60', 'mk_slime') ORDER BY id");
-    const [animation, workshop] = products;
+    const parties = await createBanquetParties(app, app.actors[0]);
+    const { api, ok, customer, animation, workshop, freshDay, packageOf, workspace, priceOf, programme, banquetOf, detail, party, state, silent } = parties;
 
-    let day = 0;
-    async function freshDay() {
-        const date = new Date(Date.UTC(2099, 6, 1 + day)).toISOString().slice(0, 10);
-        day += 1;
-        const hosts = ['a', 'b', 'c'].map(letter => ({ id: `qa-host-${suffix}-${day}-${letter}`, name: `Ведучий ${letter.toUpperCase()}` }));
-        for (const host of hosts) {
-            await db.query("INSERT INTO lines_by_date (business_context, date, line_id, name, color, from_sheet) VALUES ($1, $2, $3, $4, '#008060', false)",
-                [CONTEXT, date, host.id, host.name]);
-        }
-        const rooms = [];
-        for (const letter of ['A', 'B']) {
-            const room = { id: `qa-room-${suffix}-${day}-${letter}`, name: `Зала ${letter}${day} ${suffix}` };
-            await db.query("INSERT INTO timeline_resources (business_context, resource_id, type, name, is_active) VALUES ($1, $2, 'room', $3, true)",
-                [CONTEXT, room.id, room.name]);
-            rooms.push(room);
-        }
-        return { date, hosts, room: rooms[0], otherRoom: rooms[1] };
-    }
-
-    const packageOf = (kitchen, base = 0) => {
-        const positionsSubtotal = kitchen.menuPositions.reduce((sum, position) => sum + position.subtotal, 0);
-        return { schemaVersion: 2, programBasePrice: base, positionsSubtotal, entryCharge: null, entrySubtotal: 0, finalTotal: base + positionsSubtotal,
-            menuPositions: kitchen.menuPositions, serviceEvents: kitchen.serviceEvents, source: 'booking_workspace' };
-    };
-    const workspace = (scenario, comments) => ({ schemaVersion: 1, mode: scenario === 'event' ? 'event_program_only' : 'room_first_workspace',
-        hasEvent: scenario.startsWith('event'), scenario, comments, source: 'booking_workspace_v2' });
-    const priceOf = product => Number(product.price) * (product.is_per_child ? 15 : 1);
-    const programme = (place, product, host, time, fields = {}) => ({
-        date: place.date, time, lineId: host.id, lineName: host.name, room: place.room.name, roomResourceId: place.room.id,
-        programId: product.id, programCode: product.code, programName: product.name, label: product.label, category: product.category,
-        duration: product.duration, price: priceOf(product), hosts: 1, kidsCount: 15, status: 'confirmed', customerId: customer.id,
-        extraData: { bookingWorkspace: workspace('event', { ...COMMENTS, kitchen: null }) }, ...fields
-    });
-    const kitchenOrder = (place, fields = {}) => ({
-        date: place.date, time: '14:00', ...SERVICE_LINE, room: place.room.name, roomResourceId: place.room.id, programCode: 'KITCHEN',
-        programName: 'Кухонне замовлення', label: 'Кухня', category: 'custom', duration: 60, price: 1380, kidsCount: 20, status: 'confirmed',
-        customerId: customer.id, programBasePrice: 0, ...KITCHEN,
-        extraData: { bookingPackage: packageOf(KITCHEN), bookingWorkspace: workspace('kitchen_only', { ...COMMENTS, activity: null }) }, ...fields
-    });
-    const ok = ({ status, data }) => {
-        assert.ok(status === 200 || status === 201, `${status} ${data?.code} ${data?.error}`);
-        return data;
-    };
-    const banquetOf = async id => ok(await api('GET', `/api/banquets/by-booking/${id}`));
-
-    // An order with tickets is answered with the count of the server; the site repeats the request with that count.
-    async function create(path, body, booking = body) {
-        const answer = await api('POST', path, body);
-        if (answer.status !== 409 || !answer.data?.details?.quote) return ok(answer);
-        booking.ticketQuote = answer.data.details.quote;
-        return ok(await api('POST', path, body));
-    }
-
-    // Made by the same requests that the site makes.
-    async function party({ first, second = false }, { place, programmeFields = {}, kitchenFields = {}, secondFields = {} } = {}) {
-        place ||= await freshDay();
-        const banquetContext = { mode: 'new', guestArrivalTime: '12:00' };
-        const [host, otherHost] = place.hosts;
-        const ids = {};
-        const add = async (key, sourceId, booking) => {
-            const { group } = await banquetOf(sourceId);
-            const data = ok(await api('POST', `/api/banquets/${group.id}/activity-booking`, { sourceBookingId: group.primaryBookingId, booking }));
-            ids[key] = (data.booking || data.activityBooking).id;
-        };
-        if (first === 'kitchen') {
-            ids.kitchen = (await create('/api/bookings', kitchenOrder(place, { banquetContext, ...kitchenFields }))).booking.id;
-            await add('programme', ids.kitchen, programme(place, animation, host, '12:00', programmeFields));
-        } else {
-            const both = first === 'both';
-            const base = priceOf(animation);
-            ids.programme = ok(await api('POST', '/api/bookings', programme(place, animation, host, '12:00', {
-                banquetContext, ...(both ? { price: base + 1380, programBasePrice: base, ...KITCHEN,
-                    extraData: { bookingPackage: packageOf(KITCHEN, base), bookingWorkspace: workspace('event_kitchen', COMMENTS) } } : {}), ...programmeFields
-            }))).booking.id;
-            if (!both) {
-                const booking = kitchenOrder(place, kitchenFields);
-                const data = await create('/api/banquets/from-source/member-booking',
-                    { sourceBookingId: ids.programme, booking, role: 'kitchen', banquetContext }, booking);
-                ids.kitchen = (data.booking || data.memberBooking).id;
-            }
-        }
-        if (second) await add('second', ids.programme, programme(place, workshop, otherHost, '15:30', secondFields));
-        return { ...place, ids };
-    }
-
-    const row = async id => (await db.query('SELECT * FROM bookings WHERE id = $1', [id])).rows[0];
-    // What a person reads in a booking: all of it but its version, its author and the name that the server gives a banquet.
-    const meaning = ({ updated_at: _version, created_by: _author, group_name: _name, extra_data: extra, ...columns }) => {
-        const saved = extra?.bookingPackage || {};
-        return { ...columns, pinata_mode: columns.pinata_mode || 'none', comments: extra?.bookingWorkspace?.comments, tickets: saved.ticketLines || [],
-            menu: (saved.menuPositions || []).map(({ title, quantity, unitPrice }) => [title, quantity, unitPrice]),
-            events: (saved.serviceEvents || []).map(({ title, time }) => [title, time]) };
-    };
-    const state = async ids => {
-        const all = {};
-        for (const [key, id] of Object.entries(ids)) all[key] = meaning(await row(id));
-        all.money = (await db.query('SELECT booking_id, amount FROM finance_transactions WHERE booking_id = ANY($1) ORDER BY booking_id, id',
-            [Object.values(ids)])).rows;
-        return all;
-    };
-    // The old form kept one comment for a whole party and put it into the main booking.
-    const silent = party => Object.fromEntries(Object.entries(party).map(([key, booking]) => [key, key === 'money' ? booking : { ...booking, comments: 0 }]));
-    const detail = async id => ok(await api('GET', `/api/bookings/detail/${id}`)).booking;
     const pick = (booking, keys) => Object.fromEntries(keys.map(key => [key, booking[key] ?? null]));
     const save = (group, body) => api('PUT', `/api/banquets/${group.id}/booking-set`,
         { primaryBookingId: group.primaryBookingId, activities: [], expectedGroupUpdatedAt: group.updatedAt, businessContext: CONTEXT, ...body });
@@ -199,7 +83,8 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
         }
         const base = rooms ? 0 : priceOf(animation);
         const scenario = shown ? 'kitchen_only' : rooms ? 'lead_only' : 'event';
-        const body = { activities, primaryPatch: { ...whole(primary), programBasePrice: base, ...visibleKitchen,
+        const { lineId: _line, ...servicePlace } = SERVICE_LINE;
+        const body = { activities, primaryPatch: { ...whole(primary), ...(rooms ? { ...servicePlace, kidsCount: 20 } : {}), programBasePrice: base, ...visibleKitchen,
             extraData: { bookingPackage: packageOf(visibleKitchen, base), bookingWorkspace: workspace(scenario, comments) } } };
         edit(body, body.primaryPatch);
         return save(group, body);
@@ -212,7 +97,8 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
         const shown = rooms && kitchenSection;
         const primary = await detail(group.primaryBookingId);
         const comment = shown ? 'kitchen' : rooms ? 'internal' : 'activity';
-        const commented = await detail(rooms ? ids.kitchen : ids.programme);
+        const kitchenId = ids.kitchen || ids.programme;
+        const commented = await detail(rooms ? kitchenId : ids.programme);
         const bookingWorkspace = { ...commented.extraData.bookingWorkspace, comments: { ...commented.extraData.bookingWorkspace.comments, [comment]: typed } };
         const programmeInPrimary = !rooms && primary.id === ids.programme;
         const body = { primaryPatch: pick(primary, SHARED_FIELDS.filter(key => key !== 'time')), activities: [], removedActivityIds: [],
@@ -228,9 +114,9 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
         }
         let kitchenPatch = null;
         if (shown) {
-            const own = primary.id === ids.kitchen;
+            const own = primary.id === kitchenId;
             kitchenPatch = own ? body.primaryPatch : { ...pick(commented, ['date', 'room', 'roomResourceId', 'customerId']), extraData: {} };
-            Object.assign(kitchenPatch, { time: commented.time, kidsCount: 20, programBasePrice: 0, ...KITCHEN });
+            Object.assign(kitchenPatch, { time: commented.time, ...(ids.kitchen ? { kidsCount: 20 } : {}), programBasePrice: 0, ...KITCHEN });
             kitchenPatch.extraData = { bookingPackage: packageOf(KITCHEN), bookingWorkspace };
             if (!own) Object.assign(body, { packageOwnerBookingId: ids.kitchen, packageOwnerPatch: kitchenPatch });
         } else if (rooms) {
@@ -247,7 +133,8 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
 
     for (const [name, structure] of Object.entries(PARTIES)) {
         for (const view of CARDS) {
-            if (view.card === 'kitchen' && structure.first === 'both') continue;
+            // A single booking is not a banquet with a panel.
+            if (view.card === 'kitchen' && structure.first === 'both' && !structure.second) continue;
             const where = `${view.card} card, kitchen section ${view.kitchenSection ? 'on' : 'off'}`;
             await t.test(`${name}; ${where}: an open tab with the old form loses nothing`, async () => {
                 const event = await party(structure);
@@ -260,7 +147,8 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
                 const before = await state(event.ids);
                 ok(await currentForm(event, view, 'Нова примітка'));
                 const leader = (await banquetOf(event.ids.programme)).group.primaryBookingId === event.ids.kitchen ? 'kitchen' : 'programme';
-                const [key, type] = view.card === 'programme' ? ['programme', 'activity'] : view.kitchenSection ? ['kitchen', 'kitchen'] : [leader, 'internal'];
+                const [key, type] = view.card === 'programme' ? ['programme', 'activity']
+                    : view.kitchenSection ? [event.ids.kitchen ? 'kitchen' : 'programme', 'kitchen'] : [leader, 'internal'];
                 before[key].comments[type] = 'Нова примітка';
                 assert.deepEqual(await state(event.ids), before);
             });
@@ -314,7 +202,7 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
     });
 
     for (const [name, structure] of Object.entries(PARTIES)) {
-        for (const view of structure.first === 'both' ? [PROGRAMME_CARD] : [PROGRAMME_CARD, KITCHEN_CARD]) {
+        for (const view of structure.first === 'both' && !structure.second ? [PROGRAMME_CARD] : [PROGRAMME_CARD, KITCHEN_CARD]) {
             await t.test(`${name}; ${view.card} card: another day and room move the whole party, a room of its own stays`, async () => {
                 const place = await freshDay();
                 const next = await freshDay();
@@ -333,7 +221,7 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
                 for (const key of Object.keys(event.ids)) {
                     const moved = { date: next.date, ...(key === 'second' ? {} : { room: next.room.name, room_resource_id: next.room.id }) };
                     // The kitchen form counts the entry again by the new day; the programme form leaves the agreed sum.
-                    if (key === 'kitchen' && view.card === 'kitchen') moved.price = after[key].price;
+                    if (key === (event.ids.kitchen ? 'kitchen' : 'programme') && view.card === 'kitchen') moved.price = after[key].price;
                     assert.deepEqual(after[key], { ...before[key], ...moved }, key);
                 }
             });

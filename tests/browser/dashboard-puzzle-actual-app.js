@@ -127,6 +127,7 @@ async function run() {
         // Arranged on a phone, the same on the computer.
         const phone = await open(director, PHONE);
         await phone.page.locator('[data-key="edit"]').click();
+        await phone.page.waitForFunction(() => document.querySelector('.is-editing') && ![...document.querySelectorAll('.pz-piece')].some(piece => piece.getAnimations().length));
         await phone.page.locator('[data-key="pick:overview:tasks"]').click();
         await phone.page.locator('[data-key="earlier"]').click();
         await phone.page.locator('[data-key="remove"]').click();

@@ -318,6 +318,81 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         assert.deepEqual(await rows(`SELECT DISTINCT state FROM promotion_uses WHERE reference = $1`, [id]), [{ state: 'cancelled' }]);
     });
 
+    const halfPrice = { promoCode: 'HALF125', promoExpectedPrice: 88.38 };
+    const bookToday = async (fields = halfPrice) => { const id = await book('P101', fields); await moveToToday(id); return id; };
+
+    await t.test('two different payments at the same moment: one is taken, the other must look at the new debt', async () => {
+        const id = await bookToday();
+        const both = await Promise.all([payment('40,00', '88,38'), payment('30,38', '88,38')].map(body => pay(id, body, [200, 409])));
+        assert.equal(both.filter(answer => answer.success).length, 1);
+        const [taken, ...more] = await payments(id);
+        assert.deepEqual(more, []);
+        assert.equal(minor(taken.amount) + minor((await debtOf(id)).debt), 8838);
+    });
+
+    await t.test('the discount of a partly paid booking cannot be changed', async () => {
+        const id = await book('P101', { ...halfPrice, customerId: null });
+        await pay(id, payment('50,50', '88,38'));
+        const current = await call('GET', '/api/bookings/detail/' + id).then(body => body.booking || body);
+        for (const change of [{ promoCode: '', promoExpectedPrice: 101 }, { promoCode: 'TEN', promoExpectedPrice: 90.9 }]) {
+            const refused = await call('PUT', '/api/bookings/' + id, { ...current, programBasePrice: 101, price: 101, ...change }, 409);
+            assert.equal(refused.code, 'promo_paid');
+        }
+        assert.deepEqual(await stored(id).then(row => [row.price, row.paid_amount, row.payment_status]), ['88.38', '50.5', 'partial']);
+    });
+
+    await t.test('a confirmed deposit lowers the debt, a withdrawn one returns it', async () => {
+        const id = await bookToday();
+        const { id: deposit } = await one(`INSERT INTO banquet_deposits(business_context, primary_booking_id, amount, status, accounting_status)
+            VALUES ('event_genix', $1, 50, 'manager_reported', 'Не перевірено') RETURNING id`, [id]);
+        const decide = (body, status) => call('PATCH', `/api/banquet-deposits/${deposit}/accounting`, body, status);
+        assert.equal((await debtOf(id)).debt, 88.38, 'a reported deposit is not money yet');
+        await decide({ accountingStatus: 'Підтверджено', paidAmount: 50.5, paymentMethod: 'cash' }, [400, 422]);
+        await decide({ accountingStatus: 'Підтверджено', paidAmount: 50, paymentMethod: 'cash' });
+        assert.equal((await debtOf(id)).debt, 38.38);
+        await pay(id, payment('38,39', '38,38'), 400);
+        assert.equal((await pay(id, payment('38,38', '38,38'))).paymentStatus, 'paid');
+        assert.equal((await debtOf(id)).debt, 0);
+        await decide({ accountingStatus: 'Оплату не знайдено' });
+        assert.equal((await debtOf(id)).debt, 50);
+    });
+
+    await t.test('the old cash shift counts kopecks while it is open and keeps a whole sum when it is closed', async () => {
+        await call('POST', '/api/finance/shift/open', { openingCash: 100 }, 201);
+        await pay(await bookToday(), payment('50,38', '88,38'));
+        const { shift } = await call('GET', '/api/finance/shift/current');
+        assert.deepEqual([shift.cashIncome, shift.expectedCash], [50.38, 150.38]);
+        await call('POST', '/api/finance/shift/close', { closingCash: 150.38 }, 400);
+        const { summary } = await call('POST', '/api/finance/shift/close', { closingCash: 150 });
+        assert.deepEqual([summary.cashIncome, summary.expectedCash, summary.difference], [50.38, 150, 0]);
+    });
+
+    await t.test('the manual ledger takes the same price and then owns the payments of the booking', async () => {
+        const service = require('../../services/financeMoneyMovements').createFinanceMoneyService(pool);
+        const actor = await one('SELECT id, username FROM users WHERE username = $1', [process.env.TEST_USER]);
+        const run = (command, fields) => service.execute({ businessContext: 'event_genix', actor }, { command, idempotencyKey: randomUUID(), ...fields });
+        const { id: accountId } = await one(`INSERT INTO finance_accounts(name, type, business_context, is_active, created_by)
+            VALUES ('Fixture bank', 'bank', 'event_genix', true, 'fixture') RETURNING id`);
+        await run('enroll', { accountId, openingMinor: '0', reason: 'Fixture' });
+        const bookingId = await bookToday();
+        const receipts = [];
+        for (const amountMinor of ['5000', '3837', '1']) receipts.push(await run('booking_receipt', { accountId, bookingId, amountMinor }));
+        await assert.rejects(run('booking_receipt', { accountId, bookingId, amountMinor: '1' }), { status: 409 });
+        assert.equal((await debtOf(bookingId)).debt, 0);
+        await run('refund', { originalId: receipts[2].operationId, amountMinor: '1', reason: 'Fixture' });
+        assert.equal((await debtOf(bookingId)).debt, 0.01);
+        await pay(bookingId, payment(0.01, 0.01), 409);
+    });
+
+    await t.test('the income of a booking keeps its kopecks when its category and note change', async () => {
+        const id = await bookToday();
+        const income = () => one(`SELECT id, amount::text, description FROM finance_transactions WHERE booking_id = $1 AND type = 'income'`, [id]);
+        const route = '/api/finance/transactions/' + (await income()).id;
+        await call('PUT', route, { type: 'income', date: today, description: 'Новий коментар', categoryId: null });
+        assert.deepEqual(await income().then(row => [row.amount, row.description]), ['88.38', 'Новий коментар']);
+        await call('PUT', route, { amount: 88.39 }, 400);
+    });
+
     // PostgreSQL returns numeric as text. One line of the protected booking block turns it into a number again.
     await t.test('a booking price reaches the browser as a number', { todo: 'RED-EG-MAPPER-02 waits for the owner' }, async () => {
         const list = await call('GET', '/api/bookings/' + today);
@@ -348,6 +423,8 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
             [`INSERT INTO finance_transactions(type, amount, date, business_context, booking_id) VALUES ('income', 10.88, $1, 'event_genix', $2)`, [today, old.plain]],
             [`UPDATE bookings SET price = 91.5 WHERE id = $1`, [old.discount]],
             [`UPDATE bookings SET price = 88.375 WHERE id = $1`, [made.main]],
+            [`UPDATE bookings SET price = 88.375, discount_amount = 12.625, extra_data = jsonb_set(extra_data, '{promotion}',
+                extra_data->'promotion' || '{"finalPrice":88.375,"discountAmount":12.625}') WHERE id = $1`, [made.main]],
             [`UPDATE bookings SET price = 88 WHERE id = $1`, [made.main]],
             [`UPDATE bookings SET price = 'NaN' WHERE id = $1`, [made.main]]
         ]) await assert.rejects(pool.query(sql, params), { code: '23514' }, sql);
@@ -377,5 +454,12 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         const kept = new Set(after.map(row => JSON.stringify(row)));
         for (const row of JSON.parse(before)) assert.ok(kept.has(JSON.stringify(row)), JSON.stringify(row));
         assert.equal((await stored(old.discount)).price, '91');
+    });
+
+    await t.test('a booking half paid before the change is paid off in whole hryvnias, as before', async () => {
+        await pay(old.partial, { amount: 0.5, expectedDebt: 1500, date: today, paymentMethod: 'cash' }, 400);
+        const last = await pay(old.partial, { amount: 1500, expectedDebt: 1500, date: today, paymentMethod: 'cash' });
+        assert.deepEqual([last.debtAmount, last.paymentStatus], [0, 'paid']);
+        assert.equal((await debtOf(old.partial)).debt, 0);
     });
 });

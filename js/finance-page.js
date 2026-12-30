@@ -494,7 +494,10 @@ async function saveTransaction() {
     const paymentMethod = document.getElementById('editPayment')?.value;
     const description = document.getElementById('editDescription')?.value.trim();
 
-    if (!/^\d+$/.test(amountInput) || !Number.isSafeInteger(amount) || amount <= 0 || amount > 2147483647) {
+    // The income of a booking priced to the kopeck. Its sum is not typed here: left out, the server keeps it.
+    const stored = FinState.editingId ? FinState.transactions.find(t => t.id === FinState.editingId)?.amount : null;
+    const keepsKopecks = stored != null && !Number.isInteger(stored) && amount === stored;
+    if (!keepsKopecks && (!/^\d+$/.test(amountInput) || !Number.isSafeInteger(amount) || amount <= 0 || amount > 2147483647)) {
         showNotification('Вкажіть додатну цілу суму гривень (до 2 147 483 647)', 'error');
         return;
     }
@@ -503,7 +506,7 @@ async function saveTransaction() {
         return;
     }
 
-    const data = { type, categoryId: categoryId ? parseInt(categoryId) : null, amount, date, paymentMethod: paymentMethod || null, description: description || null };
+    const data = { type, categoryId: categoryId ? parseInt(categoryId) : null, ...(keepsKopecks ? {} : { amount }), date, paymentMethod: paymentMethod || null, description: description || null };
 
     if (btn) btn.disabled = true;
     try {

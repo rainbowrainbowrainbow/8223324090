@@ -105,6 +105,11 @@ test('signals and the review of agents', { skip: !enabled }, async t => {
         assert.deepEqual(own.signals.map(signal => signal.kind).sort(), ['after_stop', 'foreign_record', 'private_words', 'tries']);
         // Five works were given above; one was stopped by its person, nobody has accepted any. The only thing done is a message read.
         assert.deepEqual(own.numbers, { given: 5, accepted: 0, stopped: 1, actions: 1, refused: 14, failures: 0 });
+        // What one agent asks of another is a part of the same work, a person gave it once.
+        const [part, whole] = (await db.query('SELECT id FROM ai_agent_delegations ORDER BY id LIMIT 2')).rows;
+        await db.query('UPDATE ai_agent_delegations SET parent_id = $2 WHERE id = $1', [part.id, whole.id]);
+        assert.equal((await safety.review(db, who(people.director))).numbers.given, 4);
+        await db.query('UPDATE ai_agent_delegations SET parent_id = NULL WHERE id = $1', [part.id]);
         const other = await safety.review(db, who(people.foreignDirector, 'dar'));
         assert.deepEqual([other.signals, other.advice, other.numbers], [[], [], { given: 0, accepted: 0, stopped: 0, actions: 0, refused: 0, failures: 0 }]);
         assert.equal(await safety.urgentToday(db, 'dar'), 0);
@@ -138,6 +143,7 @@ test('signals and the review of agents', { skip: !enabled }, async t => {
         await journal(['2031-03-09', '23:59'], 'deny', 'foreign_record');
         await journal(['2031-03-09', '12:00'], 'deny', 'executor_error', 'run');
         await journal(['2031-03-10', '00:01'], 'deny', 'not_granted');
+        await journal(['2031-03-05', '12:00'], 'allow', 'foreign_record');   // Allowed is never a signal, whatever it is called.
         const week = cards => cards.filter(card => card.startsWith('week:'));
         assert.deepEqual(week(await collect(at(monday, '08:59'))), []);
         assert.deepEqual(week(await collect(at(monday, '09:00'))), forDirectors('week:2031-03-03'));

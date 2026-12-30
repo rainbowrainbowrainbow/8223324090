@@ -170,6 +170,8 @@ test('TL-RARE-03: edit replay uses the last confirmed version, including retry a
     const version = n => ({ updatedAt: '2030-05-06T13:00:0' + n + '.001Z', updatedAtVersion: 'v' + n });
     const old = { id: 'main', notes: 'before', ...version(1) };
     const updated = { id: 'main', notes: 'after', ...version(1) };
+    // Undo restores the whole booking, also the parts that no form shows together.
+    const whole = { shownParts: { programme: true, kitchen: true, comment: 'all' } };
     env.rememberEdit(old, updated, { booking: version(2) });
     const entry = app.undoStack[0];
     old.notes = updated.notes = 'no longer in drawer';
@@ -178,7 +180,7 @@ test('TL-RARE-03: edit replay uses the last confirmed version, including retry a
     const first = env.handleUndo();
     await env.handleUndo();
     assert.equal(requests.length, 1);
-    assert.deepEqual(requests[0], { url: '/api/bookings/main', method: 'PUT', data: { id: 'main', notes: 'before', ...version(2) } });
+    assert.deepEqual(requests[0], { url: '/api/bookings/main', method: 'PUT', data: { id: 'main', notes: 'before', ...version(2), ...whole } });
     gate.resolve(conflict);
     await first;
     assert.equal(app.undoStack[0], entry);

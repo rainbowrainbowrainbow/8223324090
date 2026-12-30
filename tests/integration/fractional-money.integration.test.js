@@ -83,6 +83,27 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
     const payment = (amount, expectedDebt) => ({ amount, expectedDebt, date: today, currency: 'UAH', paymentMethod: 'cash', requestId: randomUUID() });
     const pay = (id, body, status) => call('POST', `/api/finance/debts/${id}/mark-paid`, body, status);
     const payments = id => rows(`SELECT id, amount::text FROM finance_transactions WHERE booking_id = $1 AND type = 'payment' ORDER BY id`, [id]);
+    // Holds the booking until every request waits for it, so the payments really meet and timing decides nothing.
+    async function payTogether(id, bodies) {
+        const holder = await pool.connect();
+        let answers;
+        try {
+            await holder.query('BEGIN');
+            await holder.query('SELECT 1 FROM bookings WHERE id = $1 FOR UPDATE', [id]);
+            answers = Promise.all(bodies.map(body => pay(id, body, [200, 409])));
+            const deadline = Date.now() + 10000;
+            for (let waiting = 0; waiting < bodies.length;) {
+                assert.ok(Date.now() < deadline, 'every payment must reach the booking');
+                await new Promise(resolve => setTimeout(resolve, 10));
+                ({ waiting } = await one(`SELECT COUNT(*)::int AS waiting FROM pg_stat_activity
+                    WHERE datname = current_database() AND wait_event_type = 'Lock'`));
+            }
+        } finally {
+            await holder.query('COMMIT');
+            holder.release();
+        }
+        return answers;
+    }
 
     const createCode = (code, value, status = [200, 201]) => call('POST', '/api/loyalty/discounts',
         { code, name: 'Fixture ' + code, type: 'percent', value, category: 'all', min_order: 0 }, status);
@@ -237,14 +258,14 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         await debt(38.38);
 
         const second = payment('38,37', 38.38);
-        const [clickOne, clickTwo] = await Promise.all([pay(id, second), pay(id, second)]);
+        const [clickOne, clickTwo] = await payTogether(id, [second, second]);
         assert.deepEqual(clickOne, clickTwo, 'a double click is one payment');
         assert.equal((await payments(id)).length, 2);
         await debt(0.01);
         assert.equal((await stored(id)).payment_status, 'partial');
 
         const lastKopeck = [payment(0.01, 0.01), payment('0,01', '0,01')];
-        const race = await Promise.all(lastKopeck.map(body => pay(id, body, [200, 409])));
+        const race = await payTogether(id, lastKopeck);
         assert.equal(race.filter(answer => answer.success).length, 1, 'two tabs cannot take the same kopeck twice');
         assert.equal((await payments(id)).length, 3);
         await debt(0);
@@ -283,13 +304,15 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         assert.equal((await debtOf(id)).debt, 0.01);
         const kopeck = await sale(1, 'cash');
         assert.equal((await debtOf(id)).debt, 0);
+        // The balance cached in the booking may stay above the register after a refund.
+        await pool.query(`UPDATE bookings SET paid_amount = 88.38, payment_status = 'paid' WHERE id = $1`, [id]);
         await pool.query(`INSERT INTO payment_refunds(fiscal_profile_id, payment_order_id, amount_minor, refund_method, money_refund_status,
             completed_at, idempotency_key, reason) VALUES ($1, $2, 1, 'cash', 'refunded', NOW(), $3, 'Fixture')`, [profile, kopeck, randomUUID()]);
         assert.equal((await debtOf(id)).debt, 0.01, 'the refund is recorded');
         await pool.query(`UPDATE payment_orders SET payment_status = 'refunded', status = 'refunded' WHERE id = $1`, [kopeck]);
         assert.equal((await debtOf(id)).debt, 0.01, 'the sale is closed as refunded, the kopeck is not counted twice');
         const paid = await pay(id, payment(0.01, 0.01));
-        assert.deepEqual([paid.debtAmount, paid.paymentStatus], [0, 'paid']);
+        assert.deepEqual([paid.debtAmount, paid.paymentStatus, (await stored(id)).paid_amount], [0, 'paid', '88.38']);
     });
 
     await t.test('saving a booking keeps its price: notes, a changed base price, a removed code and a cancellation', async () => {
@@ -323,7 +346,7 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
 
     await t.test('two different payments at the same moment: one is taken, the other must look at the new debt', async () => {
         const id = await bookToday();
-        const both = await Promise.all([payment('40,00', '88,38'), payment('30,38', '88,38')].map(body => pay(id, body, [200, 409])));
+        const both = await payTogether(id, [payment('40,00', '88,38'), payment('30,38', '88,38')]);
         assert.equal(both.filter(answer => answer.success).length, 1);
         const [taken, ...more] = await payments(id);
         assert.deepEqual(more, []);
@@ -421,6 +444,8 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         for (const [sql, params] of [
             [`INSERT INTO finance_transactions(type, amount, date, business_context) VALUES ('expense', 10.88, $1, 'event_genix')`, [today]],
             [`INSERT INTO finance_transactions(type, amount, date, business_context, booking_id) VALUES ('income', 10.88, $1, 'event_genix', $2)`, [today, old.plain]],
+            ...['certificate_id', 'account_id', 'staff_id'].map(owner => [`INSERT INTO finance_transactions(type, amount, date, business_context, booking_id, ${owner})
+                VALUES ('income', 10.88, $1, 'event_genix', $2, 1)`, [today, made.main]]),
             [`UPDATE bookings SET price = 91.5 WHERE id = $1`, [old.discount]],
             [`UPDATE bookings SET price = 88.375 WHERE id = $1`, [made.main]],
             [`UPDATE bookings SET price = 88.375, discount_amount = 12.625, extra_data = jsonb_set(extra_data, '{promotion}',

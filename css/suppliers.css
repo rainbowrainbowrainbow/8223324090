@@ -183,7 +183,7 @@ body.dark-mode .sup-dialog {
 /* ---------- Windows ---------- */
 
 .sup-dialog {
-    width: min(720px, calc(100vw - 32px));
+    width: min(720px, calc(100% - 32px));
     max-width: none;
     max-height: calc(100dvh - 32px);
     margin: auto;
@@ -280,7 +280,7 @@ body.dark-mode :is(.sup, .sup-dialog) :is(input, select, textarea) { color-schem
 .need-block h3 { margin: 0 0 10px; font-size: 16px; font-weight: 700; color: var(--std-text); }
 .need-row { grid-template-columns: minmax(0, 1fr) auto; }
 .need-row .sup-row-state { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; grid-column: 2; }
-.need-dialog { width: min(980px, calc(100vw - 32px)); }
+.need-dialog { width: min(980px, calc(100% - 32px)); }
 .need-part { padding: 16px 0; border-top: 1px solid var(--std-line); }
 .need-dialog .sup-chips { margin-bottom: 12px; }
 .need-part h4 { margin: 0 0 10px; font-size: 15px; font-weight: 700; }
@@ -374,7 +374,7 @@ body.dark-mode :is(.sup, .sup-dialog) :is(input, select, textarea) { color-schem
     .sup-line { grid-template-columns: 112px minmax(0, 1fr); }
 
     .sup-dialog {
-        width: 100vw;
+        width: 100%;
         height: 100dvh;
         max-height: none;
         border: 0;

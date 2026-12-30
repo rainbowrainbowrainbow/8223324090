@@ -12,6 +12,11 @@ const { requireAction, authenticateToken, canUseAction } = require('../middlewar
 const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
+const cards = require('../services/suppliers/cards');
+const input = require('../services/suppliers/input');
+const journal = require('../services/suppliers/journal');
+const { SupplierError, badField, inTransaction, sendSupplierError } = require('../services/suppliers/errors');
+const { APPROVE_RIGHT, CATEGORIES, MANAGE_RIGHT, MONEY_RIGHT, VERIFICATION } = require('../services/suppliers/policy');
 const log = createLogger('Contractors');
 
 // RBAC: Contractors — authentication + management only
@@ -25,9 +30,59 @@ router.use((req, res, next) => installRevenueResponseShaper(
     canUseAction(req.user, 'view_revenue')
 ));
 function requireContractorRevenueFieldWrite(req, res, next) {
-    if (canUseAction(req.user, 'view_revenue') || !Object.prototype.hasOwnProperty.call(req.body || {}, 'priceNote')) return next();
+    const body = req.body || {};
+    const sendsMoney = Object.prototype.hasOwnProperty.call(body, 'priceNote')
+        || Object.prototype.hasOwnProperty.call(body.supplier || {}, 'minOrderAmount');
+    if (canUseAction(req.user, 'view_revenue') || !sendsMoney) return next();
     return res.status(403).json({ error: 'Insufficient permissions' });
 }
+
+// A supplier is a contractor: the directory and the card read the same records (docs/specs/suppliers.md).
+function supplierRights(user) {
+    return {
+        canEdit: canUseAction(user, MANAGE_RIGHT),
+        canVerify: canUseAction(user, APPROVE_RIGHT),
+        canSeePrices: canUseAction(user, MONEY_RIGHT)
+    };
+}
+
+function requireContractorId(req) {
+    const id = input.id(req.params.id);
+    if (!id) throw new SupplierError(404, 'supplier_not_found', 'Картку не знайдено. Можливо, її видалили.');
+    return id;
+}
+
+// GET /api/contractors/directory — suppliers with filters, one page at a time
+router.get('/directory', async (req, res) => {
+    try {
+        const page = await cards.listSuppliers(pool, req.query);
+        res.json({ success: true, ...page, categories: CATEGORIES, statuses: VERIFICATION, rights: supplierRights(req.user) });
+    } catch (err) {
+        sendSupplierError(res, err, log, 'Supplier directory error');
+    }
+});
+
+// GET /api/contractors/:id/card — one supplier with items, purchases, ratings and history
+router.get('/:id/card', async (req, res) => {
+    try {
+        res.json({ success: true, supplier: await cards.getSupplier(pool, requireContractorId(req)), rights: supplierRights(req.user) });
+    } catch (err) {
+        sendSupplierError(res, err, log, 'Supplier card error');
+    }
+});
+
+// POST /api/contractors/:id/verification — vouch for a supplier or suspend it
+router.post('/:id/verification', requireAction('warehouse.procurement.approve'), async (req, res) => {
+    try {
+        const id = requireContractorId(req);
+        await inTransaction(pool, client => cards.setVerification(client, {
+            contractorId: id, body: req.body || {}, actor: journal.userActor(req.user)
+        }));
+        res.json({ success: true, supplier: await cards.getSupplier(pool, id), rights: supplierRights(req.user) });
+    } catch (err) {
+        sendSupplierError(res, err, log, 'Supplier verification error');
+    }
+});
 
 // GET /api/contractors — list all contractors with stats
 router.get('/', async (req, res) => {
@@ -255,124 +310,118 @@ router.get('/:id', async (req, res) => {
     }
 });
 
-// POST /api/contractors — create contractor
+// The body of a card form → the columns of `contractors`. Two forms (warehouse and settings) know different fields, so a
+// field that was not sent keeps its value: one form must not erase what the other one has saved.
+const CARD_FIELDS = Object.freeze({
+    name: ['name', value => String(value ?? '').trim()],
+    specialty: ['specialty', value => JSON.stringify(value || [])],
+    telegram_chat_id: ['telegram_chat_id', value => value || null],
+    telegram_username: ['telegram_username', value => value || null],
+    phone: ['phone', value => value || null],
+    notes: ['notes', value => value || null],
+    is_active: ['is_active', value => value !== false],
+    category: ['category', value => value || 'general'],
+    sla_response_minutes: ['sla_response_minutes', value => value || 120],
+    preferredChannel: ['preferred_channel', value => value || 'phone'],
+    firstMessageTemplate: ['first_message_template', value => value || null],
+    repeatOrderTemplate: ['repeat_order_template', value => value || null],
+    introContext: ['intro_context', value => value || null],
+    orderingNotes: ['ordering_notes', value => value || null],
+    isPreferred: ['is_preferred', value => value === true],
+    reliabilityScore: ['reliability_score', value => {
+        const score = Number(value || 0);
+        if (!(score >= 0 && score <= 5)) throw badField('reliabilityScore', 'Оцінка: вкажіть число від 0 до 5.');
+        return score;
+    }],
+    priceNote: ['price_note', value => value || null],
+    leadTimeDays: ['lead_time_days', value => input.whole(value ?? null, 'leadTimeDays', { max: 3650, label: 'Строк доставки' })],
+    minimumOrderNote: ['minimum_order_note', value => value || null]
+});
+
+// POST /api/contractors — create contractor; `supplier` adds the supplier part of the same card
 router.post('/', requireContractorRevenueFieldWrite, async (req, res) => {
     try {
-        const {
-            name, specialty, telegram_chat_id, telegram_username, phone, notes, category, sla_response_minutes,
-            preferredChannel, firstMessageTemplate, repeatOrderTemplate, introContext,
-            orderingNotes, isPreferred, reliabilityScore, priceNote, leadTimeDays, minimumOrderNote
-        } = req.body;
-        if (!name || !name.trim()) {
+        const body = req.body || {};
+        if (typeof body.name !== 'string' || !body.name.trim()) {
             return res.status(400).json({ error: "Ім'я підрядника обов'язкове" });
         }
-
         const inviteToken = 'ctr_' + crypto.randomBytes(8).toString('hex');
+        const fields = Object.entries(CARD_FIELDS);
+        const actor = journal.userActor(req.user);
+        const contractor = await inTransaction(pool, async client => {
+            if (body.supplier && body.supplier.allowDuplicate !== true) {
+                await cards.assertNoTwin(client, {
+                    name: body.name, phone: body.phone, companyCode: body.supplier.companyCode, telegram: body.telegram_username
+                });
+            }
+            const { rows: [row] } = await client.query(
+                `INSERT INTO contractors (invite_token, ${fields.map(([, [column]]) => column).join(', ')})
+                 VALUES ($1, ${fields.map((_, index) => `$${index + 2}`).join(', ')}) RETURNING *`,
+                [inviteToken, ...fields.map(([key, [, read]]) => read(body[key]))]
+            );
+            if (body.supplier) {
+                await cards.saveProfile(client, { contractorId: row.id, body: body.supplier, actor });
+                await journal.record(client, 'supplier.created', { actor, contractorId: row.id });
+            }
+            return row;
+        });
 
-        const result = await pool.query(
-            `INSERT INTO contractors (
-                name, specialty, telegram_chat_id, telegram_username, invite_token, phone, notes,
-                category, sla_response_minutes, preferred_channel, first_message_template,
-                repeat_order_template, intro_context, ordering_notes, is_preferred,
-                reliability_score, price_note, lead_time_days, minimum_order_note
-             )
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
-             RETURNING *`,
-            [
-                name.trim(),
-                JSON.stringify(specialty || []),
-                telegram_chat_id || null,
-                telegram_username || null,
-                inviteToken,
-                phone || null,
-                notes || null,
-                category || 'general',
-                sla_response_minutes || 120,
-                preferredChannel || 'phone',
-                firstMessageTemplate || null,
-                repeatOrderTemplate || null,
-                introContext || null,
-                orderingNotes || null,
-                isPreferred === true,
-                Number(reliabilityScore || 0),
-                priceNote || null,
-                leadTimeDays || null,
-                minimumOrderNote || null
-            ]
-        );
-
-        log.info(`Contractor created: ${name} (id: ${result.rows[0].id})`);
-        res.json({ success: true, contractor: result.rows[0] });
+        log.info(`Contractor created: id=${contractor.id}`);
+        res.json({ success: true, contractor });
     } catch (err) {
-        log.error('Create contractor error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        sendSupplierError(res, err, log, 'Create contractor error');
     }
 });
 
-// PUT /api/contractors/:id — update contractor
+// PUT /api/contractors/:id — update the fields that were sent
 router.put('/:id', requireContractorRevenueFieldWrite, async (req, res) => {
     try {
-        const { id } = req.params;
-        const {
-            name, specialty, telegram_chat_id, telegram_username, phone, notes, is_active, category, sla_response_minutes,
-            preferredChannel, firstMessageTemplate, repeatOrderTemplate, introContext,
-            orderingNotes, isPreferred, reliabilityScore, priceNote, leadTimeDays, minimumOrderNote
-        } = req.body;
-        const existing = await pool.query('SELECT price_note FROM contractors WHERE id = $1', [id]);
-        if (existing.rows.length === 0) {
-            return res.status(404).json({ error: 'Підрядника не знайдено' });
+        const id = requireContractorId(req);
+        const body = req.body || {};
+        if (body.name !== undefined && (typeof body.name !== 'string' || !body.name.trim())) {
+            return res.status(400).json({ error: "Ім'я підрядника обов'язкове" });
         }
-        const nextPriceNote = priceNote !== undefined ? (priceNote || null) : existing.rows[0].price_note;
+        const fields = Object.entries(CARD_FIELDS).filter(([key]) => body[key] !== undefined);
+        const actor = journal.userActor(req.user);
+        const contractor = await inTransaction(pool, async client => {
+            const current = await cards.lockContractor(client, id);
+            await cards.assertRevision(client, current, body.supplier?.expectedRevision);
+            const { rows: [row] } = await client.query(
+                `UPDATE contractors SET ${fields.map(([, [column]], index) => `${column} = $${index + 2}, `).join('')}updated_at = NOW()
+                  WHERE id = $1 RETURNING *`,
+                [id, ...fields.map(([key, [, read]]) => read(body[key]))]
+            );
+            if (body.supplier) {
+                await cards.saveProfile(client, { contractorId: id, body: body.supplier, actor });
+                await journal.record(client, 'supplier.edited', { actor, contractorId: id });
+            }
+            return row;
+        });
 
-        const result = await pool.query(
-            `UPDATE contractors SET name=$1, specialty=$2, telegram_chat_id=$3, telegram_username=$4,
-             phone=$5, notes=$6, is_active=$7, category=$8, sla_response_minutes=$9,
-             preferred_channel=$10, first_message_template=$11, repeat_order_template=$12,
-             intro_context=$13, ordering_notes=$14, is_preferred=$15,
-             reliability_score=$16, price_note=$17, lead_time_days=$18,
-             minimum_order_note=$19, updated_at=NOW()
-             WHERE id=$20 RETURNING *`,
-            [
-                name, JSON.stringify(specialty || []),
-                telegram_chat_id || null, telegram_username || null,
-                phone || null, notes || null,
-                is_active !== false, category || 'general',
-                sla_response_minutes || 120,
-                preferredChannel || 'phone',
-                firstMessageTemplate || null,
-                repeatOrderTemplate || null,
-                introContext || null,
-                orderingNotes || null,
-                isPreferred === true,
-                Number(reliabilityScore || 0),
-                nextPriceNote,
-                leadTimeDays || null,
-                minimumOrderNote || null,
-                id
-            ]
-        );
-
-        if (result.rows.length === 0) {
-            return res.status(404).json({ error: 'Підрядника не знайдено' });
-        }
-
-        log.info(`Contractor updated: ${name} (id: ${id})`);
-        res.json({ success: true, contractor: result.rows[0] });
+        log.info(`Contractor updated: id=${id}`);
+        res.json({ success: true, contractor });
     } catch (err) {
-        log.error('Update contractor error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        sendSupplierError(res, err, log, 'Update contractor error');
     }
 });
 
-// DELETE /api/contractors/:id — delete contractor
+// DELETE /api/contractors/:id — only a card without a story; one with purchases is moved to the archive instead
 router.delete('/:id', async (req, res) => {
     try {
-        await pool.query('DELETE FROM contractors WHERE id = $1', [req.params.id]);
-        log.info(`Contractor deleted: id=${req.params.id}`);
+        const id = requireContractorId(req);
+        await inTransaction(pool, async client => {
+            await client.query('SELECT 1 FROM contractors WHERE id = $1 FOR UPDATE', [id]);
+            const blocker = await cards.deleteBlocker(client, id);
+            if (blocker) {
+                throw new SupplierError(409, 'supplier_has_history',
+                    `${blocker}, тому стерти її не можна. Перенесіть картку в архів: історія лишиться.`);
+            }
+            await client.query('DELETE FROM contractors WHERE id = $1', [id]);
+        });
+        log.info(`Contractor deleted: id=${id}`);
         res.json({ success: true });
     } catch (err) {
-        log.error('Delete contractor error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        sendSupplierError(res, err, log, 'Delete contractor error');
     }
 });
 

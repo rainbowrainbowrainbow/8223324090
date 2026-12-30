@@ -1,0 +1,42 @@
+'use strict';
+
+/**
+ * The rules of the suppliers section that the owner may want to change, in one place.
+ * Spec: docs/specs/suppliers.md
+ */
+
+// Who may approve a purchase and vouch for a supplier. Granted by the registry, never by a role list.
+const MANAGE_RIGHT = 'warehouse.procurement.manage';
+const APPROVE_RIGHT = 'warehouse.procurement.approve';
+const MONEY_RIGHT = 'view_revenue';
+
+const CATEGORIES = Object.freeze({
+    general: 'Загальні',
+    consumable: 'Витратні матеріали',
+    pinata: 'Піньяти',
+    decor: 'Декор',
+    prizes: 'Призи',
+    craft: 'Майстер-класи',
+    props: 'Реквізит',
+    printing: 'Друк',
+    food: 'Їжа',
+    office: 'Канцелярія',
+    tech: 'Техніка',
+    repair: 'Ремонт',
+    transport: 'Доставка й транспорт'
+});
+
+const VERIFICATION = Object.freeze({
+    candidate: 'Не перевірено',
+    verified: 'Перевірений',
+    suspended: 'Призупинений'
+});
+
+// A price without «діє до» counts as fresh for this many days after it was checked.
+const FRESH_PRICE_DAYS = Object.freeze({ default: 30, food: 7 });
+
+function freshPriceDays(category) {
+    return FRESH_PRICE_DAYS[category] || FRESH_PRICE_DAYS.default;
+}
+
+module.exports = { APPROVE_RIGHT, CATEGORIES, FRESH_PRICE_DAYS, MANAGE_RIGHT, MONEY_RIGHT, VERIFICATION, freshPriceDays };

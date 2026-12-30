@@ -1619,6 +1619,17 @@ const ACTION_PERMISSIONS = Object.freeze([
             [['routes/products.js', 'POST /api/products/:id/menu-image/operation/reconcile']]]
     ]),
     // access-fix:legacy-roles — end
+    action({
+        key: 'warehouse.procurement.approve', label: 'Погоджувати закупівлі й перевіряти постачальників', group: 'product',
+        defaultRoles: ['creator', 'director'], risk: 'high', accessFixStream: 'suppliers',
+        dependsOn: ['warehouse.procurement.manage', 'view_revenue'],
+        frontendConsumers: [source('js/suppliers-page.js', 'can.canVerify')],
+        backendConsumers: [source('services/suppliers/policy.js', "'warehouse.procurement.approve'", { enforces: true })],
+        apiConsumers: [
+            api('routes/contractors.js', 'POST /api/contractors/:id/verification', 'warehouse.procurement.approve')
+        ],
+        notes: 'ACCESS-2026-12-30-procurement-approval. A purchase created after this right appeared needs an approval; an AI agent never holds it.'
+    }),
     // Internal product roadmap. To show it to someone else, add the role to defaultRoles of roadmap.view.
     action({
         key: 'events.unscoped.view', label: 'Бачити службові події без компанії', group: 'system',

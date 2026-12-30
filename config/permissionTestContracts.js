@@ -408,6 +408,11 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     // access-fix:legacy-roles — begin
     ...legacyRoleActionContracts(),
     // access-fix:legacy-roles — end
+    'warehouse.procurement.approve': actionContract('warehouse.procurement.approve', {
+        frontendScenario: 'the state of verification in a supplier card is changed by holders only',
+        backendScenario: 'POST /api/contractors/:id/verification: creator and director 200, a manager with procurement rights 403',
+        mutation: true, sensitive: true, testFiles: ['tests/integration/suppliers.integration.test.js']
+    }),
     'events.unscoped.view': actionContract('events.unscoped.view', {
         frontendScenario: 'no screen reads the event queue',
         backendScenario: 'events whose business is unknown are listed, counted and retried for the creator only',

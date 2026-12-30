@@ -58,6 +58,8 @@ async function warehouseActionsSetup() {
     w.apiGetProcurementLists = async () => ({ lists: [] });
     w.eval(fragment('js/api.js', 'async function apiCreateContractor(', 'async function apiUpdateContractor('));
     w.eval(fragment('js/api.js', 'async function apiCreateProcurementList(', 'async function apiUpdateProcurementList('));
+    w.eval(read('js/suppliers-page.js'));
+    w.eval(read('js/supplier-form.js'));
     w.eval(read('js/warehouse-page.js'));
     h.calls = calls;
     return h;
@@ -94,9 +96,9 @@ test('compatible warehouse forms save normally and a fresh server denial disable
         w.openProcForm();
         w.document.getElementById('pf-title').value = 'Synthetic list';
         await w.saveProcList();
-        assert.deepEqual(h.calls.map(item => [item.method, item.url]), [['POST', '/api/contractors'], ['POST', '/api/procurement']]);
+        assert.deepEqual(h.calls.filter(item => item.method !== 'GET').map(item => [item.method, item.url]), [['POST', '/api/contractors'], ['POST', '/api/procurement']]);
         let deniedCalls = 0;
-        w.apiNetworkFetch = async () => { deniedCalls++; return response(403, { success: false, code: 'contractors_procurement_not_migrated', error: 'Synthetic denied' }); };
+        w.apiNetworkFetch = async (url, options) => { if (options.method === 'POST') deniedCalls++; return response(403, { success: false, code: 'contractors_procurement_not_migrated', error: 'Synthetic denied' }); };
         w.openContractorForm();
         w.document.getElementById('cf-name').value = 'Retained after denial';
         await w.saveContractor();

@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="css/responsive.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/page-standard.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/warehouse-standard.css?v=__APP_VERSION__">
+    <link rel="stylesheet" href="css/suppliers.css?v=__APP_VERSION__">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -999,7 +1000,7 @@
                     <button type="button" onclick="openProcForm()" class="btn-page-primary" data-warehouse-legacy-action disabled>+ Новий список</button>
                 </div>
                 <div class="std-actions" data-tab-actions="contractors">
-                    <button type="button" onclick="openContractorForm()" class="btn-page-primary" data-warehouse-legacy-action disabled>+ Підрядник</button>
+                    <button type="button" onclick="openContractorForm()" class="btn-page-primary" data-warehouse-legacy-action disabled>+ Постачальник</button>
                 </div>
                 <div class="std-actions" data-tab-actions="costumes">
                     <button type="button" id="addCostumeBtn" class="btn-page-primary" hidden>+ Додати костюм</button>
@@ -1008,8 +1009,8 @@
 
             <div class="wh-page-tabs std-tabs">
                 <button type="button" class="wh-page-tab std-tab active" data-page-tab="stock" onclick="switchPageTab('stock')">Склад</button>
-                <button type="button" class="wh-page-tab std-tab" data-page-tab="procurement" onclick="switchPageTab('procurement')">Закупки</button>
-                <button type="button" class="wh-page-tab std-tab" data-page-tab="contractors" onclick="switchPageTab('contractors')">Підрядники</button>
+                <button type="button" class="wh-page-tab std-tab" data-page-tab="procurement" onclick="switchPageTab('procurement')">Закупівлі</button>
+                <button type="button" class="wh-page-tab std-tab" data-page-tab="contractors" onclick="switchPageTab('contractors')">Постачальники</button>
                 <button type="button" class="wh-page-tab std-tab" data-page-tab="costumes" onclick="switchPageTab('costumes')">Костюми</button>
                 <button type="button" class="wh-page-tab std-tab" data-page-tab="pinata" onclick="switchPageTab('pinata')">Піньяти</button>
             </div>
@@ -1086,7 +1087,7 @@
 
             <!-- Filters -->
             <div class="wh-filters">
-                <input type="text" id="searchInput" class="wh-search" aria-label="Пошук за назвою, SKU, складом або підрядником" placeholder="Пошук: назва, SKU, склад, підрядник">
+                <input type="text" id="searchInput" class="wh-search" aria-label="Пошук за назвою, SKU, складом або постачальником" placeholder="Пошук: назва, SKU, склад, постачальник">
                 <select id="locationFilter" class="proc-filter-select" aria-label="Склад" onchange="onLocationFilterChange(this.value)">
                     <option value="">Всі склади</option>
                 </select>
@@ -1125,7 +1126,7 @@
                     <select id="wf-location"></select>
                 </div>
                 <div class="form-field">
-                    <label>Підрядник</label>
+                    <label>Постачальник</label>
                     <select id="wf-contractor">
                         <option value="">— не задано —</option>
                     </select>
@@ -1173,7 +1174,7 @@
                 </div>
                 <label class="wh-check-row">
                     <input type="checkbox" id="wf-procured-externally">
-                    <span>Закуповується у підрядника</span>
+                    <span>Закуповується у постачальника</span>
                 </label>
                 <input type="hidden" id="wf-id" value="">
                 <div style="display:flex; gap:8px; margin-top:20px;">
@@ -1190,7 +1191,7 @@
                             <th>Назва</th>
                             <th>Категорія</th>
                             <th>Склад</th>
-                            <th>Підрядник</th>
+                            <th>Постачальник</th>
                             <th>Належить</th>
                             <th>Залишок</th>
                             <th>Мін.</th>
@@ -1244,29 +1245,57 @@
                 <div id="procListCards" class="proc-cards"></div>
                 <div id="procEmptyState" class="empty-state" style="display:none;">
                     <div class="empty-state-icon">🛒</div>
-                    <div class="empty-state-text">Списків закупок немає. Створіть перший!</div>
+                    <div class="empty-state-text">Закупівель ще немає.</div>
                 </div>
             </div><!-- /procurementTab -->
 
             <!-- ============ CONTRACTORS TAB ============ -->
-            <div id="contractorsTab" style="display:none;">
-                <div class="proc-filters">
-                    <input type="text" id="contractorSearchInput" class="wh-search" aria-label="Пошук підрядника" placeholder="Пошук підрядника...">
-                    <select id="contractorCategoryFilter" class="proc-filter-select" aria-label="Категорія підрядника" onchange="loadWarehouseContractors()">
-                        <option value="">Всі категорії</option>
-                        <option value="pinata">Піньяти</option>
-                        <option value="decor">Декор</option>
-                        <option value="printing">Друк</option>
-                        <option value="food">Їжа</option>
-                        <option value="tech">Техніка</option>
-                        <option value="general">Загальні</option>
-                    </select>
+            <div id="contractorsTab" class="sup" style="display:none;">
+                <div class="std-tools" role="search">
+                    <div class="std-search">
+                        <label for="contractorSearchInput">Пошук постачальника</label>
+                        <input type="search" id="contractorSearchInput" placeholder="Назва, телефон, товар або артикул" autocomplete="off">
+                    </div>
+                    <button type="button" class="btn-page-secondary std-more" id="supplierFiltersToggle" aria-expanded="false" aria-controls="supplierFilters">Фільтри</button>
+                    <div class="std-filters" id="supplierFilters">
+                        <div class="std-filter std-filter--bare">
+                            <label for="supplierKindFilter">Що дає</label>
+                            <select id="supplierKindFilter">
+                                <option value="">Товари й послуги</option>
+                                <option value="goods">Товари</option>
+                                <option value="services">Послуги</option>
+                            </select>
+                        </div>
+                        <div class="std-filter std-filter--bare std-filter--extra">
+                            <label for="supplierStatusFilter">Перевірка</label>
+                            <select id="supplierStatusFilter">
+                                <option value="">Будь-яка перевірка</option>
+                                <option value="verified">Перевірений</option>
+                                <option value="candidate">Не перевірено</option>
+                                <option value="suspended">Призупинений</option>
+                            </select>
+                        </div>
+                        <div class="std-filter std-filter--bare std-filter--extra">
+                            <label for="contractorCategoryFilter">Категорія</label>
+                            <select id="contractorCategoryFilter"><option value="">Усі категорії</option></select>
+                        </div>
+                        <div class="std-filter std-filter--bare std-filter--extra">
+                            <label for="supplierArchiveFilter">Картки</label>
+                            <select id="supplierArchiveFilter">
+                                <option value="">Чинні</option>
+                                <option value="true">Архів</option>
+                            </select>
+                        </div>
+                    </div>
+                    <span class="std-found" id="supplierFound" role="status"></span>
                 </div>
-
-                <div id="contractorCards" class="contractor-grid"></div>
-                <div id="contractorEmptyState" class="empty-state" style="display:none;">
-                    <div class="empty-state-icon">🤝</div>
-                    <div class="empty-state-text">Підрядників поки немає. Додайте першого.</div>
+                <div class="sup-layout">
+                    <div class="sup-side">
+                        <ul id="contractorCards" class="sup-list" aria-label="Постачальники"></ul>
+                        <div id="contractorEmptyState" class="std-empty" style="display:none;"></div>
+                        <button type="button" id="supplierMore" class="btn-page-secondary sup-more" hidden>Показати ще</button>
+                    </div>
+                    <section id="supplierCard" class="sup-card" aria-live="polite" tabindex="-1" hidden></section>
                 </div>
             </div><!-- /contractorsTab -->
 
@@ -1300,6 +1329,72 @@
                 </div>
               </div>
             </div>
+
+            <dialog id="contractorFormModal" class="sup-dialog" aria-labelledby="contractorFormTitle">
+                <form id="contractorForm" class="sup-form" novalidate>
+                    <header class="sup-dialog-head">
+                        <h3 id="contractorFormTitle">Новий постачальник</h3>
+                        <button type="button" class="sup-close" onclick="closeContractorForm()" aria-label="Закрити">×</button>
+                    </header>
+                    <div class="sup-dialog-body">
+                        <input type="hidden" id="cf-id">
+                        <div class="sup-fields">
+                            <label class="sup-field sup-wide" for="cf-name"><span>Назва або імʼя</span><input type="text" id="cf-name" maxlength="200" autocomplete="off" required></label>
+                            <fieldset class="sup-field sup-wide sup-checks" id="cf-kind"><legend>Що дає</legend>
+                                <label><input type="checkbox" id="cf-goods"> Товари</label>
+                                <label><input type="checkbox" id="cf-services"> Послуги</label>
+                            </fieldset>
+                            <label class="sup-field" for="cf-category"><span>Категорія</span><select id="cf-category"><option value="general">Загальні</option></select></label>
+                            <label class="sup-field" for="cf-responsible"><span>Відповідальний</span><select id="cf-responsible"><option value="">Не призначено</option></select></label>
+                            <label class="sup-field" for="cf-phone"><span>Телефон</span><input type="tel" id="cf-phone" maxlength="30" autocomplete="off"></label>
+                            <label class="sup-field" for="cf-telegram"><span>Telegram</span><input type="text" id="cf-telegram" maxlength="100" placeholder="username" autocomplete="off"></label>
+                            <label class="sup-field" for="cf-channel"><span>Як звʼязуватись</span><select id="cf-channel">
+                                <option value="phone">Телефон</option><option value="telegram">Telegram</option><option value="mixed">Будь-як</option>
+                            </select></label>
+                            <label class="sup-field" for="cf-lead-time"><span>Строк доставки, днів</span><input type="text" id="cf-lead-time" inputmode="numeric" maxlength="4" placeholder="якщо відомо"></label>
+                            <label class="sup-field sup-wide" for="cf-notes"><span>Нотатки для закупівлі</span><textarea id="cf-notes" rows="2"></textarea></label>
+                            <label class="sup-field sup-wide sup-check" for="cf-preferred"><input type="checkbox" id="cf-preferred"> <span>Постійний постачальник, показувати першим</span></label>
+                        </div>
+                        <details class="sup-more-fields" id="cf-terms"><summary>Умови</summary>
+                            <div class="sup-fields">
+                                <label class="sup-field sup-wide" for="cf-payment"><span>Оплата</span><textarea id="cf-payment" rows="2" maxlength="1000"></textarea></label>
+                                <label class="sup-field sup-wide" for="cf-delivery"><span>Доставка</span><textarea id="cf-delivery" rows="2" maxlength="1000"></textarea></label>
+                                <label class="sup-field sup-wide" for="cf-returns"><span>Повернення</span><textarea id="cf-returns" rows="2" maxlength="1000"></textarea></label>
+                                <label class="sup-field" for="cf-min-amount" id="cf-min-amount-field"><span>Мінімальна сума, ₴</span><input type="text" id="cf-min-amount" inputmode="decimal" maxlength="15"></label>
+                                <label class="sup-field" for="cf-min-note"><span>Мінімальне замовлення</span><input type="text" id="cf-min-note" placeholder="наприклад: від 20 пар"></label>
+                            </div>
+                        </details>
+                        <details class="sup-more-fields" id="cf-legal"><summary>Реквізити, контактні особи й документи</summary>
+                            <div class="sup-fields">
+                                <label class="sup-field sup-wide" for="cf-legal-name"><span>Юридична назва</span><input type="text" id="cf-legal-name" maxlength="200"></label>
+                                <label class="sup-field" for="cf-company-code"><span>Код ЄДРПОУ або ІПН</span><input type="text" id="cf-company-code" maxlength="20" autocomplete="off"></label>
+                                <label class="sup-field" for="cf-email"><span>Пошта</span><input type="email" id="cf-email" maxlength="160" autocomplete="off"></label>
+                                <label class="sup-field" for="cf-website"><span>Сайт</span><input type="text" id="cf-website" inputmode="url" maxlength="300" placeholder="https://"></label>
+                                <label class="sup-field" for="cf-review-on"><span>Переглянути картку до</span><input type="date" id="cf-review-on"></label>
+                                <fieldset class="sup-field sup-wide sup-rows"><legend>Контактні особи</legend><div id="cf-contacts"></div>
+                                    <button type="button" class="btn-page-secondary" data-add-row="contacts">+ Контактна особа</button></fieldset>
+                                <fieldset class="sup-field sup-wide sup-rows"><legend>Документи (посилання)</legend><div id="cf-documents"></div>
+                                    <button type="button" class="btn-page-secondary" data-add-row="documents">+ Документ</button></fieldset>
+                            </div>
+                        </details>
+                        <details class="sup-more-fields" id="cf-messages"><summary>Тексти повідомлень і оцінка</summary>
+                            <div class="sup-fields">
+                                <label class="sup-field sup-wide" for="cf-intro"><span>Як представлятись</span><textarea id="cf-intro" rows="2" placeholder="Хто ми і як представлятись"></textarea></label>
+                                <label class="sup-field sup-wide" for="cf-first-template"><span>Перше повідомлення</span><textarea id="cf-first-template" rows="2" placeholder="Підкажіть, будь ласка, чи можете прийняти замовлення: {{item}}?"></textarea></label>
+                                <label class="sup-field sup-wide" for="cf-repeat-template"><span>Повторне замовлення</span><textarea id="cf-repeat-template" rows="2" placeholder="Хочемо повторити замовлення: {{item}} {{quantity}}"></textarea></label>
+                                <label class="sup-field" for="cf-reliability"><span>Наша оцінка, від 0 до 5</span><input type="text" id="cf-reliability" inputmode="decimal" maxlength="4" placeholder="0 = немає оцінки"></label>
+                            </div>
+                        </details>
+                    </div>
+                    <footer class="sup-dialog-foot">
+                        <div id="contractorFormError" class="sup-error" role="alert" tabindex="-1" hidden></div>
+                        <div class="sup-dialog-actions">
+                            <button type="button" onclick="closeContractorForm()" class="btn-page-secondary">Скасувати</button>
+                            <button type="submit" class="btn-page-primary" data-warehouse-legacy-action disabled>Зберегти</button>
+                        </div>
+                    </footer>
+                </form>
+            </dialog>
         </main>
     </div>
 
@@ -1336,10 +1431,10 @@
     <!-- Procurement list form modal -->
     <div id="procFormModal" class="wh-modal-overlay" style="display:none;">
         <div class="wh-modal" style="max-width:500px;">
-            <h3 id="procFormTitle">Новий список закупок</h3>
+            <h3 id="procFormTitle">Нова закупівля</h3>
             <div class="form-group">
                 <label>Назва</label>
-                <input type="text" id="pf-title" aria-label="Закупка на тиждень..." placeholder="Закупка на тиждень...">
+                <input type="text" id="pf-title" aria-label="Назва закупівлі" placeholder="Закупівля на тиждень">
             </div>
             <div class="form-group">
                 <label>Відділ</label>
@@ -1362,9 +1457,9 @@
                 </select>
             </div>
             <div class="form-group">
-                <label>Підрядник</label>
+                <label>Постачальник</label>
                 <select id="pf-contractor">
-                    <option value="">— підрядник не вибраний —</option>
+                    <option value="">— не вибрано —</option>
                 </select>
             </div>
             <div class="form-group">
@@ -1382,7 +1477,7 @@
     <!-- Procurement detail modal -->
     <div id="procDetailModal" class="wh-modal-overlay" style="display:none;">
         <div class="wh-modal" style="max-width:600px;">
-            <h3 id="procDetailTitle">Список закупок</h3>
+            <h3 id="procDetailTitle">Закупівля</h3>
             <div id="procDetailMeta" style="margin-bottom:16px;font-size:13px;color:var(--gray-500);"></div>
             <div id="procDetailItems" class="proc-detail-items"></div>
 
@@ -1391,8 +1486,8 @@
                 <input type="text" id="pd-item-name" aria-label="Позиція" placeholder="Позиція" style="flex:1;min-width:140px;padding:10px 12px;border:1px solid var(--gray-200);border-radius:var(--radius-xs);font-size:16px;font-family:inherit;min-height:44px;">
                 <input type="number" id="pd-item-qty" aria-label="К-сть" placeholder="К-сть" value="1" min="1" style="width:70px;padding:10px 12px;border:1px solid var(--gray-200);border-radius:var(--radius-xs);font-size:16px;font-family:inherit;min-height:44px;">
                 <input type="number" id="pd-item-price" aria-label="Ціна ₴" placeholder="Ціна ₴" value="0" min="0" style="width:90px;padding:10px 12px;border:1px solid var(--gray-200);border-radius:var(--radius-xs);font-size:16px;font-family:inherit;min-height:44px;">
-                <select id="pd-item-contractor" aria-label="Підрядник" style="min-width:150px;padding:10px 12px;border:1px solid var(--gray-200);border-radius:var(--radius-xs);font-size:16px;font-family:inherit;min-height:44px;">
-                    <option value="">Підрядник</option>
+                <select id="pd-item-contractor" aria-label="Постачальник" style="min-width:150px;padding:10px 12px;border:1px solid var(--gray-200);border-radius:var(--radius-xs);font-size:16px;font-family:inherit;min-height:44px;">
+                    <option value="">Постачальник</option>
                 </select>
                 <button type="button" onclick="addProcItem()" class="btn-page-primary" style="white-space:nowrap;">+ Додати</button>
             </div>
@@ -1440,78 +1535,10 @@
     </div>
 
     <!-- Contractor form modal -->
-    <div id="contractorFormModal" class="wh-modal-overlay" style="display:none;">
-        <div class="wh-modal" style="max-width:720px;">
-            <h3 id="contractorFormTitle">Новий підрядник</h3>
-            <div class="wh-form-grid">
-                <div class="form-group">
-                    <label>Назва</label>
-                    <input type="text" id="cf-name" placeholder="Назва / контакт">
-                </div>
-                <div class="form-group">
-                    <label>Категорія</label>
-                    <select id="cf-category">
-                        <option value="general">Загальні</option>
-                        <option value="pinata">Піньяти</option>
-                        <option value="decor">Декор</option>
-                        <option value="printing">Друк</option>
-                        <option value="food">Їжа</option>
-                        <option value="tech">Техніка</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Телефон</label>
-                    <input type="text" id="cf-phone" placeholder="+380...">
-                </div>
-                <div class="form-group">
-                    <label>Telegram</label>
-                    <input type="text" id="cf-telegram" placeholder="username">
-                </div>
-                <div class="form-group">
-                    <label>Канал</label>
-                    <select id="cf-channel">
-                        <option value="phone">Телефон</option>
-                        <option value="telegram">Telegram</option>
-                        <option value="mixed">Змішано</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Reliability</label>
-                    <input type="number" id="cf-reliability" min="0" max="5" step="0.1" value="0">
-                </div>
-            </div>
-            <div class="form-group">
-                <label>Контекст представлення</label>
-                <textarea id="cf-intro" placeholder="Хто ми і як представлятись"></textarea>
-            </div>
-            <div class="form-group">
-                <label>Шаблон першого повідомлення</label>
-                <textarea id="cf-first-template" placeholder="Підкажіть, будь ласка, чи можете прийняти замовлення по {{item}}?"></textarea>
-            </div>
-            <div class="form-group">
-                <label>Шаблон повторного замовлення</label>
-                <textarea id="cf-repeat-template" placeholder="Хочемо повторити замовлення: {{item}} {{quantity}}"></textarea>
-            </div>
-            <div class="form-group">
-                <label>Нотатки закупівель</label>
-                <input type="text" id="cf-notes" placeholder="Мінімальне замовлення, оплата, графік">
-            </div>
-            <label class="wh-check-row">
-                <input type="checkbox" id="cf-preferred">
-                <span>Preferred contractor</span>
-            </label>
-            <input type="hidden" id="cf-id">
-            <div class="wh-modal-actions">
-                <button type="button" onclick="saveContractor()" class="btn-page-primary" data-warehouse-legacy-action disabled>Зберегти</button>
-                <button type="button" onclick="closeContractorForm()" class="btn-page-secondary">Скасувати</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Contractor contact modal -->
     <div id="contractorContactModal" class="wh-modal-overlay" style="display:none;">
         <div class="wh-modal" style="max-width:680px;">
-            <h3 id="contractorContactTitle">Контакт підрядника</h3>
+            <h3 id="contractorContactTitle">Написати постачальнику</h3>
             <div id="contractorContactMeta" style="margin-bottom:12px;color:var(--gray-500);"></div>
             <textarea id="contractorFirstMessageDraft"></textarea>
             <div class="wh-modal-actions">
@@ -1532,6 +1559,8 @@
     <script src="js/push-client.js?v=__APP_VERSION__" defer></script>
     <script src="js/components/sidebar.js?v=__APP_VERSION__"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
+    <script src="js/suppliers-page.js?v=__APP_VERSION__"></script>
+    <script src="js/supplier-form.js?v=__APP_VERSION__"></script>
     <script src="js/warehouse-page.js?v=__APP_VERSION__"></script>
     <script src="js/alerts.js?v=__APP_VERSION__"></script>
 <script>

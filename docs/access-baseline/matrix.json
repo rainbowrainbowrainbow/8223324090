@@ -1022,6 +1022,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -2126,6 +2131,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -3190,6 +3200,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -4250,6 +4265,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -5323,6 +5343,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -6387,6 +6412,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -7447,6 +7477,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -8526,6 +8561,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -9639,6 +9679,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -10723,6 +10768,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -11783,6 +11833,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -12871,6 +12926,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -13951,6 +14011,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -15064,6 +15129,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -16149,6 +16219,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -17253,6 +17328,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -18506,6 +18586,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -19695,6 +19780,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -20840,6 +20930,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -22004,6 +22099,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -23252,6 +23352,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -24467,6 +24572,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -25771,6 +25881,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -27100,6 +27215,11 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
         },
@@ -28473,6 +28593,11 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -28921,6 +29046,11 @@
         },
         {
           "capability": "action:finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.approve",
           "before": false,
           "after": true
         }
@@ -29947,6 +30077,11 @@
           "after": true
         },
         {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": true
@@ -30450,6 +30585,11 @@
         },
         {
           "capability": "action:products.menu_image.reconcile",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.approve",
           "before": false,
           "after": true
         },

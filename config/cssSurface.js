@@ -407,6 +407,13 @@ const CSS_SURFACE = [
         reason: 'Wishes for the schedule, shown to the person who composes it, linked directly by staff.html and profile.html.'
     },
     {
+        file: 'css/suppliers.css',
+        owner: 'warehouse',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Suppliers on the warehouse page: the directory, the card, prices, comparison and their windows.'
+    },
+    {
         file: 'css/staff-account-form.css',
         owner: 'staff-account-form',
         category: 'page-scoped',

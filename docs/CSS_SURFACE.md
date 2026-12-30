@@ -76,6 +76,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/hermes-studio.css` | hermes-studio | `page-scoped` | active | Hermes Studio creative job queue, brief form, asset review, and decision controls. |
 | `css/staff-schedule-toolbar.css` | staff-schedule | `page-scoped` | active | Staff schedule toolbar, period/filter popovers, department chips, days strip and phone day list. |
 | `css/schedule-wishes.css` | staff-schedule | `feature-shared` | active | Wishes for the schedule, shown to the person who composes it, linked directly by `staff.html` and `profile.html`. |
+| `css/suppliers.css` | warehouse | `page-scoped` | active | Suppliers on the warehouse page: the directory, the card, prices, comparison and their windows. |
 | `css/staff-account-form.css` | staff-account-form | `page-scoped` | active | Shared Park account form and receipt across HR and the staff schedule. |
 | `css/hr-page.css` | hr | `page-scoped-large` | active-large | HR workspace styles extracted from `hr.html`; large-file consolidation candidate. |
 | `css/hr-team/base.css` | hr-team | `page-scoped` | active | Team section design foundation (direction A): tokens, buttons, fields, controls, focus ring. |

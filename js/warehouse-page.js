@@ -227,12 +227,6 @@ function setupEventListeners() {
         if (e.target === document.getElementById('qtyModal')) closeQtyModal(false);
     });
 
-    let contractorSearchTimer;
-    document.getElementById('contractorSearchInput')?.addEventListener('input', () => {
-        clearTimeout(contractorSearchTimer);
-        contractorSearchTimer = setTimeout(() => loadWarehouseContractors(), 300);
-    });
-
     // Escape key
     document.addEventListener('keydown', (e) => {
         const modal = document.getElementById('qtyModal');
@@ -567,7 +561,7 @@ function renderStock() {
                 <span class="wh-cat-badge">${cat.icon} ${cat.name}</span>
             </div>
             <div style="font-size:12px;color:var(--gray-500);margin-bottom:4px;">${escapeHtml(item.locationName || 'Без складу')} · ${escapeHtml(getOwnerLabel(item.owner))}</div>
-            ${item.preferredContractorName ? `<div style="font-size:12px;color:var(--gray-500);margin-bottom:4px;">Підрядник: ${escapeHtml(item.preferredContractorName)}</div>` : ''}
+            ${item.preferredContractorName ? `<div style="font-size:12px;color:var(--gray-500);margin-bottom:4px;">Постачальник: ${escapeHtml(item.preferredContractorName)}</div>` : ''}
             ${item.notes ? `<div style="font-size:12px;color:var(--gray-400);margin-bottom:6px;">${escapeHtml(item.notes)}</div>` : ''}
             <div class="wh-card-qty">
                 <div>
@@ -578,7 +572,7 @@ function renderStock() {
                     <button class="wh-btn danger" onclick="openUseModal(${item.id})" title="Списати">−</button>
                     <button class="wh-btn restock" onclick="openRestockModal(${item.id})" title="Поповнити">+</button>
                     ${canManage ? `<button class="wh-btn" onclick="openTransferModal(${item.id})" title="Перемістити">⇄</button>` : ''}
-                    ${canManage ? `<button class="wh-btn" onclick="createProcurementFromStockItem(${item.id})" title="Закупка">🛒</button>` : ''}
+                    ${canManage ? `<button class="wh-btn" onclick="createProcurementFromStockItem(${item.id})" title="Створити закупівлю">🛒</button>` : ''}
                     ${canManage ? `<button class="wh-btn" onclick="openItemForm(${item.id})" title="Редагувати">✏️</button>` : ''}
                 </div>
             </div>
@@ -1064,7 +1058,7 @@ function openRestockModal(itemId) {
     document.getElementById('qtyModalAmount').value = 1;
     document.getElementById('qtyModalAmount')?.removeAttribute('max');
     document.getElementById('qtyModalReason').value = '';
-    document.getElementById('qtyModalReason').placeholder = 'Закупка, доставка...';
+    document.getElementById('qtyModalReason').placeholder = 'Закупівля, доставка...';
     document.getElementById('qtyModalConfirm').textContent = 'Поповнити';
     document.getElementById('qtyModalConfirm').className = 'btn-page-primary';
     document.getElementById('qtyModalConfirm').style.background = '';
@@ -1284,7 +1278,7 @@ window.archiveWarehouseCostume = async function(costumeId) {
 // v17.0: PAGE TABS (Stock / Procurement)
 // ==========================================
 
-function switchPageTab(tab) {
+function switchPageTab(tab, record = null) {
     document.querySelectorAll('.wh-page-tab').forEach(t => t.classList.toggle('active', t.dataset.pageTab === tab));
     document.getElementById('stockTab').style.display = tab === 'stock' ? '' : 'none';
     document.getElementById('procurementTab').style.display = tab === 'procurement' ? '' : 'none';
@@ -1299,14 +1293,14 @@ function switchPageTab(tab) {
         if (procLists.length === 0) loadProcLists();
         loadProcurementKitchenDemand();
     }
-    if (tab === 'contractors') loadWarehouseContractors();
+    if (tab === 'contractors') window.Suppliers?.show(record);
     if (tab === 'costumes') loadWarehouseCostumes();
 }
 
 function openWarehouseHashTab() {
-    const hash = window.location.hash.slice(1);
+    const [hash, record] = window.location.hash.slice(1).split('/');
     if (hash === 'stock' || hash === 'procurement' || hash === 'pinata' || hash === 'contractors' || hash === 'costumes') {
-        switchPageTab(hash);
+        switchPageTab(hash, record);
     }
 }
 
@@ -1343,145 +1337,55 @@ window.addEventListener('crmBusinessContextChanged', () => {
 window.addEventListener('legacyBusinessSurfaceUnavailable', event => {
     if (event.detail?.surface === 'contractors_procurement') syncWarehouseLegacyActions();
 });
-window.addEventListener('crmBusinessProfileChanged', () => syncWarehouseLegacyActions());
+window.addEventListener('crmBusinessProfileChanged', refreshWarehouseLegacyData);
 window.addEventListener('crmBusinessScopeChanged', () => syncWarehouseLegacyActions());
 
-async function loadWarehouseContractors(options = {}) {
-    const availability = syncWarehouseLegacyActions();
-    if (!availability.available) {
+// The business profile comes after the page: what was asked before it is asked once more. So is everything after the
+// rights of the person have changed.
+let warehouseLegacyContext = null;
+function refreshWarehouseLegacyData() {
+    if (!syncWarehouseLegacyActions().available) return;
+    if (warehouseLegacyContext === window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
+    void loadWarehouseContractors();
+    if (document.getElementById('procurementTab')?.style.display !== 'none') void loadProcLists();
+}
+
+// Active suppliers for the lists in the forms of stock and purchases. The directory itself is js/suppliers-page.js.
+async function loadWarehouseContractors() {
+    if (!syncWarehouseLegacyActions().available) {
         warehouseContractors = [];
-        renderContractorCards();
-        const empty = document.getElementById('contractorEmptyState');
-        if (empty) {
-            empty.textContent = availability.message || 'Підрядники тимчасово недоступні в цьому кабінеті.';
-            empty.style.display = '';
-        }
+        populateContractorSelects();
         return;
     }
     const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
-    const category = document.getElementById('contractorCategoryFilter')?.value || '';
-    const q = document.getElementById('contractorSearchInput')?.value.trim() || '';
-    const data = await apiGetContractors({ category, q, active: true });
+    warehouseLegacyContext = context;
+    const data = await apiGetContractors({ active: true });
     if (context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
     warehouseContractors = data.contractors || [];
-    renderContractorCards();
     populateContractorSelects();
-    if (!options.silent && !warehouseContractors.length) {
-        const empty = document.getElementById('contractorEmptyState');
-        if (empty) empty.style.display = '';
-    }
 }
 
 function populateContractorSelects() {
     const options = ['<option value="">— не вибрано —</option>'].concat(
-        warehouseContractors.map(c => `<option value="${c.id}">${escapeHtml(c.name)}${c.category ? ' · ' + escapeHtml(c.category) : ''}</option>`)
+        warehouseContractors.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`)
     ).join('');
     ['wf-contractor', 'pf-contractor', 'pd-item-contractor'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.innerHTML = id === 'pd-item-contractor' ? options.replace('— не вибрано —', 'Підрядник') : options;
+        if (el) el.innerHTML = id === 'pd-item-contractor' ? options.replace('— не вибрано —', 'Постачальник') : options;
     });
-}
-
-function renderContractorCards() {
-    const container = document.getElementById('contractorCards');
-    const empty = document.getElementById('contractorEmptyState');
-    if (!container) return;
-    if (!warehouseContractors.length) {
-        container.innerHTML = '';
-        if (empty) empty.style.display = '';
-        return;
-    }
-    if (empty) empty.style.display = 'none';
-    container.innerHTML = warehouseContractors.map(c => {
-        const contact = [c.phone, c.telegram_username ? '@' + c.telegram_username : ''].filter(Boolean).join(' · ') || 'Контакт не задано';
-        const reliability = Number(c.reliability_score || c.avg_reliability || 0);
-        return `<article class="contractor-card">
-            <div class="contractor-card-head">
-                <div>
-                    <div class="contractor-title">${escapeHtml(c.name)}</div>
-                    <div class="contractor-meta">${escapeHtml(c.category || 'general')} · reliability ${reliability.toFixed(1)}</div>
-                </div>
-                ${c.is_preferred ? '<span class="wh-owner-badge">preferred</span>' : ''}
-            </div>
-            <div class="contractor-meta">${escapeHtml(contact)}</div>
-            <div class="contractor-note">${escapeHtml(c.ordering_notes || c.notes || c.price_note || '')}</div>
-            <div class="contractor-actions">
-                <button type="button" class="wh-mini-btn primary" onclick="openContractorOrderContext(${c.id})">Order context</button>
-                <button type="button" class="wh-mini-btn" onclick="openContractorForm(${c.id})">Редагувати</button>
-            </div>
-        </article>`;
-    }).join('');
-}
-
-function openContractorForm(id = null) {
-    if (!syncWarehouseLegacyActions(true).available) return;
-    const c = id ? warehouseContractors.find(x => String(x.id) === String(id)) : null;
-    document.getElementById('cf-id').value = c?.id || '';
-    document.getElementById('cf-name').value = c?.name || '';
-    document.getElementById('cf-category').value = c?.category || 'general';
-    document.getElementById('cf-phone').value = c?.phone || '';
-    document.getElementById('cf-telegram').value = c?.telegram_username || '';
-    document.getElementById('cf-channel').value = c?.preferred_channel || 'phone';
-    document.getElementById('cf-reliability').value = c?.reliability_score || c?.avg_reliability || 0;
-    document.getElementById('cf-intro').value = c?.intro_context || '';
-    document.getElementById('cf-first-template').value = c?.first_message_template || '';
-    document.getElementById('cf-repeat-template').value = c?.repeat_order_template || '';
-    document.getElementById('cf-notes').value = c?.ordering_notes || c?.notes || '';
-    document.getElementById('cf-preferred').checked = c?.is_preferred === true;
-    document.getElementById('contractorFormTitle').textContent = c ? 'Редагувати підрядника' : 'Новий підрядник';
-    document.getElementById('contractorFormModal').style.display = '';
-}
-
-function closeContractorForm() {
-    document.getElementById('contractorFormModal').style.display = 'none';
-}
-
-async function saveContractor() {
-    if (!syncWarehouseLegacyActions(true).available) return;
-    const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
-    const id = document.getElementById('cf-id')?.value;
-    const payload = {
-        name: document.getElementById('cf-name')?.value.trim(),
-        category: document.getElementById('cf-category')?.value || 'general',
-        phone: document.getElementById('cf-phone')?.value.trim() || null,
-        telegram_username: document.getElementById('cf-telegram')?.value.trim().replace(/^@/, '') || null,
-        preferredChannel: document.getElementById('cf-channel')?.value || 'phone',
-        reliabilityScore: parseFloat(document.getElementById('cf-reliability')?.value || '0') || 0,
-        introContext: document.getElementById('cf-intro')?.value.trim() || null,
-        firstMessageTemplate: document.getElementById('cf-first-template')?.value.trim() || null,
-        repeatOrderTemplate: document.getElementById('cf-repeat-template')?.value.trim() || null,
-        orderingNotes: document.getElementById('cf-notes')?.value.trim() || null,
-        notes: document.getElementById('cf-notes')?.value.trim() || null,
-        isPreferred: document.getElementById('cf-preferred')?.checked === true,
-        specialty: [document.getElementById('cf-category')?.value || 'general']
-    };
-    if (!payload.name) {
-        showNotification('Назва підрядника обовʼязкова', 'error');
-        return;
-    }
-    const result = id ? await apiUpdateContractor(id, payload) : await apiCreateContractor(payload);
-    if (context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
-    noteWarehouseLegacyFailure(result, context);
-    if (result?.success) {
-        showNotification('Підрядника збережено', 'success');
-        closeContractorForm();
-        await loadWarehouseContractors();
-    } else {
-        showNotification(result?.error || 'Помилка збереження підрядника', 'error');
-    }
 }
 
 async function openContractorOrderContext(contractorId, opts = {}) {
     const ctx = await apiGetContractorOrderContext(contractorId, opts);
     if (!ctx?.success) {
-        showNotification('Не вдалося завантажити order-context', 'error');
+        showNotification('Не вдалося підготувати повідомлення. Спробуйте ще раз.', 'error');
         return;
     }
-    document.getElementById('contractorContactTitle').textContent = `Підрядник: ${ctx.contractor.name}`;
+    document.getElementById('contractorContactTitle').textContent = `Написати: ${ctx.contractor.name}`;
     document.getElementById('contractorContactMeta').innerHTML = [
         ctx.contractor.phone ? `📞 ${escapeHtml(ctx.contractor.phone)}` : '',
         ctx.contractor.telegramUsername ? `Telegram: @${escapeHtml(ctx.contractor.telegramUsername)}` : '',
-        ctx.contractor.preferredChannel ? `Канал: ${escapeHtml(ctx.contractor.preferredChannel)}` : '',
+        ctx.contractor.preferredChannel ? `Краще через: ${escapeHtml({ phone: 'телефон', telegram: 'Telegram', mixed: 'будь-який спосіб' }[ctx.contractor.preferredChannel] || ctx.contractor.preferredChannel)}` : '',
         ctx.missingContact ? '<b style="color:#EF4444">Немає контакту</b>' : ''
     ].filter(Boolean).join(' · ');
     document.getElementById('contractorFirstMessageDraft').value = ctx.firstMessageDraft || '';
@@ -1492,7 +1396,7 @@ async function openProcItemContractorCard(procurementItemId) {
     const item = (currentProcDetail?.items || []).find(x => String(x.id) === String(procurementItemId));
     const contractorId = item?.contractorId || currentProcDetail?.contractorId;
     if (!contractorId) {
-        showNotification('Для цієї позиції не задано підрядника', 'error');
+        showNotification('Для цієї позиції не вибрано постачальника', 'error');
         return;
     }
     await openContractorOrderContext(contractorId, { procurementItemId });
@@ -1672,7 +1576,7 @@ function openProcForm(listId = null) {
     const pfContractor = document.getElementById('pf-contractor');
     if (pfContractor) pfContractor.value = '';
     document.getElementById('pf-notes').value = '';
-    document.getElementById('procFormTitle').textContent = 'Новий список закупок';
+    document.getElementById('procFormTitle').textContent = 'Нова закупівля';
 
     if (listId) {
         const list = procLists.find(l => l.id === listId);
@@ -1796,7 +1700,7 @@ function renderProcDetailItems(items) {
             ${item.targetLocationName ? `<span class="wh-owner-badge">${escapeHtml(item.targetLocationName)}</span>` : ''}
             ${item.contractorName ? `<span class="wh-owner-badge">${escapeHtml(item.contractorName)}</span>` : ''}
             ${priceFmt ? `<span>План ${priceFmt}</span>` : ''}
-            ${item.contractorId || currentProcDetail?.contractorId ? `<button class="wh-btn" onclick="openProcItemContractorCard(${item.id})" title="Контакт підрядника" style="width:28px;height:28px;font-size:12px;">🤝</button>` : ''}
+            ${item.contractorId || currentProcDetail?.contractorId ? `<button class="wh-btn" onclick="openProcItemContractorCard(${item.id})" title="Написати постачальнику" style="width:28px;height:28px;font-size:12px;">🤝</button>` : ''}
             ${manual ? '' : `<button class="wh-btn restock" onclick="receiveProcItem(${item.id})" title="Оприбуткувати" style="width:28px;height:28px;font-size:12px;">↧</button>`}
             <button class="wh-btn danger" onclick="removeProcItem(${currentProcListId}, ${item.id})" title="Видалити" style="width:28px;height:28px;font-size:12px;">✕</button>
             ${choice}

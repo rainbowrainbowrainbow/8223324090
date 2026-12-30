@@ -167,6 +167,10 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
 
     const made = {};
     await t.test('the switch is off after the migration: the same code still gives whole hryvnias', async () => {
+        // Another company may already count to the kopeck. It changes nothing here.
+        await call('PUT', '/api/loyalty/promos/exact', { enabled: true }, 200, 'dar');
+        const switches = await Promise.all(['dar', 'event_genix'].map(context => call('GET', '/api/loyalty/promos', undefined, 200, context)));
+        assert.deepEqual(switches.map(settings => settings.exactDiscounts), [true, false]);
         await createCode('OFF125', 12.5, 422);
         made.off = await book('P101', { promoCode: 'TEN' });
         assert.equal((await stored(made.off)).price, '91');

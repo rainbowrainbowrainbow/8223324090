@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const model = require('../js/dashboard-pages-model');
+const { arrange } = require('../js/dashboard-mosaic');
 const { DEFAULT_WIDGETS } = require('../config/roles');
 const { isKnownCard, mayOpenCard, startingPages } = require('../services/dashboardPages');
 const { classifyMigration } = require('../scripts/production-block-policy');
@@ -91,7 +92,8 @@ test('every role starts with cards it may open, and money only where it is allow
         assert.deepEqual(model.normalizePages(pages, { isKnownCard }), { pages, problems: [] }, role);
         assert.equal(pages[0].id, 'overview');
         for (const item of pages) {
-            assert.ok(item.cards.length > 1 && item.cards.length <= 9, `${role}: ${item.id} has ${item.cards.length}`);
+            assert.ok(item.cards.length > 1, `${role}: ${item.id} has ${item.cards.length}`);
+            assert.equal(arrange(item.cards, { columns: 6, rows: 4 }).length, 1, `${role}: ${item.id} fits one screen of a big monitor`);
             for (const card of item.cards) {
                 assert.equal(mayOpenCard(user, card.type), true, `${role}: ${card.type}`);
                 assert.ok(model.SIZES.includes(card.size), card.type);

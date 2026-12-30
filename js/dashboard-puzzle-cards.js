@@ -222,7 +222,8 @@
                 };
             }
         },
-        my_focus: { icon: 'task', about: 'Активні задачі, де виконавець ти', read: myTasks },
+        // The same tasks from another address: offered only to those who may not open `tasks`.
+        my_focus: { icon: 'task', about: 'Активні задачі, де виконавець ти', twin: 'tasks', read: myTasks },
         tasks: { icon: 'task', about: 'Активні задачі, де виконавець ти', read: myTasks },
         team_tasks: {
             icon: 'task', about: 'Активні й прострочені задачі команди',
@@ -507,6 +508,7 @@
 
     DW.compact = Object.freeze({
         about: type => CARDS[type]?.about || '',
+        twinOf: type => CARDS[type]?.twin || '',
         describe, forgetRefusals: () => refusals.clear(), kyivTime, load, read,
         types: () => Object.keys(CARDS)
     });

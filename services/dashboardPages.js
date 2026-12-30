@@ -12,6 +12,7 @@ const { canAccessDashboardWidget } = require('./dashboardWidgetAccess');
 const { canReadStaffSchedule } = require('./parkStaffScheduleAccess');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { normalizePages } = require('../js/dashboard-pages-model');
+const { arrange } = require('../js/dashboard-mosaic');
 
 const KEEP_REVISIONS = 30;
 const KEEP_ASIDE = 5;
@@ -22,22 +23,22 @@ const CARD_TYPES = new Set(DASHBOARD_WIDGET_REGISTRY.filter(entry => !entry.reti
 const isKnownCard = type => CARD_TYPES.has(type);
 
 // --- What a person starts with. The lists are ordered: what the person may not see is skipped and the rest moves up,
-// `a|b` is the first card of the two that opens. ---
+// `a:m|b:l` is the first card of the two that opens. A page ends where one screen of a big monitor is full. ---
 
-const list = text => text.split(' ').map(item => {
-    const [types, size] = item.split(':');
-    return types.split('|').map(type => ({ type, size }));
-});
+const list = text => text.split(' ').map(item => item.split('|').map(card => {
+    const [type, size] = card.split(':');
+    return { type, size };
+}));
 const START = Object.freeze({
     // For those who watch over the whole day…
-    leader: list('exceptions:l nearest_event:m leads_new:s tasks:s day_timeline:x finance_today|bookings_today:l director_pnl:m '
-        + 'attendance_today:s team_tasks:s team_online:s my_schedule:m afisha_today:m weather:m'),
+    leader: list('exceptions:l nearest_event:m leads_new:s tasks:s day_timeline:x finance_today:m|bookings_today:l director_pnl:m '
+        + 'attendance_today:s team_tasks:s staff_today:s team_online:s my_schedule:m afisha_today:m weather:m hr_overview:m'),
     // …and for those who watch over their own work.
     worker: list('nearest_event:l my_schedule:m bookings_today:m day_timeline:x tasks:l afisha_today:m weather:m'),
     team: list('attendance_today:l staff_today:x team_tasks:l team_online:m hr_overview:m my_schedule:m bookings_today:s event_risk_summary:s'),
-    business: list('director_pnl:x funnel:l finance_today:l leads_new:l bookings_today:m event_risk_summary:m')
+    business: list('director_pnl:m finance_today:m reports_today:m funnel:l leads_new:l bookings_today:l currency:m event_risk_summary:m')
 });
-const START_CARDS = 9;
+const BIG_SCREEN = Object.freeze({ columns: 6, rows: 4 });
 // A page of its own needs at least two cards about its subject.
 const SUBJECT = Object.freeze({
     team: ['attendance_today', 'staff_today', 'team_tasks', 'team_online', 'hr_overview'],
@@ -54,7 +55,8 @@ const isKeptIn = (business, type) => type !== 'attendance_today' || business ===
 
 function startingPages(user, business = DEFAULT_BUSINESS_CONTEXT) {
     const opens = ({ type }) => isKnownCard(type) && isKeptIn(business, type) && mayOpenCard(user, type);
-    const open = items => items.map(choice => choice.find(opens)).filter(Boolean).slice(0, START_CARDS);
+    const open = items => items.map(choice => choice.find(opens)).filter(Boolean)
+        .reduce((page, card) => (arrange([...page, card], BIG_SCREEN).length > 1 ? page : [...page, card]), []);
     const overview = { id: 'overview', cards: open(mayOpenCard(user, 'exceptions') ? START.leader : START.worker) };
     const subjects = ['team', 'business'].map(id => ({ id, cards: open(START[id]) }))
         .filter(page => page.cards.filter(card => SUBJECT[page.id].includes(card.type)).length > 1);

@@ -23,7 +23,7 @@
      * a tablet, two or three on a phone held upright and two on a phone held sideways.
      */
     function gridFor(width, height) {
-        const columns = width >= 940 ? 6 : width >= 560 ? 4 : 2;
+        const columns = width >= 940 ? 6 : width >= 520 ? 4 : 2;
         const most = columns === 2 ? 3 : 2;
         const cards = Math.floor((height + GAP) / (2 * (CELL_HEIGHT + GAP)));
         return { columns, rows: 2 * Math.max(1, Math.min(most, cards)) };

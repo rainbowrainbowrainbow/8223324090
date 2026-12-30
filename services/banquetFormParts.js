@@ -156,6 +156,8 @@ async function quoteShownTickets(booking, row, shown, quote) {
 
 const day = value => clean(value).slice(0, 10);
 const statusOf = booking => clean(booking.status).toLowerCase() || 'confirmed';
+// The form shows one status for a whole party: a booking that had the status of the party takes the new one.
+const followedStatus = (row, { from, to }) => (statusOf(row) === statusOf(from) ? statusOf(to) : statusOf(row));
 const sameRoom = (row, place) => (clean(row.room_resource_id) && clean(place.roomResourceId)
     ? clean(row.room_resource_id) === clean(place.roomResourceId)
     : clean(row.room) === clean(place.room));
@@ -174,7 +176,7 @@ function followBanquet(row, { from, to, status = null } = {}) {
         patch.roomResourceId = to.roomResourceId || null;
     }
     if (!row.customer_id && to.customerId) patch.customerId = to.customerId;
-    const next = status || (statusOf(row) === statusOf(from) ? statusOf(to) : statusOf(row));
+    const next = status || followedStatus(row, { from, to });
     if (next !== statusOf(row)) patch.status = next;
     return { patch };
 }
@@ -182,6 +184,7 @@ function followBanquet(row, { from, to, status = null } = {}) {
 module.exports = {
     carriesKitchen,
     followBanquet,
+    followedStatus,
     hasProgramme,
     hiddenParts,
     hiddenProgrammeSnapshot,

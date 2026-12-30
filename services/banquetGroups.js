@@ -36,6 +36,7 @@ const { sanitizeOffer, syncOffer } = require('./bookingPromotion');
 const { applyEffectiveBookingPrice } = require('./productPricing');
 const {
     followBanquet,
+    followedStatus,
     hiddenParts,
     hiddenProgrammeSnapshot,
     isWholeForm,
@@ -4080,6 +4081,7 @@ async function updateBanquetBookingSet({
         const packageOwnerBooking = primaryOwnsPackage || ownerIsKept
             ? primaryBooking
             : normalizeBookingSetRoot(packageOwner.row, {
+                status: followedStatus(packageOwner.row, banquetMove),
                 ...ownerPatch,
                 date: primaryBooking.date,
                 room: primaryBooking.room,

@@ -27,6 +27,8 @@ const PROGRAMME_FIELDS = ['lineId', 'lineName', 'resourceId', 'resourceType', 'p
     'pinataFillerNumber', 'pinataFiller', 'clientPinataServicePrice', 'clientPinataServiceNote', 'costume', 'kidsCount'];
 const SHARED_FIELDS = ['id', 'date', 'time', 'room', 'roomResourceId', 'roomResourceType', 'status', 'customerId', 'updatedAt'];
 const EMPTIED_FIELDS = ['notes', 'groupName', 'paymentMethod'];
+const PROGRAMME_CARD = { card: 'programme', kitchenSection: true };
+const KITCHEN_CARD = { card: 'kitchen', kitchenSection: true };
 
 const PARTIES = {
     'a programme, its kitchen apart': { first: 'programme' },
@@ -102,8 +104,16 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
     };
     const banquetOf = async id => ok(await api('GET', `/api/banquets/by-booking/${id}`));
 
+    // An order with tickets is answered with the count of the server; the site repeats the request with that count.
+    async function create(path, body, booking = body) {
+        const answer = await api('POST', path, body);
+        if (answer.status !== 409 || !answer.data?.details?.quote) return ok(answer);
+        booking.ticketQuote = answer.data.details.quote;
+        return ok(await api('POST', path, body));
+    }
+
     // Made by the same requests that the site makes.
-    async function party({ first, second = false }, { place, programmeFields = {}, kitchenFields = {} } = {}) {
+    async function party({ first, second = false }, { place, programmeFields = {}, kitchenFields = {}, secondFields = {} } = {}) {
         place ||= await freshDay();
         const banquetContext = { mode: 'new', guestArrivalTime: '12:00' };
         const [host, otherHost] = place.hosts;
@@ -114,7 +124,7 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
             ids[key] = (data.booking || data.activityBooking).id;
         };
         if (first === 'kitchen') {
-            ids.kitchen = ok(await api('POST', '/api/bookings', kitchenOrder(place, { banquetContext, ...kitchenFields }))).booking.id;
+            ids.kitchen = (await create('/api/bookings', kitchenOrder(place, { banquetContext, ...kitchenFields }))).booking.id;
             await add('programme', ids.kitchen, programme(place, animation, host, '12:00', programmeFields));
         } else {
             const both = first === 'both';
@@ -124,12 +134,13 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
                     extraData: { bookingPackage: packageOf(KITCHEN, base), bookingWorkspace: workspace('event_kitchen', COMMENTS) } } : {}), ...programmeFields
             }))).booking.id;
             if (!both) {
-                const data = ok(await api('POST', '/api/banquets/from-source/member-booking',
-                    { sourceBookingId: ids.programme, booking: kitchenOrder(place, kitchenFields), role: 'kitchen', banquetContext }));
+                const booking = kitchenOrder(place, kitchenFields);
+                const data = await create('/api/banquets/from-source/member-booking',
+                    { sourceBookingId: ids.programme, booking, role: 'kitchen', banquetContext }, booking);
                 ids.kitchen = (data.booking || data.memberBooking).id;
             }
         }
-        if (second) await add('second', ids.programme, programme(place, workshop, otherHost, '15:30'));
+        if (second) await add('second', ids.programme, programme(place, workshop, otherHost, '15:30', secondFields));
         return { ...place, ids };
     }
 
@@ -148,13 +159,15 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
             [Object.values(ids)])).rows;
         return all;
     };
+    // The old form kept one comment for a whole party and put it into the main booking.
+    const silent = party => Object.fromEntries(Object.entries(party).map(([key, booking]) => [key, key === 'money' ? booking : { ...booking, comments: 0 }]));
     const detail = async id => ok(await api('GET', `/api/bookings/detail/${id}`)).booking;
     const pick = (booking, keys) => Object.fromEntries(keys.map(key => [key, booking[key] ?? null]));
     const save = (group, body) => api('PUT', `/api/banquets/${group.id}/booking-set`,
         { primaryBookingId: group.primaryBookingId, activities: [], expectedGroupUpdatedAt: group.updatedAt, businessContext: CONTEXT, ...body });
 
     /** The whole banquet as the form of 0.86.70 sent it: a hidden kitchen empty, a hidden programme as a request of half an hour. */
-    async function oldTab({ ids }, { card, kitchenSection }, typed) {
+    async function oldTab({ ids }, { card, kitchenSection }, typed, edit = () => {}) {
         const { group } = await banquetOf(ids.programme);
         const rooms = card === 'kitchen';
         const shown = rooms && kitchenSection;
@@ -171,20 +184,25 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
         const visibleKitchen = shown ? KITCHEN : EMPTY_KITCHEN;
         if (kitchen && kitchen.id !== primary.id) {
             const hiddenProgramme = { ...SERVICE_LINE, programId: null, programCode: kitchenSection ? 'KITCHEN' : 'LEAD', label: kitchenSection ? 'Кухня' : 'Заявка',
-                programName: customer.name, category: 'custom', duration: 30, price: 0, hosts: 0, kidsCount: 20,
+                programName: customer.name, category: 'custom', duration: 30, price: 0, hosts: 0, kidsCount: 20, costume: null,
+                secondAnimator: null, secondAnimatorLineId: null, secondAnimatorLineName: null,
                 ...(kitchenSection ? { menuWorkflow: { mode: 'preorder' } } : {}) };
-            return save(group, {
+            const body = {
                 primaryPatch: { ...whole(primary), ...(rooms ? hiddenProgramme : {}), extraData: primary.extraData },
                 packageOwnerBookingId: kitchen.id,
                 packageOwnerPatch: { ...pick(kitchen, ['date', 'room', 'roomResourceId', 'customerId']), kidsCount: rooms ? 20 : 15, programBasePrice: 0,
                     ...visibleKitchen, extraData: { bookingPackage: packageOf(visibleKitchen) } },
                 activities
-            });
+            };
+            edit(body, body.packageOwnerPatch);
+            return save(group, body);
         }
         const base = rooms ? 0 : priceOf(animation);
         const scenario = shown ? 'kitchen_only' : rooms ? 'lead_only' : 'event';
-        return save(group, { activities, primaryPatch: { ...whole(primary), programBasePrice: base, ...visibleKitchen,
-            extraData: { bookingPackage: packageOf(visibleKitchen, base), bookingWorkspace: workspace(scenario, comments) } } });
+        const body = { activities, primaryPatch: { ...whole(primary), programBasePrice: base, ...visibleKitchen,
+            extraData: { bookingPackage: packageOf(visibleKitchen, base), bookingWorkspace: workspace(scenario, comments) } } };
+        edit(body, body.primaryPatch);
+        return save(group, body);
     }
 
     /** The current form: only what was on the screen, and the names of those parts. `edit` changes the request like a person. */
@@ -223,7 +241,7 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
         } else if (programmeInPrimary) {
             body.primaryPatch.extraData.bookingWorkspace = bookingWorkspace;
         }
-        await edit(body, kitchenPatch);
+        edit(body, kitchenPatch);
         return save(group, body);
     }
 
@@ -235,13 +253,7 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
                 const event = await party(structure);
                 const before = await state(event.ids);
                 ok(await oldTab(event, view, 'Нова примітка'));
-                const after = await state(event.ids);
-                for (const key of Object.keys(before)) {
-                    // The old form did send a new comment when the booking that it showed holds the whole party.
-                    if (after[key].comments) delete after[key].comments;
-                    if (before[key].comments) delete before[key].comments;
-                    assert.deepEqual(after[key], before[key], key);
-                }
+                assert.deepEqual(silent(await state(event.ids)), silent(before));
             });
             await t.test(`${name}; ${where}: the current form changes only the comment`, async () => {
                 const event = await party(structure);
@@ -254,4 +266,164 @@ test('a save of a party keeps what its form did not show', { skip: !enabled }, a
             });
         }
     }
+
+    // ---------- What a person really changes still changes, and only that ----------
+    const forms = { 'the current form': currentForm, 'an open old tab': oldTab };
+    for (const first of ['programme', 'kitchen']) {
+        for (const [name, form] of Object.entries(forms)) {
+            await t.test(`${first} first: ${name} removes the second programme`, async () => {
+                const event = await party({ first, second: true });
+                const before = await state(event.ids);
+                ok(await form(event, PROGRAMME_CARD, COMMENTS.activity, body => {
+                    body.activities = body.activities.filter(item => item.bookingId !== event.ids.second);
+                    if (body.removedActivityIds) body.removedActivityIds = [event.ids.second];
+                }));
+                const after = await state(event.ids);
+                assert.equal(after.second.status, 'cancelled');
+                for (const party of [before, after]) for (const key of ['second', 'money']) delete party[key];
+                assert.deepEqual(silent(after), silent(before));
+            });
+            await t.test(`${first} first: ${name} removes the whole menu and changes the guests`, async () => {
+                const event = await party({ first });
+                const before = await state(event.ids);
+                const entry = (before.kitchen.price - 1380) / 20;
+                ok(await form(event, KITCHEN_CARD, COMMENTS.kitchen, (_body, kitchen) => {
+                    const emptied = { ...KITCHEN, menuPositions: [], banquetMenu: null, banquetGuests: 25, banquetAdults: 7, banquetTables: 3 };
+                    Object.assign(kitchen, emptied, { kidsCount: 25 });
+                    kitchen.extraData.bookingPackage = packageOf(emptied);
+                }));
+                Object.assign(before.kitchen, { menu: [], banquet_menu: null, banquet_guests: 25, banquet_adults: 7, banquet_tables: 3, kids_count: 25, price: entry * 25 });
+                before.money.find(item => item.booking_id === event.ids.kitchen).amount = entry * 25;
+                assert.deepEqual(silent(await state(event.ids)), silent(before));
+            });
+        }
+    }
+
+    await t.test('a programme in one booking with the kitchen: children, costume and time change, the menu and the guests stay', async () => {
+        const event = await party({ first: 'both', second: true });
+        const before = await state(event.ids);
+        ok(await currentForm(event, PROGRAMME_CARD, COMMENTS.activity, body => {
+            Object.assign(body.primaryPatch, { kidsCount: 18, costume: 'Супергерой', time: '12:30' });
+            Object.assign(body.activities[0], { kidsCount: 18, price: 18 * Number(workshop.price) });
+        }));
+        Object.assign(before.programme, { kids_count: 18, costume: 'Супергерой', time: '12:30' });
+        const price = 18 * Number(workshop.price);
+        Object.assign(before.second, { kids_count: 18, price });
+        before.money.find(item => item.booking_id === event.ids.second).amount = price;
+        assert.deepEqual(await state(event.ids), before);
+    });
+
+    for (const [name, structure] of Object.entries(PARTIES)) {
+        for (const view of structure.first === 'both' ? [PROGRAMME_CARD] : [PROGRAMME_CARD, KITCHEN_CARD]) {
+            await t.test(`${name}; ${view.card} card: another day and room move the whole party, a room of its own stays`, async () => {
+                const place = await freshDay();
+                const next = await freshDay();
+                for (const host of place.hosts) {
+                    await db.query("INSERT INTO lines_by_date (business_context, date, line_id, name, color, from_sheet) VALUES ($1, $2, $3, $4, '#008060', false)",
+                        [CONTEXT, next.date, host.id, host.name]);
+                }
+                const event = await party(structure, { place, secondFields: { room: place.otherRoom.name, roomResourceId: place.otherRoom.id } });
+                const before = await state(event.ids);
+                ok(await currentForm(event, view, view.card === 'kitchen' ? COMMENTS.kitchen : COMMENTS.activity, (body, kitchen) => {
+                    for (const patch of new Set([body.primaryPatch, kitchen].filter(Boolean))) {
+                        Object.assign(patch, { date: next.date, room: next.room.name, roomResourceId: next.room.id });
+                    }
+                }));
+                const after = await state(event.ids);
+                for (const key of Object.keys(event.ids)) {
+                    const moved = { date: next.date, ...(key === 'second' ? {} : { room: next.room.name, room_resource_id: next.room.id }) };
+                    // The kitchen form counts the entry again by the new day; the programme form leaves the agreed sum.
+                    if (key === 'kitchen' && view.card === 'kitchen') moved.price = after[key].price;
+                    assert.deepEqual(after[key], { ...before[key], ...moved }, key);
+                }
+            });
+        }
+    }
+
+    for (const [name, form] of Object.entries(forms)) {
+        await t.test(`${name}: tickets of the hidden kitchen stay, and a move that would recount them is refused`, async () => {
+            const ticketQuantities = [{ code: 'birthday_child', quantity: 1 }];
+            for (const first of ['programme', 'kitchen']) {
+                const place = await freshDay();
+                const { quote } = ok(await api('POST', '/api/bookings/ticket-quote',
+                    { date: place.date, roomResourceId: place.room.id, banquetGuests: 20, banquetAdults: 6, ticketQuantities }));
+                const event = await party({ first }, { place, kitchenFields: { ticketQuantities, ticketQuote: quote } });
+                const before = await state(event.ids);
+                assert.ok(before.kitchen.tickets.length, 'the kitchen has tickets');
+                ok(await form(event, PROGRAMME_CARD, COMMENTS.activity));
+                assert.deepEqual(silent(await state(event.ids)), silent(before));
+                const moved = await form(event, PROGRAMME_CARD, COMMENTS.activity, body => Object.assign(body.primaryPatch, { date: '2099-12-01' }));
+                assert.equal(moved.status, 409, `${moved.data?.code}`);
+                assert.equal(moved.data.code, 'TICKET_FULL_EDIT_REQUIRED');
+                assert.deepEqual(silent(await state(event.ids)), silent(before));
+            }
+        });
+    }
+
+    await t.test('a discount is counted from the whole booking, also when its kitchen is not on the screen', async () => {
+        const code = `QA${suffix.slice(0, 6).toUpperCase()}`;
+        await db.query("INSERT INTO discount_codes (code, name, type, value, category, is_active, min_order) VALUES ($1, 'QA', 'percent', 10, 'animation', true, 0)", [code]);
+        const event = await party({ first: 'both' }, { programmeFields: { promoCode: code } });
+        const before = await state(event.ids);
+        assert.ok(before.programme.discount_amount > 0 && before.programme.original_price > before.programme.price);
+        for (const form of Object.values(forms)) {
+            ok(await form(event, PROGRAMME_CARD, COMMENTS.activity));
+            assert.deepEqual(silent(await state(event.ids)), silent(before));
+        }
+    });
+
+    await t.test('a second host stays when the kitchen is saved and moves with the programme', async () => {
+        const place = await freshDay();
+        const second = place.hosts[2];
+        const event = await party({ first: 'programme' }, { place,
+            programmeFields: { hosts: 2, secondAnimator: second.name, secondAnimatorLineId: second.id, secondAnimatorLineName: second.name } });
+        const { rows: [linked] } = await db.query('SELECT id FROM bookings WHERE linked_to = $1', [event.ids.programme]);
+        event.ids.linked = linked.id;
+        const before = await state(event.ids);
+        assert.equal(before.linked.line_id, second.id);
+        for (const form of Object.values(forms)) {
+            for (const kitchenSection of [true, false]) {
+                ok(await form(event, { card: 'kitchen', kitchenSection }, COMMENTS.kitchen));
+                assert.deepEqual(silent(await state(event.ids)), silent(before));
+            }
+        }
+        ok(await currentForm(event, PROGRAMME_CARD, COMMENTS.activity, body => Object.assign(body.primaryPatch, { time: '12:30' })));
+        for (const key of ['programme', 'linked']) before[key].time = '12:30';
+        assert.deepEqual(silent(await state(event.ids)), silent(before));
+    });
+
+    await t.test('a changed status of one card is the status of the whole party', async () => {
+        for (const structure of [{ first: 'programme', second: true }, { first: 'kitchen', second: true }]) {
+            for (const view of [PROGRAMME_CARD, KITCHEN_CARD]) {
+                const event = await party(structure);
+                const before = await state(event.ids);
+                ok(await currentForm(event, view, view.card === 'kitchen' ? COMMENTS.kitchen : COMMENTS.activity,
+                    body => { body.primaryPatch.status = 'preliminary'; }));
+                const after = await state(event.ids);
+                for (const key of Object.keys(event.ids)) assert.deepEqual(after[key], { ...before[key], status: 'preliminary' }, key);
+            }
+        }
+    });
+
+    await t.test('one booking with both parts and no banquet keeps its kitchen in both forms', async () => {
+        for (const name of Object.keys(forms)) {
+            const place = await freshDay();
+            const base = priceOf(animation);
+            const { booking: { id } } = ok(await api('POST', '/api/bookings', programme(place, animation, place.hosts[0], '12:00', {
+                price: base + 1380, programBasePrice: base, ...KITCHEN,
+                extraData: { bookingPackage: packageOf(KITCHEN, base), bookingWorkspace: workspace('event_kitchen', COMMENTS) } })));
+            const before = await state({ id });
+            const booking = await detail(id);
+            const fields = pick(booking, [...SHARED_FIELDS, ...PROGRAMME_FIELDS]);
+            const typed = { ...COMMENTS, activity: 'Нова примітка' };
+            const old = { ...EMPTY_KITCHEN, notes: null, groupName: null, paymentMethod: null, deposit: null, banquetDeposit: null,
+                extraData: { bookingPackage: packageOf(EMPTY_KITCHEN, base), bookingWorkspace: workspace('event', { ...typed, kitchen: null }) } };
+            const current = { shownParts: { programme: true, kitchen: false, comment: 'activity' },
+                extraData: { bookingWorkspace: { ...booking.extraData.bookingWorkspace, comments: typed } } };
+            ok(await api('PUT', `/api/bookings/${id}`, { ...fields, price: base, programBasePrice: base, updatedAtVersion: booking.updatedAtVersion,
+                businessContext: CONTEXT, ...(name === 'the current form' ? current : old) }));
+            before.id.comments.activity = 'Нова примітка';
+            assert.deepEqual(await state({ id }), before, name);
+        }
+    });
 });

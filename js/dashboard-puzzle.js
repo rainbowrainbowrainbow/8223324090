@@ -247,7 +247,9 @@ const DashboardPuzzle = (() => {
             resized();
             drawNotice();
         });
-        new ResizeObserver(resized).observe(part('screens'));
+        // In the next frame: a size changed inside the observer itself is an error of the page in Safari.
+        new ResizeObserver(() => requestAnimationFrame(resized)).observe(part('screens'));
+        document.fonts?.addEventListener?.('loadingdone', resized); // the words were measured in the font of the device
     }
 
     function resized() {
@@ -346,8 +348,25 @@ const DashboardPuzzle = (() => {
         if (put(piece.firstElementChild, headMarkup(type, page, shape, answer) + bodyMarkup(type, page, shape, answer))) fit(piece);
     }
 
-    /** Whole words and whole rows only: a narrow block says its time or nothing, rows without a place are counted by the title. */
+    const isCut = words => words.scrollHeight > words.clientHeight + 2 || words.scrollWidth > words.clientWidth + 1;
+
+    /** Whole words and whole rows only. Where a word does not fit, the piece gets the tight look: smaller letters, a note under its row. */
     function fit(piece) {
+        const number = piece.querySelector('.pz-number b');
+        if (number) {
+            number.style.fontSize = '';
+            const part = number.clientWidth / number.scrollWidth;
+            if (part < 1) number.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(number).fontSize) * part)}px`;
+        }
+        piece.classList.remove('is-tight');
+        fitRows(piece);
+        if (![...piece.querySelectorAll('.pz-title, .pz-row-title, .pz-number span')].some(isCut)) return;
+        piece.classList.add('is-tight');
+        fitRows(piece);
+    }
+
+    /** A narrow block says its time or nothing, rows without a place are counted by the title. */
+    function fitRows(piece) {
         for (const words of piece.querySelectorAll('.pz-lines i > span')) {
             for (const text of [words.dataset.name, words.dataset.time, '']) {
                 words.textContent = text;
@@ -360,8 +379,10 @@ const DashboardPuzzle = (() => {
         const look = getComputedStyle(box);
         const side = Number(look.getPropertyValue('--pz-side')) || 1;
         const room = Math.floor((box.getBoundingClientRect().height + 0.5) / parseFloat(look.getPropertyValue('--pz-line')));
-        const lines = Math.max(piece.dataset.shape === 'm' ? 0 : 1, room) * side;
-        [...box.children].forEach((row, place) => { row.hidden = place >= lines; });
+        const keep = count => [...box.children].forEach((row, place) => { row.hidden = place >= count; });
+        let lines = Math.max(piece.dataset.shape === 'm' ? 0 : 1, room) * side;
+        keep(lines);
+        while (lines > side && box.scrollHeight > box.clientHeight + 1) keep(lines -= side); // a row may be higher than the lowest one
         const rest = lines && box.dataset.total ? box.dataset.total - Math.min(lines, box.children.length) : 0;
         more.hidden = rest < 1;
         more.textContent = `ще ${rest}`;
@@ -425,7 +446,7 @@ const DashboardPuzzle = (() => {
     function bodyMarkup(type, page, shape, { state: answered, model }) {
         if (answered !== 'ready') return messageMarkup(answered, type, `${page}:${type}`, shape);
         const [small, line, wide] = [shape === 's', shape === 'm', shape === 'x'];
-        const numberWith = (words, tone, brief) => `<p class="pz-number${brief ? ' has-brief' : ''}"><b style="--pz-length:${model.value.length}">${esc(model.value)}</b><span${tone ? ` class="is-${tone}"` : ''}>${esc(words)}</span>${brief ? `<small>${esc(brief)}</small>` : ''}</p>`;
+        const numberWith = (words, tone, brief) => `<p class="pz-number${brief ? ' has-brief' : ''}"><b>${esc(model.value)}</b><span${tone ? ` class="is-${tone}"` : ''}>${esc(words)}</span>${brief ? `<small>${esc(brief)}</small>` : ''}</p>`;
         if (model.empty) return small ? numberWith('поки немає') : `<div class="pz-message is-empty">${icon('check', 24)}<span>${esc(model.empty)}</span></div>`;
         const number = numberWith((small && model.brief) || model.caption, model.tone, line && model.brief);
         if (small) return number;

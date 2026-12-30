@@ -160,6 +160,7 @@ body.dark-mode .sup-dialog {
 .sup-price .sup-sub { display: block; }
 .sup-quote { padding-left: 12px; border-left: 3px solid var(--std-line); white-space: pre-line; overflow-wrap: anywhere; }
 #needFormSource { margin-bottom: 14px; }
+#needFormSource .sup-sub { display: block; margin-top: 4px; }
 .sup-empty { color: var(--std-muted); }
 
 .sup-link {

@@ -381,7 +381,8 @@
         el('needFormTitle').textContent = known ? 'Змінити потребу' : 'Нова потреба';
         el('needFormSource').hidden = !source?.text;
         el('needFormSource').innerHTML = !source?.text ? '' : esc(source.text) + (source.written || []).map(other =>
-            `<br><button type="button" class="sup-link" data-open-need="${other.id}">Уже записано: ${esc(other.title)}</button>`).join('');
+            `<br><button type="button" class="sup-link" data-open-need="${other.id}">Уже записано: ${esc(other.title)}</button>`).join('') +
+            (source.kind === 'chat' ? '<span class="sup-sub">Назву й стан побачать усі в цьому чаті. Сум і постачальника там не буде.</span>' : '');
         el('nf-reported').value = known?.reportedQuantity ?? reportedQuantity;
         picker.set(null);
         syncForm();

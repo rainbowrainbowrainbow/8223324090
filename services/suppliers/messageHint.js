@@ -7,11 +7,13 @@
 const { ofPark } = require('./parkWarehouse');
 
 const LEFT = '(?:за)?лиши\\p{L}*|(?:з|за)?остал\\p{L}*';
-const COUNT = '(?<![\\d.,])(\\d{1,6})(?![\\d%]|[.,:]\\d)';
+// With one of these after it a number is money, a day, a time or the beginning of a longer number.
+const OTHER_UNIT = '(?:грн|гривень|гривн[іяю]|uah|тис|тисяч\\p{L}*|(?:січ|берез|квіт|трав|черв|лип|серп|верес|жовт|груд)ня|лютого|листопада|числа|дн\\p{L}*|день|тиж\\p{L}*|годин\\p{L}*|хвилин\\p{L}*|місяц\\p{L}*)(?!\\p{L})';
+const COUNT = `(?<![\\d.,]|\\d\\s)(\\d{1,6})(?!\\d|[.,:]\\d|\\s*(?:[\\d%₴]|${OTHER_UNIT}))`;
 const AFTER = new RegExp(`(?:${LEFT})([^\\d.,;!?\\n]{0,30})${COUNT}`, 'iu');
 const BEFORE = new RegExp(`(\\p{L}*\\s*)${COUNT}[^\\d.,;!?\\n]{0,15}(?:${LEFT})`, 'iu');
-// «лишилось докупити 200», «замовте 40, лишилось мало», «лишилось до 14»: another number.
-const OTHER = /куп|замов|треб|потріб|взяти|(?:^|\s)до\s*$/iu;
+// «лишилось докупити 200», «замовте 40, лишилось мало», «лишилось до 14», «лишилось на 40 дітей»: another number.
+const OTHER = /куп|замов|треб|потріб|взяти|(?:^|\s)(?:до|на|по)\s*$/iu;
 
 /** The count that the message calls the rest. Any other number is not guessed about. */
 function leftIn(text) {
@@ -22,11 +24,15 @@ function leftIn(text) {
     return null;
 }
 
+// What the chat itself writes when a photo, a video or a voice message comes without words: it names no item.
+const STAND_IN = /^(?:📷\s*(?:\d+\s+)?фото|🎬\s*відео|голосове повідомлення \(\d+ с\))$/iu;
+
 const MAX_WORDS = 40;
 /** «капців» and «Капці» have one beginning. Short words («шт», «пар») say nothing about the item. */
 const beginning = word => word.slice(0, Math.max(4, word.length - 2));
 
 function wordsOf(text) {
+    if (STAND_IN.test(String(text || '').trim())) return [];
     const words = String(text || '').toLowerCase().match(/[\p{L}’'ʼ-]{4,}/gu) || [];
     return [...new Set(words)].slice(0, MAX_WORDS);
 }

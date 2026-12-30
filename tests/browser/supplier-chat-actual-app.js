@@ -58,7 +58,7 @@ async function fromWordsToNeed(h, { stock }) {
     await manager.locator('#needBody [data-need-retry]').waitFor();
     await manager.locator('#needBody [data-need-retry]').click();
     await manager.locator('#needFormDialog[open] #nf-facts', { hasText: 'На складі 12 пар' }).waitFor();
-    assert.match(await words(manager.locator('#needFormSource')), /чат «.+»: Закінчуються капці, залишилось 100 шт/);
+    assert.match(await words(manager.locator('#needFormSource')), /чат «.+»: Закінчуються капці, залишилось 100 шт Назву й стан побачать усі в цьому чаті/);
     assert.match(await words(manager.locator('#nf-stock .sup-picked')), /Капці одноразові 25–30 см/);
     assert.deepEqual([await manager.locator('#nf-reported').inputValue(), await manager.locator('#nf-quantity').inputValue()], ['100', '38']);
     await manager.locator('#nf-quantity').fill('40');
@@ -234,11 +234,14 @@ async function photoWithoutWords(h, { stock }) {
     const { actor, shot, fits, pass, one, api } = h;
     const said = Number((await api(actor('reception'), 'POST', `/api/chat/channels/${h.general.id}/messages`, { content: '📷 Фото' })).data.id);
     await one('UPDATE chat_messages SET metadata = $2 WHERE id = $1 RETURNING id', [said, { file: { type: 'image', url: '/images/empty-state.png', name: 'polytsia.png' } }]);
+    await one("INSERT INTO warehouse_stock (name, quantity, unit, location_id) SELECT 'Фотопапір A4', 3, 'пачка', location_id FROM warehouse_stock WHERE id = $1 RETURNING id", [stock.id]);
     const reception = await chatOf(h, actor('reception'), 'phone');
     const manager = await chatOf(h, actor('manager'), 'desktop');
     await message(manager, said).locator('.chat-attached-image').click({ button: 'right' });
     await manager.locator('#chatContextMenu [data-action="purchase-need"]').click();
     await manager.locator('#needFormDialog[open] #needFormSource', { hasText: 'Фото' }).waitFor();
+    assert.deepEqual((await api(actor('manager'), 'GET', '/api/procurement/needs/message/' + said)).data.hint, { reportedQuantity: null, stockItem: null, search: '' }, 'the word «Фото» is written by the chat, it is not about photo paper');
+    assert.equal(await manager.locator('#nf-stock .sup-picked').isVisible(), false);
     await manager.context().close();
     assert.equal((await api(actor('manager'), 'POST', '/api/procurement/needs', { stockItemId: stock.id, quantity: 10, source: { kind: 'chat', messageId: said } })).status, 201);
     for (const reload of [false, true]) {

@@ -39,7 +39,7 @@ const turned = page => page.waitForFunction(() => {
 });
 const saved = crm => Object.fromEntries((crm.sets[0]?.pages || []).map(page => [page.id, page.cards.map(item => item.type)]));
 const until = async (what, check) => {
-    for (let attempt = 0; attempt < 100; attempt += 1) {
+    for (let attempt = 0; attempt < 300; attempt += 1) { // as long as a step of the page itself
         if (await check()) return;
         await new Promise(resolve => { setTimeout(resolve, 50); });
     }
@@ -191,22 +191,33 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
         });
 
         test('while the server compares the set, the page neither complains nor rearranges itself', async t => {
-            const { page, crm } = await open(t, { gadget: 'phone' });
-            await page.route('**/api/dashboard/pages', async route => { await new Promise(resolve => { setTimeout(resolve, 400); }); await route.fallback(); });
+            const crm = createCrm({ role: 'creator' });
+            crm.save([{ id: 'overview', name: '', cards: ALL_CARDS.map(type => ({ type, size: 'm' })) }]);
+            const { page } = await open(t, { gadget: 'phone', crm });
+            let answer;
+            const silence = new Promise(resolve => { answer = resolve; });
+            await page.route(/\/api\/(dashboard|hr|bookings|afisha)\//, async route => { await silence; await route.fallback(); });
             await page.addInitScript(() => {
-                window.seen = new Set();
+                window.seen = []; // what every frame with screens has shown
                 const look = () => {
                     const box = document.querySelector('.pz-screens');
-                    if (box?.children.length) window.seen.add(`${box.children.length} screens ${document.querySelector('.pz-notice').innerText}`.trim());
+                    if (box?.children.length) window.seen.push(`${box.children.length} screens ${document.querySelector('.pz-notice').innerText}`.trim());
                     requestAnimationFrame(look);
                 };
                 requestAnimationFrame(look);
             });
+            // Counted in frames, not in milliseconds: a loaded engine may draw the first one late.
+            const tenMoreFrames = async () => { const count = await page.evaluate(() => window.seen.length); await page.waitForFunction(least => window.seen.length >= least, count + 10); };
             crm.asked.length = 0;
             await page.reload();
-            await until('the server is asked', () => crm.asked.includes('GET /api/dashboard/pages'));
-            await page.waitForTimeout(300);
-            assert.deepEqual(await page.evaluate(() => [...window.seen].map(words => words.replace(/\d+/, 'N'))), ['N screens']);
+            await tenMoreFrames();
+            assert.equal(crm.asked.includes('GET /api/dashboard/pages'), false, 'the server is still silent');
+            answer();
+            await until('the server has answered', () => crm.asked.includes('GET /api/dashboard/pages'));
+            await settled(page);
+            await tenMoreFrames();
+            const shown = [...new Set(await page.evaluate(() => window.seen))];
+            assert.match(shown.join(' | '), /^\d+ screens$/, 'one arrangement and no notice in all the frames');
         });
 
         test('«Назад» from a list and a reload return to the same screen', async t => {
@@ -423,6 +434,74 @@ for (const engine of (process.env.PUZZLE_ENGINES || 'chromium,webkit').split(','
             await until('the change is sent', () => crm.sets.length === 1);
             assert.equal(saved(crm).overview.includes('tasks'), false);
             await page.waitForSelector('.pz-notice', { state: 'hidden' });
+        });
+
+        for (const gadget of ['phone', 'tall']) {
+            test(`a notice moves no card and cuts nothing, ${gadget}`, async t => {
+                const crm = createCrm({ role: 'creator' });
+                crm.save([{ id: 'overview', name: '', cards: ALL_CARDS.map(type => ({ type, size: 'm' })) }]);
+                const { context, page } = await open(t, { gadget, crm, calm: true });
+                const screens = () => page.$$eval('.pz-screen', list => list.map(screen => [...screen.querySelectorAll('.pz-piece')].map(piece => piece.dataset.card).join(' ')));
+                const before = await screens();
+                await context.setOffline(true);
+                await page.waitForSelector('.pz-notice >> text=Немає інтернету');
+                assert.deepEqual(await cutsOnAllScreens(page), []);
+                assert.deepEqual(await screens(), before, 'without a connection');
+
+                await context.setOffline(false);
+                crm.fail = { pages: 503 };
+                await page.reload();
+                await page.waitForSelector('.pz-notice >> text=Сервер не відповів');
+                assert.deepEqual(await cutsOnAllScreens(page), []);
+                assert.deepEqual(await screens(), before, 'without an answer');
+                assert.ok(await page.$eval('.pz-notice', notice => notice.offsetHeight) <= 62, 'a notice is short');
+            });
+        }
+
+        test('a phone turned on its side gets the rows that fit, also with a notice or while the cards are arranged', async t => {
+            for (const state of ['notice', 'arranging']) {
+                const { context, page } = await open(t, { gadget: 'phone' });
+                if (state === 'notice') await context.setOffline(true);
+                else await arrange(page);
+                await page.setViewportSize({ width: 844, height: 390 });
+                await until(`two rows, ${state}`, () => page.$eval('.pz-screens', box => box.style.getPropertyValue('--pz-rows') === '2'));
+            }
+        });
+
+        test('a window made lower step by step while the cards are arranged gets the rows that fit', async t => {
+            const { page } = await open(t);
+            await arrange(page);
+            for (let height = 880; height >= 460; height -= 20) {
+                await page.setViewportSize({ width: 1440, height });
+                await page.evaluate(() => new Promise(requestAnimationFrame));
+            }
+            await until('two rows', () => page.$eval('.pz-screens', box => box.style.getPropertyValue('--pz-rows') === '2'));
+        });
+
+        test('letters enlarged by the phone cut no sum and no word', async t => {
+            if (engine !== 'chromium') return t.skip('here only an iPhone itself enlarges letters');
+            for (const [gadget, percent, size] of [['phone', 125, 's'], ['phone', 125, 'm'], ['phone', 150, 's'], ['small', 125, 's'], ['small', 125, 'm']]) {
+                const crm = createCrm({ role: 'creator' });
+                crm.save([{ id: 'overview', name: '', cards: ALL_CARDS.map(type => ({ type, size })) }]);
+                const { page } = await open(t, { gadget, crm, calm: true });
+                await page.addStyleTag({ content: `html { text-size-adjust: ${percent}%; }` });
+                await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+                assert.ok(await page.$eval('#puzzleKeys', words => parseFloat(getComputedStyle(words).fontSize)) > 17, 'the letters are larger');
+                // Still larger, or on the smallest phone, a long title may be shortened; a number never.
+                const cuts = (await cutsOnAllScreens(page)).filter(cut => (gadget === 'phone' && percent === 125) || /«.*\d.*»/.test(cut));
+                assert.deepEqual(cuts, [], `${gadget}, ${percent} %, ${size}`);
+            }
+        });
+
+        test('a zoom by two fingers moves no card', async t => {
+            const { context, page } = await open(t, { gadget: 'phone' });
+            const before = await onScreen(page);
+            // WebKit has no command for it: there the page only hears of a zoom, as from a real one.
+            if (engine === 'chromium') await (await context.newCDPSession(page)).send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+            else await page.evaluate(() => { Object.defineProperty(visualViewport, 'height', { get: () => 422 }); visualViewport.dispatchEvent(new Event('resize')); });
+            await until('the shell knows of the zoom', () => page.evaluate(() => document.documentElement.style.getPropertyValue('--eg-viewport-height') === '422px'));
+            await page.evaluate(async () => { for (let frame = 0; frame < 10; frame += 1) await new Promise(requestAnimationFrame); });
+            assert.deepEqual(await onScreen(page), before);
         });
 
         for (const [choice, words] of [['theirs', 'Взяти варіант з телефона'], ['mine', 'Лишити мій']]) {

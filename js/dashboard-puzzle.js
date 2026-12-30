@@ -249,6 +249,7 @@ const DashboardPuzzle = (() => {
         });
         // In the next frame: a size changed inside the observer itself is an error of the page in Safari.
         new ResizeObserver(() => requestAnimationFrame(resized)).observe(part('screens'));
+        window.addEventListener('resize', () => requestAnimationFrame(resized)); // the lowest strip no longer follows the window
         document.fonts?.addEventListener?.('loadingdone', resized); // the words were measured in the font of the device
     }
 
@@ -260,15 +261,20 @@ const DashboardPuzzle = (() => {
         fit(pieces());
     }
 
-    /** Reads the free space; returns true when the grid has changed. The tools of arranging do not count. */
+    /**
+     * Reads the free space; returns true when the grid has changed. It is what the tabs and the place leave of the window:
+     * a notice and the tools of arranging come and go, the cards keep their places.
+     */
     function measure() {
         // Above are the header and paddings of the shell, below its paddings with the place of the phone's menu.
         let below = 0;
         for (let outer = root.parentElement; outer; outer = outer.parentElement) below += parseFloat(getComputedStyle(outer).paddingBottom) || 0;
         root.style.setProperty('--pz-top', `${Math.round(root.getBoundingClientRect().top + window.scrollY)}px`);
         root.style.setProperty('--pz-bottom', `${below}px`);
-        const box = part('screens');
-        const next = gridFor(box.clientWidth - 2 * GAP, box.clientHeight + part('tools').offsetHeight - 2 * GAP);
+        const strips = [...root.querySelectorAll('.pz-bar, .pz-foot')].reduce((sum, strip) => sum + strip.offsetHeight, 0);
+        // Letters that the phone enlarges take more room, as in a smaller window. The page writes in 14 px.
+        const letters = Math.max(1, parseFloat(getComputedStyle(root.querySelector('#puzzleKeys')).fontSize) / 14);
+        const next = gridFor((part('screens').clientWidth - 2 * GAP) / letters, (parseFloat(getComputedStyle(root).minHeight) - strips - 2 * GAP) / letters);
         if (next.columns === grid.columns && next.rows === grid.rows) return false;
         grid = next;
         return true;
@@ -363,11 +369,13 @@ const DashboardPuzzle = (() => {
         const numbers = list.map(piece => piece.querySelector('.pz-number b')).filter(Boolean);
         numbers.forEach(number => { number.style.fontSize = ''; });
         list.forEach(piece => piece.classList.remove('is-tight'));
+        const size = item => parseFloat(getComputedStyle(item).fontSize);
+        // In em: a phone with larger letters enlarges what is given in px once more, and the sum would be cut.
         const sizes = numbers.map(number => (number.scrollWidth > number.clientWidth
-            ? `${Math.floor(parseFloat(getComputedStyle(number).fontSize) * number.clientWidth / number.scrollWidth)}px` : ''));
+            ? `${(Math.floor(size(number) * number.clientWidth / number.scrollWidth) / size(number.parentElement)).toFixed(3)}em` : ''));
         numbers.forEach((number, place) => { number.style.fontSize = sizes[place]; });
         fitRows(list);
-        const tight = list.filter(piece => [...piece.querySelectorAll('.pz-title, .pz-row-title, .pz-number span')].some(isCut));
+        const tight = list.filter(piece => [...piece.querySelectorAll('.pz-title, .pz-row-title, .pz-number span, .pz-week span')].some(isCut));
         tight.forEach(piece => piece.classList.add('is-tight'));
         if (tight.length) fitRows(tight);
     }
@@ -520,13 +528,13 @@ const DashboardPuzzle = (() => {
     function noticeNow() {
         const { saving, error, status, fresh, conflict } = state();
         if (conflict && sheet !== 'conflict') return ['alert', 'Дашборд змінили на іншому пристрої. Вибери, який варіант лишити.', 'conflict', 'Вибрати'];
-        if (saving === 'failed') return ['alert', `Зміни не збереглись. ${error}`.trim(), 'save', 'Спробувати ще раз'];
+        if (saving === 'failed') return ['alert', `Зміни не збереглись. ${error}`.trim(), 'save', 'Ще раз'];
         if (navigator.onLine === false) {
             const times = answeredAt();
             return ['offline', times.length ? `Немає інтернету. Показано дані за ${DW.compact.kyivTime(Math.min(...times))}, оновимо самі.` : 'Немає інтернету. Завантажимо самі, щойно з\'явиться.'];
         }
         if (saving === 'waiting') return ['info', 'Зміни збережено на цьому пристрої. Надішлемо самі, щойно сервер відповість.'];
-        if (status === 'ready' && !fresh && !asking) return ['alert', 'Не вдалося звірити сторінки із сервером. Показано збережені на цьому пристрої.', 'agree', 'Спробувати ще раз'];
+        if (status === 'ready' && !fresh && !asking) return ['alert', 'Сервер не відповів. Показано сторінки з цього пристрою.', 'agree', 'Ще раз'];
         return null;
     }
 

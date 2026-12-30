@@ -2903,7 +2903,7 @@ const criticalJS = [
     'js/warehouse-page.js', 'js/reports-page.js', 'js/certificates-page.js', 'js/afisha-page.js', 'js/crm-feature-registry.js',
     'js/booking-drawer-state.js', 'js/booking-banquet-selector.js', 'js/booking-save-path.js',
     'js/invite-config.js', 'js/invite-share.js',
-    'js/booking-package-renderer.js', 'js/booking-banquet-detail.js', 'js/booking-activity-schedule.js', 'js/booking.js', 'js/booking-summary-page.js', 'js/timeline-interaction-model.js',
+    'js/booking-package-renderer.js', 'js/booking-banquet-detail.js', 'js/booking-activity-schedule.js', 'js/booking-form-parts.js', 'js/booking.js', 'js/booking-summary-page.js', 'js/timeline-interaction-model.js',
     'js/timeline-cache.js', 'js/timeline-presentation.js', 'js/timeline-resource-identity.js', 'js/timeline-banquet-inspector-helpers.js', 'js/timeline.js', 'js/settings.js',
     'js/graduation.js', 'js/sound-page.js', 'js/guardian-ops-page.js',
 ];

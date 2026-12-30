@@ -2731,15 +2731,15 @@ function shownInOldBanquetForm({ primaryRow, primaryPatch, ownerRow, ownerPatch,
     const programmes = activities.length > 0 || (primaryListed && whole && form.programme);
     const kitchenForm = String(primaryPatch.programCode ?? '').trim().toUpperCase() === 'KITCHEN' && !isBanquetServiceLine(primaryRow);
     const kitchen = ownerPatch ? kitchenForm || shownInOldForm(ownerPatch, { whole, scenario: null }).kitchen : form.kitchen;
-    // It had one children field for every programme and filled it from the main booking.
+    // It had one costume and one children field for every programme and filled them from the main booking.
     const children = primaryRow.program_id ? primaryRow.kids_count ?? primaryRow.banquet_guests : ownerRow.banquet_guests ?? ownerRow.kids_count;
     return {
         programmes,
         primaryListed,
-        filledChildren: whole ? Number(children) || null : null,
+        filled: whole ? { kidsCount: Number(children) || null, costume: primaryRow.costume } : null,
         primary: { ...form, programme: whole ? primaryListed && programmes : true },
-        owner: { programme: !whole, kitchen, comment: form.comment },
-        activity: { programme: true, kitchen: !whole, comment: form.comment }
+        owner: { ...form, programme: !whole, kitchen },
+        activity: { ...form, programme: true, kitchen: !whole }
     };
 }
 
@@ -2812,13 +2812,15 @@ function followedBanquet(row, { from, to }) {
     return patch;
 }
 
-// The old form sent the room and the children of the banquet for every programme, also for one that has its own.
-function listedActivityPatch(row, patch, { from, to }, filledChildren = null) {
+// The old form sent the room, the costume and the children of the main booking for every programme, also for one that
+// has its own (`filled`).
+function listedActivityPatch(row, patch, { from, to }, filled = null) {
     const sent = { ...patch };
-    if (filledChildren && Number(patch.kidsCount) === filledChildren && row.kids_count
+    if (filled?.kidsCount && Number(patch.kidsCount) === filled.kidsCount && row.kids_count
         && (from.programId || Number(patch.price) === Number(row.original_price ?? row.price))) {
         delete sent.kidsCount;
     }
+    if (filled && (patch.costume || null) === (filled.costume || null)) delete sent.costume;
     if (!sameRoom(row, from) && ['room', 'roomResourceId'].some(key => mentions(patch, key))
         && sameRoom({ room: patch.room, room_resource_id: patch.roomResourceId ?? patch.room_resource_id }, to)) {
         for (const key of ['room', 'roomResourceId', 'room_resource_id']) delete sent[key];
@@ -4057,7 +4059,7 @@ async function updateBanquetBookingSet({
         const desiredActivities = desiredInputs.map(({ bookingId, patch }) => {
             const row = existingActivityRows.get(String(bookingId)) || null;
             const kept = row
-                ? listedActivityPatch(row, withoutHiddenParts(row, patch, shown.activity), banquetMove, shown.filledChildren)
+                ? listedActivityPatch(row, withoutHiddenParts(row, patch, shown.activity), banquetMove, shown.filled)
                 : patch;
             return {
                 bookingId,

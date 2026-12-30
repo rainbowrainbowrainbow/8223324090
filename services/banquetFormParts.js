@@ -1,88 +1,40 @@
 'use strict';
 
-// A party can hold programmes and a kitchen, in one booking or in several bookings of a banquet, while the booking
-// form shows only some of it: «Свята» shows the programmes, «Кімнати» shows the kitchen when that module is on.
-// A save never changes a part that the person did not see.
+// The server side of js/booking-form-parts.js: what an edit form showed, and the money, the tickets and the place of the
+// parts of a party that it did not show.
 
-const { isCustomProgramCategory } = require('../js/timeline-interaction-model');
 const { AdmissionTicketError, readAdmissionTicketSnapshot } = require('./admissionTickets');
 const { resolveProductEffectivePrice } = require('./productPricing');
-
-const BANQUET_SERVICE_LINE_ID = 'banquet-service';
-const CODES_WITHOUT_PROGRAMME = new Set(['KITCHEN', 'LEAD', 'CLOSED', 'LESSON', 'ROOM_RESERVE', 'ROOM_RENTAL']);
-const PROGRAMME_CATEGORIES = new Set([
-    'activity', 'animation', 'show', 'quest', 'masterclass', 'workshop', 'pinata', 'photo', 'graduation'
-]);
-
-// Everything that is not listed here is shared: the day, the time, the room, the client, the status, the name.
-const PROGRAMME_FIELDS = [
-    'lineId', 'lineName', 'resourceId', 'resourceType', 'programId', 'programCode', 'programName', 'label', 'category',
-    'duration', 'hosts', 'secondAnimator', 'secondAnimatorLineId', 'secondAnimatorLineName', 'pinataMode', 'pinataNumber',
-    'pinataFillerNumber', 'pinataFiller', 'clientPinataServicePrice', 'clientPinataServiceNote', 'costume', 'extraHost'
-];
-const PROGRAMME_EXTRA = ['pinataCatalogQuote', 'tshirt_sizes', 'timelineIdentity', 'multiActivity', 'multi_activity'];
-const KITCHEN_COUNTS = ['banquetGuests', 'banquetAdults', 'banquetTables', 'banquetMenu'];
-const KITCHEN_LISTS = ['menuPositions', 'serviceEvents', 'ticketQuantities', 'ticketLines'];
-const KITCHEN_FIELDS = [
-    ...KITCHEN_COUNTS, ...KITCHEN_LISTS, 'ticketQuote', 'convertLegacy', 'menuWorkflow', 'bookingPackage',
-    'deposit', 'banquetDeposit'
-];
-const KITCHEN_EXTRA = ['bookingPackage', 'booking_package', 'menuPositions', 'serviceEvents'];
-const COMMENT_TYPES = ['kitchen', 'activity', 'internal'];
-
-const snake = key => key.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
-const clean = value => String(value ?? '').trim();
-const mentions = (value, key) => Object.prototype.hasOwnProperty.call(value, key) || Object.prototype.hasOwnProperty.call(value, snake(key));
-const read = (value, key) => value[key] ?? value[snake(key)];
-
-function plain(value) {
-    if (typeof value === 'string') {
-        try {
-            value = JSON.parse(value);
-        } catch {
-            return {};
-        }
-    }
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
-
-const extraOf = booking => plain(booking?.extraData ?? booking?.extra_data);
-const packageOf = booking => {
-    const extra = extraOf(booking);
-    return plain(booking?.bookingPackage ?? booking?.booking_package ?? extra.bookingPackage ?? extra.booking_package);
-};
-const workspaceOf = booking => {
-    const extra = extraOf(booking);
-    return plain(extra.bookingWorkspace ?? extra.booking_workspace);
-};
+const {
+    COMMENT_TYPES,
+    KITCHEN_COUNTS,
+    KITCHEN_FIELDS,
+    carriesKitchen,
+    clean,
+    extraOf,
+    hasProgramme,
+    hiddenParts,
+    mentions,
+    packageOf,
+    plain,
+    pricedParts,
+    read,
+    rentsRoom,
+    snake,
+    withoutHiddenParts: withoutHiddenFields,
+    workspaceOf
+} = require('../js/booking-form-parts');
 
 function money(value) {
     const amount = value === null || value === undefined || value === '' ? NaN : Number(value);
     return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : null;
 }
 
-function hasProgramme(booking = {}) {
-    if (clean(read(booking, 'programId'))) return true;
-    const code = clean(read(booking, 'programCode')).toUpperCase();
-    if (CODES_WITHOUT_PROGRAMME.has(code) || clean(read(booking, 'lineId')) === BANQUET_SERVICE_LINE_ID) return false;
-    const category = clean(booking.category).toLowerCase();
-    return Boolean(code) || PROGRAMME_CATEGORIES.has(category) || isCustomProgramCategory(category);
-}
-
-function carriesKitchen(booking = {}) {
-    const extra = extraOf(booking);
-    const saved = packageOf(booking);
-    return KITCHEN_COUNTS.some(key => clean(read(booking, key)) !== '')
-        || [booking, saved, extra].some(source => KITCHEN_LISTS.some(key => read(source, key)?.length > 0))
-        || [booking, saved].some(source => ['menuWorkflow', 'entryCharge'].some(key => Object.keys(plain(read(source, key))).length > 0))
-        || read(booking, 'convertLegacy') === true;
-}
-
 // The current form says what it showed. A tab that was opened before this rule does not: see shownInOldForm.
 function readShownParts(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     return {
-        programme: value.programs === true,
+        programme: value.programme === true,
         kitchen: value.kitchen === true,
         comment: [...COMMENT_TYPES, 'all'].includes(value.comment) ? value.comment : null
     };
@@ -97,71 +49,23 @@ function shownInOldForm(patch = {}, { whole = isWholeForm(patch), scenario = cle
     if (!whole) return { programme: true, kitchen: true, comment: 'all' };
     const kitchenMentioned = KITCHEN_FIELDS.some(key => mentions(patch, key)) || Object.keys(packageOf(patch)).length > 0;
     return {
-        programme: !mentions(patch, 'programId') || hasProgramme(patch) || Boolean(extraOf(patch).roomReservation),
+        programme: hasProgramme(patch) || rentsRoom(patch),
         kitchen: !kitchenMentioned || carriesKitchen(patch) || scenario === 'kitchen_only' || scenario === 'event_kitchen',
-        comment: null
+        comment: null,
+        oldForm: true
     };
 }
 
-// What a stored booking holds although the person did not see it.
-function hiddenParts(row, shown) {
-    return {
-        programme: !shown.programme && hasProgramme(row),
-        kitchen: !shown.kitchen && carriesKitchen(row)
-    };
-}
+// The old form wrote an empty value into every field that it did not have on the screen.
+const UNSEEN_IN_OLD_FORM = ['notes', 'groupName', 'paymentMethod'];
 
-// The form shows one comment of three. An empty one replaces the saved text only when the person saw it.
-function keepComments(row, patch, shown, extra) {
-    const incoming = workspaceOf(patch);
-    if (!Object.keys(incoming).length) return;
-    const stored = workspaceOf(row);
-    const hidden = hiddenParts(row, shown);
-    const comments = { ...plain(incoming.comments) };
-    for (const type of COMMENT_TYPES) {
-        const saved = clean(plain(stored.comments)[type]);
-        if (saved && !clean(comments[type]) && shown.comment !== type && shown.comment !== 'all') comments[type] = saved;
-    }
-    delete extra.booking_workspace;
-    delete extra.bookingWorkspace;
-    if (!hidden.programme && !hidden.kitchen) extra.bookingWorkspace = { ...incoming, comments };
-    else if (Object.keys(stored).length || Object.values(comments).some(Boolean)) extra.bookingWorkspace = { ...stored, comments };
-}
-
-// Which prices were on the screen: `base` is the price of the programme or of the rented room, `kitchen` of the menu
-// and the tickets.
-function pricedParts(row, patch, shown) {
-    const hidden = hiddenParts(row, shown);
-    const programme = hasProgramme(row) ? !hidden.programme : shown.programme && hasProgramme(patch);
-    return {
-        programme,
-        base: programme || (!hasProgramme(row) && Boolean(extraOf(patch).roomReservation)),
-        kitchen: !hidden.kitchen && (carriesKitchen(row) || carriesKitchen(patch))
-    };
-}
-
-// The patch of a form without the parts that were not on the screen: the stored values stay.
 function withoutHiddenParts(row, patch, shown) {
-    const kept = { ...patch };
-    const hidden = hiddenParts(row, shown);
-    const priced = pricedParts(row, patch, shown);
-    const drop = keys => keys.forEach(key => {
+    const kept = withoutHiddenFields(row, patch, shown);
+    if (!shown.oldForm) return kept;
+    for (const key of UNSEEN_IN_OLD_FORM) {
+        if ((kept[key] ?? kept[snake(key)] ?? null) !== null) continue;
         delete kept[key];
         delete kept[snake(key)];
-    });
-    // One column holds the children of a programme and of a kitchen, and one holds the price of both.
-    if (hidden.programme || (hidden.kitchen && !priced.programme)) drop(['kidsCount']);
-    if (hidden.programme || (hidden.kitchen && !priced.base)) drop(['price', 'programBasePrice']);
-    if (hidden.programme) drop(PROGRAMME_FIELDS);
-    if (hidden.kitchen) drop(KITCHEN_FIELDS);
-
-    if (mentions(patch, 'extraData')) {
-        const extra = { ...extraOf(patch) };
-        if (hidden.programme) PROGRAMME_EXTRA.forEach(key => delete extra[key]);
-        if (hidden.kitchen) KITCHEN_EXTRA.forEach(key => delete extra[key]);
-        keepComments(row, patch, shown, extra);
-        delete kept.extra_data;
-        kept.extraData = extra;
     }
     return kept;
 }

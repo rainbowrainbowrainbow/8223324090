@@ -108,7 +108,8 @@ and adds the next version with the source «Рахунок або накладн
 
 - The same price only becomes fresh again, and a purchase that was made or approved with the earlier check loses nothing by it (`offers.confirmedBy`). Another
   price does stop the purchases that are not ordered yet, as every change of a price does.
-- The whole line decides between «від 20» and «від 50», not the part that came. An invoice as agreed does not undo a price that the supplier has named since the order.
+- The whole line decides between «від 20» and «від 50», not the part that came. An invoice as agreed does not undo a price that the supplier has
+  named since the order. When the parts of one purchase have different prices, the last one stays.
 - An invoice has two digits after the point, half a kopeck goes up here and in the field, so 24,13 confirms 24,125. A line typed by hand gives the supplier its first price for this item.
 - Not written down: a price that somebody has withdrawn (no other price of the supplier changes instead), fewer pieces than every price of the supplier asks for, another unit than the price has («ящик» is not «шт»), a purchase by the old rules. The goods are taken all the same.
 - 30 and 7 days stay. A new price may be entered on any day.

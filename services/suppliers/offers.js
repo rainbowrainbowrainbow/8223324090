@@ -212,9 +212,12 @@ async function takeInvoicePrice(client, { contractorId, offerId, stockItemId, qu
     // A price per box is not a price per piece.
     if ((stock?.unit || current.unit) !== unit) return null;
     const today = getKyivDateStr();
+    const sourceNote = `Закупівля №${listId}`;
     const same = current?.currency === 'UAH' && twoDigits(current.unit_price) === twoDigits(invoicePrice);
     // Paid as agreed, and since the order the supplier has named another price: the invoice is not news, the named price is.
-    if (!same && current && twoDigits(agreedPrice) === twoDigits(invoicePrice) && current.created_at > orderedAt) return null;
+    // A price that came with an earlier part of this very purchase was not named by anybody: the last invoice counts.
+    const ownPart = current?.source_kind === 'invoice' && current.source_note === sourceNote;
+    if (!same && current && !ownPart && twoDigits(agreedPrice) === twoDigits(invoicePrice) && current.created_at > orderedAt) return null;
     if (same && (current.checked_on === today || (current.valid_until && current.valid_until >= today))) return null;
     await addOffer(client, {
         contractorId, actor, body: {
@@ -222,7 +225,7 @@ async function takeInvoicePrice(client, { contractorId, offerId, stockItemId, qu
             // Sums in another currency say nothing about hryvnias.
             ...(current && current.currency !== 'UAH' ? { deliveryPrice: null, extraAmount: '0' } : {}),
             unitPrice: same ? current.unit_price : twoDigits(invoicePrice), currency: 'UAH', availableQuantity: null, checkedOn: today, validUntil: null,
-            sourceKind: 'invoice', sourceUrl: null, sourceNote: `Закупівля №${listId}`
+            sourceKind: 'invoice', sourceUrl: null, sourceNote
         }
     });
     return same ? null : { unitPrice: twoDigits(invoicePrice), previousPrice: current?.unit_price || null };

@@ -1,6 +1,8 @@
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { loadPinataServicePages } = require('./bookingPinataCatalog');
 const { extractIncomingPositions, normalizeMenuPositions } = require('./bookingPackage');
+const { loadAddedChildrenPrice } = require('./addedChildrenPrice');
+const { agreedAmount, agreedProgramme, clean } = require('../js/booking-form-parts');
 const {
     CLIENT_PINATA_FILLER_NUMBER,
     normalizePinataFields,
@@ -264,6 +266,22 @@ function savedPinataPrice(booking, next, existingBooking) {
     };
 }
 
+// The agreed price of a saved booking, while its programme stays the same. A pinata has its own rule above, and another
+// pinata of the same programme is another order.
+function savedProgrammePrice(booking, existingBooking, resolved) {
+    if (!existingBooking || !resolved || clean(existingBooking.program_id) !== clean(booking.programId ?? booking.program_id)) return null;
+    if (pinataComposition(existingBooking, ensureExtraDataObject({ ...existingBooking }))) return null;
+    return agreedProgramme(existingBooking, { perChild: resolved.isPerChild });
+}
+
+async function priceAgreedProgramme(queryable, agreed, count, resolved, businessContext) {
+    if (agreed.perChild && !(count > 0)) return { amount: agreed.amount, parts: agreed.parts };
+    const more = agreed.perChild && count > agreed.parts.reduce((sum, part) => sum + part.count, 0);
+    const addedPrice = more && resolved.price != null
+        && await loadAddedChildrenPrice(queryable, businessContext) === 'current' ? resolved.price : null;
+    return agreedAmount(agreed, count, addedPrice);
+}
+
 async function checkStoredChildCount(client, booking) {
     if (!booking.program_id || booking.program_id === 'custom' || booking.linked_to) return;
     const count = Number(booking.kids_count);
@@ -300,7 +318,11 @@ async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
     // The banquet activity endpoints own their fixed price but must use the
     // server's per-child catalog rate before adding any extra host.
     if (options.perChildOnly && !resolved?.isPerChild) return null;
-    if (resolved?.isPerChild && businessContext === DEFAULT_BUSINESS_CONTEXT) {
+    // In a banquet a programme can move to another booking of the same party: its price moves with it.
+    const agreedBooking = options.agreedBooking || options.existingBooking;
+    const agreed = pinata ? null : savedProgrammePrice(pricingBooking, agreedBooking, resolved);
+    const perChild = agreed ? agreed.perChild : resolved?.isPerChild === true;
+    if (perChild && businessContext === DEFAULT_BUSINESS_CONTEXT) {
         const raw = booking.kidsCount ?? booking.kids_count;
         const valid = (typeof raw === 'number' || (typeof raw === 'string' && /^[0-9]+$/.test(raw.trim())))
             && Number.isInteger(Number(raw)) && Number(raw) >= 1 && Number(raw) <= 50;
@@ -312,14 +334,15 @@ async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
         }
         booking.kidsCount = Number(raw);
     }
-    if (!historical && resolved?.price == null) return null;
+    if (!historical && !agreed && resolved?.price == null) return null;
 
     booking.extraData = extra;
     const kidsCount = Number(booking.kidsCount ?? booking.kids_count ?? 0);
-    const unitPrice = historical?.price ?? toMoney(resolved.price);
-    let programBasePrice = resolved?.isPerChild && kidsCount > 0
+    const kept = agreed && await priceAgreedProgramme(queryable, agreed, kidsCount, resolved, businessContext);
+    const unitPrice = historical?.price ?? (kept ? toMoney(kept.parts?.[0]?.price ?? agreed.price) : toMoney(resolved.price));
+    let programBasePrice = kept?.amount ?? (perChild && kidsCount > 0
         ? toMoney(unitPrice * kidsCount)
-        : unitPrice;
+        : unitPrice);
     if (historical) {
         if (historical.quote) extra.pinataCatalogQuote = { ...historical.quote, total: programBasePrice };
         else delete extra.pinataCatalogQuote;
@@ -352,11 +375,27 @@ async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
     }
     booking.programBasePrice = programBasePrice;
     booking.price = finalPrice;
+    if (kept) {
+        const saved = ensureExtraDataObject({ ...agreedBooking }).priceSnapshot;
+        const { childParts, ...terms } = clean(saved?.productId) === clean(programId)
+            ? saved : { priceDate: normalizePriceDate(agreedBooking.date), source: 'stored_booking' };
+        extra.priceSnapshot = {
+            ...terms,
+            productId: String(resolved.productId),
+            productCategory: resolved.category,
+            price: unitPrice,
+            perChild,
+            ...(kept.parts?.length > 1 ? { childParts: kept.parts } : {}),
+            finalPrice
+        };
+        return extra.priceSnapshot;
+    }
     extra.priceSnapshot = {
         productId: String(resolved?.productId || programId),
         ...(resolved?.category ? { productCategory: resolved.category } : {}),
         priceCode: resolved?.priceCode || null,
         price: unitPrice,
+        ...(resolved ? { perChild } : {}),
         finalPrice,
         priceDate: historical ? historical.priceDate : priceDate,
         source: historical ? 'stored_booking' : (resolved.priceSource || 'products'),

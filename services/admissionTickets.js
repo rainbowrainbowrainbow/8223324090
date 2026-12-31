@@ -821,11 +821,26 @@ async function resolveServerAdmissionContext(queryable, {
     });
 }
 
+// Which tariffs a saved booking keeps: the ones that were in force for it when its tickets were first counted. An older
+// booking whose entry becomes tickets keeps the tariffs of the day on which it was made. Null for a new party.
+function agreedTariffTerms(existingBooking, snapshot) {
+    if (!existingBooking || !snapshot) return null;
+    const saved = bookingPackageFromBooking(existingBooking);
+    const knownAt = new Date(saved.ticketPricedAt ?? saved.ticket_priced_at ?? existingBooking.created_at ?? NaN);
+    if (Number.isNaN(knownAt.getTime())) return null;
+    return {
+        knownAt: knownAt.toISOString(),
+        date: toDateOnly(saved.ticketTariffDate ?? saved.ticketPricingDate ?? saved.ticket_pricing_date ?? existingBooking.date),
+        versionIds: snapshot.ticketLines.map(line => line.tariffVersionId).filter(id => Number.isInteger(id) && id > 0)
+    };
+}
+
 async function loadQuoteTariffs(queryable, {
     businessContext,
     admissionContext,
     dayType,
     pricingDate,
+    agreed = null,
     lockTariffTypes = false
 } = {}) {
     const context = normalizeBusinessContext(businessContext);
@@ -872,8 +887,11 @@ async function loadQuoteTariffs(queryable, {
              WHERE version.ticket_type_id = ticket_type.id
                AND version.admission_context = $2
                AND version.day_type = $3
-               AND version.effective_from <= $4::date
-             ORDER BY version.effective_from DESC, version.revision DESC
+               AND (version.effective_from <= $4::date OR version.id = ANY($6::bigint[])
+                    OR (version.created_at <= $7::timestamptz AND version.effective_from <= $8::date))
+             ORDER BY version.id = ANY($6::bigint[]) DESC,
+                      COALESCE(version.created_at <= $7::timestamptz AND version.effective_from <= $8::date, FALSE) DESC,
+                      version.effective_from DESC, version.revision DESC
              LIMIT 1
          ) tariff ON true
          WHERE ticket_type.business_context = $1
@@ -884,7 +902,10 @@ async function loadQuoteTariffs(queryable, {
             admissionContext,
             dayType,
             pricingDate,
-            TICKET_TYPE_CODES
+            TICKET_TYPE_CODES,
+            agreed?.versionIds || [],
+            agreed?.knownAt || null,
+            agreed?.date || null
         ]
     );
     const byCode = new Map(result.rows.map(row => [row.code, row]));
@@ -1077,6 +1098,7 @@ function ticketQuoteFromStoredSnapshot(booking = {}) {
     quote.pricedAt = candidate.bookingPackage.ticketPricedAt
         ?? candidate.bookingPackage.ticket_priced_at
         ?? null;
+    quote.tariffDate = candidate.bookingPackage.ticketTariffDate ?? quote.pricingDate;
     quote.normalizedQuantities = quoteNormalizedQuantities(quote);
     quote.quoteFingerprint = ticketQuoteFingerprint(quote);
     return quote;
@@ -1516,11 +1538,13 @@ async function resolveAdmissionTicketQuote({
         newBanquetFlow
     });
     const dayType = ticketDayType(pricingDate);
+    const agreed = agreedTariffTerms(existingBooking, snapshot);
     const tariffs = await loadQuoteTariffs(queryable, {
         businessContext: context,
         admissionContext,
         dayType,
         pricingDate,
+        agreed,
         lockTariffTypes
     });
 
@@ -1595,7 +1619,8 @@ async function resolveAdmissionTicketQuote({
         admissionContext,
         dayType,
         pricingDate,
-        pricedAt: now.toISOString(),
+        pricedAt: agreed?.knownAt || now.toISOString(),
+        tariffDate: agreed?.date || pricingDate,
         currency: CURRENCY,
         normalizedQuantities: quantities
     };

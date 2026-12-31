@@ -245,6 +245,7 @@ const MODES = {
         'tests/integration/task-created-once.integration.test.js',
         // A saved banquet shares this CI step: the banquet-save mode is not run in CI.
         'tests/integration/banquet-save-keeps-parts.integration.test.js',
+        'tests/integration/agreed-price.integration.test.js',
         'tests/integration/menu-portions.integration.test.js',
         'tests/integration/automatic-task-repairs-postgres.integration.test.js',
         'tests/integration/recurring-task-recovery.integration.test.js'

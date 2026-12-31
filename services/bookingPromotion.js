@@ -9,6 +9,9 @@ function sanitizeOffer(extra, existing) {
     delete extra.promotion;
     delete extra.extraHost;
     if (existing?.extra_data?.promotion) extra.promotion = existing.extra_data.promotion;
+    // The agreed price of a programme is read from the saved snapshot, so a request cannot bring its own.
+    delete extra.priceSnapshot;
+    if (existing?.extra_data?.priceSnapshot) extra.priceSnapshot = structuredClone(existing.extra_data.priceSnapshot);
 }
 
 function reject(message, statusCode = 422) {

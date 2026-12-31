@@ -4352,12 +4352,15 @@ function getBookingEntryChargeEstimate(positions = getBookingMenuPositions()) {
     const rule = bookingEntryPriceRuleForDate(AppState.selectedDate);
     const quantity = bookingEntryQuantityFromForm();
     if (!rule || !quantity) return { entryCharge: null, entrySubtotal: 0, warnings: [] };
-    const subtotal = toBookingMoney(quantity * rule.unitPrice);
+    const saved = AppState.editingBookingId && BookingDrawerState.agreedPrices?.editing === AppState.editingBookingId
+        ? BookingDrawerState.agreedPrices.kitchen : null;
+    const unitPrice = (saved && BookingFormParts.agreedEntryPrice(saved, rule.dateType)) ?? rule.unitPrice;
+    const subtotal = toBookingMoney(quantity * unitPrice);
     return {
         entryCharge: {
             title: 'Вхід',
             quantity,
-            unitPrice: rule.unitPrice,
+            unitPrice,
             subtotal,
             ruleCode: rule.code,
             dateType: rule.dateType,
@@ -10817,12 +10820,51 @@ function validBookingChildCount(source) {
     return count;
 }
 
+// The prices for which the opened party was booked: the server keeps them, so the form shows them too.
+async function rememberAgreedPrices(booking, context) {
+    const saved = {
+        editing: AppState.editingBookingId,
+        programmes: context?.groupId ? banquetEditProgrammes(context) : [booking],
+        kitchen: context?.packageOwnerBooking || booking,
+        addedAtCurrentPrice: false
+    };
+    BookingDrawerState.agreedPrices = saved;
+    const products = getProductsSync();
+    if (!saved.programmes.some(item => products.some(product => product.perChild && String(product.id) === String(item.programId || '')))) return;
+    try {
+        const response = await fetch(API_BASE + '/settings/added-children-price', { headers: getTimelineAuthHeaders(false) });
+        if (response.ok) saved.addedAtCurrentPrice = (await response.json()).mode === 'current';
+    } catch (error) {
+        console.warn('Added children price is unavailable', error);
+    }
+}
+
+// A pinata keeps its own saved price: see matchingParkPinataEditPrice.
+function bookingAgreedProgramme(program) {
+    const saved = BookingDrawerState.agreedPrices;
+    if (!program || !saved || saved.editing !== AppState.editingBookingId || isPinataProgram(program)) return null;
+    const booking = saved.programmes.find(item => String(item.programId || '') === String(program.id));
+    return booking ? BookingFormParts.agreedProgramme(booking, { perChild: program.perChild }) : null;
+}
+
+function bookingAgreedPriceNote(program) {
+    const agreed = bookingAgreedProgramme(program);
+    const current = toBookingMoney(program?.price || 0);
+    if (!agreed || agreed.price === current) return '';
+    const unit = agreed.perChild ? '/дит' : '';
+    return `Ціна бронювання${unit ? ` ${formatPrice(agreed.price)}${unit}` : ''}, зараз у каталозі ${formatPrice(current)}${unit}`;
+}
+
 function bookingActivityBasePriceValue(program) {
     if (!program) return 0;
-    if (!program.perChild) return toBookingMoney(program.price || 0);
+    const agreed = typeof bookingAgreedProgramme === 'function' ? bookingAgreedProgramme(program) : null;
+    if (!(agreed || program).perChild) return agreed ? agreed.amount : toBookingMoney(program.price || 0);
     const savedCount = typeof banquetEditSavedChildren === 'function' ? banquetEditSavedChildren(program) : null;
     const count = savedCount ?? validBookingChildCount(resolveBookingChildrenCountSource({ program }));
-    return count === null ? 0 : toBookingMoney(Number(program.price || 0) * count);
+    if (count === null) return 0;
+    return agreed
+        ? BookingFormParts.agreedAmount(agreed, count, BookingDrawerState.agreedPrices.addedAtCurrentPrice ? program.price : null).amount
+        : toBookingMoney(Number(program.price || 0) * count);
 }
 
 function bookingActivityPriceValue(program) {
@@ -12918,6 +12960,7 @@ function renderSelectedProgramSummary(program = null) {
             const activityDuration = bookingSummaryActivityDuration(item);
             const standaloneStoredPinata = BookingDrawerState.storedPinataEditPrice?.programId === String(item.id)
                 && !useSelectedActivityPinataSubflow();
+            const agreedPriceNote = bookingAgreedPriceNote(item);
             const activityPrice = standaloneStoredPinata ? formatPrice(getProgramBasePrice(item)) : bookingActivityPriceLabel(item);
             return `
             <div class="selected-activity-item${issueText ? ' has-conflict' : ''}" data-selected-activity-id="${escapeHtml(String(item.id))}">
@@ -12926,6 +12969,7 @@ function renderSelectedProgramSummary(program = null) {
                     <strong>${escapeHtml(item.code || item.label || item.name || 'Активність')}</strong>
                     <small>${escapeHtml(item.name || item.label || '')}</small>
                     <span class="selected-activity-schedule">${escapeHtml(selectedActivityScheduleLabel(row))}</span>
+                    ${agreedPriceNote ? `<span class="selected-activity-agreed-price">${escapeHtml(agreedPriceNote)}</span>` : ''}
                     ${issueText ? `<span class="selected-activity-conflict">${escapeHtml(issueText)}</span>` : ''}
                 </span>
                 <label class="selected-activity-time">
@@ -14417,7 +14461,8 @@ function buildBookingObject(formData, program) {
             ? servicePrice
             : (formData.pinataMode === 'none' && isPinataProgram(program)
                 ? 0
-                : (pinataQuote?.total ?? (program.perChild && kidsCount > 0 ? program.price * kidsCount : program.price))))
+                : (pinataQuote?.total ?? (bookingAgreedProgramme(program) ? bookingActivityBasePriceValue(program)
+                    : (program.perChild && kidsCount > 0 ? program.price * kidsCount : program.price)))))
         : toBookingMoney(formData.roomReservation?.price || 0);
     const finalPrice = isMultiActivityBooking
         ? toBookingMoney(baseProgramPrice)
@@ -17442,7 +17487,8 @@ function bookingDetailPackageWithTicketOwner(packageBooking = null, ticketBookin
         ['ticketPricingContext', 'ticket_pricing_context'],
         ['ticketDayType', 'ticket_day_type'],
         ['ticketPricingDate', 'ticket_pricing_date'],
-        ['ticketPricedAt', 'ticket_priced_at']
+        ['ticketPricedAt', 'ticket_priced_at'],
+        ['ticketTariffDate', 'ticket_tariff_date']
     ].forEach(([camelKey, snakeKey]) => {
         if (ticketPackage[camelKey] !== undefined) combinedPackage[camelKey] = ticketPackage[camelKey];
         else if (ticketPackage[snakeKey] !== undefined) combinedPackage[camelKey] = ticketPackage[snakeKey];
@@ -19529,6 +19575,7 @@ async function editBooking(bookingId, options = {}) {
     try {
     BookingDrawerState.graduationProgramTarget = options.graduationProgramReplacement ? bookingId : null;
     BookingDrawerState.banquetEditContext = banquetEditContext;
+    await rememberAgreedPrices(booking, banquetEditContext);
     if (banquetEditContext?.groupId) {
         BookingDrawerState.selectedBanquetGroupId = banquetEditContext.groupId;
         BookingDrawerState.manualBanquetGroupSelection = false;

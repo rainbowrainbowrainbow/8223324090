@@ -9,6 +9,7 @@ const { buildBanquetPreorderStatus, loadBanquetPreorderRuleContract } = require(
 const { hasBanquetMenuWorkflowInput, normalizeBanquetMenuWorkflow } = require('./banquetMenuWorkflow');
 const { buildMenuMinimumAdjustment, calculateBanquetMenuFinancials } = require('./banquetMenuFinalization');
 const { assertMenuPortions, assertWholeMenuTotal } = require('./menuPortions');
+const { agreedEntryPrice } = require('../js/booking-form-parts');
 const BANQUET_ENTRY_PRICE_RULE_CODE_LIST = Object.freeze(Object.values(BANQUET_ENTRY_PRICE_RULE_CODES));
 const BANQUET_ENTRY_SOURCE = 'banquet_entry_price_rules';
 const LEGACY_ENTRY_WARNING_CODES = new Set([
@@ -355,7 +356,8 @@ function buildBanquetEntryCharge(booking = {}, options = {}) {
     const ruleCode = BANQUET_ENTRY_PRICE_RULE_CODES[dateType];
     const rules = normalizeRuleMap(options.priceRules);
     const rule = rules.get(ruleCode);
-    const unitPrice = numericRuleValue(rule);
+    // A saved kitchen keeps the entry price for which it was booked.
+    const unitPrice = agreedEntryPrice(options.previousBooking, dateType) ?? numericRuleValue(rule);
     if (unitPrice === null) {
         warnings.push({
             code: 'entry_price_rule_missing',
@@ -753,6 +755,10 @@ function buildBookingPackage(booking = {}, options = {}) {
             || previousPackage.ticketPricingDate
             || previousPackage.ticket_pricing_date
             || booking.date
+        );
+        // The day whose tariffs were agreed: it stays when the party moves to another day.
+        result.ticketTariffDate = normalizeDateOnly(
+            ticketQuote?.tariffDate || previousPackage.ticketTariffDate || result.ticketPricingDate
         );
         result.ticketPricedAt = cleanText(
             ticketQuote?.pricedAt

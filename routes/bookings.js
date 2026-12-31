@@ -2889,7 +2889,7 @@ router.post('/ticket-quote', requireAction('edit_booking'), async (req, res) => 
         if (bookingId) {
             const result = await pool.query(
                 `SELECT id, business_context, date, room_resource_id, banquet_guests,
-                        banquet_adults, kids_count, extra_data, status, created_by,
+                        banquet_adults, kids_count, extra_data, status, created_by, created_at,
                         hosts, second_animator
                  FROM bookings
                  WHERE id = $1

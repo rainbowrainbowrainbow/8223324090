@@ -686,8 +686,10 @@ html[data-theme="dark"] .selected-activity-main strong {
 }
 
 body.dark-mode .selected-activity-main small,
+body.dark-mode .selected-activity-agreed-price,
 body.dark-mode .selected-activity-meta,
 html[data-theme="dark"] .selected-activity-main small,
+html[data-theme="dark"] .selected-activity-agreed-price,
 html[data-theme="dark"] .selected-activity-meta {
     color: var(--text-secondary);
 }

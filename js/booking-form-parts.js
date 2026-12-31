@@ -76,6 +76,83 @@
         return money(menu + entry);
     }
 
+    // The stored money of a booking without its extra host and before its discount.
+    function storedMoney(booking) {
+        const extra = extraOf(booking);
+        const host = money(plain(extra.extraHost).amount) ?? 0;
+        const total = read(booking, 'originalPrice') ?? plain(extra.promotion).originalPrice ?? booking.price;
+        const gross = Math.max(0, money((money(total) ?? 0) - host));
+        const kitchen = storedKitchenTotal(booking);
+        const programme = money(read(packageOf(booking), 'programBasePrice')) ?? Math.max(0, money(gross - kitchen));
+        return { gross, kitchen, programme };
+    }
+
+    /*
+     * The price for which a programme was booked: a party keeps it, whatever happens to the catalogue later.
+     *
+     * The stored sum decides, the price snapshot only explains it. `parts` are the children and what one of them pays;
+     * children added at a newer price are a part of their own. `perChild` is the rule of the catalogue today, for a
+     * booking that does not say how it was counted. Returns null when nothing was agreed.
+     */
+    function agreedProgramme(booking, { perChild = false } = {}) {
+        const programId = clean(read(booking, 'programId'));
+        const sums = [read(packageOf(booking), 'programBasePrice'), read(booking, 'originalPrice'), booking.price];
+        if (!programId || sums.every(value => money(value) === null)) return null;
+        const saved = plain(extraOf(booking).priceSnapshot);
+        const price = clean(saved.productId) === programId ? money(saved.price) : null;
+        const amount = storedMoney(booking).programme;
+        // A booking without any price takes one from the catalogue. The line of a second animator has none on purpose.
+        if (!amount && price === null && !clean(read(booking, 'linkedTo'))) return null;
+
+        const count = Number(read(booking, 'kidsCount')) || 0;
+        const total = list => money(list.reduce((sum, part) => sum + part.count * part.price, 0));
+        const counted = price !== null && count > 1 && price > 0
+            ? { [money(price * count)]: true, [price]: false }[amount] : undefined;
+        if (!(price !== null && typeof saved.perChild === 'boolean' ? saved.perChild : counted ?? perChild)) {
+            return { programId, perChild: false, amount, price: amount };
+        }
+        if (count < 1) return { programId, perChild: true, amount, price: price ?? amount, parts: [] };
+        const stored = Array.isArray(saved.childParts) ? saved.childParts.map(part => ({
+            count: Number(plain(part).count) || 0, price: money(plain(part).price) ?? 0
+        })) : [];
+        const parts = stored.length && total(stored) === amount && stored.reduce((sum, part) => sum + part.count, 0) === count
+            ? stored : [{ count, price: price !== null && money(price * count) === amount ? price : amount / count }];
+        return { programId, perChild: true, amount, price: parts[0].price, parts };
+    }
+
+    // The sum of an agreed programme for `count` children. `addedPrice` is what a child added now pays, when that is
+    // not the agreed price. The children added last leave first.
+    function agreedAmount(agreed, count, addedPrice = null) {
+        if (!agreed.perChild) return { amount: agreed.amount };
+        const parts = agreed.parts.map(part => ({ ...part }));
+        let change = count - parts.reduce((sum, part) => sum + part.count, 0);
+        if (!change) return { amount: agreed.amount, parts };
+        if (change > 0) {
+            const added = parts.length ? money(addedPrice) ?? parts[0].price : agreed.price;
+            const same = parts.find(part => part.price === added);
+            if (same) same.count += change;
+            else parts.push({ count: change, price: added });
+        }
+        while (change < 0) {
+            const last = parts[parts.length - 1];
+            const leaving = Math.min(last.count, -change);
+            last.count -= leaving;
+            change += leaving;
+            if (!last.count) parts.pop();
+        }
+        const amount = money(parts.reduce((sum, part) => sum + part.count * part.price, 0));
+        // An uneven share of an old whole sum does not bring kopecks into it.
+        const uneven = parts.some(part => money(part.price) !== part.price);
+        return { amount: uneven && Number.isInteger(agreed.amount) ? Math.round(amount) : amount, parts };
+    }
+
+    // The older automatic entry of a kitchen: what one guest pays on this kind of day.
+    function agreedEntryPrice(booking, dateType) {
+        const entry = plain(read(packageOf(booking), 'entryCharge'));
+        const price = money(read(entry, 'unitPrice'));
+        return price !== null && clean(read(entry, 'dateType')) === clean(dateType) ? price : null;
+    }
+
     function isProgrammeCategory(value) {
         const category = clean(value).toLowerCase();
         return PROGRAMME_CATEGORIES.has(category) || timelineModel.isCustomProgramCategory(category);
@@ -184,6 +261,9 @@
         COMMENT_TYPES,
         KITCHEN_COUNTS,
         KITCHEN_FIELDS,
+        agreedAmount,
+        agreedEntryPrice,
+        agreedProgramme,
         carriesKitchen,
         clean,
         extraOf,
@@ -199,6 +279,7 @@
         rentsRoom,
         snake,
         storedKitchenTotal,
+        storedMoney,
         withoutHiddenParts,
         workspaceOf
     };

@@ -150,6 +150,7 @@ describe('ChatUiHelpers: message menu rules', () => {
         ['own forwarded message', { isOwn: true, isForwarded: true }, channel, 'copy reply pin react thread forward readers bookmark remind create-task select delete'],
         ['own forwarded message, direct chat, moderator', { isOwn: true, isForwarded: true }, { isDm: true, canModerate: true }, 'copy reply pin react forward bookmark remind create-task select delete'],
         ['a request gets its task from «Беру»', { kind: 'request' }, channel, 'copy reply react profile dm thread forward bookmark remind select'],
+        ['a text or a photo goes into a booking', { fitsBooking: true }, channel, 'copy reply react profile dm thread forward bookmark remind create-task to-booking select'],
         ['own sticker', { kind: 'sticker', isOwn: true }, channel, 'reply forward select delete'],
         ['own GIF, direct chat', { kind: 'gif', isOwn: true }, dm, 'reply forward select delete'],
         ['sticker of another person', { kind: 'sticker' }, channel, 'reply forward select'],

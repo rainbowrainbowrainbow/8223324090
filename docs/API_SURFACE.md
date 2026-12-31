@@ -54,6 +54,7 @@ focused route tests in the same pack.
 | `/api/chat-personal` | `routes/chat-personal.js` | Cards of the personal «CRM» conversation, answered to their owner only: announcement, start of shift, deposit, wishes for the schedule; «Ознайомився», the answer to a question |
 | `/api/chat-daily` | `routes/chat-daily.js` | Shared cards of the day in one chosen chat, cut per viewer: morning summary, handover of the shift, «Передав», «Прийняв», switches |
 | `/api/event-guest-chat` | `routes/event-guest-chat.js` | Managers: guest links, confirmation, revocation and the guest chat of an event |
+| `/api/booking-chat-notes` | `routes/booking-chat-notes.js` | «З чату»: texts and photos of chat messages copied into a booking, given out by the rule of the booking comment; where a message can go, add, remove |
 | `/api/guest-chat` | `routes/guest-chat.js` | Public guest surface: single-use link, then a session bound to one event guest chat |
 | `/api/content` | `routes/content.js` | content |
 | `/api/contractors` | `routes/contractors.js` | contractors |

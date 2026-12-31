@@ -455,6 +455,7 @@ app.use('/api/chat-cards', require('./routes/chat-event-cards'));
 app.use('/api/chat-personal', require('./routes/chat-personal'));
 app.use('/api/chat-daily', require('./routes/chat-daily'));
 app.use('/api/event-guest-chat', require('./routes/event-guest-chat'));
+app.use('/api/booking-chat-notes', require('./routes/booking-chat-notes'));
 app.use('/api/guest-chat', require('./routes/guest-chat'));
 app.use('/api/guardian', require('./routes/guardian'));
 app.use('/api/graduation', require('./routes/graduation'));

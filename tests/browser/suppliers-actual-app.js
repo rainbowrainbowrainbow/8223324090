@@ -56,8 +56,9 @@ async function openHarness() {
         assert.deepEqual(wide, [], name + ': nothing leaves the screen');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), name + ': the page does not scroll sideways');
         const small = await page.locator(`${area} :is(button, summary, select, input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, label:has(> [type="checkbox"], > [type="radio"])):visible`)
+            // A list that is read again at this very moment has replaced its rows: the old ones have no height.
             // The box around a filter belongs to the page standard; a name that opens a record is a link in a text.
-            .evaluateAll(list => list.filter(item => (item.closest('.std-filter') || item).getBoundingClientRect().height < 39.5 && !item.matches('.sup-link')).map(item => item.id || item.textContent.trim().slice(0, 40)));
+            .evaluateAll(list => list.filter(item => item.isConnected && (item.closest('.std-filter') || item).getBoundingClientRect().height < 39.5 && !item.matches('.sup-link')).map(item => item.id || item.textContent.trim().slice(0, 40)));
         assert.deepEqual(small, [], name + ': controls are high enough');
     };
     const finish = async failed => {

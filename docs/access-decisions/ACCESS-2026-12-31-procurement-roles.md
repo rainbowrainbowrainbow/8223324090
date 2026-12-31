@@ -36,7 +36,8 @@ On the site (0.86.75) both tabs are closed to everybody since the division of th
 - The page `/warehouse` has the art director among its default roles, for reading, like the accountant (`readOnlyRoles` in `routes/warehouse.js`).
 - The Excel file of purchases still needs `export_data`: creator, director, vice director.
 - An AI agent has the rights of its owner and of the person who gave the work, so an agent shows no price to somebody who may not see it.
-- A personal «allow» or «deny» in the card of a user works as everywhere. That is how one manager could be let in, or one buyer left without prices.
+- Who supplies an item (`preferredContractorId` in `/api/warehouse`) is changed only with `warehouse.procurement.manage`; a manager edits the rest of the item.
+- A personal «allow» or «deny» in the card of a user works as everywhere, for the accountant too, reading included. That is how one manager could be let in, or one buyer left without prices.
 
 ## Rollback
 

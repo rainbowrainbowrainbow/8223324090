@@ -1663,7 +1663,10 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('js/settings.js', "canAccess('warehouse.procurement.manage')", { enforces: true }),
             source('js/chat-page.js', "canAccess('warehouse.procurement.manage')", { enforces: true })
         ],
-        backendConsumers: [source('services/staffSubstitutionSources.js', "'warehouse.procurement.manage'", { enforces: true })],
+        backendConsumers: [
+            source('services/staffSubstitutionSources.js', "'warehouse.procurement.manage'", { enforces: true }),
+            source('routes/warehouse.js', "canUseAction(user, 'warehouse.procurement.manage')", { enforces: true })
+        ],
         apiConsumers: [
             api('routes/contractors.js', '/api/contractors', 'warehouse.procurement.manage'),
             api('routes/procurement.js', '/api/procurement', 'warehouse.procurement.manage')

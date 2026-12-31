@@ -140,7 +140,8 @@ window.BookingPriceControls = (() => {
         const current = ++pending;
         message('Перевіряємо умови…');
         try {
-            const response = await fetch(API_BASE + '/loyalty/promos/quote', {
+            // The code belongs to the company of the booking, not to the main company of the person.
+            const response = await fetch(timelineApiUrl(API_BASE + '/loyalty/promos/quote'), {
                 method: 'POST', headers: getTimelineAuthHeaders(), body: JSON.stringify(offer.candidate)
             });
             const data = await response.json();

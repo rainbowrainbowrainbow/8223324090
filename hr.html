@@ -95,7 +95,7 @@
                                 <small id="todayUpdatedAt" class="hr-today-updated" hidden></small>
                             </div>
                             <strong id="todayDate" class="hr-today-date">-</strong>
-                            <p id="todayDescription">Хто чекаємо, хто на зміні і хто пішов — у живому режимі.</p>
+                            <p id="todayDescription">Без відмітки приходу — ті, кого чекаємо, і ті, хто не вийшов.</p>
                             <div class="hr-today-day-switch" role="group" aria-label="День">
                                 <button type="button" id="todayDayPrev" class="hr-today-day-btn" aria-label="Попередній день">‹ <span>Учора</span></button>
                                 <span class="hr-today-day-pick"><input type="date" id="todayDayPicker" aria-label="Обрати день"></span>
@@ -107,12 +107,12 @@
                             <button type="button" class="hr-today-metric-chip hr-today-metric-chip--absent" data-today-metric="absent" aria-controls="todayList" aria-pressed="false">
                                 <span class="hr-today-metric-label">Не вийшли</span>
                                 <strong id="todayAbsentMetric">0</strong>
-                                <small id="todayAbsentMeta">усі на місці</small>
+                                <small id="todayAbsentMeta">понад 5 хв або неявка</small>
                             </button>
                             <button type="button" class="hr-today-metric-chip hr-today-metric-chip--waiting" data-today-metric="waiting" aria-controls="todayList" aria-pressed="false">
                                 <span class="hr-today-metric-label">Чекаємо</span>
                                 <strong id="todayWaitingMetric">0</strong>
-                                <small id="todayWaitingMeta">нікого не чекаємо</small>
+                                <small id="todayWaitingMeta">без прострочення</small>
                             </button>
                             <button type="button" class="hr-today-metric-chip hr-today-metric-chip--shift" data-today-metric="shift" aria-controls="todayList" aria-pressed="false">
                                 <span class="hr-today-metric-label">На зміні</span>
@@ -150,7 +150,7 @@
                         <div class="hr-today-filter-row">
                             <input type="search" id="todaySearch" class="hr-today-search" aria-label="Пошук у сьогоднішньому пульсі" placeholder="Пошук: ПІБ, професія, відділ, статус...">
                         </div>
-                        <p class="hr-today-segments-caption">Цифра біля відділу — скільки людей у ньому за графіком на цей день.</p>
+                        <p class="hr-today-segments-caption">За графіком у відділах</p>
                         <div id="todayDepartmentSegments" class="hr-today-segments" aria-label="Відділи"></div>
                     </div>
                 </div>

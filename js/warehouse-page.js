@@ -190,6 +190,14 @@ async function initPage() {
 }
 
 function setupEventListeners() {
+    document.getElementById('stockTab')?.addEventListener('keydown', event => {
+        const menu = event.target.closest('.wh-actions details[open], .wh-sites[open]');
+        if (event.key === 'Escape' && menu) {
+            menu.open = false;
+            menu.querySelector('summary').focus();
+        }
+    });
+
     document.getElementById('addItemBtn')?.addEventListener('click', () => openItemForm());
     document.getElementById('saveItemBtn')?.addEventListener('click', saveItem);
     document.getElementById('cancelItemBtn')?.addEventListener('click', closeItemForm);
@@ -289,30 +297,22 @@ function switchStockMode(mode) {
 function renderLocationCards() {
     const container = document.getElementById('warehouseLocationCards');
     if (!container) return;
+    const count = document.getElementById('whSiteCount');
+    if (count) count.textContent = `(${warehouseLocations.length})`;
     if (!warehouseLocations.length) {
         container.innerHTML = '<div class="empty-state" style="padding:20px;"><div class="empty-state-text">Склади ще не налаштовані</div></div>';
         return;
     }
     container.innerHTML = warehouseLocations.map(loc => `
-        <article class="warehouse-location-card${String(currentLocationId) === String(loc.id) ? ' active' : ''}" role="button" tabindex="0" onclick="openLocationStock(${loc.id})" onkeydown="handleLocationCardKeydown(event, ${loc.id})">
-            <div class="warehouse-location-card-title-row">
-                <span class="warehouse-location-card-title">${escapeHtml(loc.name)}</span>
-                <span class="warehouse-location-card-count">${loc.itemsCount || 0}</span>
-            </div>
-            <div class="warehouse-location-card-meta">
-                <span>${loc.lowStockCount || 0} мало</span>
-                <span>${loc.totalUnits || 0} од.</span>
-            </div>
-            <div class="warehouse-location-card-desc">${escapeHtml(loc.description || '')}</div>
+        <article class="warehouse-location-card${String(currentLocationId) === String(loc.id) ? ' active' : ''}">
+            <button type="button" class="wh-site-select" aria-pressed="${String(currentLocationId) === String(loc.id)}" onclick="openLocationStock(${loc.id})">
+                <strong>${escapeHtml(loc.name)}</strong>
+                <span>Позицій: ${loc.itemsCount || 0} · Мало: ${loc.lowStockCount || 0} · ${loc.totalUnits || 0} од.</span>
+                ${escapeHtml(loc.description || '')}
+            </button>
             ${canManage ? `<div class="warehouse-location-card-actions"><button type="button" class="warehouse-location-manage-btn" onclick="event.stopPropagation(); openLocationForm(${loc.id})">Редагувати</button></div>` : ''}
         </article>
     `).join('');
-}
-
-function handleLocationCardKeydown(event, locationId) {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    openLocationStock(locationId);
 }
 
 function nextLocationSortOrder() {
@@ -510,80 +510,49 @@ function renderStock() {
     }
     empty.style.display = 'none';
 
-    // Desktop table
-    tbody.innerHTML = filtered.map(item => {
-        const isLow = item.quantity <= item.minQuantity;
+    const rows = filtered.map(item => {
+        const low = item.quantity <= item.minQuantity;
         const cat = CAT_MAP[item.category] || { icon: '', name: item.category };
-        const qtyClass = isLow ? 'danger' : 'ok';
-        const actionsHtml = canManage ? `
-            <div class="wh-actions">
-                <button class="wh-btn danger" onclick="openUseModal(${item.id})" title="Списати">−</button>
-                <button class="wh-btn restock" onclick="openRestockModal(${item.id})" title="Поповнити">+</button>
-                <button class="wh-btn" onclick="openTransferModal(${item.id})" title="Перемістити">⇄</button>
-                <button class="wh-btn" onclick="createProcurementFromStockItem(${item.id})" title="Створити закупку">🛒</button>
-                <button class="wh-btn" onclick="openMovementModal(${item.id})" title="Історія руху">↺</button>
-                <button class="wh-btn" onclick="openItemForm(${item.id})" title="Редагувати">✏️</button>
-                <button class="wh-btn danger" onclick="deleteItem(${item.id})" title="Видалити">🗑</button>
-            </div>
-        ` : `
-            <div class="wh-actions">
-                <button class="wh-btn danger" onclick="openUseModal(${item.id})" title="Списати">−</button>
-                <button class="wh-btn restock" onclick="openRestockModal(${item.id})" title="Поповнити">+</button>
-            </div>
-        `;
-
-        return `<tr class="${isLow ? 'low-stock' : ''}">
-            <td>
-                <div class="wh-item-main">
-                    <span class="wh-item-name">${escapeHtml(item.name)}</span>
-                    ${item.sku ? `<span class="wh-qty-info">SKU: ${escapeHtml(item.sku)}</span>` : ''}
-                    ${item.notes ? `<span class="wh-qty-info">${escapeHtml(item.notes)}</span>` : ''}
-                    ${canManage ? `<button type="button" class="wh-edit-inline-btn" onclick="openItemForm(${item.id})">Редагувати картку</button>` : ''}
-                </div>
-            </td>
-            <td><span class="wh-cat-badge">${cat.icon} ${cat.name}</span></td>
-            <td><span class="wh-owner-badge">${escapeHtml(item.locationName || 'Без складу')}</span></td>
-            <td>${item.preferredContractorName ? `<span class="wh-owner-badge">${escapeHtml(item.preferredContractorName)}</span>` : '<span class="wh-qty-info">—</span>'}</td>
-            <td><span class="wh-owner-badge">${escapeHtml(getOwnerLabel(item.owner))}</span></td>
-            <td><span class="wh-qty ${qtyClass}">${isLow ? '⚠️ ' : ''}${item.quantity}</span><span class="wh-qty-info"> / ${item.minQuantity}</span></td>
-            <td>${item.minQuantity}</td>
-            <td>${escapeHtml(item.unit)}</td>
-            <td>${actionsHtml}</td>
-        </tr>`;
-    }).join('');
-
-    // Mobile cards
-    cards.innerHTML = filtered.map(item => {
-        const isLow = item.quantity <= item.minQuantity;
-        const cat = CAT_MAP[item.category] || { icon: '', name: item.category };
-        const qtyClass = isLow ? 'danger' : 'ok';
-
-        return `<div class="wh-card ${isLow ? 'low-stock' : ''}">
-            <div class="wh-card-header">
-                <div class="wh-card-title-stack">
-                    <span class="wh-item-name">${escapeHtml(item.name)}</span>
-                    ${canManage ? `<button type="button" class="wh-edit-inline-btn" onclick="openItemForm(${item.id})">Редагувати картку</button>` : ''}
-                </div>
-                <span class="wh-cat-badge">${cat.icon} ${cat.name}</span>
-            </div>
-            <div style="font-size:12px;color:var(--gray-500);margin-bottom:4px;">${escapeHtml(item.locationName || 'Без складу')} · ${escapeHtml(getOwnerLabel(item.owner))}</div>
-            ${item.preferredContractorName ? `<div style="font-size:12px;color:var(--gray-500);margin-bottom:4px;">Підрядник: ${escapeHtml(item.preferredContractorName)}</div>` : ''}
-            ${item.notes ? `<div style="font-size:12px;color:var(--gray-400);margin-bottom:6px;">${escapeHtml(item.notes)}</div>` : ''}
-            <div class="wh-card-qty">
-                <div>
-                    <span class="wh-qty ${qtyClass}">${isLow ? '⚠️ ' : ''}${item.quantity} ${escapeHtml(item.unit)}</span>
-                    <span class="wh-qty-info"> (мін: ${item.minQuantity})</span>
-                </div>
-                <div class="wh-actions">
-                    <button class="wh-btn danger" onclick="openUseModal(${item.id})" title="Списати">−</button>
-                    <button class="wh-btn restock" onclick="openRestockModal(${item.id})" title="Поповнити">+</button>
-                    ${canManage ? `<button class="wh-btn" onclick="openTransferModal(${item.id})" title="Перемістити">⇄</button>` : ''}
-                    ${canManage ? `<button class="wh-btn" onclick="createProcurementFromStockItem(${item.id})" title="Закупка">🛒</button>` : ''}
-                    ${canManage ? `<button class="wh-btn" onclick="openItemForm(${item.id})" title="Редагувати">✏️</button>` : ''}
-                </div>
-            </div>
+        const name = escapeHtml(item.name);
+        const info = `<div class="wh-item-main">
+            <strong>${name}</strong>
+            <span>${item.sku ? `SKU: ${escapeHtml(item.sku)} · ` : ''}${cat.icon} ${escapeHtml(cat.name)}</span>
+            ${item.notes ? `<span>${escapeHtml(item.notes)}</span>` : ''}
         </div>`;
-    }).join('');
+        const location = `<div class="wh-item-main">
+            <strong>${escapeHtml(item.locationName || 'Без складу')}</strong>
+            <span>Власник: ${escapeHtml(getOwnerLabel(item.owner))}</span>
+            ${item.preferredContractorName ? `<span>Підрядник: ${escapeHtml(item.preferredContractorName)}</span>` : ''}
+        </div>`;
+        const balance = `<div class="wh-item-main">
+            <strong class="wh-qty ${low ? 'danger' : 'ok'}">${item.quantity} ${escapeHtml(item.unit)}</strong>
+            <span>${low ? 'Мало · ' : ''}Мін. ${item.minQuantity}</span>
+        </div>`;
+        // Keep the original manager-only table actions at the legacy viewport breakpoint.
+        // Keep the existing use/restock visibility and procurement guard.
+        const actions = `<div class="wh-actions" role="group" aria-label="Дії для ${name}">
+            ${canManage ? `<button type="button" class="wh-table-action" onclick="openMovementModal(${item.id})">Історія</button>` : ''}
+            <button type="button" onclick="openRestockModal(${item.id})">+ Поповнити</button>
+            <details name="stock-actions">
+                <summary>Ще дії</summary>
+                <button type="button" class="wh-caution" onclick="openUseModal(${item.id})">− Списати</button>
+                ${canManage ? `
+                    <button type="button" onclick="openItemForm(${item.id})">Редагувати картку</button>
+                    <button type="button" onclick="openTransferModal(${item.id})">Перемістити</button>
+                    <button type="button" onclick="createProcurementFromStockItem(${item.id})">Створити закупку</button>
+                    <button type="button" class="wh-caution wh-table-action" onclick="deleteItem(${item.id})">Видалити</button>
+                ` : ''}
+            </details>
+        </div>`;
+        return { low, info, location, balance, actions };
+    });
+
+    tbody.innerHTML = rows.map(row => `<tr class="${row.low ? 'low-stock' : ''}">
+        <td>${row.info}</td><td>${row.location}</td><td>${row.balance}</td><td>${row.actions}</td>
+    </tr>`).join('');
+    cards.innerHTML = rows.map(row => `<article class="wh-card ${row.low ? 'low-stock' : ''}">
+        ${row.info}${row.balance}${row.location}${row.actions}
+    </article>`).join('');
     syncProcurementRevenueMutationUi();
 }
 
@@ -615,7 +584,7 @@ async function loadWarehousePhotoIntake(opts = {}) {
     if (!statusEl || !listEl) return;
     const request = ++warehouseIntakeRequest;
     if (!opts.silent) {
-        statusEl.innerHTML = '<div class="wh-intake-loading">Оновлюємо стан Telegram intake...</div>';
+        statusEl.innerHTML = '<div class="wh-intake-loading">Оновлюємо стан бота Telegram...</div>';
     }
     let responses;
     try {
@@ -631,7 +600,7 @@ async function loadWarehousePhotoIntake(opts = {}) {
         || listResp?.success !== true || !Array.isArray(listResp.items);
     warehouseIntakeFailure = denied
         ? 'Фото-приймання тимчасово недоступне в цьому кабінеті до розмежування даних за бізнесами.'
-        : (failed ? 'Не вдалося завантажити фото-приймання. Натисніть «Оновити intake», щоб повторити спробу.' : null);
+        : (failed ? 'Не вдалося завантажити фото-приймання. Натисніть «Оновити», щоб повторити спробу.' : null);
     warehouseIntakeStatus = warehouseIntakeFailure ? null : statusResp.status;
     warehousePhotoIntakes = warehouseIntakeFailure ? [] : listResp.items;
     renderWarehousePhotoIntake();
@@ -693,7 +662,7 @@ function renderWarehouseIntakeList() {
     if (!el) return;
     if (warehouseIntakeFailure) { el.innerHTML = ''; return; }
     if (!warehousePhotoIntakes.length) {
-        el.innerHTML = '<div class="wh-intake-empty">Фото-intake ще немає. Надішліть фото товару в Telegram-бот, і чернетка зʼявиться тут.</div>';
+        el.innerHTML = '<div class="wh-intake-empty">Фото ще немає. Надішліть фото товару в Telegram-бот, і чернетка зʼявиться тут.</div>';
         return;
     }
     el.innerHTML = warehousePhotoIntakes.map(renderWarehouseIntakeCard).join('');

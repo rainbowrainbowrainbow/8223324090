@@ -71,7 +71,9 @@ async function track(h, id='burger-1') { h.open(id); await h.w.resumeKitchenMenu
 test('absent URL creates no loader or image, and persisted failed generation is separate', () => {
     const p={...completed(pending(),'failed'),iconUrl:''}, h=harness([p]);
     try {
-        const media=h.card(p.id).querySelector('.kitchen-product-media');
+        assert.equal(h.card(p.id).querySelector('img, .kitchen-product-media'),null);
+        assert.match(h.card(p.id).textContent,/Не вдалося створити AI-чернетку/);
+        const media=h.open(p.id,'details').querySelector('.kitchen-product-media');
         assert.equal(media.dataset.photoState,'absent'); assert.equal(media.querySelector('img'),null);
         assert.match(media.textContent,/Фото не задане/); assert.match(h.card(p.id).textContent,/Не вдалося створити AI-чернетку/);
         h.open(p.id); assert.equal(h.w.document.querySelector('[data-menu-image-action="generate"]').disabled,false);
@@ -80,7 +82,9 @@ test('absent URL creates no loader or image, and persisted failed generation is 
 
 test('transport loading/ready/error states survive unrelated partial updates and reset for a new URL', () => {
     const h=harness(); try {
-        const card=h.card('burger-1'), media=card.querySelector('.kitchen-product-media'), image=media.querySelector('img');
+        const card=h.card('burger-1');
+        assert.equal(card.querySelector('img, .kitchen-product-media'),null);
+        const details=h.open('burger-1','details'), media=details.querySelector('.kitchen-product-media'), image=media.querySelector('img');
         assert.equal(media.dataset.photoState,'loading'); h.w.productMenuCardHandleImageLoad(image); assert.equal(media.dataset.photoState,'ready');
         h.w.productMenuCardHandleImageError(image); assert.equal(media.dataset.photoState,'loading');
         assert.equal(image.getAttribute('src'), menu().iconUrl); assert.equal(image.getAttribute('srcset'), null);

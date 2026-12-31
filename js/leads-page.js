@@ -2035,13 +2035,13 @@ function renderTable() {
 
         const bookingAction = leadBookingActionState(l);
         const convertBtn = !bookingAction.canBook ? '' : (bookingAction.needsModeChoice
-            ? `<button type="button" class="btn-convert" data-lead-booking-convert data-booking-lead-id="${Number(l.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(`${leadConversionActionLabel()}: ${name}`)}">${leadConversionActionLabel()}</button>`
-            : `<button type="button" class="btn-convert" onclick="convertLead(${Number(l.id)})">${leadConversionActionLabel()}</button>`);
+            ? `<button type="button" role="menuitem" class="btn-convert" data-lead-booking-convert data-booking-lead-id="${Number(l.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(`${leadConversionActionLabel()}: ${name}`)}">${leadConversionActionLabel()}</button>`
+            : `<button type="button" role="menuitem" class="btn-convert" onclick="convertLead(${Number(l.id)})">${leadConversionActionLabel()}</button>`);
 
         return `<tr class="${idleClass}${selected ? ' is-selected' : ''}${leadIsTest(l) ? ' is-test-lead' : ''}" data-lead-id="${l.id}">
             <td class="lead-col-select"><input type="checkbox" class="lead-row-select" data-lead-select="${l.id}"${l.archived_at ? ' disabled' : ''} aria-label="Вибрати: ${escapeHtml(name)}"${selected ? ' checked' : ''}></td>
             <td class="lead-col-client">
-                <button type="button" class="lead-name-btn" data-lead-open="${l.id}" aria-describedby="leadDates-${Number(l.id)}">${escapeHtml(name)}</button>
+                <button type="button" class="lead-name-btn" aria-label="${maysternyaMode ? 'Відкрити заявку' : 'Відкрити лід'}: ${escapeHtml(name)}" data-lead-open="${l.id}" aria-describedby="leadDates-${Number(l.id)}">${escapeHtml(name)}</button>
                 <span class="leads-sr-only" id="leadDates-${Number(l.id)}">Свято ${escapeHtml(eventDate)}. Створено ${escapeHtml(created)}.</span>
                 ${leadTestChipHtml(l)}${leadReturnChipHtml(l)}
                 ${l.instagram ? '<small class="lead-col-sub">Instagram</small>' : ''}
@@ -2057,10 +2057,8 @@ function renderTable() {
             <td class="lead-col-created">${escapeHtml(created)}</td>
             <td class="lead-col-assignee">${escapeHtml(assigned)}</td>
             <td class="lead-actions">
-                <button class="btn-workspace" onclick="openLeadWorkspace(${l.id}, { tab: 'overview' })">${maysternyaMode ? 'Відкрити заявку' : 'Відкрити лід'}</button>
-                ${l.archived_at ? leadArchivedActionsHtml(l, name) : `${leadTakeButtonHtml(l, name)}<button type="button" class="btn-type" aria-haspopup="menu" aria-expanded="false" onclick="showTypeMenu(${l.id}, event)">${maysternyaMode ? 'Запит' : 'Тип'}</button>
-                ${convertBtn}
-                ${leadRowMoreMenuHtml(l, name)}`}
+                ${l.archived_at ? leadArchivedActionsHtml(l, name) : `${leadTakeButtonHtml(l, name)}
+                ${leadRowMoreMenuHtml(l, name, convertBtn, maysternyaMode)}`}
             </td>
         </tr>`;
     }).join('');
@@ -7244,13 +7242,17 @@ function leadArchivedActionsHtml(lead, name) {
     return `${label}<button type="button" class="btn-restore" data-lead-write-action="true" onclick="restoreLead(${id})" aria-label="Відновити лід: ${escapeHtml(name)}">Відновити</button>`;
 }
 
-function leadRowMoreMenuHtml(lead, name) {
-    if (!canManageLeadArchive()) return '';
+function leadRowMoreMenuHtml(lead, name, convertBtn, maysternyaMode) {
     const id = Number(lead.id);
+    const archive = canManageLeadArchive()
+        ? `<button type="button" class="lead-row-more-item lead-row-more-item--danger" data-lead-write-action="true" role="menuitem" onclick="deleteLead(${id})">Перенести в архів</button>`
+        : '';
     return `<span class="lead-row-more" data-lead-row-menu>
-        <button type="button" class="btn-more" data-lead-row-menu-toggle data-lead-write-action="true" aria-haspopup="menu" aria-expanded="false" aria-controls="leadRowMenu${id}" aria-label="Інші дії: ${escapeHtml(name)}" title="Інші дії">⋯</button>
+        <button type="button" class="btn-more" data-lead-row-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="leadRowMenu${id}" aria-label="Інші дії: ${escapeHtml(name)}" title="Інші дії">⋯</button>
         <span class="lead-row-more-list" id="leadRowMenu${id}" role="menu" aria-label="Інші дії з лідом" hidden>
-            <button type="button" class="lead-row-more-item lead-row-more-item--danger" role="menuitem" onclick="deleteLead(${id})">Перенести в архів</button>
+            <button type="button" class="btn-type" role="menuitem" aria-haspopup="menu" aria-expanded="false" onclick="showTypeMenu(${id}, event)">${maysternyaMode ? 'Запит' : 'Тип'}</button>
+            ${convertBtn}
+            ${archive}
         </span>
     </span>`;
 }
@@ -7278,12 +7280,22 @@ function closeLeadRowMenus(except = null) {
 function bindLeadRowMenus() {
     if (bindLeadRowMenus.bound) return;
     bindLeadRowMenus.bound = true;
-    const items = menu => [...menu.querySelectorAll('[role="menuitem"]')];
+    const items = menu => [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')]
+        .filter(item => item.getClientRects().length);
+    document.addEventListener('focusin', event => {
+        if (event.target.closest('.lead-type-popover, .lead-booking-conversion-popover')) return;
+        closeLeadRowMenus(event.target.closest('[data-lead-row-menu]'));
+    });
     const open = (menu, toggle) => {
         closeLeadRowMenus(menu);
         menu.classList.add('is-open');
         const list = menu.querySelector('[role="menu"]');
-        if (list) list.hidden = false;
+        list.hidden = false;
+        const rect = toggle.getBoundingClientRect();
+        const above = rect.top > window.innerHeight - rect.bottom && rect.bottom + list.offsetHeight + 8 > window.innerHeight;
+        list.style.maxHeight = `${Math.max(44, (above ? rect.top : window.innerHeight - rect.bottom) - 8)}px`;
+        list.style.top = above ? 'auto' : 'calc(100% + 4px)';
+        list.style.bottom = above ? 'calc(100% + 4px)' : 'auto';
         toggle.setAttribute('aria-expanded', 'true');
         items(menu)[0]?.focus();
     };
@@ -7304,7 +7316,10 @@ function bindLeadRowMenus() {
         const toggle = menu.querySelector('[data-lead-row-menu-toggle]');
         const list = items(menu);
         const index = list.indexOf(document.activeElement);
-        if (event.key === 'Escape' && menu.classList.contains('is-open')) {
+        if (event.key === 'Tab' && menu.classList.contains('is-open')) {
+            closeLeadRowMenus();
+            toggle?.focus({ preventScroll: true });
+        } else if (event.key === 'Escape' && menu.classList.contains('is-open')) {
             event.preventDefault();
             event.stopPropagation();
             closeLeadRowMenus();

@@ -301,7 +301,9 @@ test('leads table: archive and restore only for leads.manage, with a named confi
     const page = read('js/leads-page.js');
     assert.doesNotMatch(page, /class="btn-delete"/, 'the bare ✕ delete button is gone');
     const menu = between(page, 'function leadRowMoreMenuHtml(', 'function setLeadViewButtons(');
-    assert.match(menu, /if \(!canManageLeadArchive\(\)\) return '';/);
+    assert.match(menu, /const archive = canManageLeadArchive\(\)\s*\? `<button[^>]*data-lead-write-action="true"[^>]*onclick="deleteLead[^`]+`\s*: '';/);
+    assert.doesNotMatch(menu, /data-lead-row-menu-toggle[^>]*data-lead-write-action/);
+    assert.ok(menu.includes('${archive}'));
     assert.match(menu, /aria-haspopup="menu"/);
     assert.match(menu, /role="menuitem"[^>]*onclick="deleteLead\(\$\{id\}\)">Перенести в архів</);
     assert.match(between(page, 'function canManageLeadArchive(', 'function leadArchivedActionsHtml('), /resolveCapability\(user, 'leads\.manage'/);

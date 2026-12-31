@@ -196,7 +196,7 @@ const TASK_KIND_LABELS = window.TaskUiShared.TASK_KIND_LABELS;
 
 const TASK_CENTER_MODE_CONFIG = Object.freeze({
     overview: Object.freeze({ label: 'Огляд', defaultView: 'inbox', description: 'Вхідні, сьогодні та винятки' }),
-    team: Object.freeze({ label: 'Команда', defaultView: 'team', description: 'Відповідальні та очікування' }),
+    team: Object.freeze({ label: 'Задачі команди', defaultView: 'team', description: 'Відповідальні та очікування' }),
     planning: Object.freeze({ label: 'Планування', defaultView: 'next', description: 'Наступні дні, відкладення та канбан' }),
     library: Object.freeze({ label: 'Бібліотека', defaultView: 'templates', description: 'Шаблони, рутини та архів' })
 });
@@ -2342,6 +2342,7 @@ async function loadTaskTeamControl(options = {}) {
     }
 }
 async function loadAllTasks(options = {}) {
+    if (!options.silent) window.EmptyStart?.clear();
     const { fatal = false, append = false, silent = false } = options;
     const dashboardOverdue = typeof taskCenterQueryState !== 'undefined' && (taskCenterQueryState.bookingOverdue || taskCenterQueryState.personalOverdue);
     if (!append && !dashboardOverdue && taskOverviewModeActive()) return loadTaskOverview({ fatal });
@@ -2371,8 +2372,13 @@ async function loadAllTasks(options = {}) {
         taskPagination = { ...payload.pagination, loadingMore: false, view: currentView, requestKey };
         if (typeof retryAssigneeDropdown === 'function') void retryAssigneeDropdown();
         if (silent) renderBoardKeepingScroll(); else renderBoard();
+        window.EmptyStart?.render(document.querySelector('.task-center-navigation'),
+            currentView === 'team' && requestKey === taskListRequestKey()
+            && taskPagination.total === 0 && allTasks.length === 0
+            && !taskCenterQueryState.search && !countTaskCenterFilters(taskCenterQueryState));
     } catch (err) {
         if (loadSeq !== taskLoadSeq) return;
+        window.EmptyStart?.clear();
         console.error('loadAllTasks error:', err);
         if (fatal) throw err;
         showNotification('Помилка завантаження задач', 'error');

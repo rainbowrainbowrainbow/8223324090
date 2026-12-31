@@ -4099,6 +4099,7 @@ function updateTimelineEmptyStates() {
             : Number(scope.dataset.bookingCount) === 0 ? 'bookings'
                 : blocks.length && blocks.every(block => block.classList.contains('status-hidden')) ? 'filtered' : '';
         scope.dataset.emptyState = kind;
+        globalThis.TimelineCards?.syncShortcuts?.(scope);
         if (!kind) continue;
         if (scope === container && kind === 'bookings' && window.TimelineBoard?.showsDaySummary?.()) continue;
         const notice = document.createElement('div');
@@ -5221,6 +5222,14 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
         if (effectiveDuration <= TIMELINE_TILE_MAX_MINUTES) {
             // A tile is too short for the name; the board shows it in the free space beside.
             block.classList.add('booking-block--tile');
+            // The density floor is for text measurement only. Never let it cover
+            // the next time slot when the scale compresses below 18 pixels.
+            if (width === 18 && document.body.classList.contains('timeline-mode-park')) {
+                block.style.width = `${Math.max(1, timelineDurationWidth(effectiveDuration, anchor))}px`;
+            }
+            block.dataset.shortTime = renderBooking.time;
+            block.dataset.shortCode = compactLabelMetrics.tokens.join(' ');
+            block.dataset.shortRoom = bookingRoomName || '';
             const caption = document.createElement('span');
             caption.className = 'timeline-booking-caption';
             caption.setAttribute('aria-hidden', 'true');
@@ -8014,6 +8023,9 @@ function renderMiniLineHtml(line, lineBookings, start, end, cellWidth) {
                  ${isEducationMini ? 'role="button" tabindex="0"' : ''}
                  style="left: ${left}px; width: ${width}px;"
                  data-booking-id="${escapeHtml(b.id)}"
+                 data-mini-category="${escapeHtml(b.category || '')}"
+                 ${b.duration > 0 && b.duration <= TIMELINE_TILE_MAX_MINUTES && !isEducationMini && !['banquet', 'graduation'].includes(b.category)
+                     ? `data-short-time="${escapeHtml(b.time)}" data-short-code="${escapeHtml(miniPresentationMetrics.segments.join(' '))}" data-short-room="${escapeHtml(b.room || '')}"` : ''}
                  data-resource-id="${escapeHtml(bookingIdentity.resourceId)}"
                  data-resource-type="${escapeHtml(bookingIdentity.resourceType)}"
                  data-timeline-category-code="${escapeHtml(miniPresentation.categoryCode || '')}"
@@ -8039,6 +8051,9 @@ function attachMultiDayListeners() {
         if (document.body.classList.contains('timeline-mode-park')) {
             item.setAttribute('role', 'button');
             item.tabIndex = 0;
+            if (!item.matches('.banquet-block, .graduation, .education-lesson')) {
+                window.CategoryLook?.apply(item, item.dataset.miniCategory);
+            }
         }
         if (item.getAttribute('role') === 'button') item.addEventListener('keydown', event => {
             if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -8094,6 +8109,10 @@ async function renderMultiDayTimeline(requestToken = captureTimelineRequestToken
     if (_whEl2) _whEl2.textContent = 'тиждень';
 
     let multiDayHtml = '<div class="multi-day-container">';
+    if (document.body.classList.contains('timeline-mode-park') && dates.length) {
+        const range = [dates[0], dates.at(-1)].map(date => formatDate(date).split('-').reverse().join('.'));
+        multiDayHtml += `<h3 class="timeline-week-range">${range.join(' — ')}</h3>`;
+    }
     for (const date of dates) {
         multiDayHtml += await renderDaySectionHtml(date, { requestToken });
         if (gen !== _renderGen || !timelineRequestTokenIsCurrent(requestToken)) return false;

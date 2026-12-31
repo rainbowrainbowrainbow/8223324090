@@ -452,7 +452,7 @@ function renderDesignGrid() {
 // Sign, name, address and phone at the bottom of a printed catalog page.
 function catalogCompanyFooter() {
     const { name = '', address = '', phone = '', logo, logoSrc } = window.CrmCompany || {};
-    const src = logo === 'first' ? '/images/logo_element.png?v=0.86.71' : logoSrc;
+    const src = logo === 'first' ? '/images/logo_element.png?v=0.86.72' : logoSrc;
     const place = [name, address].filter(Boolean).join(' • ');
     return `${src ? `<img src="${esc(src)}" alt="${esc(name)}" class="cat-footer-logo">` : ''}
                 <div class="cat-footer-info">

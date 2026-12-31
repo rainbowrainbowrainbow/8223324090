@@ -83,6 +83,14 @@ function getKyivDateKey(now = new Date()) {
     return `${values.year}-${values.month}-${values.day}`;
 }
 
+function validIssueDate(value, now = new Date()) {
+    if (value == null || value === '') return true; // Preserve the existing server default.
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value &&
+        value >= getKyivDateKey(now);
+}
+
 function getCertificateEffectiveStatus(cert, now = new Date()) {
     if (cert.status !== 'active') return cert.status;
     const validUntil = cert.valid_until || cert.validUntil;
@@ -146,6 +154,7 @@ function validateCertificateInput(body, options = {}) {
 module.exports = {
     mapCertificateRow,
     calculateValidUntil,
+    validIssueDate,
     buildCertificateCheckUrl,
     getCertificateEffectiveStatus,
     CERTIFICATE_TYPE_CODES,

@@ -17,6 +17,7 @@ const ContentPage = (() => {
     let posts = [];
     let accounts = [];
     let postInitialState = '';
+    let currentPost = null;
     let cardInitialState = '';
 
     const PLATFORM_ICONS = {
@@ -29,8 +30,14 @@ const ContentPage = (() => {
     };
     const STATUS_LABELS = {
         draft: 'Чернетка', pending_approval: 'На затвердженні', approved: 'Затверджено',
-        scheduled: 'Заплановано', published: 'Опубліковано', failed: 'Помилка'
+        scheduled: 'Заплановано', published: 'Опубліковано', failed: 'Помилка',
+        partial: 'Частково опубліковано', publishing: 'Триває публікація',
+        pending: 'Очікуємо підтвердження', unknown: 'Потрібна звірка'
     };
+    function statusLabel(post) {
+        if (['scheduled', 'approved'].includes(post.status) && post.approvalCurrent === false) return 'Потрібне повторне погодження';
+        return STATUS_LABELS[post.status] || post.status;
+    }
     const DAY_NAMES = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
     const DAY_NAMES_FULL = ['Понеділок', 'Вівторок', 'Середа', 'Четвер', 'Пʼятниця', 'Субота', 'Неділя'];
 
@@ -230,7 +237,8 @@ const ContentPage = (() => {
         const count = status => monthPosts.filter(p => p.status === status).length;
         renderStats({
             total: monthPosts.length, drafts: count('draft'), pending: count('pending_approval'),
-            approved: count('approved'), scheduled: count('scheduled'), published: count('published')
+            approved: count('approved'), scheduled: count('scheduled'), published: count('published'),
+            partial: count('partial'), unconfirmed: count('publishing') + count('pending') + count('unknown')
         });
     }
 
@@ -244,6 +252,8 @@ const ContentPage = (() => {
             { label: 'Затверджено', value: s.approved || 0, color: '#22c55e' },
             { label: 'Заплановано', value: s.scheduled || 0, color: '#6366f1' },
             { label: 'Опубліковано', value: s.published || 0, color: 'var(--primary)' },
+            { label: 'Частково', value: s.partial || 0, color: '#b45309' },
+            { label: 'Без підтвердження', value: s.unconfirmed || 0, color: 'var(--gray-600)' },
         ].map(i => `<div class="content-stat-card"><div class="content-stat-value" style="color:${i.color}">${i.value}</div><div class="content-stat-label">${i.label}</div></div>`).join('');
     }
 
@@ -273,7 +283,7 @@ const ContentPage = (() => {
                 return `<div class="content-card" onclick="ContentPage.openPost(${p.id})">
                     <div class="content-card-title">${topicIcon} ${escapeHtml(p.title)}</div>
                     <div class="content-card-platforms">${platforms}</div>
-                    <span class="content-status content-status--${p.status}">${STATUS_LABELS[p.status] || p.status}</span>
+                    <span class="content-status content-status--${escapeHtml(p.status)}">${escapeHtml(statusLabel(p))}</span>
                 </div>`;
             }).join('');
 
@@ -362,7 +372,7 @@ const ContentPage = (() => {
                     <td><b>${escapeHtml(p.title)}</b></td>
                     <td>${platforms}</td>
                     <td>${topicIcon} ${escapeHtml(p.topic || '')}</td>
-                    <td><span class="content-status content-status--${p.status}">${STATUS_LABELS[p.status] || p.status}</span></td>
+                    <td><span class="content-status content-status--${escapeHtml(p.status)}">${escapeHtml(statusLabel(p))}</span></td>
                     <td>${dateStr}</td>
                     <td>${escapeHtml(p.creator_name || '—')}</td>
                 </tr>`;
@@ -388,6 +398,8 @@ const ContentPage = (() => {
                 { label: 'Чернетки', value: s.drafts || 0 },
                 { label: 'На затвердженні', value: s.pending || 0 },
                 { label: 'Помилки', value: s.failed || 0 },
+                { label: 'Частково', value: s.partial || 0 },
+                { label: 'Без підтвердження', value: s.unconfirmed || 0 },
             ].map(i => `<div class="content-stat-card"><div class="content-stat-value">${i.value}</div><div class="content-stat-label">${i.label}</div></div>`).join('');
 
             if (detailsEl) {
@@ -451,7 +463,24 @@ const ContentPage = (() => {
     }
 
     // ── Post Modal ──
+    function canUseVersion(id, scheduling = false) {
+        const form = getFormData();
+        const original = JSON.parse(postInitialState || '{}');
+        if (scheduling) {
+            for (const key of ['scheduled_at', 'week_number', 'day_of_week', 'year']) {
+                delete original[key];
+                delete form[key];
+            }
+        }
+        if (!currentPost?.revision || currentPost.id !== id || JSON.stringify(form) !== JSON.stringify(original)) {
+            notify('Спершу збережіть зміни й відкрийте актуальну версію допису.', 'warning');
+            return false;
+        }
+        return true;
+    }
+
     function openNewPost() {
+        currentPost = null;
         document.getElementById('postId').value = '';
         document.getElementById('modalTitle').textContent = 'Новий пост';
         document.getElementById('postTitle').value = '';
@@ -474,6 +503,7 @@ const ContentPage = (() => {
         try {
             const data = await api('/posts/' + id);
             const p = data.data;
+            currentPost = p;
             document.getElementById('postId').value = p.id;
             document.getElementById('modalTitle').textContent = 'Редагувати пост';
             document.getElementById('postTitle').value = p.title || '';
@@ -486,8 +516,18 @@ const ContentPage = (() => {
                 cb.checked = (p.platforms || []).includes(cb.value);
             });
             document.getElementById('postStatusDisplay').style.display = '';
-            document.getElementById('postCurrentStatus').innerHTML = `<span class="content-status content-status--${escapeHtml(p.status)}">${escapeHtml(STATUS_LABELS[p.status] || p.status)}</span>`;
+            document.getElementById('postCurrentStatus').innerHTML = `<span class="content-status content-status--${escapeHtml(p.status)}">${escapeHtml(statusLabel(p))}</span>`;
             updateCharCount();
+            const statusEl = document.getElementById('postCurrentStatus');
+            const channels = Object.entries(p.delivery || {}).map(([name, state]) =>
+                escapeHtml(name) + ' — ' + escapeHtml(STATUS_LABELS[state] || 'Без підтвердження'));
+            if (channels.length) statusEl.innerHTML += '<br>' + channels.join('<br>');
+            if (p.media_urls?.length) statusEl.innerHTML += '<br>Медіа<br>' + p.media_urls.map(escapeHtml).join('<br>');
+            if (['approved', 'scheduled'].includes(p.status)) {
+                statusEl.innerHTML += p.approvalCurrent
+                    ? '<br>Зміни тексту, медіа чи каналів повернуть допис у чернетки.'
+                    : '<br>Збережіть чернетку й погодьте цю версію повторно.';
+            }
             renderModalActions(p);
             const modal = document.getElementById('postModal');
             modal.classList.add('open');
@@ -550,12 +590,15 @@ const ContentPage = (() => {
         if (!el) return;
         let html = '';
 
+        const locked = post && ['publishing', 'published', 'partial', 'pending', 'unknown'].includes(post.status);
+        document.querySelectorAll('#postModal input, #postModal textarea, #postModal select')
+            .forEach(field => { field.disabled = Boolean(locked); });
         if (!post) {
             // New post
             html = `<button class="content-btn content-btn--primary" onclick="ContentPage.savePost()">💾 Зберегти</button>
                     <button class="content-btn content-btn--secondary" onclick="ContentPage.closeModal()">Скасувати</button>`;
         } else {
-            html = `<button class="content-btn content-btn--primary" onclick="ContentPage.savePost()">💾 Зберегти</button>`;
+            if (!locked) html = `<button class="content-btn content-btn--primary" onclick="ContentPage.savePost()">💾 Зберегти</button>`;
             if (post.status === 'draft') {
                 html += `<button class="content-btn content-btn--secondary" onclick="ContentPage.submitForApproval(${post.id})">✅ На затвердження</button>`;
             }
@@ -563,27 +606,35 @@ const ContentPage = (() => {
                 html += `<button class="content-btn content-btn--primary" onclick="ContentPage.approvePost(${post.id})">✅ Затвердити</button>`;
                 html += `<button class="content-btn content-btn--secondary" onclick="ContentPage.rejectPost(${post.id})">↩️ Повернути</button>`;
             }
-            if (['draft', 'approved'].includes(post.status)) {
+            if (post.status === 'approved' && post.approvalCurrent) {
                 html += `<button class="content-btn content-btn--secondary" onclick="ContentPage.schedulePost(${post.id})">📅 Запланувати</button>`;
             }
-            if (['approved', 'scheduled'].includes(post.status)) {
+            if (['approved', 'scheduled'].includes(post.status) && post.approvalCurrent) {
                 html += `<button class="content-btn content-btn--primary" onclick="ContentPage.publishPostNow(${post.id})">🚀 Опублікувати</button>`;
             }
-            html += `<button class="content-btn content-btn--secondary" onclick="ContentPage.regeneratePost(${post.id})">🔄 Перегенерувати</button>`;
-            html += `<button class="content-btn content-btn--danger" onclick="ContentPage.deletePost(${post.id})">🗑️ Видалити</button>`;
+            if (post.approvalCurrent && Object.values(post.delivery || {}).includes('failed')) {
+                html += `<button class="content-btn content-btn--primary" onclick="ContentPage.publishPostNow(${post.id})">Повторити лише невдалі</button>`;
+            }
+            if (['scheduled', 'approved'].includes(post.status)) {
+                html += `<button class="content-btn content-btn--secondary" onclick="ContentPage.savePost(true)">До чернеток</button>`;
+            }
+            if (!locked) html += `<button class="content-btn content-btn--secondary" onclick="ContentPage.regeneratePost(${post.id})">🔄 Перегенерувати</button>`;
+            if (post.status !== 'publishing') html += `<button class="content-btn content-btn--danger" onclick="ContentPage.deletePost(${post.id})">🗑️ Видалити</button>`;
         }
         el.innerHTML = html;
     }
 
-    async function savePost() {
+    async function savePost(asDraft = false) {
         const id = document.getElementById('postId')?.value;
         const formData = getFormData();
         if (!formData.title) { notify('Назва обовʼязкова', 'error'); return; }
 
         try {
             if (id) {
-                await api('/posts/' + id, { method: 'PUT', body: JSON.stringify(formData) });
-                notify('Пост оновлено');
+                const result = await api('/posts/' + id, { method: 'PUT', body: JSON.stringify({
+                    ...formData, revision: currentPost.revision, ...(asDraft ? { status: 'draft' } : {})
+                }) });
+                notify(result.data.status === 'draft' ? 'Збережено як чернетку. Перед публікацією потрібне погодження.' : 'Пост оновлено');
             } else {
                 await api('/posts', { method: 'POST', body: JSON.stringify(formData) });
                 notify('Пост створено');
@@ -596,8 +647,9 @@ const ContentPage = (() => {
     }
 
     async function submitForApproval(id) {
+        if (!canUseVersion(id)) return;
         try {
-            await api('/posts/' + id, { method: 'PUT', body: JSON.stringify({ status: 'pending_approval' }) });
+            await api('/posts/' + id, { method: 'PUT', body: JSON.stringify({ revision: currentPost.revision, status: 'pending_approval' }) });
             notify('Пост відправлено на затвердження');
             await closeModal(true);
             loadCalendar();
@@ -605,8 +657,9 @@ const ContentPage = (() => {
     }
 
     async function approvePost(id) {
+        if (!canUseVersion(id)) return;
         try {
-            await api('/posts/' + id + '/approve', { method: 'PUT' });
+            await api('/posts/' + id + '/approve', { method: 'PUT', body: JSON.stringify({ revision: currentPost.revision }) });
             notify('Пост затверджено');
             await closeModal(true);
             loadCalendar();
@@ -614,8 +667,9 @@ const ContentPage = (() => {
     }
 
     async function rejectPost(id) {
+        if (!canUseVersion(id)) return;
         try {
-            await api('/posts/' + id + '/reject', { method: 'PUT', body: JSON.stringify({ reason: 'Повернуто на доопрацювання' }) });
+            await api('/posts/' + id + '/reject', { method: 'PUT', body: JSON.stringify({ revision: currentPost.revision, reason: 'Повернуто на доопрацювання' }) });
             notify('Пост повернуто на доопрацювання');
             await closeModal(true);
             loadCalendar();
@@ -623,10 +677,11 @@ const ContentPage = (() => {
     }
 
     async function schedulePost(id) {
+        if (!canUseVersion(id, true)) return;
         const scheduledAt = document.getElementById('postSchedule')?.value;
         if (!scheduledAt) { notify('Вкажіть дату публікації', 'error'); return; }
         try {
-            await api('/posts/' + id + '/schedule', { method: 'PUT', body: JSON.stringify({ scheduled_at: kyivWallClockToIso(scheduledAt) }) });
+            await api('/posts/' + id + '/schedule', { method: 'PUT', body: JSON.stringify({ revision: currentPost.revision, scheduled_at: kyivWallClockToIso(scheduledAt) }) });
             notify('Пост заплановано');
             await closeModal(true);
             loadCalendar();
@@ -634,10 +689,12 @@ const ContentPage = (() => {
     }
 
     async function regeneratePost(id) {
+        if (!canUseVersion(id)) return;
         try {
             const res = await fetch('/api/marketing-agent/regenerate/' + id, {
                 method: 'POST',
-                headers: requestHeaders()
+                headers: requestHeaders(),
+                body: JSON.stringify({ revision: currentPost.revision })
             });
             const data = await res.json();
             if (!data.success) throw new Error(data.error || 'Помилка');
@@ -647,18 +704,18 @@ const ContentPage = (() => {
     }
 
     async function publishPostNow(id) {
+        if (!canUseVersion(id)) return;
         try {
             const res = await fetch('/api/marketing-agent/publish/' + id, {
                 method: 'POST',
-                headers: requestHeaders()
+                headers: requestHeaders(),
+                body: JSON.stringify({ revision: currentPost.revision })
             });
             const data = await res.json();
-            if (!data.success) throw new Error(data.error || 'Помилка');
-            const published = Object.keys(data.results || {}).join(', ');
-            const failed = Object.keys(data.errors || {});
-            if (failed.length) notify(`⚠️ Опубліковано (з помилками: ${failed.join(', ')})`, 'warning');
-            else notify(`🚀 Опубліковано: ${published}`);
-            await closeModal(true);
+            if (!res.ok || !data.channels) throw new Error(data.error || 'Немає підтвердження публікації');
+            notify(STATUS_LABELS[data.status] || 'Перевірте доставку', data.success ? 'success' : 'warning');
+            if (data.success) await closeModal(true);
+            else await openPost(id);
             loadCalendar();
         } catch (err) { notify('Помилка: ' + err.message, 'error'); }
     }

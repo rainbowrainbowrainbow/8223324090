@@ -13,6 +13,8 @@ const ReportsPage = (() => {
     let _summaryRequest = 0;
     let _listRequest = 0;
     let _appliedRange;
+    let _directoryVersion = 0;
+
     let _reportSaving = false;
     let _hashtagStats = [];
     let _total = 0;
@@ -300,6 +302,16 @@ const ReportsPage = (() => {
             },
             onChange: async ({ current }) => {
                 _businessContext = current;
+                _directoryVersion++;
+                _hashtagStats = [];
+                renderHashtagDashboard();
+                for (const key of ['submittedByFilter', 'hashtagFilter']) {
+                    const options = document.getElementById(key).options;
+                    options.length = 1;
+                }
+                document.getElementById('submittedByFilter').value = '';
+                document.getElementById('hashtagFilter').value = '';
+                _appliedRange = reportFilters();
                 _page = 1;
                 _expandedRow = null;
                 syncReportsReadOnlyUi();
@@ -1333,7 +1345,7 @@ const ReportsPage = (() => {
         const reportIdParam = Number(new URLSearchParams(window.location.search).get('reportId') || 0);
         _pendingOpenReportId = Number.isInteger(reportIdParam) && reportIdParam > 0 ? reportIdParam : null;
 
-        _appliedRange = getDateRange();
+        _appliedRange = reportFilters();
         await Promise.all([
             loadSummary(),
             loadReports(),
@@ -1398,20 +1410,48 @@ const ReportsPage = (() => {
         if (notice) notice.textContent = message;
     }
 
+    function reportFilters() {
+        const selection = getDateRange();
+        for (const name of ['type', 'status', 'submittedBy', 'category', 'hashtag']) {
+            const value = document.getElementById(name + 'Filter')?.value;
+            if (value) selection[name] = value;
+        }
+        return selection;
+    }
+
+    function selectionTitle(selection) {
+        const scope = reportsBusinessScope();
+        const sites = scope.mode === 'all' ? 'Усі майданчики' :
+            (scope.selectedContexts?.length ? scope.selectedContexts : [scope.activeContext || reportsBusinessContext()])
+                .map(key => window.CrmBusinessContext?.contexts?.[key]?.label || key).join(', ');
+        const date = value => value.split('-').reverse().join('.');
+        const types = { income: 'Доходи', expense: 'Витрати' };
+        return [`Звіти за період ${date(selection.dateFrom)} — ${date(selection.dateTo)} (Київ)`,
+            sites, selection.submittedBy, types[selection.type], STATUS_LABELS[selection.status],
+            selection.category, selection.hashtag && '#' + selection.hashtag].filter(Boolean).join(' · ');
+    }
+
     async function loadSummary() {
         const request = ++_summaryRequest;
         try {
             const range = _appliedRange;
             if (range.error) {
                 _summary = null;
+                document.getElementById('reportSummaryPeriod').textContent = '';
                 renderSummaryError(range.error);
                 return;
+            }
+            document.getElementById('reportSummaryPeriod').textContent = selectionTitle(range);
+            _summary = null;
+            for (const id of ['sumIncome', 'sumExpense', 'sumProfit', 'sumPending']) {
+                document.getElementById(id).textContent = '—';
             }
             const url = `/api/reports/summary?${new URLSearchParams(range)}`;
             const summary = await apiRequest('GET', url);
             if (request !== _summaryRequest) return;
-            if (!summary?.today || !['income', 'expense', 'newReports'].some(key => Number.isFinite(summary.today[key]))) {
-                throw new Error('Не вдалося отримати показники за сьогодні.');
+            if (!Number.isFinite(summary?.totals?.income) || !Number.isFinite(summary.totals.expense)
+                || !summary.statuses || !Number.isFinite(summary.statuses.new ?? 0)) {
+                throw new Error('Не вдалося отримати показники за вибіркою.');
             }
             _summary = summary;
             renderSummaryError('');
@@ -1443,20 +1483,7 @@ const ReportsPage = (() => {
             const range = _appliedRange;
             if (range.error) return showListMessage(range.error);
             showListMessage('Завантаження…');
-            const params = new URLSearchParams({ dateFrom: range.dateFrom, dateTo: range.dateTo });
-
-            const type = document.getElementById('typeFilter')?.value;
-            const status = document.getElementById('statusFilter')?.value;
-            const submittedBy = document.getElementById('submittedByFilter')?.value;
-            const category = document.getElementById('categoryFilter')?.value;
-            const hashtag = document.getElementById('hashtagFilter')?.value;
-
-            if (type) params.set('type', type);
-            if (status) params.set('status', status);
-            if (submittedBy) params.set('submittedBy', submittedBy);
-            if (category) params.set('category', category);
-            if (hashtag) params.set('hashtag', hashtag);
-
+            const params = new URLSearchParams(range);
             params.set('limit', _limit);
             params.set('offset', (_page - 1) * _limit);
 
@@ -1465,8 +1492,7 @@ const ReportsPage = (() => {
             if (!Array.isArray(data?.reports) || !Number.isFinite(data.total)) {
                 throw new Error('Не вдалося отримати список звітів.');
             }
-            const displayDate = value => value.split('-').reverse().join('.');
-            label.textContent = `Звіти за період ${displayDate(range.dateFrom)} — ${displayDate(range.dateTo)} (Київ)`;
+            label.textContent = selectionTitle(range);
             _reports = data.reports;
             _total = data.total || 0;
 
@@ -1569,7 +1595,9 @@ const ReportsPage = (() => {
 
     async function loadSubmitters() {
         try {
+            const version = _directoryVersion;
             const data = await apiRequest('GET', '/api/reports/submitters');
+            if (version !== _directoryVersion) return;
             const names = Array.isArray(data.submitters) ? data.submitters : [];
             const select = document.getElementById('submittedByFilter');
             if (!select) return;
@@ -1587,7 +1615,10 @@ const ReportsPage = (() => {
 
     async function loadHashtags() {
         try {
-            _hashtagStats = await apiRequest('GET', '/api/reports/hashtags');
+            const version = _directoryVersion;
+            const stats = await apiRequest('GET', '/api/reports/hashtags');
+            if (version !== _directoryVersion) return;
+            _hashtagStats = stats;
             renderHashtagDashboard();
             populateHashtagFilter();
         } catch (err) {
@@ -1639,8 +1670,8 @@ const ReportsPage = (() => {
 
     function renderSummaryCards() {
         if (!_summary) return;
-        const { today } = _summary;
-        const { income, expense, newReports } = today;
+        const { income, expense } = _summary.totals;
+        const newReports = _summary.statuses.new ?? 0;
         const amount = value => Number.isFinite(value) ? formatAmount(value) : '—';
         document.getElementById('sumIncome').textContent = amount(income);
         document.getElementById('sumExpense').textContent = amount(expense);
@@ -2833,13 +2864,14 @@ const ReportsPage = (() => {
         }
         const payload = buildReportTablePayload();
         const token = localStorage.getItem('pzp_token');
+        const version = _directoryVersion;
         const filename = `${slugifyKey(_reportTableState.title, 'report')}.${format}`;
         let touchWindow = null;
         try {
             touchWindow = typeof openTouchDownloadWindow === 'function'
                 ? openTouchDownloadWindow(`${format.toUpperCase()} звіт`)
                 : null;
-            const res = await fetch(`/api/reports/table/export-${format}`, {
+            const res = await fetch(reportsApiUrl(`/api/reports/table/export-${format}`), {
                 method: 'POST',
                 headers: {
                     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -2852,6 +2884,10 @@ const ReportsPage = (() => {
                 throw new Error(err.error || 'Export failed');
             }
             const blob = await res.blob();
+            if (version !== _directoryVersion) {
+                if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
+                return;
+            }
             if (typeof finishBlobDownload === 'function') {
                 finishBlobDownload(blob, filename, { touchWindow, successMessage: `${format.toUpperCase()} експортовано` });
             } else {
@@ -3120,6 +3156,7 @@ const ReportsPage = (() => {
         const select = document.getElementById('hashtagFilter');
         if (!select) return;
 
+        const selected = select.value;
         // Keep first option, remove rest
         while (select.options.length > 1) select.remove(1);
 
@@ -3128,19 +3165,20 @@ const ReportsPage = (() => {
         // Also add default tags if not present
         DEFAULT_HASHTAGS.forEach(t => { if (!tags.includes(t)) tags.push(t); });
 
+        if (selected && !tags.includes(selected)) tags.push(selected);
         tags.forEach(tag => {
             const opt = document.createElement('option');
             opt.value = tag;
             opt.textContent = '#' + tag;
             select.appendChild(opt);
         });
+        select.value = selected;
     }
 
     function filterByHashtag(tag) {
         const select = document.getElementById('hashtagFilter');
         if (select) select.value = tag;
-        _page = 1;
-        loadReports();
+        applyFilters();
     }
 
     async function toggleHashtagActive(hashtag, active) {
@@ -3224,7 +3262,7 @@ const ReportsPage = (() => {
                     <td>${formatDateTime(r.createdAt)}</td>
                     <td><span class="rpt-type-badge ${typeClass}">${typeLabel}</span></td>
                     <td><span class="rpt-amount-${typeClass}">${formatAmount(r.amount)}</span></td>
-                    <td>${esc(r.description) || '—'}${tags ? '<br>' + tags : ''}</td>
+                    <td>${esc(r.description) || '—'}${r.hashtagActive === false ? ' · виключено із сум' : ''}${tags ? '<br>' + tags : ''}</td>
                     <td>${esc(r.category) || '—'}</td>
                     <td>${esc(r.submittedBy) || '—'}</td>
                     <td>${photoBtn}</td>
@@ -3572,7 +3610,7 @@ const ReportsPage = (() => {
     // ==========================================
 
     function applyFilters() {
-        _appliedRange = getDateRange();
+        _appliedRange = reportFilters();
         _page = 1;
         loadReports();
         loadSummary();

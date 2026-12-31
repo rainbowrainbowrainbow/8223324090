@@ -1325,6 +1325,23 @@ function kanbanShowsCollapsedFinishedGroup() {
 
 // The collapsed "Завершені" group needs only totals, not cards (L-03).
 async function fetchKanbanFinishedCounts(baseParams) {
+    const summary = new URLSearchParams(baseParams);
+    // Explicit stage filters used to take precedence over status for all three counts.
+    summary.delete('status');
+    summary.set('lifecycle', 'finished');
+    summary.set('summary', 'finished');
+    summary.set('limit', '1'); // Bound the list response from an older server.
+    const response = await apiFetch(`/api/leads?${summary}`);
+    if (!response?.ok) throw new Error('Finished totals unavailable');
+    const data = await response.json();
+    if (data?.success === true && LEAD_FINISHED_STAGE_KEYS.every(stage =>
+        Number.isSafeInteger(data.finishedCounts?.[stage]) && data.finishedCounts[stage] >= 0
+    )) return data.finishedCounts;
+
+    // Only an older, successful list response permits the compatibility path.
+    if (data?.success !== true || !Array.isArray(data.leads) || !data.pagination || 'finishedCounts' in data) {
+        throw new Error('Invalid finished totals');
+    }
     const entries = await Promise.all(LEAD_FINISHED_STAGE_KEYS.map(async stage => {
         const params = new URLSearchParams(baseParams);
         params.set('pipeline_stage', stage);
@@ -1336,6 +1353,7 @@ async function fetchKanbanFinishedCounts(baseParams) {
 }
 
 async function fetchKanbanLeadPages(baseParams, { preservePosition = false } = {}) {
+    const loadSeq = leadLoadSeq;
     const stages = kanbanVisibleStageKeys();
     const finishedCountsPromise = kanbanShowsCollapsedFinishedGroup()
         ? fetchKanbanFinishedCounts(baseParams)
@@ -1349,15 +1367,17 @@ async function fetchKanbanLeadPages(baseParams, { preservePosition = false } = {
         const page = await fetchLeadWindow(params, count, 'kanban');
         return [stage, page];
     }));
-    leadKanbanPagination = Object.fromEntries(pages.map(([stage, page]) => [stage, { ...page.pagination, loadingMore: false }]));
     let finishedCountsFailed = false;
     const finishedCounts = await finishedCountsPromise.catch(err => {
         console.warn('Failed to load finished lead counts', err);
         finishedCountsFailed = true;
         return {};
     });
-    leadFinishedCounts = finishedCounts;
-    leadFinishedCountsFailed = finishedCountsFailed;
+    if (loadSeq === leadLoadSeq) {
+        leadKanbanPagination = Object.fromEntries(pages.map(([stage, page]) => [stage, { ...page.pagination, loadingMore: false }]));
+        leadFinishedCounts = finishedCounts;
+        leadFinishedCountsFailed = finishedCountsFailed;
+    }
     return {
         leads: pages.flatMap(([, page]) => page.leads),
         pagination: { total: pages.reduce((sum, [, page]) => sum + Number(page.pagination.total || 0), 0), hasMore: pages.some(([, page]) => page.pagination.hasMore) }
@@ -2327,6 +2347,7 @@ async function applyLeadBulkStage() {
     leadBulkInFlight = true;
     renderLeadBulkBar();
     const failed = new Set(ids);
+    const pending = [];
     for (const id of ids) {
         const lead = leadsData.find(item => Number(item.id) === id);
         if ((lead?.pipeline_stage || 'new') === stage) { failed.delete(id); continue; }
@@ -2340,7 +2361,10 @@ async function applyLeadBulkStage() {
                 })
             });
             const data = res ? await readLeadStageMovePayload(res) : {};
-            if (res?.ok && data.success) failed.delete(id);
+            if (res?.ok && data.success) {
+                failed.delete(id);
+                if (data.customerLinkMode === 'choice_required') pending.push(id);
+            }
         } catch (err) {
             if (err?.message === 'Unauthorized') break;
             console.warn('Bulk stage move failed', err?.message || err);
@@ -2353,6 +2377,9 @@ async function applyLeadBulkStage() {
         changed === ids.length ? 'success' : 'warning',
         [...failed]
     );
+    if (pending.length && typeof showNotification === 'function') {
+        showNotification('Уточніть клієнта в картках лідів ' + pending.map(id => '#' + id).join(', '), 'warning');
+    }
 }
 
 async function postLeadBulkAction(payload, successMessage) {
@@ -4472,6 +4499,7 @@ function renderWorkspaceTaskRow(task = {}, lead = {}) {
 function renderLeadWorkspaceContent(workspace) {
     const lead = workspace.lead || {};
     const customer = workspace.customer;
+    const pendingCount = workspace.customerChoices?.length || 0;
     const canonical = workspace.canonical || {};
     const urgency = workspace.urgency || {};
     const maysternyaMode = isMaysternyaLeadContext();
@@ -4553,9 +4581,11 @@ function renderLeadWorkspaceContent(workspace) {
                         <button type="button" class="workspace-btn" data-lead-write-action="true" onclick="linkWorkspaceLeadCustomer(${lead.id})">Змінити клієнта</button>
                     </div>
                 ` : `
-                    <div class="workspace-empty">Клієнта ще не прив’язано.</div>
+                    <div class="workspace-empty">${pendingCount
+                        ? `Уточніть клієнта. Кількість збігів — ${pendingCount}.`
+                        : 'Клієнта ще не прив’язано.'}</div>
                     <div class="workspace-actions">
-                        <button type="button" class="workspace-btn" data-lead-write-action="true" onclick="createLeadCustomerCard(${lead.id})">Створити клієнта</button>
+                        <button type="button" class="workspace-btn" data-lead-write-action="true" onclick="createLeadCustomerCard(${lead.id})">${pendingCount ? 'Обрати клієнта' : 'Створити клієнта'}</button>
                         <button type="button" class="workspace-btn" data-lead-write-action="true" onclick="linkWorkspaceLeadCustomer(${lead.id})">Прив’язати клієнта</button>
                     </div>
                 `}
@@ -5117,6 +5147,7 @@ async function updateLeadStage(leadId, stage, extraFields = {}) {
         return false;
     }
     setLeadStageMovePending(normalizedLeadId, true);
+    const context = leadBusinessContext();
     try {
         const body = { pipeline_stage: stage, ...extraFields };
         if (!body.updated_at && !body.updatedAt && !body.lead_updated_at && !body.leadUpdatedAt && !body.version) {
@@ -5128,6 +5159,7 @@ async function updateLeadStage(leadId, stage, extraFields = {}) {
             return false;
         }
         const data = await readLeadStageMovePayload(res);
+        if (context !== leadBusinessContext()) return false;
         if (res.ok && data.success) {
             const previousStage = leadStageBeforeMove(normalizedLeadId);
             const stageChanged = previousStage !== stage;
@@ -5147,7 +5179,8 @@ async function updateLeadStage(leadId, stage, extraFields = {}) {
             if (stage === 'deposit_received' && stageChanged) {
                 if (typeof showNotification === 'function') showNotification('Завдаток зафіксовано. Задачі ліда створюються автоматично.', 'info');
             }
-            const openedCustomerCard = stage === 'deal' && stageChanged
+            const needsChoice = await handleDealCustomerChoice(normalizedLeadId, data);
+            const openedCustomerCard = !needsChoice && stage === 'deal' && stageChanged && data.customer?.id
                 ? await offerDealCustomerCardFlow(normalizedLeadId, data.lead, data.customer, data.customerLinkMode)
                 : false;
             if (!openedCustomerCard) {
@@ -7224,6 +7257,9 @@ async function saveLead({ editorLossReason } = {}) {
         }
         setLeadEditorSaving(false);
         await closeLeadModal(true);
+        if (savedLeadId && session.businessContext === leadBusinessContext()) {
+            await handleDealCustomerChoice(savedLeadId, data);
+        }
         await loadLeads({ preservePosition: true });
         if (editId && workspaceLeadId === editId && session.businessContext === leadBusinessContext() && !leadEditorSession) {
             await openLeadWorkspace(editId, { pushState: false });
@@ -7454,15 +7490,43 @@ async function loadLeadWorkspaceForConversion(id) {
     return null;
 }
 
-async function ensureLeadCustomerForBooking(leadId, seedLead = null) {
-    const workspace = await loadLeadWorkspaceForConversion(leadId);
-    const workspaceLead = workspace?.lead ? { ...(seedLead || {}), ...workspace.lead } : seedLead;
-    const workspaceCustomer = workspace?.customer || await chooseLeadBookingCustomer(workspace?.customerChoices || []);
-    if (!workspaceCustomer) throw new Error('Вибір клієнта скасовано.');
-    const linkBody = workspaceCustomer?.id
-        ? { customerId: workspaceCustomer.id }
+// The lead is already saved. Never retry the stage PATCH or create a card
+// because the picker was dismissed, the link failed or the workspace was stale.
+async function handleDealCustomerChoice(leadId, data) {
+    if (data.customerLinkMode === 'customer_changed') {
+        showNotification('Лід збережено. Перевірте зв’язок із клієнтом у картці ліда.', 'warning');
+        return true;
+    }
+    if (data.customerLinkMode !== 'choice_required') return false;
+    try {
+        if (!data.customerChoices?.length) throw new Error('Оновіть картку ліда.');
+        const result = await ensureLeadCustomerForBooking(leadId, data.lead, data.customerChoices);
+        const prior = data.customerChoices.some(c => c.linked);
+        const cancelled = prior ? 'Лід збережено. Чинні прив’язки залишено без змін.'
+            : 'Лід збережено. Обрати клієнта можна пізніше в картці ліда.';
+        showNotification(result ? dealCustomerCardResultText(result.mode) : cancelled, result ? 'success' : 'info');
+    } catch (err) {
+        showNotification('Лід збережено. Перевірте вибір клієнта в картці ліда.', 'warning');
+    }
+    return true;
+}
+
+async function ensureLeadCustomerForBooking(leadId, seedLead = null, pendingChoices = null) {
+    const context = leadBusinessContext();
+    const workspace = pendingChoices ? { lead: seedLead, customerChoices: pendingChoices } : await loadLeadWorkspaceForConversion(leadId);
+    if (!workspace || context !== leadBusinessContext()) throw new Error('Оновіть картку ліда.');
+    const workspaceLead = workspace.lead ? { ...(seedLead || {}), ...workspace.lead } : seedLead;
+    const choices = workspace.customerChoices || [];
+    const current = choices.length > 1 ? null : workspace.customer;
+    const workspaceCustomer = current || await chooseLeadBookingCustomer(choices);
+    if (!workspaceCustomer || context !== leadBusinessContext()) return null;
+    const linkBody = workspaceCustomer.id
+        ? { customerId: workspaceCustomer.id, ...(!current ? { fromLeadChoices: true } : {}) }
         : { createNew: true };
 
+    if (linkBody.fromLeadChoices && choices.some(c => c.linked)) {
+        linkBody.confirmedLinkedIds = choices.filter(c => c.linked).map(c => c.id);
+    }
     const res = await apiFetch(`/api/leads/${leadId}/link-customer`, {
         method: 'POST',
         body: JSON.stringify(leadPayload(linkBody))
@@ -7473,7 +7537,15 @@ async function ensureLeadCustomerForBooking(leadId, seedLead = null) {
         throw new Error(data.error || 'Не вдалося створити або привʼязати клієнта');
     }
 
-    if (currentWorkspaceData?.lead?.id === leadId) {
+    if (context !== leadBusinessContext()) return null;
+    if (data.mode === 'already_linked' && workspace.customerChoices?.filter(c => c.linked).length > 1) {
+        const open = await confirmLeadUiAction('У ліда кілька прив’язок. Відкрити обрану картку без зміни інших зв’язків?', {
+            okText: 'Відкрити картку', cancelText: 'Пізніше'
+        });
+        if (open && context === leadBusinessContext()) {
+            window.location.href = leadCrmContextHref('/customers', { open: data.customer.id }, context);
+        }
+    } else if (currentWorkspaceData?.lead?.id === leadId) {
         currentWorkspaceData = {
             ...currentWorkspaceData,
             lead: workspaceLead || currentWorkspaceData.lead,
@@ -7512,7 +7584,7 @@ async function createLeadCustomerCard(leadId) {
     try {
         const lead = currentWorkspaceData?.lead?.id === id ? currentWorkspaceData.lead : null;
         const ensured = await ensureLeadCustomerForBooking(id, lead);
-        if (!ensured?.customer?.id) throw new Error('Customer was not returned');
+        if (!ensured?.customer?.id) return false;
         if (requestSeq === workspaceRequestSeq && workspaceLeadId === id) {
             await openLeadWorkspace(id, { pushState: false });
         }
@@ -7550,6 +7622,7 @@ async function ensureDealCustomerCardForLead(leadId, seedLead = null, serverCust
 }
 
 function dealCustomerCardResultText(mode) {
+    if (mode === 'already_linked') return 'Картку вже прив’язано.';
     if (mode === 'created_new') return 'Картку клієнта створено.';
     if (mode === 'linked_existing') return 'Картку клієнта привʼязано до ліда.';
     if (mode === 'updated_existing') return 'Картку клієнта оновлено.';

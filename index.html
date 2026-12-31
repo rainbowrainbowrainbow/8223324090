@@ -262,10 +262,10 @@
                     </svg>
                 <div class="login-brand">
                     <h1>Event Genix</h1>
-                    <p class="tagline">AI First CRM v0.86.74 — Продажі, чати та звіти</p>
+                    <p class="tagline">AI First CRM v0.86.75 — Ліди, публікації та аналітика</p>
                 </div>
             </div>
-            <button type="button" id="changelogBtn" class="btn-changelog">Що нового у v0.86.74</button>
+            <button type="button" id="changelogBtn" class="btn-changelog">Що нового у v0.86.75</button>
             <form id="loginForm" class="login-form">
                 <div class="form-group">
                     <label for="username">Логін для входу</label>
@@ -2071,6 +2071,7 @@
             <div class="product-sales-head">
                 <div class="product-sales-title">
                     <h3>Продажі програм</h3>
+                    <p id="productSalesScope" aria-live="polite"></p>
                     <p>Підтверджені бронювання за датою події. Скасовані та пов'язані бронювання другого аніматора не потрапляють у звіт.</p>
                 </div>
                 <div class="product-sales-export">
@@ -2133,7 +2134,7 @@
                 </div>
             </section>
             <section class="product-sales-section product-sales-detail-section">
-                <h4>Виписка з датами продажів</h4>
+                <h4>Виписка за датами подій</h4>
                 <div class="product-sales-table-wrap">
                     <table class="product-sales-table product-sales-detail-table">
                         <thead>

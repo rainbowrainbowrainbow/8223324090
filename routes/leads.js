@@ -20,7 +20,7 @@
  *   DELETE /api/leads/mailing/:id        — remove from mailing
  */
 const { collectedMinorSql, bookingPaymentState } = require('../services/leadBookingPayment');
-const { lockLead, requireActiveLead, leadCustomerChoices, resolveChoice, bookingReceipts, directIds } = require('../services/leadBookingWrite');
+const { lockLead, requireActiveLead, leadCustomerChoices, resolveChoice, matchesLeadContact, bookingReceipts, directIds } = require('../services/leadBookingWrite');
 const router = require('express').Router();
 const crypto = require('crypto');
 const { pool } = require('../db');
@@ -66,7 +66,7 @@ const {
 } = require('../services/businessContext');
 const { normalizeCustomerSource, getCustomerSourceLabel } = require('../services/customerSource');
 const { leadTextSearchSql } = require('../services/customerSearchQuery');
-const { normalizePhone, normalizedPhoneSql } = require('../services/phone');
+const { normalizePhone, normalizedPhoneSql, validPhoneSql } = require('../services/phone');
 const {
     createMaysternyaBotBooking,
     createMaysternyaAvailabilityResponse,
@@ -2094,6 +2094,7 @@ async function linkLeadCustomer(queryable, {
          WHERE l.id = $2
            AND COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
            AND COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+           AND c.archived_at IS NULL
          FOR SHARE OF l, c
          ON CONFLICT (business_context, lead_id, customer_id, link_type) DO UPDATE SET
              source = COALESCE(EXCLUDED.source, lead_customer_links.source),
@@ -2121,94 +2122,48 @@ function customerMatchesBusinessContext(customer, businessContext = DEFAULT_BUSI
     return actual === expected;
 }
 
-async function findCustomerForLead(queryable, lead = {}, businessContext = DEFAULT_BUSINESS_CONTEXT) {
-    const leadId = parseInt(lead.id, 10);
-    if (Number.isInteger(leadId) && leadId > 0) {
-        const linkResult = await queryable.query(
-            `SELECT c.*
-             FROM lead_customer_links lcl
-             JOIN customers c ON c.id = lcl.customer_id
-             WHERE lcl.lead_id = $1
-               AND COALESCE(lcl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-               AND COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             ORDER BY lcl.updated_at DESC NULLS LAST, lcl.id DESC
-             LIMIT 1`,
-            [leadId, businessContext]
-        );
-        if (linkResult.rows.length && customerMatchesBusinessContext(linkResult.rows[0], businessContext)) {
-            return linkResult.rows[0];
-        }
-
-        const linked = await queryable.query(
-            `SELECT *
-             FROM customers
-             WHERE lead_id = $1
-               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             ORDER BY updated_at DESC NULLS LAST, id DESC
-             LIMIT 1`,
-            [leadId, businessContext]
-        );
-        if (linked.rows.length && customerMatchesBusinessContext(linked.rows[0], businessContext)) {
-            return linked.rows[0];
-        }
+// Only an unambiguous durable link authorizes an automatic card update.
+// The same candidate query powers the booking picker and the lead workspace.
+async function resolveDealCard(db, lead, context, user, forUpdate = false) {
+    const choices = await leadCustomerChoices(db, lead, context, {}, user);
+    if (choices.length !== 1 || !choices[0].linked) {
+        return choices.length ? { mode: 'choice_required', choices } : {};
     }
-
-    const phoneDigits = normalizeDigits(lead.phone);
-    const instagram = normalizeInstagram(lead.instagram);
-    if (!phoneDigits && !instagram) return null;
-
-    const matched = await queryable.query(
-        `SELECT *
-         FROM customers
-         WHERE COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
-           AND (
-             ($2 <> '' AND regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') = $2)
-             OR ($3 <> '' AND lower(regexp_replace(COALESCE(instagram, ''), '^@+', '', 'g')) = $3)
-           )
-         ORDER BY
-           CASE
-             WHEN lead_id = $4 THEN 0
-             WHEN lead_id IS NULL THEN 1
-             ELSE 2
-           END,
-           updated_at DESC NULLS LAST,
-           id DESC
-         LIMIT 1`,
-        [businessContext, phoneDigits || '', instagram || '', Number.isInteger(leadId) ? leadId : null]
-    );
-    return matched.rows.length && customerMatchesBusinessContext(matched.rows[0], businessContext)
-        ? matched.rows[0]
-        : null;
+    const result = await db.query(
+        `SELECT * FROM customers WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2
+           AND archived_at IS NULL${forUpdate ? ' FOR UPDATE' : ''}`,
+        [choices[0].id, context]);
+    const customer = result.rows[0];
+    if (!customerMatchesBusinessContext(customer, context) || customer.archived_at || customer.id !== choices[0].id) {
+        // Never turn an unavailable link into a new card.
+        return { mode: 'customer_changed' };
+    }
+    return { customer, choices };
 }
 
-async function findDurablyLinkedCustomerForLead(queryable, lead = {}, businessContext = DEFAULT_BUSINESS_CONTEXT) {
-    const leadId = parseInt(lead.id, 10);
-    if (!Number.isInteger(leadId) || leadId <= 0) return null;
+// A choice of card is not consent to copy another card's contact into it.
+function leadForCard(lead, choices, id) {
+    const others = choices.filter(row => row.id !== id);
+    return {
+        ...lead,
+        phone: others.some(row => row.phone_match) ? null : lead.phone,
+        instagram: others.some(row => row.instagram_match) ? null : lead.instagram
+    };
+}
 
-    const normalizedBusinessContext = normalizeBusinessContext(businessContext) || DEFAULT_BUSINESS_CONTEXT;
-    const linkResult = await queryable.query(
-        `SELECT c.*
-         FROM lead_customer_links lcl
-         JOIN customers c ON c.id = lcl.customer_id
-         WHERE lcl.lead_id = $1
-           AND COALESCE(lcl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-           AND COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-         ORDER BY lcl.updated_at DESC NULLS LAST, lcl.id DESC
-         LIMIT 1`,
-        [leadId, normalizedBusinessContext]
-    );
-    if (linkResult.rows.length) return linkResult.rows[0];
+function addDealCardResponse(response, result) {
+    if (result?.customer) {
+        response.customer = mapWorkspaceCustomer(result.customer);
+        response.customerLinkMode = result.mode;
+    } else if (result?.mode) {
+        response.customerLinkMode = result.mode;
+        response.customerChoices = result.choices || [];
+    }
+}
 
-    const linked = await queryable.query(
-        `SELECT *
-         FROM customers
-         WHERE lead_id = $1
-           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-         ORDER BY updated_at DESC NULLS LAST, id DESC
-         LIMIT 1`,
-        [leadId, normalizedBusinessContext]
-    );
-    return linked.rows[0] || null;
+async function findDurablyLinkedCustomerForLead(queryable, lead, context, user) {
+    const result = await resolveDealCard(queryable, lead, context, user, true);
+    return result.customer || null;
 }
 
 /**
@@ -2228,7 +2183,7 @@ async function syncLeadBookingCustomer(queryable, lead = {}, businessContext = D
         [bookingId, normalizedBusinessContext]
     );
     const customerId = booking.rows[0]?.customer_id;
-    if (!customerId) return null;
+    if (!customerId || (options.expectedCustomerId !== undefined && customerId !== options.expectedCustomerId)) return null;
     const link = await linkLeadCustomer(queryable, {
         businessContext: normalizedBusinessContext,
         leadId,
@@ -2266,7 +2221,17 @@ async function ensureDealCustomerForLead(queryable, lead = {}, businessContext =
     if (!Number.isInteger(leadId) || leadId <= 0) return null;
 
     const normalizedBusinessContext = normalizeBusinessContext(businessContext) || DEFAULT_BUSINESS_CONTEXT;
-    const existing = await findCustomerForLead(queryable, lead, normalizedBusinessContext);
+    // Stage writes commit before this transaction. Serialize with manual picks
+    // and use current contact fields, even if the lead changed in another tab.
+    if (options.postCommit) {
+        lead = await lockLead(queryable, leadId, normalizedBusinessContext);
+        if (!CUSTOMER_CARD_PIPELINE_STAGES.has(lead.pipeline_stage)) return null;
+    }
+    requireActiveLead(lead);
+    const decision = await resolveDealCard(queryable, lead, normalizedBusinessContext, options.user, true);
+    if (decision.mode) return decision;
+    const existing = decision.customer;
+    if (existing) lead = leadForCard(lead, decision.choices, existing.id);
     const name = leadCustomerName(lead);
     const phone = cleanText(lead.phone);
     const instagram = normalizeInstagram(lead.instagram);
@@ -2929,6 +2894,26 @@ router.get('/', shapeRevenueResponse, async (req, res) => {
     try {
         const businessScope = ensureBusinessScope(req, res);
         if (!businessScope) return;
+        if (req.query.summary === 'finished') {
+            // Reuse the list's archive, business, search and type filters. No card joins.
+            if (req.query.lifecycle !== 'finished' || req.query.attention) {
+                return res.status(400).json({ success: false, error: 'Некоректний фільтр завершених етапів' });
+            }
+            const filters = buildLeadListFilters(req.query, businessScope);
+            if (filters.error) return res.status(400).json({ success: false, error: filters.error });
+            const { rows } = await pool.query(
+                `SELECT l.pipeline_stage, COUNT(*)::int AS total
+                 FROM leads l
+                 ${filters.where}
+                 GROUP BY l.pipeline_stage`,
+                filters.params
+            );
+            const finishedCounts = Object.fromEntries(LEAD_FINISHED_STAGES.map(stage => [stage, 0]));
+            for (const row of rows) {
+                if (LEAD_FINISHED_STAGES.includes(row.pipeline_stage)) finishedCounts[row.pipeline_stage] = row.total;
+            }
+            return res.json({ success: true, finishedCounts });
+        }
         const result = await fetchLeadList({ businessScope, query: req.query });
         if (result.error) {
             return res.status(400).json({ success: false, error: result.error });
@@ -3048,20 +3033,20 @@ router.get('/stats', async (req, res) => {
         const allStatusParams = [];
         const typeParams = [];
         const allStageParams = [];
-        const salesStatusParams = [];
-        const salesStageParams = [];
         const allStatusScopeSql = leadScopeCondition(allStatusParams, businessScope, '');
         const typeScopeSql = leadScopeCondition(typeParams, businessScope, '');
         const allStageScopeSql = leadScopeCondition(allStageParams, businessScope, '');
-        const salesStatusScopeSql = leadScopeCondition(salesStatusParams, businessScope, '');
-        const salesStageScopeSql = leadScopeCondition(salesStageParams, businessScope, '');
 
-        const [byStatusAll, byType, byStageAll, byStatusSales, byStageSales] = await Promise.all([
-            pool.query(`SELECT ${LEAD_STATUS_FROM_STAGE_SQL} AS status, COUNT(*) AS count FROM leads WHERE ${allStatusScopeSql} ${dateFilter} GROUP BY ${LEAD_STATUS_FROM_STAGE_SQL}`, allStatusParams),
+        // Preserve the sales predicate verbatim: blank lead_type is not a sale here.
+        const salesCountSql = "COUNT(*) FILTER (WHERE COALESCE(lead_type, 'quality') = 'quality') AS sales_count";
+        const [byStatusAll, byType, byStageAll] = await Promise.all([
+            pool.query(`SELECT ${LEAD_STATUS_FROM_STAGE_SQL} AS status, COUNT(*) AS count, ${salesCountSql}
+                        FROM leads WHERE ${allStatusScopeSql} ${dateFilter}
+                        GROUP BY ${LEAD_STATUS_FROM_STAGE_SQL}`, allStatusParams),
             pool.query(`SELECT COALESCE(NULLIF(lead_type, ''), 'quality') AS lead_type, COUNT(*) AS count, COUNT(*) FILTER (WHERE lead_type_unrated AND COALESCE(NULLIF(pipeline_stage, ''), 'new') IN ${LEAD_OPEN_STAGES_SQL}) AS unrated_open FROM leads WHERE ${typeScopeSql} ${dateFilter} GROUP BY COALESCE(NULLIF(lead_type, ''), 'quality')`, typeParams),
-            pool.query(`SELECT COALESCE(NULLIF(pipeline_stage, ''), 'new') AS pipeline_stage, COUNT(*) AS count FROM leads WHERE ${allStageScopeSql} ${dateFilter} GROUP BY COALESCE(NULLIF(pipeline_stage, ''), 'new')`, allStageParams),
-            pool.query(`SELECT ${LEAD_STATUS_FROM_STAGE_SQL} AS status, COUNT(*) AS count FROM leads WHERE ${salesStatusScopeSql} ${dateFilter} AND COALESCE(lead_type, 'quality') = 'quality' GROUP BY ${LEAD_STATUS_FROM_STAGE_SQL}`, salesStatusParams),
-            pool.query(`SELECT COALESCE(NULLIF(pipeline_stage, ''), 'new') AS pipeline_stage, COUNT(*) AS count FROM leads WHERE ${salesStageScopeSql} ${dateFilter} AND COALESCE(lead_type, 'quality') = 'quality' GROUP BY COALESCE(NULLIF(pipeline_stage, ''), 'new')`, salesStageParams),
+            pool.query(`SELECT COALESCE(NULLIF(pipeline_stage, ''), 'new') AS pipeline_stage, COUNT(*) AS count, ${salesCountSql}
+                        FROM leads WHERE ${allStageScopeSql} ${dateFilter}
+                        GROUP BY COALESCE(NULLIF(pipeline_stage, ''), 'new')`, allStageParams),
         ]);
         const boardSignals = await fetchLeadBoardSignals(businessScope, { excludeTest });
 
@@ -3082,13 +3067,18 @@ router.get('/stats', async (req, res) => {
         }
 
         const salesStats = emptyStatusStats();
-        for (const r of byStatusSales.rows) salesStats[r.status] = parseInt(r.count, 10) || 0;
+        for (const r of byStatusAll.rows) {
+            const count = parseInt(r.sales_count, 10);
+            if (count > 0) salesStats[r.status] = count;
+        }
         const salesTotal = Object.values(salesStats).reduce((s, v) => s + v, 0);
 
         const salesStageStats = emptyStageStats();
-        for (const r of byStageSales.rows) {
+        for (const r of byStageAll.rows) {
+            const count = parseInt(r.sales_count, 10);
+            if (!count) continue;
             const stage = VALID_PIPELINE_STAGES.has(r.pipeline_stage) ? r.pipeline_stage : 'new';
-            salesStageStats[stage] = parseInt(r.count, 10) || 0;
+            salesStageStats[stage] = count;
         }
 
         const operationalQueueStats = Object.fromEntries(NON_SALES_LEAD_TYPES.map(type => [type, typeStats[type] || 0]));
@@ -3250,8 +3240,9 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
         const { client_name, phone, telegram_id, instagram, source, program_id, event_date, children_count, child_age, notes, assigned_to, celebrants, pipeline_stage, lost_reason } = req.body;
         const requestedCreateCustomerId = req.body?.customerId ?? req.body?.customer_id;
         const hasRequestedCreateCustomer = requestedCreateCustomerId !== undefined && requestedCreateCustomerId !== null && String(requestedCreateCustomerId).trim() !== '';
-        const createCustomerId = hasRequestedCreateCustomer ? parseInt(requestedCreateCustomerId, 10) : null;
-        if (hasRequestedCreateCustomer && (!Number.isInteger(createCustomerId) || createCustomerId <= 0)) {
+        const createCustomerId = hasRequestedCreateCustomer && ['number', 'string'].includes(typeof requestedCreateCustomerId)
+            && /^[1-9]\d*$/.test(String(requestedCreateCustomerId)) ? Number(requestedCreateCustomerId) : null;
+        if (hasRequestedCreateCustomer && (!Number.isSafeInteger(createCustomerId) || createCustomerId <= 0)) {
             return res.status(400).json({ success: false, error: 'customerId має бути додатним числом' });
         }
         if (!client_name) {
@@ -3299,7 +3290,7 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
         await assertScopedLeadReference(client, 'products', program_id || null, businessContext);
         if (createCustomerId) {
             const existingCustomer = await client.query(
-                `SELECT * FROM customers WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2 LIMIT 1`,
+                `SELECT * FROM customers WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2 AND archived_at IS NULL FOR UPDATE`,
                 [createCustomerId, businessContext]
             );
             if (!existingCustomer.rows.length) {
@@ -3346,6 +3337,8 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
             };
             if (CUSTOMER_CARD_PIPELINE_STAGES.has(stageTransition.newStage)) {
                 if (requestedCustomer) {
+                    const choices = await leadCustomerChoices(client, lead, businessContext, {}, req.user);
+                    const cardLead = leadForCard(lead, choices, requestedCustomer.id);
                     const linkNotes = appendUniqueLeadCustomerNote(requestedCustomer.notes, buildLeadCustomerNotes(lead), lead.id);
                     const updatedCustomer = await client.query(
                         `UPDATE customers
@@ -3362,12 +3355,12 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
                          RETURNING *`,
                         [
                             lead.id,
-                            cleanText(lead.phone),
-                            normalizeInstagram(lead.instagram) || null,
+                            cleanText(cardLead.phone),
+                            normalizeInstagram(cardLead.instagram) || null,
                             leadCustomerSource(lead),
                             leadCustomerChildName(lead),
                             linkNotes,
-                            JSON.stringify(mergeLeadSocialIdentities(requestedCustomer.social_identities, lead)),
+                            JSON.stringify(mergeLeadSocialIdentities(requestedCustomer.social_identities, cardLead)),
                             requestedCustomer.id,
                             businessContext
                         ]
@@ -3387,6 +3380,7 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
                     dealCustomerLink = { customer, mode: 'linked_existing' };
                 } else {
                     dealCustomerLink = await ensureDealCustomerForLead(client, lead, businessContext, {
+                        user: req.user,
                         userId: req.user?.id,
                         source: 'leads.post',
                         linkType: 'deal_customer'
@@ -3423,10 +3417,7 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
             responseLead.customerId = dealCustomerLink.customer.id;
         }
         const response = { success: true, lead: responseLead };
-        if (dealCustomerLink?.customer) {
-            response.customer = mapWorkspaceCustomer(dealCustomerLink.customer);
-            response.customerLinkMode = dealCustomerLink.mode;
-        }
+        addDealCardResponse(response, dealCustomerLink);
         res.json(response);
     } catch (err) {
         if (transactionStarted && client) await client.query('ROLLBACK').catch(() => {});
@@ -3509,10 +3500,11 @@ router.patch('/:id/stage', shapeRevenueResponse, async (req, res) => {
         const postCommitContext = { leadId, businessContext };
         if (CUSTOMER_CARD_PIPELINE_STAGES.has(newStage)) {
             dealCustomerLink = await runPostCommitLeadStep('customer sync', client => ensureDealCustomerForLead(client, updatedLead, businessContext, {
+                user: req.user, postCommit: true,
                 userId: req.user?.id,
                 source: 'leads.stage_patch',
                 linkType: 'deal_customer'
-            }), null, postCommitContext);
+            }), { mode: 'customer_changed' }, postCommitContext);
         }
 
         if (kanbanOrderIds.length) {
@@ -3535,9 +3527,11 @@ router.patch('/:id/stage', shapeRevenueResponse, async (req, res) => {
             if (orderSyncResult?.warning) warnings.push(orderSyncResult.warning);
         }
 
-        if ((['deal', 'deposit_received', 'waiting', 'completed', 'closed'].includes(newStage) || ['completed', 'booked'].includes(newStatus)) && updatedLead.booking_id) {
+        if (updatedLead.booking_id && dealCustomerLink?.customer?.id &&
+            (CUSTOMER_CARD_PIPELINE_STAGES.has(newStage) || ['completed', 'booked'].includes(newStatus))) {
             // X-05: link row and customers.lead_id are written in one transaction.
             await runPostCommitLeadStep('booking customer sync', client => syncLeadBookingCustomer(client, updatedLead, businessContext, {
+                expectedCustomerId: dealCustomerLink.customer.id,
                 userId: req.user?.id
             }), null, postCommitContext);
         }
@@ -3560,10 +3554,7 @@ router.patch('/:id/stage', shapeRevenueResponse, async (req, res) => {
         }
 
         const response = { success: true, lead: attachLeadEventPreference(updatedLead) };
-        if (dealCustomerLink?.customer) {
-            response.customer = mapWorkspaceCustomer(dealCustomerLink.customer);
-            response.customerLinkMode = dealCustomerLink.mode;
-        }
+        addDealCardResponse(response, dealCustomerLink);
         if (warnings.length) response.warnings = warnings;
         res.json(response);
     } catch (err) {
@@ -3827,13 +3818,14 @@ router.patch('/:id', requireRevenueForExplicitFields('potential_value', 'potenti
 
         if (shouldEnsureCustomerCard) {
             dealCustomerLink = await runPostCommitLeadStep('customer sync', client => ensureDealCustomerForLead(client, updatedLead, businessContext, {
+                user: req.user, postCommit: true,
                 userId: req.user?.id,
                 source: 'leads.patch',
                 linkType: 'deal_customer'
-            }), null, postCommitContext);
+            }), { mode: 'customer_changed' }, postCommitContext);
         } else if (shouldSyncLinkedCustomerChildren) {
             dealCustomerLink = await runPostCommitLeadStep('linked customer children sync', async client => {
-                const linkedCustomer = await findDurablyLinkedCustomerForLead(client, updatedLead, businessContext);
+                const linkedCustomer = await findDurablyLinkedCustomerForLead(client, updatedLead, businessContext, req.user);
                 if (!linkedCustomer) return null;
                 const childSync = await syncLeadCelebrantsToCustomerChildren(client, updatedLead, linkedCustomer, businessContext);
                 return {
@@ -3868,9 +3860,11 @@ router.patch('/:id', requireRevenueForExplicitFields('potential_value', 'potenti
         // v33.8.0 Integration 8: Lead → Customer source link
         const newStatus = updatedLead.status;
         const newStage = updatedLead.pipeline_stage || effectivePipelineStage || 'new';
-        if ((['deal', 'deposit_received', 'waiting', 'completed', 'closed'].includes(newStage) || ['completed', 'booked'].includes(newStatus)) && updatedLead.booking_id) {
+        if (updatedLead.booking_id && dealCustomerLink?.customer?.id &&
+            (CUSTOMER_CARD_PIPELINE_STAGES.has(newStage) || ['completed', 'booked'].includes(newStatus))) {
             // X-05: link row and customers.lead_id are written in one transaction.
             await runPostCommitLeadStep('booking customer sync', client => syncLeadBookingCustomer(client, updatedLead, businessContext, {
+                expectedCustomerId: dealCustomerLink.customer.id,
                 userId: req.user?.id
             }), null, postCommitContext);
         }
@@ -3899,10 +3893,7 @@ router.patch('/:id', requireRevenueForExplicitFields('potential_value', 'potenti
             );
         }
         const response = { success: true, lead: updatedLead };
-        if (dealCustomerLink?.customer) {
-            response.customer = mapWorkspaceCustomer(dealCustomerLink.customer);
-            response.customerLinkMode = dealCustomerLink.mode;
-        }
+        addDealCardResponse(response, dealCustomerLink);
         if (warnings.length) response.warnings = warnings;
         res.json(response);
     } catch (err) {
@@ -4082,11 +4073,21 @@ router.post('/:id/link-customer', requireAction('leads.manage'), shapeRevenueRes
         const requestedCustomerId = req.body?.customerId ?? req.body?.customer_id;
         const createNew = req.body?.createNew === true || req.body?.create_new === true;
 
+        if (requestedCustomerId != null && (!['number', 'string'].includes(typeof requestedCustomerId)
+            || !/^[1-9]\d*$/.test(String(requestedCustomerId)) || createNew)) {
+            return res.status(400).json({ success: false, error: 'Оберіть одного клієнта.' });
+        }
+
         await client.query('BEGIN');
         const lead = await lockLead(client, leadId, businessContext);
         requireActiveLead(lead);
         const choices = await leadCustomerChoices(client, lead, businessContext, {}, req.user);
-        const chosen = resolveChoice(choices, requestedCustomerId, createNew);
+        const seenLinks = req.body?.fromLeadChoices === true ? req.body.confirmedLinkedIds : null;
+        const chosen = resolveChoice(choices, requestedCustomerId, createNew, seenLinks);
+        if (req.body?.fromLeadChoices === true && (!requestedCustomerId || createNew || !choices.some(row => row.id === chosen))) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ success: false, code: 'lead_customer_changed', error: 'Збіги змінилися. Відкрийте лід повторно.' });
+        }
         if ((createNew || requestedCustomerId) && choices.some(row => row.linked && row.id === chosen)) {
             const current = await client.query(
                 "SELECT * FROM customers WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2 AND archived_at IS NULL FOR UPDATE",
@@ -4116,6 +4117,12 @@ router.post('/:id/link-customer', requireAction('leads.manage'), shapeRevenueRes
                 return res.status(404).json({ success: false, error: 'Клієнта не знайдено' });
             }
             const existingCustomer = existing.rows[0];
+            // Recheck under the row lock in case contact data changed while waiting.
+            if (req.body?.fromLeadChoices === true && !matchesLeadContact(lead, existingCustomer)) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({ success: false, code: 'lead_customer_changed', error: 'Збіг більше не актуальний.' });
+            }
+            const cardLead = leadForCard(lead, choices, customerId);
             const linkNotes = appendUniqueLeadCustomerNote(existingCustomer.notes, buildLeadCustomerNotes(lead), leadId);
             const updated = await client.query(
                 `UPDATE customers
@@ -4132,12 +4139,12 @@ router.post('/:id/link-customer', requireAction('leads.manage'), shapeRevenueRes
                  RETURNING *`,
                 [
                     leadId,
-                    cleanText(lead.phone),
-                    normalizeInstagram(lead.instagram) || null,
+                    cleanText(cardLead.phone),
+                    normalizeInstagram(cardLead.instagram) || null,
                     leadCustomerSource(lead),
                     leadCustomerChildName(lead),
                     linkNotes,
-                    JSON.stringify(mergeLeadSocialIdentities(existingCustomer.social_identities, lead)),
+                    JSON.stringify(mergeLeadSocialIdentities(existingCustomer.social_identities, cardLead)),
                     customerId,
                     businessContext
                 ]
@@ -4191,18 +4198,19 @@ router.post('/:id/link-customer', requireAction('leads.manage'), shapeRevenueRes
             "INSERT INTO lead_interactions (lead_id, user_id, type, summary, details) VALUES ($1,$2,'customer_link',$3,$4::jsonb)",
             [leadId, req.user?.id, 'Прив’язано клієнта #' + customer.id, JSON.stringify({ customerId: customer.id, mode })]);
 
+        const phone = normalizePhone(customer.phone || lead.phone);
         const suggestionsResult = await client.query(`
             SELECT id, name, phone, instagram
             FROM customers
-            WHERE id <> $1
+            WHERE id <> $1 AND archived_at IS NULL
               AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $4
               AND (
-                ($2 <> '' AND regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') = $2)
-                OR ($3 <> '' AND lower(regexp_replace(COALESCE(instagram, ''), '^@+', '', 'g')) = $3)
+                ($2 <> '' AND ${validPhoneSql('phone')} AND ${normalizedPhoneSql('phone')} = $2)
+                OR ($3 <> '' AND lower(regexp_replace(trim(COALESCE(instagram, '')), '^@+', '')) = $3)
               )
             ORDER BY updated_at DESC NULLS LAST, id DESC
             LIMIT 5
-        `, [customer.id, normalizeDigits(customer.phone || lead.phone), normalizeInstagram(customer.instagram || lead.instagram), businessContext]);
+        `, [customer.id, phone.valid ? phone.digits : '', normalizeInstagram(customer.instagram || lead.instagram), businessContext]);
 
         await client.query('COMMIT');
         res.json({
@@ -4504,8 +4512,7 @@ router.get('/:id/workspace', shapeRevenueResponse, async (req, res) => {
                 choices: customerChoices
             } });
         }
-        const confirmed = customerChoices.filter(row => row.linked);
-        const bookingCustomerId = confirmed.length === 1 ? confirmed[0].id : null;
+        const bookingCustomerId = customerChoices.length === 1 && customerChoices[0].linked ? customerChoices[0].id : null;
         const customerLookupParams = [bookingCustomerId, businessContext];
         const customerBookingScope = getVisibleBookingScope(req.user, customerLookupParams, 'b');
         const customerResult = await optionalWorkspaceQuery(`
@@ -4868,11 +4875,12 @@ router.get('/:id/card', shapeRevenueResponse, async (req, res) => {
             return res.json({ success: true, deprecated: true, card: null, customer: null });
         }
         const lead = leadResult.rows[0];
-        const customer = await findCustomerForLead(pool, lead, businessContext);
+        const { customer, mode, choices } = await resolveDealCard(pool, lead, businessContext, req.user);
         res.json({
             success: true,
             deprecated: true,
             source: 'customers',
+            ...(mode ? { customerLinkMode: mode, customerChoices: choices || [] } : {}),
             card: customer ? buildCustomerCardCompat(lead, customer) : null,
             customer: mapWorkspaceCustomer(customer)
         });
@@ -4917,6 +4925,10 @@ router.post('/:id/card', requireRevenueForExplicitFields('budget_approx', 'budge
         }
 
         let lead = leadResult.rows[0];
+        if (lead.archived_at) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ success: false, code: 'lead_archived', error: 'Ліда архівовано.' });
+        }
         const leadUpdates = [];
         const leadParams = [];
         if (event_date !== undefined) {
@@ -4945,10 +4957,16 @@ router.post('/:id/card', requireRevenueForExplicitFields('budget_approx', 'budge
         }
 
         const ensured = await ensureDealCustomerForLead(client, lead, businessContext, {
+            user: req.user,
             userId: req.user?.id,
             source: 'leads.card_compat',
             linkType: 'legacy_card_compat'
         });
+        if (!ensured?.customer) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ success: false, code: 'lead_customer_choice_required',
+                error: 'Уточніть клієнта в картці ліда.', customerChoices: ensured?.choices || [] });
+        }
         const legacyNote = buildLegacyCustomerCardNotes(leadId, {
             id: `lead:${leadId}`,
             event_type: event_type || null,
@@ -5506,8 +5524,8 @@ router.post('/contact-matches', async (req, res) => {
                 WHERE COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
                   AND c.archived_at IS NULL
                   AND (
-                      ($2 <> '' AND ${normalizedPhoneSql('c.phone')} = $2)
-                      OR ($3 <> '' AND lower(regexp_replace(COALESCE(c.instagram, ''), '^@+', '', 'g')) = $3)
+                      ($2 <> '' AND ${validPhoneSql('c.phone')} AND ${normalizedPhoneSql('c.phone')} = $2)
+                      OR ($3 <> '' AND lower(regexp_replace(trim(COALESCE(c.instagram, '')), '^@+', '')) = $3)
                   )
                 ORDER BY c.updated_at DESC NULLS LAST, c.id DESC
                 LIMIT 3

@@ -264,10 +264,17 @@ function buildProductSalesWhere({ from, to, category, programId }, user, busines
     return { whereSql: `WHERE ${where.join(' AND ')}`, params };
 }
 
+// A key-only row can carry the catalog ID. A custom key is a filter, never proof of identity.
+function productSalesIdentity(row) {
+    const key = row.program_key;
+    const id = row.program_id === undefined && !key?.startsWith('custom:') ? key : row.program_id;
+    return id?.trim() ? id : '';
+}
+
 function normalizeProductSalesRow(row) {
     return {
         programKey: row.program_key,
-        programId: row.program_id || '',
+        programId: productSalesIdentity(row),
         code: row.code || '',
         name: row.name || 'Невказана програма',
         category: row.category || 'custom',
@@ -284,7 +291,7 @@ function normalizeProductSalesDetail(row) {
         date,
         time: row.time || '',
         programKey: row.program_key,
-        programId: row.program_id || '',
+        programId: productSalesIdentity(row),
         code: row.code || '',
         name: row.name || 'Невказана програма',
         category: row.category || 'custom',
@@ -301,7 +308,8 @@ function normalizeProductSalesDetail(row) {
 async function loadProductSalesData(query = {}, user = null, businessScope = null) {
     const range = getMonthRange(query.month);
     const category = normalizeFilter(query.category, 50);
-    const programId = normalizeFilter(query.programId, 120);
+    // Custom keys can include a full program name. Do not shorten a selected key for export.
+    const programId = query.programId == null ? null : String(query.programId) || null;
     const { whereSql, params } = buildProductSalesWhere({
         from: range.from,
         to: range.to,
@@ -359,7 +367,9 @@ async function loadProductSalesData(query = {}, user = null, businessScope = nul
         acc.revenue = addUah(acc.revenue, row.revenue);
         return acc;
     }, { count: 0, revenue: 0 });
-    totals.programCount = summary.length;
+    // Multiple historical labels can describe one program. Missing IDs make the exact total unknown.
+    const programIds = new Set(summary.map(row => row.programId));
+    totals.programCount = programIds.has('') ? null : programIds.size;
     totals.avgPrice = averageUah(details.map(row => row.price));
 
     return {
@@ -401,7 +411,7 @@ function productSalesPartyName(row) {
 function formatExportFilename({ month, category, programId }, format) {
     const suffix = [month, category, programId]
         .filter(Boolean)
-        .map(part => String(part).replace(/[^a-zA-Z0-9_-]/g, '_'))
+        .map(part => String(part).slice(0, 120).replace(/[^a-zA-Z0-9_-]/g, '_'))
         .join('_');
     return `product_sales_${suffix || 'report'}.${format}`;
 }

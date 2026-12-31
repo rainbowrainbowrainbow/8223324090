@@ -32,6 +32,7 @@ var BookingDrawerState = window.BookingDrawerState || {
     manualBanquetGroupSelection: false,
     roomSelectionContextRequestToken: 0,
     roomSourceContext: null,
+    chosenRoomPartyBookingId: '',
     roomSelectionBanquetContext: null,
     explicitBanquetContext: null,
     activeBanquetIntent: null,

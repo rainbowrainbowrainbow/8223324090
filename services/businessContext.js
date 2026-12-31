@@ -1,11 +1,13 @@
 'use strict';
 
+const { companyTexts } = require('./companyCard');
+
 const DEFAULT_BUSINESS_CONTEXT = 'event_genix';
 const BUSINESS_CONTEXTS = Object.freeze({
   event_genix: {
     key: 'event_genix',
-    label: 'Парк Закревського',
-    shortLabel: 'Парк',
+    get label() { return companyTexts().name; },
+    get shortLabel() { return companyTexts().shortName; },
     pageAllowlist: null,
     modules: [
       'dashboard', 'timeline', 'tasks', 'chat', 'customers', 'leads', 'omni',

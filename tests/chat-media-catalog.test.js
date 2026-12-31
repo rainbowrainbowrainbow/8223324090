@@ -19,11 +19,28 @@ const picker = sandbox.ChatMediaPicker;
 describe('built-in chat media catalog', () => {
     const catalog = JSON.parse(fs.readFileSync(path.join(MEDIA_ROOT, 'catalog.json'), 'utf8'));
 
-    it('ships 38 stickers and 20 animations with unique ids', () => {
-        assert.equal(catalog.stickers.length, 38);
+    it('ships 38 current stickers, 3 historical variants and 20 animations with unique ids', () => {
+        assert.equal(catalog.stickers.length, 41);
         assert.equal(catalog.gifs.length, 20);
         const all = [...catalog.stickers, ...catalog.gifs].map((item) => item.id);
-        assert.equal(new Set(all).size, 58);
+        assert.equal(new Set(all).size, 61);
+    });
+
+    it('keeps historical sticker IDs, labels and asset paths separate from the new stars', () => {
+        const replacements = catalog.stickers.filter(item => item.replaces);
+        assert.equal(replacements.length, 3);
+        for (const key of ['thanks', 'done', 'rush']) {
+            const oldId = 'eg-s-' + key;
+            const currentId = 'eg-s-gloss-' + key;
+            const old = resolveCatalogMessage('sticker', oldId);
+            const current = resolveCatalogMessage('sticker', currentId);
+            assert.equal(current.item.replaces, oldId);
+            assert.equal(old.content, current.content);
+            assert.equal(old.item.file, 'stickers/' + key + '.webp');
+            assert.equal(current.item.file, 'stickers/gloss-' + key + '.webp');
+            assert.equal(old.catalogMedia.id, oldId);
+            assert.equal(current.catalogMedia.id, currentId);
+        }
     });
 
     it('has every file and preview on disk and no absolute paths', () => {
@@ -50,16 +67,17 @@ describe('built-in chat media catalog', () => {
     it('has one sprite cell per picker emoji and no missing sheets', () => {
         const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'chat-page.js'), 'utf8');
         const data = vm.runInNewContext(source.slice(source.indexOf('var EMOJI_DATA ='), source.indexOf('var _emojiCells =')) +
-            '({ categories: EMOJI_DATA, sheets: EMOJI_SHEETS, featuredEmoji: FEATURED_EMOJI, reactions: QUICK_REACTIONS })');
+            '({ categories: EMOJI_DATA, sheets: EMOJI_SHEETS, labels: REACTION_LABELS, quick: ROW_REACTIONS, featuredEmoji: FEATURED_EMOJI, reactions: QUICK_REACTIONS })');
         const groups = data.sheets.map(([, symbols]) => symbols.split(' '));
         const featured = groups.slice(0, 6).flat();
-        assert.deepEqual(groups.slice(0, 3).flat(), data.reactions);
+        assert.deepEqual(groups.slice(0, 4).flat().slice(0, 22), data.reactions);
         assert.equal(Object.keys(data.featuredEmoji).length, 32);
-        assert.equal(new Set(data.reactions).size, 18);
-        for (const symbol of ['👍', '👎', '❤️']) assert.ok(data.reactions.includes(symbol), symbol);
+        assert.equal(new Set(data.reactions).size, 22);
+        assert.equal(data.quick.join(' '), '👍 👎 ❤️ 😂 🙂 🙏');
+        for (const symbol of '👍 ❤️ 😂 🔥 👀 ✅ 👎 😏 😒 😬 👏 🎉 🫡 🚀 🪄 🏆 ☕ 🙏 🙂 😮 😢 🤝'.split(' ')) assert.ok(data.reactions.includes(symbol), symbol);
         assert.equal(data.featuredEmoji['👎'], 'Не подобається');
         for (const symbol of Object.keys(data.featuredEmoji)) assert.ok(featured.includes(symbol), symbol);
-        for (const symbol of data.reactions) assert.ok(data.featuredEmoji[symbol], symbol);
+        for (const symbol of data.reactions) assert.ok(data.labels[symbol], symbol);
         const cells = new Set();
         data.sheets.forEach(([hash], i) => {
             const row = groups[i];

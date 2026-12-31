@@ -3688,8 +3688,14 @@ body.dark-mode {
     font-size: 42px;
 }
 
+.chat-emoji-picker .chat-emoji-btn[aria-pressed="true"],
+.chat-context-reactions > button[aria-pressed="true"] {
+    background: var(--chat-accent-soft);
+    box-shadow: inset 0 0 0 1.5px var(--chat-accent);
+}
+
 .chat-emoji-picker .chat-emoji-btn {
-    font-size: 36px;
+    font-size: 24px;
 }
 
 @media (hover: hover) {
@@ -4383,14 +4389,10 @@ body.dark-mode .chat-shift-mark.on-shift {
     border-radius: 50%;
     background: none;
     color: var(--gray-600);
-    font-size: 27px;
+    font-size: 24px;
     display: grid;
     place-items: center;
     cursor: pointer;
-}
-
-.chat-context-reactions > button[aria-pressed="true"] {
-    background: var(--chat-accent-soft);
 }
 
 /* The pressed message stays clear while its menu is open. */
@@ -7415,7 +7417,7 @@ body:has(
 #chatForwardOverlay .chat-modal-field { display: flex; flex-direction: column; min-height: 0; margin-bottom: 0; }
 #chatForwardOverlay .chat-modal-field > label { flex-shrink: 0; }
 #chatForwardSearch { flex-shrink: 0; min-height: 44px; box-sizing: border-box; }
-.chat-forward-preview { margin-bottom: 12px; max-height: 88px; overflow-y: auto; flex-shrink: 0; }
+.chat-forward-preview { margin-bottom: 12px; max-height: 132px; overflow-y: auto; flex-shrink: 0; }
 .chat-forward-from { font-size: 12px; color: var(--gray-500); margin-bottom: 4px; }
 .chat-forward-quote { font-size: 13px; line-height: 1.4; color: var(--gray-800); overflow-wrap: anywhere; }
 #chatForwardChannelList { max-height: 320px; min-height: 96px; margin-top: 8px; padding: 2px; }

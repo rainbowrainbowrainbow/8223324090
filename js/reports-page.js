@@ -11,6 +11,8 @@ const ReportsPage = (() => {
     let _reports = [];
     let _summary = null;
     let _summaryRequest = 0;
+    let _listRequest = 0;
+    let _appliedRange;
     let _reportSaving = false;
     let _hashtagStats = [];
     let _total = 0;
@@ -1258,23 +1260,23 @@ const ReportsPage = (() => {
 
     function getDateRange() {
         const period = document.getElementById('periodFilter')?.value || 'month';
-        const now = new Date();
-        const today = now.toISOString().slice(0, 10);
-
         if (period === 'custom') {
-            return {
-                dateFrom: document.getElementById('dateFromFilter')?.value || '',
-                dateTo: document.getElementById('dateToFilter')?.value || ''
-            };
+            const dateFrom = document.getElementById('dateFromFilter').value;
+            const dateTo = document.getElementById('dateToFilter').value;
+            if (!dateFrom || !dateTo) return { error: 'Вкажіть початок і кінець періоду.' };
+            if (dateFrom > dateTo) return { error: 'Початок періоду не може бути пізніше кінця.' };
+            return { period, dateFrom, dateTo };
         }
-        if (period === 'today') return { dateFrom: today, dateTo: today };
+        const dateTo = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date());
+        let dateFrom = dateTo;
+        if (period === 'month') dateFrom = dateTo.slice(0, 7) + '-01';
         if (period === 'week') {
-            const weekAgo = new Date(now);
-            weekAgo.setDate(weekAgo.getDate() - 7);
-            return { dateFrom: weekAgo.toISOString().slice(0, 10), dateTo: today };
+            // Preserve the existing inclusive range from seven days ago through today.
+            const start = new Date(dateTo + 'T00:00:00Z');
+            start.setUTCDate(start.getUTCDate() - 7);
+            dateFrom = start.toISOString().slice(0, 10);
         }
-        const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-        return { dateFrom: monthStart, dateTo: today };
+        return { period, dateFrom, dateTo };
     }
 
     // ==========================================
@@ -1329,6 +1331,7 @@ const ReportsPage = (() => {
         const reportIdParam = Number(new URLSearchParams(window.location.search).get('reportId') || 0);
         _pendingOpenReportId = Number.isInteger(reportIdParam) && reportIdParam > 0 ? reportIdParam : null;
 
+        _appliedRange = getDateRange();
         await Promise.all([
             loadSummary(),
             loadReports(),
@@ -1396,14 +1399,18 @@ const ReportsPage = (() => {
     async function loadSummary() {
         const request = ++_summaryRequest;
         try {
-            const period = document.getElementById('periodFilter')?.value || 'month';
-            const range = getDateRange();
-            let url = `/api/reports/summary?period=${period}`;
-            if (range.dateFrom) url += `&dateFrom=${range.dateFrom}`;
-            if (range.dateTo) url += `&dateTo=${range.dateTo}`;
-
+            const range = _appliedRange;
+            if (range.error) {
+                _summary = null;
+                renderSummaryError(range.error);
+                return;
+            }
+            const url = `/api/reports/summary?${new URLSearchParams(range)}`;
             const summary = await apiRequest('GET', url);
             if (request !== _summaryRequest) return;
+            if (!summary?.today || !['income', 'expense', 'newReports'].some(key => Number.isFinite(summary.today[key]))) {
+                throw new Error('Не вдалося отримати показники за сьогодні.');
+            }
             _summary = summary;
             renderSummaryError('');
             renderSummaryCards();
@@ -1415,12 +1422,26 @@ const ReportsPage = (() => {
         }
     }
 
+    function showListMessage(message) {
+        _reports = [];
+        _total = 0;
+        renderPagination();
+        const body = document.getElementById('reportsTableBody');
+        body.replaceChildren();
+        const cell = body.insertRow().insertCell();
+        cell.colSpan = 10;
+        cell.textContent = message;
+    }
+
     async function loadReports() {
+        const request = ++_listRequest;
+        const label = document.getElementById('reportListPeriod');
+        label.textContent = '';
         try {
-            const params = new URLSearchParams();
-            const range = getDateRange();
-            if (range.dateFrom) params.set('dateFrom', range.dateFrom);
-            if (range.dateTo) params.set('dateTo', range.dateTo);
+            const range = _appliedRange;
+            if (range.error) return showListMessage(range.error);
+            showListMessage('Завантаження…');
+            const params = new URLSearchParams({ dateFrom: range.dateFrom, dateTo: range.dateTo });
 
             const type = document.getElementById('typeFilter')?.value;
             const status = document.getElementById('statusFilter')?.value;
@@ -1438,7 +1459,13 @@ const ReportsPage = (() => {
             params.set('offset', (_page - 1) * _limit);
 
             const data = await apiRequest('GET', `/api/reports?${params}`);
-            _reports = data.reports || [];
+            if (request !== _listRequest) return;
+            if (!Array.isArray(data?.reports) || !Number.isFinite(data.total)) {
+                throw new Error('Не вдалося отримати список звітів.');
+            }
+            const displayDate = value => value.split('-').reverse().join('.');
+            label.textContent = `Звіти за період ${displayDate(range.dateFrom)} — ${displayDate(range.dateTo)} (Київ)`;
+            _reports = data.reports;
             _total = data.total || 0;
 
             sortReports();
@@ -1453,9 +1480,8 @@ const ReportsPage = (() => {
                 }, 0);
             }
         } catch (err) {
-            console.error('Load reports error:', err);
-            const tbody = document.getElementById('reportsTableBody');
-            if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:20px;color:#EF4444">Помилка завантаження</td></tr>';
+            if (request !== _listRequest) return;
+            showListMessage(err.message || 'Не вдалося завантажити звіти.');
         }
     }
 
@@ -1594,6 +1620,7 @@ const ReportsPage = (() => {
     }
 
     function sort(field) {
+        if (!_reports.length) return;
         if (_sortField === field) {
             _sortDir = _sortDir === 'asc' ? 'desc' : 'asc';
         } else {
@@ -1611,13 +1638,13 @@ const ReportsPage = (() => {
     function renderSummaryCards() {
         if (!_summary) return;
         const { today } = _summary;
-        const inc = today?.income || 0;
-        const exp = today?.expense || 0;
-
-        document.getElementById('sumIncome').textContent = formatAmount(inc);
-        document.getElementById('sumExpense').textContent = formatAmount(exp);
-        document.getElementById('sumProfit').textContent = formatAmount(inc - exp);
-        document.getElementById('sumPending').textContent = today?.newReports ?? _summary.statuses?.new ?? 0;
+        const { income, expense, newReports } = today;
+        const amount = value => Number.isFinite(value) ? formatAmount(value) : '—';
+        document.getElementById('sumIncome').textContent = amount(income);
+        document.getElementById('sumExpense').textContent = amount(expense);
+        document.getElementById('sumProfit').textContent = Number.isFinite(income) && Number.isFinite(expense)
+            ? amount(income - expense) : '—';
+        document.getElementById('sumPending').textContent = Number.isFinite(newReports) ? newReports : '—';
     }
 
     // ==========================================
@@ -3399,12 +3426,38 @@ const ReportsPage = (() => {
 
         renderModalHashtags();
 
-        modal.classList.remove('hidden');
-        modal.classList.add('active');
+        const show = () => {
+            modal.classList.remove('hidden');
+            modal.classList.add('active');
+        };
+        if (typeof window.openModal !== 'function' || typeof window.closeModal !== 'function') {
+            show();
+            return;
+        }
+
+        // A committed hashtag no longer appears in the input. Include the list in the draft check.
+        const snapshot = () => JSON.stringify([window.UnsafeDismissGuard?.snapshot?.(modal), _modalHashtags]);
+        const initial = snapshot();
+        window.openModal(modal, document.activeElement, {
+            show,
+            hide: hideReportModal,
+            initialFocus: '#reportType',
+            onRequestClose() {
+                if (!_reportSaving && window.UnsafeDismissGuard?.snapshot && initial === snapshot()) closeModal();
+            }
+        });
     }
 
     function closeModal() {
         const modal = document.getElementById('reportModal');
+        if (modal && typeof window.closeModal === 'function') {
+            window.closeModal(modal, { hide: hideReportModal });
+        } else {
+            hideReportModal(modal);
+        }
+    }
+
+    function hideReportModal(modal) {
         if (modal) {
             modal.classList.remove('active');
             modal.classList.add('hidden');
@@ -3517,6 +3570,7 @@ const ReportsPage = (() => {
     // ==========================================
 
     function applyFilters() {
+        _appliedRange = getDateRange();
         _page = 1;
         loadReports();
         loadSummary();
@@ -3533,9 +3587,7 @@ const ReportsPage = (() => {
         document.getElementById('submittedByFilter').value = '';
         document.getElementById('categoryFilter').value = '';
         document.getElementById('hashtagFilter').value = '';
-        _page = 1;
-        loadReports();
-        loadSummary();
+        applyFilters();
     }
 
     // ==========================================

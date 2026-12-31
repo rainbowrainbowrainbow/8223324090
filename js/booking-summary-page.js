@@ -1177,18 +1177,20 @@
 
         if (printRoot) printRoot.hidden = false;
         doc.hidden = false;
+        const company = window.CrmCompany;
+        const logoSrc = company?.logo === 'first' ? 'images/banquet-logo.png' : company?.logoSrc;
         doc.innerHTML = `
             <header class="banquet-hero" aria-label="Шапка банкетного листа">
                 <div class="brand-logo-frame" aria-hidden="true">
-                    <img class="brand-logo" src="images/banquet-logo.png" alt="${escapeHtml(venue.name || 'Event Genix')}" loading="eager">
+                    ${logoSrc ? `<img class="brand-logo" src="${escapeHtml(logoSrc)}" alt="${escapeHtml(venue.name || 'Event Genix')}" loading="eager">` : ''}
                     <span class="brand-mark"></span>
                 </div>
                 <div class="brand-copy">
                     <div class="generated-at">${escapeHtml(formatGeneratedAtShort(renderedAt))}</div>
                     <h1>${escapeHtml(venue.name || 'Заклад')}</h1>
-                    <p>${escapeHtml(formatValue(venue.addressLine1))}</p>
-                    <p>${escapeHtml(formatValue(venue.addressLine2))}</p>
-                    <strong>${escapeHtml(formatValue(venue.phone))}</strong>
+                    ${venue.addressLine1 === '' ? '' : `<p>${escapeHtml(formatValue(venue.addressLine1))}</p>`}
+                    ${venue.addressLine2 === '' ? '' : `<p>${escapeHtml(formatValue(venue.addressLine2))}</p>`}
+                    ${venue.phone === '' ? '' : `<strong>${escapeHtml(formatValue(venue.phone))}</strong>`}
                 </div>
                 <aside class="booking-card" aria-label="Дані банкетного листа">
                     <h2>${escapeHtml(documentTitle)}</h2>
@@ -1275,6 +1277,7 @@
             </div>
         `;
         const logo = doc.querySelector('.brand-logo');
+        if (!logo) doc.querySelector('.brand-logo-frame').classList.add('is-logo-missing');
         if (logo) {
             logo.addEventListener('error', () => {
                 logo.hidden = true;

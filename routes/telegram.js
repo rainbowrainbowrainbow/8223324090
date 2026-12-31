@@ -12,6 +12,7 @@ const { ensureDefaultLines, validateDate } = require('../services/booking');
 const { buildAndSendDigest, sendTomorrowReminder } = require('../services/scheduler');
 const { handleBotCommand, resolveActorName } = require('../services/bot');
 const { handleContractorCallback } = require('../services/bookingAutomation');
+const { companyTexts } = require('../services/companyCard');
 const { createLogger } = require('../utils/logger');
 const { notifyNewLead } = require('../services/leadNotifier');
 const { captureTelegramLead } = require('../services/telegramLeadCapture');
@@ -543,7 +544,7 @@ router.post('/webhook', async (req, res) => {
                         const name = ctrResult.rows[0].name;
                         await sendTelegramMessage(botChatId,
                             `🤝 <b>Вітаємо, ${name}!</b>\n\n`
-                            + `Ви підключені як підрядник Парку Закревського Періоду.\n`
+                            + `Ви підключені як підрядник ${escapeTelegramHtml(companyTexts().brandOf)}.\n`
                             + `Тепер ви будете отримувати замовлення напряму в цей чат.\n\n`
                             + `✅ Telegram підключено`, { company: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' });
                         log.info(`Contractor "${name}" linked via invite token ${token} (chat_id: ${botChatId})`);
@@ -1084,7 +1085,7 @@ async function handleLeadCapture(update) {
 
         await sendTelegramMessage(
             update.message.chat.id,
-            '👋 Дякуємо за звернення!\nНаш менеджер зв\'яжеться з вами найближчим часом.\n\n🎉 <b>Парк Закревського Періоду</b>',
+            `👋 Дякуємо за звернення!\nНаш менеджер зв'яжеться з вами найближчим часом.\n\n🎉 <b>${escapeTelegramHtml(companyTexts().brand)}</b>`,
             { company: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' }
         );
     } catch (err) {

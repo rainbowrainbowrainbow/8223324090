@@ -10,11 +10,13 @@ const { applyMembershipAccess, loadMembershipAccess } = require('./businessMembe
 const { resolveCapability } = require('./accountAccessPolicy');
 const { createLogger } = require('../utils/logger');
 const bookingDayQa = require('./bookingDayTaskQa');
+const { SERIES_EVENT } = require('./bookingFirstConfirmation');
 
 const log = createLogger('BookingDayTasks');
 const SOURCE_MODULE = 'booking_day_task_rules';
 const NO_MATCH = new Set(['different_business', 'not_primary_booking', 'product_mismatch', 'category_mismatch']);
 const MAX_ATTEMPTS = 3;
+const DAY_TASK_EVENTS = Object.freeze(['booking.created', SERIES_EVENT]);
 
 async function insertRun(client, { booking, rule, occurredAt, decision }) {
     const planned = ['waiting', 'ready'].includes(decision.outcome);
@@ -31,7 +33,7 @@ async function insertRun(client, { booking, rule, occurredAt, decision }) {
 }
 
 async function enqueueBookingDayTaskRuns(client, event) {
-    if (event.event_type !== 'booking.created') return 0;
+    if (!DAY_TASK_EVENTS.includes(event.event_type)) return 0;
     const payload = typeof event.payload === 'string' ? JSON.parse(event.payload) : event.payload;
     // Full booking creation emits a separate, explicitly related event for banquet activities.
     if (payload?.banquet_parent_id) return 0;
@@ -70,8 +72,8 @@ async function enqueueTrustedQaBookingDayTask(client, qaContext, bookingId, busi
     const booking = await loadRuleBooking(client, { bookingId, businessContext });
     const occurredAt = booking?.created_at;
     const decision = decideBookingTask(qa.rule, booking, Date.parse(occurredAt));
-    bookingDayQa.requireQa(decision.outcome === 'waiting' && Date.parse(decision.availableAt) < Date.parse(qa.run.expires_at),
-        'Booking-day QA requires a primary booking created before its registered task time and covered by the active run');
+    bookingDayQa.requireQa(decision.reason === 'before_start_window' && Date.parse(decision.availableAt) < Date.parse(qa.run.expires_at),
+        'Booking-day QA requires a confirmed primary booking created before its registered task time and covered by the active run');
     const result = await insertRun(client, { booking, rule: qa.rule, occurredAt, decision });
     bookingDayQa.requireQa(result.rowCount === 1, 'A booking-day QA journal row already exists');
 }
@@ -133,7 +135,7 @@ async function executeRun(client, run, rule, now, afterCommit) {
     }
     if (decision.outcome === 'waiting') {
         await client.query(
-            "UPDATE booking_day_task_runs SET status = 'scheduled', reason = NULL, next_attempt_at = NULL WHERE id = $1",
+            "UPDATE booking_day_task_runs SET status = 'scheduled', reason = NULL, executed_at = NULL, next_attempt_at = NULL WHERE id = $1",
             [run.id]
         );
         return 'rescheduled';
@@ -189,10 +191,15 @@ async function processBookingDayTaskRuns(client, { context, rules, now, afterCom
     const { rows } = await client.query(
         `SELECT run.* FROM booking_day_task_runs run
          LEFT JOIN bookings b ON b.id = run.booking_id AND COALESCE(b.business_context, 'event_genix') = run.business_context
-         WHERE run.business_context = $1 AND run.status IN ('scheduled', 'retrying')
-           AND ((run.planned_at <= $2 AND (run.next_attempt_at IS NULL OR run.next_attempt_at <= $2))
+         WHERE run.business_context = $1 AND ((run.status IN ('scheduled', 'retrying')
+           AND ((run.planned_at <= $2 AND (run.next_attempt_at IS NULL OR run.next_attempt_at <= $2)
+                    -- Without a confirmation the run waits for it until the event starts.
+                    AND (b.status = 'confirmed' OR run.event_starts_at <= $2))
                 OR b.id IS NULL OR b.status = 'cancelled' OR b.date IS DISTINCT FROM run.booking_date
-                OR b.time IS DISTINCT FROM run.booking_time)
+                OR b.time IS DISTINCT FROM run.booking_time))
+           -- Postponed without a confirmation, then confirmed again for another day.
+           OR (run.status = 'skipped' AND run.reason = 'booking_not_confirmed' AND b.status = 'confirmed'
+                AND (b.date IS DISTINCT FROM run.booking_date OR b.time IS DISTINCT FROM run.booking_time)))
          ORDER BY run.planned_at, run.id LIMIT 40 FOR UPDATE OF run SKIP LOCKED`,
         [context, nowIso]
     );
@@ -245,6 +252,6 @@ async function listBookingDayTaskRuns(db, context, before) {
 }
 
 module.exports = {
-    enqueueBookingDayTaskRuns, enqueueTrustedQaBookingDayTask, pauseBookingDayTaskRuns,
+    DAY_TASK_EVENTS, enqueueBookingDayTaskRuns, enqueueTrustedQaBookingDayTask, pauseBookingDayTaskRuns,
     processBookingDayTaskRuns, listBookingDayTaskRuns
 };

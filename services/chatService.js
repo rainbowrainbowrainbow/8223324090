@@ -15,6 +15,7 @@ const { attachPolls } = require('./chatPolls');
 const { canSeeCardMessage, limitedCardSql, visibleCardSql } = require('./chatCards/visibility');
 const { departmentLabel, staffPositionSql } = require('./staffPosition');
 const { mutedSql } = require('./chatMute');
+const { automaticMessageSql, forReader, isAutomaticMessage, quietMessageSql } = require('./chatAutomatic');
 const { activeChatBlockSql } = require('./chatBlock');
 const { lockChatQueue, nextChatSeq } = require('./chatSeq');
 const { loadChatShiftStatus } = require('./chatShiftStatus');
@@ -24,7 +25,7 @@ const { mentionedLogins, mentionsShift, quotedPart, shortPersonName } = require(
 const log = createLogger('Chat');
 
 // Unread = messages after the member's read position that someone else wrote and
-// nobody deleted. `member` is the chat_channel_members alias, `userParam` the user.
+// nobody deleted, without the automatic ones of shared chats (chatAutomatic). `member` is the chat_channel_members alias, `userParam` the user.
 function unreadCountSql(member, userParam) {
     return `(SELECT COUNT(*) FROM chat_messages ur
             WHERE ur.channel_id = ${member}.channel_id
@@ -32,6 +33,7 @@ function unreadCountSql(member, userParam) {
               AND ur.deleted_at IS NULL
               AND ur.is_scheduled IS DISTINCT FROM TRUE
               AND ur.user_id <> ${userParam}
+              AND NOT ${quietMessageSql('ur', userParam)}
               AND ${visibleCardSql('ur', userParam)})`;
 }
 
@@ -102,6 +104,8 @@ function mapMessageRow(row) {
         replyAvatarUrl: quoteHidden ? null : row.reply_avatar_url || null,
         replyDeleted,
         isBot: row.is_bot || false,
+        // The pages leave it out of the sound and of the count, except in personal chats.
+        ...(isAutomaticMessage(row) ? { automatic: true } : {}),
         contentType: row.content_type || 'text',
         editedAt: row.edited_at || null,
         deletedAt: row.deleted_at || null,
@@ -290,7 +294,7 @@ async function getChannelMessages(channelId, userId, { before, limit = 50, feedO
         reactions: reactionsMap[row.id] || []
     })), userId);
 
-    return messages.reverse(); // Return oldest-first for display
+    return (await forReader(pool, messages, userId)).reverse(); // Return oldest-first for display
 }
 
 // --- Catch-up after a realtime gap -------------------------------------------
@@ -339,7 +343,7 @@ async function getChannelChanges(channelId, { afterSeq = 0, since = null, limit 
         ORDER BY cm.seq ASC
         LIMIT $3`, [channelId, safeAfter, safeLimit + 1, userId]);
     const hasMore = fresh.rows.length > safeLimit;
-    const messages = await attachPolls(pool, fresh.rows.slice(0, safeLimit).map(mapChangedRow), userId);
+    const messages = await forReader(pool, await attachPolls(pool, fresh.rows.slice(0, safeLimit).map(mapChangedRow), userId), userId);
     const threadRoots = fresh.rows.slice(0, safeLimit).map(row => row.thread_root_id);
 
     let changed = [];
@@ -1219,7 +1223,8 @@ async function deleteMessage(messageId, userId, canModerate) {
             FROM deleted WHERE root.id = deleted.thread_root_id
             RETURNING root.thread_reply_count
         )
-        SELECT deleted.*, (SELECT thread_reply_count FROM thread) AS thread_root_reply_count FROM deleted
+        SELECT deleted.*, (SELECT username FROM users WHERE id = deleted.user_id) AS username,
+               (SELECT thread_reply_count FROM thread) AS thread_root_reply_count FROM deleted
     `, [messageId, canModerate === true ? null : userId]);
     const deleted = result.rows[0] || null;
     await removeAlbumBlobs(pool, deleted);
@@ -1482,6 +1487,24 @@ async function archiveChannel(channelId) {
 const kyivDayStartSql = (param, plusDays) =>
     `(($${param}::date + ${plusDays})::timestamp AT TIME ZONE 'Europe/Kyiv' AT TIME ZONE current_setting('TimeZone'))`;
 
+/** The database itself stops a query that takes longer than `timeoutMs`; without a limit it is an ordinary query. */
+async function queryWithin(timeoutMs, sql, params) {
+    if (!timeoutMs) return pool.query(sql, params);
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN READ ONLY');
+        await client.query("SELECT set_config('statement_timeout', $1, true)", [String(timeoutMs)]);
+        const result = await client.query(sql, params);
+        await client.query('COMMIT');
+        return result;
+    } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
 /**
  * Search messages across channels the user has access to. An empty query finds everything
  * the filters allow; dateFrom and dateTo are days (YYYY-MM-DD) in Kyiv, both included.
@@ -1524,8 +1547,10 @@ async function searchMessages(userId, query, channelId, filters = {}) {
     } else if (filters.type === 'mentions') {
         extraFilters += " AND cm.content ~ '@\\w+'";
     }
+    if (filters.skipAutomatic) extraFilters += ` AND NOT ${automaticMessageSql('cm')}`;
+    params.push(filters.limit || 50);
 
-    const result = await pool.query(`
+    const result = await queryWithin(filters.timeoutMs, `
         SELECT cm.*, u.username, u.name AS display_name,
                    (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, c.name AS channel_name, c.slug AS channel_slug,
             ${REPLY_FIELDS}
@@ -1538,7 +1563,7 @@ async function searchMessages(userId, query, channelId, filters = {}) {
           AND (cm.expires_at IS NULL OR cm.expires_at > NOW())
           AND ${visibleCardSql('cm', '$1')}
         ORDER BY cm.created_at DESC
-        LIMIT 50
+        LIMIT $${params.length}
     `, params);
     return result.rows.map(row => ({
         ...mapMessageRow(row),

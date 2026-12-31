@@ -10,6 +10,7 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
+const { renderVersionedHtml } = require('../middleware/versionedHtml');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 function maskedIn(html, selector) {
@@ -54,7 +55,7 @@ test('X-12: lead link modals built in JS are masked', () => {
 
 test('X-12: page-level Clarity mask snippet stays in place on both pages', () => {
     for (const file of ['customers.html', 'leads.html']) {
-        const html = read(file);
+        const html = renderVersionedHtml(read(file));
         assert.ok(html.includes('setAttribute("data-clarity-mask","True")'), `${file} keeps the head mask`);
     }
 });

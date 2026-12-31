@@ -5,6 +5,7 @@
  * Hashtag-based grouping and filtering. Accepts data from Telegram bot, web UI, or manual entry.
  */
 
+const { kyivCalendarDate, shiftCalendarDate } = require('../utils/financeReporting');
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
@@ -885,11 +886,33 @@ function scheduleFinanceTransactionForReport(report, req) {
 // ==========================================
 // GET /api/reports — list with filters
 // ==========================================
+function reportRange(query, today) {
+    const { period, dateFrom, dateTo } = query;
+    if (period === 'custom' || dateFrom !== undefined || dateTo !== undefined) {
+        if (!dateFrom || !dateTo) return { error: 'Вкажіть початок і кінець періоду.' };
+        const valid = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+            && !value.startsWith('0000') && Number.isFinite(Date.parse(value + 'T00:00:00Z'))
+            && shiftCalendarDate(value, 0) === value;
+        if (!valid(dateFrom) || !valid(dateTo)) return { error: 'Вкажіть коректні календарні дати.' };
+        if (dateFrom > dateTo) return { error: 'Початок періоду не може бути пізніше кінця.' };
+        return { dateFrom, dateTo };
+    }
+    let start = today.slice(0, 7) + '-01';
+    if (period === 'today') start = today;
+    if (period === 'week') start = shiftCalendarDate(today, -7);
+    if (period === 'year') start = today.slice(0, 4) + '-01-01';
+    return { dateFrom: start, dateTo: today };
+}
+
 router.get('/', async (req, res) => {
     try {
         const businessScope = ensureReportBusinessScope(req, res);
         if (!businessScope) return;
-        const { type, status, submittedBy, category, hashtag, dateFrom, dateTo, limit = 100, offset = 0 } = req.query;
+        const { type, status, submittedBy, category, hashtag, limit = 100, offset = 0 } = req.query;
+        // Keep unfiltered list requests unbounded.
+        const { dateFrom, dateTo, error } = reportRange(req.query, kyivCalendarDate());
+        if (error) return res.status(400).json({ error });
+        const bounded = req.query.period !== undefined || req.query.dateFrom !== undefined;
 
         function buildWhere(params) {
             let where = ` AND ${reportScopeCondition(params, businessScope, 'r')}`;
@@ -913,11 +936,9 @@ router.get('/', async (req, res) => {
                 params.push(JSON.stringify([hashtag]));
                 where += ` AND r.hashtags @> $${params.length}::jsonb`;
             }
-            if (dateFrom) {
+            if (bounded) {
                 params.push(dateFrom);
                 where += ` AND r.created_at >= $${params.length}::date`;
-            }
-            if (dateTo) {
                 params.push(dateTo);
                 where += ` AND r.created_at < ($${params.length}::date + interval '1 day')`;
             }
@@ -965,25 +986,9 @@ router.get('/summary', async (req, res) => {
     try {
         const businessScope = ensureReportBusinessScope(req, res);
         if (!businessScope) return;
-        const { period = 'month', dateFrom, dateTo } = req.query;
-        let fromDate, toDate;
-
-        if (dateFrom && dateTo) {
-            fromDate = dateFrom;
-            toDate = dateTo;
-        } else {
-            const now = new Date();
-            if (period === 'week') {
-                const weekAgo = new Date(now);
-                weekAgo.setDate(weekAgo.getDate() - 7);
-                fromDate = weekAgo.toISOString().slice(0, 10);
-            } else if (period === 'year') {
-                fromDate = `${now.getFullYear()}-01-01`;
-            } else {
-                fromDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-            }
-            toDate = now.toISOString().slice(0, 10);
-        }
+        const today = kyivCalendarDate();
+        const { dateFrom: fromDate, dateTo: toDate, error } = reportRange(req.query, today);
+        if (error) return res.status(400).json({ error });
 
         function reportSummaryParams(...values) {
             const params = [...values];
@@ -1050,7 +1055,6 @@ router.get('/summary', async (req, res) => {
         `, statusQuery.params);
 
         // Today's stats
-        const today = new Date().toISOString().slice(0, 10);
         const todayQuery = reportSummaryParams(today);
         const todayResult = await pool.query(`
             SELECT

@@ -1,6 +1,9 @@
 (function(root) {
     'use strict';
 
+    // The server puts the company card into the page (services/companyPage.js).
+    const company = root.CrmCompany || {};
+
     const visitTips = Object.freeze({
         'holiday-party': Object.freeze([
             Object.freeze({ icon: '⏱', label: 'Коли приходити', value: 'Приходьте за 5-10 хвилин до початку події.' }),
@@ -36,17 +39,17 @@
 
     const config = Object.freeze({
         brandName: 'Event Genix',
-        shareTitle: 'Парк Закревського Періоду',
+        shareTitle: company.brand || 'Event Genix',
         shareFallbackText: 'Запрошуємо на подію!',
         location: Object.freeze({
             title: 'Як нас знайти',
             rows: Object.freeze([
-                Object.freeze({ icon: '📍', label: 'Адреса', value: 'вул. Закревського 61/2, 3 поверх' }),
-                Object.freeze({ icon: '🚇', label: 'Орієнтир', value: 'м. Лісова / м. Чернігівська' })
-            ]),
+                Object.freeze({ icon: '📍', label: 'Адреса', value: company.guestAddress }),
+                Object.freeze({ icon: '🚇', label: 'Орієнтир', value: company.landmark })
+            ].filter(row => row.value)),
             mapIcon: '🗺',
             mapLabel: 'Відкрити на карті',
-            mapUrl: 'https://maps.google.com/?q=вул.+Закревського+61/2+Київ'
+            mapUrl: company.mapUrl || ''
         }),
         visit: Object.freeze({
             title: 'Перед візитом',
@@ -54,13 +57,8 @@
         }),
         contact: Object.freeze({
             title: 'Контакти',
-            rows: Object.freeze([
-                Object.freeze({
-                    icon: '📱',
-                    label: 'Контакт',
-                    value: 'Зв\'яжіться з нами'
-                })
-            ])
+            rows: Object.freeze((company.guestContacts?.length ? company.guestContacts : ['Зв\'яжіться з нами'])
+                .map(value => Object.freeze({ icon: '📱', label: 'Контакт', value })))
         })
     });
 

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { renderVersionedHtml } = require('../middleware/versionedHtml');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -10,7 +11,7 @@ function read(relPath) {
 }
 
 test('products compatibility page keeps business-aware products IA with restored product menu entrypoints', () => {
-    const html = read('programs.html');
+    const html = renderVersionedHtml(read('programs.html'));
     const sidebar = read('js/components/sidebar.js');
 
     assert.match(html, /Продукти Парку Закревського/);

@@ -10,6 +10,7 @@ const { DEFAULT_TIMELINE_CONTEXT, timelineContextFromRequest, canAccessTimelineC
 const { readOperationalTelegramFeatures, saveOperationalTelegramFeatures, telegramAnnouncementRecipient, previewOperationalTelegramRoutes } = require('../services/operationalTelegramFeatures');
 const { resolveAnimatorAskTelegramTarget } = require('../services/animator-telegram-approval');
 const { listTelegramDirectory, getTelegramRoute, getLegacyCertificateBatchChatId, setTelegramRoute, telegramAddressKey } = require('../services/telegramDirectory');
+const { listCompanyGroups, setCompanyGroup } = require('../services/outgoingCompany');
 const { getConfiguredChatId, getConfiguredThreadId } = require('../services/telegram');
 const { automaticAnnouncementSlots } = require('../services/afishaAnnouncementSchedule');
 const { prepareAfishaPublication } = require('../services/afishaAnnouncementPublication');
@@ -89,9 +90,16 @@ function createAnnouncementRouter(pool, {
         res.json({ target });
     }));
 
+    // Where the standard notices of another company go. The bot and the list of its groups belong to Park.
+    router.put('/company-groups/:company', businessScopeWriteGuard, handle(async (req, res, business) => {
+        if (business !== DEFAULT_TIMELINE_CONTEXT) return res.status(403).json({ error: 'Оберіть бізнес парку' });
+        const target = req.body?.target ?? null;
+        res.json({ target: await setCompanyGroup(pool, req.params.company, target) });
+    }));
+
     router.get('/recipients', handle(async (req, res, business) => {
         const isPark = business === DEFAULT_TIMELINE_CONTEXT;
-        const [recipients, notificationRoute, telegramFeatures, legacyApproval, telegramDirectory, routeEntries, legacyCertificateChatId, crmChannels] = await Promise.all([
+        const [recipients, notificationRoute, telegramFeatures, legacyApproval, telegramDirectory, routeEntries, legacyCertificateChatId, crmChannels, companyGroups] = await Promise.all([
             listRecipients(pool, business),
             business === DEFAULT_TIMELINE_CONTEXT ? readNotificationRoute() : null,
             readOperationalTelegramFeatures(pool),
@@ -99,7 +107,8 @@ function createAnnouncementRouter(pool, {
             isPark ? listTelegramDirectory(pool) : [],
             isPark ? Promise.all(['approval', 'digest', 'reminder', 'certificateBatch'].map(async feature => [feature, await getTelegramRoute(pool, feature)])) : [],
             isPark ? getLegacyCertificateBatchChatId(pool) : null,
-            listCrmAnnouncementChannels(pool, business, req.user)
+            listCrmAnnouncementChannels(pool, business, req.user),
+            isPark ? listCompanyGroups() : []
         ]);
         const overrides = Object.fromEntries(routeEntries);
         const approvalTarget = overrides.approval || legacyApproval;
@@ -123,7 +132,7 @@ function createAnnouncementRouter(pool, {
         GROUP BY latest.recipient_id, latest.slot_key`, [business]);
         const byRecipient = new Map(deliveries.rows.map(row => [String(row.recipient_id), row]));
         const accessible = new Set(crmChannels.map(channel => channel.id));
-        res.json({ dailyDigest, telegramFeatures, approvalTarget, routingPreview, telegramDirectory, routeSelections, crmChannels,
+        res.json({ dailyDigest, telegramFeatures, approvalTarget, routingPreview, telegramDirectory, routeSelections, companyGroups, crmChannels,
             recipients: recipients.filter(recipient => recipient.platform !== 'crm_chat'
                 || accessible.has(recipient.channelId) || recipient.connectedBy === req.user.id).map(recipient => ({
             ...publicRecipient(telegramAnnouncementRecipient(recipient, telegramFeatures), now()),

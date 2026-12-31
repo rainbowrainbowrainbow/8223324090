@@ -952,7 +952,7 @@ async function saveTelegramChatId() {
     const saved = await saveSharedSettings([['telegram_chat_id', chatId], ...(threadId ? [['telegram_thread_id', threadId]] : [])]);
     if (!saved) return;
 
-    const result = await apiTelegramNotify('🤖 Telegram підключено до системи бронювання Парку Закревського Періоду!');
+    const result = await apiTelegramNotify(`🤖 Telegram підключено до системи бронювання ${window.CrmCompany?.brandOf || 'компанії'}!`);
     closeAllModals();
     showNotification('Telegram налаштовано!', 'success');
 }
@@ -1992,6 +1992,12 @@ async function showSettings() {
         if (canManageSettings) await loadWorkingHoursIntoModal();
     }
 
+    const companyCardSection = document.getElementById('settingsCompanyCardSection');
+    if (companyCardSection) {
+        companyCardSection.hidden = !canManageSettings;
+        if (canManageSettings) await loadCompanyCardIntoModal();
+    }
+
     // v12.6: Load contractors
     const contractorsSection = document.getElementById('settingsContractorsSection');
     if (contractorsSection) {
@@ -2060,6 +2066,91 @@ async function saveWorkingHours(save, status) {
         fillWorkingHours(result);
         status.textContent = 'Збережено. Нові нагадування візьмуть ці години.';
         showNotification('Робочий час збережено', 'success');
+    } catch (err) {
+        status.textContent = err.message;
+        showNotification(err.message, 'error');
+    } finally {
+        save.disabled = false;
+    }
+}
+
+// «Компанія». undefined keeps the saved sign, '' removes it, a data address replaces it.
+let companyCardLogo;
+const COMPANY_LOGO_MAX_BYTES = 300 * 1024;
+
+function showCompanyLogo(src) {
+    const preview = document.getElementById('settingsCompanyLogoPreview');
+    preview.hidden = !src;
+    if (src) preview.src = src; else preview.removeAttribute('src');
+    document.getElementById('settingsCompanyLogoRemove').hidden = !src;
+}
+
+function fillCompanyCard(card) {
+    const form = document.getElementById('settingsCompanyCardForm');
+    for (const name of ['name', 'address', 'phone', 'website', 'email', 'clarityId']) form.elements[name].value = card[name] || '';
+    companyCardLogo = undefined;
+    document.getElementById('settingsCompanyLogoFile').value = '';
+    showCompanyLogo(card.logo === 'first' ? '/images/banquet-logo.png' : card.logoData);
+}
+
+async function loadCompanyCardIntoModal() {
+    const form = document.getElementById('settingsCompanyCardForm');
+    const save = document.getElementById('settingsCompanyCardSave');
+    const status = document.getElementById('settingsCompanyCardStatus');
+    save.disabled = true;
+    form.onsubmit = (event) => { event.preventDefault(); void saveCompanyCard(form, save, status); };
+    document.getElementById('settingsCompanyLogoFile').onchange = (event) => chooseCompanyLogo(event.target, status);
+    document.getElementById('settingsCompanyLogoRemove').onclick = () => {
+        companyCardLogo = '';
+        document.getElementById('settingsCompanyLogoFile').value = '';
+        showCompanyLogo('');
+        status.textContent = 'Знак зникне після збереження.';
+        document.getElementById('settingsCompanyLogoFile').focus();
+    };
+    try {
+        const response = await fetch(`${API_BASE}/settings/company-card`, { headers: getAuthHeaders(false) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        fillCompanyCard(await response.json());
+        status.textContent = '';
+        save.disabled = false;
+    } catch (err) {
+        console.warn('[CompanyCard] settings load failed', err);
+        status.textContent = 'Не вдалося прочитати дані компанії. Відкрийте налаштування ще раз.';
+    }
+}
+
+function chooseCompanyLogo(input, status) {
+    const file = input.files?.[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > COMPANY_LOGO_MAX_BYTES) {
+        input.value = '';
+        status.textContent = 'Знак має бути картинкою PNG або JPG до 300 КБ.';
+        return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+        companyCardLogo = String(reader.result);
+        showCompanyLogo(companyCardLogo);
+        status.textContent = 'Новий знак з’явиться після збереження.';
+    };
+    reader.onerror = () => { status.textContent = 'Не вдалося прочитати файл. Виберіть його ще раз.'; };
+    reader.readAsDataURL(file);
+}
+
+async function saveCompanyCard(form, save, status) {
+    save.disabled = true;
+    status.textContent = 'Зберігаємо…';
+    try {
+        const response = await fetch(`${API_BASE}/settings/company-card`, {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), logo: companyCardLogo })
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result) throw new Error(result?.error || 'Не вдалося зберегти дані компанії');
+        fillCompanyCard(result);
+        status.textContent = 'Збережено. Відкриті сторінки покажуть нові дані після оновлення.';
+        showNotification('Дані компанії збережено', 'success');
     } catch (err) {
         status.textContent = err.message;
         showNotification(err.message, 'error');
@@ -2284,7 +2375,7 @@ async function saveTelegramChatIdFromSettings() {
         return;
     }
     if (!await saveSharedSettings([['telegram_chat_id', chatId]])) return;
-    const result = await apiTelegramNotify('🤖 Telegram підключено до системи бронювання Парку Закревського Періоду!');
+    const result = await apiTelegramNotify(`🤖 Telegram підключено до системи бронювання ${window.CrmCompany?.brandOf || 'компанії'}!`);
     if (result && result.success) {
         showNotification('Telegram налаштовано та протестовано!', 'success');
         closeAllModals();

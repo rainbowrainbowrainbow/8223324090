@@ -13,7 +13,8 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { birthdayChildrenSql, activeBirthdayChildSql } = require('./customerBirthdaySegments');
 const { ageOnDate, birthdayInYear, daysUntilBirthday, daysUntilBirthdaySql, kyivDate } = require('./birthdayDates');
 const { childIdentityName } = require('./customerChildren');
-const { familyPhoneSql, familyCardsSql, sameBusinessSql, findFamily } = require('./customerFamily');
+const { lessonBookingSql } = require('./educationLessonBooking');
+const { familyPhoneSql, familyCardsSql, familyCallOptOutsSql, neverCallCustomerIdsSql, sameBusinessSql, findFamily } = require('./customerFamily');
 
 const BIRTHDAY_CALLS_CONTEXT = DEFAULT_BUSINESS_CONTEXT;
 const ENABLED_KEY = 'birthday_calls_enabled';
@@ -149,10 +150,7 @@ async function loadRows(query, { businessContext, today, leadDays, family }) {
              WHERE b.customer_id = ANY($2::int[]) AND ${partySql('b', '$1')}
                AND NULLIF(BTRIM(b.date), '')::date >= $3::date - ${PARTY_WINDOW_DAYS}
              ORDER BY b.date, b.id`, [...scope, today]),
-        await query.query(
-            // An archived card of the family still says "never call".
-            `SELECT DISTINCT o.customer_id, ${familyPhoneSql('c')} AS family
-             FROM customer_call_optouts o JOIN customers c ON c.id = o.customer_id WHERE o.business_context = $1`, [businessContext]),
+        await query.query(familyCallOptOutsSql('$1'), [businessContext]),
         await query.query(
             `SELECT b.customer_id, COUNT(DISTINCT b.date)::int AS count, MAX(NULLIF(BTRIM(b.date), '')::date)::text AS last_date,
                     (ARRAY_AGG(b.program_name ORDER BY b.date DESC, b.id))[1] AS last_program
@@ -166,17 +164,26 @@ async function loadRows(query, { businessContext, today, leadDays, family }) {
 
 /**
  * What counts as a party, for the queue, for "warm" and for the results: a root booking that
- * still stands and is not a plain game zone visit. A visit has no code of its own in bookings,
+ * still stands and is neither a lesson nor a plain game zone visit. A visit has no code of its own in bookings,
  * only the name typed by a manager; with a menu or with anything else attached it is a party.
+ * Either is a party when a person marked whose birthday it is. A lesson is one also when another catalog program is
+ * attached. A second teacher repeats the program of the lesson, an extra host is not a program.
  */
 function partySql(alias, contextParam) {
     const visit = row => `COALESCE(${row}.program_name, '') ~ '${GAME_ZONE_NAME}'`;
+    const attached = `SELECT 1 FROM bookings part WHERE part.linked_to = ${alias}.id
+                AND LOWER(BTRIM(part.status)) IN ('confirmed', 'preliminary') AND NOT ${visit('part')}`;
+    const marked = `EXISTS (SELECT 1 FROM booking_children marked WHERE marked.booking_id = ${alias}.id AND marked.is_birthday
+                AND marked.business_context = ${contextParam} AND marked.customer_id = ${alias}.customer_id)`;
     return `LOWER(BTRIM(${alias}.status)) IN ('confirmed', 'preliminary') AND NULLIF(BTRIM(${alias}.linked_to), '') IS NULL
         AND ${sameBusinessSql(alias, contextParam)}
+        AND (${marked} OR ((NOT (${lessonBookingSql(alias)})
+            OR EXISTS (${attached} AND NULLIF(BTRIM(part.program_id), '') IS NOT NULL AND part.program_id <> 'anim_extra'
+                AND part.program_id IS DISTINCT FROM ${alias}.program_id AND ${sameBusinessSql('part', contextParam)}
+                AND NOT (${lessonBookingSql('part')})))
         AND NOT (${visit(alias)} AND COALESCE(UPPER(BTRIM(${alias}.program_code)), '') <> 'KITCHEN'
             AND COALESCE(${alias}.extra_data #>> '{bookingWorkspace,scenario}', '') NOT IN ('kitchen_only', 'event_kitchen')
-            AND NOT EXISTS (SELECT 1 FROM bookings part WHERE part.linked_to = ${alias}.id
-                AND LOWER(BTRIM(part.status)) IN ('confirmed', 'preliminary') AND NOT ${visit('part')}))`;
+            AND NOT EXISTS (${attached}))))`;
 }
 
 /** One family has one party a day, however many bookings (animation, kitchen, room) it takes. */
@@ -357,14 +364,12 @@ const byTurn = (a, b) => Number(b.temperature === 'warm') - Number(a.temperature
 
 async function listMissingBirthdays(query, { businessContext }) {
     const { rows } = await query.query(
-        `WITH cards AS MATERIALIZED (${familyCardsSql('$1')})
-         SELECT cc.id AS child_id, cc.name, c.id AS customer_id, c.name AS customer_name, COUNT(*) OVER ()::int AS total
+        `SELECT cc.id AS child_id, cc.name, c.id AS customer_id, c.name AS customer_name, COUNT(*) OVER ()::int AS total
          FROM customer_children cc JOIN customers c ON c.id = cc.customer_id AND c.archived_at IS NULL
           AND COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = cc.business_context
          WHERE cc.business_context = $1 AND cc.birthday IS NULL AND NULLIF(BTRIM(cc.name), '') IS NOT NULL
            AND ${activeBirthdayChildSql('cc')}
-           AND c.id NOT IN (SELECT id FROM cards WHERE family IN (
-               SELECT cards.family FROM cards JOIN customer_call_optouts o ON o.customer_id = cards.id AND o.business_context = $1))
+           AND c.id NOT IN (${neverCallCustomerIdsSql('$1')})
          ORDER BY c.updated_at DESC NULLS LAST, cc.id LIMIT 20`, [businessContext]
     );
     return {
@@ -576,9 +581,7 @@ async function recordQueueEntries(db, { businessContext = BIRTHDAY_CALLS_CONTEXT
 async function dropNeverCall(query, rows, { businessContext = BIRTHDAY_CALLS_CONTEXT } = {}) {
     if (!rows.length) return rows;
     const { rows: found } = await query.query(
-        `WITH cards AS MATERIALIZED (${familyCardsSql('$1')})
-         SELECT id FROM cards WHERE family IN (
-             SELECT cards.family FROM cards JOIN customer_call_optouts o ON o.customer_id = cards.id AND o.business_context = $1)`, [businessContext]
+        neverCallCustomerIdsSql('$1'), [businessContext]
     );
     const never = new Set(found.map(row => Number(row.id)));
     return rows.filter(row => !never.has(Number(row.id)));

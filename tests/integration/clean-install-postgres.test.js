@@ -10,6 +10,7 @@ const { spawnSync } = require('node:child_process');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { CLEAR } = require('../../config/cleanInstallTables');
+const { dropTestDatabase } = require('../helpers/drop-test-database');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'prepare-clean-install.js');
@@ -98,6 +99,8 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
         ordinary = new Pool({ connectionString: ordinaryUrl, max: 2 });
         for (const name of [cleanName, brokenName]) await ordinary.query(`CREATE DATABASE ${quote(name)}`);
         clean = new Pool({ connectionString: urlFor(cleanName), max: 2 });
+        // DROP DATABASE ... WITH (FORCE) in after() can reach a connection that is still closing.
+        clean.on('error', error => { if (error.code !== '57P01') throw error; });
         const result = prepare(cleanName);
         assert.equal(result.status, 0, result.stderr);
     });
@@ -106,7 +109,7 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
         await clean?.end();
         if (!ordinary) return;
         for (const name of [cleanName, brokenName]) {
-            await ordinary.query(`DROP DATABASE IF EXISTS ${quote(name)} WITH (FORCE)`);
+            await dropTestDatabase(ordinary, name);
         }
         await ordinary.end();
     });
@@ -134,6 +137,10 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
             // One staff card is named after its department.
             .filter(word => word.length > 3 && word !== 'охорона'));
         assert.ok(people.size > 50, `only ${people.size} name parts were collected`);
+
+        // The company card starts with the own name only, so pages and prints do not show the first business.
+        const { rows: [card] } = await clean.query("SELECT value FROM settings WHERE key = 'catalog_company:event_genix'");
+        assert.deepEqual(JSON.parse(card?.value ?? 'null'), { name: COMPANY, logo: 'none', full: true });
 
         // schema_migrations keeps the file names of released migrations.
         const target = await readTables(clean, (await tableNames(clean)).filter(name => name !== 'schema_migrations'));

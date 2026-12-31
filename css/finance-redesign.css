@@ -143,3 +143,62 @@
             .fa-operation-btn, .fa-context-mode { white-space:normal; line-height:1.2; }
             .fa-tab-heading { margin-top:12px; }
         }
+
+/* Daily flows in the finance overview only. */
+.fa-overview-trend #dailyFinanceChart {
+    display: block;
+    height: auto;
+    overflow: visible;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    --flow-height: 180px;
+}
+.fa-overview-trend #dailyFinanceChart:has(.flow-detail) + .an-legend { display: none; }
+.fa-overview-trend .flow-unit { margin-bottom: 12px; }
+.flow-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+.flow-axis, .flow-plot { position: relative; }
+.flow-axis { height: var(--flow-height); white-space: nowrap; }
+.flow-axis span { display: block; height: 0; line-height: 0; position: relative; top: calc(var(--flow-height) - var(--offset)); text-align: right; }
+.flow-plot > i { position: absolute; width: 100%; border-top: 1px solid currentColor; pointer-events: none; }
+.flow-plot { height: var(--flow-height); }
+.flow-days { display: flex; overflow-x: auto; scrollbar-width: thin; }
+.flow-grid { margin-bottom: 48px; }
+.flow-days label {
+    position: relative;
+    flex: 1 0 50px;
+    text-align: center;
+    padding: 0 0 5px;
+    cursor: pointer;
+}
+.flow-days input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.flow-days label:has(:checked) { background: rgba(59,130,246,.12); box-shadow: inset 0 -3px #3b82f6; }
+.flow-days label:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: -2px; }
+.flow-bars {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 16px));
+    justify-content: center;
+    align-items: end;
+    height: var(--flow-height);
+    gap: 2px;
+    padding: 0 5px;
+    margin-bottom: 6px;
+    pointer-events: none;
+}
+.flow-bars span { position: relative; border-radius: 2px; }
+.flow-detail { display: flex; flex-wrap: wrap; gap: 6px 18px; line-height: 1.6; overflow-wrap: anywhere; }
+.flow-detail i { display: inline-block; margin-right: 6px; }
+.fa-overview-trend .an-legend-dot--success { background: #00865f; }
+.fa-overview-trend .an-legend-dot--info { background: #2967d6; }
+.fa-overview-trend .an-legend-dot--danger { background: #d63740; }
+.dark-mode .fa-overview-trend .an-legend-dot--success { background: #34d399; }
+.dark-mode .fa-overview-trend .an-legend-dot--info { background: #60a5fa; }
+.dark-mode .fa-overview-trend .an-legend-dot--danger { background: #fb7185; }
+
+/* Fit whole days at rest where CSS typed division is available. */
+.flow-plot { container-type: inline-size; }
+.flow-days { scroll-snap-type: x proximity; }
+.flow-days label {
+    scroll-snap-align: start;
+    flex-basis: calc(100% / max(1, round(down, 100cqw / 50px, 1)));
+}

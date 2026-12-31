@@ -241,6 +241,71 @@
     font: inherit;
 }
 
+.settings-company-card,
+.settings-company-card label {
+    display: grid;
+    gap: 4px;
+}
+
+.settings-company-card {
+    gap: 12px;
+}
+
+.settings-company-card label {
+    font-weight: 700;
+}
+
+.settings-company-card input:not([type="file"]) {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 8px;
+    border: 1px solid var(--gray-300);
+    border-radius: 8px;
+    background: var(--white);
+    color: inherit;
+    font: inherit;
+}
+
+.settings-company-card input[type="file"] {
+    max-width: 100%;
+    min-height: 44px;
+    padding: 8px 0;
+}
+
+.settings-company-card .digest-hint {
+    margin: 0;
+}
+
+.settings-company-card .btn {
+    justify-self: start;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 8px;
+}
+
+.settings-company-logo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+}
+
+/* Signs are drawn for white paper, so the preview stays light in the dark theme. */
+.settings-company-logo img {
+    width: 64px;
+    height: 64px;
+    padding: 4px;
+    object-fit: contain;
+    border: 1px solid var(--gray-300);
+    border-radius: 8px;
+    background: #ffffff;
+}
+
+.settings-company-logo img[hidden],
+.settings-company-logo .btn[hidden] {
+    display: none;
+}
+
 .timeline-resources-card {
     margin-top: 14px;
     padding: 14px;

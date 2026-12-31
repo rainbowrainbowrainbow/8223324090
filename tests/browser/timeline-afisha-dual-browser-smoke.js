@@ -51,6 +51,7 @@ const { requirePlaywright, routeMockedApi, businessProfilePayload, createStaticS
         const recipients = [];
         let features = { animatorApprovals: true, afishaAnnouncements: false };
         const routeSelections = {};
+        const companyGroups = [{ company: 'dar', label: 'Дар', target: null }, { company: 'crm', label: 'CRM продажі', target: null }];
         const telegramDirectory = [
             { key: '-1001:', chatId: '-1001', chatTitle: 'First group' },
             { key: '-1001:11', chatId: '-1001', chatTitle: 'First group', threadId: '11', threadTitle: 'Test CRM' },
@@ -63,6 +64,12 @@ const { requirePlaywright, routeMockedApi, businessProfilePayload, createStaticS
             if (pathname === '/api/afisha/announcements/telegram-routes/digest') {
                 assert.deepEqual(request.postDataJSON(), { target: '-1001:11' });
                 routeSelections.digest = '-1001:11';
+                return route.fulfill({ json: { success: true } });
+            }
+            if (pathname.startsWith('/api/afisha/announcements/company-groups/')) {
+                const { target } = request.postDataJSON();
+                if (target === '-1002:') return route.fulfill({ status: 400, json: { error: 'Ця група належить Парку' } });
+                companyGroups.find(item => pathname.endsWith('/' + item.company)).target = target;
                 return route.fulfill({ json: { success: true } });
             }
             if (pathname === '/api/afisha/announcements/telegram-features') {
@@ -89,7 +96,7 @@ const { requirePlaywright, routeMockedApi, businessProfilePayload, createStaticS
                     return route.fulfill({ status: 201, json: { recipient } });
                 }
                 return route.fulfill({ json: { recipients, crmChannels: [{ id: 77, name: '#Керівники' }], dailyDigest: { chatId: '-1002', threadId: '22' },
-                    approvalTarget: { chatId: '-1002', threadId: '22' }, telegramFeatures: features, telegramDirectory, routeSelections,
+                    approvalTarget: { chatId: '-1002', threadId: '22' }, telegramFeatures: features, telegramDirectory, routeSelections, companyGroups,
                     routingPreview: [
                         { feature: 'approval', botProfile: 'operational', chatId: '-1002', threadId: '22' },
                         { feature: 'digest', botProfile: 'legacy_notifications', chatId: routeSelections.digest ? '-1001' : '-1003', threadId: routeSelections.digest ? '11' : '30', weekday: '12:32', weekend: '10:00' },
@@ -227,7 +234,27 @@ const { requirePlaywright, routeMockedApi, businessProfilePayload, createStaticS
         const digestRoute = routing.locator('li').nth(1).locator('select');
         await digestRoute.selectOption('-1001:11');
         await digestRoute.locator('..').locator('button').click();
-        await routing.getByText(/First group.*Test CRM.*12:32/).waitFor();
+        await routing.locator('li > span').filter({ hasText: /First group.*Test CRM.*12:32/ }).waitFor();
+        const companyRow = routing.locator('li').filter({ hasText: 'Сповіщення компанії «Дар»' });
+        await companyRow.getByText('поки йдуть у групу Парку').waitFor();
+        await companyRow.getByLabel('Група компанії «Дар»').selectOption('-1002:');
+        await companyRow.getByRole('button', { name: 'Зберегти групу' }).click();
+        await companyRow.getByText('Ця група належить Парку').waitFor();
+        assert.equal(await companyRow.getByRole('button', { name: 'Зберегти групу' }).isEnabled(), true);
+        await companyRow.getByLabel('Група компанії «Дар»').selectOption('-1001:');
+        await companyRow.getByRole('button', { name: 'Зберегти групу' }).click();
+        await companyRow.getByText('Збережено').waitFor();
+        await companyRow.getByText('Сповіщення компанії «Дар» · First group').waitFor();
+        for (const width of [1280, 390]) {
+            await page.setViewportSize({ width, height: 844 });
+            await companyRow.scrollIntoViewIfNeeded();
+            for (const control of [companyRow.locator('select'), companyRow.getByRole('button')]) {
+                const place = await control.boundingBox();
+                assert.ok(place && place.x >= 0 && place.x + place.width <= width, `company group fits ${width}`);
+            }
+            await page.screenshot({ path: path.join(output, `company-telegram-group-${width}.png`) });
+        }
+        await page.setViewportSize({ width: 1440, height: 960 });
         assert.equal(await settings.locator('[name=animatorApprovals]').isChecked(), true);
         assert.equal(await settings.locator('[name=afishaAnnouncements]').isChecked(), false);
         await settings.locator('[name=afishaAnnouncements]').check();

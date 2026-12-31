@@ -10,7 +10,7 @@ const { renderAutomaticAnnouncement } = require('./afishaAnnouncementDelivery');
 const { prepareAfishaPublication, verifyAfishaPublication, fingerprintFor } = require('./afishaAnnouncementPublication');
 const { currentLayout, readLayout, monthlySlotKey } = require('./afishaPublicationLayout');
 const { listCrmAnnouncementChannels } = require('./afishaAnnouncementCrmChat');
-const { listTelegramDirectory, telegramAddressKey } = require('./telegramDirectory');
+const { listTelegramDirectory, refuseCompanyGroup, telegramAddressKey } = require('./telegramDirectory');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 
 const failure = (statusCode, message) => Object.assign(new Error(message), { statusCode });
@@ -88,6 +88,7 @@ async function saveRecipient(pool, business, id, input, now = new Date(), actor 
                     && !(await listTelegramDirectory(db)).some(entry => entry.key === telegramAddressKey(config.chatId, config.threadId))))) {
                     throw failure(400, 'Оберіть групу або тему з каталогу Telegram');
                 }
+                await refuseCompanyGroup(db, config.chatId);
             } else {
                 destinationKey = 'crm_chat:' + config.channelId;
                 if (previous && destinationKey !== previous.destinationKey) throw failure(400, 'Підключіть іншу групу окремо');

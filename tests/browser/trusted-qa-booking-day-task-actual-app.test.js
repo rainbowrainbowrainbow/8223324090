@@ -122,7 +122,7 @@ async function verifyBookingDayTask(t, createTime, timing = {}) {
 
     const payload = { date, time: bookingTime, lineId, room: 'QA Props Room', roomResourceId: lineId,
         programCode: productCode, programName: 'Тестовий реквізит', programId: productId, label: productCode, duration: 60,
-        price: 0, category: 'quest', status: 'preliminary', customerId: customer.id };
+        price: 0, category: 'quest', status: 'confirmed', customerId: customer.id };
     const qaHeaders = { 'X-QA-Run-Token': token, 'X-QA-Run-Request-Id': runId + '-booking' };
     const bookingRequest = body => request('/api/bookings', { session: creator, method: 'POST', body, headers: qaHeaders });
     const outsideWindow = await bookingRequest({ ...payload, time: '15:15' });
@@ -191,7 +191,7 @@ async function verifyBookingDayTask(t, createTime, timing = {}) {
     await db.query("UPDATE tasks SET control_meta = control_meta - 'trustedQaBookingTask' WHERE id = $1", [tasks[0].id]);
     await assert.rejects(clean, { code: 'BOOKING_DAY_TASK_QA_SCOPE_MISMATCH' });
     const { rows: [unchanged] } = await db.query('SELECT status FROM bookings WHERE id = $1', [bookingId]);
-    assert.equal(unchanged.status, 'preliminary');
+    assert.equal(unchanged.status, 'confirmed');
     assert.notEqual((await readTasks())[0].status, 'archived');
     await db.query(`UPDATE tasks SET control_meta = control_meta || $2::jsonb WHERE id = $1`, [tasks[0].id,
         JSON.stringify({ trustedQaBookingTask: { runId, ruleId: qa.qaRuleId(runId) } })]);

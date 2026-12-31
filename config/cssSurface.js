@@ -204,6 +204,13 @@ const CSS_SURFACE = [
         reason: 'Poll card and new-poll window styles, linked directly by chat.html.'
     },
     {
+        file: 'css/chat-selection.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Choosing several messages and the request window, linked directly by chat.html.'
+    },
+    {
         file: 'css/chat-event-cards.css',
         owner: 'chat',
         category: 'page-scoped',
@@ -328,6 +335,13 @@ const CSS_SURFACE = [
         category: 'feature-shared',
         status: 'active',
         reason: 'Widget design language (D-24): .dw tokens and primitives shared by dashboard.html and the «Мій день» drawer.'
+    },
+    {
+        file: 'css/empty-start.css',
+        owner: 'dashboard-tasks',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'First-day shortcuts for confirmed empty views in dashboard.html and tasks.html.'
     },
     {
         file: 'css/crm-day-panel.css',

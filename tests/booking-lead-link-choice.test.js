@@ -190,8 +190,9 @@ describe('leads page booking action (L-07)', () => {
         const rowStart = table.indexOf('const convertBtn');
         const row = table.slice(rowStart, table.indexOf('</tr>`', rowStart));
         assert.equal((row.match(/data-lead-id=/g) || []).length, 1);
-        assert.match(row, /\$\{convertBtn\}\s*\$\{leadRowMoreMenuHtml\(l, name\)\}/);
+        assert.ok(row.includes('leadRowMoreMenuHtml(l, name, convertBtn, maysternyaMode)'));
         const moreMenu = sliceSource(leads, 'function leadRowMoreMenuHtml(', 'function setLeadViewButtons(');
+        assert.ok(moreMenu.includes('${convertBtn}'));
         assert.doesNotMatch(moreMenu, /data-lead-id=|data-booking-lead-id=/);
         assert.match(leads, /Number\(trigger\.dataset\.bookingLeadId \|\| trigger\.dataset\.leadId \|\| 0\)/);
         assert.doesNotMatch(leads, /const canConvert = \['new', 'contact', 'proposal'\]\.includes\(l\.status\)/);

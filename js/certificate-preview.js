@@ -42,7 +42,13 @@
         ctx.closePath();
     }
 
+    // Without these pictures the certificate gets the plain gradient below.
+    function hasSeasonArt() {
+        return window.CrmCompany?.seasonArt === true;
+    }
+
     function loadBackground(season) {
+        if (!hasSeasonArt()) return Promise.resolve(null);
         const key = season || 'winter';
         if (bgCache[key]) return Promise.resolve(bgCache[key]);
         const src = SEASON_BG[key] || SEASON_BG.winter;
@@ -59,6 +65,7 @@
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) return '—';
         return date.toLocaleDateString('uk-UA', {
+            timeZone: 'Europe/Kyiv',
             day: '2-digit',
             month: '2-digit',
             year: 'numeric'
@@ -97,15 +104,15 @@
         const typeText = cert.typeText || cert.type_text || 'на одноразовий вхід';
         const certCode = cert.certCode || cert.cert_code || '';
         const validUntil = cert.validUntil || cert.valid_until || '';
-        const background = staticPreviewBackground(cert.season || 'winter');
+        const background = hasSeasonArt() ? `url('${escapeHtml(staticPreviewBackground(cert.season || 'winter'))}')` : 'none';
         const note = options.reason === 'qr'
             ? 'Не вдалося завантажити QR. Зображення сертифіката ще не готове.'
             : 'Не вдалося створити зображення сертифіката. Дані доступні нижче.';
 
         node.innerHTML = `
-            <article class="cert-preview-static-card" style="--cert-preview-bg: url('${escapeHtml(background)}')">
+            <article class="cert-preview-static-card" style="--cert-preview-bg: ${background}">
                 <div class="cert-preview-static-panel">
-                    <span class="cert-preview-static-kicker">Парк Закревського</span>
+                    <span class="cert-preview-static-kicker">${escapeHtml(window.CrmCompany?.name || '')}</span>
                     <h3>Сертифікат</h3>
                     ${displayValue ? `<strong>${escapeHtml(displayValue)}</strong>` : '<strong>Без отримувача</strong>'}
                     <p>${escapeHtml(typeText)}</p>
@@ -195,7 +202,7 @@
         ctx.textAlign = 'center';
         ctx.fillStyle = '#5A9ECF';
         ctx.font = '700 14px Nunito, Inter, sans-serif';
-        ctx.fillText('Парк Закревського Періоду', centerX, y);
+        ctx.fillText(window.CrmCompany?.brand || '', centerX, y);
         y += 52;
 
         ctx.fillStyle = '#19468B';
@@ -252,7 +259,7 @@
 
         ctx.fillStyle = '#6A8FBF';
         ctx.font = '600 13px Nunito, Inter, sans-serif';
-        ctx.fillText('+38 (0800) 75-35-53', centerX, cardY + cardH - 24);
+        ctx.fillText(window.CrmCompany?.certificatePhone || '', centerX, cardY + cardH - 24);
         ctx.textAlign = 'left';
 
         return { y, centerX };

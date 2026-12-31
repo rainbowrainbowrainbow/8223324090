@@ -164,5 +164,81 @@
     // Widths measured with the fallback font are wrong once the real one arrives.
     document.fonts?.ready?.then(layoutAll);
 
-    window.TimelineCards = Object.freeze({ layout, layoutAll });
+    // Shortcuts live outside the time axis. Read the existing accessible name and
+    // route activation through the original control, including its focus return.
+    function syncShortcuts(scope) {
+        dismissHint();
+        if (!document.body.classList.contains('timeline-mode-park')) return;
+        const section = scope.closest('.day-section') || scope;
+        section.querySelector(':scope > .timeline-shortcuts')?.remove();
+        const cards = [...scope.querySelectorAll('[data-short-time]:not(.status-hidden)')]
+            .sort((a, b) => a.dataset.shortTime.localeCompare(b.dataset.shortTime));
+        if (!cards.length) return;
+        const row = document.createElement('div');
+        row.className = 'timeline-shortcuts';
+        row.setAttribute('role', 'group');
+        row.setAttribute('aria-label', 'Короткі події');
+        const heading = document.createElement('strong');
+        heading.textContent = 'Короткі події';
+        row.appendChild(heading);
+        for (const card of cards) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            const { shortTime, shortCode, shortRoom } = card.dataset;
+            const label = card.getAttribute('aria-label');
+            button.title = label;
+            button.setAttribute('aria-label', label);
+            const time = document.createElement('b');
+            time.textContent = shortTime;
+            const text = document.createElement('span');
+            text.textContent = [shortCode, shortRoom].filter(Boolean).join(' · ');
+            button.append(time, text);
+            button.addEventListener('click', () => {
+                card.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+                card.focus({ preventScroll: true });
+                card.click();
+            });
+            row.appendChild(button);
+        }
+        if (section === scope) {
+            const scroll = scope.closest('#timelineScroll');
+            if (scroll) row.style.maxWidth = `${scroll.clientWidth}px`;
+            scope.prepend(row);
+        } else {
+            section.querySelector('.day-section-header').after(row);
+        }
+    }
+
+    // A focus hint contains only the label already shown to assistive technology.
+    // It cannot intercept pointer gestures or survive a rerender of its owner.
+    const hint = document.createElement('span');
+    hint.className = 'timeline-short-hint';
+    hint.setAttribute('aria-hidden', 'true');
+    function dismissHint() { hint.remove(); }
+    document.addEventListener('focusin', event => {
+        const target = event.target.closest('body.timeline-mode-park :is([data-short-time], .timeline-shortcuts button, .mini-line-grid .afisha-type-birthday)');
+        if (!target) return;
+        hint.textContent = target.getAttribute('aria-label');
+        document.body.appendChild(hint);
+        const rect = target.getBoundingClientRect();
+        const width = hint.offsetWidth;
+        const height = hint.offsetHeight;
+        const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left));
+        const options = [[left, rect.bottom + 8], [rect.left - width - 8, rect.top],
+            [rect.right + 8, rect.top], [left, rect.top - height - 8], [left, 8]];
+        const obstacles = [...document.querySelectorAll('#timelineLines :is(.booking-block, .mini-booking-block, .afisha-flag, .timeline-booking-caption)')]
+            .map(el => el.getBoundingClientRect()).filter(box => box.width && box.height);
+        const position = options.find(([x, y]) => x >= 8 && x + width <= window.innerWidth - 8
+            && y >= 8 && y + height <= window.innerHeight - 8
+            && !obstacles.some(box => x < box.right && x + width > box.left && y < box.bottom && y + height > box.top));
+        if (!position) return dismissHint();
+        hint.style.left = `${position[0]}px`;
+        hint.style.top = `${position[1]}px`;
+    });
+    document.addEventListener('focusout', dismissHint);
+    document.addEventListener('click', dismissHint, true);
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') dismissHint(); });
+    document.addEventListener('scroll', dismissHint, true);
+    window.addEventListener('resize', dismissHint);
+    window.TimelineCards = Object.freeze({ layout, layoutAll, syncShortcuts });
 })();

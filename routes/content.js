@@ -6,6 +6,7 @@ const { pool } = require('../db');
 const { stripTags, sanitizeArray } = require('../utils/sanitize');
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireParkRecords } = require('../middleware/businessScopeGuard');
+const { companyTexts } = require('../services/companyCard');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('Content');
@@ -189,10 +190,11 @@ router.put('/posts/:id/regenerate', async (req, res) => {
         if (!existing.rows.length) return res.status(404).json({ success: false, error: 'Пост не знайдено' });
         const post = existing.rows[0];
 
+        const company = companyTexts();
         const mockBodies = [
-            `🎉 Запрошуємо на ${post.topic || 'свято'} в Парку Закревського!\n\nНезабутні емоції для дітей та дорослих. Деталі за посиланням у шапці профілю 👆`,
-            `✨ ${post.title}\n\nКожного дня ми створюємо магію для ваших дітей! Приходьте в Парк Закревського — тут завжди весело 🎭`,
-            `🌟 Новинка в Парку Закревського!\n\n${post.title} — це те, що ваші діти точно полюблять. Бронюйте вже зараз! 📞`,
+            `🎉 Запрошуємо на ${post.topic || 'свято'} ${company.postIn}!\n\nНезабутні емоції для дітей та дорослих. Деталі за посиланням у шапці профілю 👆`,
+            `✨ ${post.title}\n\nКожного дня ми створюємо магію для ваших дітей! Приходьте ${company.postTo} — тут завжди весело 🎭`,
+            `🌟 Новинка ${company.postIn}!\n\n${post.title} — це те, що ваші діти точно полюблять. Бронюйте вже зараз! 📞`,
         ];
         const newBody = mockBodies[Math.floor(Math.random() * mockBodies.length)];
 
@@ -249,7 +251,7 @@ router.post('/generate-week', async (req, res) => {
             const topic = topicList[i % topicList.length];
             const dayOfWeek = i + 1;
             const title = `${topic === 'animation' ? '🎭 Анімація' : topic === 'quest' ? '🔍 Квест' : topic === 'birthday' ? '🎂 День народження' : topic === 'show' ? '🎪 Шоу' : topic === 'masterclass' ? '🎨 Майстер-клас' : '📱 Пост'} — ${dayNames[i]}`;
-            const body = `✨ ${title}\n\nЗапрошуємо в Парк Закревського! Деталі та бронювання: 📞`;
+            const body = `✨ ${title}\n\nЗапрошуємо ${companyTexts().postTo}! Деталі та бронювання: 📞`;
 
             const result = await pool.query(
                 `INSERT INTO content_posts (title, body, platforms, topic, status, week_number, year, day_of_week, ai_generated, created_by)

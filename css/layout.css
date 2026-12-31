@@ -3037,6 +3037,22 @@ body.dark-mode .header .header-search-btn kbd {
     white-space: nowrap;
 }
 
+/* A message is read by its words: two lines, and no badge that repeats the icon. */
+.search-result--message .search-result-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.search-result--message .search-result-badge {
+    visibility: hidden;
+    width: 0;
+    padding: 0;
+    border: 0;
+}
+
 .search-result-subtitle {
     margin-top: 2px;
     overflow: hidden;
@@ -3155,6 +3171,29 @@ body.dark-mode .search-header-icon {
     color: rgba(100, 116, 139, 0.72);
     font-size: 13px;
     font-weight: 900;
+}
+
+.search-chats-note {
+    padding: 6px 12px 10px;
+    color: var(--gray-500);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.search-chats-retry {
+    display: block;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--primary);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+body.dark-mode .search-chats-note {
+    color: #CBD5E1;
 }
 
 .search-warning {

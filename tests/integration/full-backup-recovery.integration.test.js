@@ -35,6 +35,7 @@ const {
     unlockSchemaMigrations
 } = require('../../services/backupSchemaLock');
 const { BASE_URL, getToken } = require('../helpers');
+const { dropTestDatabase } = require('../helpers/drop-test-database');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const enabled = process.env.RUN_FULL_BACKUP_RECOVERY_INTEGRATION === 'true';
@@ -874,13 +875,7 @@ test(
             if (targetPool) await targetPool.end().catch(() => {});
             await stopServer(targetServer?.child).catch(() => {});
             if (targetCreated) {
-                await adminPool.query(
-                    `SELECT pg_terminate_backend(pid)
-                     FROM pg_stat_activity
-                     WHERE datname = $1 AND pid <> pg_backend_pid()`,
-                    [targetName]
-                ).catch(() => {});
-                await adminPool.query(`DROP DATABASE IF EXISTS ${quoteDatabaseName(targetName)} WITH (FORCE)`);
+                await dropTestDatabase(adminPool, targetName);
             }
             await sourcePool.end().catch(() => {});
             await adminPool.end().catch(() => {});

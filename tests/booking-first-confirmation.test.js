@@ -57,3 +57,25 @@ test('a member of a banquet names its primary booking', async () => {
     await announceFirstConfirmation(client, row('preliminary'), row('confirmed'), { banquetParentId: 'BK-2099-0009' });
     assert.equal(client.saved[0].payload.banquet_parent_id, 'BK-2099-0009');
 });
+
+test('a later lesson of a series only plans its day tasks, unless the series was saved silent', async () => {
+    const lesson = seriesIndex => ({ skip_notification: true, business_context: 'dar', extra_data: { educationLesson: {
+        source: 'education_lesson_series', seriesIndex, seriesRootBookingId: 'BK-2099-0000'
+    } } });
+    const client = loud => {
+        const fake = fakeClient();
+        const save = fake.query;
+        fake.query = async (sql, params) => /^SELECT 1 FROM bookings/.test(sql) ? { rows: loud ? [{}] : [] } : save(sql, params);
+        return fake;
+    };
+    const loud = client(true);
+    assert.equal(await announceFirstConfirmation(loud, row('preliminary'), row('confirmed', lesson(2))), true);
+    assert.deepEqual(loud.saved, [{
+        type: 'booking.series_item_created', key: 'booking_series_item_BK-2099-0001',
+        payload: { booking_id: 'BK-2099-0001', business_context: 'dar' }
+    }]);
+    for (const [fake, index] of [[client(false), 2], [client(true), 1]]) {
+        assert.equal(await announceFirstConfirmation(fake, row('preliminary'), row('confirmed', lesson(index))), false);
+        assert.deepEqual(fake.saved, []);
+    }
+});

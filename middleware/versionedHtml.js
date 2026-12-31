@@ -1,17 +1,19 @@
 'use strict';
 
 /**
- * Puts the release number into HTML pages while they are served.
+ * Puts the release number and the company data into HTML pages while they are served.
  *
  * Pages name their assets as `css/base.css?v=__APP_VERSION__`; the number itself lives only in
  * package.json. Browsers keep JS and CSS for a week by that number, so a page must never leave
- * the server with the token still in it. Both ways a page is served are therefore covered:
+ * the server with the token still in it. Company places are described in services/companyPage.js. Both ways a page is served are therefore covered:
  * res.sendFile (extendSendFile) and express.static (serveVersionedHtml, mounted before it).
  */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { version: APP_VERSION } = require('../package.json');
+const { companyRevision, refreshCompanyCard } = require('../services/companyCard');
+const { renderCompanyPlaces } = require('../services/companyPage');
 
 const VERSION_TOKEN = '__APP_VERSION__';
 const HTML_FILE = /\.html$/i;
@@ -20,27 +22,30 @@ const MISSING_FILE_CODES = new Set(['ENOENT', 'ENOTDIR', 'EISDIR', 'ENAMETOOLONG
 const UNTOUCHED_DIRECTORIES = new Set(['uploads', 'node_modules']);
 
 function renderVersionedHtml(html, version = APP_VERSION) {
-    return String(html).replaceAll(VERSION_TOKEN, version);
+    return renderCompanyPlaces(html).replaceAll(VERSION_TOKEN, version);
 }
 
 function createVersionedHtml({ version = APP_VERSION } = {}) {
-    // file -> { mtimeMs, size, page }; page is null for a file without the token.
+    // file -> { mtimeMs, size, revision, page }; page is null for a file with nothing to fill in.
     const pages = new Map();
 
     async function load(file) {
         const { mtimeMs, size } = await fs.promises.stat(file);
+        refreshCompanyCard();
+        const revision = companyRevision();
         const known = pages.get(file);
-        if (known && known.mtimeMs === mtimeMs && known.size === size) return known.page;
+        if (known && known.mtimeMs === mtimeMs && known.size === size && known.revision === revision) return known.page;
 
         const source = await fs.promises.readFile(file, 'utf8');
         let page = null;
-        if (source.includes(VERSION_TOKEN)) {
-            const body = Buffer.from(renderVersionedHtml(source, version));
+        const rendered = renderVersionedHtml(source, version);
+        if (rendered !== source) {
+            const body = Buffer.from(rendered);
             // The tag follows the content. File time and size can be equal in two releases.
             const etag = `W/"${crypto.createHash('sha256').update(body).digest('base64url').slice(0, 27)}"`;
             page = { body, etag };
         }
-        pages.set(file, { mtimeMs, size, page });
+        pages.set(file, { mtimeMs, size, revision, page });
         return page;
     }
 

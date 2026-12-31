@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Cards of CRM records in the chat: a booking, a customer or a product somebody shared, a room to clean and
- * the question after an event. Spec: docs/specs/chat-record-cards.md. Access: docs/access-decisions/ACCESS-2026-12-29-chat-record-cards.md
+ * Cards of CRM records in the chat: a booking, a customer or a product somebody shared, a room to clean, a request
+ * to take and the question after an event. Spec: docs/specs/chat-record-cards.md. Access: docs/access-decisions/ACCESS-2026-12-29-chat-record-cards.md
  *
  * The message stores { recordCard: { kind } } and a neutral text. Which record it is stays in chat_record_cards;
  * what is on the card is read from the record for every viewer at the moment they ask.
@@ -162,6 +162,7 @@ async function loadOwnCards(db, user, messageIds) {
 
 async function viewRecord(db, user, card, events) {
     if (card.kind === 'cleaning') return require('./cleaning').viewCleaning(db, user, card, events);
+    if (card.kind === 'request') return require('./requests').viewRequest(db, user, card);
     if (card.kind === 'event_feedback') return require('./eventFeedback').viewFeedback(db, user, card, events);
     const type = RECORDS[card.kind];
     const record = type && await type.load(db, card.record_id);

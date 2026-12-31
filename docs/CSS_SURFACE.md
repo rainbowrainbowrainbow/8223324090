@@ -47,6 +47,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/chat-media.css` | chat | `page-scoped` | active | Built-in sticker/GIF picker panel and catalog sticker/GIF message styles, linked directly by `chat.html`. |
 | `css/chat-notes.css` | chat | `page-scoped` | active | Channel notes tab and channel archive panel styles, linked directly by `chat.html`. |
 | `css/chat-polls.css` | chat | `page-scoped` | active | Poll cards in messages and the poll creation dialog, linked directly by `chat.html`. |
+| `css/chat-selection.css` | chat | `page-scoped` | active | Choosing several messages and the window «Прохання», linked directly by `chat.html`. |
 | `css/chat-event-cards.css` | chat | `page-scoped` | active | Event header, sheet «Свято» and change cards, linked directly by `chat.html`. |
 | `css/chat-share-target.css` | chat | `page-scoped` | active | Window that picks a chat for photos, files and text shared from the phone, linked directly by `chat.html`. |
 | `css/chat-personal.css` | chat | `page-scoped` | active | Personal «CRM» conversation: its cards and announcement windows, linked directly by `chat.html`. |
@@ -64,6 +65,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/dashboard-settings.css` | dashboard | `page-scoped-large` | active-large | Dashboard settings modal, widget manager, task widget rows, and dark-mode settings styles loaded by `dashboard.html`. |
 | `css/dashboard-shell.css` | dashboard | `page-scoped-large` | active-large | Dashboard page shell, role preview, action buttons, legacy rail styles, and event-risk cards loaded by `dashboard.html`. |
 | `css/dashboard-widgets.css` | dashboard | `page-scoped-large` | active-large | Dashboard widget grid, cards, task previews, booking, team, weather, currency, and widget dark-mode styles loaded by `dashboard.html`. |
+| `css/empty-start.css` | dashboard-tasks | `feature-shared` | active | First-day shortcuts for confirmed empty views in `dashboard.html` and `tasks.html`. |
 | `css/dashboard-widgets-primitives.css` | dashboard | `feature-shared` | active | Widget design language (D-24): `.dw` tokens and primitives shared by `dashboard.html` and the «Мій день» drawer. |
 | `css/crm-day-panel.css` | dashboard | `shell` | active | «Мій день» drawer on every CRM page (D-37): edge tab, overlay drawer, phone bottom sheet; loaded by `js/crm-day-panel.js`. |
 | `css/decision-screen.css` | dashboard | `feature-shared` | active | Decision overlay styles mounted from the dashboard page. |

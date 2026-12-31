@@ -78,6 +78,20 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
     const kid = (name, days, today) => ({ name, birthday: born(days, today) });
     const refuse = { refusalReason: 'at_home' };
 
+    // Use a fixed qualifying booking aggregate so only family policy varies.
+    async function repeatNeverCall(customer) {
+        const { buildRepeatSalesQueries } = require('../../services/customerRepeatSales');
+        const q = buildRepeatSalesQueries({
+            businessContext: PARK, segment: 'regular', params: [customer.id, PARK],
+            contextSql: 'c.business_context = $2',
+            bookingAggSql: 'SELECT $1::int AS customer_id, 2 AS rfm_frequency, CURRENT_DATE AS rfm_last_visit, NULL::date AS next_booking_date, CURRENT_DATE AS metrics_as_of'
+        });
+        const { rows } = await db.query(q.sql, q.params);
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].id, customer.id);
+        return rows[0].never_call;
+    }
+
     await t.test('a child enters 30 days before and not later than 7 days before', async () => {
         for (const [days, expected] of [[31, 0], [30, 1], [7, 1], [6, 0]]) {
             const f = await family([kid('Alpha', days)]);
@@ -247,10 +261,13 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         assert.deepEqual(await two.due(addDays(real, 1)), [], 'a corrected phone does not lose the refusal');
         const { rows: names } = await db.query('SELECT DISTINCT customer_id FROM customer_call_optouts WHERE customer_id = ANY($1::int[])', [[one.id, two.id, third.id]]);
         assert.deepEqual(names.map(row => row.customer_id).sort((a, b) => a - b), [one.id, two.id]);
+        assert.equal(await repeatNeverCall(third), true);
         await calls.allowBirthdayCalls(db, { customerId: third.id });
+        assert.equal(await repeatNeverCall(third), false);
         assert.equal((await third.due(addDays(real, 1))).length, 1);
         const [park, foreign] = await twoCards([kid('Alpha', 20)], [kid('Alpha', 20)], { ctx: 'maysternya_doli' });
         await db.query("INSERT INTO customer_call_optouts (business_context, customer_id) VALUES ('maysternya_doli', $1)", [foreign.id]);
+        assert.equal(await repeatNeverCall(park), false, 'other business');
         const { cards } = await park.queue();
         assert.equal(cards.length, 1);
         assert.deepEqual(cards[0].otherCards, []);
@@ -261,9 +278,11 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         await db.query("INSERT INTO customer_call_optouts (business_context, customer_id) VALUES ('event_genix', $1)", [one.id]);
         await db.query('UPDATE customers SET archived_at = NOW() WHERE id = $1', [one.id]);
         assert.deepEqual(await two.due(), []);
+        assert.equal(await repeatNeverCall(two), true, 'refusal on archived sibling card');
         const blank = [await family([kid('Alpha', 20)], { phone: 'немає' }), await family([kid('Alpha', 20)], { phone: 'немає' })];
         await blank[0].say('refused', refuse, { neverCall: true });
         assert.equal((await blank[1].due()).length, 1);
+        assert.equal(await repeatNeverCall(blank[1]), false, 'invalid numbers are separate');
     });
 
     await t.test('a number on more than three cards belongs to nobody: every card is a family of its own', async () => {
@@ -277,6 +296,8 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         const { rows: [{ count }] } = await db.query('SELECT COUNT(*)::int AS count FROM customer_call_optouts WHERE customer_id = ANY($1::int[])', [[first, ...others].map(f => f.id)]);
         assert.equal(count, 1);
         assert.deepEqual(await first.due(), []);
+        assert.equal(await repeatNeverCall(first), true);
+        assert.equal(await repeatNeverCall(others[0]), false, 'four cards sharing a phone are independent');
         for (const f of others) assert.equal((await f.due()).length, 1);
         await calls.recordQueueEntries(db, { today: real, leadDays: 30 });
         assert.deepEqual([(await first.saved()).length, (await others[2].saved()).length], [1, 1]);
@@ -314,6 +335,112 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         const saved = await Promise.allSettled([one, two].map(card => card.answer([{ key, result: 'no_answer' }])));
         assert.ok(saved.some(item => item.status === 'fulfilled'), JSON.stringify(saved.map(item => String(item.reason))));
         assert.deepEqual([...await one.saved(), ...await two.saved()].map(row => row.attempts), [1, 1]);
+    });
+
+    await t.test('a lesson is not a party, by the kind of the record; a family with both keeps its party', async () => {
+        const lesson = { mode: 'education_lesson', title: 'QA', groupId: 1, teacherId: '1', seriesId: 'QA-SERIES', seriesSize: 2, seriesIndex: 1 };
+        const kinds = [
+            { extra: { educationLesson: lesson } }, { extra: { education_lesson: { title: 'QA' } } }, { extra: { bookingWorkspace: { lesson } } },
+            { code: 'LESSON' }, { category: 'education' }
+        ];
+        const make = async (f, date, { extra = null, code = null, category = null }, program = 'День народження') => {
+            const id = await f.booking(date, { program });
+            await db.query('UPDATE bookings SET extra_data = $2::jsonb, program_code = $3, category = $4 WHERE id = $1', [id, extra && JSON.stringify(extra), code, category]);
+        };
+        const items = async f => (await calls.getBirthdayCallResults(db, { from: real, to: real })).items.filter(item => item.customerId === f.id).length;
+        for (const kind of kinds) {
+            const label = JSON.stringify(kind);
+            const pupil = await family([kid('Alpha', 20)]);
+            for (const days of [-60, -53, 19, 26]) await make(pupil, addDays(real, days), kind);
+            const { cards, questions } = await pupil.queue();
+            assert.deepEqual([cards.length, cards[0]?.temperature, cards[0]?.lastParty, cards[0]?.pastParties, questions.length], [1, 'cold', null, 0, 0], label);
+            await pupil.say('thinking', { callbackOn: addDays(real, 5) });
+            await make(pupil, addDays(real, 33), kind);
+            assert.equal(await items(pupil), 0, label);
+            const guest = await family([kid('Alpha', 20)]);
+            for (const days of [-200, -60, 19]) await make(guest, addDays(real, days), kind);
+            await guest.booking(addDays(real, -200), { program: 'QA Party' });
+            const [card] = (await guest.queue()).cards;
+            assert.deepEqual([card.temperature, card.lastParty, card.pastParties], ['warm', { date: addDays(real, -200), program: 'QA Party' }, 1], label);
+            await guest.booking(addDays(real, 19), { program: 'Урок магії' });
+            assert.deepEqual(await guest.due(), [], `${label}: a party on the day of a lesson still answers for the child`);
+        }
+        // The name alone, and an empty lesson block that the booking form leaves, mean nothing.
+        for (const extra of [null, { educationLesson: null, bookingWorkspace: { lesson: {} } }]) {
+            const f = await family([kid('Alpha', 20)]);
+            await make(f, addDays(real, 19), { extra, code: 'КВ1', category: 'quest' }, 'Заняття в школі магії');
+            assert.deepEqual(await f.due(), [], JSON.stringify(extra));
+        }
+    });
+
+    await t.test('a lesson becomes a party when a person marks the child, joins a program or turns it into a quest', async () => {
+        const lesson = { mode: 'education_lesson', title: 'QA', teacherId: '1', teacherName: 'QA Teacher' };
+        const asLesson = { educationLesson: lesson, bookingWorkspace: { lesson } };
+        const set = (id, { extra = asLesson, code = 'LESSON', category = 'education', programId = null, label = 'Заняття' } = {}) => db.query(
+            'UPDATE bookings SET extra_data = $2::jsonb, program_code = $3, category = $4, program_id = $5, label = $6 WHERE id = $1', [id, extra && JSON.stringify(extra), code, category, programId, label]);
+        const day = addDays(real, 19);
+        const pupil = async (fields, date = day) => {
+            const f = await family([kid('Alpha', 20)]);
+            const id = await f.booking(date, { program: 'QA' });
+            await set(id, fields);
+            return { f, id };
+        };
+        const party = async (f, expected, label) => assert.deepEqual(await f.due(), expected ? [] : [['Alpha']], label);
+
+        // 1. "Whose party is it?" was answered with a child; "nobody's" leaves the lesson a lesson.
+        const marked = await pupil();
+        const mark = choice => tx(client => saveBookingChildren(client, { bookingId: marked.id, businessContext: PARK, customerId: marked.f.id, choice }));
+        await party(marked.f, false, 'not marked yet');
+        await mark({ childIds: [], notBirthday: true });
+        await party(marked.f, false, 'marked as nobody\'s birthday');
+        await mark({ childIds: [Number((await marked.f.rows())[0].id)], notBirthday: false });
+        await party(marked.f, true, 'marked with the child');
+
+        const visit = await family([kid('Alpha', 20)]);
+        const visitId = await visit.booking(day, { program: 'Ігрова зона 2 год' });
+        const markVisit = choice => tx(client => saveBookingChildren(client, { bookingId: visitId, businessContext: PARK, customerId: visit.id, choice }));
+        await markVisit({ childIds: [], notBirthday: true });
+        await party(visit, false, 'a visit that is nobody\'s birthday');
+        await markVisit({ childIds: [Number((await visit.rows())[0].id)], notBirthday: false });
+        await party(visit, true, 'a visit marked with the child');
+
+        // 2. A joined program. A second teacher, an extra host, a menu, a visit, a lesson or a cancelled quest is not one.
+        const quest = { extra: {}, code: 'КВ1', category: 'quest', programId: 'kv1' };
+        const joined = await pupil({ code: 'МК1', category: 'masterclass', programId: 'mk1' });
+        for (const [label, part, options] of [
+            ['second teacher', { ...quest, code: 'МК1', category: 'masterclass', programId: 'mk1' }],
+            ['extra host', { ...quest, code: '+Вед', category: 'animation', programId: 'anim_extra' }],
+            ['menu', { ...quest, code: 'KITCHEN', category: 'kitchen', programId: null }],
+            ['visit', { ...quest, code: 'ІЗ', category: 'custom', programId: 'zone' }, { program: 'Ігрова зона 2 год' }],
+            ['another lesson', { programId: 'lesson2' }],
+            ['cancelled quest', quest, { status: 'cancelled' }]
+        ]) {
+            await set(await joined.f.booking(day, { linkedTo: joined.id, ...options }), part);
+            await party(joined.f, false, label);
+        }
+        await set(await joined.f.booking(day, { linkedTo: joined.id, program: 'QA Quest' }), quest);
+        await party(joined.f, true, 'quest');
+
+        // 3. Turned into a quest: the old lesson block stays in the record.
+        const turned = { ...quest, extra: asLesson, label: 'КВ1(60)' };
+        for (const category of ['quest', 'animation', 'show', 'pinata']) await party((await pupil({ ...turned, category })).f, true, category);
+        for (const category of ['masterclass', 'custom', 'education', null]) await party((await pupil({ ...turned, category })).f, false, `still a lesson: ${category}`);
+        for (const label of ['Заняття', 'Контроль', null]) await party((await pupil({ ...turned, label })).f, false, `a lesson made from a quest program: ${label}`);
+        // The same through the real booking API, with what the form sends.
+        const saved = await pupil();
+        const { rows: [before] } = await db.query("UPDATE bookings SET room = 'Марвел', room_resource_id = 'room-marvel' WHERE id = $1 RETURNING *", [saved.id]);
+        const response = await authRequest('PUT', `/api/bookings/${saved.id}`, {
+            date: before.date, time: before.time, lineId: before.line_id, room: before.room, status: 'confirmed',
+            programId: 'kv1', programCode: 'КВ1', programName: 'QA Quest', label: 'КВ1(60)', category: 'quest', duration: 60, price: 0, hosts: 1,
+            customerId: saved.f.id, extraData: { bookingWorkspace: { lesson: null } }
+        });
+        assert.equal(response.status, 200, JSON.stringify(response.data));
+        const { rows: [after] } = await db.query('SELECT category, customer_id, extra_data FROM bookings WHERE id = $1', [saved.id]);
+        assert.deepEqual([after.category, after.customer_id, after.extra_data.educationLesson.mode], ['quest', saved.f.id, 'education_lesson']);
+        await party(saved.f, true, 'turned into a quest through the API');
+
+        const past = await pupil(turned, addDays(real, -200));
+        assert.equal((await past.f.queue()).cards[0].temperature, 'warm');
     });
 
     await t.test('a visit is only the game zone and its duration, in any database locale', async () => {

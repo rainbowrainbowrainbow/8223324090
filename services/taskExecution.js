@@ -131,6 +131,7 @@ function sourceSurface(value) {
         'profile_my_cabinet_move_to_today_button',
         'profile_my_cabinet_move_to_today_drop',
         'hermes',
+        'chat_request',
         DEFAULT_TASK_SOURCE_SURFACE
     ].includes(raw)) return raw;
     return DEFAULT_TASK_SOURCE_SURFACE;
@@ -439,7 +440,9 @@ async function cancelTask(taskId, actor, options = {}) {
         const { rows: [task] } = await query.query(`SELECT t.* FROM tasks t
             WHERE t.id = $1 AND ((${visible}) OR (${authored})) ${business} FOR UPDATE`, params);
         if (!task) throw Object.assign(new Error('Задачу не знайдено'), { code: 'TASK_NOT_FOUND', statusCode: 404 });
-        if (!canCancelTask(actor, task)) throw forbidden('Недостатньо прав для скасування задачі', 'TASK_CANCEL_FORBIDDEN');
+        // «Не зможу» under a request in the chat: the person gives back the task they took there themselves.
+        const released = options.releasedByOwner === true && Number(task.owner_user_id) === normalizeUserId(actor);
+        if (!released && !canCancelTask(actor, task)) throw forbidden('Недостатньо прав для скасування задачі', 'TASK_CANCEL_FORBIDDEN');
         const undo = options.undoCreate;
         if (undo && (task.version !== undo.version || task.status !== 'todo'
             || task.workflow_state !== 'todo' || Number(task.created_by_user_id) !== Number(actor.id))) {

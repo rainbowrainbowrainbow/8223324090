@@ -88,7 +88,9 @@ const {
 
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireParkRecords } = require('../middleware/businessScopeGuard');
-const { ruleWritesToPark } = require('../services/outgoingCompany');
+const { PARK_GROUP_SETTINGS, ruleWritesToPark } = require('../services/outgoingCompany');
+const { parseTelegramAddress, refuseCompanyGroup } = require('../services/telegramDirectory');
+const { COMPANY_KEY, readCompanyCardForm, saveCompanyCard } = require('../services/companyCard');
 const { isSafeSettingReadKey } = require('../services/settingsAccessPolicy');
 const log = createLogger('Settings');
 const parkDarProductionAttestationLimiter = createWriteRateLimiter('park-dar-production-attestation', {
@@ -308,7 +310,7 @@ const requireSettingsManagement = requireAction('manage_settings');
 // Settings without a business in their key are the ones of Park. The timeline, the cabinet
 // and the booking task rules keep their own settings per business below.
 const requireParkSettings = requireParkRecords();
-router.use(['/settings/chat', '/settings/ai', '/settings/chat-mention-ladder', '/settings/company-working-hours',
+router.use(['/settings/chat', '/settings/ai', '/settings/chat-mention-ladder', '/settings/company-working-hours', '/settings/company-card',
     '/settings/schedule-unlock-approvers', '/system-status'], requireParkSettings);
 router.use(['/settings/schedule-day-lock', '/settings/language'], requireParkRecords({ sharedRead: true }));
 function requireSettingReadAccess(req, res, next) {
@@ -731,6 +733,36 @@ router.put('/settings/company-working-hours', requireSettingsManagement, async (
     }
 });
 
+// «Компанія»: what the whole CRM shows and prints about the company (docs/specs/company-card.md).
+router.get('/settings/company-card', requireSettingsManagement, async (req, res) => {
+    try {
+        res.json(await readCompanyCardForm(pool));
+    } catch (err) {
+        log.error('GET /settings/company-card error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+router.put('/settings/company-card', requireSettingsManagement, async (req, res) => {
+    try {
+        const { logoData: _before, ...previous } = await readCompanyCardForm(pool);
+        const saved = await saveCompanyCard(pool, req.body);
+        const { logoData: _after, ...details } = saved;
+        logAdminAction('company_card_update', 'settings', {
+            username: req.user?.username,
+            target: COMPANY_KEY,
+            details: { ...details, logoReplaced: Boolean(req.body?.logo), previous },
+            ip: req.ip,
+            requestId: req.headers['x-request-id']
+        });
+        res.json(saved);
+    } catch (err) {
+        if (err.statusCode === 400) return res.status(400).json({ error: err.message });
+        log.error('PUT /settings/company-card error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
 // «Відкрити період»: who is asked to reopen past days. Only holders of hr.schedule.supervise can
 // be chosen; an empty list asks all of them (Г21).
 router.get('/settings/schedule-unlock-approvers', requireSettingsManagement, async (req, res) => {
@@ -887,6 +919,7 @@ router.post('/settings', requireAction('settings.advanced.manage'), requireSetti
         if (typeof value !== 'string' || value.length > 1000) {
             return res.status(400).json({ error: 'Invalid setting value' });
         }
+        if (PARK_GROUP_SETTINGS.includes(key)) await refuseCompanyGroup(pool, parseTelegramAddress(value)?.chatId || value.trim());
         await pool.query(
             `INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2`,
             [key, value]
@@ -900,6 +933,7 @@ router.post('/settings', requireAction('settings.advanced.manage'), requireSetti
         });
         res.json({ success: true });
     } catch (err) {
+        if (err.statusCode === 400) return res.status(400).json({ error: err.message });
         res.status(500).json({ error: 'Internal server error' });
     }
 });

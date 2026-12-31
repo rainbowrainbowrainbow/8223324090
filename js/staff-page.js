@@ -845,7 +845,7 @@ function scheduleEntryTitle(emp, date, entry, shiftStart, shiftEnd, dayEntry = n
     return parts.join('\n');
 }
 
-function scheduleCellAriaLabel(emp, date, entry, status, shiftStart, shiftEnd, attendanceDetails = {}, healthIssues = [], substitutionLabels = [], overnightCarry = null, dayEntry = null) {
+function scheduleCellAriaLabel(emp, date, entry, status, shiftStart, shiftEnd, attendanceDetails = {}, healthIssues = [], substitutionLabels = [], overnightCarry = null, dayEntry = null, typicalHint = '') {
     const employeeName = String(emp.display_name || emp.name || '').trim() || 'Співробітник';
     const statusLabel = status === 'unset'
         ? 'Не заповнено'
@@ -855,6 +855,7 @@ function scheduleCellAriaLabel(emp, date, entry, status, shiftStart, shiftEnd, a
         `дата ${date}`,
         `статус ${statusLabel}`
     ];
+    if (typicalHint) parts.push(typicalHint);
     if (overnightCarry) parts.push(overnightCarry.label);
     const segments = scheduleEntrySegmentsForUi(entry, entry?.profession_key || emp.role_type);
     if (segments.length) {
@@ -4234,6 +4235,7 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         const attendanceDetails = scheduleAttendanceDetails(entry, attendanceRecord, ds);
         const overnightCarry = scheduleOvernightCarry(emp.id, ds);
         let primaryContent = '';
+        let typicalHint = '';
         const metaContent = [];
         if ((status === 'working' || status === 'remote') && (shiftStart && shiftEnd || entry?.segments?.length)) {
             primaryContent = renderScheduleCellSegments(
@@ -4253,8 +4255,11 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
             primaryContent = `<span class="sch-label"><span class="sch-icon">${icon}</span> Роб.</span>`;
         } else if (status === 'unset') {
             const typicalPlan = overnightCarry || busyElsewhere ? null : scheduleTypicalPlanForCell(emp.id, ds, scheduleProfessionKey);
+            if (typicalPlan) {
+                typicalHint = `Типовий план, ще не підтверджено · ${typicalPlan.startTime}–${typicalPlan.endTime}`;
+            }
             primaryContent = overnightCarry ? '' : typicalPlan
-                ? `<span class="sch-label sch-typical-plan" title="Типовий план, ще не підтверджено"><span class="sch-time">${escapeHtml(scheduleShortTimeRange(typicalPlan.startTime, typicalPlan.endTime))}</span> <span class="sch-typical-tag">типова</span></span>`
+                ? `<span class="sch-label sch-typical-plan" title="${escapeHtml(typicalHint)}"><span class="sch-time">${escapeHtml(scheduleShortTimeRange(typicalPlan.startTime, typicalPlan.endTime))}</span> <span class="sch-typical-tag">типова</span></span>`
                 : `<span class="sch-label sch-unset"><span class="sch-icon">${icon}</span></span>`;
         } else {
             primaryContent = `<span class="sch-label"><span class="sch-icon">${icon}</span> ${STAFF_SCHEDULE_STATUS_LABELS[status] || status}</span>`;
@@ -4275,12 +4280,13 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
 
         const cellTitle = [
             scheduleEntryTitle(emp, ds, entry, shiftStart, shiftEnd, dayEntry),
+            typicalHint,
             overnightCarry ? `Нічна зміна: ${overnightCarry.label}` : '',
             window.ScheduleWishes?.asks(StaffState.wishes, emp.id, ds) ? 'Просить вільний день' : '',
             attendanceDetails.tooltip || '',
             scheduleHealthIssueSummary(cellHealthIssues)
         ].filter(Boolean).join('\n');
-        const cellAriaLabel = scheduleCellAriaLabel(emp, ds, entry, status, shiftStart, shiftEnd, attendanceDetails, cellHealthIssues, substitutionLabels, overnightCarry, dayEntry);
+        const cellAriaLabel = scheduleCellAriaLabel(emp, ds, entry, status, shiftStart, shiftEnd, attendanceDetails, cellHealthIssues, substitutionLabels, overnightCarry, dayEntry, typicalHint);
         const dayClasses = `${isToday ? 'today-col' : ''} ${isWeekend ? 'is-weekend' : ''} ${isReplacement ? 'is-replacement' : ''}`;
 
         html += `<td class="schedule-day-cell status-${status} ${dayClasses} ${cellHealthClass}">

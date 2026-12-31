@@ -226,7 +226,17 @@
             });
         }
         loading = Promise.all([getJson('catalog.json'), getJson('emoji-uk.json')]).then(function (parts) {
+            // Preserve historical messages and explicit favourites, but list only one version per motif.
             var catalog = parts[0];
+            var previous = new Map();
+            (catalog.stickers || []).forEach(function (item) {
+                if (item.replaces) previous.set(item.replaces, null);
+            });
+            catalog.stickers = (catalog.stickers || []).filter(function (item) {
+                if (!previous.has(item.id)) return true;
+                previous.set(item.id, item);
+                return false;
+            });
             var search = window.ChatMediaSearch.createIndex({ catalog: catalog, emoji: parts[1] });
             var packs = { sticker: [], gif: [] };
             [['sticker', catalog.stickers], ['gif', catalog.gifs]].forEach(function (pair) {
@@ -237,7 +247,7 @@
                     pack.items.push(item);
                 });
             });
-            return { catalog: catalog, search: search, packs: packs };
+            return { catalog: catalog, search: search, packs: packs, previous: previous };
         }, function (error) { loading = null; throw error; });
         return loading;
     }
@@ -430,7 +440,7 @@
         function byIds(ids, tab) {
             var out = [];
             ids.forEach(function (id) {
-                var found = state.data.search.findById(id);
+                var found = state.data.search.findById(id) || state.data.previous.get(id);
                 if (found && pathsFor(id).kind === tab) out.push(found);
             });
             return out;

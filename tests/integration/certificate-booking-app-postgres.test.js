@@ -7,6 +7,7 @@ const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
+const { dropTestDatabase } = require('../helpers/drop-test-database');
 const fixture = require('../helpers/certificate-test-database').getCertificateTestDatabase();
 
 test('actual app booking and certificate redemption share one PostgreSQL transaction', {
@@ -251,7 +252,7 @@ test('actual app booking and certificate redemption share one PostgreSQL transac
             if (child.exitCode === null) child.kill('SIGKILL');
         }
         if (pool) await pool.end();
-        try { if (created) await admin.query(`DROP DATABASE "${database}" WITH (FORCE)`); }
+        try { if (created) await dropTestDatabase(admin, database); }
         finally { await admin.end(); }
     }
 });

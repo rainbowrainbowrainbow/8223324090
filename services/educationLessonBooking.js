@@ -18,6 +18,28 @@ function readLesson(extra, payload = {}) {
     return { ...lesson, teacherId, teacherName, title: title || 'Заняття' };
 }
 
+// The education form and a lesson series always write one of these, whatever program they use.
+const LESSON_LABELS = ['Заняття', 'Контроль'];
+// Entertainment only. Masterclasses and the business's own categories may be taught as lessons.
+const PARTY_CATEGORIES = ['quest', 'animation', 'show', 'pinata'];
+
+/**
+ * SQL boolean: the booking is a lesson, by its kind and never by its name. The lesson block is read as in readLesson.
+ * Saving a quest over a lesson keeps the old block but writes the label of the quest, so a block
+ * means nothing under a party category with a label of its own.
+ */
+function lessonBookingSql(alias) {
+    const block = path => `(jsonb_typeof(${alias}.extra_data #> '${path}') = 'object' AND (
+        ${alias}.extra_data #>> '${path.replace('}', ',mode}')}' = 'education_lesson'
+        OR ${['teacherId', 'teacherName', 'title', 'groupName', 'courseCode']
+        .map(key => `NULLIF(BTRIM(${alias}.extra_data #>> '${path.replace('}', `,${key}}`)}'), '') IS NOT NULL`).join(' OR ')}))`;
+    const list = values => values.map(value => `'${value}'`).join(', ');
+    const party = `(COALESCE(LOWER(BTRIM(${alias}.category)), '') IN (${list(PARTY_CATEGORIES)})
+        AND COALESCE(BTRIM(${alias}.label), '') NOT IN ('', ${list(LESSON_LABELS)}))`;
+    return `COALESCE(UPPER(BTRIM(${alias}.program_code)) = 'LESSON', FALSE) OR COALESCE(LOWER(BTRIM(${alias}.category)) = 'education', FALSE)
+        OR (NOT ${party} AND (${['{educationLesson}', '{education_lesson}', '{bookingWorkspace,lesson}'].map(path => `COALESCE(${block(path)}, FALSE)`).join(' OR ')}))`;
+}
+
 function overlapsBookingTime(candidate, other) {
     const start = timeToMinutes(candidate.time);
     const end = start + (parseInt(candidate.duration, 10) || 0);
@@ -47,4 +69,4 @@ async function findTeacherConflict(db, payload, lesson, businessContext, exclude
     return result.rows.find(row => overlapsBookingTime(payload, row)) || null;
 }
 
-module.exports = { TEACHER_ID_SQL, ACTIVE_BOOKING_SQL, readLesson, overlapsBookingTime, findTeacherConflict };
+module.exports = { TEACHER_ID_SQL, ACTIVE_BOOKING_SQL, readLesson, lessonBookingSql, overlapsBookingTime, findTeacherConflict };

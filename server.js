@@ -774,8 +774,9 @@ app.get('/catalog/:slug/:token', async (req, res) => {
         const pages = await pool.query('SELECT * FROM catalog_pages WHERE catalog_id=$1 AND is_active=true ORDER BY page_number', [req.params.slug]);
         const catalog = cat.rows[0];
         const { escapeHtml: esc, renderPublicCatalogPages } = require('./services/publicCatalogPage');
+        const { companyTexts } = require('./services/companyCard');
         const pagesHtml = renderPublicCatalogPages(pages.rows);
-        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=${APP_VERSION}"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
+        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=${APP_VERSION}"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · ${esc(companyTexts().brand)}</p></body></html>`);
     } catch (err) {
         res.status(500).send('Помилка сервера');
     }
@@ -834,6 +835,8 @@ async function initializeDatabaseWithSchemaFence() {
 async function initializeRuntime() {
     if (frontlinePilotTarget) await verifyPilotDatabase(pool, frontlinePilotTarget);
     await initializeDatabaseWithSchemaFence();
+    // Menus, pages and messages read the company card from memory, so it is ready before the first request.
+    await require('./services/companyCard').loadCompanyCard(pool);
     if (frontlinePilotTarget) frontlinePilotInstance = await initializePilotInstance(pool);
 }
 

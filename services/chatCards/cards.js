@@ -153,27 +153,33 @@ async function applyBookingChange(payload, event, deps = {}) {
 /** Rule action for `booking.kitchen_ready`. The state itself lives in kitchen_ready_marks. */
 async function applyKitchenReady(payload, event, deps = {}) {
     const db = deps.db || database();
-    const cardId = await inTransaction(db, async client => {
+    const touched = await inTransaction(db, async client => {
         await lockBooking(client, payload.booking_id);
         const booking = await loadEventBooking(client, payload.booking_id);
-        if (isCancelled(booking) || isQaBooking(booking)) return null;
+        if (isCancelled(booking) || isQaBooking(booking)) return [];
         const mark = (await client.query(
-            'SELECT serving_time, ready_by_user_id FROM kitchen_ready_marks WHERE id = $1 AND booking_id = $2 AND ready_at IS NOT NULL',
+            'SELECT id, serving_time FROM kitchen_ready_marks WHERE id = $1 AND booking_id = $2 AND ready_at IS NOT NULL',
             [positiveId(payload.mark_id), booking.id])).rows[0];
         // Taken back, or the dishes changed, before the card was made.
         const { loadServings } = require('./kitchenReady');
-        if (!mark || !(await loadServings(client, [booking])).find(serving => serving.time === mark.serving_time)?.readyAt) return null;
+        if (!mark || !(await loadServings(client, [booking])).find(serving => serving.time === mark.serving_time)?.readyAt) return [];
         const current = await openCard(client, booking.id, 'kitchen_ready', mark.serving_time);
-        if (current) return current.id;
+        // The card remembers the press it was made for (changed_at). The same press again, from a repeated event, finds its
+        // card and sends only what was not sent; a press after «Ще не готово» gets a new card, so it rings again.
+        const told = current && (await client.query(
+            'SELECT 1 FROM chat_event_cards card JOIN kitchen_ready_marks mark ON mark.id = $2 WHERE card.id = $1 AND card.changed_at >= mark.ready_at',
+            [current.id, mark.id])).rows[0];
+        if (told) return [current.id];
+        if (current) await closeCard(client, current.id, 'superseded');
         const created = await client.query(
-            `INSERT INTO chat_event_cards (booking_id, kind, serving_time, changed_by_user_id, event_keys)
-             VALUES ($1, 'kitchen_ready', $2, $3, ARRAY[$4]) RETURNING id`,
-            [booking.id, mark.serving_time, mark.ready_by_user_id, `queue:${event.id}`]);
-        return created.rows[0].id;
+            `INSERT INTO chat_event_cards (booking_id, kind, serving_time, changed_by_user_id, changed_at, event_keys)
+             SELECT $1, 'kitchen_ready', mark.serving_time, mark.ready_by_user_id, mark.ready_at, ARRAY[$3] FROM kitchen_ready_marks mark
+              WHERE mark.id = $2 RETURNING id`,
+            [booking.id, mark.id, `queue:${event.id}`]);
+        return [created.rows[0].id, ...(current ? [current.id] : [])];
     });
-    if (!cardId) return;
-    await deliverCard(cardId, deps);
-    await announceCard(db, cardId);
+    if (touched.length) await deliverCard(touched[0], deps);
+    for (const id of touched) await announceCard(db, id);
 }
 
 async function runCardAction(action, payload, event) {
@@ -254,6 +260,10 @@ async function deliverCard(cardId, deps = {}) {
         .map(row => Number(row.channel_id));
     const generalIds = [...audience].filter(([, person]) => person.inGeneral).map(([id]) => id);
 
+    // Nobody is reminded of a ready dish in any other way, so this card rings for its people. They are the same as in kitchenCallSql.
+    const calls = card.kind === 'kitchen_ready';
+    const calledIn = limited => [...audience].filter(([id, person]) => person.inGeneral === limited && id !== Number(card.changed_by_user_id)).map(([id]) => id);
+
     const savePeople = async client => {
         const ids = [...audience.keys()];
         await client.query(
@@ -276,7 +286,7 @@ async function deliverCard(cardId, deps = {}) {
         });
         if (!message.duplicate) {
             // Nobody is the sender: the account the bot writes with may belong to a person who needs the push.
-            await fanOut({ via: 'card', channelId, message, senderId: 0, ...(limited ? { onlyUserIds: generalIds } : {}) });
+            await fanOut({ via: 'card', channelId, message, senderId: 0, ...(limited ? { onlyUserIds: generalIds } : {}), ...(calls ? { callUserIds: calledIn(limited) } : {}) });
         }
     };
     if (eventChannelId && !known.includes(eventChannelId)) await post(eventChannelId, false);
@@ -380,6 +390,7 @@ async function viewCard(db, user, card, booking, people) {
     if (!await canOpenEventCard(db, user, booking, people)) return { ...view, state: 'closed' };
     if (card.kind === 'kitchen_ready') {
         if (!concerns(card, user)) return { ...view, state: 'quiet' };
+        if (card.closed_at) return { ...view, state: card.close_reason === 'superseded' ? 'superseded' : 'closed' };
         const serving = (await require('./kitchenReady').loadServings(db, [booking])).find(item => item.time === card.serving_time);
         const readyAt = serving?.readyAt || null;
         return { ...view, state: readyAt ? 'ready' : 'withdrawn', servingTime: card.serving_time, room: booking.room || '', readyAt };
@@ -568,6 +579,7 @@ async function checkChatEventCards(deps = {}) {
     await closeNeedlessTasks(db);
     await require('./records').sweepRecords(db);
     await require('./cleaning').checkCleaningCards(db, deps);
+    await require('./requests').announceChangedRequests(db);
     await require('./eventFeedback').askAboutEvents(db, deps);
     await archivePastEventChats(db);
     // Changes whose event was never applied, for example because the card was switched off meanwhile.

@@ -3880,7 +3880,7 @@ async function changeBookingStatus(bookingId, newStatus) {
 
 function getTimelineExportBrandName() {
     const ctx = window.TimelineBusinessContext?.current?.();
-    return ctx?.brandName || ctx?.productName || 'Парк Закревського Періоду';
+    return ctx?.brandName || ctx?.productName || window.CrmCompany?.brand || 'Компанія';
 }
 
 function restoreTimelineDocumentTitle() {

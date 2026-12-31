@@ -36,7 +36,7 @@ const { eventBusinessSql, isBookingRuleEvent, legacyConfigBusinessSql, storedBoo
 const { ensureBookingCleaningTask } = require('./bookingCleaningTask');
 const { bookingPreparationOperation, ensureDayOfBookingPreparation } = require('./bookingDayPreparation');
 const { formatChatSystemMessage } = require('./chatSystemMessage');
-const { DEFAULT_BUSINESS_CONTEXT, isParkRule, ruleActionWritesToPark, sendsStandardNotices } = require('./outgoingCompany');
+const { DEFAULT_BUSINESS_CONTEXT, companyGroup, isParkRule, ruleActionWritesToPark, sendsStandardNotices } = require('./outgoingCompany');
 const {
     MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING,
     buildMachineTaskControlMetaPatch
@@ -147,7 +147,10 @@ async function processEventRules(event) {
 
         const bookingEvent = isBookingRuleEvent(event.event_type);
         const bookingContext = bookingEvent ? await bookingRuleContext(event.event_type, telemetryPayload) : null;
-        const rules = bookingEvent && !bookingContext ? { rows: [] } : await pool.query(
+        // A confirmation announces a booking for its day tasks (services/bookingDayTaskRuns.js). The rules of a new booking
+        // were written for the moment of creation, and their texts may name a price that it does not carry: they stay silent.
+        const confirmedLater = event.event_type === 'booking.created' && telemetryPayload.announced_by === 'confirmation';
+        const rules = confirmedLater || (bookingEvent && !bookingContext) ? { rows: [] } : await pool.query(
             `SELECT * FROM rule_definitions WHERE trigger_event = $1 AND is_active = true
              ${bookingEvent ? `AND ${legacyConfigBusinessSql('conditions')} = $2` : ''}
              ORDER BY priority DESC`,
@@ -376,7 +379,9 @@ async function executeAction(action, payload, event, rule) {
     // A common rule of Park about an event of the CRM is a standard notice, a rule of the other company is not.
     const standardNotice = isParkRule(rule);
     if (company && ruleActionWritesToPark(action) && company !== DEFAULT_BUSINESS_CONTEXT
-        && !(standardNotice && sendsStandardNotices(company))) {
+        && !(standardNotice && sendsStandardNotices(company)
+            // A company with an own group gets the notice there and nothing in the chat or the print queue of Park.
+            && (['send_telegram', 'escalate'].includes(type) || !(await companyGroup(company))))) {
         log.info(`Action ${type} skipped: the event belongs to another company`);
         return;
     }
@@ -723,7 +728,8 @@ async function processOutbox() {
 
         let published = 0;
         const eventsToProcess = [];
-        const bookingRows = result.rows.filter(row => row.event_type === 'booking.created' && row.aggregate_type === 'booking'
+        const { DAY_TASK_EVENTS, enqueueBookingDayTaskRuns } = require('./bookingDayTaskRuns');
+        const bookingRows = result.rows.filter(row => DAY_TASK_EVENTS.includes(row.event_type) && row.aggregate_type === 'booking'
             && row.payload?.booking_id && /^[a-z0-9_-]{1,64}$/.test(row.payload?.business_context || ''));
         if (bookingRows.length) {
             const { storeKey } = require('./bookingTaskRuleStore');
@@ -740,7 +746,6 @@ async function processOutbox() {
             await client.query('SAVEPOINT outbox_row');
             try {
                 if (schedulesBookingDayTask) {
-                    const { enqueueBookingDayTaskRuns } = require('./bookingDayTaskRuns');
                     await enqueueBookingDayTaskRuns(client, row);
                 }
                 // Publish to event_queue (the actual event store)

@@ -12,7 +12,7 @@ const ROLES = ['waiter', 'animator', 'cook', 'cleaning', 'manager', 'admin', 'ar
 
 test('event cards of the chat', { skip: !enabled }, async t => {
     const f = await createEventCardFixture([...ROLES, 'waiter', 'animator'], { offDuty: ['manager', 'admin', 'art_director', ROLES.length] });
-    const { db, root, api, origin, general, today, addBooking, addEventChat, change, relayed, openCards, cardOf, rule } = f;
+    const { db, root, api, origin, general, today, addBooking, currentDay, addDayLongBooking, addEventChat, change, relayed, openCards, cardOf, rule } = f;
     const cards = require('../../services/chatCards/cards');
     const people = Object.fromEntries(ROLES.map((role, index) => [role, f.actors[index]]));
     people.offShift = f.actors[ROLES.length];
@@ -28,7 +28,7 @@ test('event cards of the chat', { skip: !enabled }, async t => {
     const see = async (person, id) => (await api(person, 'GET', `/api/chat-cards?ids=${id}`)).data.cards[0];
     const feed = async (person, channelId) => (await api(person, 'GET', `/api/chat/channels/${channelId}/messages`)).data;
     const hasCard = (messages, id) => Array.isArray(messages) && messages.some(message => Number(message.metadata?.card?.id) === Number(id));
-    const listen = async person => {
+    const listen = async (person, channelId = null) => {
         const socket = new WebSocket(origin.replace(/^http/, 'ws') + '/ws');
         sockets.push(socket);
         const events = [];
@@ -36,6 +36,10 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
         socket.send(JSON.stringify({ type: 'auth', token: person.token }));
         await until(() => events.some(event => event.type === 'auth:success'), 'socket of ' + person.role);
+        if (channelId) {
+            socket.send(JSON.stringify({ type: 'CHAT_JOIN', channelId }));
+            await until(() => events.some(event => event.type === 'chat:joined'), 'open chat of ' + person.role);
+        }
         return events;
     };
 
@@ -246,7 +250,8 @@ test('event cards of the chat', { skip: !enabled }, async t => {
     });
 
     await t.test('kitchen «Готово»: one state for the queue and the chat, two phones, taking it back', async () => {
-        const id = await addBooking({ date: today, time: '14:00' });
+        const today = await currentDay();
+        const id = await addDayLongBooking(today, { time: '14:00' });
         const queue = async person => (await api(person, 'GET', '/api/kitchen-queue?date=' + today)).data;
         const mine = data => data.servings.find(item => item.items.some(entry => entry.title === SECRET.menu));
         const serving = mine(await queue(people.cook));
@@ -290,11 +295,101 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         assert.equal(moved.status, 200, JSON.stringify(moved.data));
         const after = mine(await queue(people.cook));
         assert.deepEqual([after.time, Boolean(after.readyAt)], ['15:20', true]);
-        assert.equal((await see(people.waiter, card.id)).servingTime, '15:20');
+        await relayed(id);
+        assert.equal((await see(people.waiter, card.id)).state, 'superseded');
+        assert.equal((await see(people.waiter, (await cardOf(id, 'kitchen_ready')).id)).servingTime, '15:20');
+    });
+
+    await t.test('«Кухня готова» counts and rings for its people, not for who pressed; a change stays quiet', async () => {
+        const today = await currentDay();
+        const id = await addDayLongBooking(today, { time: '16:00' });
+        const chat = Number(await addEventChat(id, [people.manager, people.reception, people.admin]));
+        const watched = { manager: people.manager, reception: people.reception, admin: people.admin };
+        const events = Object.fromEntries(await Promise.all(Object.entries(watched).map(async ([name, person]) => [name, await listen(person, chat)])));
+        const unread = async () => Promise.all(Object.values(watched).map(async person =>
+            (await api(person, 'GET', '/api/chat/channels')).data.find(row => Number(row.id) === chat).unreadCount));
+        const serving = (await api(people.manager, 'GET', '/api/chat-cards/channel/' + chat)).data.event.servings[0];
+        assert.equal((await api(people.manager, 'PUT', `/api/chat-cards/channel/${chat}/ready`, { key: serving.key, ready: true })).status, 200);
+        const card = await until(async () => { const row = await cardOf(id, 'kitchen_ready'); return row?.synced_at && row; }, 'the kitchen card');
+        assert.equal(Number(card.changed_by_user_id), people.manager.id);
+        assert.deepEqual(await unread(), [0, 1, 0], 'pressed it, on shift, off shift');
+        const { rows: [message] } = await db.query('SELECT message_id FROM chat_event_card_messages WHERE card_id = $1 AND channel_id = $2', [card.id, chat]);
+        const quiet = { manager: true, reception: undefined, admin: true };
+        for (const [name, person] of Object.entries(watched)) {
+            const delivered = () => events[name].filter(event => event.type === 'chat:message' && Number(event.payload.message?.id) === Number(message.message_id));
+            await until(() => delivered().length, 'live for ' + name);
+            await pause(200);
+            assert.deepEqual(delivered().map(event => event.payload.message.automatic), [quiet[name]], name + ': once, and the right one');
+            assert.equal((await feed(person, chat)).find(row => row.id === message.message_id).automatic, quiet[name], name + ': the same on opening');
+            const caughtUp = (await api(person, 'GET', `/api/chat/channels/${chat}/changes?afterSeq=0`)).data.messages;
+            assert.equal(caughtUp.find(row => row.id === message.message_id).automatic, quiet[name], name + ': the same after a gap');
+        }
+
+        // «Бачив» stays quiet: the task reminds of it.
+        await change(id, { room: 'ROOM_B' });
+        await until(async () => (await cardOf(id, 'booking_change'))?.synced_at, 'the change card');
+        await relayed(id);
+        assert.deepEqual(await unread(), [0, 1, 0], 'the change is in the chat and in no count');
+
+        await db.query('INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [chat, root.id]);
+        const removed = await api(root, 'DELETE', '/api/chat/messages/' + message.message_id);
+        assert.equal(removed.status, 200, JSON.stringify(removed.data));
+        assert.deepEqual(await unread(), [0, 0, 0]);
+        for (const name of Object.keys(watched)) {
+            const gone = await until(() => events[name].find(event => event.type === 'chat:delete' && Number(event.payload.messageId) === Number(message.message_id)), 'deleted for ' + name);
+            assert.equal(gone.payload.automatic, quiet[name], name + ': only who counted it takes it off');
+        }
+    });
+
+    await t.test('«Готово» taken back and pressed again rings again; a double press and a repeated event do not', async () => {
+        const today = await currentDay();
+        const id = await addDayLongBooking(today, { time: '17:00' });
+        const chat = Number(await addEventChat(id, [people.manager, people.reception]));
+        const events = await listen(people.reception, chat);
+        const serving = (await api(people.manager, 'GET', '/api/chat-cards/channel/' + chat)).data.event.servings[0];
+        const press = async ready => assert.equal((await api(people.manager, 'PUT', `/api/chat-cards/channel/${chat}/ready`, { key: serving.key, ready })).status, 200);
+        const posted = async () => (await db.query(
+            `SELECT message.message_id, card.id, card.close_reason FROM chat_event_card_messages message JOIN chat_event_cards card ON card.id = message.card_id
+              WHERE card.booking_id = $1 AND card.kind = 'kitchen_ready' AND message.channel_id = $2 ORDER BY message.message_id`, [id, chat])).rows;
+        const rung = () => events.filter(event => event.type === 'chat:message' && event.payload.message?.metadata?.card?.kind === 'kitchen_ready' && !event.payload.message.automatic).length;
+        const unread = async () => (await api(people.reception, 'GET', '/api/chat/channels')).data.find(row => Number(row.id) === chat).unreadCount;
+        const settled = async count => {
+            await until(async () => (await posted()).length === count && rung() === count, `${count} kitchen messages`);
+            await relayed(id);
+            await pause(300);
+            assert.deepEqual([(await posted()).length, rung(), await unread()], [count, count, count]);
+        };
+        const again = async () => {
+            const { rows: [event] } = await db.query(`SELECT q.id, o.payload FROM outbox_events o JOIN event_queue q ON q.idempotency_key = o.idempotency_key
+                WHERE o.aggregate_id = $1 AND o.event_type = 'booking.kitchen_ready' ORDER BY o.id LIMIT 1`, [id]);
+            await require('../../services/chatCards/cards').applyKitchenReady(event.payload, event, { db });
+        };
+        await Promise.all([press(true), press(true)]);
+        await settled(1);
+        await press(true);
+        await again();
+        await settled(1);
+
+        await press(false);
+        await press(true);
+        await settled(2);
+        const [first, second] = await posted();
+        assert.deepEqual([first.close_reason, second.close_reason], ['superseded', null]);
+        assert.deepEqual([(await see(people.reception, first.id)).state, (await see(people.reception, second.id)).state], ['superseded', 'ready']);
+        // The event of the first press comes once more after the second one.
+        await again();
+        await press(true);
+        await settled(2);
+
+        await press(false);
+        await relayed(id);
+        assert.equal((await see(people.reception, second.id)).state, 'withdrawn');
+        assert.equal(rung(), 2, 'taking it back is silent');
     });
 
     await t.test('an event cancelled and brought back the same day has no old «Готово»', async () => {
-        const id = await addBooking({ date: today, time: '14:00', extra: menu(4, 'SYNTHETIC_RETURNED') });
+        const today = await currentDay();
+        const id = await addDayLongBooking(today, { time: '14:00', extra: menu(4, 'SYNTHETIC_RETURNED') });
         const mine = async () => (await api(people.cook, 'GET', '/api/kitchen-queue?date=' + today)).data.servings
             .find(item => item.items.some(entry => entry.title === 'SYNTHETIC_RETURNED'));
         const { key } = await mine();
@@ -337,7 +432,7 @@ test('event cards of the chat', { skip: !enabled }, async t => {
     });
 
     await t.test('a hand-made event cannot write into a card', async () => {
-        const id = await addBooking({ date: today });
+        const id = await addDayLongBooking(today);
         assert.equal((await api(people.dishwasher, 'POST', '/api/events/publish', { event_type: 'ticket.sla_breached', payload: {} })).status, 403,
             'publishing needs the settings right: docs/access-decisions/ACCESS-2026-12-29-data-visibility.md');
         // Even whoever manages the settings cannot write these two by hand.
@@ -397,10 +492,10 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         await relayed(over);
         assert.deepEqual(await openCards(over), [], 'a change after the event makes no card');
 
-        const ending = await addBooking({ date: today, time: '23:00' });
+        const ending = await addBooking();
         await change(ending, { room: 'ROOM_B' });
         const card = await until(async () => { const row = await cardOf(ending); return row?.synced_at && row; }, 'the card');
-        // The same day, already over: 90 minutes ago it started, an hour later it ended.
+        // Now it is over: 90 minutes ago it started, an hour later it ended.
         await db.query(`UPDATE bookings SET duration = 60, date = to_char(NOW() AT TIME ZONE 'Europe/Kyiv' - interval '90 minutes', 'YYYY-MM-DD'),
             time = to_char(NOW() AT TIME ZONE 'Europe/Kyiv' - interval '90 minutes', 'HH24:MI') WHERE id = $1`, [ending]);
         await db.query("UPDATE chat_event_cards SET due_at = NOW() - interval '1 minute' WHERE id = $1", [card.id]);
@@ -439,6 +534,7 @@ test('event cards of the chat', { skip: !enabled }, async t => {
     });
 
     await t.test('«Готово» holds only for the dishes the kitchen has prepared', async () => {
+        const today = await currentDay();
         const dish = (id, title, quantity, servingTime) => ({ id, title, quantity, servingTime });
         const extra = (...positions) => JSON.stringify({ bookingPackage: { menuPositions: positions } });
         const setMenu = (id, ...positions) => db.query('UPDATE bookings SET extra_data = $2, updated_at = clock_timestamp() WHERE id = $1', [id, extra(...positions)]);
@@ -457,7 +553,7 @@ test('event cards of the chat', { skip: !enabled }, async t => {
         };
 
         // 1. A dish is added to a serving that is ready.
-        const added = await addBooking({ date: today, extra: {} });
+        const added = await addDayLongBooking(today, { extra: {} });
         await setMenu(added, dish('a', 'SYNTHETIC_A1', 2, '15:00'));
         const staleKey = await press('SYNTHETIC_A1', '15:00');
         const card = await until(async () => { const row = await cardOf(added, 'kitchen_ready'); return row?.synced_at && row; }, 'the kitchen card');
@@ -477,7 +573,7 @@ test('event cards of the chat', { skip: !enabled }, async t => {
 
         // 2. A ready serving is moved to a time with other dishes.
         for (const bothReady of [false, true]) {
-            const id = await addBooking({ date: today, extra: {} });
+            const id = await addDayLongBooking(today, { extra: {} });
             const [first, second] = [`SYNTHETIC_M1_${bothReady}`, `SYNTHETIC_M2_${bothReady}`];
             await setMenu(id, dish('a', first, 1, '15:00'), dish('b', second, 1, '16:00'));
             await press(first, '15:00');
@@ -485,14 +581,14 @@ test('event cards of the chat', { skip: !enabled }, async t => {
             await move(first, '15:00', '16:00');
             assert.equal(await isReady(second, '16:00'), bothReady, 'ready together only when both were');
         }
-        const late = await addBooking({ date: today, extra: {} });
+        const late = await addDayLongBooking(today, { extra: {} });
         await setMenu(late, dish('a', 'SYNTHETIC_N1', 1, '15:00'), dish('b', 'SYNTHETIC_N2', 1, '16:00'));
         await press('SYNTHETIC_N2', '16:00');
         await move('SYNTHETIC_N1', '15:00', '16:00');
         assert.equal(await isReady('SYNTHETIC_N2', '16:00'), false, 'dishes that are not ready join the ready ones');
 
         // 3. The time is changed in the booking form, then another dish takes the old time.
-        const edited = await addBooking({ date: today, extra: {} });
+        const edited = await addDayLongBooking(today, { extra: {} });
         await setMenu(edited, dish('a', 'SYNTHETIC_F1', 1, '15:00'));
         await press('SYNTHETIC_F1', '15:00');
         await setMenu(edited, dish('a', 'SYNTHETIC_F1', 1, '16:00'), dish('b', 'SYNTHETIC_F2', 1, '15:00'));

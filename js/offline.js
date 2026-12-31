@@ -1,5 +1,5 @@
 /**
- * js/offline.js — Offline Queue Manager for Парк Закревського Періоду
+ * js/offline.js — Offline Queue Manager
  * Feature #9: IndexedDB-based mutation queue with sync on reconnect
  *
  * Integration: In index.html, add before app.js:

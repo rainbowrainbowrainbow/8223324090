@@ -7,6 +7,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { Pool } = require('pg');
 const { applyReservedCutover, sha256 } = require('../../services/businessCutover');
+const { dropTestDatabase } = require('../helpers/drop-test-database');
 
 const localSocket = process.env.BUSINESS_CUTOVER_LOCAL_POSTGRES_TEST === '1';
 
@@ -59,9 +60,7 @@ test('cutover journal migration is additive, idempotent, and aggregates telemetr
             VALUES ('maysternya_doli',1,'applied',$1,$2,$3)`, ['d'.repeat(64), 'e'.repeat(64), 'f'.repeat(40)]), { code: '23514' });
     } finally {
         await pool?.end();
-        await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`).catch(async () => {
-            await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
-        });
+        await dropTestDatabase(admin, database);
         await admin.end();
     }
 });
@@ -142,9 +141,7 @@ test('reserved business cutover apply is atomic, idempotent, and rejects partial
         assert.deepEqual(afterFailed.rows[0], { count: beforeFailed.rows[0].count, md_count: 0 });
     } finally {
         await pool?.end();
-        await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`).catch(async () => {
-            await admin.query(`DROP DATABASE IF EXISTS "${database}"`);
-        });
+        await dropTestDatabase(admin, database);
         await admin.end();
     }
 });

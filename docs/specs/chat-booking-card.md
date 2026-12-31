@@ -10,6 +10,8 @@ Owner decisions: 2026-12-28 (document «Чат як Telegram», sections 3, 5, 1
   the link to it. Everything is read live from the booking.
 - **Change card (17).** A changed confirmed event posts one card «було, стало» with the button «Бачив».
 - **Kitchen «Готово» (23).** Pressed in the serving queue or in the sheet; one state for both; can be cancelled.
+  Pressed again after that, it closes the old card and sends a new one, so it rings again. The card keeps the time of the press it was
+  made for (`changed_at` = `kitchen_ready_marks.ready_at`): a double press or a repeated event sends nothing more.
   The mark counts only for the day, dishes and quantities it was given for, compared on every read. Other dishes take it
   off; two servings moved into one stay ready only when both were; a page with old dishes cannot confirm new ones.
 - **«Написати» (18).** Opens the direct dialog from the schedule, a task and the dashboard.

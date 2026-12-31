@@ -251,6 +251,11 @@ async function run() {
         assert.equal(modeTask.taskMode, 'work');
         assert.equal(modeTask.visibility, 'team');
         assert.equal(modeTask.category, 'admin');
+        const createKey = modeResponse.request().headers()['idempotency-key'];
+        const createStatus = (key, session) => api('/api/tasks/create-status?key=' + encodeURIComponent(key), { token: session.token });
+        assert.equal((await createStatus(createKey, manager)).taskId, modeTask.id);
+        assert.equal((await createStatus(createKey, co)).taskId, null, 'only the author learns about the task');
+        assert.equal((await createStatus('direct_never-sent-key', manager)).taskId, null);
         const modePath = `/api/tasks/${modeTask.id}`;
         const advanced = async () => {
             await goto(page, `/profile?tab=myday&open=${modeTask.id}&businessContext=event_genix`);
@@ -318,6 +323,8 @@ async function run() {
         assert.equal(await page.locator('#cabinetTaskComposer [data-task-ai-draft-preview], #cabinetTaskComposer [data-task-ai-draft-review]').count(), 0);
         await page.waitForFunction(() => document.activeElement?.id === 'cabinetTaskTitle');
         assert.ok(await page.locator('.park-composer').evaluate(element => element.open));
+        // The mode task above was saved and its page left at once: its draft must be gone.
+        await page.waitForFunction(() => document.getElementById('cabinetTaskTitle')?.value === '');
         await title.fill(delegatedTitle);
         const assignment = page.locator('[data-cabinet-assignment]');
         await assignment.locator('summary').click();

@@ -3321,9 +3321,13 @@ function renderRepeatSales() {
     }
     const rows = data.customers.length ? data.customers.map(c => {
         const href = repeatSalesOmniHref(c);
+        // Only offer a sales call after the server has checked the whole family.
+        const phone = c.neverCall === false ? renderCustomerPhoneLink(c.phone, { name: c.name })
+            : c.neverCall === true ? '<span>Не дзвонити · родина відмовилася від рекламних дзвінків</span>'
+                : '<span>Дозвіл на дзвінок не перевірено. Оновіть список.</span>';
         return `<tr>
             <td data-label="Клієнт"><button type="button" class="link-btn customer-name" data-repeat-open="${Number(c.id)}">${escapeHtml(c.name || 'Без імені')}</button></td>
-            <td data-label="Телефон">${renderCustomerPhoneLink(c.phone, { name: c.name })}</td>
+            <td data-label="Телефон">${phone}</td>
             <td data-label="Свят" class="customer-list-cell--numeric">${Number(c.pastBookings) || 0}</td>
             <td data-label="Останнє свято">${formatDateOnly(c.lastVisit)}</td>
             <td data-label="Дія">${href

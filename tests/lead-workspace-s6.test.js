@@ -78,7 +78,7 @@ function harness(t, options = {}) {
             openLeadWorkspace, formatLeadHistoryEntry, splitLeadWorkspaceBookings, leadNextActionState,
             leadWsEventCueText, leadLostReasonReportRows, validateLeadEditorContacts, renderLeadLossReport,
             checkLeadContactMatches, saveLeadNextAction, completeLeadNextAction, saveLeadQuickNote,
-            showLostReasonModal, saveLostReason, closeLostReasonModal, openAddModal, openLeadLossReport,
+            editLead, saveLead, showLostReasonModal, saveLostReason, closeLostReasonModal, openAddModal, openLeadLossReport,
             prefillFromCustomer: (...args) => prefillLeadModalFromCustomer(...args),
             setup: () => setupEvents(),
             state: () => ({ leadId: workspaceLeadId })
@@ -344,6 +344,79 @@ test('quick note button is active only when the note has text (EG-L59)', async t
 // Lost reason (L-09) and dialogs (L-16, L-15)
 // ---------------------------------------------------------------------------
 
+test('editor stage-only loss and kanban both require a selected reason, even with details', async t => {
+    const h = harness(t, { ui: true });
+    h.setHandler(r => r.method === 'PATCH' ? jsonResponse({ success: true, lead: { id: 605 } })
+        : jsonResponse({ success: true, workspace: workspace(605, { lead: { pipelineStage: 'deal' } }) }));
+    await h.app.editLead(605);
+    const field = id => h.document.getElementById(id);
+    field('leadPipelineStage').value = 'lost';
+    await h.app.saveLead();
+    assert.ok(field('lostReasonModal').classList.contains('active'));
+    field('lostReasonNotes').value = 'QA';
+    await h.app.saveLostReason();
+    assert.equal(h.mutations().length, 0);
+    field('lostReasonSelect').value = 'Дорого';
+    await Promise.all([h.app.saveLostReason(), h.app.saveLostReason()]);
+    assert.equal(h.mutations().length, 1);
+    const [patch] = h.mutations();
+    assert.equal(patch.method, 'PATCH');
+    assert.equal(patch.url.split('?')[0], '/api/leads/605');
+    assert.deepEqual(JSON.parse(patch.body), {
+        pipeline_stage: 'lost', lost_reason: 'Дорого: QA', businessContext: 'event_genix'
+    });
+    assert.ok(!field('lostReasonModal').classList.contains('active'));
+    h.app.showLostReasonModal(605, 'lost', { updated_at: '2099-01-01T00:00:00Z' });
+    field('lostReasonNotes').value = 'QA';
+    await h.app.saveLostReason();
+    assert.equal(h.mutations().length, 1, 'notes alone cannot close from the board either');
+});
+
+test('editor loss keeps edits through cancellation and a rejected PATCH, then retries just once', async t => {
+    const h = harness(t, { ui: true });
+    let ok = false;
+    h.setHandler(r => r.method === 'PATCH' ? jsonResponse({ success: ok, error: ok ? undefined : 'Конфлікт' }, ok)
+        : jsonResponse({ success: true, workspace: workspace(605, { lead: { pipelineStage: 'deal' } }) }));
+    await h.app.editLead(605);
+    const field = id => h.document.getElementById(id);
+    field('leadNotes').value = 'QA note';
+    field('leadPipelineStage').value = 'lost';
+    await h.app.saveLead();
+    await h.app.closeLostReasonModal(false);
+    assert.equal(h.mutations().length, 0);
+    assert.equal(field('leadNotes').value, 'QA note');
+    assert.equal(field('leadPipelineStage').value, 'lost');
+    await h.app.saveLead();
+    field('lostReasonSelect').value = 'Інше';
+    field('lostReasonNotes').value = 'QA detail';
+    await h.app.saveLostReason();
+    assert.ok(field('lostReasonModal').classList.contains('active'));
+    assert.equal(field('leadNotes').value, 'QA note');
+    assert.equal(field('lostReasonNotes').value, 'QA detail');
+    assert.equal(field('lostReasonSelect').value, 'Інше');
+    ok = true;
+    await h.app.saveLostReason();
+    assert.equal(h.mutations().length, 2);
+    for (const request of h.mutations()) {
+        assert.equal(request.url.split('?')[0], '/api/leads/605');
+        assert.deepEqual(JSON.parse(request.body), {
+            notes: 'QA note', pipeline_stage: 'lost', lost_reason: 'Інше: QA detail', businessContext: 'event_genix'
+        });
+    }
+    assert.ok(!field('lostReasonModal').classList.contains('active'));
+});
+
+test('editing a note on an already lost lead sends no new transition or reason', async t => {
+    const h = harness(t, { ui: true });
+    h.setHandler(r => r.method === 'PATCH' ? jsonResponse({ success: true })
+        : jsonResponse({ success: true, workspace: workspace(605, { lead: { pipelineStage: 'lost', lostReason: 'Дорого' } }) }));
+    await h.app.editLead(605);
+    h.document.getElementById('leadNotes').value = 'QA correction';
+    await h.app.saveLead();
+    assert.equal(h.mutations().length, 1);
+    assert.deepEqual(JSON.parse(h.mutations()[0].body), { notes: 'QA correction', businessContext: 'event_genix' });
+});
+
 test('lost reason keeps the lead type and leaves the dialog open when the move fails (L-09)', async t => {
     const h = harness(t, { ui: true });
     let patchOk = false;
@@ -532,6 +605,33 @@ function routeRequest(method, { params = {}, query = {}, body = {} } = {}) {
         user: { id: 7, userId: 7, username: 'qa-user', name: 'QA User', role: 'creator', business_contexts: ['event_genix'] }
     };
 }
+
+test('server: an empty reason is refused and retrying the same loss records one stage change', async () => {
+    const { transitionLeadStage } = require('../services/leadStageTransition');
+    let lead = { id: 605, pipeline_stage: 'deal', status: 'proposal' };
+    const history = [];
+    const fake = { async query(sql, params) {
+        if (/^(SAVEPOINT|RELEASE SAVEPOINT)/.test(sql)) return {};
+        if (/SELECT \*\s+FROM leads/.test(sql)) return { rows: [lead] };
+        if (/UPDATE leads/.test(sql)) {
+            lead = { ...lead, pipeline_stage: params[2], status: params[3], lost_reason: params[4] };
+            return { rows: [lead], rowCount: 1 };
+        }
+        if (/INSERT INTO lead_interactions/.test(sql)) {
+            history.push(JSON.parse(params[3]));
+            return { rowCount: 1 };
+        }
+        assert.fail('unexpected query');
+    } };
+    const loss = { leadId: 605, businessContext: 'event_genix', targetStage: 'lost', source: 'leads.patch' };
+    await assert.rejects(transitionLeadStage(fake, { ...loss, lostReason: ' ' }), { code: 'lost_reason_required' });
+    assert.equal(lead.pipeline_stage, 'deal');
+    for (let attempt = 0; attempt < 2; attempt++) {
+        await transitionLeadStage(fake, { ...loss, lostReason: 'Дорого' });
+    }
+    assert.equal(lead.lost_reason, 'Дорого');
+    assert.deepEqual(history.map(item => [item.oldStage, item.newStage]), [['deal', 'lost']]);
+});
 
 test('server: lost-reasons groups sales losses by reason for one month', async () => {
     const { pool } = require('../db');

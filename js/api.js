@@ -656,8 +656,8 @@ const CRM_BUSINESS_SCOPE_READ_ONLY = new Set([CRM_BUSINESS_SCOPE_MULTI, CRM_BUSI
 const CRM_BUSINESS_CONTEXTS = Object.freeze({
     event_genix: {
         key: 'event_genix',
-        label: 'Парк Закревського',
-        shortLabel: 'Парк',
+        label: window.CrmCompany?.name || 'Компанія',
+        shortLabel: window.CrmCompany?.shortName || 'Компанія',
         pageAllowlist: null,
         modules: [
             'dashboard', 'timeline', 'tasks', 'chat', 'customers', 'leads', 'omni',

@@ -6,7 +6,8 @@
     (function(){try{var s=localStorage.getItem('pzp_dark_mode');var d=s!=='false';document.documentElement.setAttribute('data-theme',d?'dark':'light');document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}})();
     </script>
 
-    <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
+    <!-- company:analytics -->
+    <!-- company:data -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Event Genix | Комунікації</title>
     <meta name="description" content="Event Genix — розмови з клієнтами, телефонія та канали звʼязку">
@@ -2981,7 +2982,7 @@
             if (activeViewFilter === 'mine') params.set('mine', 'true');
             if (activeViewFilter === 'reply') params.set('needsReply', 'true');
             if (searchQuery) params.set('search', searchQuery);
-            $('omniBusinessLabel').textContent = 'Бізнес: ' + ({ event_genix: 'Парк', dar: 'Дар', maysternya_doli: 'Майстерня долі', crm: 'CRM продажі' }[context] || context);
+            $('omniBusinessLabel').textContent = 'Бізнес: ' + ({ event_genix: window.CrmCompany?.shortName || 'Компанія', dar: 'Дар', maysternya_doli: 'Майстерня долі', crm: 'CRM продажі' }[context] || context);
             if (!conversations.length) renderConversations();
             const res = await api('/conversations?' + params);
             if (requestSeq !== conversationsRequestSeq || epoch !== workspaceEpoch || context !== getOmniBusinessContext()) return;
@@ -3040,7 +3041,9 @@
                 return;
             }
             const page = (res.data && res.data.messages) || [];
-            const hasOverlap = page.some(message => messageHistory.some(previous => previous.id === message.id));
+            const previous = messageHistory;
+            const refreshIds = options.refresh ? new Set(page.map(message => message.id)) : null;
+            const hasOverlap = refreshIds && previous.some(message => refreshIds.has(message.id));
             const combined = options.older ? page.concat(messageHistory) : (options.refresh && hasOverlap ? messageHistory.concat(page) : page);
             messageHistory = Array.from(new Map(combined.map(message => [message.id, message])).values())
                 .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt) || Number(a.id) - Number(b.id));
@@ -3057,7 +3060,10 @@
                 renderConversations();
             }
             if (selected) renderConversationAvatar($('omniChatAvatar'), selected, avatarMeta);
-            renderMessages(messageHistory, { scrollToBottom: !options.older && (!options.refresh || wasAtBottom) });
+            renderMessages(messageHistory, {
+                previous: hasOverlap && !options.older ? previous : null,
+                scrollToBottom: !options.older && (!options.refresh || wasAtBottom)
+            });
             if (options.older) messages.scrollTop = previousTop + messages.scrollHeight - previousHeight;
             else if (options.refresh && !wasAtBottom) messages.scrollTop = previousTop;
             renderHistoryControls();
@@ -3957,7 +3963,7 @@
 
         function omniBusinessContextLabel() {
             const context = getOmniBusinessContext();
-            const labels = { event_genix: 'Парк' };
+            const labels = { event_genix: window.CrmCompany?.shortName || 'Компанія' };
             return labels[context] || context.replace(/[_-]+/g, ' ');
         }
 
@@ -4373,8 +4379,9 @@
             return label + ' №' + agreement.id + ' · ' + (agreement.state === 'active' ? 'погоджено' : 'завершено');
         }
 
+        let lastMessageRenderKey = '';
         function renderMessages(msgs, options = {}) {
-            messages.innerHTML = msgs.map(m => {
+            const messageHtml = m => {
                 const dir = m.direction;
                 const isAI = m.aiGenerated;
                 const cls = 'omni-msg ' + dir + (isAI ? ' ai' : '');
@@ -4401,7 +4408,26 @@
                     (substitution ? '<div class="omni-substitution-note" data-omni-reply-substitution>' + esc(substitution) + '</div>' : '') +
                     (metaState ? '<div class="omni-msg-footer">' + timeHtml + statusHtml + '</div>' : timeHtml) +
                 '</div>';
-            }).join('');
+            };
+            // Dates and attachment/review controls depend on the current day and channel.
+            const key = JSON.stringify([workspaceEpoch, currentConvId, currentConversation()?.channel, new Date().toDateString()]);
+            const previous = options.previous;
+            const canPatch = previous && key === lastMessageRenderKey && previous.length <= msgs.length
+                && messages.children.length === previous.length
+                && previous.every((m, i) => m.id === msgs[i].id);
+            lastMessageRenderKey = '';
+            if (canPatch) {
+                for (let i = 0; i < previous.length; i++) {
+                    if (previous[i] === msgs[i] || JSON.stringify(previous[i]) === JSON.stringify(msgs[i])) continue;
+                    messages.children[i].outerHTML = messageHtml(msgs[i]);
+                }
+                if (msgs.length > previous.length) {
+                    messages.insertAdjacentHTML('beforeend', msgs.slice(previous.length).map(messageHtml).join(''));
+                }
+            } else {
+                messages.innerHTML = msgs.map(messageHtml).join('');
+            }
+            lastMessageRenderKey = key;
             if (options.scrollToBottom !== false) messages.scrollTop = messages.scrollHeight;
             rememberMessagePosition();
         }

@@ -1,5 +1,7 @@
 'use strict';
 
+const { companyTexts } = require('./companyCard');
+
 // Capability of a business module is independent of the employee's role.
 // Only the compatibility path may use the historical built-in defaults.
 const CORE_MODULES = Object.freeze({
@@ -46,13 +48,13 @@ function businessModuleCatalog(contextKey) {
     catalog.push({ key: 'hr', label: 'HR', status: parkHrSupported ? 'limited' : 'not_migrated',
         canEnable: parkHrSupported,
         reason: parkHrSupported
-            ? 'HR доступний лише в Парку Закревського; для інших бізнесів потрібне окреме перенесення даних.'
+            ? `HR доступний лише ${companyTexts().nameIn}; для інших бізнесів потрібне окреме перенесення даних.`
             : 'HR для цього бізнесу ще не перенесений.' });
     const parkAfishaSupported = contextKey === 'event_genix';
     catalog.push({ key: 'afisha', label: 'Афіша', status: parkAfishaSupported ? 'limited' : 'not_migrated',
         canEnable: parkAfishaSupported,
         reason: parkAfishaSupported
-            ? 'Афіша прив’язана до даних Парку Закревського; для інших бізнесів потрібне окреме перенесення даних.'
+            ? `Афіша прив’язана до даних ${companyTexts().nameOf}; для інших бізнесів потрібне окреме перенесення даних.`
             : 'Афіша для цього бізнесу ще не перенесена.' });
     return catalog.concat(Object.entries(UNMIGRATED_MODULES).map(([key, label]) => ({
         key, label, status: 'not_migrated', canEnable: false,

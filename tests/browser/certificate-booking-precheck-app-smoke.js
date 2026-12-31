@@ -9,6 +9,7 @@ const { spawn } = require('node:child_process');
 const { Pool } = require('pg');
 const requirePlaywright = require('../helpers/playwright');
 const { getCertificateTestDatabase } = require('../helpers/certificate-test-database');
+const { dropTestDatabase } = require('../helpers/drop-test-database');
 
 async function freePort() {
     return new Promise((resolve, reject) => {
@@ -249,7 +250,7 @@ async function main() {
             if (child.exitCode === null) child.kill('SIGKILL');
         }
         if (pool) await pool.end();
-        try { if (created) await admin.query(`DROP DATABASE "${database}" WITH (FORCE)`); }
+        try { if (created) await dropTestDatabase(admin, database); }
         finally { await admin.end(); }
     }
 }

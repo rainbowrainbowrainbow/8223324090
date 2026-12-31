@@ -2,7 +2,8 @@
 <html lang="uk" data-viewport-lock>
 <head>
     <meta charset="UTF-8">
-    <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
+    <!-- company:analytics -->
+    <!-- company:data -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Event Genix | Чат</title>
     <meta name="description" content="Event Genix CRM — командний чат">
@@ -28,6 +29,7 @@
     <link rel="stylesheet" href="css/chat-share-target.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/chat-personal.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/chat-album.css?v=__APP_VERSION__">
+    <link rel="stylesheet" href="css/chat-selection.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/pwa-hints.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/dark-mode.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/responsive.css?v=__APP_VERSION__">
@@ -234,6 +236,19 @@
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
                     </button>
 
+                    <!-- Stands where the composer was while several messages are being chosen -->
+                    <div class="chat-selection-bar" id="chatSelectionBar" role="region" aria-label="Вибрані повідомлення" hidden>
+                        <div class="chat-selection-head">
+                            <button type="button" data-selection-close aria-label="Скасувати вибір"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+                            <strong data-selection-count role="status"></strong>
+                        </div>
+                        <div class="chat-selection-actions" role="group" aria-label="Дії з вибраними">
+                            <button type="button" data-selection-action="forward"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 17 5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg><span>Переслати</span></button>
+                            <button type="button" data-selection-action="copy"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Копіювати</span></button>
+                            <button type="button" data-selection-action="task"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><span>Задача</span></button>
+                            <button type="button" data-selection-action="delete"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span>Видалити</span></button>
+                        </div>
+                    </div>
                     <div class="chat-input-area" style="position: relative;">
                         <div class="chat-reply-preview" id="chatReplyPreview">
                             <div class="chat-reply-preview-bar"></div>
@@ -285,6 +300,7 @@
                                     <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn chat-input-gif-btn" id="chatGifBtn" title="GIF-анімація" aria-label="GIF-анімація"><span class="chat-gif-label" aria-hidden="true">GIF</span><span class="chat-plus-label">GIF-анімація</span></button>
                                     <button type="button" role="menuitem" tabindex="-1" class="chat-schedule-btn" id="chatScheduleBtn" title="Відкласти відправку"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg><span class="chat-plus-label">Відкласти відправку</span></button>
                                     <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn" id="chatPollBtn" title="Опитування" aria-label="Опитування"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="butt" stroke-linejoin="miter" aria-hidden="true"><path d="M5 20V10h3v10zM10.5 20V4h3v16zM16 20v-7h3v7z"/></svg><span class="chat-plus-label">Опитування</span></button>
+                                    <button type="button" role="menuitem" tabindex="-1" class="chat-input-icon-btn" id="chatRequestBtn" title="Прохання" aria-label="Прохання"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v4V4a2 2 0 0 0-4 0v7V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-3a2 2 0 0 0-4 0z"/></svg><span class="chat-plus-label">Прохання</span></button>
                                 </div>
                             </div>
                             <button type="button" class="chat-input-icon-btn" id="chatFileBtn" title="Прикріпити файл" aria-label="Прикріпити файл">
@@ -390,6 +406,10 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                 Створити задачу
             </button>
+            <button type="button" class="chat-context-item" data-action="select">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 12l3 3 5-6"/></svg>
+                Вибрати
+            </button>
             <button type="button" class="chat-context-item" id="chatContextMore" aria-controls="chatContextExtra" aria-expanded="false">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                 Ще
@@ -482,6 +502,23 @@
                     <button type="button" class="chat-modal-btn chat-modal-btn-cancel" id="chatDmCancel">Скасувати</button>
                 </div>
             </div>
+        </div>
+
+        <!-- New request: the first colleague who presses «Беру» gets the task -->
+        <div class="chat-modal-overlay" id="chatRequestOverlay" style="display:none">
+            <form class="chat-modal chat-modal--members" role="dialog" aria-modal="true" aria-labelledby="chatRequestTitle" novalidate>
+                <h3 class="chat-modal-title" id="chatRequestTitle">Прохання</h3>
+                <div class="chat-modal-field">
+                    <label for="chatRequestText">Що треба зробити</label>
+                    <textarea id="chatRequestText" name="text" rows="4" maxlength="1000" aria-describedby="chatRequestHint"></textarea>
+                    <p class="chat-request-hint" id="chatRequestHint">Під повідомленням буде кнопка «Беру». Хто натисне першим, отримає задачу, і всі побачать, хто взяв.</p>
+                </div>
+                <p class="chat-request-error" data-request-error role="alert"></p>
+                <div class="chat-modal-actions">
+                    <button type="button" class="chat-modal-btn chat-modal-btn-cancel" data-request-cancel>Скасувати</button>
+                    <button type="submit" class="chat-modal-btn chat-modal-btn-primary">Надіслати</button>
+                </div>
+            </form>
         </div>
 
         <!-- New poll -->
@@ -589,6 +626,8 @@
     <script src="js/chat-album.js?v=__APP_VERSION__" defer></script>
     <script src="js/chat-media-panel.js?v=__APP_VERSION__" defer></script>
     <script src="js/chat-search-filters.js?v=__APP_VERSION__" defer></script>
+    <script src="js/chat-selection.js?v=__APP_VERSION__" defer></script>
+    <script src="js/chat-request-form.js?v=__APP_VERSION__" defer></script>
     <script src="js/chat-page.js?v=__APP_VERSION__" defer></script>
     <script src="js/ui.js?v=__APP_VERSION__"></script>
     <script src="js/alerts.js?v=__APP_VERSION__"></script>

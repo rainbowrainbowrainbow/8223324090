@@ -1,14 +1,16 @@
 (function () {
     'use strict';
 
+    const COMPANY_NAME = window.CrmCompany?.name || 'Компанія';
+    const TIMELINE_NAME = window.CrmCompany?.timelineName || 'Таймлайн';
     const FALLBACK_CONTEXTS = [
-        { key: 'event_genix', label: 'Таймлайн ПАРК', route: '/', productName: 'Таймлайн ПАРК' },
+        { key: 'event_genix', label: TIMELINE_NAME, route: '/', productName: TIMELINE_NAME },
         { key: 'dar', label: 'Dar', route: '/?businessContext=dar', productName: 'Dar' },
         { key: 'maysternya_doli', label: 'Таймлайн МД', route: '/maysternya-doli', productName: 'Таймлайн МД' }
     ];
     FALLBACK_CONTEXTS.splice(0, 1,
-        { id: 'event_genix:animators', key: 'event_genix', view: 'animators', label: '\u041f\u0430\u0440\u043a \u0417\u0430\u043a\u0440\u0435\u0432\u0441\u044c\u043a\u043e\u0433\u043e \u00b7 \u0421\u0432\u044f\u0442\u0430', route: '/?timelineView=animators', productName: '\u0422\u0430\u0439\u043c\u043b\u0430\u0439\u043d \u041f\u0410\u0420\u041a' },
-        { id: 'event_genix:rooms', key: 'event_genix', view: 'rooms', label: '\u041f\u0430\u0440\u043a \u0417\u0430\u043a\u0440\u0435\u0432\u0441\u044c\u043a\u043e\u0433\u043e \u00b7 \u041a\u0456\u043c\u043d\u0430\u0442\u0438', route: '/?timelineView=rooms', productName: '\u0422\u0430\u0439\u043c\u043b\u0430\u0439\u043d \u041f\u0410\u0420\u041a' }
+        { id: 'event_genix:animators', key: 'event_genix', view: 'animators', label: `${COMPANY_NAME} \u00b7 \u0421\u0432\u044f\u0442\u0430`, route: '/?timelineView=animators', productName: TIMELINE_NAME },
+        { id: 'event_genix:rooms', key: 'event_genix', view: 'rooms', label: `${COMPANY_NAME} \u00b7 \u041a\u0456\u043c\u043d\u0430\u0442\u0438`, route: '/?timelineView=rooms', productName: TIMELINE_NAME }
     );
 
     const TIMELINE_VIEW_LABELS = {
@@ -231,12 +233,6 @@
         return window.TimelineBusinessContext || null;
     }
 
-    function contextFromKey(key) {
-        const normalized = String(key || '').trim() || 'event_genix';
-        return timelineContextApi()?.contextForBusiness?.(normalized)
-            || timelineContextApi()?.CONTEXTS?.[normalized]
-            || fallbackContext(normalized);
-    }
 
     function normalizeTimelineView(value, fallback = 'animators') {
         return String(value || '').trim().toLowerCase() === 'rooms' ? 'rooms' : fallback;

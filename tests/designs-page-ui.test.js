@@ -315,8 +315,8 @@ test('Design Board lightbox previews PDF bytes and reports missing files honestl
 
 test('a catalog picture address cannot leave its style or its attribute', () => {
     const { buildAutoPageHtml } = vm.runInNewContext(`
-        const PAGE_THEMES = { gold: {} }, _viewerCatalogType = 'graduation';
-        ${['esc', 'cssUrl', 'buildAutoPageHtml'].map(extractFunction).join('\n')}
+        const window = {}, PAGE_THEMES = { gold: {} }, _viewerCatalogType = 'graduation';
+        ${['esc', 'cssUrl', 'catalogCompanyFooter', 'buildAutoPageHtml'].map(extractFunction).join('\n')}
         ({ buildAutoPageHtml });
     `);
     const render = page => new JSDOM(buildAutoPageHtml(page)).window.document;
@@ -337,9 +337,9 @@ test('a catalog picture address cannot leave its style or its attribute', () => 
 
 test('catalog icons and numbers from the database are shown as text', () => {
     const { buildAutoPageHtml, renderPriceItem } = vm.runInNewContext(`
-        const PAGE_THEMES = { gold: {} }, _viewerCatalogType = 'graduation';
+        const window = {}, PAGE_THEMES = { gold: {} }, _viewerCatalogType = 'graduation';
         const formatPrice = String, renderPriceSourceBadge = () => '', renderPriceReference = () => '';
-        ${['esc', 'cssUrl', 'buildAutoPageHtml', 'renderPriceItem'].map(extractFunction).join('\n')}
+        ${['esc', 'cssUrl', 'catalogCompanyFooter', 'buildAutoPageHtml', 'renderPriceItem'].map(extractFunction).join('\n')}
         ({ buildAutoPageHtml, renderPriceItem });
     `);
     const bad = '<img src=z onerror=alert(1)>';

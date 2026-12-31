@@ -198,6 +198,47 @@ window.SettingsAfisha = {
         }
     }
 
+    function renderCompanyGroups(groups, business) {
+        for (const { company, label, target } of groups || []) {
+            const row = document.createElement('li');
+            const description = document.createElement('span');
+            const entry = directory.find(item => item.key === target);
+            description.textContent = 'Сповіщення компанії «' + label + '» · '
+                + (target ? (entry ? optionText(entry) : target) : 'поки йдуть у групу Парку');
+            const form = document.createElement('form');
+            form.className = 'tg-btn-row';
+            form.dataset.companyGroup = company;
+            const select = document.createElement('select');
+            select.setAttribute('aria-label', 'Група компанії «' + label + '»');
+            fillTelegramOptions(select, 'Група Парку, як зараз', target || '');
+            const save = document.createElement('button');
+            save.type = 'submit';
+            save.className = 'btn-secondary';
+            save.textContent = 'Зберегти групу';
+            const result = document.createElement('span');
+            result.setAttribute('role', 'status');
+            form.append(select, save, result);
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (save.disabled || business !== window.TimelineMarketing.context()) return;
+                save.disabled = true;
+                result.textContent = 'Перевіряємо групу…';
+                try {
+                    await window.TimelineMarketing.request('/afisha/announcements/company-groups/' + company,
+                        'PUT', { target: select.value || null }, business);
+                    await refresh();
+                    section.querySelector('[data-company-group="' + company + '"] [role=status]')?.replaceChildren('Збережено');
+                } catch (error) {
+                    result.textContent = error.message;
+                } finally {
+                    save.disabled = false;
+                }
+            });
+            row.append(description, form);
+            routingList.appendChild(row);
+        }
+    }
+
     async function refresh() {
         const M = window.TimelineMarketing;
         const sequence = ++loadSequence;
@@ -211,7 +252,7 @@ window.SettingsAfisha = {
         functions.hidden = true;
         status.textContent = 'Завантажуємо групи…';
         try {
-            const { recipients, dailyDigest, telegramFeatures, routingPreview, telegramDirectory, routeSelections, crmChannels: channels } = await M.request(path, 'GET', null, business);
+            const { recipients, dailyDigest, telegramFeatures, routingPreview, telegramDirectory, routeSelections, companyGroups, crmChannels: channels } = await M.request(path, 'GET', null, business);
             if (sequence !== loadSequence || business !== M.context()) return;
             digestDestination = dailyDigest || null;
             directory = telegramDirectory || [];
@@ -222,6 +263,7 @@ window.SettingsAfisha = {
                 directoryList.appendChild(row);
             }
             renderRouting(routingPreview, routeSelections, business);
+            renderCompanyGroups(companyGroups, business);
             functions.hidden = business !== 'event_genix' || !telegramFeatures;
             functions.elements.animatorApprovals.checked = telegramFeatures?.animatorApprovals === true;
             functions.elements.afishaAnnouncements.checked = telegramFeatures?.afishaAnnouncements === true;

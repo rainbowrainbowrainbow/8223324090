@@ -18,14 +18,11 @@ const inputs = [
     'tests/fixtures/booking-summary-layout-compact.fixture.json'
 ];
 
-function withoutVersion(file, source) {
+function withoutReleaseLabel(file, source) {
     const manifest = JSON.parse(source);
-    delete manifest.version;
+    // A version change identifies a new release artifact even with identical dependencies.
     if (file === 'package.json' && manifest.eventGenix) {
         delete manifest.eventGenix.releaseLabel;
-    }
-    if (file === 'package-lock.json' && manifest.packages?.['']) {
-        delete manifest.packages[''].version;
     }
     return manifest;
 }
@@ -35,8 +32,8 @@ function requiresBuild(base, head, git = args => execFileSync('git', args, { enc
     try {
         const changed = git(['diff', '--name-only', '-z', base, head, '--', ...inputs]).split('\0').filter(Boolean);
         return changed.some(file => !manifests.includes(file) || !isDeepStrictEqual(
-            withoutVersion(file, git(['show', `${base}:${file}`])),
-            withoutVersion(file, git(['show', `${head}:${file}`]))
+            withoutReleaseLabel(file, git(['show', `${base}:${file}`])),
+            withoutReleaseLabel(file, git(['show', `${head}:${file}`]))
         ));
     } catch {
         return true;

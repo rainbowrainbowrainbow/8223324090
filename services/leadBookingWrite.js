@@ -1,5 +1,6 @@
 'use strict';
 
+const { normalizePhone, normalizedPhoneSql, validPhoneSql } = require('./phone');
 const { createHash } = require('node:crypto');
 const { getVisibleBookingScope } = require('./bookingVisibility');
 
@@ -23,8 +24,8 @@ function requireActiveLead(lead) {
 }
 
 function phoneKey(value) {
-    const digits = String(value || '').replace(/\D/g, '');
-    return /^380\d{9}$/.test(digits) ? digits.slice(2) : digits;
+    const parsed = normalizePhone(value);
+    return parsed.valid ? parsed.digits : '';
 }
 
 // A manual create or an earlier booking may have committed since the drawer
@@ -34,7 +35,7 @@ function sameCreatedCustomer(row, draft) {
     const handle = value => text(value).replace(/^@+/, '').toLowerCase();
     return row.created_here && draft && text(draft.name) !== ''
         && text(row.name) === text(draft.name)
-        && phoneKey(row.phone) === phoneKey(draft.phone)
+        && (phoneKey(row.phone) || text(row.phone)) === (phoneKey(draft.phone) || text(draft.phone))
         && handle(row.instagram) === handle(draft.instagram)
         && (!draft.childName || text(row.child_name) === text(draft.childName))
         && (!draft.childBirthday || row.birthday === draft.childBirthday);
@@ -57,8 +58,7 @@ async function leadCustomerChoices(db, lead, context, proposed = {}, user = null
                       AND COALESCE(b.business_context, 'event_genix') = $2
                       ${visibility.sql}
                 )) AS linked,
-                regexp_replace(regexp_replace(COALESCE(c.phone,''), '[^0-9]', '', 'g'),
-                    '^38(?=0[0-9]{9}$)', '') = ANY($4::text[]) AS phone_match,
+                (${normalizedPhoneSql('c.phone')} = ANY($4::text[]) AND ${validPhoneSql('c.phone')}) AS phone_match,
                 lower(regexp_replace(trim(COALESCE(c.instagram,'')), '^@+', '')) = ANY($5::text[]) AS instagram_match
             FROM customers c
             WHERE COALESCE(c.business_context, 'event_genix') = $2 AND c.archived_at IS NULL
@@ -67,19 +67,41 @@ async function leadCustomerChoices(db, lead, context, proposed = {}, user = null
     return rows;
 }
 
-function resolveChoice(choices, selected, createNew = false) {
+function sameConfirmedLinks(linked, seenLinks) {
+    return Array.isArray(seenLinks) && seenLinks.length === linked.length
+        && linked.every(row => seenLinks.includes(row.id));
+}
+
+// A linked card is automatic only when there is no other active candidate.
+// A picker can add a different match only against the links the operator saw.
+// Never let an old tab silently turn a formerly unlinked pick into a second link.
+function resolveChoice(choices, selected, createNew = false, seenLinks = null) {
     const linked = choices.filter(row => row.linked);
     const id = selected == null || selected === '' ? null : Number(selected);
-    if (id !== null && (!Number.isSafeInteger(id) || id <= 0 ||
-        (linked.length && !linked.some(row => row.id === id)))) {
-        conflict('lead_customer_changed', 'Зв’язок клієнта змінився. Перевірте картку ліда.');
+    if (id !== null) {
+        const alreadyLinked = linked.some(row => row.id === id);
+        const confirmedAlternative = sameConfirmedLinks(linked, seenLinks)
+            && choices.some(row => row.id === id && (row.phone_match || row.instagram_match));
+        if (!Number.isSafeInteger(id) || id <= 0 || (!alreadyLinked && (linked.length || seenLinks) && !confirmedAlternative)) {
+            conflict('lead_customer_changed', 'Зв’язок клієнта змінився. Перевірте картку ліда.');
+        }
+        return id;
     }
-    if (id) return id;
-    if (linked.length === 1) return linked[0].id;
-    if (linked.length > 1 || (choices.length && !createNew)) {
+    if (linked.length === 1 && choices.length === 1) return linked[0].id;
+    if (linked.length || (choices.length && !createNew)) {
         conflict('lead_customer_choice_required', 'Оберіть клієнта або підтвердьте створення нової картки.');
     }
     return null;
+}
+
+// Check the locked card against the lead, never against a proposed booking draft.
+function matchesLeadContact(lead, customer) {
+    const phone = normalizePhone(lead.phone);
+    const stored = normalizePhone(customer.phone);
+    const handle = value => String(value || '').trim().replace(/^@+/, '').toLowerCase();
+    const instagram = handle(lead.instagram);
+    return (phone.valid && stored.valid && phone.digits === stored.digits)
+        || Boolean(instagram && instagram === handle(customer.instagram));
 }
 
 function intentDigest(input) {
@@ -151,7 +173,14 @@ async function prepareLeadWrite(client, booking, context, user, packageData = {}
         conflict('lead_customer_choice_required', 'Оберіть клієнта або підтвердьте створення нової картки.');
     }
     const choices = await leadCustomerChoices(client, lead, context, booking.customer, user);
-    const selected = resolveChoice(choices, booking.customerId, booking.leadCustomerChoice === 'new');
+    const seenLinks = booking.leadCustomerChoice === 'existing' ? booking.confirmedLinkedIds : null;
+    // A formerly unique handoff may now be ambiguous, even when its
+    // automatically supplied customerId is still one of the linked cards.
+    if (booking.customerId && choices.length > 1 && choices.some(row => row.linked)
+        && !sameConfirmedLinks(choices.filter(row => row.linked), seenLinks)) {
+        conflict('lead_customer_changed', 'Зв’язок клієнта змінився. Перевірте картку ліда.');
+    }
+    const selected = resolveChoice(choices, booking.customerId, booking.leadCustomerChoice === 'new', seenLinks);
     if (selected) {
         const result = await client.query(
             `SELECT c.id, c.name, c.phone, c.instagram, c.child_name, c.child_birthday::text AS birthday,
@@ -165,6 +194,10 @@ async function prepareLeadWrite(client, booking, context, user, packageData = {}
              FROM customers c WHERE c.id = $1 AND COALESCE(c.business_context,'event_genix') = $2
               AND c.archived_at IS NULL FOR UPDATE`, [selected, context, lead.id]);
         if (!result.rowCount) conflict('lead_customer_changed', 'Клієнт недоступний.');
+        if (seenLinks && !choices.some(row => row.id === selected && row.linked)
+            && !matchesLeadContact(lead, result.rows[0])) {
+            conflict('lead_customer_changed', 'Збіг більше не актуальний.');
+        }
         if (booking.leadCustomerChoice === 'new' && !sameCreatedCustomer(result.rows[0], booking.customer)) {
             conflict('lead_customer_changed', 'Клієнта вже прив’язано в іншій вкладці. Перевірте вибір.');
         }
@@ -185,6 +218,6 @@ async function recordLeadWrite(client, receipt, bookingId, customerId) {
 }
 
 module.exports = {
-    lockLead, requireActiveLead, leadCustomerChoices, resolveChoice, bookingReceipts, directIds,
+    lockLead, requireActiveLead, leadCustomerChoices, resolveChoice, matchesLeadContact, bookingReceipts, directIds,
     prepareLeadWrite, recordLeadWrite, conflict
 };

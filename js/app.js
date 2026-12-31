@@ -67,6 +67,8 @@ function escapeHtml(str) {
 }
 
 const ProductSalesState = {
+    generation: 0,
+    loadedKey: null,
     data: null,
     activeProgramKey: ''
 };
@@ -886,10 +888,27 @@ function getProductSalesCategoryLabel(category) {
     return category;
 }
 
+function productSalesKey(includeProgram = false) {
+    const scope = window.CrmBusinessContext?.scope?.() || {};
+    return JSON.stringify([scope.mode, scope.activeContext, scope.selectedContexts,
+        getProductSalesQuery({ includeProgram }).toString()]);
+}
+
+function clearProductSales(message) {
+    ProductSalesState.data = null;
+    ProductSalesState.loadedKey = null;
+    for (const id of ['productSalesStats', 'productSalesSummaryBody', 'productSalesDetailsBody']) {
+        document.getElementById(id)?.replaceChildren();
+    }
+    document.getElementById('productSalesEmpty')?.classList.add('hidden');
+    const heading = document.getElementById('productSalesScope');
+    if (heading) heading.textContent = message;
+}
+
 function setProductSalesLoading(isLoading) {
     ['productSalesRefreshBtn', 'productSalesXlsxBtn', 'productSalesCsvBtn'].forEach(id => {
         const btn = document.getElementById(id);
-        if (btn) btn.disabled = isLoading;
+        if (btn) btn.disabled = isLoading || (id !== 'productSalesRefreshBtn' && !ProductSalesState.data);
     });
 }
 
@@ -914,6 +933,14 @@ function initProductSalesListeners() {
     const modal = document.getElementById('productSalesModal');
     if (!modal || modal.dataset.salesBound === '1') return;
     modal.dataset.salesBound = '1';
+    window.addEventListener('timeline:business-context-changed', () => {
+        ProductSalesState.generation++;
+        ProductSalesState.activeProgramKey = '';
+        syncProductSalesProgramOptions([]);
+        clearProductSales('');
+        setProductSalesLoading(false);
+        modal.classList.add('hidden');
+    });
 
     document.getElementById('productSalesMonth')?.addEventListener('change', () => {
         const programSelect = document.getElementById('productSalesProgram');
@@ -948,6 +975,10 @@ function initProductSalesListeners() {
 }
 
 async function loadProductSalesReport() {
+    const generation = ++ProductSalesState.generation;
+    const key = productSalesKey();
+    const current = () => generation === ProductSalesState.generation && key === productSalesKey();
+    clearProductSales('Завантаження вибірки…');
     setProductSalesLoading(true);
     try {
         const params = getProductSalesQuery({ includeProgram: false });
@@ -960,25 +991,49 @@ async function loadProductSalesReport() {
             throw new Error(body.error || 'Не вдалося завантажити продажі програм');
         }
         const data = await response.json();
+        if (!current()) return;
+        ProductSalesState.loadedKey = key;
         ProductSalesState.data = data;
         syncProductSalesProgramOptions(data.summary || [], ProductSalesState.activeProgramKey);
         renderProductSalesReport(data);
     } catch (err) {
+        if (!current()) return;
+        clearProductSales('Не вдалося завантажити вибірку. Натисніть «Оновити».');
         console.error('[ProductSales] load failed', err);
         showNotification(err.message || 'Помилка звіту продажів', 'error');
     } finally {
-        setProductSalesLoading(false);
+        if (current()) setProductSalesLoading(false);
     }
+}
+
+function productSalesIdentity(row) {
+    const key = row.programKey;
+    const id = row.programId === undefined && !key?.startsWith('custom:') ? key : row.programId;
+    return id?.trim() ? id : '';
 }
 
 function syncProductSalesProgramOptions(summary, selectedKey = '') {
     const select = document.getElementById('productSalesProgram');
     if (!select) return;
     const current = selectedKey || select.value || '';
-    select.innerHTML = '<option value="">Усі програми</option>' + summary.map(row => {
-        const label = `${row.name || 'Невказана програма'}${row.code ? ` (${row.code})` : ''}`;
-        return `<option value="${escapeHtml(row.programKey)}">${escapeHtml(label)}</option>`;
-    }).join('');
+    const programs = new Map();
+    const labelKeys = new Map();
+    for (const row of summary) {
+        const key = row.programKey;
+        if (!key) continue;
+        const label = (row.name || 'Невказана програма') + (row.code ? ' (' + row.code + ')' : '');
+        if (!programs.has(key)) programs.set(key, { id: productSalesIdentity(row), labels: new Set() });
+        programs.get(key).labels.add(label);
+        if (!labelKeys.has(label)) labelKeys.set(label, new Set());
+        labelKeys.get(label).add(key);
+    }
+    select.replaceChildren(new Option('Усі програми', ''));
+    for (const [key, { id, labels }] of programs) {
+        const aliases = [...labels];
+        const ambiguous = aliases.some(label => labelKeys.get(label).size > 1);
+        const suffix = !id ? ' (без ID)' : ambiguous ? ' [' + id + ']' : '';
+        select.add(new Option(aliases.join(' / ') + suffix, key));
+    }
     const hasCurrent = [...select.options].some(option => option.value === current);
     select.value = hasCurrent ? current : '';
     ProductSalesState.activeProgramKey = select.value;
@@ -991,11 +1046,27 @@ function renderProductSalesReport(data) {
     const emptyEl = document.getElementById('productSalesEmpty');
     if (!data || !statsEl || !summaryBody || !detailsBody) return;
 
-    const totals = data.totals || { count: 0, revenue: 0, programCount: 0, avgPrice: 0 };
+    const activeKey = ProductSalesState.activeProgramKey || '';
+    const summary = (data.summary || []).filter(row => !activeKey || row.programKey === activeKey);
+    const count = summary.reduce((n, row) => n + Number(row.count), 0);
+    const revenue = summary.reduce((n, row) => n + Number(row.revenue), 0);
+    const programIds = new Set(summary.map(productSalesIdentity));
+    const totals = { count, revenue, programCount: programIds.has('') ? null : programIds.size,
+        avgPrice: count ? Math.round(revenue / count) : 0 };
+    const heading = document.getElementById('productSalesScope');
+    if (heading) {
+        const scope = data.businessScope || window.CrmBusinessContext?.scope?.() || {};
+        const sites = scope.mode === 'all' ? 'Усі майданчики' :
+            (scope.selectedContexts?.length ? scope.selectedContexts : [scope.activeContext])
+                .filter(Boolean).map(key => window.CrmBusinessContext?.contexts?.[key]?.label || key).join(', ');
+        heading.textContent = [data.period?.month, sites,
+            document.getElementById('productSalesCategory')?.selectedOptions[0]?.textContent,
+            document.getElementById('productSalesProgram')?.selectedOptions[0]?.textContent].filter(Boolean).join(' · ');
+    }
     statsEl.innerHTML = [
         ['Продано', totals.count],
         ['Виручка', formatProductSalesMoney(totals.revenue)],
-        ['Програм', totals.programCount || (data.summary || []).length],
+        ['Програм', totals.programCount ?? 'Невідомо (без ID)'],
         ['Середній чек', formatProductSalesMoney(totals.avgPrice)]
     ].map(([label, value]) => `
         <div class="product-sales-stat">
@@ -1007,12 +1078,10 @@ function renderProductSalesReport(data) {
     if (emptyEl) emptyEl.classList.toggle('hidden', Number(totals.count) > 0);
 
     const sortBy = document.getElementById('productSalesSort')?.value || 'count';
-    const summary = [...(data.summary || [])].sort((a, b) => {
+    summary.sort((a, b) => {
         if (sortBy === 'revenue') return (b.revenue || 0) - (a.revenue || 0) || (b.count || 0) - (a.count || 0);
         return (b.count || 0) - (a.count || 0) || (b.revenue || 0) - (a.revenue || 0);
     });
-    const activeKey = ProductSalesState.activeProgramKey || '';
-
     summaryBody.innerHTML = summary.map(row => `
         <tr data-program-key="${escapeHtml(row.programKey)}" class="${row.programKey === activeKey ? 'active' : ''}">
             <td>
@@ -1068,6 +1137,12 @@ async function downloadProductSalesExport(format) {
         showNotification('Недостатньо прав для експорту продажів', 'error');
         return;
     }
+    if (!ProductSalesState.data || ProductSalesState.loadedKey !== productSalesKey()) {
+        showNotification('Спочатку оновіть вибірку продажів.', 'warning');
+        return;
+    }
+    const generation = ProductSalesState.generation;
+    const selection = productSalesKey(true);
     let touchWindow = null;
     setProductSalesLoading(true);
     try {
@@ -1088,6 +1163,10 @@ async function downloadProductSalesExport(format) {
             throw new Error(body.error || 'Не вдалося експортувати продажі');
         }
         const blob = await response.blob();
+        if (generation !== ProductSalesState.generation || selection !== productSalesKey(true)) {
+            if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
+            return;
+        }
         const disposition = response.headers.get('Content-Disposition') || '';
         const match = /filename="([^"]+)"/.exec(disposition);
         const filename = match ? match[1] : `product_sales_${document.getElementById('productSalesMonth')?.value || getProductSalesMonthValue()}.${format}`;
@@ -1108,7 +1187,7 @@ async function downloadProductSalesExport(format) {
         console.error('[ProductSales] export failed', err);
         showNotification(err.message || 'Помилка експорту продажів', 'error');
     } finally {
-        setProductSalesLoading(false);
+        if (generation === ProductSalesState.generation) setProductSalesLoading(false);
     }
 }
 

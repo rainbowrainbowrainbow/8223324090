@@ -51,6 +51,8 @@ function createPoolFixture({
     depositProjection = {},
     depositTaskId = null,
     foreignCustomerCandidate = null,
+    candidates = [],
+    beforeCardLock = null,
     initialCustomerChildren = [],
     customerChildRemovals = [],
     customerChildrenStorageMissing = false,
@@ -78,6 +80,16 @@ function createPoolFixture({
                 || /^SET LOCAL (lock_timeout|statement_timeout|idle_in_transaction_session_timeout) = /i.test(sql.trim())) {
                 return { rows: [], rowCount: 0 };
             }
+            if (/SELECT \* FROM bookings WHERE id/.test(sql)) {
+                return { rows: [{ id: params[0], business_context: params[1] }], rowCount: 1 };
+            }
+            if (/INSERT INTO leads \(business_context/.test(sql)) {
+                state.lead = createLead({ pipeline_stage: 'new', client_name: params[1], phone: params[2], instagram: params[4] });
+                return { rows: [state.lead], rowCount: 1 };
+            }
+            if (/SELECT l\.\*, l\.event_date::text AS event_date FROM leads l/i.test(sql)) {
+                return { rows: [{ ...state.lead }] };
+            }
             if (/SELECT \*\s+FROM leads/i.test(sql) && /FOR UPDATE/i.test(sql)) {
                 if (leadPatchLockTimeout) {
                     const err = new Error('canceling statement due to lock timeout');
@@ -86,7 +98,7 @@ function createPoolFixture({
                 }
                 return { rows: [{ ...state.lead }] };
             }
-            if (/SELECT id, pipeline_stage, status\s+FROM leads/i.test(sql) && /FOR UPDATE/i.test(sql)) {
+            if (/SELECT id, pipeline_stage, status(?:, updated_at)?\s+FROM leads/i.test(sql) && /FOR UPDATE/i.test(sql)) {
                 if (leadPatchLockTimeout) {
                     const err = new Error('canceling statement due to lock timeout');
                     err.code = '55P03';
@@ -95,6 +107,7 @@ function createPoolFixture({
                 return {
                     rows: [{
                         id: state.lead.id,
+                        updated_at: state.lead.updated_at,
                         pipeline_stage: oldStage,
                         status: oldStage === 'deposit_received' ? 'booked' : 'proposal'
                     }]
@@ -120,15 +133,30 @@ function createPoolFixture({
                 err.code = '55P03';
                 throw err;
             }
-            if (/FROM customers\s+WHERE lead_id = \$1\s+AND COALESCE\(business_context, 'event_genix'\) = \$2\s+ORDER BY updated_at DESC NULLS LAST, id DESC\s+LIMIT 1/i.test(sql)) {
-                return { rows: state.customer && Number(state.customer.lead_id) === Number(params[0]) ? [state.customer] : [] };
+            if (/WITH candidates AS/i.test(sql)) {
+                const [id, context, , phones, handles] = params;
+                const { normalizePhone } = require('../services/phone');
+                const rows = [state.customer, state.foreignCustomerCandidate, ...candidates.filter(c => c.id !== state.customer?.id)]
+                    .filter(c => c && c.business_context === context && !c.archived_at)
+                    .map(c => ({
+                        id: c.id, name: c.name, linked: c.lead_id === id || Boolean(c.linked),
+                        phone_match: phones.includes(normalizePhone(c.phone).digits),
+                        instagram_match: handles.includes(String(c.instagram || '').trim().replace(/^@+/, '').toLowerCase())
+                    })).filter(c => c.linked || c.phone_match || c.instagram_match);
+                return { rows, rowCount: rows.length };
             }
-            if (/FROM lead_customer_links lcl\s+JOIN customers c ON c\.id = lcl\.customer_id/i.test(sql)) {
-                return { rows: [] };
+            if (/SELECT \* FROM customers WHERE id/i.test(sql)) {
+                beforeCardLock?.();
+                const rows = [state.customer, ...candidates].filter(c => c && c.id === params[0] &&
+                    c.business_context === params[1] && !c.archived_at);
+                return { rows, rowCount: rows.length };
             }
-            if (/FROM customers\s+WHERE COALESCE\(business_context, 'event_genix'\) = \$1\s+AND \(/i.test(sql) && /regexp_replace\(COALESCE\(phone, ''\)/i.test(sql)) {
-                return { rows: state.foreignCustomerCandidate ? [state.foreignCustomerCandidate] : [] };
+            if (/UPDATE customers\s+SET (name = COALESCE|lead_id = CASE)/i.test(sql)) {
+                const id = params.at(-2);
+                state.customer = { ...candidates.find(c => c.id === id), id, lead_id: state.lead.id };
+                return { rows: [state.customer], rowCount: 1 };
             }
+            if (/SELECT id, name, phone, instagram\s+FROM customers/.test(sql)) return { rows: [] };
             if (/INSERT INTO customers \(business_context, name, phone, instagram, child_name, source, notes, lead_id, social_identities\)/i.test(sql)) {
                 state.customer = {
                     id: 8701,
@@ -363,9 +391,9 @@ async function withLeadApp(options, run) {
         const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
     });
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
-    const request = async body => {
-        const res = await fetch(`${baseUrl}/api/leads/501?businessContext=event_genix`, {
-            method: 'PATCH',
+    const request = async (body, suffix = '', method = 'PATCH') => {
+        const res = await fetch(`${baseUrl}/api/leads${suffix === null ? '' : '/501' + suffix}?businessContext=event_genix`, {
+            method,
             headers: {
                 'content-type': 'application/json',
                 'x-request-id': 'lead-deposit-hook-test'
@@ -442,10 +470,9 @@ test('customer card auto-link ignores same-phone customer from another business 
 
         await waitForHook();
 
-        const candidateLookup = queries.find(query =>
-            /FROM customers\s+WHERE COALESCE\(business_context, 'event_genix'\) = \$1\s+AND \(/i.test(query.text)
-        );
-        assert.equal(candidateLookup.params[0], 'event_genix');
+        const candidateLookup = queries.find(query => /WITH candidates AS/.test(query.text));
+        assert.equal(candidateLookup.params[1], 'event_genix');
+        assert.match(candidateLookup.text, /COALESCE\(c.business_context, 'event_genix'\) = \$2 AND c.archived_at IS NULL/);
         const linkInsert = queries.find(query => /INSERT INTO lead_customer_links/i.test(query.text));
         assert.equal(linkInsert.params[2], 8701);
         assert.notEqual(linkInsert.params[2], 7600);
@@ -649,5 +676,203 @@ test('resaving deposit_received does not create accountant handoff duplicate', a
         assert.equal(calls.createTask.filter(task => task.source_type === 'banquet_deposit').length, 0);
         assert.equal(calls.attachAccountantTask.length, 0);
         assert.ok(calls.createTask.every(task => task.businessContext === 'event_genix'));
+    });
+});
+
+const contact = (id, fields = {}) => ({
+    id, business_context: 'event_genix', name: 'Fixture ' + id, phone: '0000000001', ...fields
+});
+const cardWrites = queries => queries.filter(q =>
+    /(?:INSERT INTO|UPDATE|DELETE FROM)\s+(?:customers|lead_customer_links|customer_children)\b/i.test(q.text));
+
+test('deal: stage and editor save without touching either family, even with a booking', async () => {
+    for (const suffix of ['/stage', '']) {
+        await withLeadApp({
+            oldStage: 'contacted', leadOverrides: { booking_id: 'BK-test' },
+            candidates: [contact(701), contact(702, { phone: '00380 00 000 00 01' }),
+                contact(703, { archived_at: '2099-01-01' }), contact(704, { business_context: 'dar' })]
+        }, async ({ request, queries, state }) => {
+            const res = await request({ pipeline_stage: 'deal', updated_at: state.lead.updated_at }, suffix);
+            assert.equal(res.status, 200, JSON.stringify(res.data));
+            assert.equal(res.data.lead.pipeline_stage, 'deal');
+            assert.equal(res.data.customerLinkMode, 'choice_required');
+            assert.equal(res.data.customer, undefined);
+            assert.deepEqual(res.data.customerChoices.map(c => [c.id, c.phone_match]), [[701, true], [702, true]]);
+            assert.deepEqual(cardWrites(queries), []);
+            const lookup = queries.find(q => /WITH candidates AS/.test(q.text));
+            assert.deepEqual(lookup.params.slice(0, 5), [501, 'event_genix', 'BK-test', ['380000000001'], ['client_deposit']]);
+            assert.match(lookup.text, /x.business_context = \$2/);
+            assert.match(lookup.text, /c.archived_at IS NULL/);
+            assert.doesNotMatch(lookup.text, /LIMIT 1/);
+        });
+    }
+});
+
+test('deal: phone and Instagram disagree, only the selection is written, retries are idempotent', async () => {
+    for (const customerId of [701, 702]) {
+        await withLeadApp({
+            oldStage: 'contacted',
+            candidates: [contact(701), contact(702, { phone: null, instagram: ' @Client_Deposit ' })]
+        }, async ({ request, queries }) => {
+            const stage = await request({ pipeline_stage: 'deal' });
+            assert.deepEqual(stage.data.customerChoices.map(c => [c.phone_match, c.instagram_match]),
+                [[true, false], [false, true]]);
+            assert.deepEqual(cardWrites(queries), []);
+            const body = { customerId, fromLeadChoices: true };
+            const pick = await request(body, '/link-customer', 'POST');
+            assert.equal(pick.status, 200, JSON.stringify(pick.data));
+            assert.equal(pick.data.customer.id, customerId);
+            const update = queries.find(q => /UPDATE customers\s+SET lead_id = CASE/.test(q.text));
+            assert.equal(update.params[7], customerId);
+            assert.equal(update.params[customerId === 701 ? 2 : 1], null);
+            if (customerId === 701) assert.deepEqual(JSON.parse(update.params[6]), []);
+            const before = cardWrites(queries).length;
+            const retry = await request(body, '/link-customer', 'POST');
+            assert.equal(retry.data.mode, 'already_linked');
+            assert.equal(cardWrites(queries).length, before);
+            assert.equal(queries.filter(q => /INSERT INTO lead_customer_links/.test(q.text)).length, 1);
+        });
+    }
+});
+
+test('deal: a link never hides a second active match or authorizes a write to either family', async () => {
+    for (const [existing, other] of [
+        [contact(702, { linked: true }), contact(701)], // same phone on both
+        [contact(702, { linked: true, phone: '0000000002' }), contact(701)],
+        [contact(702, { linked: true }), contact(701, { phone: null, instagram: '@CLIENT_DEPOSIT' })],
+        [contact(702, { linked: true }), contact(701, { linked: true })]
+    ]) {
+        await withLeadApp({ oldStage: 'contacted', candidates: [existing, other] }, async ({ request, queries, state }) => {
+            for (const suffix of ['/stage', '']) {
+                const res = await request({ pipeline_stage: 'deal', updated_at: state.lead.updated_at }, suffix);
+                assert.equal(res.data.customerLinkMode, 'choice_required');
+                assert.deepEqual(res.data.customerChoices.map(c => c.id), [702, 701]);
+                assert.equal(res.data.customer, undefined);
+                assert.equal(res.data.lead.pipeline_stage, 'deal');
+            }
+            const legacy = await request({ notes: 'fixture' }, '/card', 'POST');
+            assert.equal(legacy.status, 409);
+            assert.deepEqual(cardWrites(queries), []);
+            assert.ok(!queries.some(q => /'customer_link'/.test(q.text)));
+        });
+    }
+});
+
+test('deal: same linked card is fast, archived and foreign matches do not cause a conflict', async () => {
+    await withLeadApp({ oldStage: 'contacted', candidates: [
+        contact(702, { linked: true, phone: '+380 (00) 000 00 01', instagram: ' @CLIENT_DEPOSIT ' }),
+        contact(701, { archived_at: '2099-01-01', linked: true }),
+        contact(703, { business_context: 'dar', linked: true })
+    ] }, async ({ request, queries }) => {
+        const res = await request({ pipeline_stage: 'deal' });
+        assert.equal(res.data.customer.id, 702);
+        assert.equal(queries.find(q => /INSERT INTO lead_customer_links/.test(q.text)).params[2], 702);
+        assert.equal(res.data.customerChoices, undefined);
+    });
+});
+
+test('deal: keep prior link or explicitly add a different active match without rewriting history', async () => {
+    const prior = contact(702, { phone: '0000000002', lead_id: 501, notes: 'Prior' });
+    const snapshot = structuredClone(prior);
+    await withLeadApp({ candidates: [prior, contact(701)] }, async ({ request, queries }) => {
+        const pick = body => request(body, '/link-customer', 'POST');
+        const explicit = { fromLeadChoices: true, confirmedLinkedIds: [702] };
+        for (const body of [{ customerId: 701 }, { fromLeadChoices: true, customerId: 701 },
+            { ...explicit, customerId: 701, confirmedLinkedIds: [999] }, { ...explicit, customerId: 999 }, { createNew: true }]) {
+            assert.equal((await pick(body)).status, 409);
+        }
+        const keep = await pick({ ...explicit, customerId: 702 });
+        assert.equal(keep.data.mode, 'already_linked');
+        assert.deepEqual(cardWrites(queries), []);
+        const added = await pick({ ...explicit, customerId: 701 });
+        assert.equal(added.data.customer.id, 701);
+        assert.equal(added.data.mode, 'linked_existing');
+        const again = await pick({ ...explicit, customerId: 701 });
+        assert.equal(again.data.mode, 'already_linked');
+        assert.deepEqual(prior, snapshot);
+        assert.equal(queries.filter(q => /'customer_link'/.test(q.text)).length, 1);
+        assert.deepEqual(queries.filter(q => /INSERT INTO lead_customer_links/.test(q.text)).map(q => q.params[2]), [701]);
+        assert.deepEqual(queries.filter(q => /UPDATE customers\s+SET lead_id = CASE/.test(q.text)).map(q => q.params[7]), [701]);
+        assert.ok(!queries.some(q => /(?:DELETE FROM|UPDATE) (?:lead_customer_links|lead_interactions)/.test(q.text)));
+    });
+});
+
+test('deal: stale, archived and foreign candidates cannot be picked, even through the legacy card', async () => {
+    const candidates = [contact(701), contact(702)];
+    await withLeadApp({ candidates }, async ({ request, queries }) => {
+        const legacy = await request({ notes: 'fixture' }, '/card', 'POST');
+        assert.equal(legacy.status, 409);
+        assert.equal(legacy.data.code, 'lead_customer_choice_required');
+        candidates[1].archived_at = '2099-01-01';
+        candidates.push(contact(703, { business_context: 'dar' }));
+        for (const customerId of [702, 703, 704]) {
+            const pick = await request({ customerId, fromLeadChoices: true }, '/link-customer', 'POST');
+            assert.equal(pick.status, 409);
+        }
+        const stage = await request({ pipeline_stage: 'deal' });
+        assert.deepEqual(stage.data.customerChoices.map(c => c.id), [701]);
+        assert.deepEqual(cardWrites(queries), []);
+    });
+});
+
+test('deal: only archived matches keep the existing no-active-match creation path', async () => {
+    await withLeadApp({ candidates: [contact(701, { linked: true, archived_at: '2099-01-01' })] },
+        async ({ request, queries }) => {
+            const stage = await request({ pipeline_stage: 'deal' });
+            assert.equal(stage.data.customerLinkMode, 'created_new');
+            assert.equal(stage.data.customer.id, 8701);
+            assert.equal(queries.find(q => /INSERT INTO lead_customer_links/.test(q.text)).params[2], 8701);
+        });
+});
+
+test('booking and deal use valid canonical phones and the same Instagram key', async () => {
+    const { leadCustomerChoices } = require('../services/leadBookingWrite');
+    for (const phone of ['+380 (67) 000-00-01', '0670000001', '670000001', '00380670000001', '80670000001', 'bad123']) {
+        const db = { async query(sql, params) {
+            assert.deepEqual(params[3], phone.startsWith('bad') ? [] : ['380670000001']);
+            assert.deepEqual(params[4], ['fixture']);
+            assert.match(sql, /'\\D', '', 'g'/);
+            assert.match(sql, /ANY\(\$4::text\[\]\)/);
+            assert.match(sql, /trim\(COALESCE\(c.instagram/);
+            return { rows: [] };
+        } };
+        await leadCustomerChoices(db, { id: 501, phone, instagram: ' @@Fixture ' }, 'event_genix');
+    }
+});
+
+test('create directly in deal asks for a choice and rejects an archived source card', async () => {
+    await withLeadApp({ candidates: [contact(701), contact(702), contact(703, { archived_at: '2099-01-01' })] },
+        async ({ request, queries }) => {
+            const draft = { client_name: 'Fixture', phone: '0000000001', source: 'instagram', pipeline_stage: 'deal' };
+            const archived = await request({ ...draft, customerId: 703 }, null, 'POST');
+            assert.equal(archived.status, 404);
+            const created = await request(draft, null, 'POST');
+            assert.equal(created.status, 200, JSON.stringify(created.data));
+            assert.equal(created.data.customerLinkMode, 'choice_required');
+            assert.deepEqual(created.data.customerChoices.map(c => c.id), [701, 702]);
+            assert.deepEqual(cardWrites(queries), []);
+        });
+});
+
+test('deal: a contact changed between the candidate read and card lock is not written', async () => {
+    const card = contact(702);
+    await withLeadApp({ candidates: [contact(701), card], beforeCardLock: () => { card.phone = '0000000002'; } },
+        async ({ request, queries }) => {
+            const pick = await request({ customerId: 702, fromLeadChoices: true }, '/link-customer', 'POST');
+            assert.equal(pick.status, 409);
+            assert.equal(pick.data.code, 'lead_customer_changed');
+            assert.deepEqual(cardWrites(queries), []);
+        });
+});
+
+test('deal: duplicate Instagram alone can match two active cards without using an invalid phone', async () => {
+    await withLeadApp({
+        leadOverrides: { phone: 'invalid 123' },
+        candidates: [contact(701, { instagram: '@client_deposit' }), contact(702, { instagram: ' CLIENT_DEPOSIT ' })]
+    }, async ({ request, queries }) => {
+        const stage = await request({ pipeline_stage: 'deal' });
+        assert.deepEqual(stage.data.customerChoices.map(c => [c.id, c.instagram_match, c.phone_match]),
+            [[701, true, false], [702, true, false]]);
+        assert.deepEqual(cardWrites(queries), []);
     });
 });

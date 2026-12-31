@@ -10,6 +10,21 @@ const { companyTexts } = require('../services/companyCard');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('Content');
+const { PLATFORMS, publicPost, readPost, updatePost, editFields, approvePost, schedulePost, conflict } = require('../lib/content-delivery');
+
+function postError(res, err) {
+    if (err.statusCode === 404 || err.statusCode === 409) {
+        return res.status(err.statusCode).json({ success: false, error: err.message });
+    }
+    log.error('Content post error', err);
+    return res.status(500).json({ success: false, error: 'Помилка сервера' });
+}
+
+function validArrays(input) {
+    return ['platforms', 'hashtags', 'media_urls'].every(key => input[key] === undefined ||
+        (Array.isArray(input[key]) && input[key].every(item => typeof item === 'string' &&
+            (key !== 'platforms' || PLATFORMS.includes(item)))));
+}
 
 router.use(authenticateToken);
 router.use(requireParkRecords());
@@ -18,10 +33,6 @@ router.param('id', (req, res, next, val) => {
     if (val && !/^\d+$/.test(val)) return res.status(400).json({ error: 'Invalid ID format' });
     next();
 });
-
-const PLATFORMS = ['instagram', 'telegram', 'tiktok', 'facebook', 'threads', 'viber'];
-const STATUSES = ['draft', 'pending_approval', 'approved', 'scheduled', 'published', 'failed'];
-const TOPICS = ['animation', 'quest', 'birthday', 'show', 'masterclass', 'general', 'promo', 'event', 'review'];
 
 // ==========================================
 // POSTS CRUD
@@ -37,9 +48,9 @@ router.get('/posts', async (req, res) => {
         if (week) { params.push(parseInt(week)); conds.push(`week_number = $${params.length}`); }
         if (year) { params.push(parseInt(year)); conds.push(`year = $${params.length}`); }
         if (platform) { params.push(platform); conds.push(`$${params.length} = ANY(platforms)`); }
-        if (status) { params.push(status); conds.push(`status = $${params.length}`); }
+        if (status) { params.push(status); conds.push(`cp.status = $${params.length}`); }
 
-        let sql = `SELECT cp.*, u.name AS creator_name, ua.name AS approver_name
+        let sql = `SELECT cp.*, cp.xmin::text AS revision, u.name AS creator_name, ua.name AS approver_name
                    FROM content_posts cp
                    LEFT JOIN users u ON u.id = cp.created_by
                    LEFT JOIN users ua ON ua.id = cp.approved_by`;
@@ -49,7 +60,7 @@ router.get('/posts', async (req, res) => {
         params.push(parseInt(offset)); sql += ` OFFSET $${params.length}`;
 
         const result = await pool.query(sql, params);
-        res.json({ success: true, data: result.rows });
+        res.json({ success: true, data: result.rows.map(publicPost) });
     } catch (err) {
         log.error('GET /posts error', err);
         res.status(500).json({ success: false, error: 'Помилка сервера' });
@@ -60,13 +71,13 @@ router.get('/posts', async (req, res) => {
 router.get('/posts/:id', async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT cp.*, u.name AS creator_name, ua.name AS approver_name
+            `SELECT cp.*, cp.xmin::text AS revision, u.name AS creator_name, ua.name AS approver_name
              FROM content_posts cp
              LEFT JOIN users u ON u.id = cp.created_by
              LEFT JOIN users ua ON ua.id = cp.approved_by
              WHERE cp.id = $1`, [req.params.id]);
         if (!result.rows.length) return res.status(404).json({ success: false, error: 'Пост не знайдено' });
-        res.json({ success: true, data: result.rows[0] });
+        res.json({ success: true, data: publicPost(result.rows[0]) });
     } catch (err) {
         log.error('GET /posts/:id error', err);
         res.status(500).json({ success: false, error: 'Помилка сервера' });
@@ -79,6 +90,9 @@ router.post('/posts', async (req, res) => {
         const { title, body, media_urls, platforms, topic, hashtags, status,
                 scheduled_at, week_number, year, day_of_week, notes, ai_generated } = req.body;
         if (!title) return res.status(400).json({ success: false, error: 'Назва обовʼязкова' });
+        if ((status !== undefined && status !== 'draft') || !validArrays(req.body)) {
+            return res.status(400).json({ success: false, error: 'Створіть чернетку з коректними каналами й матеріалами.' });
+        }
         const safeTitle = stripTags(title);
         const safeBody = stripTags(body || '');
         const safeNotes = stripTags(notes || null);
@@ -87,9 +101,9 @@ router.post('/posts', async (req, res) => {
         const result = await pool.query(
             `INSERT INTO content_posts (title, body, media_urls, platforms, topic, hashtags, status,
              scheduled_at, week_number, year, day_of_week, notes, ai_generated, created_by)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *, xmin::text AS revision`,
             [safeTitle, safeBody, media_urls || '{}', platforms || '{}', topic || 'general',
-             safeHashtags.length ? safeHashtags : '{}', status || 'draft', scheduled_at || null,
+             safeHashtags.length ? safeHashtags : '{}', 'draft', scheduled_at || null,
              week_number || null, year || null, day_of_week || null,
              safeNotes, ai_generated || false, req.user?.id || null]
         );
@@ -104,92 +118,55 @@ router.post('/posts', async (req, res) => {
 // PUT /api/content/posts/:id — update
 router.put('/posts/:id', async (req, res) => {
     try {
-        const raw = req.body;
-        const title = raw.title ? stripTags(raw.title) : undefined;
-        const body = raw.body ? stripTags(raw.body) : undefined;
-        const notes = raw.notes !== undefined ? stripTags(raw.notes) : undefined;
-        const hashtags = raw.hashtags ? sanitizeArray(raw.hashtags) : undefined;
-        const { media_urls, platforms, topic, status, scheduled_at, week_number, year, day_of_week } = raw;
-
-        const result = await pool.query(
-            `UPDATE content_posts SET
-             title = COALESCE($1, title), body = COALESCE($2, body),
-             media_urls = COALESCE($3, media_urls), platforms = COALESCE($4, platforms),
-             topic = COALESCE($5, topic), hashtags = COALESCE($6, hashtags),
-             status = COALESCE($7, status), scheduled_at = COALESCE($8, scheduled_at),
-             week_number = COALESCE($9, week_number), year = COALESCE($10, year),
-             day_of_week = COALESCE($11, day_of_week), notes = $12,
-             updated_at = NOW()
-             WHERE id = $13 RETURNING *`,
-            [title, body, media_urls, platforms, topic, hashtags, status,
-             scheduled_at, week_number, year, day_of_week, notes, req.params.id]
-        );
-        if (!result.rows.length) return res.status(404).json({ success: false, error: 'Пост не знайдено' });
-        res.json({ success: true, data: result.rows[0] });
-    } catch (err) {
-        log.error('PUT /posts/:id error', err);
-        res.status(500).json({ success: false, error: 'Помилка сервера' });
-    }
+        const raw = req.body || {};
+        if (!validArrays(raw) || ['title', 'body'].some(key => Object.hasOwn(raw, key) && typeof raw[key] !== 'string')) {
+            throw conflict('Перевірте текст, канали та матеріали.');
+        }
+        const post = await readPost(pool, req.params.id, raw.revision);
+        const changes = {};
+        for (const field of ['title', 'body', 'notes']) {
+            if (Object.hasOwn(raw, field)) changes[field] = stripTags(raw[field]);
+        }
+        if (Object.hasOwn(raw, 'hashtags')) changes.hashtags = sanitizeArray(raw.hashtags);
+        for (const field of ['media_urls', 'platforms', 'topic', 'scheduled_at', 'week_number', 'year', 'day_of_week']) {
+            if (Object.hasOwn(raw, field)) changes[field] = raw[field];
+        }
+        const saved = await updatePost(pool, post, editFields(post, changes, raw.status));
+        res.json({ success: true, data: publicPost(saved) });
+    } catch (err) { postError(res, err); }
 });
 
-// PUT /api/content/posts/:id/approve
 router.put('/posts/:id/approve', requireAction('content.posts.review'), async (req, res) => {
     try {
-        const result = await pool.query(
-            `UPDATE content_posts SET status = 'approved', approved_by = $1, approved_at = NOW(), updated_at = NOW()
-             WHERE id = $2 AND status IN ('pending_approval', 'draft') RETURNING *`,
-            [req.user.id, req.params.id]
-        );
-        if (!result.rows.length) return res.status(400).json({ success: false, error: 'Не можна затвердити цей пост' });
-        log.info(`Post #${req.params.id} approved by user ${req.user.id}`);
-        res.json({ success: true, data: result.rows[0] });
-    } catch (err) {
-        log.error('PUT /posts/:id/approve error', err);
-        res.status(500).json({ success: false, error: 'Помилка сервера' });
-    }
+        const post = await readPost(pool, req.params.id, req.body?.revision);
+        const saved = await approvePost(pool, post, req.user.id);
+        res.json({ success: true, data: publicPost(saved) });
+    } catch (err) { postError(res, err); }
 });
 
-// PUT /api/content/posts/:id/reject
 router.put('/posts/:id/reject', requireAction('content.posts.review'), async (req, res) => {
     try {
-        const result = await pool.query(
-            `UPDATE content_posts SET status = 'draft', notes = COALESCE($1, notes), updated_at = NOW()
-             WHERE id = $2 AND status = 'pending_approval' RETURNING *`,
-            [req.body.reason || null, req.params.id]
-        );
-        if (!result.rows.length) return res.status(400).json({ success: false, error: 'Не можна відхилити цей пост' });
-        res.json({ success: true, data: result.rows[0] });
-    } catch (err) {
-        log.error('PUT /posts/:id/reject error', err);
-        res.status(500).json({ success: false, error: 'Помилка сервера' });
-    }
+        const post = await readPost(pool, req.params.id, req.body?.revision);
+        if (post.status !== 'pending_approval') throw conflict();
+        const saved = await updatePost(pool, post, editFields(post, { notes: req.body.reason || post.notes }, 'draft'));
+        res.json({ success: true, data: publicPost(saved) });
+    } catch (err) { postError(res, err); }
 });
 
-// PUT /api/content/posts/:id/schedule
+// Preserve the existing authenticated Park scheduling scope. Approval of the
+// exact post revision is enforced by schedulePost, independently of scheduling.
 router.put('/posts/:id/schedule', async (req, res) => {
     try {
-        const { scheduled_at } = req.body;
-        if (!scheduled_at) return res.status(400).json({ success: false, error: 'Дата публікації обовʼязкова' });
-        const result = await pool.query(
-            `UPDATE content_posts SET status = 'scheduled', scheduled_at = $1, updated_at = NOW()
-             WHERE id = $2 AND status IN ('approved', 'draft', 'pending_approval') RETURNING *`,
-            [scheduled_at, req.params.id]
-        );
-        if (!result.rows.length) return res.status(400).json({ success: false, error: 'Не можна запланувати цей пост' });
-        res.json({ success: true, data: result.rows[0] });
-    } catch (err) {
-        log.error('PUT /posts/:id/schedule error', err);
-        res.status(500).json({ success: false, error: 'Помилка сервера' });
-    }
+        const post = await readPost(pool, req.params.id, req.body?.revision);
+        const saved = await schedulePost(pool, post, req.body.scheduled_at);
+        res.json({ success: true, data: publicPost(saved) });
+    } catch (err) { postError(res, err); }
 });
 
 // PUT /api/content/posts/:id/regenerate — mock AI regeneration
 router.put('/posts/:id/regenerate', async (req, res) => {
     try {
-        const existing = await pool.query('SELECT * FROM content_posts WHERE id = $1', [req.params.id]);
-        if (!existing.rows.length) return res.status(404).json({ success: false, error: 'Пост не знайдено' });
-        const post = existing.rows[0];
-
+        const post = await readPost(pool, req.params.id, req.body?.revision);
         const company = companyTexts();
         const mockBodies = [
             `🎉 Запрошуємо на ${post.topic || 'свято'} ${company.postIn}!\n\nНезабутні емоції для дітей та дорослих. Деталі за посиланням у шапці профілю 👆`,
@@ -198,21 +175,15 @@ router.put('/posts/:id/regenerate', async (req, res) => {
         ];
         const newBody = mockBodies[Math.floor(Math.random() * mockBodies.length)];
 
-        const result = await pool.query(
-            `UPDATE content_posts SET body = $1, ai_generated = true, updated_at = NOW()
-             WHERE id = $2 RETURNING *`, [newBody, req.params.id]
-        );
-        res.json({ success: true, data: result.rows[0] });
-    } catch (err) {
-        log.error('PUT /posts/:id/regenerate error', err);
-        res.status(500).json({ success: false, error: 'Помилка сервера' });
-    }
+        const saved = await updatePost(pool, post, editFields(post, { body: newBody, ai_generated: true }, 'draft'));
+        res.json({ success: true, data: publicPost(saved) });
+    } catch (err) { postError(res, err); }
 });
 
 // DELETE /api/content/posts/:id
 router.delete('/posts/:id', async (req, res) => {
     try {
-        const result = await pool.query('DELETE FROM content_posts WHERE id = $1 RETURNING id', [req.params.id]);
+        const result = await pool.query("DELETE FROM content_posts WHERE id = $1 AND status <> 'publishing' RETURNING id", [req.params.id]);
         if (!result.rows.length) return res.status(404).json({ success: false, error: 'Пост не знайдено' });
         res.json({ success: true });
     } catch (err) {
@@ -359,6 +330,8 @@ router.get('/stats', async (req, res) => {
                 COUNT(*) FILTER (WHERE status = 'approved') AS approved,
                 COUNT(*) FILTER (WHERE status = 'scheduled') AS scheduled,
                 COUNT(*) FILTER (WHERE status = 'published') AS published,
+                COUNT(*) FILTER (WHERE status = 'partial') AS partial,
+                COUNT(*) FILTER (WHERE status IN ('publishing','pending','unknown')) AS unconfirmed,
                 COUNT(*) FILTER (WHERE status = 'failed') AS failed
             FROM content_posts ${where}
         `, params);

@@ -2159,17 +2159,17 @@ function chooseLeadBookingAction(title, actions) {
 
 async function chooseLeadBookingCustomer(choices) {
     const linked = choices.filter(c => c.linked);
-    if (linked.length === 1) return linked[0];
+    if (linked.length === 1 && choices.length === 1) return linked[0];
     if (!choices.length) return { id: null };
-    const available = linked.length ? linked : choices;
-    const options = available.map(c => {
+    const options = choices.map(c => {
         const match = [c.phone_match && 'телефон', c.instagram_match && 'Instagram'].filter(Boolean).join(', ');
-        return [c.id, '#' + c.id + ' · ' + c.name + (match ? ' · ' + match : '')];
+        const label = c.linked ? ' · вже прив’язано' : '';
+        return [c.id, '#' + c.id + ' · ' + c.name + label + (match ? ' · ' + match : '')];
     });
     if (!linked.length) options.push(['new', 'Створити нового клієнта']);
     const selected = await chooseLeadBookingAction('Оберіть клієнта', options);
     if (selected === 'new') return { id: null };
-    return available.find(c => String(c.id) === selected) || null;
+    return choices.find(c => String(c.id) === selected) || null;
 }
 
 /** Prompt for a string, or return null on cancellation. */

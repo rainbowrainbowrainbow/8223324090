@@ -1714,6 +1714,9 @@ const Sidebar = (() => {
         button.querySelector('.sbn-foot-label').textContent = rail ? 'Розгорнути' : 'Згорнути';
     }
 
+    // js/crm-side-chat.js folds the menu while the chat stands beside a narrow page.
+    window.addEventListener('crm:menu-folded', () => { _closePop(); _hideTip(); _syncFoldButton(); });
+
     function _ensureSidebarFooter() {
         const sidebar = document.getElementById('sidebarNav');
         if (!sidebar) return;

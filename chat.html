@@ -41,6 +41,7 @@
         .main-content { padding: 0 !important; max-width: none !important; }
     </style>
     <link rel="manifest" href="/chat-manifest.json">
+    <script src="js/chat-side-mode.js?v=__APP_VERSION__"></script>
     <script src="js/chat-app-mode.js?v=__APP_VERSION__"></script>
 </head>
 <body data-page-group="crm">
@@ -600,7 +601,7 @@
     <script src="js/push-client.js?v=__APP_VERSION__" defer></script>
     <script src="js/install-hint.js?v=__APP_VERSION__" defer></script>
     <script src="js/components/sidebar.js?v=__APP_VERSION__"></script>
-    <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
+    <script>if (typeof Sidebar !== "undefined" && !window.ChatSideFrame) Sidebar.init("#sidebarLinks");</script>
     <script src="js/ws.js?v=__APP_VERSION__"></script>
     <script src="js/sound-engine.js?v=__APP_VERSION__"></script>
     <script src="js/chat-private-uploads.js?v=__APP_VERSION__" defer></script>

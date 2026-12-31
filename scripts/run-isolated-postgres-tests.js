@@ -209,6 +209,7 @@ const MODES = {
         'tests/integration/chat-multi-actions.integration.test.js',
         'tests/integration/chat-quiet-automatic.integration.test.js',
         'tests/integration/chat-global-search.integration.test.js',
+        'tests/integration/booking-chat-notes.integration.test.js',
         // Booking tasks share this CI step: the booking-task-rules mode is not run in CI.
         'tests/integration/location-rounds.integration.test.js',
         'tests/integration/location-rounds-test-mode.integration.test.js',
@@ -244,6 +245,8 @@ const MODES = {
     'chat-cards': ['tests/integration/chat-event-cards.integration.test.js', 'tests/integration/chat-record-cards.integration.test.js',
         'tests/integration/chat-event-finish.integration.test.js', 'tests/integration/chat-rule-seeds.integration.test.js'],
     'chat-cards-browser': ['tests/browser/chat-event-cards-actual-app.js', 'tests/browser/chat-record-cards-actual-app.js', 'tests/browser/chat-event-finish-actual-app.js'],
+    'booking-chat-notes': ['tests/integration/booking-chat-notes.integration.test.js'],
+    'booking-chat-notes-browser': ['tests/browser/booking-chat-notes-actual-app.js'],
     'chat-albums': ['tests/integration/chat-albums.integration.test.js'],
     'chat-multi-actions': ['tests/integration/chat-multi-actions.integration.test.js'],
     'chat-quiet-automatic': ['tests/integration/chat-quiet-automatic.integration.test.js'],

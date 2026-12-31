@@ -125,7 +125,7 @@
 
     /**
      * The message menu as data: which actions one message offers, in menu order.
-     * `message` is {kind, isOwn, isDeleted, isForwarded, hasThread},
+     * `message` is {kind, isOwn, isDeleted, isForwarded, hasThread, fitsBooking},
      * `chat` is {isDm, canModerate, writeBlocked, readOnly}; in a read-only chat nothing offers to answer.
      * The server checks every action again; this list only decides what is shown.
      */
@@ -156,6 +156,7 @@
             ['mark-important', moderates],
             // A request gets its task from «Беру».
             ['create-task', message.kind !== 'request'],
+            ['to-booking', !!message.fitsBooking],
             ['select', true],
             ['delete', canDelete]
         ].filter(function (row) { return row[1]; }).map(function (row) { return row[0]; });

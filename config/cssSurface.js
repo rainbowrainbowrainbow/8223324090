@@ -253,6 +253,13 @@ const CSS_SURFACE = [
         reason: 'Answers of the team after an event, linked directly by booking-summary.html and customers.html.'
     },
     {
+        file: 'css/booking-chat-notes.css',
+        owner: 'chat',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'Texts and photos from a chat kept in a booking, linked directly by index.html, customers.html and chat.html.'
+    },
+    {
         file: 'css/chat-write.css',
         owner: 'chat',
         category: 'feature-shared',

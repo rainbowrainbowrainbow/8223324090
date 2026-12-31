@@ -618,8 +618,9 @@ const ACTION_PERMISSIONS = Object.freeze([
     action({
         key: 'bookings.contacts.view', label: 'Перегляд контактів клієнта події', group: 'bookings',
         defaultRoles: BOOKING_OPERATORS, risk: 'critical',
-        backendConsumers: [source('services/bookingFieldAccess.js', 'shapeBookingFields', { enforces: true })],
+        backendConsumers: [source('services/bookingFieldAccess.js', 'shapeBookingFields', { enforces: true }), source('services/bookingChatNotes.js', "'bookings.contacts.view'", { enforces: true })],
         apiConsumers: [api('routes/bookings.js', 'GET /api/bookings', null, 'Response field policy; does not grant booking visibility or mutations.'),
+            api('routes/booking-chat-notes.js', 'GET /api/booking-chat-notes, /photos/:id', null, 'Without the right only the own notes are in the answer.'),
             api('routes/bookings.js', 'GET /api/bookings/:id/banquet-summary.pdf', 'bookings.contacts.view')]
     }),
     action({
@@ -919,7 +920,9 @@ const ACTION_PERMISSIONS = Object.freeze([
         key: 'delete_booking', label: 'Видаляти бронювання', group: 'bookings',
         defaultRoles: BOOKING_OPERATORS.filter(role => role !== 'reception'), risk: 'critical',
         frontendConsumers: [source('js/booking.js', "canAccess('delete_booking')", { enforces: true })],
-        apiConsumers: [api('routes/bookings.js', '/api/bookings delete and series-cancel endpoints', 'delete_booking')],
+        backendConsumers: [source('services/bookingChatNotes.js', "'delete_booking'", { enforces: true })],
+        apiConsumers: [api('routes/bookings.js', '/api/bookings delete and series-cancel endpoints', 'delete_booking'),
+            api('routes/booking-chat-notes.js', 'DELETE /api/booking-chat-notes/:id (notes added by others)', null, 'Enforced by removeNote.')],
     }),
     action({
         key: 'manage_accounts', label: 'Керувати акаунтами', group: 'accounts',

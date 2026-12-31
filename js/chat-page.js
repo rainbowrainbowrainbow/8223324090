@@ -4498,7 +4498,8 @@
             isOwn: msgEl.classList.contains('own'),
             isDeleted: msgEl.classList.contains('is-deleted'),
             isForwarded: msgEl.dataset.forwarded === '1',
-            hasThread: !!msgEl.querySelector('.chat-thread-badge')
+            hasThread: !!msgEl.querySelector('.chat-thread-badge'),
+            fitsBooking: typeof ChatToBooking !== 'undefined' && ChatToBooking.fits(msgEl)
         }, _messageMenuChat());
     }
 
@@ -4677,6 +4678,9 @@
                     break;
                 case 'create-task':
                     if (_contextMsg) _createAITaskFromMsg(_contextMsg, _contextMsg.el);
+                    break;
+                case 'to-booking':
+                    ChatToBooking.open(_contextMsg.id, _contextMsg.el);
                     break;
                 case 'select':
                     if (_selection) _selection.start(_contextMsg.el);

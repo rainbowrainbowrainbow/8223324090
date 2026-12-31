@@ -4161,7 +4161,8 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                 ...osFields
             }, {
                 pool: query,
-                afterCommit: transactionStarted ? afterCommit : undefined
+                afterCommit: transactionStarted ? afterCommit : undefined,
+                callerEmitsAssignment: true
             });
             responseTask = task;
             await insertChecklistItems(query, task.id, checklistItems);

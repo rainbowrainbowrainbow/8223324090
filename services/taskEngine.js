@@ -128,6 +128,8 @@ async function createTask(data, options = {}) {
     const afterCommit = Array.isArray(options.afterCommit) ? options.afterCommit : null;
     const skipNotifications = options.skipNotifications === true;
     const skipHermesOutbox = options.skipHermesOutbox === true;
+    // The caller tells the owner itself, together with the co-assignees.
+    const callerEmitsAssignment = options.callerEmitsAssignment === true;
     const suppressInitialTelegramAssignment = skipNotifications && options.notifyTelegramCrm !== true;
     const {
         business_context,
@@ -243,6 +245,7 @@ async function createTask(data, options = {}) {
             if (!telegramCrmAssignment) {
                 notifyTaskAssigned(task).catch(err => log.error(`Task notification error: ${err.message}`));
             }
+            if (callerEmitsAssignment) return;
             try {
                 emitTaskAssignedToOwner(task, { id: created_by_user_id, username: created_by }, {
                     assignmentEvent: 'created',

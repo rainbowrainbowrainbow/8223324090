@@ -1023,6 +1023,11 @@ body.dark-mode .cert-detail-summary-head h4 {
     color: #f8fafc;
 }
 
+body.dark-mode .cert-detail-summary-head .cert-page-badge-used { color: #b4d4ff; }
+body.dark-mode .cert-detail-summary-head .cert-page-badge-expired,
+body.dark-mode .cert-detail-summary-head .cert-page-badge-revoked,
+body.dark-mode .cert-detail-summary-head .cert-page-badge-blocked { color: #ffbaba; }
+
 body.dark-mode .cert-detail-label { color: #cbd5e1; }
 body.dark-mode .cert-detail-val { color: #f8fafc; }
 

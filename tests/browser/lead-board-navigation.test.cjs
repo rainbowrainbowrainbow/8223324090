@@ -170,6 +170,8 @@ for (const [engine, width] of [[chromium, 1440], [chromium, 390], [webkit, 320]]
         });
         await t.test('EG-L62 type menu returns keyboard focus', async () => {
             await goto('?view=table');
+            const toggle = p.locator('#leadsTableBody [data-lead-row-menu-toggle]').first();
+            await toggle.press('Enter');
             const button = p.locator('#leadsTableBody button.btn-type[aria-haspopup=menu]').first();
             await button.press('Enter');
             const choice = p.locator('.lead-type-popover [role=menuitemradio]:focus');
@@ -179,6 +181,8 @@ for (const [engine, width] of [[chromium, 1440], [chromium, 390], [webkit, 320]]
             assert.notEqual(await choice.innerText(), before);
             await p.keyboard.press('Escape');
             assert.ok(await button.evaluate(el => document.activeElement === el));
+            await p.keyboard.press('Escape');
+            assert.ok(await toggle.evaluate(el => document.activeElement === el));
         });
         await t.test('EG-L01/57/58/59 separate drafts and inline validation', async () => {
             await goto('?view=table');

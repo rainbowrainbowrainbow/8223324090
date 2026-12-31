@@ -1,0 +1,66 @@
+/* Local to the dashboard and task center empty views. */
+.empty-start {
+    --start-ink: #17374b;
+    --start-sub: #415e70;
+    --start-paper: #fff;
+    --start-tint: #effaf6;
+    --start-accent: #096655;
+    --start-edge: #afdcd0;
+    color: var(--start-ink);
+    background: var(--start-tint);
+    border: 1px solid var(--start-edge);
+    border-radius: 16px;
+    font-size: 14px;
+    min-width: 0;
+    padding: 0 12px;
+    margin-bottom: 12px;
+    overflow-wrap: anywhere;
+}
+
+[data-theme="dark"] .empty-start {
+    --start-ink: #f1f8fa;
+    --start-sub: #b8cad6;
+    --start-paper: #182332;
+    --start-tint: #122e30;
+    --start-accent: #71e4c0;
+    --start-edge: #326060;
+}
+
+.empty-start summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 48px;
+    cursor: pointer;
+    font-weight: 750;
+    font-size: 16px;
+}
+
+.empty-start summary span { color: var(--start-accent); font-size: 13px; }
+.empty-start summary span::after { content: 'Розгорнути'; }
+.empty-start[open] summary span::after { content: 'Згорнути'; }
+.empty-start > div {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+    gap: 10px;
+    padding-bottom: 12px;
+}
+
+.empty-start a {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 3px 10px;
+    background: var(--start-paper);
+    color: var(--start-ink);
+    border: 1px solid var(--start-edge);
+    border-radius: 12px;
+    padding: 12px;
+    min-height: 48px;
+    text-decoration: none;
+}
+
+.empty-start a span { font-size: 13px; grid-row: 2; color: var(--start-sub); }
+.empty-start a::after { content: '→'; grid-column: 2; grid-row: 1/3; color: var(--start-accent); font-size: 22px; }
+.empty-start a:hover { border-color: var(--start-accent); }
+.empty-start :is(a,summary):focus-visible { outline: 3px solid var(--start-accent); outline-offset: 2px; }

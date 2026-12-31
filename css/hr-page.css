@@ -9797,3 +9797,78 @@ body.dark-mode #staffEditModal .hr-staff-photo-clear-hint { color: color-mix(in 
 }
 #staffEditModal .hr-staff-profile-save-bar[hidden],
 #staffEditModal .hr-staff-photo-clear-hint[hidden] { display: none; }
+
+/* Company pulse tracks the workspace remaining beside navigation. */
+#tab-today {
+    container: pulse / inline-size;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+#tab-today .hr-today-hero-content { padding: 12px; gap: 10px; }
+#tab-today .hr-today-hero-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    overflow: visible;
+}
+#tab-today .hr-today-metric-chip { padding: 7px; min-height: 64px; }
+#tab-today .hr-today-metric-label { font-size: 12px; }
+#tab-today .hr-today-metric-chip small { white-space: normal; font-size: 12px; }
+#tab-today .hr-today-controls,
+#tab-today .hr-today-filter-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+#tab-today .hr-today-controls { padding: 8px; }
+#tab-today .hr-today-filter-panel { gap: 4px; min-width: 0; }
+#tab-today .hr-today-segments { flex-wrap: wrap; overflow: visible; gap: 5px; }
+#tab-today .hr-today-segment { padding: 5px 6px; gap: 4px; max-width: 100%; font-size: 13px; }
+#tab-today .hr-today-search { width: 100%; min-width: 0; }
+#tab-today :where(.hr-today-hero, .hr-today-controls, #todayList) :is(button, input) { min-height: 44px; max-width: 100%; }
+#tab-today :where(.hr-today-hero, .hr-today-controls, #todayList) button { min-width: 44px; white-space: normal; }
+#tab-today :is(.hr-today-hero, .hr-today-controls, #todayList) :is(button, input, article):focus-visible {
+    outline: 3px solid #0369a1;
+    outline-offset: 1px;
+}
+body.dark-mode #tab-today :is(.hr-today-hero, .hr-today-controls, #todayList) :is(button, input, article):focus-visible { outline-color: #67e8f9; }
+#tab-today .hr-today-board {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 10px;
+}
+#tab-today .hr-today-col { min-width: 0; padding: 6px; grid-template-columns: minmax(0, 1fr); }
+#tab-today .hr-today-col-group,
+#tab-today .hr-today-unscheduled-list:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    align-items: start;
+}
+#tab-today .hr-today-col-group h4 { grid-column: 1 / -1; font-size: 13px; }
+#tab-today .hr-today-card {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 9px;
+    gap: 6px;
+}
+#tab-today .hr-today-card-main { flex-wrap: wrap; gap: 6px; }
+#tab-today .hr-today-card-who { flex: 1 1 145px; }
+#tab-today .hr-today-card-fact { margin-left: auto; max-width: 100%; flex: 0 0 auto; }
+#tab-today .hr-today-card-time { font-size: 19px; }
+#tab-today .hr-today-card .hr-today-clock-actions button { padding-inline: 6px; min-width: 44px; }
+@media (min-width: 769px) {
+    #tab-today .hr-today-board:has(.hr-today-card) .hr-today-col:has(.hr-today-col-empty) { display: none; }
+}
+@container pulse (width < 800px) {
+    #tab-today .hr-today-filter-panel:not(.is-open) { display: none; }
+    #tab-today .hr-today-toolbar .hr-today-filter-info { flex: 1 1 150px; text-align: right; }
+}
+@container pulse (min-width: 800px) {
+    #tab-today .hr-today-filter-toggle { display: none; }
+    #tab-today .hr-today-controls { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; }
+    #tab-today .hr-today-filter-panel { display: contents; }
+    #tab-today .hr-today-segments-caption,
+    #tab-today .hr-today-segments { grid-column: 1 / -1; }
+}
+@container pulse (max-width: 980px) {
+    #tab-today .hr-today-hero-content { grid-template-columns: minmax(0, 1fr); }
+}
+@container pulse (max-width: 420px) {
+    #tab-today .hr-today-hero-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #tab-today .hr-today-tabs { position: static; }
+}

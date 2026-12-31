@@ -34,7 +34,7 @@ function trackedSnapshot(row) {
         second: text(row.second_animator),
         extraHost: text(extra.extraHost?.name),
         kids: Number(row.kids_count) || 0,
-        menu: menuPositions(extra).map(({ item }) => [text(item.title), item.quantity > 0 && `× ${item.quantity}`]
+        menu: menuPositions(extra).map(({ item }) => [text(item.title), item.quantity > 0 && `× ${String(item.quantity).replace('.', ',')}`]
             .filter(Boolean).join(' ')).join(', ') || text(row.banquet_menu),
         sum: Number(row.price) || 0
     };

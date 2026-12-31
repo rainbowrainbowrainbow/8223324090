@@ -46,7 +46,8 @@ const { redeemCertificateInTransaction } = require('../services/certificateRedem
 const { prepareLeadWrite, recordLeadWrite, conflict: leadWriteConflict } = require('../services/leadBookingWrite');
 const { attachLeadBookingLink, ensureLeadForBooking } = require('../services/leadBookingLink');
 const { syncLeadStagesForBooking } = require('../services/leadBookingStageSync');
-const { applyBookingPackage, applyBookingPackageEntryCharge, bookingPackageAudit } = require('../services/bookingPackage');
+const { applyBookingPackage, applyBookingPackageEntryCharge, bookingPackageAudit, savedMenuPositions } = require('../services/bookingPackage');
+const { assertMenuPortions, assertWholeMenuTotal } = require('../services/menuPortions');
 const { kitchenServingChanged } = require('../services/kitchenQueue');
 const { loadBanquetPreorderRuleContract, sanitizeBanquetPreorderRuleContract } = require('../services/banquetPreorderRules');
 const { buildFinalizedBanquetMenuPackage } = require('../services/banquetMenuFinalization');
@@ -5526,6 +5527,11 @@ router.post('/:id/menu-workflow/finalize', requireAction('edit_booking'), async 
             exceptionReason: body.exceptionReason || body.exception_reason || null
         });
 
+        if (!finalizeResult.idempotent) {
+            const positions = finalizeResult.bookingPackage.menuPositions;
+            await assertMenuPortions(client, { positions, savedPositions: savedMenuPositions(booking), businessContext });
+            assertWholeMenuTotal(finalizeResult.nextTotal, positions);
+        }
         if (finalizeResult.idempotent) {
             await client.query('COMMIT');
             return res.json({
@@ -6854,6 +6860,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         const priceProgramme = () => applyEffectiveBookingPrice(client, b, { businessContext, existingBooking: oldBooking });
         const pricePackage = () => applyBookingPackageEntryCharge(client, b, {
             businessContext,
+            previousBooking: oldBooking,
             preserveNoTicketPackage: ticketResolution.preserveNoTicketPackage === true,
             menuWorkflowActor: req.user
         });

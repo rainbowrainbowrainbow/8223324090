@@ -226,6 +226,9 @@ async function initPage() {
     document.getElementById('cancelProductBtn')?.addEventListener('click', () => closeProductForm());
     document.getElementById('pf-category')?.addEventListener('change', syncKitchenSubtypeFromForm);
     document.getElementById('pf-timeline-code')?.addEventListener('input', updateTimelineCodeCounter);
+    for (const id of ['pf-price', 'pf-portion-step']) document.getElementById(id)?.addEventListener('input', updateProductPortionHint);
+    document.getElementById('pf-portion-step')?.addEventListener('input', () => { productPortionChosen = true; });
+    document.getElementById('pf-serving-unit')?.addEventListener('input', syncProductPortionWithUnit);
     document.getElementById('pf-tech-card-detailed')?.addEventListener('change', syncTechCardModePanel);
     document.getElementById('pf-allergens')?.addEventListener('input', renderAllergenChipsFromForm);
     document.getElementById('addTechCardIngredientBtn')?.addEventListener('click', () => addTechCardIngredientRow());
@@ -3497,12 +3500,15 @@ function renderKitchenProducts(grid, canManage) {
     syncBurgerMenuImageBlueprintUi(getProductApiBusinessContext());
 }
 
+const PRODUCT_PORTION_LABELS = { 1: 'лише цілі', 0.5: 'можна половинки', 0.25: 'можна чверті', 0.1: 'на вагу або обʼєм, крок 0,1' };
+
 function renderKitchenDetailPanel(product, full = false) {
     const items = [
         ['Розділ', product.menuSection],
         ['Складська техкарта', product.techCardMode === 'detailed' ? `детальна · ${Number(product.techCardLinkedIngredientCount || 0)} з ${Number(product.techCardIngredientCount || 0)} позицій привʼязано до складу` : null],
         ['Вага / обʼєм / вихід', product.weightValue],
         ['Одиниця', product.servingUnit],
+        ['Порції', PRODUCT_PORTION_LABELS[product.portionStep]],
         ['Варіанти / ціна', product.priceVariantNote],
         ['Статус', product.availabilityStatus ? (MENU_AVAILABILITY_LABELS[product.availabilityStatus] || product.availabilityStatus) : null],
         ['Promo', product.promoDescription],
@@ -3975,7 +3981,7 @@ function groupMenuProductForm(enabled) {
     if (form.classList.contains('menu-product-form')) return;
     form.classList.add('menu-product-form');
     const groups = [
-        ['Основне', ['pf-name', 'pf-menu-section', 'pf-price', 'pf-weight-value', 'pf-serving-unit', 'pf-availability-status']],
+        ['Основне', ['pf-name', 'pf-menu-section', 'pf-price', 'pf-weight-value', 'pf-serving-unit', 'pf-portion-step', 'pf-availability-status']],
         ['Опис і склад', ['pf-short-description', 'pf-ingredients', 'pf-allergens', 'productAiAutofillBtn']],
         ['Додаткове', ['pf-promo-description', 'pf-price-variant-note', 'pf-description', 'pf-code', 'pf-timeline-code', 'pf-label', 'pf-icon', 'pf-tech-card', 'pf-tech-card-detailed', 'pf-active']]
     ];
@@ -5288,6 +5294,39 @@ async function openProductForm(productId = null, options = {}) {
     }
 }
 
+// The same line as in services/menuPortions.js: goods with such a unit are sold by tenths unless a person chooses otherwise.
+const MEASURED_UNIT = /^(?:(?:грн|₴)\s*\/\s*|\/\s*|(?:ціна\s+)?за\s+)?(?:\d+(?:[,.]\d+)?\s*)?(?:кг|кіло|кілограм\p{L}*|г|гр|грам\p{L}*|мг|л|літр\p{L}*|мл|мілілітр\p{L}*)\.?$/iu;
+let productPortionUnit = '';
+let productPortionChosen = false;
+
+function productPortionDefault(unit) {
+    return MEASURED_UNIT.test(String(unit || '').trim()) ? '0.1' : '1';
+}
+
+// The form always sends what it shows, so a new unit brings its own default while nobody has touched the choice.
+function syncProductPortionWithUnit() {
+    const unit = document.getElementById('pf-serving-unit').value;
+    const suggested = productPortionDefault(unit);
+    if (!productPortionChosen && suggested !== productPortionDefault(productPortionUnit)) {
+        document.getElementById('pf-portion-step').value = suggested;
+        updateProductPortionHint();
+    }
+    productPortionUnit = unit;
+}
+
+// A part of the dish may cost kopecks, and a booking with such a sum is not saved: warn while the card is open.
+function updateProductPortionHint() {
+    const hint = document.getElementById('pf-portion-hint');
+    if (!hint) return;
+    const step = Number(document.getElementById('pf-portion-step').value) || 1;
+    const price = Number(document.getElementById('pf-price').value) || 0;
+    const part = Math.round(price * step * 100) / 100;
+    const smallest = `Найменша кількість, ${String(step).replace('.', ',')}, коштує ${formatPrice(part)}.`;
+    hint.textContent = step === 1 ? ''
+        : Number.isInteger(part) ? smallest : `${smallest} Бронювання із сумою в копійках не збережеться, тож краще змінити ціну.`;
+    hint.classList.toggle('product-portion-hint--warning', !Number.isInteger(part));
+}
+
 async function populateProductForm(productId = null, options = {}) {
     if (!guardProductWrite(productId ? 'редагувати продукти' : 'створювати продукти')) return;
     const form = placeProductForm();
@@ -5322,6 +5361,7 @@ async function populateProductForm(productId = null, options = {}) {
         document.getElementById('pf-menu-section').value = p.menuSection || '';
         document.getElementById('pf-weight-value').value = p.weightValue || '';
         document.getElementById('pf-serving-unit').value = p.servingUnit || '';
+        document.getElementById('pf-portion-step').value = String(p.portionStep || 1);
         document.getElementById('pf-price-variant-note').value = p.priceVariantNote || '';
         document.getElementById('pf-availability-status').value = p.availabilityStatus || (p.isActive === false ? 'hidden' : 'active');
         document.getElementById('pf-ingredients').value = p.ingredients || '';
@@ -5367,6 +5407,7 @@ async function populateProductForm(productId = null, options = {}) {
             : '';
         document.getElementById('pf-weight-value').value = '';
         document.getElementById('pf-serving-unit').value = isKitchen ? (kitchenType === 'cake' ? 'шт' : 'порція') : '';
+        document.getElementById('pf-portion-step').value = '1';
         document.getElementById('pf-price-variant-note').value = '';
         document.getElementById('pf-availability-status').value = 'active';
         document.getElementById('pf-ingredients').value = '';
@@ -5383,6 +5424,9 @@ async function populateProductForm(productId = null, options = {}) {
     }
 
     updateTimelineCodeCounter();
+    productPortionUnit = document.getElementById('pf-serving-unit').value;
+    productPortionChosen = false;
+    updateProductPortionHint();
 
     if (!menuProductEditorSession) form.scrollIntoView({ behavior: 'smooth' });
 }
@@ -5456,6 +5500,7 @@ async function saveProduct(options = {}) {
             : '',
         weightValue: domain === 'kitchen' ? document.getElementById('pf-weight-value')?.value.trim() : '',
         servingUnit: domain === 'kitchen' ? document.getElementById('pf-serving-unit')?.value.trim() : '',
+        portionStep: domain === 'kitchen' ? Number(document.getElementById('pf-portion-step')?.value) || 1 : 1,
         priceVariantNote: domain === 'kitchen' ? document.getElementById('pf-price-variant-note')?.value.trim() : '',
         availabilityStatus: domain === 'kitchen'
             ? (document.getElementById('pf-availability-status')?.value || 'active')

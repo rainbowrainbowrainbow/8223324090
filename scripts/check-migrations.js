@@ -86,8 +86,8 @@ const RESERVED_MIGRATIONS = new Map([
     [506, '506_repair_tasks.sql'],
     [507, '507_depremium_source.sql']
 ]);
-// 541-565 belong to the parallel packages of 30-31 December 2026 (graduation, fractional money, AI agents, suppliers and others).
-for (let number = 541; number <= 565; number += 1) PACKAGE2_RESERVED_GAPS.add(number);
+// 541-565 and 567 belong to the parallel packages of 30-31 December 2026 (graduation, fractional money, AI agents, suppliers and others).
+for (let number = 541; number <= 567; number += 1) if (number !== 566) PACKAGE2_RESERVED_GAPS.add(number);
 const VERBOSE = process.argv.includes('--verbose');
 
 function rel(file) {

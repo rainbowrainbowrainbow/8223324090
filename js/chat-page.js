@@ -566,16 +566,16 @@
 
 
     // Six cells per WebP strip. A content hash in each URL keeps immutable caches valid.
-    // The first three strips cover quick reactions, the first six cover the opening panel.
+    // The first four strips cover quick reactions, the first six cover the opening panel.
     var EMOJI_SHEETS = [
-        ['b328d2882c4e', '👍 ❤️ 😂 🔥 👀 ✅'],
-        ['331d0f3f0b3a', '👎 😏 😒 😬 👏 🎉'],
-        ['aed5faeda56b', '🫡 🚀 🪄 🏆 ☕ 🙏'],
-        ['8bd2f77808b0', '🥵 🤔 🥹 🫶 👋 🎧'],
+        ['dac52ed4bf94', '👍 👎 ❤️ 😂 🙂 🙏'],
+        ['7c40f0f96d4d', '😮 😢 🤝 🎉 ✅ 🔥'],
+        ['df2b679d0e47', '👀 😏 😒 😬 👏 🫡'],
+        ['34dc8e202af8', '🚀 🪄 🏆 ☕ 👋 🎧'],
         ['ee1935a23f65', '😎 😘 😴 🧐 😱 😡'],
-        ['18b1022dbfde', '😍 😮‍💨 😀 🐶 🍎 ⚽'],
+        ['6e2ea7459a31', '😍 😮‍💨 🥵 🤔 🥹 🫶'],
         ['d92b685901de', '🎂 🎤 ⏰ 💡 🕔 😃'],
-        ['32b34dde8d01', '😄 😁 😆 😅 🤣 🙂'],
+        ['942990413153', '😄 😁 😆 😅 🤣 ⚽'],
         ['ea24c58f4dcc', '🙃 😉 😊 😇 🥰 🤩'],
         ['613c2084759b', '😗 😚 😙 😋 😛 😜'],
         ['6012dcc8dd96', '🤪 😝 🤑 🤗 🤭 🤫'],
@@ -583,15 +583,15 @@
         ['8369f9fced0d', '😌 😔 😪 🤤 😷 🤒'],
         ['445e04e60acf', '🤕 🤢 🤮 🤧 🥶 🥴'],
         ['82b0e07b5820', '😵 🤯 🤠 🥳 🤓 😕'],
-        ['3e0b00c7bd5d', '😟 🙁 ☹️ 😮 😯 😲'],
+        ['14459277c845', '😟 🙁 ☹️ 🍎 😯 😲'],
         ['a6f987b6f552', '😳 🥺 😦 😧 😨 😰'],
-        ['b184a14f93c7', '😥 😢 😭 😖 😣 😞'],
+        ['2c850c095adb', '😥 😀 😭 😖 😣 😞'],
         ['27630f447b7a', '😓 😩 😫 🥱 😤 😠'],
         ['cb5e9ba13fb7', '🤬 😈 👿 💀 ☠️ 💩'],
         ['8cc10d319fd6', '🤡 👹 👺 👻 👽 👾'],
         ['fd4587c3485d', '🤖 🫠 🫣 🥲 🫢 🫥'],
         ['e5518b2a4938', '🫨 🥸 😵‍💫 🙄 👊 ✊'],
-        ['9495826b7d0c', '🤛 🤜 🙌 👐 🤲 🤝'],
+        ['a7bf87de4a38', '🤛 🤜 🙌 👐 🤲 🐶'],
         ['f8f8f01a40d0', '✍️ 💅 🤳 💪 🦾 🦿'],
         ['f053e35c00c6', '👈 👉 ☝️ 👆 🖕 👇'],
         ['8af995385510', '✌️ 🤞 🖖 🤘 🤙 🖐️'],
@@ -639,9 +639,12 @@
         '😎': 'Круто', '😘': 'Цьом', '😴': 'На паузі', '🧐': 'Перевіряю',
         '😱': 'Я в шоці', '😡': 'Злюся', '😍': 'В захваті', '😮‍💨': 'Видихнули'
     };
-    var QUICK_REACTIONS = '👍 ❤️ 😂 🔥 👀 ✅ 👎 😏 😒 😬 👏 🎉 🫡 🚀 🪄 🏆 ☕ 🙏'.split(' ');
+    var QUICK_REACTIONS = '👍 👎 ❤️ 😂 🙂 🙏 😮 😢 🤝 🎉 ✅ 🔥 👀 😏 😒 😬 👏 🫡 🚀 🪄 🏆 ☕'.split(' ');
     // One row above the message on a long press; the last button opens all of them.
-    var ROW_REACTIONS = '👍 ❤️ 😂 🔥 👏 🙏'.split(' ');
+    var ROW_REACTIONS = QUICK_REACTIONS.slice(0, 6);
+    var REACTION_LABELS = Object.assign({}, FEATURED_EMOJI, {
+        '🙂': 'Усмішка', '😮': 'Здивування', '😢': 'Сум', '🤝': 'Домовились', '❤': 'Люблю (текстове серце)'
+    });
     var _emojiCells = new Map();
     var _emojiRequests = new Set();
     EMOJI_SHEETS.forEach(function (row, sheet) {
@@ -679,8 +682,8 @@
 
     function _emojiButton(btn, emoji, label, observer) {
         btn.type = 'button';
-        btn.setAttribute('aria-label', label || FEATURED_EMOJI[emoji] || emoji);
-        if (FEATURED_EMOJI[emoji]) btn.title = label || FEATURED_EMOJI[emoji];
+        btn.setAttribute('aria-label', label || REACTION_LABELS[emoji] || emoji);
+        if (REACTION_LABELS[emoji]) btn.title = label || REACTION_LABELS[emoji];
         btn.innerHTML = _emojiHtml(emoji, observer && btn);
         if (observer && btn.dataset.emojiSheet) observer.observe(btn);
     }
@@ -2345,10 +2348,20 @@
 
     // Picked, dropped or pasted: one way into the composer, with the same size limit.
     // Several photos make an album, and photos join the photos that are already there.
-    function _composerAttach(files) {
+    async function _composerAttach(files) {
         var picked = ChatAlbum.pick(_pendingFile, files, _uploadTooBigMessage);
         if (picked.notes.length) showNotification(picked.notes.join(' '), 'error');
         if (picked.pending === _pendingFile) return false;
+        // An additional photo keeps the first selection. A different kind would replace it.
+        var first = ChatAlbum.filesOf(_pendingFile)[0];
+        if (ChatAlbum.isPhoto(first) && ChatAlbum.filesOf(picked.pending)[0] !== first) {
+            var channel = _currentChannel;
+            var previewToken = _filePreviewToken;
+            var replace = await confirmModal('Замінити вибрані фото іншим файлом?', {
+                okText: 'Замінити', cancelText: 'Залишити фото', safeDefault: true, initialFocus: '.confirm-cancel'
+            });
+            if (!replace || _currentChannel !== channel || _filePreviewToken !== previewToken) return false;
+        }
         _composerShowFile(picked.pending);
         _composerSaveSoon();
         return true;
@@ -2380,7 +2393,7 @@
         return new File([file], 'Знімок екрана ' + stamp + '.' + ext, { type: file.type });
     }
 
-    document.addEventListener('paste', function (e) {
+    document.addEventListener('paste', async function (e) {
         var input = document.getElementById('chatInput');
         var target = e.target;
         // Another field (search, a dialog, a thread) keeps its own paste.
@@ -2389,7 +2402,7 @@
         var files = _pastedFiles(e.clipboardData);
         if (!files.length) return;
         e.preventDefault();
-        if (_composerAttach(files)) input.focus();
+        if (await _composerAttach(files)) input.focus();
     });
     if (_filePreviewClose) {
         _filePreviewClose.addEventListener('click', function () {
@@ -2506,6 +2519,68 @@
             '. Можна до ' + Math.round(limit / (1024 * 1024)) + ' МБ.';
     }
 
+    // Some pickers omit the PNG type. Only infer it from the saved bytes, never the name alone.
+    async function _copyChatFile(source) {
+        var bytes = await _readFileBytes(source);
+        var type = source.type || '';
+        if (!type && /\.png$/i.test(source.name)) {
+            var invalid = new Error('Не вдалося перевірити PNG. Вибери інше зображення.');
+            var view = new DataView(bytes);
+            if (view.byteLength < 57 || view.byteLength > CHAT_UPLOAD_MAX_BYTES ||
+                view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a ||
+                view.getUint32(8) !== 13 || view.getUint32(12) !== 0x49484452) throw invalid;
+            var width = view.getUint32(16);
+            var height = view.getUint32(20);
+            // Bound decoded memory for the inference path. Require a complete, single PNG.
+            if (!width || !height || width > 16384 || height > 16384 || width * height > 16777216 ||
+                view.getUint32(bytes.byteLength - 12) !== 0 || view.getUint32(bytes.byteLength - 8) !== 0x49454e44 ||
+                view.getUint32(bytes.byteLength - 4) !== 0xae426082) throw invalid;
+            // Browsers can render PNGs with damaged ancillary chunks. Validate their CRCs too.
+            var crcTable = new Uint32Array(256);
+            for (var index = 0; index < 256; index++) {
+                var value = index;
+                for (var bit = 0; bit < 8; bit++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
+                crcTable[index] = value;
+            }
+            var hasData = false;
+            for (var pos = 8; pos < bytes.byteLength;) {
+                if (pos + 12 > bytes.byteLength) throw invalid;
+                var end = pos + 12 + view.getUint32(pos);
+                var chunk = view.getUint32(pos + 4);
+                if (end > bytes.byteLength || (chunk === 0x49454e44) !== (end === bytes.byteLength)) throw invalid;
+                var crc = 0xffffffff;
+                for (var at = pos + 4; at < end - 4; at++) crc = (crc >>> 8) ^ crcTable[(crc ^ view.getUint8(at)) & 255];
+                if ((~crc >>> 0) !== view.getUint32(end - 4)) throw invalid;
+                if (chunk === 0x49444154 && end > pos + 12) hasData = true;
+                pos = end;
+            }
+            if (!hasData) throw invalid;
+            var bitmap;
+            try {
+                bitmap = await createImageBitmap(new Blob([bytes]), { imageOrientation: 'none' });
+                if (bitmap.width !== width || bitmap.height !== height) throw invalid;
+                type = 'image/png';
+            } catch (_) {
+                throw invalid;
+            } finally {
+                if (bitmap) bitmap.close();
+            }
+        }
+        return new File([bytes], source.name || 'file', { type: type });
+    }
+
+    function _mediaError(channelId, message) {
+        if (!_currentChannel || String(channelId) !== String(_currentChannel.id) || typeof showNotification !== 'function') return;
+        var notice = showNotification(message, 'error', { eventKey: 'media-' + channelId + '-' + message });
+        if (notice && notice.dataset) notice.dataset.mediaChannel = String(channelId);
+    }
+
+    window.addEventListener('chat:channel-selected', function () {
+        document.querySelectorAll('[data-media-channel]').forEach(function (notice) {
+            if (!_currentChannel || notice.dataset.mediaChannel !== String(_currentChannel.id)) notice.remove();
+        });
+    });
+
     // Files, photos, voice notes and uploaded GIFs go through the same outbox as text:
     // the file is saved before the composer is cleared and a failed upload keeps it.
     // The chat, the file, the text and the quote are fixed here, before anything asynchronous.
@@ -2517,7 +2592,7 @@
         var reply = opts.replyTo !== undefined ? opts.replyTo : _replyTo;
         var tooBig = file.album ? '' : _uploadTooBigMessage(file); // photos of an album were checked one by one
         if (tooBig) {
-            showNotification(tooBig, 'error');
+            _mediaError(channel.id, tooBig);
             return;
         }
         var input = document.getElementById('chatInput');
@@ -2530,6 +2605,7 @@
         if (reply && reply.quote) fields.replyQuote = reply.quote;
         var clientMessageId = _newClientMessageId(opts.prefix || (file.album ? 'album' : 'file'));
 
+        var uploadEpoch = _chatContextEpoch;
         _queueingFiles.push(file);
         try {
             // Keep the bytes, not a link to the picked file: a phone may drop that file
@@ -2538,9 +2614,11 @@
             var sources = ChatAlbum.filesOf(file);
             for (var i = 0; i < sources.length; i++) {
                 try {
-                    kept.push(new File([await _readFileBytes(sources[i])], sources[i].name || 'file', { type: sources[i].type || '' }));
+                    kept.push(await _copyChatFile(sources[i]));
+                    if (uploadEpoch !== _chatContextEpoch) return;
                 } catch (err) {
-                    showNotification((file.album ? '«' + sources[i].name + '»: ' : '') + err.message, 'error');
+                    if (uploadEpoch !== _chatContextEpoch) return;
+                    _mediaError(channel.id, (file.album ? '«' + sources[i].name + '»: ' : '') + err.message);
                     return;
                 }
             }
@@ -2552,7 +2630,7 @@
                 preview: Object.assign({
                     content: opts.previewText || caption || ((file.album ? '📷 ' : '📎 ') + (file.name || 'Файл'))
                 }, _replyPreview(reply))
-            }, file.album ? { kind: 'album', files: kept } : { kind: 'upload', file: kept[0], fileType: file.type || '' }));
+            }, file.album ? { kind: 'album', files: kept } : { kind: 'upload', file: kept[0], fileType: kept[0].type }));
         } finally {
             _queueingFiles.splice(_queueingFiles.indexOf(file), 1);
         }
@@ -2563,6 +2641,7 @@
     }
 
     var UPLOAD_ERROR_TEXTS = {
+        'File extension and MIME type do not match': 'Тип файлу не відповідає розширенню.',
         'Unsupported file type': 'Такий тип файлу не підтримується',
         'Empty upload': 'Файл порожній. Вибери інший.',
         'Not a member of this channel': 'У цей чат ти більше не можеш писати.',
@@ -7704,7 +7783,8 @@
             var count = groups[emoji].length;
             var isOwn = groups[emoji].some(function (r) { return String(r.userId) === _currentUserId; });
             var names = groups[emoji].map(function (r) { return _person({ id: r.userId, username: r.username }).name; }).join(', ');
-            html += '<button class="chat-reaction-chip' + (isOwn ? ' own' : '') + '" data-emoji="' + _esc(emoji) + '" title="' + _esc(names) + '">' +
+            var action = (isOwn ? 'Зняти реакцію ' : 'Додати реакцію ') + (REACTION_LABELS[emoji] || emoji) + ', ' + count;
+            html += '<button type="button" aria-pressed="' + isOwn + '" aria-label="' + _esc(action) + '" class="chat-reaction-chip' + (isOwn ? ' own' : '') + '" data-emoji="' + _esc(emoji) + '" title="' + _esc(names) + '">' +
                 _emojiHtml(emoji) + ' <span class="chat-reaction-count">' + count + '</span></button>';
         }
         html += '</div>';
@@ -8457,10 +8537,22 @@
         picker.className = 'chat-emoji-picker';
         picker.setAttribute('role', 'group');
         picker.setAttribute('aria-label', 'Реакції');
+        var own = new Set(Array.from(message.querySelectorAll('.chat-reaction-chip.own'), function (chip) {
+            return chip.dataset.emoji;
+        }));
+        picker.addEventListener('keydown', function (event) {
+            var step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -6, ArrowDown: 6 }[event.key];
+            if (!step) return;
+            event.preventDefault();
+            event.stopPropagation();
+            var next = picker.children[Array.prototype.indexOf.call(picker.children, event.target) + step];
+            if (next) next.focus();
+        });
         QUICK_REACTIONS.forEach(function (emoji) {
             var btn = document.createElement('button');
             btn.className = 'chat-emoji-btn';
             _emojiButton(btn, emoji);
+            btn.setAttribute('aria-pressed', String(own.has(emoji)));
             btn.addEventListener('click', function () {
                 _toggleReaction(msg.id, emoji);
                 _closeMessageSurface(true);
@@ -11470,7 +11562,8 @@
             _discardOutboxEntry(clientMessageId);
             _playSoundAlways('error');
             if (message && typeof showNotification === 'function') {
-                showNotification(_isFileEntry(entry) ? _uploadErrorMessage(err) : message, 'error');
+                if (_isFileEntry(entry)) _mediaError(entry.channelId, _uploadErrorMessage(err));
+                else showNotification(message, 'error');
             }
             return;
         }
@@ -11478,6 +11571,7 @@
         if (kind === 'blocked') {
             store.update(clientMessageId, { state: 'blocked', lastError: message }).then(_paintOutboxEntry);
             _playSoundAlways('error');
+            if (_isFileEntry(entry) && (!_currentChannel || String(entry.channelId) !== String(_currentChannel.id))) return;
             if (message) _appendSystemMessage(message);
             _checkAndShowMuteOverlay();
             return;
@@ -11511,7 +11605,8 @@
         });
         if (firstFailure) _playSoundAlways('error');
         if (kind === 'rejected' && message && typeof showNotification === 'function') {
-            showNotification(_isFileEntry(entry) ? _uploadErrorMessage(err) : message, 'error');
+            if (_isFileEntry(entry)) _mediaError(entry.channelId, _uploadErrorMessage(err));
+            else showNotification(message, 'error');
         }
     }
 

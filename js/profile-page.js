@@ -3364,6 +3364,7 @@ function renderCabinetCompletionPulse() {
                 <h3><span aria-hidden="true">✓</span> Виконано сьогодні</h3>
                 <b class="park-completion-count">${formatCabinetExactCount(metrics.parentTasks)}</b>
             </div>
+            <button type="button" class="park-group-return" data-park-jump="today">↑ До задач на сьогодні</button>
             <a href="/profile?tab=salary" class="profile-task-kpi-link">Виконання задач</a>
             ${renderCabinetCompletionTabs()}
             ${renderCabinetCompletionDetails()}
@@ -5514,6 +5515,9 @@ function syncCabinetTaskPeriod(form) {
     // A list refresh can replace the composer while a save finishes; a detached
     // form has no labels in WebKit and nothing to sync.
     if (!mode || !start || !end || !form.isConnected) return;
+    // Clarify the native date in Ukrainian without changing its value or locale.
+    const displayDate = form.querySelector('#parkStartLabel');
+    if (displayDate) displayDate.textContent = start.value ? start.value.split('-').reverse().join('.') : '';
     const allowed = !cabinetCreateContext && !cabinetAssignmentPickers.get(form)?.shiftAssignment;
     mode.querySelector('option[value="period"]').disabled = !allowed;
     if (!allowed && mode.value === 'period') mode.value = 'scheduled';
@@ -5580,7 +5584,8 @@ function renderCabinetTaskComposer(options = {}) {
                 <div class="cabinet-task-create-date">
                     <label for="cabinetTaskDate">
                         <span>Термін</span>
-                        <input id="cabinetTaskDate" name="date" type="date" value="${escapeHtml(dateValue)}">
+                        <input id="cabinetTaskDate" name="date" type="date" value="${escapeHtml(dateValue)}"${simple ? ' aria-describedby="parkStartLabel"' : ''}>
+                        ${simple ? '<small id="parkStartLabel" class="park-date-label" aria-live="polite"></small>' : ''}
                     </label>
                     <label for="cabinetDueMode">
                         <span>Тип терміну</span>

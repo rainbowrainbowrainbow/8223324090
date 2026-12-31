@@ -107,19 +107,19 @@
                 <div class="cert-page-toolbar">
                     <div class="cert-page-filters">
                         <label>
+                            <span>Пошук</span>
+                            <input type="search" id="certPageSearch" placeholder="Код, отримувач, тип або подія">
+                        </label>
+                        <label>
                             <span>Статус</span>
                             <select id="certPageStatus">
-                                <option value="">Всі</option>
+                                <option value="">Усі статуси</option>
                                 <option value="active">Активні</option>
                                 <option value="used">Використані</option>
                                 <option value="expired">Прострочені</option>
                                 <option value="revoked">Анульовані</option>
                                 <option value="blocked">Заблоковані</option>
                             </select>
-                        </label>
-                        <label>
-                            <span>Пошук</span>
-                            <input type="search" id="certPageSearch" placeholder="Код, ПІБ, тип, подія...">
                         </label>
                     </div>
                     <div class="cert-page-toolbar-actions">
@@ -137,7 +137,7 @@
                     <form id="certificatePageForm" class="cert-form-card">
                         <div class="form-grid">
                             <label class="form-field">
-                                <span>Режим відображення</span>
+                                <span>Як вказати отримувача</span>
                                 <select id="certPageDisplayMode">
                                     <option value="fio">ПІБ (прізвище та ім'я)</option>
                                     <option value="number">Номер або ідентифікатор</option>
@@ -162,10 +162,10 @@
                                 <input type="text" id="certPageTypeText" value="на одноразовий вхід" maxlength="200">
                             </label>
                             <div class="form-field">
-                                <span>Дійсний до</span>
-                                <strong id="certPageValidUntilDisplay" class="cert-date-display"></strong>
-                                <input type="hidden" id="certPageValidUntil">
-                                <small class="form-hint">Автоматично: сьогодні + 45 днів</small>
+                                <label for="certPageValidUntil">Дійсний до включно (Київ)</label>
+                                <input type="date" id="certPageValidUntil" required max="9999-12-31" aria-describedby="certPageValidUntilDisplay">
+                                <button type="button" class="cert-reset" data-date-reset="certPageValidUntil" hidden>Повернути +45 днів</button>
+                                <small class="form-hint" id="certPageValidUntilDisplay">Стандартно +45 днів. Можна змінити для цього сертифіката.</small>
                             </div>
                             <label class="form-field form-field-wide">
                                 <span>Примітка</span>
@@ -178,6 +178,16 @@
                             <button type="submit" class="btn-page-primary" id="certPageSubmitBtn">Видати сертифікат або абонемент</button>
                         </div>
                     </form>
+                    <aside id="certDraft" class="cert-result-card hidden" aria-label="Попередній перегляд">
+                        <h2>Попередній перегляд</h2>
+                        <div class="cert-sample">
+                            <small>ЗРАЗОК · НЕ ДЛЯ ВХОДУ</small>
+                            <strong id="certSampleName"></strong>
+                            <span id="certSampleType"></span>
+                            <span id="certSampleDate"></span>
+                        </div>
+                        <p>Код і QR з’являться після видачі. Тоді можна відкрити або зберегти зображення.</p>
+                    </aside>
                     <aside id="certCreateResult" class="cert-result-card" aria-live="polite">
                         <span class="cert-result-kicker">Після видачі</span>
                         <h3>Сертифікат з'явиться тут</h3>
@@ -209,10 +219,10 @@
                                 <small class="form-hint">Назва допоможе відрізнити цей пакет.</small>
                             </label>
                             <div class="form-field">
-                                <span>Дійсний до</span>
-                                <strong id="certPageBatchValidUntilDisplay" class="cert-date-display"></strong>
-                                <input type="hidden" id="certPageBatchValidUntil">
-                                <small class="form-hint">Автоматично: сьогодні + 45 днів</small>
+                                <label for="certPageBatchValidUntil">Дійсний до включно (Київ)</label>
+                                <input type="date" id="certPageBatchValidUntil" required max="9999-12-31" aria-describedby="certPageBatchValidUntilDisplay">
+                                <button type="button" class="cert-reset" data-date-reset="certPageBatchValidUntil" hidden>Повернути +45 днів</button>
+                                <small class="form-hint" id="certPageBatchValidUntilDisplay">Стандартно +45 днів. Можна змінити для всього пакета.</small>
                             </div>
                         </div>
                         <input type="hidden" id="certPageBatchSeason" value="winter">
@@ -220,11 +230,18 @@
                             <span class="cert-batch-print-label"><input type="checkbox" id="certBatchPrintQr" aria-describedby="certBatchPrintHint"> Надрукувати QR через Windows</span>
                             <small class="form-hint" id="certBatchPrintHint">Пакет потрапить у чергу підключеного пульта. До чотирьох QR на етикетці.</small>
                         </label>
+                        <p id="certBatchInline" class="form-hint" aria-live="polite"></p>
                         <div class="cert-form-actions">
                             <a class="btn-page-secondary" href="/certificates">Назад до сертифікатів</a>
-                            <button type="submit" class="btn-page-primary" id="certBatchPageSubmitBtn">Згенерувати пакет</button>
+                            <button type="submit" class="btn-page-primary" id="certBatchPageSubmitBtn">Перейти до підтвердження</button>
                         </div>
                     </form>
+                    <aside id="certBatchDraft" class="cert-result-card hidden" aria-label="Підсумок пакета">
+                        <span class="cert-result-kicker">Перед видачею</span>
+                        <h2 id="certBatchSummary"></h2>
+                        <p id="certBatchExpiry"></p>
+                        <p id="certBatchDelivery"></p>
+                    </aside>
                     <p id="certBatchPrintStatus" role="status" class="form-hint hidden"></p>
                     <aside id="certBatchResult" class="cert-result-card hidden" aria-live="polite">
                         <span class="cert-result-kicker">Згенеровані коди</span>

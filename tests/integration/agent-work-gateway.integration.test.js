@@ -297,11 +297,13 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
     await t.test('a section closed for a person is closed for the agent of that person', async () => {
         const { legacyBusinessSurfaceAccess } = require('../../services/legacyBusinessSurface');
         const { loadPerson } = require('../../services/agentWork/people');
+        // The art director buys, a manager does not: docs/access-decisions/ACCESS-2026-12-31-procurement-roles.md
+        const buyer = people.artDirector;
         const stock = await f.addStock('Бахіли', 100);
         await f.addPurchase(stock, 40, { plannedDate: '2031-01-01' });
-        const agent = await newAgent(people.manager, { roleKey: 'procurement' });
-        const open = async () => legacyBusinessSurfaceAccess({ user: await loadPerson(db, people.manager.id, PARK), method: 'GET', path: '/', query: { businessContext: PARK }, headers: {}, body: {} }, 'contractors_procurement').available;
-        const ask = async () => { await give(people.manager, agent); return (await attempt([['procurement.open_items', { stockItemId: stock.id, name: stock.name }], ['stock.snapshot', { stockItemId: stock.id }]])); };
+        const agent = await newAgent(buyer, { roleKey: 'procurement' });
+        const open = async () => legacyBusinessSurfaceAccess({ user: await loadPerson(db, buyer.id, PARK), method: 'GET', path: '/', query: { businessContext: PARK }, headers: {}, body: {} }, 'contractors_procurement').available;
+        const ask = async () => { await give(buyer, agent); return (await attempt([['procurement.open_items', { stockItemId: stock.id, name: stock.name }], ['stock.snapshot', { stockItemId: stock.id }]])); };
         // Whether the page «Закупівлі» is open for the Park is decided by the section of suppliers; the agent always sees the same as the person.
         const [asPerson, asAgent] = [await open(), await ask()];
         assert.deepEqual(codes(asAgent), [asPerson ? 'ok' : 'owner_no_access', 'ok'], 'a closed page is a refusal and not a number');

@@ -431,8 +431,8 @@ test('work of agents by a schedule', { skip: !enabled }, async t => {
         };
         const rule = await plan(people.otherManager, agent);
         assert.deepEqual(await run(rule, MON), ['ok', 'ok']);
-        // An art director still creates tasks, but does not open the warehouse. The schedule was made by a manager.
-        await f.setRole(people.otherManager, 'art_director');
+        // A marketer still creates tasks, but does not open the warehouse. The schedule was made by a manager.
+        await f.setRole(people.otherManager, 'marketer');
         assert.deepEqual(await run(rule, TUE), ['ok', 'initiator_no_right']);
         await f.setRole(people.otherManager, 'manager');
     });

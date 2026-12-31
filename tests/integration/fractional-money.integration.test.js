@@ -355,6 +355,21 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         assert.deepEqual(await rows(`SELECT DISTINCT state FROM promotion_uses WHERE reference = $1`, [id]), [{ state: 'cancelled' }]);
     });
 
+    await t.test('an exact discount that was given stays when its code ends, also in an offer that kept only the amount', async () => {
+        const id = await book('P101', { promoCode: 'HALF125', promoExpectedPrice: 88.38, customerId: null });
+        const rule = change => pool.query(`UPDATE discount_codes SET ${change} WHERE code = 'HALF125'`);
+        await rule('value = 5, valid_until = CURRENT_DATE - 1');
+        await pool.query("UPDATE products SET price = 120 WHERE id = 'P101'");
+        for (const offer of ["extra_data->'promotion'", "(extra_data->'promotion') - 'terms'"]) {
+            await pool.query(`UPDATE bookings SET extra_data = jsonb_set(extra_data, '{promotion}', ${offer}) WHERE id = $1`, [id]);
+            await call('PUT', '/api/bookings/' + id, { notes: 'Лише нотатка' });
+            const saved = await stored(id);
+            assert.deepEqual([saved.price, saved.original_price, saved.discount_amount, saved.promotion.roundingPolicy], ['88.38', '101', '12.62', POLICY]);
+        }
+        await rule('value = 12.5, valid_until = NULL');
+        await pool.query("UPDATE products SET price = 101 WHERE id = 'P101'");
+    });
+
     const halfPrice = { promoCode: 'HALF125', promoExpectedPrice: 88.38 };
     const bookToday = async (fields = halfPrice) => { const id = await book('P101', fields); await moveToToday(id); return id; };
 

@@ -61,6 +61,34 @@ function checkApply(user) {
     if (!canUseAction(user, 'promos.apply')) fail('forbidden', 'Немає права застосовувати промокоди.', 403);
 }
 
+// The code of a discount that a booking already has. Its end, a pause or another name do not take the discount away.
+async function loadHeldRule(client, context, ruleId, lock) {
+    if (lock) await client.query('SELECT id FROM discount_codes WHERE business_context=$1 AND id=$2 FOR UPDATE', [context,ruleId]);
+    const { rows: [rule] } = await client.query('SELECT * FROM promotion_rules WHERE business_context=$1 AND rule_id=$2', [context,ruleId]);
+    return rule;
+}
+
+// What was promised with the discount. An older offer kept only the amount: today's rule explains it when it gives the
+// same amount, otherwise its share of the price does.
+function heldTerms(previous, rule, percentOff, exact) {
+    if (previous.terms) return { type: previous.terms.type, value: previous.terms.discount, min_order: previous.terms.minAmount };
+    const base = money(previous.eligiblePrice), given = money(previous.discountAmount);
+    if (rule.type==='fixed') return previous.capped ? {} : { value: previous.discountAmount };
+    return percentOff(rule.value, base, base)===given ? {}
+        : { value: exact ? Math.round(given / base * 10000) / 100 : given / base * 100 };
+}
+
+// The last claim of a booking on a discount: a draft or a cancelled booking has given it back. Only the server writes
+// these rows and the code of a booking, so they prove what was given. The JSON of a booking alone does not.
+async function givenOffer(client, context, bookingId, previous, code) {
+    const { rows: [row] } = await client.query(`SELECT b.discount_code_id,u.customer_id,u.rule_id,u.offer,u.state IN ('reserved','paid') AS active
+        FROM bookings b LEFT JOIN LATERAL (SELECT * FROM promotion_uses WHERE business_context=$1 AND kind='booking'
+            AND reference=b.id ORDER BY id DESC LIMIT 1) u ON TRUE
+        WHERE b.id=$2 AND COALESCE(b.business_context,'event_genix')=$1`, [context,String(bookingId)]);
+    const proven = code ? Number(row?.discount_code_id)===Number(previous.ruleId) : row?.offer?.source==='loyalty';
+    return { use: row, held: !proven ? null : code ? previous : row.offer };
+}
+
 async function loadRule(client, context, code, lock) {
     if (lock) {
         // Serialize claimants on the code, then read the count in a new statement.
@@ -95,11 +123,23 @@ async function verifyLimits(client, rule, customerId, reference) {
 async function selectPromotion(client, options) {
     const { businessContext, customerId, lines, bookingId, lock = false, catalog = false, previous } = options;
     const code = cleanCode(options.code);
-    const rule = code ? await loadRule(client, businessContext, code, lock) : null;
-    const { capPercent, exactDiscounts } = await loadSettings(client, businessContext);
+    // A discount that was given stays: with its code, or as the loyalty of the same client.
+    let { held, use } = previous && cleanCode(previous.code)===code && (code ? previous.ruleId : previous.source==='loyalty')
+        ? await givenOffer(client, businessContext, bookingId, previous, code) : { held: null, use: null };
+    const sameCustomer = Number(customerId || 0)===Number(use?.customer_id ?? 0);
+    if (!code && !sameCustomer) held = null;
+    let rule = null;
+    if (code) rule = held ? await loadHeldRule(client, businessContext, held.ruleId, lock) : await loadRule(client, businessContext, code, lock);
+    const settings = await loadSettings(client, businessContext);
+    const capPercent = held?.capPercent || settings.capPercent;
+    const quantum = options.quantum || 100;
+    const clamp = (raw, base) => Math.min(Math.round(raw / quantum) * quantum, Math.floor(base * capPercent / (100 * quantum)) * quantum);
     // A booking keeps the rounding it was priced with, whatever the switch says today.
-    const exact = rule?.type === 'percent'
-        && (previous && cleanCode(previous.code) === code ? previous.roundingPolicy === EXACT_POLICY : exactDiscounts === true);
+    const exactPercent = previous && cleanCode(previous.code)===code ? previous.roundingPolicy === EXACT_POLICY : settings.exactDiscounts === true;
+    const appliedBps = value => Math.min(percentBps(value), capPercent * 100);
+    const percentOff = (value, whole, base) => exactPercent ? whole - payableAfterPercent(whole, base, appliedBps(value)) : clamp(base * Number(value) / 100, base);
+    if (rule && held) rule = { ...rule, ...heldTerms(held, rule, percentOff, exactPercent) };
+    const exact = rule?.type === 'percent' && exactPercent;
     let customer;
     if (customerId) {
         if (!Number.isSafeInteger(Number(customerId)) || Number(customerId)<1) fail('customer', 'Оберіть клієнта зі списку.');
@@ -109,22 +149,18 @@ async function selectPromotion(client, options) {
         customer = rows[0];
         if (!customer) fail('customer', 'Клієнта не знайдено для цього бізнесу.');
     }
-    const loyaltyPercent = Math.max(0,Number(customer?.discount_percent) || 0);
+    const loyaltyPercent = Math.max(0,Number(held && sameCustomer ? held.loyaltyPercent : customer?.discount_percent) || 0);
     const ruleGroup = group(rule?.category);
     const applicable = lines.map(line => line.eligible > 0 &&
-        (!ruleGroup || ruleGroup==='all' || group(line.category)===ruleGroup || (ruleGroup==='catalog' && catalog)));
+        (!ruleGroup || ruleGroup==='all' || (held && group(line.category)===group(held.category)) || group(line.category)===ruleGroup || (ruleGroup==='catalog' && catalog)));
     const subtotal = lines.reduce((sum,line,i) => sum+(applicable[i] ? line.eligible : 0),0);
     const eligible = lines.reduce((sum,line) => sum+line.eligible,0);
     const gross = lines.reduce((sum,line) => sum+line.amount,0);
     if (rule && !subtotal) fail('category', 'Код не діє на обрані послуги. Пільгові квитки не беруть участі.');
-    if (rule && subtotal < money(rule.min_order || 0)) fail('minimum', 'Мінімум для відповідних послуг — ' + rule.min_order + ' ₴.');
-    if (rule) await verifyLimits(client, rule, customerId, bookingId);
-    const quantum = options.quantum || 100;
-    const clamp = (raw, base) => Math.min(Math.round(raw / quantum) * quantum, Math.floor(base * capPercent / (100 * quantum)) * quantum);
-    const bps = exact ? percentBps(rule.value) : 0;
-    const appliedBps = Math.min(bps, capPercent * 100);
+    if (rule && subtotal < money(rule.min_order || 0) && !(held && subtotal >= money(held.eligiblePrice))) fail('minimum', 'Мінімум для відповідних послуг — ' + rule.min_order + ' ₴.');
+    if (rule && !(held && use?.active && sameCustomer)) await verifyLimits(client, rule, customerId, bookingId);
     const desired = rule ? rule.type==='fixed' ? money(rule.value) : subtotal * Number(rule.value) / 100 : 0;
-    const discount = exact ? gross - payableAfterPercent(gross, subtotal, appliedBps) : clamp(desired, subtotal);
+    const discount = exact ? percentOff(rule.value, gross, subtotal) : clamp(desired, subtotal);
     const loyalty = clamp(eligible * loyaltyPercent/100, eligible);
     const existing = options.existing || 0;
     const savings = Math.max(discount, loyalty, existing);
@@ -132,9 +168,10 @@ async function selectPromotion(client, options) {
     if (rule && !savings && !exact) fail('small','Сума надто мала для знижки в межах установленого обмеження.');
     const reason = {code:'Промокод застосовано.', loyalty:'Лояльність вигідніша. Промокод не списано.',
         catalog:'Вигідніше чинне правило каси. Промокод не списано.', none:'Знижок немає.'}[source];
-    const capped = source==='code' && exact ? bps > appliedBps
+    const capped = source==='code' && exact ? percentBps(rule.value) > appliedBps(rule.value)
         : (source==='code' ? desired : source==='loyalty' ? eligible*loyaltyPercent/100 : savings) > savings + quantum/2;
     return {
+        ...(source==='code' ? { terms: { type: rule.type, discount: Number(rule.value), minAmount: Number(rule.min_order) || 0 } } : {}),
         ...(source==='code' && exact ? { roundingPolicy: EXACT_POLICY } : {}),
         ruleId: source==='code' ? Number(rule.rule_id) : null,
         code: source==='code' ? code : '', source, reason: reason+(capped ? ' Застосовано межу '+capPercent+'%.' : ''),
@@ -147,7 +184,7 @@ async function selectPromotion(client, options) {
 async function quoteBooking(client, params, lock=false, previous=null) {
     const amount=money(params.originalPrice);
     const eligible=Math.min(amount,money(params.eligiblePrice ?? params.originalPrice));
-    if (!lock && params.bookingId && cleanCode(params.code)) {
+    if (!lock && params.bookingId) {
         // The preview of a saved booking must promise the same sum as its save.
         const { rows: [saved] } = await client.query(`SELECT extra_data->'promotion' AS offer FROM bookings
             WHERE id=$1 AND COALESCE(business_context,'event_genix')=$2`, [String(params.bookingId),params.businessContext]);

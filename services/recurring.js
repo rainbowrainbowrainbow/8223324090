@@ -20,6 +20,7 @@ const {
 } = require('./booking');
 const { processBookingAutomation } = require('./bookingAutomation');
 const { insertHistory } = require('./historyLog');
+const { sanitizeOffer } = require('./bookingPromotion');
 const { announceSeriesItem } = require('./bookingFirstConfirmation');
 const { syncBookingFinanceInTransaction } = require('./bookingFinanceSync');
 const { createLogger } = require('../utils/logger');
@@ -445,7 +446,7 @@ async function generateBookingsForTemplate(template, fromDate, toDate) {
                  template.client_pinata_service_price ?? null, template.client_pinata_service_note || null,
                  template.costume || null, template.room, template.notes, template.created_by || 'system',
                  null, bookingStatus, template.kids_count || null, template.group_name || null,
-                 template.extra_data ? JSON.stringify(template.extra_data) : null,
+                 templateExtraData(template),
                  template.id,
                  template.roomResourceId || template.room_resource_id || null]
             );
@@ -492,7 +493,7 @@ async function generateBookingsForTemplate(template, fromDate, toDate) {
                          template.client_pinata_service_price ?? null, template.client_pinata_service_note || null,
                          template.costume || null, template.room, template.notes, template.created_by || 'system',
                          mainId, bookingStatus, template.kids_count || null, template.group_name || null,
-                         template.extra_data ? JSON.stringify(template.extra_data) : null,
+                         templateExtraData(template),
                          template.id,
                          template.roomResourceId || template.room_resource_id || null]
                     );
@@ -684,6 +685,14 @@ function mapSkipRow(row) {
         notified: row.notified,
         createdAt: row.created_at
     };
+}
+
+// A booking of a series is a new one: it brings no discount and no agreed price from the request that made the template.
+function templateExtraData(template) {
+    if (!template.extra_data) return null;
+    const extra = structuredClone(template.extra_data);
+    sanitizeOffer(extra);
+    return JSON.stringify(extra);
 }
 
 module.exports = {

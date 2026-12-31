@@ -2889,7 +2889,7 @@ router.post('/ticket-quote', requireAction('edit_booking'), async (req, res) => 
         if (bookingId) {
             const result = await pool.query(
                 `SELECT id, business_context, date, room_resource_id, banquet_guests,
-                        banquet_adults, kids_count, extra_data, status, created_by,
+                        banquet_adults, kids_count, extra_data, status, created_by, created_at,
                         hosts, second_animator
                  FROM bookings
                  WHERE id = $1
@@ -4434,6 +4434,7 @@ router.post('/education-series', requireAction('create_booking'), async (req, re
     const confirmedHistoricalSeries = req.body.confirmedPastDate === main.date && main.date < today.date;
     for (const candidate of candidates) {
         candidate.businessContext = businessContext;
+        sanitizeOffer(ensureBookingExtraDataObject(candidate));
         if (applyBookingStatusForCreate(candidate) === 'invalid') {
             return res.status(400).json({ success: false, error: 'Invalid booking status' });
         }
@@ -6849,7 +6850,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         }
         b.customerId = updateCustomerId;
 
-        sanitizeOffer(ensureBookingExtraDataObject(b), oldBooking);
+        sanitizeOffer(ensureBookingExtraDataObject(b), oldBooking, b.programId);
         // A client-supplied pinata service is priced independently of the catalog.
         // Its normalized amount replaces any earlier base, even if it equals the previous gross.
         const pinataServicePriced = pinataFields.pinataMode === 'client' || (pinataFields.pinataMode === 'none'

@@ -30,14 +30,14 @@ async function run() {
     await db.query("UPDATE chat_channels SET name = '#Загальний' WHERE id = $1", [f.general.id]);
     const customerId = (await db.query('SELECT id FROM customers WHERE name = $1', [TEXTS.customer])).rows[0].id;
     const booking = await f.addBooking({ date: f.today, time: '16:00', room: 'Зал 1', line: String(people.animator.staffId), extra: {} });
-    await f.addBooking({ date: f.today, time: '18:00', room: 'Зал 2', program: 'Космічна пригода', extra: {} });
+    const other = await f.addBooking({ date: f.today, time: '18:00', room: 'Зал 2', program: 'Космічна пригода', extra: {} });
     const eventChat = await f.addEventChat(booking, f.actors);
     await db.query("UPDATE chat_channels SET name = 'Свято Соломії' WHERE id = $1", [eventChat]);
 
     const browser = await requirePlaywright().chromium.launch({ headless: true });
     const errors = [];
     const pages = [];
-    const open = async (actor, route, size, { dark = false } = {}) => {
+    const open = async (actor, route, size, { dark = false, block = '' } = {}) => {
         const context = await browser.newContext({ locale: 'uk-UA', timezoneId: 'Europe/Kyiv', viewport: size.viewport, hasTouch: size.mobile, isMobile: size.mobile, serviceWorkers: 'block', deviceScaleFactor: 2 });
         await context.addInitScript(({ token, user, isDark }) => {
             localStorage.setItem('pzp_token', token);
@@ -48,6 +48,7 @@ async function run() {
             localStorage.setItem('pzp_dark_mode', String(isDark));
         }, { token: actor.token, user: actor.user, isDark: dark });
         const page = await context.newPage();
+        if (block) await page.route(block, request => request.abort());
         pages.push([actor.role, page]);
         page.setDefaultTimeout(15000);
         page.on('pageerror', error => errors.push(`${actor.role} ${route}: ${error.message}`));
@@ -164,7 +165,46 @@ async function run() {
             assert.equal(await page.locator('#customerDetailModal').isVisible(), true, 'Escape closes the photo, not the customer');
         }
         pass('the card of a customer');
-        // <booking card>
+        // ---- The card of the booking: under the comment, and nothing for the others ----
+        const card = async (actor, id, size, options = {}) => {
+            const page = await open(actor, `/?date=${f.today}&open=booking-details&booking=${encodeURIComponent(id)}`, size, options);
+            await page.locator('#bookingDetails .booking-detail-row').first().waitFor();
+            return page;
+        };
+        const quiet = page => page.waitForLoadState('networkidle');
+        for (const size of [PHONE, DESKTOP]) {
+            const page = await card(people.manager, booking, size, { dark: size === DESKTOP });
+            const box = page.locator('#bookingDetails ' + BLOCK);
+            await box.getByText('Ось такий торт').waitFor();
+            await box.scrollIntoViewIfNeeded();
+            await box.locator('[data-note-photo][data-state="ready"]').waitFor();
+            await shot(page, '06-booking-' + size.name);
+            await fits(page, 'booking ' + size.name);
+            await press(box.locator('[data-note-photo]'), size);
+            await page.locator('.booking-chat-notes-viewer[open] img').waitFor();
+            await shot(page, '07-photo-' + size.name);
+            await page.keyboard.press('Escape');
+            assert.equal(await page.locator('#bookingDetails').isVisible(), true, 'Escape closes the photo, not the booking');
+            if (size !== DESKTOP) continue;
+            await press(box.locator('[data-note]', { hasText: 'Свічку' }).getByRole('button', { name: 'Прибрати' }), size);
+            await page.getByText('Прибрати це з бронювання?').waitFor();
+            await shot(page, '08-remove-' + size.name);
+            await page.getByRole('button', { name: 'Прибрати', exact: true }).last().click();
+            await box.getByText('Свічку').waitFor({ state: 'detached' });
+            assert.equal(await box.locator('[data-note]').count(), 1);
+        }
+        const empty = await card(people.manager, other, PHONE);
+        await quiet(empty);
+        assert.equal(await empty.locator(BLOCK).count(), 0, 'no notes, no block');
+        const animator = await card(people.animator, booking, PHONE);
+        await quiet(animator);
+        assert.equal(await animator.locator(BLOCK).count(), 0, 'without contacts there are no notes of others');
+        assert.doesNotMatch(await animator.locator('#bookingDetails').innerText(), /Ось такий торт/);
+        const broken = await card(people.manager, booking, PHONE, { block: '**/js/booking-chat-notes.js*' });
+        await quiet(broken);
+        assert.equal(await broken.locator('[data-booking-chat-notes]').count(), 0);
+        assert.match(await broken.locator('#bookingDetails').innerText(), /Статус:/, 'the card opens as before when the block does not load');
+        pass('the card of a booking');
         assert.deepEqual(errors, [], 'no errors on the pages');
     } catch (error) {
         for (const [index, [role, page]] of pages.entries()) if (!page.isClosed()) await shot(page, `FAIL-${index}-${role}`).catch(() => {});

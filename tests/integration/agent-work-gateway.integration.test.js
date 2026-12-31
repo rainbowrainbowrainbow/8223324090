@@ -72,7 +72,7 @@ test('the door between an agent and the CRM', { skip: !enabled }, async t => {
         assert.equal(await agents.hasAgentFor(db, await loadPerson(db, people.waiter.id, PARK), PARK), false, 'on, but there is nobody to give work to yet');
         const work = await give(people.manager, await newAgent(people.manager));
         assert.equal(await start(async () => report()), 1, 'the queue goes on without a saved row');
-        await decisions.decideWork(db, { ...who(people.manager), id: work.id, decision: 'accept' });
+        await decisions.decideWork(db, { ...who(people.manager), id: work.id, decision: 'accept', version: (await workRow(work.id)).version });
         assert.deepEqual(await dispatcher.checkAgentWork(db), { on: true });
         assert.equal((await one('SELECT COUNT(*)::int AS n FROM ai_agent_settings')).n, 0, 'nothing is written for a choice nobody has made');
     });

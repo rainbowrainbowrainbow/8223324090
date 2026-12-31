@@ -216,7 +216,8 @@ async function attention(db, { user, businessContext }) {
         const place = approval.delegationId ? null : placeOf(approval);
         if (place) {
             items.set(`section:${approval.id}`, { type: 'section', id: `section:${approval.id}`, task: null, title: approval.title, facts: factLines(approval.facts),
-                button: place.button, url: place.url, by: await nameOf(db, approval.requestedByUserId), waitingSince: approval.createdAt });
+                button: place.button, url: place.url, by: await nameOf(db, approval.requestedByUserId),
+                agentName: approval.agentId ? (await loadAgent(db, approval.agentId, businessContext))?.name || null : null, waitingSince: approval.createdAt });
             continue;
         }
         const work = approval.delegationId ? await loadWork(db, approval.delegationId, businessContext) : null;

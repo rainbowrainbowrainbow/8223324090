@@ -537,11 +537,12 @@ async function menuFor(t, role, answer) {
     const before = shown();
     run('Sidebar.initUserCard()');
     await new Promise(resolve => setTimeout(resolve, 50));
-    return { before, after: shown(), asked, run };
+    return { before, after: shown(), asked, run, saved: JSON.parse(window.sessionStorage.getItem('eg_agent_work_status_v1')) };
 }
 
 test('«Агенти» is in the menu only after the server has said so; one question for a tab, and none for those without the right', async t => {
-    const on = await menuFor(t, 'manager', { enabled: true, canSwitch: false, halted: false });
+    const on = await menuFor(t, 'manager', { enabled: true, canSwitch: false, halted: false, hasAgents: true });
+    assert.equal(on.saved.status.hasAgents, true, 'js/agent-delegate.js reads what the menu has saved');
     assert.deepEqual([on.before, on.after, on.asked.length], [false, true, 1]);
     on.run('Sidebar.initUserCard()');
     assert.equal(on.asked.length, 1);

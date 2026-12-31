@@ -1,10 +1,12 @@
 'use strict';
 
-// Real app, disposable database, real clicks: AI agents from the switch to «Прийняти».
+// Real app, disposable database, real clicks: AI agents from the first opening to «Прийняти».
+// The section is on in the park from the start: the director adds the ready team with one press and copies the prompt of an agent.
 // «Капці»: a chat message, two questions, another agent, 300 - 100 - 40 = 160, a lost network, a return and «Прийняти».
 // «Розетка»: danger goes to the technician at once, without advice how to repair. Besides: what the others in the chat see,
 // a private chat, a task card, a signal of danger and the review for the director, a schedule that begins by itself, small and
-// turned phones, and nothing left of it all when the switch is off. With the section of suppliers the agent also prepares the draft.
+// turned phones, and nothing left of it all when the switch is off. With the section of suppliers the agent also prepares the draft and
+// sends it for approval: the director approves, a person marks the order.
 // AGENT_WORK_ENGINE=webkit runs the same in the engine of iPhones (an emulation, not a physical phone).
 // Spec: docs/specs/agent-work.md. All people and numbers are invented.
 // Run: npm run test:browser:agent-work (needs TEST_DATABASE_URL, see scripts/run-isolated-postgres-tests.js)
@@ -176,57 +178,112 @@ async function run() {
         await page.unroute('**' + BASE + path);
     };
     const menuLink = page => page.locator('#sidebarLinks a[href="/agents"]');
+    const TEAM = ['Закупівлі', 'Склад', 'Експлуатація', 'Помічник'];
+    const agentOf = (page, name) => page.locator('.ag-team .ag-agent', { has: page.getByRole('heading', { name, exact: true }) });
 
     try {
-        // ---- Off: nobody but the holder of the switch sees anything ----
+        // ---- On from the start, and nobody works yet: the chat offers nothing that cannot be done ----
         const hall = await openChat(waiter, team, DESKTOP);
         await write(hall, 'Закінчуються капці, лишилося 60');
         const offered = await menuOf(hall, 'лишилося 60', DESKTOP);
-        assert.equal(await offered.isVisible(), false, 'no «Доручити агенту» while the switch is off');
+        assert.equal(await offered.isVisible(), false, 'no «Доручити агенту» while there is no agent');
         await hall.keyboard.press('Escape');
-        assert.equal(await menuLink(hall).count(), 0, 'no «Агенти» in the menu of a waiter');
         assert.equal(await card(hall, 'лишилося 60').count(), 0);
         const stranger = await openAgents(waiter, PHONE);
-        await stranger.getByText('Розділ «Агенти» ще не ввімкнено. Запитайте керівника.').waitFor();
-        assert.equal(await stranger.locator('#agentsGive:visible, #agentsSettings:visible').count(), 0);
+        await menuLink(stranger).waitFor({ state: 'attached' });
+        await stranger.getByText('ШІ ще не під’єднано.').waitFor();
+        await stranger.getByText('Ще немає жодного агента.').waitFor();
+        assert.equal(await stranger.locator('#agentsGive:visible, #agentsSettings:visible, [data-ag-action="ready"]').count(), 0, 'a waiter adds no team');
+        await fits(stranger, 'no agents 390');
         await stranger.context().close();
-        pass('off: the chat, the menu and the address say nothing about agents');
+        pass('on from the start: the page says that no AI is connected, and without agents the chat offers nothing');
 
-        // ---- The director turns it on and adds an agent ----
+        // ---- The director adds the ready team with one press ----
         const desk = await openAgents(director, DESKTOP);
-        await desk.getByRole('heading', { name: 'Агентів ще не ввімкнено' }).waitFor();
-        await shot(desk, '01-off-1280');
-        await desk.locator('#agentsContent').getByRole('button', { name: 'Увімкнути' }).click();
-        await dialog(desk).getByText('Для всіх').click();
-        await dialog(desk).getByRole('button', { name: 'Зберегти' }).click();
-        await dialog(desk).getByText('Спинити всіх агентів').waitFor();
-        await shot(desk, '02-settings-1280');
-        await desk.keyboard.press('Escape');
-        await dialog(desk).waitFor({ state: 'detached' });
-        await desk.getByText('Ще немає жодного агента.').waitFor();
+        const pocket = await openAgents(director, PHONE);
+        for (const [page, size] of [[desk, '1280'], [pocket, '390']]) {
+            await page.getByText('Команда готова, лишилося додати').waitFor();
+            assert.deepEqual(await page.locator('.ag-agent.is-ready h3').allTextContents(), TEAM);
+            await page.screenshot({ path: path.join(OUTPUT, `01-ready-${size}.png`), fullPage: true });
+            await fits(page, `ready ${size}`);
+        }
+        await desk.route('**' + BASE + '/agents/ready', route => route.fetch().then(() => route.abort('connectionreset')), { times: 1 });
+        await desk.getByRole('button', { name: 'Додати всіх (4)' }).click();
+        await agentOf(desk, 'Закупівлі').getByText('Готовий', { exact: true }).waitFor();
+        await desk.locator('#agentsContent .ag-error').waitFor({ state: 'detached' });
+        assert.deepEqual([(await one('SELECT COUNT(*)::int AS n FROM ai_agents')).n, await desk.locator('.is-ready, [data-ag-action="ready"]').count()], [4, 0], 'the answer was lost, the team is here, and once');
+        assert.equal((await one('SELECT COUNT(*)::int AS n FROM users WHERE name = ANY($1)', [TEAM])).n, 0, 'an agent is not an account');
+        pass('the ready team: one press adds four agents, also when the answer of the server is lost');
+
+        // ---- The card of an agent and its prompt ----
+        await agentOf(desk, 'Закупівлі').getByRole('button', { name: 'Картка й промпт' }).click();
+        const prompt = await dialog(desk).locator('.ag-prompt').textContent();
+        for (const words of [/^Ти AI-агент «Закупівлі»/, /Погоджує власник або директор, замовляє й оплачує людина/, /ТОБІ НІКОЛИ НЕ МОЖНА[\s\S]*Замовляти, оплачувати/]) assert.match(prompt, words);
+        assert.doesNotMatch(prompt, new RegExp(Object.values(NAMES).join('|')), 'no names of people');
+        await shot(desk, '02-card-1280');
+        await fits(desk, 'card 1280');
+        const copy = page => dialog(page).getByRole('button', { name: 'Скопіювати промпт' }).click();
+        if (ENGINE === 'chromium') {
+            await desk.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: f.origin });
+            await copy(desk);
+            await desk.getByText('Промпт скопійовано').waitFor();
+            assert.equal(await desk.evaluate(() => navigator.clipboard.readText()), prompt, 'the whole prompt is in the clipboard');
+        }
+        await pocket.reload({ waitUntil: 'domcontentloaded' });
+        await agentOf(pocket, 'Закупівлі').getByRole('button', { name: 'Картка й промпт' }).click();
+        await dialog(pocket).locator('.ag-prompt').waitFor();
+        await shot(pocket, '02-card-390');
+        await fits(pocket, 'card 390');
+        await pocket.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('not allowed')); });
+        await copy(pocket);
+        await pocket.getByText('Не вдалося скопіювати. Текст виділено, скопіюйте його самі.').waitFor();
+        assert.equal((await pocket.evaluate(() => window.getSelection().toString())).trim(), prompt, 'a browser that forbids it: the text is chosen');
+        await dialog(pocket).getByRole('button', { name: 'Скопіювати промпт' }).scrollIntoViewIfNeeded();
+        await shot(pocket, '02-prompt-390');
+        await pocket.context().close();
+        await dialog(desk).getByRole('button', { name: 'Пауза' }).click();
+        await dialog(desk).getByRole('button', { name: 'Продовжити' }).click();
+        await dialog(desk).getByRole('button', { name: 'Пауза' }).waitFor();
+        for (const name of ['Закупівлі', 'Експлуатація']) {
+            if (name !== 'Закупівлі') await agentOf(desk, name).getByRole('button', { name: 'Картка й промпт' }).click();
+            await dialog(desk).getByRole('button', { name: 'Налаштувати' }).click();
+            await dialog(desk).getByLabel('Строки задач').selectOption('auto');
+            await dialog(desk).getByRole('button', { name: 'Зберегти' }).click();
+            await dialog(desk).waitFor({ state: 'detached' });
+        }
+        assert.equal((await one("SELECT COUNT(*)::int AS n FROM ai_agents WHERE deadline_mode = 'auto' AND status = 'active'")).n, 2);
+        pass('the card: the prompt is copied whole and names nobody, a pause and the settings are here too');
+
+        // ---- An agent of one's own, and what the others see ----
         await desk.locator('#agentsContent').getByRole('button', { name: 'Додати' }).click();
         await dialog(desk).getByRole('button', { name: 'Додати агента' }).click();
         await dialog(desk).getByText('Дайте агентові ім’я.').waitFor();
-        await dialog(desk).getByLabel('Ім’я').fill('Закупівлі');
-        await dialog(desk).getByLabel('Хто може доручати').selectOption('business');
-        await dialog(desk).getByLabel('Строки задач').selectOption('auto');
+        await dialog(desk).getByLabel('Ім’я').fill('Дрібниці');
         await shot(desk, '03-new-agent-1280');
         await fits(desk, 'new agent 1280');
         await loseAnswer(desk, '/agents', 'Додати агента');
-        await desk.locator('.ag-agent', { hasText: 'Закупівлі' }).getByText('Готовий').waitFor();
-        assert.equal((await one('SELECT COUNT(*)::int AS n FROM ai_agents')).n, 1, 'one agent after a lost answer');
-        await call(accountant, 'POST', '/agents', { name: 'Склад', roleKey: 'stock', avatar: 'boxes', acceptsAgents: true });
-        await call(director, 'POST', '/agents', { name: 'Експлуатація', roleKey: 'maintenance', avatar: 'wrench', deadlineMode: 'auto' });
-        await call(director, 'POST', '/agents', { name: 'Помічник', roleKey: 'general', avatar: 'spark', deadlineMode: 'ask' });
-        assert.equal((await one('SELECT COUNT(*)::int AS n FROM users WHERE name = ANY($1)', [['Закупівлі', 'Склад', 'Експлуатація', 'Помічник']])).n, 0, 'an agent is not an account');
+        await agentOf(desk, 'Дрібниці').getByText('Готовий', { exact: true }).waitFor();
+        assert.equal((await one('SELECT COUNT(*)::int AS n FROM ai_agents')).n, 5, 'one agent after a lost answer');
+        await agentOf(desk, 'Дрібниці').getByRole('button', { name: 'Картка й промпт' }).click();
+        await dialog(desk).getByRole('button', { name: 'Налаштувати' }).click();
+        await dialog(desk).getByRole('button', { name: 'Від’єднати' }).click();
+        await dialog(desk).locator('[data-ag-revoke="yes"]').click();
+        await dialog(desk).waitFor({ state: 'detached' });
         const seen = await openAgents(waiter, PHONE);
-        await menuLink(seen).waitFor({ state: 'attached' });
-        assert.deepEqual(await seen.locator('.ag-agent h3').allTextContents(), ['Закупівлі'], 'others see only agents that take work from them');
-        assert.equal(await seen.locator('#agentsSettings:visible, [data-ag-action="agent"], [data-ag-action="pause"]').count(), 0, 'and cannot change them');
+        assert.deepEqual((await seen.locator('.ag-agent h3').allTextContents()).sort(), [...TEAM].sort(), 'the shared team, and not the agent of one person');
+        assert.equal(await seen.locator('[data-ag-action="give"]').count(), 1, 'work may be given only where the person has the section');
+        assert.equal(await seen.locator('#agentsSettings:visible, [data-ag-action="ready"]').count(), 0);
+        await agentOf(seen, 'Закупівлі').getByRole('button', { name: 'Картка' }).click();
+        await dialog(seen).getByText('Чого він не робить ніколи').waitFor();
+        assert.equal(await dialog(seen).locator('.ag-prompt, [data-ag-copy], [data-ag-card]').count(), 0, 'no prompt, no change, no work to give');
+        await shot(seen, '03-card-waiter-390');
+        await fits(seen, 'card for a waiter 390');
+        await seen.keyboard.press('Escape');
+        await dialog(seen).waitFor({ state: 'detached' });
         await fits(seen, 'agents for a waiter 390');
-        await shot(seen, '03-agents-waiter-390');
+        await seen.screenshot({ path: path.join(OUTPUT, '03-agents-waiter-390.png'), fullPage: true });
         await seen.context().close();
-        pass('the switch and a new agent, by clicks, a lost answer does not add it twice; a waiter sees the agent and cannot change it');
+        pass('an own agent: a lost answer does not add it twice; a waiter sees the team, gives work only where they may and changes nothing');
 
         // ---- «Капці»: from the message to the question ----
         await hall.reload({ waitUntil: 'domcontentloaded' });
@@ -330,6 +387,31 @@ async function run() {
         assert.deepEqual((await drafts()).map(list => [list.status, list.quantity]), purchasesOpen ? [['draft', 160]] : [], 'nothing is ordered, and the return has made no second draft');
         assert.equal((await one("SELECT actor_user_id FROM task_action_history WHERE action_type = 'task_completed' ORDER BY id LIMIT 1")).actor_user_id, director.id, 'a person has closed it');
         pass('«капці»: 300 - 100 - 40 = 160, a reload, no network, a return and «Прийняти»');
+
+        // ---- The purchase of the agent: the director approves it, a person orders ----
+        if (purchasesOpen) {
+            const stateOf = async () => (await require('../../services/suppliers/orders').readOrder(db, draft.id)).state;
+            assert.equal(await stateOf(), 'waiting', 'the agent has sent it, nobody has decided yet');
+            await phone.goto(f.origin + '/agents', { waitUntil: 'domcontentloaded' });
+            const asked = phone.locator('.ag-attention.is-approval');
+            await asked.getByText(`Просить агент «Закупівлі» · від імені: ${NAMES.director}`).waitFor();
+            await shot(phone, '40-approval-390');
+            await fits(phone, 'approval 390');
+            await asked.locator('a.ag-btn').click();
+            await phone.locator('#procDetailModal').getByRole('button', { name: /^Погодити/ }).click();
+            await phone.locator('#procDetailModal').getByText('Замовте самі, а потім позначте це тут.').waitFor();
+            await shot(phone, '41-approved-390');
+            assert.equal(await stateOf(), 'approved');
+            const buyer = await open(accountant, '/warehouse#procurement/' + draft.id, DESKTOP);
+            await buyer.locator('#procDetailModal').getByRole('button', { name: 'Позначити як замовлене' }).click();
+            await buyer.locator('#procDetailModal').getByRole('button', { name: 'Прийняти на склад' }).first().waitFor();
+            await shot(buyer, '42-ordered-1280');
+            assert.equal(await stateOf(), 'ordered');
+            await buyer.context().close();
+            await phone.goto(f.origin + '/agents', { waitUntil: 'domcontentloaded' });
+            await phone.getByText('Нічого не чекає на вас.').waitFor();
+            pass('the draft of the agent: the director approves it on a phone, and only a person marks it as ordered');
+        }
 
         // ---- A need on the page of purchases gives the work with its own numbers ----
         if (purchasesOpen) {

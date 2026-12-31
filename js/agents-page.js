@@ -47,7 +47,7 @@
 
     /** A decision that belongs to another section: everything is shown here, the button leads to its page. */
     const sectionHtml = item => `<article class="ag-card ag-attention is-approval"><header><span class="ag-kind">${icon('key', 16)}Погодження</span><time>${esc(momentText(item.waitingSince))}</time></header>
-        <h3>${esc(item.title)}</h3>${item.by ? `<p class="ag-by"><span>Просить ${esc(item.by)}</span></p>` : ''}<div class="ag-ask">${factsHtml(item.facts)}<div class="ag-actions"><a class="ag-btn is-primary" href="${esc(item.url)}">${esc(item.button)}</a></div></div></article>`;
+        <h3>${esc(item.title)}</h3>${item.by || item.agentName ? `<p class="ag-by"><span>Просить ${esc(item.agentName ? [`агент «${item.agentName}»`, item.by ? `від імені: ${item.by}` : ''].filter(Boolean).join(' · ') : item.by)}</span></p>` : ''}<div class="ag-ask">${factsHtml(item.facts)}<div class="ag-actions"><a class="ag-btn is-primary" href="${esc(item.url)}">${esc(item.button)}</a></div></div></article>`;
 
     /** A schedule the CRM has stopped: nothing begins until its person looks at it. */
     const stoppedHtml = item => `<article class="ag-card ag-attention is-failed"><header><span class="ag-kind">${icon('clock', 16)}Розклад спинився</span><time>${esc(momentText(item.waitingSince))}</time></header>
@@ -427,11 +427,11 @@
             <div class="ag-panel"><p><strong>${esc(connectionText(agent))}.</strong> ${agent.executor.ai ? esc(agent.executor.note) : 'Поки що агент діє за готовим сценарієм, безкоштовно.'}</p></div>
             ${counters ? factsHtml([{ label: 'Зараз', value: counters.running + counters.queued + counters.waiting + counters.review ? `робіт відкрито: ${counters.running + counters.queued + counters.waiting + counters.review}` : 'вільний' },
                 { label: 'Сьогодні', value: `запусків ${counters.runsToday} з ${agent.dailyRunLimit}` }, { label: 'Прийнято робіт', value: counters.accepted }, { label: 'Витрачено за місяць', value: money(counters.spentMinor) }]) : ''}
-            ${listHtml('Що йому дозволено', allowed?.map(action => action.title))}${listHtml('Чого він не робить ніколи', never)}
             ${prompt ? `<section class="ag-report" aria-labelledby="agPromptTitle"><h3 id="agPromptTitle">Промпт для ШІ</h3>
                 <p class="ag-note">Готова інструкція для цього агента. Скопіюйте й вставте в ШІ, якому хочете дати цю роботу. Сам він CRM поки не бачить: числа й чернетку доведеться передавати руками. Паролів і даних компанії тут немає.</p>
                 <div class="ag-actions"><button type="button" class="ag-btn is-primary" data-ag-copy>Скопіювати промпт</button></div>
                 <pre class="ag-prompt" tabindex="0" aria-label="Текст промпту">${esc(prompt)}</pre></section>` : ''}
+            ${listHtml('Що йому дозволено', allowed?.map(action => action.title))}${listHtml('Чого він не робить ніколи', never)}
             ${ui.error ? `<p class="ag-error" role="alert">${esc(ui.error)}</p>` : ''}
             <div class="ag-actions ag-last">${agent.canDelegate ? '<button type="button" class="ag-btn" data-ag-card="give">Доручити</button>' : ''}${agent.canManage && agent.status !== 'revoked'
                 ? `<button type="button" class="ag-btn" data-ag-card="agent">Налаштувати</button><button type="button" class="ag-btn" data-ag-card="${status}"${ui.busy ? ' disabled' : ''}>${status === 'active' ? 'Продовжити' : 'Пауза'}</button>` : ''}</div>`;
@@ -773,6 +773,9 @@
     /** One ready agent or all of them. The menus of the site learn at once that there is somebody to give work to. */
     async function addReady(id) {
         await act('ready', () => request('/agents/ready', { method: 'POST', body: id === 'all' ? {} : { roleKey: id } }), id === 'all' ? 'Команду агентів додано' : 'Агента додано');
+        // The answer may be lost although the agents were added: then the page shows them, and a refusal beside them would be untrue.
+        const left = state.data?.ready || [];
+        if (state.errors.has('ready') && !(id === 'all' ? left.length : left.some(agent => agent.roleKey === id))) { state.errors.delete('ready'); paint(); }
         state.status = await status({ fresh: true });
         window.dispatchEvent(new CustomEvent('agent-work:status'));
     }

@@ -87,7 +87,8 @@
     function savedStatus() {
         try {
             const saved = JSON.parse(sessionStorage.getItem(STATUS_KEY) || 'null');
-            return saved?.owner === statusOwner() && Date.now() - saved.at < STATUS_MS ? saved.status : null;
+            // The menu of the site (js/components/sidebar.js) saves the same answer. One without hasAgents was saved before an update.
+            return saved?.owner === statusOwner() && Date.now() - saved.at < STATUS_MS && typeof saved.status?.hasAgents === 'boolean' ? saved.status : null;
         } catch (_) { return null; }
     }
     function keepStatus(status) {

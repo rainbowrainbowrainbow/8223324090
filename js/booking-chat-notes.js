@@ -78,8 +78,11 @@
         try {
             var response = await request('?' + new URLSearchParams(subject));
             // Another business, no such event or no right to open it: there is nothing to say here.
-            if ([401, 403, 404].indexOf(response.status) !== -1) answer = { notes: [] };
-            else if (response.ok) answer = await response.json();
+            if ([401, 403, 404].indexOf(response.status) !== -1) {
+                answer = { notes: [] };
+                // Chromium keeps the request open until its body is read.
+                await response.text();
+            } else if (response.ok) answer = await response.json();
         } catch (error) { /* said below */ }
         if (turn !== box._chatNotesTurn || !box.isConnected) return;
         var html = answer ? contentHtml(answer) : '<h4>З чату</h4><p role="alert">Нотатки з чату не завантажились.</p><button type="button" class="booking-chat-notes-retry" data-notes-retry>Спробувати ще раз</button>';

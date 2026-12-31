@@ -16,7 +16,7 @@ const { OUTCOME_LABELS, SCHEDULE_REASONS, TEXT } = require('./constants');
 const { delegate, findOpenBySource } = require('./delegations');
 const { refuse } = require('./errors');
 const { can, loadPerson } = require('./people');
-const { loadSettings, mayUse } = require('./settings');
+const { loadSettings, mayUse, workingSql } = require('./settings');
 const { inTransaction } = require('./store');
 
 const log = createLogger('AgentSchedules');
@@ -264,8 +264,8 @@ async function begin(db, rule, now) {
 /** Asked every minute by the job of agents. While agents are off or stopped nothing begins and nothing is settled. */
 async function startDue(db, { now = new Date() } = {}) {
     const { rows } = await db.query(
-        `SELECT ${COLUMNS} FROM ${TABLES} JOIN ai_agent_settings settings ON settings.business_context = schedule.business_context
-          WHERE schedule.status = 'active' AND schedule.next_run_at <= $1 AND settings.mode <> 'off' AND NOT settings.halted ORDER BY schedule.next_run_at, schedule.id LIMIT 100`, [now]);
+        `SELECT ${COLUMNS} FROM ${TABLES}
+          WHERE schedule.status = 'active' AND schedule.next_run_at <= $1 AND ${workingSql('schedule.business_context')} ORDER BY schedule.next_run_at, schedule.id LIMIT 100`, [now]);
     const outcomes = [];
     for (const rule of rows) {
         // One broken schedule does not hold the others; it is asked again in a minute.

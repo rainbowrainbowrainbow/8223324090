@@ -17,6 +17,7 @@ const { afterChange } = require('./notices');
 const { loadPerson } = require('./people');
 const { loadStepActions, readsData } = require('./readers');
 const { TASK_ACTION_TYPES } = require('../taskActionConstants');
+const { isEnabledAnywhere, workingSql } = require('./settings');
 const { finishWork, inTransaction, lockTree, lockWork, openDescendants, queueRun, setState } = require('./store');
 
 const log = createLogger('AgentWork');
@@ -37,9 +38,8 @@ async function claim(db) {
             `SELECT run.id, run.delegation_id, run.agent_id, work.business_context FROM ai_agent_runs run
                JOIN ai_agent_delegations work ON work.id = run.delegation_id AND work.state = 'queued'
                JOIN ai_agents agent ON agent.id = run.agent_id AND agent.status = 'active'
-               JOIN ai_agent_settings setting ON setting.business_context = work.business_context AND setting.mode <> 'off' AND NOT setting.halted
                JOIN tasks task ON task.id = work.task_id
-              WHERE run.state = 'queued' AND run.run_after <= NOW()
+              WHERE run.state = 'queued' AND run.run_after <= NOW() AND ${workingSql('work.business_context')}
                 AND (SELECT COUNT(*) FROM ai_agent_runs live WHERE live.agent_id = agent.id AND live.state = 'running') < agent.max_parallel
                 AND (SELECT COUNT(*) FROM ai_agent_runs today WHERE today.agent_id = agent.id AND today.started_at >= ${KYIV_DAY}) < agent.daily_run_limit
               ORDER BY CASE task.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'low' THEN 3 ELSE 2 END, run.run_after, run.id LIMIT 1`);
@@ -386,7 +386,7 @@ async function expireApprovals(db) {
 
 /** The minute job. While agents are off everywhere it is one short query. */
 async function checkAgentWork(db = database()) {
-    const { rowCount: on } = await db.query("SELECT 1 FROM ai_agent_settings WHERE mode <> 'off' LIMIT 1");
+    const on = await isEnabledAnywhere(db);
     await expireApprovals(db);
     if (!on) return { on: false };
     await returnLostRuns(db);

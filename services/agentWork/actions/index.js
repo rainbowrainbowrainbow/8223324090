@@ -56,7 +56,8 @@ const registry = createRegistry([
     ...require('./stock'),
     ...require('./repairs'),
     ...require('./agents'),
-    ...require('../../suppliers/agentActions')
+    ...require('../../suppliers/agentActions'),
+    ...require('./purchases')
 ]);
 
 module.exports = { createRegistry, problemWith, registry, worksIn };

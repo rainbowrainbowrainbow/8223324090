@@ -1,20 +1,39 @@
 'use strict';
 
-/** The switch of AI agents in one business. No row in ai_agent_settings = off, and then nothing of it exists for anybody. */
+/**
+ * The switch of AI agents in one business. Without a row in ai_agent_settings the park has them on and every other business has them off;
+ * a choice a director has saved always wins. While they are off, nothing of the section exists for anybody.
+ */
+const { DEFAULT_BUSINESS_CONTEXT } = require('../businessContext');
 const { audit } = require('./audit');
 const { refuse } = require('./errors');
 const { can, canOpen, loadPerson } = require('./people');
 
 const MODES = Object.freeze(['off', 'pilot', 'on']);
 const MANAGE_RIGHT = 'agents.settings.manage';
+// Decided by the owner on 2026-12-31: docs/access-decisions/ACCESS-2026-12-30-ai-agents.md
+const ON_FROM_THE_START = Object.freeze([DEFAULT_BUSINESS_CONTEXT]);
+const startMode = businessContext => (ON_FROM_THE_START.includes(businessContext) ? 'on' : 'off');
 
 async function loadSettings(db, businessContext) {
     const { rows: [row] } = await db.query('SELECT mode, pilot_user_ids, halted FROM ai_agent_settings WHERE business_context = $1', [businessContext]);
-    return { mode: row?.mode || 'off', pilotUserIds: (row?.pilot_user_ids || []).map(Number), halted: row?.halted === true };
+    return { mode: row?.mode || startMode(businessContext), pilotUserIds: (row?.pilot_user_ids || []).map(Number), halted: row?.halted === true };
 }
 
 async function isEnabled(db, businessContext) {
     return (await loadSettings(db, businessContext)).mode !== 'off';
+}
+
+/** The rule of loadSettings inside a query: agents of the business in this column are on and nobody has stopped them all. */
+const workingSql = column => `COALESCE((SELECT setting.mode <> 'off' AND NOT setting.halted FROM ai_agent_settings setting WHERE setting.business_context = ${column}),
+    ${column} IN (${ON_FROM_THE_START.map(key => `'${key}'`).join(', ')}))`;
+
+/** Whether agents are on in any business at all. */
+async function isEnabledAnywhere(db) {
+    const { rowCount } = await db.query(
+        `SELECT 1 FROM ai_agent_settings WHERE mode <> 'off'
+          UNION ALL SELECT 1 FROM unnest($1::text[]) AS started(business) WHERE NOT EXISTS (SELECT 1 FROM ai_agent_settings WHERE business_context = started.business) LIMIT 1`, [ON_FROM_THE_START]);
+    return rowCount > 0;
 }
 
 const inPilot = (settings, personId) => settings.mode === 'on' || (settings.mode === 'pilot' && settings.pilotUserIds.includes(Number(personId)));
@@ -47,4 +66,4 @@ async function saveSettings(db, { user, businessContext, mode, pilotUserIds, hal
     return next;
 }
 
-module.exports = { MANAGE_RIGHT, MODES, hasSection, inPilot, isEnabled, loadSettings, mayUse, saveSettings };
+module.exports = { MANAGE_RIGHT, MODES, hasSection, inPilot, isEnabled, isEnabledAnywhere, loadSettings, mayUse, saveSettings, workingSql };

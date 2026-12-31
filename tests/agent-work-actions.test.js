@@ -42,6 +42,7 @@ test('the purchase actions of the role «Закупівлі» are named as in th
     if (!suppliers) return;
     // A draft is within the role; what is ordered and paid is decided by a person on the page of purchases.
     assert.equal(registry.get('procurement.prepare_draft').risk, 'ordinary');
+    assert.equal(registry.get('procurement.request_approval').risk, 'ordinary');
     assert.ok(registry.get('procurement.place_order')?.personOnly, 'procurement.place_order: add personOnly with the words of the refusal, so that nobody is offered to give it to an agent');
 });
 
@@ -49,10 +50,10 @@ test('every refusal of suppliers that an agent can meet has words in the journal
     const { journalWords } = require('../services/agentWork/audit');
     const read = file => fs.readFileSync(path.join(SERVICES, 'suppliers', file), 'utf8');
     const orders = read('orders.js');
-    // Of a purchase an agent only prepares the draft: what people decide later stays out.
+    // Of a purchase an agent only prepares the draft and asks for an approval: what people decide later stays out.
     const met = [...['agentActions.js', 'errors.js', 'needs.js', 'parkWarehouse.js'].map(read),
-        orders.slice(0, orders.indexOf('function assertSeen')), orders.slice(orders.indexOf('async function prepareDraft'), orders.indexOf('async function addLine'))].join('\n');
+        orders.slice(0, orders.indexOf('async function addLine')), orders.slice(orders.indexOf('async function requestApproval'), orders.indexOf('async function decide'))].join('\n');
     const codes = new Set([...met.matchAll(/SupplierError\(4\d\d, '([a-z_]+)'/g)].map(found => found[1]));
-    for (const code of ['stale_basis', 'need_closed', 'draft_exists', 'offer_changed', 'purchase_not_ready', 'stock_not_found', 'invalid_field']) assert.ok(codes.has(code), code);
+    for (const code of ['stale_basis', 'need_closed', 'draft_exists', 'offer_changed', 'purchase_not_ready', 'purchase_changed', 'already_rejected', 'stock_not_found', 'invalid_field']) assert.ok(codes.has(code), code);
     for (const code of codes) assert.match(journalWords({ kind: 'action', decision: 'deny', code }, 'Дія').reason, /^[А-ЯІЇЄҐ][^a-z_]+\.$/, code);
 });

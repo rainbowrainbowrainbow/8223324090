@@ -52,7 +52,7 @@ router.get('/status', handle(async ({ user, businessContext }) => {
     const [state, person] = [await settings.loadSettings(pool, businessContext), await loadPerson(pool, user.id, businessContext)];
     const enabled = settings.mayUse(person, state), canSwitch = can(person, settings.MANAGE_RIGHT);
     // Who turns agents on may be outside the pilot list; what the CRM has stopped today is told to them all the same.
-    return { enabled, canSwitch, halted: enabled && state.halted, ...(canSwitch ? { mode: state.mode, signals: await safety.urgentToday(pool, businessContext) } : {}) };
+    return { enabled, canSwitch, halted: enabled && state.halted, hasAgents: enabled && await agents.hasAgentFor(pool, person, businessContext), ...(canSwitch ? { mode: state.mode, signals: await safety.urgentToday(pool, businessContext) } : {}) };
 }));
 
 const settingsView = async ({ businessContext }) => {
@@ -100,11 +100,14 @@ router.get('/agents/eligible', handle(async (who, req) => ({ agents: await agent
 router.get('/agents/options', handle(async who => {
     const { person } = await agents.requirePerson(pool, who.user, who.businessContext);
     return {
-        roles: Object.entries(ROLES).map(([key, role]) => ({ key, label: role.label, purpose: role.purpose, actions: role.actions })), avatars: AVATARS,
+        roles: Object.entries(ROLES).map(([key, role]) => ({ key, label: role.label, avatar: role.avatar, purpose: role.purpose, actions: role.actions })), avatars: AVATARS,
         executors: Object.entries(EXECUTORS).map(([key, executor]) => ({ key, ...executor })), actions: agents.grantOptions(person, who.businessContext)
     };
 }));
 router.post('/agents', handle(async (who, req) => ({ agent: await agents.createAgent(pool, { ...who, input: req.body || {} }) }), 201));
+/** The ready agents of the roles nobody has yet; without `roleKey` all of them. */
+router.post('/agents/ready', handle((who, req) => agents.addReadyAgents(pool, { ...who, roleKey: req.body?.roleKey ?? null }), 201));
+router.get('/agents/:id', handle((who, req) => agents.agentCard(pool, { ...who, id: req.params.id })));
 router.patch('/agents/:id', handle(async (who, req) => ({ agent: await agents.updateAgent(pool, { ...who, id: req.params.id, input: req.body || {} }) })));
 router.post('/agents/:id/status', handle(async (who, req) => {
     const agent = await agents.setAgentStatus(pool, { ...who, id: req.params.id, status: req.body?.status });

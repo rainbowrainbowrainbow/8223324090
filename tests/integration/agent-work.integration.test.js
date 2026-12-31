@@ -63,10 +63,28 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
     const { rows: [slippers] } = await db.query("INSERT INTO warehouse_stock (name, quantity, unit, business_context) VALUES ('Капці одноразові', 100, 'пар', 'event_genix') RETURNING *");
     await seedPurchases(f, slippers);
 
-    await t.test('off: no address answers, nothing is stored, the chat is as before', async () => {
+    await t.test('the park starts with agents on: everybody has the section, nobody has an agent yet', async () => {
         for (const person of everyone) {
-            assert.deepEqual(await call(person, 'GET', '/status'), { enabled: false, canSwitch: person === director, halted: false, ...(person === director ? { mode: 'off', signals: 0 } : {}) });
-            for (const path of ['/overview', '/attention', '/agents', '/agents/options', '/delegations', '/delegations/1']) assert.equal((await api(person, 'GET', BASE + path)).status, 404, person.role + path);
+            assert.deepEqual(await call(person, 'GET', '/status'), { enabled: true, canSwitch: person === director, halted: false, hasAgents: false, ...(person === director ? { mode: 'on', signals: 0 } : {}) });
+            const page = await call(person, 'GET', '/overview');
+            assert.deepEqual([page.ai, page.agents, page.ready.length], [false, [], person === director ? 4 : 0], person.role);
+        }
+        assert.deepEqual(await call(foreigner, 'GET', '/status', undefined, 200, 'dar'), { enabled: false, canSwitch: true, halted: false, hasAgents: false, mode: 'off', signals: 0 }, 'the other company as before');
+        await call(waiter, 'POST', '/agents/ready', {}, 403);
+        await call(director, 'POST', '/agents/ready', { roleKey: 'general' }, 201);
+        const [helper] = (await call(waiter, 'GET', '/agents')).agents;
+        assert.equal((await call(waiter, 'GET', '/status')).hasAgents, true);
+        assert.equal((await call(waiter, 'GET', '/agents/' + helper.id)).prompt, undefined, 'the instruction is for those who answer for the agent');
+        assert.match((await call(director, 'GET', '/agents/' + helper.id)).prompt, /^Ти AI-агент «Помічник»/);
+        await db.query('DELETE FROM ai_agent_grants');
+        await db.query('DELETE FROM ai_agents');
+    });
+
+    await t.test('off: no address answers, nothing is stored, the chat is as before', async () => {
+        await call(director, 'PUT', '/settings', { mode: 'off' });
+        for (const person of everyone) {
+            assert.deepEqual(await call(person, 'GET', '/status'), { enabled: false, canSwitch: person === director, halted: false, hasAgents: false, ...(person === director ? { mode: 'off', signals: 0 } : {}) });
+            for (const path of ['/overview', '/attention', '/agents', '/agents/options', '/agents/1', '/delegations', '/delegations/1']) assert.equal((await api(person, 'GET', BASE + path)).status, 404, person.role + path);
             assert.equal((await api(person, 'POST', BASE + '/agents', { name: 'x' })).status, 404);
             assert.equal((await api(person, 'POST', BASE + '/delegations', { idempotencyKey: key(), source: { kind: 'agents_page' } })).status, 404);
             for (const [method, path] of [['POST', '/schedules'], ['PATCH', '/schedules/1'], ['POST', '/schedules/1/status']]) assert.equal((await api(person, method, BASE + path, { status: 'paused' })).status, 404, method + path);
@@ -78,8 +96,7 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
             for (const path of ['/audit', '/safety']) assert.equal((await api(person, 'GET', BASE + path)).status, 403, path);
         }
         assert.equal((await fetch(origin + BASE + '/status')).status, 401);
-        const { rows: [stored] } = await db.query('SELECT (SELECT COUNT(*) FROM ai_agent_settings) + (SELECT COUNT(*) FROM ai_agents) + (SELECT COUNT(*) FROM ai_agent_audit) AS n');
-        assert.equal(Number(stored.n), 0);
+        assert.equal((await db.query('SELECT 1 FROM ai_agents')).rowCount, 0);
     });
 
     let procurement, stock, maintenance;
@@ -89,7 +106,7 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         procurement = (await call(director, 'POST', '/agents', { name: 'Закупівлі', roleKey: 'procurement', avatar: 'cart', deadlineMode: 'auto', acceptsFrom: 'business' }, 201)).agent;
         stock = (await call(accountant, 'POST', '/agents', { name: 'Склад', roleKey: 'stock', avatar: 'boxes', acceptsAgents: true }, 201)).agent;
         maintenance = (await call(director, 'POST', '/agents', { name: 'Експлуатація', roleKey: 'maintenance', avatar: 'wrench', deadlineMode: 'auto' }, 201)).agent;
-        assert.deepEqual([procurement.executor.label, procurement.owner.id, stock.owner.id], ['Тестовий виконавець', director.id, accountant.id]);
+        assert.deepEqual([procurement.executor.label, procurement.owner.id, stock.owner.id], ['Готовий сценарій', director.id, accountant.id]);
         const seen = (await call(waiter, 'GET', '/agents')).agents;
         assert.deepEqual(seen.map(agent => agent.name), ['Закупівлі'], 'others see only agents that take work from them');
         assert.equal(seen[0].grants, undefined, 'and not what they are allowed to do');
@@ -134,13 +151,13 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         assert.deepEqual(ready.steps.map(step => [step.agentName, step.state]), [['Склад', 'ready_for_review']]);
         assert.deepEqual([factOf(ready, 'Залишок'), factOf(ready, purchasesOpen ? 'Підтверджено в дорозі' : 'В дорозі'), factOf(ready, 'Бракує')], ['100 пар', '40 пар', '160 пар']);
         assert.equal(ready.reports[0].facts.find(fact => fact.label === 'Бракує').source, '300 − 100 − 40 = 160');
-        assert.match(ready.reports[0].summary, /докупити 160 пар/);
+        assert.match(ready.reports[0].summary, purchasesOpen ? /докупити 160 пар.*Закупівля №\d+ чекає погодження\.$/ : /докупити 160 пар/);
         assert.ok(ready.reports[0].unknown.some(line => /написано 60, а на складі 100/.test(line)), noun(ready.reports[0].unknown));
         assert.ok(ready.reports[0].notDone.includes('Нічого не замовляв і не оплачував.'));
         const { rows: [counts] } = await db.query("SELECT (SELECT quantity FROM warehouse_stock WHERE id = $1) AS quantity, (SELECT COUNT(*) FROM tasks WHERE source_module = 'agent_work')::int AS tasks", [slippers.id]);
         assert.deepEqual(counts, { quantity: 100, tasks: 2 }, 'one task, one part of the other agent, and the balance is the same');
         const drafts = (await db.query("SELECT list.id, list.status, SUM(item.quantity)::int AS quantity FROM procurement_lists list JOIN procurement_items item ON item.list_id = list.id WHERE list.title <> 'Замовлені капці' GROUP BY list.id")).rows;
-        // A draft is all that an agent may leave on the page of purchases; the work links to it by the receipt of the CRM.
+        // A draft that waits for a person is all that an agent may leave on the page of purchases; the work links to it by the receipt of the CRM.
         assert.deepEqual(drafts.map(row => [row.status, row.quantity]), purchasesOpen ? [['draft', 160]] : []);
         assert.deepEqual(ready.made.map(item => item.url), drafts.map(row => `/warehouse#procurement/${row.id}`));
     });

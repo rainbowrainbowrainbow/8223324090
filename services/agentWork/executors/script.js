@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * «Тестовий виконавець»: ready steps for each role, without a model and without payment. It shows the whole way of the work
+ * «Готовий сценарій»: ready steps for each role, without a model and without payment. It shows the whole way of the work
  * (question, another agent, approval, report) on real CRM data, and it never pretends: what it did not do is written in the report.
  * A run always begins from the start of its step; the answers and the finished parts are already in `work`.
  */
@@ -114,7 +114,7 @@ function askWanted(wanted, item, work) {
     return question(work, 'target_day', 'До якого дня це потрібно? Наприклад: «до п’ятниці» або «05.01».');
 }
 
-/** «Закупівлі»: how much is missing, checked with the agent of the warehouse, and a draft for a person. No order and no payment. */
+/** «Закупівлі»: how much is missing, checked with the agent of the warehouse, a draft and its request of approval. No order and no payment. */
 async function runProcurement({ work, tools }) {
     const start = await readStart(work, tools);
     const text = `${start.text}\n${work.goal}`;
@@ -171,6 +171,14 @@ async function runProcurement({ work, tools }) {
     const draft = await tools.call('procurement.prepare_draft', order, { key: `draft:${JSON.stringify(order)}` });
     if (draft.ok && draft.waiting) return { type: 'wait_approval' };
     const made = readDraft(draft, need, unit);
+    if (made.listId) {
+        // An approver sees only what this work has drafted now. A purchase that was there before belongs to the person who has made it.
+        const { listId, totalPrice } = made;
+        const reason = [`${wanted.buy ? 'Докупити' : 'Має бути'} ${wanted.quantity} ${unit}, на складі ${balance.quantity}, вчасно приїде ${onTheWay}.`, ...unknown.filter(line => /не враховано/.test(line))].join(' ');
+        const asked = await tools.call('procurement.request_approval', { listId, totalPrice, reason: short(reason, 500) }, { key: `approval:${listId}:${totalPrice}` });
+        if (asked.ok) { made.actions.push(`Надіслав закупівлю №${listId} на погодження.`); made.result = `Закупівля №${listId} чекає погодження.`; }
+        else { made.notDone.push(refusal('На погодження не надіслав', asked)); made.result = 'Чернетка готова, надішліть її на погодження самі.'; }
+    }
     return {
         type: 'submit', summary: `${item.name}: треба докупити ${need} ${unit} до ${human(wanted.date)}. ${made.result}`,
         facts, actions: [...actions, ...made.actions], notDone: [...notDone, ...made.notDone, 'Нічого не замовляв і не оплачував.'], unknown: [...unknown, ...made.unknown],
@@ -181,7 +189,7 @@ async function runProcurement({ work, tools }) {
 /** The offer in one line. What is not known is left out and is never a zero. */
 function offerText({ name, totalPrice, deliveryDays }) {
     const days = deliveryDays === 0 ? 'привезе сьогодні' : deliveryDays > 0 ? `${deliveryDays} дн.` : null;
-    return [name, totalPrice ? `${Number(totalPrice).toLocaleString('uk-UA')} ₴` : null, days].filter(Boolean).join(', ');
+    return [name, totalPrice ? `${Number(totalPrice).toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(Number(totalPrice)) ? 0 : 2 })} ₴` : null, days].filter(Boolean).join(', ');
 }
 
 /** What came of the draft, in words for a person: made, already there, only the need written down, or refused. */
@@ -195,7 +203,7 @@ function readDraft(draft, need, unit) {
     }
     if (!draftId) return { ...said, actions: ['Записав потребу на складі.'], notDone: [`Чернетки ще немає: ${short(blocked || 'постачальника не вибрано', 200).replace(/\.$/, '').replace(/^\p{L}/u, letter => letter.toLocaleLowerCase('uk'))}.`], result: 'Потребу записано, постачальника виберіть самі.' };
     const packs = Number.isFinite(quantity) && quantity !== need ? ' Це цілими пакованнями.' : '';
-    return { ...said, actions: [`Підготував чернетку закупівлі на ${quantity ?? need} ${unit}.${packs}`], result: 'Чернетка готова.' };
+    return { ...said, listId: draftId, totalPrice: draft.data.totalPrice, actions: [`Підготував чернетку закупівлі на ${quantity ?? need} ${unit}.${packs}`], result: 'Чернетка готова.' };
 }
 
 const SAFE_WORDS = 'Не підпускайте нікого до цього місця, доки не прийде фахівець.';
@@ -254,7 +262,7 @@ async function runGeneral({ work, tools }) {
     return {
         type: 'submit', summary: `Зібрав задачу «${short(work.title || work.goal, 120)}» в один витяг.`,
         facts: [...(start.author ? [fact('Хто написав', start.author, 'Повідомлення')] : []), fact('Суть', short(lines[0] || work.goal)), ...(expected ? [fact('Очікуваний результат', short(expected), 'Ваша відповідь')] : []), fact('Строк', human(work.due), 'Задача')],
-        actions: ['Прочитав задачу і джерело.'], notDone: ['Це тестовий виконавець: він не думає за вас і нічого не змінював.'],
+        actions: ['Прочитав задачу і джерело.'], notDone: ['ШІ ще не під’єднано: це витяг за готовим сценарієм. Я нічого не змінював.'],
         unknown: [...(lines.length > 1 ? [`У тексті ще рядків: ${lines.length - 1}.`] : []), ...(work.due ? [] : ['У задачі немає строку.'])], data: {}
     };
 }

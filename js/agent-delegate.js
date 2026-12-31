@@ -14,7 +14,7 @@
     const API = '/api/agent-work/v1';
     const STATUS_KEY = 'eg_agent_work_status_v1';
     const STATUS_MS = 5 * 60 * 1000;
-    const OFF = Object.freeze({ enabled: false, canSwitch: false, halted: false });
+    const OFF = Object.freeze({ enabled: false, canSwitch: false, halted: false, hasAgents: false });
 
     const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
     const svg = (paths, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -95,24 +95,25 @@
         return status;
     }
 
-    /** { enabled, canSwitch, halted } for this person in this business. Without an answer agents are off. */
+    /** { enabled, canSwitch, halted, hasAgents } for this person in this business. Without an answer agents are off. */
     async function status({ fresh = false } = {}) {
         if (!viewer() || !(allowed('agents.use') || allowed('agents.settings.manage'))) return OFF;
         const saved = fresh ? null : savedStatus();
         if (saved) return saved;
         const owner = statusOwner();
         if (asking?.owner !== owner) {
-            const answer = request('/status').then(data => ({ enabled: data.enabled === true, canSwitch: data.canSwitch === true, halted: data.halted === true, mode: data.mode || '', signals: Number(data.signals) || 0 }));
+            const answer = request('/status').then(data => ({ enabled: data.enabled === true, canSwitch: data.canSwitch === true, halted: data.halted === true, hasAgents: data.hasAgents === true, mode: data.mode || '', signals: Number(data.signals) || 0 }));
             asking = { owner, answer };
             answer.catch(() => {}).finally(() => { if (asking?.answer === answer) asking = null; });
         }
         try { return keepStatus(await asking.answer); } catch (_) { return OFF; }
     }
 
-    /** May this person see «Доручити агенту» here? For a message a new task is made, so the right to create tasks is needed too. */
+    /** May this person see «Доручити агенту» here? Not while there is nobody to give the work to. For a message a new task is made, so the right to create tasks is needed too. */
     async function available(kind = 'task') {
         if (!allowed('agents.use') || (kind !== 'task' && !allowed('tasks.create'))) return false;
-        return (await status()).enabled;
+        const { enabled, hasAgents } = await status();
+        return enabled && hasAgents;
     }
 
     // ── A dialog of the browser itself: it keeps the focus inside, closes with Escape and is above every other window ──

@@ -92,18 +92,31 @@
         const counters = agent.counters;
         const now = counters ? [counters.running ? `працює ${counters.running}` : '', counters.queued ? `у черзі ${counters.queued}` : '', counters.waiting ? `чекає ${counters.waiting}` : '', counters.review ? `на перевірці ${counters.review}` : ''].filter(Boolean).join(' · ') : '';
         const tone = agent.status === 'active' && !agent.unavailable ? 'done' : agent.status === 'revoked' ? '' : 'wait';
-        return `<article class="ag-card ag-agent${agent.status === 'revoked' ? ' is-off' : ''}"><header>${avatar(agent.avatar)}<div><h3>${esc(agent.name)}</h3><p class="ag-note">${esc([agent.roleLabel === agent.name ? '' : agent.roleLabel, agent.owner ? (agent.mine ? 'відповідаєте ви' : `відповідає ${agent.owner.name}`) : 'без відповідального'].filter(Boolean).join(' · '))}</p></div>
+        return `<article class="ag-card ag-agent${agent.status === 'revoked' ? ' is-off' : ''}"><header>${avatar(agent.avatar)}<div><h3>${esc(agent.name)}</h3><p class="ag-note">${esc(whoseText(agent))}</p></div>
             ${chip(agent.unavailable || 'Готовий', tone)}</header>
             ${agent.purpose ? `<p>${esc(agent.purpose)}</p>` : ''}
-            <p class="ag-note">${esc([...(counters ? [now || 'зараз вільний', `сьогодні запусків ${counters.runsToday} з ${agent.dailyRunLimit}`, counters.accepted ? `прийнято робіт: ${counters.accepted}` : ''] : []),
-                agent.executor.connected ? agent.executor.label : `${agent.executor.label}: потрібне налаштування`].filter(Boolean).join(' · '))}</p>
-            <div class="ag-actions">${agent.canDelegate ? button('give', agent.id, 'Доручити') : ''}
-                ${agent.canManage && agent.status !== 'revoked' ? button('pause', agent.id, agent.status === 'paused' ? 'Продовжити' : 'Пауза', { extra: ` data-status="${agent.status === 'paused' ? 'active' : 'paused'}"`, busyKey: `agent:${agent.id}` }) + button('agent', agent.id, 'Налаштувати') : ''}</div>
+            <p class="ag-note">${esc([...(counters ? [now || 'зараз вільний'] : []), connectionText(agent)].join(' · '))}</p>
+            ${agent.canDelegate || agent.unavailable ? '' : '<p class="ag-note">Доручити йому роботу може той, хто має право на цей розділ.</p>'}
+            <div class="ag-actions">${agent.canDelegate ? button('give', agent.id, 'Доручити') : ''}${button('card', agent.id, agent.canManage ? 'Картка й промпт' : 'Картка')}</div>
             ${errorLine(`agent:${agent.id}`)}</article>`;
     }
+    const whoseText = agent => [agent.roleLabel === agent.name ? '' : agent.roleLabel, agent.owner ? (agent.mine ? 'відповідаєте ви' : `відповідає ${agent.owner.name}`) : 'без відповідального'].filter(Boolean).join(' · ');
+    const connectionText = ({ executor }) => (executor.connected ? executor.ai ? executor.label : 'ШІ ще не під’єднано' : `${executor.label}: потрібне налаштування`);
 
-    const teamHtml = () => `<section class="ag-section" aria-labelledby="agTeamTitle"><header class="ag-section-head"><h2 id="agTeamTitle">Команда агентів</h2>${button('new', 'new', `${icon('plus', 16)}Додати`)}</header>
-        ${state.data.agents.length ? `<div class="ag-team">${state.data.agents.map(agentHtml).join('')}</div>` : '<p class="ag-card ag-empty">Ще немає жодного агента. Додайте першого: він робитиме лише те, що дозволено вам.</p>'}</section>`;
+    /** An agent that a manager can add with one press: everything about it is already chosen. */
+    const readyHtml = agent => `<article class="ag-card ag-agent is-ready"><header>${avatar(agent.avatar)}<div><h3>${esc(agent.name)}</h3><p class="ag-note">готовий, ще не доданий</p></div></header>
+        <p>${esc(agent.purpose)}</p><div class="ag-actions">${button('ready', agent.roleKey, 'Додати в команду', { busyKey: 'ready' })}</div></article>`;
+
+    function teamHtml() {
+        const { agents, ready } = state.data;
+        const all = ready.length > 1 ? `<div class="ag-panel"><p><strong>${agents.length ? 'Ще є готові агенти' : 'Команда готова, лишилося додати'}: ${esc(ready.map(agent => agent.name).join(', '))}.</strong></p><p>Доручати зможуть усі, хто має право на цю роботу. Відповідальним за агентів станете ви, і вони зможуть лише те, що дозволено вам.</p>
+            <div class="ag-actions">${button('ready', 'all', `Додати всіх (${ready.length})`, { primary: true, busyKey: 'ready' })}</div></div>` : '';
+        return `<section class="ag-section" aria-labelledby="agTeamTitle"><header class="ag-section-head"><h2 id="agTeamTitle">Команда агентів</h2>${button('new', 'new', `${icon('plus', 16)}Додати`)}</header>${all}${errorLine('ready')}
+            ${agents.length || ready.length ? `<div class="ag-team">${agents.map(agentHtml).join('')}${ready.map(readyHtml).join('')}</div>` : '<p class="ag-card ag-empty">Ще немає жодного агента. Додайте першого: він робитиме лише те, що дозволено вам.</p>'}</section>`;
+    }
+
+    /** Said until a real AI is connected, to everybody who sees agents: nobody should think that somebody has thought about it. */
+    const noAiHtml = () => (state.data.ai ? '' : `<div class="ag-panel" data-ag-no-ai><p><strong>ШІ ще не під’єднано.</strong> Агенти працюють за готовими сценаріями, це безкоштовно. Результат завжди перевіряйте.</p></div>`);
 
     // ── «За розкладом» ──
     const DAY_NAMES = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
@@ -140,7 +153,7 @@
 
     function pageHtml() {
         const { attention } = state.data;
-        return `${haltedHtml()}${signalsHtml()}<div class="ag-columns"><div>
+        return `${haltedHtml()}${signalsHtml()}${noAiHtml()}<div class="ag-columns"><div>
             <section class="ag-section" aria-labelledby="agAttentionTitle"><header class="ag-section-head"><h2 id="agAttentionTitle">Потребує моєї уваги${attention.length ? `<span class="ag-count">${attention.length}</span>` : ''}</h2></header>
                 ${attention.length ? attention.map(attentionHtml).join('') : `<p class="ag-card ag-empty is-good">${icon('check', 18)}Нічого не чекає на вас.</p>`}</section>
             ${worksHtml()}</div><div>${teamHtml()}${rulesHtml()}</div></div>`;
@@ -381,7 +394,7 @@
         const executor = ui.fields?.executor ?? agent?.executor.key ?? 'script';
         return `<form class="ag-form" novalidate>
             <label class="ag-field"><span>Ім’я</span><input name="name" maxlength="80" required value="${value('name', '')}" placeholder="Наприклад: Помічник із закупівель" autocomplete="off"></label>
-            <fieldset class="ag-field"><legend>Значок</legend><div class="ag-avatars">${options.avatars.map(key => `<label><input type="radio" name="avatar" value="${key}"${key === (ui.fields?.avatar ?? agent?.avatar ?? { procurement: 'cart', stock: 'boxes', maintenance: 'wrench', general: 'note' }[role.key]) ? ' checked' : ''}><span class="ag-hide">${key}</span>${avatar(key)}</label>`).join('')}</div></fieldset>
+            <fieldset class="ag-field"><legend>Значок</legend><div class="ag-avatars">${options.avatars.map(key => `<label><input type="radio" name="avatar" value="${key}"${key === (ui.fields?.avatar ?? agent?.avatar ?? role.avatar) ? ' checked' : ''}><span class="ag-hide">${key}</span>${avatar(key)}</label>`).join('')}</div></fieldset>
             <label class="ag-field"><span>Що робить</span><select name="roleKey">${optionList(options.roles.map(one => [one.key, one.label]), role.key)}</select><small>${esc(role.purpose)}</small></label>
             ${people ? `<label class="ag-field"><span>Відповідальна людина</span><select name="ownerUserId">${optionList(people.map(one => [String(one.id), one.name]), String(ui.fields?.ownerUserId ?? agent.owner?.id ?? ''))}</select><small>Агент може лише те, що дозволено цій людині.</small></label>` : ''}
             <fieldset class="ag-field"><legend>Що дозволено</legend><p class="ag-note">Права агента не ширші за права його власника. Під час роботи CRM ще раз звіряє їх із правами того, хто доручив.</p>
@@ -396,10 +409,71 @@
                     <label class="ag-field"><span>Запусків на день</span><input type="number" name="dailyRunLimit" min="1" max="1000" value="${value('dailyRunLimit', 50)}" inputmode="numeric"></label>
                     <label class="ag-field"><span>Типовий строк, днів</span><input type="number" name="defaultDueDays" min="0" max="60" value="${value('defaultDueDays', 1)}" inputmode="numeric"></label>
                     <label class="ag-field"><span>Бюджет на місяць, ₴</span><input type="number" name="monthlyBudget" min="0" max="1000000" value="${esc(ui.fields?.monthlyBudget ?? (agent ? agent.monthlyBudgetMinor / 100 : 0))}" inputmode="numeric"></label></div>
-                <p class="ag-note">Нуль у бюджеті означає, що платні запуски заборонено. Тестовий виконавець безкоштовний.</p></details>
+                <p class="ag-note">Нуль у бюджеті означає, що платні запуски заборонено. Готовий сценарій безкоштовний.</p></details>
             ${ui.error ? `<p class="ag-error" role="alert">${esc(ui.error)}</p>` : ''}
             <div class="ag-actions"><button type="submit" class="ag-btn is-primary"${ui.busy ? ' disabled' : ''}>${ui.busy ? 'Зберігаємо…' : agent ? 'Зберегти' : 'Додати агента'}</button><button type="button" class="ag-btn" data-ag-close>Скасувати</button>
                 ${agent ? (ui.confirm ? `<span class="ag-confirm">Від’єднати назавжди? Історія робіт лишиться. <button type="button" class="ag-btn is-danger" data-ag-revoke="yes"${ui.busy ? ' disabled' : ''}>Так, від’єднати</button><button type="button" class="ag-btn" data-ag-revoke="no">Ні</button></span>` : '<button type="button" class="ag-btn is-quiet" data-ag-revoke="ask">Від’єднати</button>') : ''}</div></form>`;
+    }
+
+    // ── The card of an agent, like the card of an employee ──
+    const money = minor => `${(Number(minor || 0) / 100).toLocaleString('uk-UA')} ₴`;
+
+    function cardHtml({ agent, plan, never, can: allowed, prompt }, ui) {
+        const { counters } = agent;
+        const status = agent.status === 'paused' ? 'active' : 'paused';
+        return `<div class="ag-work-top">${avatar(agent.avatar)}<div><p><strong>${esc(agent.name)}</strong> ${chip(agent.unavailable || 'Готовий', agent.unavailable ? 'wait' : 'done')}${chip('ШІ-агент')}</p><p class="ag-note">${esc(whoseText(agent))}</p></div></div>
+            ${agent.statusReason ? `<div class="ag-panel is-wait"><p>${esc(agent.statusReason)}</p></div>` : ''}
+            <p>${esc(plan)}</p>
+            <div class="ag-panel"><p><strong>${esc(connectionText(agent))}.</strong> ${agent.executor.ai ? esc(agent.executor.note) : 'Поки що агент діє за готовим сценарієм, безкоштовно.'}</p></div>
+            ${counters ? factsHtml([{ label: 'Зараз', value: counters.running + counters.queued + counters.waiting + counters.review ? `робіт відкрито: ${counters.running + counters.queued + counters.waiting + counters.review}` : 'вільний' },
+                { label: 'Сьогодні', value: `запусків ${counters.runsToday} з ${agent.dailyRunLimit}` }, { label: 'Прийнято робіт', value: counters.accepted }, { label: 'Витрачено за місяць', value: money(counters.spentMinor) }]) : ''}
+            ${listHtml('Що йому дозволено', allowed?.map(action => action.title))}${listHtml('Чого він не робить ніколи', never)}
+            ${prompt ? `<section class="ag-report" aria-labelledby="agPromptTitle"><h3 id="agPromptTitle">Промпт для ШІ</h3>
+                <p class="ag-note">Готова інструкція для цього агента. Скопіюйте й вставте в ШІ, якому хочете дати цю роботу. Сам він CRM поки не бачить: числа й чернетку доведеться передавати руками. Паролів і даних компанії тут немає.</p>
+                <div class="ag-actions"><button type="button" class="ag-btn is-primary" data-ag-copy>Скопіювати промпт</button></div>
+                <pre class="ag-prompt" tabindex="0" aria-label="Текст промпту">${esc(prompt)}</pre></section>` : ''}
+            ${ui.error ? `<p class="ag-error" role="alert">${esc(ui.error)}</p>` : ''}
+            <div class="ag-actions ag-last">${agent.canDelegate ? '<button type="button" class="ag-btn" data-ag-card="give">Доручити</button>' : ''}${agent.canManage && agent.status !== 'revoked'
+                ? `<button type="button" class="ag-btn" data-ag-card="agent">Налаштувати</button><button type="button" class="ag-btn" data-ag-card="${status}"${ui.busy ? ' disabled' : ''}>${status === 'active' ? 'Продовжити' : 'Пауза'}</button>` : ''}</div>`;
+    }
+
+    async function copyText(text, place) {
+        try {
+            await navigator.clipboard.writeText(text);
+            notify('Промпт скопійовано');
+        } catch (_) {
+            // No permission or an old browser: the text is already chosen, so one more press copies it.
+            window.getSelection().selectAllChildren(place);
+            notify('Не вдалося скопіювати. Текст виділено, скопіюйте його самі.', 'error');
+        }
+    }
+
+    async function openCard(id) {
+        const ui = { busy: false, error: '' };
+        const { body, close } = openDialog({ title: 'Картка агента', className: 'is-narrow', canClose: () => !ui.busy });
+        let card = null;
+        const read = async () => { card = await request(`/agents/${Number(id)}`); body.innerHTML = cardHtml(card, ui); };
+        body.innerHTML = loading();
+        body.addEventListener('click', event => {
+            if (event.target.closest('[data-ag-copy]')) { void copyText(card.prompt, body.querySelector('.ag-prompt')); return; }
+            const action = event.target.closest('[data-ag-card]')?.dataset.agCard;
+            if (!action || ui.busy) return;
+            if (action === 'give') { close(); void openDelegate({ source: { kind: 'agents_page' }, agentId: Number(id), onDone: () => void load() }); return; }
+            if (action === 'agent') { close(); void openAgent(id); return; }
+            void (async () => {
+                ui.busy = true; ui.error = '';
+                body.innerHTML = cardHtml(card, ui);
+                try {
+                    await request(`/agents/${Number(id)}/status`, { method: 'POST', body: { status: action } });
+                    notify(action === 'paused' ? 'Агента поставлено на паузу' : 'Агент знову працює');
+                } catch (error) { ui.error = error.message; }
+                ui.busy = false;
+                await read().catch(error => { ui.error = ui.error || error.message; body.innerHTML = cardHtml(card, ui); });
+                body.querySelector('[data-ag-card="paused"], [data-ag-card="active"]')?.focus({ preventScroll: true });
+                void load();
+            })();
+        });
+        try { await read(); } catch (error) { body.innerHTML = errorBox(error); }
     }
 
     async function openAgent(id = null) {
@@ -680,10 +754,10 @@
             approve: () => act(Number(press.dataset.work), post(`/approvals/${id}/decision`, { decision: 'approve', factsHash: press.dataset.hash }), 'Погоджено'),
             reject: () => act(Number(press.dataset.work), post(`/approvals/${id}/decision`, { decision: 'reject', factsHash: press.dataset.hash }), 'Відхилено'),
             retry: () => act(Number(id), post(`/delegations/${id}/retry`), 'Агент спробує ще раз'),
-            pause: () => act(`agent:${id}`, post(`/agents/${id}/status`, { status: press.dataset.status }), press.dataset.status === 'paused' ? 'Агента поставлено на паузу' : 'Агент знову працює'),
+            card: () => openCard(id), ready: () => addReady(id),
             rule: () => openRule(id), 'new-rule': () => openRule(),
             'rule-status': () => act(`rule:${id}`, post(`/schedules/${id}/status`, { status: press.dataset.status }), press.dataset.status === 'paused' ? 'Розклад поставлено на паузу' : 'Розклад знову працює'),
-            agent: () => openAgent(id), new: () => openAgent(), settings: () => openSettings(), safety: () => openSettings({ safety: true }), unhalt: () => halt(false), reload: () => { state.error = null; paint(true); void load({ fresh: true }); },
+            new: () => openAgent(), settings: () => openSettings(), safety: () => openSettings({ safety: true }), unhalt: () => halt(false), reload: () => { state.error = null; paint(true); void load({ fresh: true }); },
             view: () => { state.view = id; if (id === 'closed') state.closed = null; paint(true); void load(); },
             more: async () => {
                 const list = state.view === 'closed' ? state.closed.items : state.data.work;
@@ -694,6 +768,13 @@
             }
         }[action];
         if (run) void run();
+    }
+
+    /** One ready agent or all of them. The menus of the site learn at once that there is somebody to give work to. */
+    async function addReady(id) {
+        await act('ready', () => request('/agents/ready', { method: 'POST', body: id === 'all' ? {} : { roleKey: id } }), id === 'all' ? 'Команду агентів додано' : 'Агента додано');
+        state.status = await status({ fresh: true });
+        window.dispatchEvent(new CustomEvent('agent-work:status'));
     }
 
     async function initShell() {

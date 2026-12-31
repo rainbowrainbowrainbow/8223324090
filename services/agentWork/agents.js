@@ -7,6 +7,7 @@ const { audit, recordEvent } = require('./audit');
 const { AVATARS, EXECUTORS, REASON_LABELS, ROLES } = require('./constants');
 const { refuse } = require('./errors');
 const { can, loadPerson, missingRight, personName } = require('./people');
+const { NEVER, allowedActions, buildPrompt } = require('./prompt');
 const { hasSection, loadSettings, mayUse } = require('./settings');
 const { WORK_COLUMNS, WORK_TABLES, inTransaction, resumeAgentWork, suspendAgentWork } = require('./store');
 
@@ -36,8 +37,9 @@ async function loadAgent(db, id, businessContext, { lock = '' } = {}) {
 
 const notFound = () => refuse('agent_not_found', 404, 'Агента не знайдено.');
 
-/** May this person give this agent work? */
-const mayDelegateTo = (person, agent) => isOwner(person, agent) || agent.accepts_from === 'business';
+/** May this person give this agent work? What the agent can do ends where the rights of the person end, so without them there is nothing to give. */
+const mayDelegateTo = (person, agent) => isOwner(person, agent)
+    || (agent.accepts_from === 'business' && !missingRight(person, registry.get(ROLES[agent.role_key]?.needs)?.requires));
 
 function whyUnavailable(agent) {
     if (agent.status === 'revoked') return 'Від’єднано';
@@ -54,7 +56,7 @@ function viewAgent(person, agent, extra = {}) {
         id: agent.id, name: agent.name, roleKey: agent.role_key, roleLabel: ROLES[agent.role_key]?.label || 'Помічник', avatar: agent.avatar, purpose: agent.purpose,
         owner: agent.owner_user_id ? { id: agent.owner_user_id, name: agent.owner_name, active: agent.owner_active } : null,
         mine: isOwner(person, agent), status: agent.status, unavailable: whyUnavailable(agent), canDelegate: !whyUnavailable(agent) && mayDelegateTo(person, agent),
-        executor: { key: agent.executor, label: EXECUTORS[agent.executor]?.label || agent.executor, connected: EXECUTORS[agent.executor]?.connected === true, note: EXECUTORS[agent.executor]?.note },
+        executor: { key: agent.executor, label: EXECUTORS[agent.executor]?.label || agent.executor, connected: EXECUTORS[agent.executor]?.connected === true, ai: EXECUTORS[agent.executor]?.ai === true, note: EXECUTORS[agent.executor]?.note },
         ...(full ? {
             canManage: true, grants: agent.grants, acceptsFrom: agent.accepts_from, acceptsAgents: agent.accepts_agents, maxParallel: agent.max_parallel,
             dailyRunLimit: agent.daily_run_limit, monthlyBudgetMinor: Number(agent.monthly_budget_minor), deadlineMode: agent.deadline_mode, defaultDueDays: agent.default_due_days,
@@ -96,6 +98,24 @@ async function listAgents(db, { user, businessContext }) {
 /** Agents this person may give work to now. The ones that cannot take it are not offered. */
 async function eligibleAgents(db, { user, businessContext, roleKey = null }) {
     return (await listAgents(db, { user, businessContext })).filter(agent => agent.canDelegate && (!roleKey || agent.roleKey === roleKey));
+}
+
+/** Whether «Доручити агенту» has anybody to offer to this person. */
+async function hasAgentFor(db, person, businessContext) {
+    const { rows } = await db.query(
+        `SELECT ${AGENT_COLUMNS} FROM ai_agents agent LEFT JOIN users owner ON owner.id = agent.owner_user_id
+          WHERE agent.business_context = $1 AND agent.status = 'active' AND (agent.owner_user_id = $2 OR agent.accepts_from = 'business')`, [businessContext, person.id]);
+    return rows.some(agent => !whyUnavailable(agent) && mayDelegateTo(person, agent));
+}
+
+/** The card of an agent: what it does and never does for everybody who sees it; its rights and its instruction for the owner and the managers. */
+async function agentCard(db, { user, businessContext, id }) {
+    const agent = (await listAgents(db, { user, businessContext })).find(one => one.id === Number(id));
+    if (!agent) throw notFound();
+    return {
+        agent, plan: ROLES[agent.roleKey]?.plan || '', never: NEVER,
+        ...(agent.canManage ? { can: allowedActions(agent.grants), prompt: buildPrompt(agent) } : {})
+    };
 }
 
 function readFields(input, before = {}) {
@@ -143,14 +163,16 @@ async function saveGrants(client, agentId, keys, personId) {
 const FIELD_NAMES = Object.freeze(['name', 'role_key', 'avatar', 'purpose', 'executor', 'accepts_from', 'accepts_agents', 'max_parallel', 'daily_run_limit',
     'monthly_budget_minor', 'deadline_mode', 'default_due_days']);
 
+const valuesOf = fields => FIELD_NAMES.map(name => (name === 'purpose' ? fields.purpose ?? ROLES[fields.role_key].purpose : fields[name]));
+/** A new agent gets the usual actions of its role, but only those its owner has. */
+const usualGrants = (owner, businessContext, roleKey) => grantOptions(owner, businessContext)
+    .filter(action => action.allowed && ROLES[roleKey].actions.includes(action.key)).map(action => action.key);
+
 async function createAgent(db, { user, businessContext, input = {} }) {
     const { person } = await requirePerson(db, user, businessContext);
     const fields = readFields(input);
-    const template = ROLES[fields.role_key];
-    // A new agent gets the usual actions of its role, but only those its owner has.
-    const keys = Array.isArray(input.grants) ? readGrants(person, businessContext, input.grants)
-        : grantOptions(person, businessContext).filter(action => action.allowed && template.actions.includes(action.key)).map(action => action.key);
-    const values = FIELD_NAMES.map(name => (name === 'purpose' ? fields.purpose ?? template.purpose : fields[name]));
+    const keys = Array.isArray(input.grants) ? readGrants(person, businessContext, input.grants) : usualGrants(person, businessContext, fields.role_key);
+    const values = valuesOf(fields);
     const id = await inTransaction(db, async client => {
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`agents:${businessContext}:${person.id}`]);
         // The same press again after a lost answer. Two equal agents of one person could not be told apart.
@@ -160,14 +182,50 @@ async function createAgent(db, { user, businessContext, input = {} }) {
                 AND ARRAY(SELECT given.action_key::text FROM ai_agent_grants given WHERE given.agent_id = agent.id ORDER BY given.action_key::text COLLATE "C") = $3::text[]`,
             [businessContext, person.id, [...new Set(keys)].sort(), ...values]);
         if (same) return same.id;
-        const { rows: [row] } = await client.query(
-            `INSERT INTO ai_agents (business_context, owner_user_id, created_by_user_id, ${FIELD_NAMES.join(', ')})
-             VALUES ($1, $2, $2, ${FIELD_NAMES.map((_, index) => `$${index + 3}`).join(', ')}) RETURNING id`, [businessContext, person.id, ...values]);
-        await saveGrants(client, row.id, keys, person.id);
-        await audit(client, { businessContext, kind: 'agent', decision: 'info', code: 'created', agentId: row.id, ownerUserId: person.id, actorUserId: person.id });
-        return row.id;
+        return insertAgent(client, { person, businessContext, values, keys });
     });
     return viewAgent(person, await loadAgent(db, id, businessContext));
+}
+
+async function insertAgent(client, { person, businessContext, values, keys }) {
+    const { rows: [row] } = await client.query(
+        `INSERT INTO ai_agents (business_context, owner_user_id, created_by_user_id, ${FIELD_NAMES.join(', ')})
+         VALUES ($1, $2, $2, ${FIELD_NAMES.map((_, index) => `$${index + 3}`).join(', ')}) RETURNING id`, [businessContext, person.id, ...values]);
+    await saveGrants(client, row.id, keys, person.id);
+    await audit(client, { businessContext, kind: 'agent', decision: 'info', code: 'created', agentId: row.id, ownerUserId: person.id, actorUserId: person.id });
+    return row.id;
+}
+
+// ── The ready team: an agent for every role, for everybody in the business ──
+
+/** Roles that work in this business and have no agent for everybody yet. */
+async function openRoles(db, businessContext) {
+    const { rows } = await db.query("SELECT DISTINCT role_key FROM ai_agents WHERE business_context = $1 AND accepts_from = 'business' AND status <> 'revoked'", [businessContext]);
+    return Object.keys(ROLES).filter(key => worksIn(registry.get(ROLES[key].needs), businessContext) && !rows.some(row => row.role_key === key));
+}
+
+/** The ready agents a manager can add with one press. For anybody else there are none. */
+async function readyAgents(db, { user, businessContext }) {
+    const { person } = await requirePerson(db, user, businessContext);
+    if (!isManager(person)) return [];
+    return (await openRoles(db, businessContext)).map(key => ({ roleKey: key, name: ROLES[key].label, avatar: ROLES[key].avatar, purpose: ROLES[key].purpose }));
+}
+
+/** Adds the ready agents, or one of them. Whoever presses becomes their owner, so they can do no more than this person. A second press adds nothing. */
+async function addReadyAgents(db, { user, businessContext, roleKey = null }) {
+    const { person } = await requirePerson(db, user, businessContext);
+    if (!isManager(person)) throw refuse('forbidden', 403, 'Додати команду агентів може лише власник CRM або директор.');
+    if (roleKey !== null && !Object.hasOwn(ROLES, roleKey)) throw refuse('bad_agent', 400, 'Невідома роль агента.');
+    return inTransaction(db, async client => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`agents-ready:${businessContext}`]);
+        const added = [];
+        for (const key of await openRoles(client, businessContext)) {
+            if (roleKey && key !== roleKey) continue;
+            const fields = readFields({ name: ROLES[key].label, roleKey: key, avatar: ROLES[key].avatar, acceptsFrom: 'business', acceptsAgents: true });
+            added.push(await insertAgent(client, { person, businessContext, values: valuesOf(fields), keys: usualGrants(person, businessContext, key) }));
+        }
+        return { added: added.length };
+    });
 }
 
 /** The agent for a change by this person: the owner or a manager, nobody else and with no hint that it exists. */
@@ -264,6 +322,6 @@ async function stopAgentsWithoutOwner(db) {
 }
 
 module.exports = {
-    MANAGE_RIGHT, createAgent, eligibleAgents, grantOptions, isManager, isOwner, listAgents, loadAgent, mayDelegateTo, personName, requirePerson,
+    MANAGE_RIGHT, addReadyAgents, agentCard, createAgent, eligibleAgents, grantOptions, hasAgentFor, isManager, isOwner, listAgents, loadAgent, mayDelegateTo, personName, readyAgents, requirePerson,
     setAgentStatus, stopAgentsWithoutOwner, updateAgent, viewAgent, whyUnavailable
 };

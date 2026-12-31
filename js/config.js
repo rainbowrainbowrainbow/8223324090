@@ -440,6 +440,7 @@ function mapApiProductToTimelineProduct(p) {
         kitchenType: p.kitchenType || p.kitchen_type || null,
         menuSection: p.menuSection || p.menu_section || null,
         servingUnit: p.servingUnit || p.serving_unit || null,
+        portionStep: Number(p.portionStep ?? p.portion_step) || null,
         weightValue: p.weightValue || p.weight_value || null,
         priceVariantNote: p.priceVariantNote || p.price_variant_note || null,
         availabilityStatus: p.availabilityStatus || p.availability_status || null,

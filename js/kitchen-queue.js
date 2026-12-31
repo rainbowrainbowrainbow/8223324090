@@ -123,7 +123,7 @@
         time.dateTime = serving.time;
         const items = element('ul', undefined, 'queue-items');
         for (const item of serving.items) {
-            items.append(element('li', [item.title, '×', item.quantity, item.servingUnit].filter(Boolean).join(' ')));
+            items.append(element('li', [item.title, '×', String(item.quantity).replace('.', ','), item.servingUnit].filter(Boolean).join(' ')));
         }
         row.append(time, element('strong', serving.room || 'Кімнату не вказано'), items);
         if (serving.readyAt || canMarkReady) row.append(readyMark(serving));

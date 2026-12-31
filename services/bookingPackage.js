@@ -8,6 +8,7 @@ const BANQUET_ENTRY_PRICE_RULE_CODES = Object.freeze({
 const { buildBanquetPreorderStatus, loadBanquetPreorderRuleContract } = require('./banquetPreorderRules');
 const { hasBanquetMenuWorkflowInput, normalizeBanquetMenuWorkflow } = require('./banquetMenuWorkflow');
 const { buildMenuMinimumAdjustment, calculateBanquetMenuFinancials } = require('./banquetMenuFinalization');
+const { assertMenuPortions, assertWholeMenuTotal } = require('./menuPortions');
 const BANQUET_ENTRY_PRICE_RULE_CODE_LIST = Object.freeze(Object.values(BANQUET_ENTRY_PRICE_RULE_CODES));
 const BANQUET_ENTRY_SOURCE = 'banquet_entry_price_rules';
 const LEGACY_ENTRY_WARNING_CODES = new Set([
@@ -777,6 +778,7 @@ function applyBookingPackage(booking = {}, options = {}) {
     if (!hasBookingPackageInput(booking)) return booking;
     const extra = booking.extraData && typeof booking.extraData === 'object' ? { ...booking.extraData } : {};
     const bookingPackage = buildBookingPackage({ ...booking, extraData: extra }, options);
+    assertWholeMenuTotal(bookingPackage.finalTotal, bookingPackage.menuPositions);
     booking.extraData = {
         ...extra,
         bookingPackage
@@ -797,8 +799,17 @@ async function loadBanquetEntryPriceRules(queryable) {
     return result.rows || [];
 }
 
+function savedMenuPositions(row) {
+    return row ? normalizeMenuPositions(extractIncomingPositions({ extraData: extraDataObjectOf(row) })) : [];
+}
+
 async function applyBookingPackageEntryCharge(queryable, booking = {}, options = {}) {
     if (!hasBookingPackageInput(booking)) return booking;
+    await assertMenuPortions(queryable, {
+        positions: normalizeMenuPositions(extractIncomingPositions(booking)),
+        savedPositions: [options.previousBooking, options.sourceBooking, options.primaryBooking].flatMap(savedMenuPositions),
+        businessContext: options.businessContext
+    });
     if (options.preserveNoTicketPackage === true) {
         return applyBookingPackage(booking, options);
     }
@@ -880,6 +891,7 @@ module.exports = {
     BANQUET_ENTRY_SOURCE,
     normalizeMenuPosition,
     normalizeMenuPositions,
+    savedMenuPositions,
     extractIncomingPositions,
     menuPositionsSubtotal,
     banquetEntryDateType,

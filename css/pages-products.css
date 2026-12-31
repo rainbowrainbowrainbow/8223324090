@@ -873,6 +873,9 @@ body.dark-mode .kitchen-menu-photo-full { background: #111827; }
 .menu-product-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .menu-product-form-grid .form-field { min-width: 0; margin: 0 !important; }
 .menu-product-form-grid input:not([type="checkbox"]), .menu-product-form-grid select, .menu-product-form-grid textarea { width: 100% !important; min-width: 0 !important; box-sizing: border-box; min-height: 44px; }
+.product-portion-hint { display: block; margin-top: 6px; color: var(--gray-600); line-height: 1.4; }
+.product-portion-hint:empty { display: none; }
+.product-portion-hint--warning { color: var(--gray-800); font-weight: 700; }
 .menu-product-form-grid textarea { min-height: 96px; resize: vertical; }
 .menu-product-form-grid .menu-allergen-field, .menu-product-form-grid .menu-ai-entry, .menu-product-form-grid .tech-card-mode-panel { grid-column: 1 / -1; }
 .menu-product-editor-card [data-menu-editor-actions-host] { flex: 0 0 auto; padding: 16px 20px; border-top: 1px solid var(--gray-200); }

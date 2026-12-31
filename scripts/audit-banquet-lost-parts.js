@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Read-only. Finds parties that lost a part when they were saved by the booking form of 0.86.70 or older: a kitchen
+// Read-only. Finds parties that lost a part when they were saved by the booking form of 0.86.74 or older: a kitchen
 // without its menu and guests, a programme turned into a request, a programme that nobody cancelled, a comment, the name
 // of a programme that is not in the catalogue.
 // The journal keeps a booking as it was before a save, so the report also says where the lost part can be read.

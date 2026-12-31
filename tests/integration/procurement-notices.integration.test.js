@@ -237,6 +237,15 @@ test('purchases: who is told, and the price of an invoice', { skip: !enabled }, 
             ok(await receive(id, 4, paid));
             ok(await api(buyer, 'POST', `/api/procurement/${id}/complete`));
             assert.equal(await received(id), sum, paid);
+            assert.deepEqual((await offersOf(supplier)).map(item => Number(item.unitPrice)), [100], `the first part at ${paid} is not the last price`);
+        }
+        // The same with an invoice for every part: the last one is the price of the supplier.
+        for (const paid of ['120', '80']) {
+            const supplier = await offerOf('Накладні N2 ' + paid, wipes, { unitPrice: '100', deliveryPrice: '0', minOrderQuantity: 1, packSize: 1 });
+            const id = await buy(await draftOf(wipes, supplier, 10));
+            assert.equal(ok(await receive(id, 4, paid)).supplierPrice.unitPrice, paid + '.00');
+            assert.equal(ok(await receive(id, 6, '100')).supplierPrice.unitPrice, '100.00');
+            assert.deepEqual((await offersOf(supplier)).map(item => Number(item.unitPrice)), [100], paid);
         }
     });
 

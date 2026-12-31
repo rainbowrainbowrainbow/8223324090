@@ -236,7 +236,7 @@ const CSS_SURFACE = [
         owner: 'chat',
         category: 'feature-shared',
         status: 'active',
-        reason: 'The window «У чат» of a booking, a customer and a product, linked directly by booking-summary.html, customers.html and programs.html.'
+        reason: 'The window «У чат» of a booking, a customer and a product, linked directly by index.html, booking-summary.html, customers.html and programs.html.'
     },
     {
         file: 'css/chat-album.css',

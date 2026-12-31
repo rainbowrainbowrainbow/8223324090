@@ -74,7 +74,7 @@ function runBodyWriter(crmDeferred) {
 test('module list keeps every script in its original order with one version marker', () => {
     const scripts = templateScripts();
     const sources = scripts.map(script => script.src || 'inline');
-    assert.equal(sources.length, 60);
+    assert.equal(sources.length, 61);
     assert.equal(sources[sources.indexOf('js/booking.js') - 1], 'js/booking-price-controls.js');
     assert.ok(sources.indexOf('js/afisha-month-workspace.js') < sources.indexOf('js/timeline-promotions.js'));
     assert.ok(sources.indexOf('js/kitchen-menu-images.js') < sources.indexOf('js/config.js'));
@@ -108,7 +108,7 @@ test('head boot defers CRM modules only when no stored session exists', () => {
     for (const key of ['pzp_token', 'pzp_access_token', 'pzp_refresh_token']) {
         const stored = runHeadBoot({ [key]: 'x' });
         assert.equal(stored.boot.crmDeferred, false, `${key} loads the full CRM`);
-        assert.equal(stored.preloads.length, 59);
+        assert.equal(stored.preloads.length, 60);
     }
 });
 

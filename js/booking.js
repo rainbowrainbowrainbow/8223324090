@@ -18119,6 +18119,7 @@ async function showBookingDetails(bookingId, options = {}) {
         `<button onclick="duplicateBooking('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Повторити</button>`,
         `<button onclick="showRecurringModal('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Повторюване</button>`,
         `<button onclick="openBookingChat('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Чат команди</button>`,
+        typeof ChatShare === 'undefined' ? '' : ChatShare.buttonHtml({ kind: 'booking', id: booking.id, businessContext: booking.businessContext || booking.business_context || timelineBusinessContextValue(), className: 'booking-detail-secondary-action' }),
         roomFirstServiceBooking
             ? `<button onclick="openRoomBookingAnimationBridge('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Додати активну програму</button>`
             : '',

@@ -76,6 +76,16 @@ Do not update the hash just to make CI green.
   change; the other protected hashes are unchanged. Rollback: revert this one
   commit, the notes stay in their tables.
 
+- 2026-12-29, `CHAT-SHARE-BUTTON`: owner explicitly approved one more button,
+  «У чат», in the menu «Ще» of the booking card, next to «Чат команди»
+  (protected block `booking-detail-safe-open`). It opens the window of
+  `js/chat-share.js`, which sends a live card of the booking to a chosen chat.
+  One line changed. Identity, `/api/bookings/detail/:id`, field priorities,
+  fields, prices, saving and modal ownership are unchanged. Only the
+  `booking-detail-safe-open` hash and approval record change; the other seven
+  protected hashes are unchanged. Rollback: revert this one commit.
+  Regression proof: `tests/browser/chat-record-cards-actual-app.js`.
+
 - 2026-12-10, `TIMELINE-ERROR-TEXTS-2`: owner explicitly approved plain
   Ukrainian texts for the booking-open failure notification in
   `openTimelineBookingDetailsFromBlock` (protected block

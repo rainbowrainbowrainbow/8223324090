@@ -53,7 +53,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/chat-personal.css` | chat | `page-scoped` | active | Personal «CRM» conversation: its cards and announcement windows, linked directly by `chat.html`. |
 | `css/event-feedback.css` | chat | `feature-shared` | active | Answers of the team after an event, linked directly by `booking-summary.html` and `customers.html`. |
 | `css/booking-chat-notes.css` | chat | `feature-shared` | active | Texts and photos from a chat kept in a booking, linked directly by `index.html`, `customers.html` and `chat.html`. |
-| `css/chat-share.css` | chat | `feature-shared` | active | The window «У чат» of a booking, a customer and a product, linked directly by `booking-summary.html`, `customers.html` and `programs.html`. |
+| `css/chat-share.css` | chat | `feature-shared` | active | The window «У чат» of a booking, a customer and a product, linked directly by `index.html`, `booking-summary.html`, `customers.html` and `programs.html`. |
 | `css/chat-album.css` | chat | `page-scoped` | active | Photo albums in messages and in the composer, «Медіа» of a chat and the search filters, linked directly by `chat.html`. |
 | `css/chat-write.css` | chat | `feature-shared` | active | The «Написати» button beside a person, linked directly by `dashboard.html`, `profile.html`, `staff.html` and `tasks.html`. |
 | `css/chat-settings.css` | chat | `page-scoped` | active | Chat settings page (/chat-settings) styles, linked directly by `chat-settings.html`. |

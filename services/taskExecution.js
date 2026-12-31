@@ -132,6 +132,7 @@ function sourceSurface(value) {
         'profile_my_cabinet_move_to_today_drop',
         'hermes',
         'chat_request',
+        'agent_work',
         DEFAULT_TASK_SOURCE_SURFACE
     ].includes(raw)) return raw;
     return DEFAULT_TASK_SOURCE_SURFACE;

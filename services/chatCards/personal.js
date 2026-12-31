@@ -29,7 +29,9 @@ const KINDS = Object.freeze({
     announcement: require('./personalAnnouncement'),
     shift_start: require('./personalShift'),
     deposit: require('./personalDeposit'),
-    schedule_wishes: require('./personalWishes')
+    schedule_wishes: require('./personalWishes'),
+    agent_work: require('./personalAgentWork'),
+    agent_safety: require('./personalAgentSafety')
 });
 const PERSONAL_RULE_CODES = Object.freeze(Object.values(KINDS).map(kind => kind.rule).filter(Boolean));
 
@@ -192,14 +194,14 @@ async function loadActiveRules(db) {
     return new Map(rows.map(row => [row.code, row]));
 }
 
-/** One run at a time in every process: a second one would only repeat the same questions. */
+/** One run at a time in every process: a second one would only repeat the same questions. `only` = some of the kinds, all by default. */
 async function collectCards(db, only = null, { now } = {}) {
     const client = await db.connect();
     try {
         await client.query('BEGIN');
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended('chat-personal-cards', 0))");
         const rules = await loadActiveRules(client);
-        const kinds = Object.entries(KINDS).filter(([name, kind]) => kind.collect && (!only || only === name) && (!kind.rule || rules.has(kind.rule)));
+        const kinds = Object.entries(KINDS).filter(([name, kind]) => kind.collect && (!only || [].concat(only).includes(name)) && (!kind.rule || rules.has(kind.rule)));
         const participants = kinds.length ? await loadParkWorkParticipants(client, 'chat') : new Map();
         for (const [name, kind] of kinds) {
             // One broken kind must not stop the others.

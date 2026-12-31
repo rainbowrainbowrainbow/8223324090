@@ -300,6 +300,14 @@ const PAGE_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/chat.js', '/api/chat', null)]
     }),
     page({
+        key: '/agents', label: 'Агенти', group: 'today', canonicalPath: '/agents',
+        defaultRoles: ALL_STAFF, risk: 'medium', sidebarLinks: ['/agents'],
+        frontendConsumers: [source('agents.html', 'js/auth.js')],
+        backendConsumers: [source('services/agentWork/settings.js', "canOpen(person, '/agents')", { enforces: true })],
+        apiConsumers: [api('routes/agent-work.js', '/api/agent-work/v1', null)],
+        notes: 'Empty and hidden until the creator or director turns AI agents on in this business (ai_agent_settings). ACCESS-2026-12-30-ai-agents.'
+    }),
+    page({
         key: '/chat-settings', label: 'Налаштування чату', group: 'system', canonicalPath: '/chat-settings',
         defaultRoles: ['creator', 'director'], risk: 'critical',
         frontendConsumers: [source('chat-settings.html', 'js/auth.js')],
@@ -1533,6 +1541,38 @@ const ACTION_PERMISSIONS = Object.freeze([
         notes: 'П-5 = C: owner and HR publish by default (Q-D decided by the coordinator for the owner: creator + hr only). Read needs no action: audience roles + active business. ?manage=1 also names who has not pressed «Ознайомився» (ACCESS-2026-12-29-crm-personal-chat).'
     }),
     // access-fix:dashboard — end
+    // access-fix:agents — begin (docs/access-decisions/ACCESS-2026-12-30-ai-agents.md)
+    action({
+        key: 'agents.use', accessFixStream: 'agents', label: 'AI-агенти: мати своїх і доручати їм роботу', group: 'tasks',
+        defaultRoles: ALL_STAFF, risk: 'medium',
+        frontendConsumers: [source('js/agent-delegate.js', "'agents.use'")],
+        backendConsumers: [source('services/agentWork/settings.js', "'agents.use'", { enforces: true })],
+        apiConsumers: [api('routes/agent-work.js', '/api/agent-work/v1', 'agents.use', 'Only while AI agents are on in this business.')],
+        notes: 'An agent never does more than its owner, the person who gave the work and its own list of actions all allow.'
+    }),
+    action({
+        key: 'agents.manage_team', accessFixStream: 'agents', label: 'AI-агенти: бачити агентів команди, спиняти й передавати', group: 'team',
+        defaultRoles: ['creator', 'director'], risk: 'high',
+        frontendConsumers: [source('js/agents-page.js', "'agents.manage_team'")],
+        backendConsumers: [source('services/agentWork/agents.js', "'agents.manage_team'", { enforces: true })],
+        apiConsumers: [api('routes/agent-work.js', 'PATCH /api/agent-work/v1/agents/:id and POST /agents/:id/status for agents of other people', null)],
+        notes: 'Also receives the unfinished work of an agent whose owner has left. Does not open tasks this person may not see.'
+    }),
+    action({
+        key: 'agents.approve_critical', accessFixStream: 'agents', label: 'AI-агенти: погоджувати критичні дії', group: 'system',
+        defaultRoles: ['creator', 'director'], risk: 'critical', configurable: false, explicitAllow: false,
+        backendConsumers: [source('services/agentWork/approvals.js', "'agents.approve_critical'", { enforces: true })],
+        apiConsumers: [api('routes/agent-work.js', 'POST /api/agent-work/v1/approvals/:id/decision', null)],
+        notes: 'Money, refunds, permissions, deletion and messages to the outside. Checked again when the action is done.'
+    }),
+    action({
+        key: 'agents.settings.manage', accessFixStream: 'agents', label: 'AI-агенти: вмикати розділ і читати журнал безпеки', group: 'system',
+        defaultRoles: ['creator', 'director'], risk: 'critical', configurable: false, explicitAllow: false,
+        frontendConsumers: [source('js/agents-page.js', "'agents.settings.manage'")],
+        backendConsumers: [source('services/agentWork/settings.js', "'agents.settings.manage'", { enforces: true })],
+        apiConsumers: [api('routes/agent-work.js', 'PUT /api/agent-work/v1/settings, GET /audit and GET /safety', 'agents.settings.manage')]
+    }),
+    // access-fix:agents — end
     // access-fix:legacy-roles — begin (AC-21/AC-37 follow-up, 2026-12-16)
     // Former requireRole()/requireMinRole() gates. Each default role set is the
     // exact set the old gate admitted, including the LEGACY_ROLE_MAP expansion

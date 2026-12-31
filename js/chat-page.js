@@ -4488,9 +4488,16 @@
             isDm: !!channel.isDm,
             readOnly: channel.type === 'crm',
             canModerate: typeof canAccess === 'function' && canAccess('chat.messages.moderate'),
-            writeBlocked: _ownMuteUntil[channel.id] > Date.now()
+            writeBlocked: _ownMuteUntil[channel.id] > Date.now(),
+            canDelegate: _canDelegate
         };
     }
+
+    // «Доручити агенту» (js/agent-delegate.js) is offered only after the server has said that agents are on for this person.
+    var _canDelegate = false;
+    window.addEventListener('chat:channel-selected', function () {
+        if (window.AgentWork) window.AgentWork.available('chat_message').then(function (ready) { _canDelegate = ready; });
+    });
 
     function _messageActions(msgEl) {
         return ChatUiHelpers.messageMenuActions({
@@ -4677,6 +4684,9 @@
                     break;
                 case 'create-task':
                     if (_contextMsg) _createAITaskFromMsg(_contextMsg, _contextMsg.el);
+                    break;
+                case 'delegate-agent':
+                    if (_contextMsg) void window.AgentWork.openDelegate({ source: { kind: 'chat_message', id: String(_contextMsg.id) } });
                     break;
                 case 'select':
                     if (_selection) _selection.start(_contextMsg.el);

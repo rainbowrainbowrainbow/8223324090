@@ -760,6 +760,20 @@ const CSS_SURFACE = [
         reason: 'Root booking timeline styles.'
     },
     {
+        file: 'css/agent-delegate.css',
+        owner: 'agents',
+        category: 'shared',
+        status: 'active',
+        reason: 'AI agents: the delegation window, the agent line in a task card and the state of the work under a chat message.'
+    },
+    {
+        file: 'css/agents.css',
+        owner: 'agents',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'AI agents: the page «Агенти».'
+    },
+    {
         file: 'css/job-instructions.css',
         owner: 'job-instructions',
         category: 'page-scoped',

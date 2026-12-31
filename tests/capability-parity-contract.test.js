@@ -310,7 +310,8 @@ test('accountant opens the expanded operational and finance pages restored by AC
     const user = { role: 'accountant' };
     // Owner decision AC-17 B (2026-12-12): the accountant preset released in 19d5cdc54.
     // docs/access-decisions/ACCESS-2026-12-26-promotions.md adds promotion reporting only.
-    const allowed = new Set(['/dashboard', '/', '/maysternya-doli', '/tasks', '/chat', '/center', '/art', '/content',
+    // docs/access-decisions/ACCESS-2026-12-30-ai-agents.md adds the page of AI agents, closed until they are turned on.
+    const allowed = new Set(['/dashboard', '/', '/maysternya-doli', '/tasks', '/agents', '/chat', '/center', '/art', '/content',
         '/designer', '/designs', '/hermes-studio', '/graduation', '/customers', '/staff', '/warehouse', '/training',
         '/booking-summary.html', '/demo', '/programs', '/hr', '/checkin', '/finance', '/cashier-payments',
         '/accounting-deposits', '/omni', '/sound', '/afisha', '/certificates', '/promos', '/sales-funnel', '/report-agent',

@@ -70,6 +70,7 @@ and focused tests in the same pack.
 | `status.html` | `/status` | status | canonical-page | Status page. |
 | `tasks.html` | `/tasks` | tasks | canonical-page | Task management page. |
 | `terms-of-service.html` | `/terms-of-service.html` | legal | public-page | Terms for EventGenix CRM communication channels. |
+| `agents.html` | `/agents` | agents | canonical-page | AI agents: what waits for my decision, the work in progress and the agents themselves. |
 | `job-instructions.html` | `/job-instructions` | job-instructions | canonical-page | Job instructions with versions and acknowledgements. |
 | `training.html` | `/training` | training | canonical-page | Training page. |
 | `warehouse.html` | `/warehouse` | warehouse | canonical-page | Warehouse operations page. |

@@ -4434,6 +4434,7 @@ router.post('/education-series', requireAction('create_booking'), async (req, re
     const confirmedHistoricalSeries = req.body.confirmedPastDate === main.date && main.date < today.date;
     for (const candidate of candidates) {
         candidate.businessContext = businessContext;
+        sanitizeOffer(ensureBookingExtraDataObject(candidate));
         if (applyBookingStatusForCreate(candidate) === 'invalid') {
             return res.status(400).json({ success: false, error: 'Invalid booking status' });
         }

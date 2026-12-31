@@ -44,11 +44,15 @@ function heldTerms(previous, rule, clamp) {
     return clamp(base * Number(rule.value) / 100, base)===given ? {} : { value: given / base * 100 };
 }
 
-// The last claim of a booking on a code. A draft or a cancelled booking has given it back.
-async function lastUse(client, context, bookingId) {
-    const { rows: [use] } = await client.query(`SELECT customer_id,state IN ('reserved','paid') AS active FROM promotion_uses
-        WHERE business_context=$1 AND kind='booking' AND reference=$2 ORDER BY id DESC LIMIT 1`, [context,String(bookingId)]);
-    return use;
+// The last claim of a booking on a discount: a draft or a cancelled booking has given it back. Only the server writes
+// these rows and the code of a booking, so they prove what was given. The JSON of a booking alone does not.
+async function givenOffer(client, context, bookingId, previous, code) {
+    const { rows: [row] } = await client.query(`SELECT b.discount_code_id,u.customer_id,u.rule_id,u.offer,u.state IN ('reserved','paid') AS active
+        FROM bookings b LEFT JOIN LATERAL (SELECT * FROM promotion_uses WHERE business_context=$1 AND kind='booking'
+            AND reference=b.id ORDER BY id DESC LIMIT 1) u ON TRUE
+        WHERE b.id=$2 AND COALESCE(b.business_context,'event_genix')=$1`, [context,String(bookingId)]);
+    const proven = code ? Number(row?.discount_code_id)===Number(previous.ruleId) : row?.offer?.source==='loyalty';
+    return { use: row, held: !proven ? null : code ? previous : row.offer };
 }
 
 async function loadRule(client, context, code, lock) {
@@ -86,8 +90,8 @@ async function selectPromotion(client, options) {
     const { businessContext, customerId, lines, bookingId, lock = false, catalog = false, previous } = options;
     const code = cleanCode(options.code);
     // A discount that was given stays: with its code, or as the loyalty of the same client.
-    let held = previous && cleanCode(previous.code)===code && (!code || previous.ruleId) ? previous : null;
-    const use = held && await lastUse(client, businessContext, bookingId);
+    let { held, use } = previous && cleanCode(previous.code)===code && (code ? previous.ruleId : previous.source==='loyalty')
+        ? await givenOffer(client, businessContext, bookingId, previous, code) : { held: null, use: null };
     const sameCustomer = Number(customerId || 0)===Number(held?.customerId ?? use?.customer_id ?? 0);
     if (!code && !sameCustomer) held = null;
     let rule = null;

@@ -98,6 +98,9 @@
         const programId = clean(read(booking, 'programId'));
         const sums = [read(packageOf(booking), 'programBasePrice'), read(booking, 'originalPrice'), booking.price];
         if (!programId || sums.every(value => money(value) === null)) return null;
+        // The sum was the service of the client's own pinata, not the price of the programme.
+        const pinataMode = clean(read(booking, 'pinataMode')).toLowerCase();
+        if (pinataMode === 'client' || (pinataMode === 'none' && clean(booking.category).toLowerCase() === 'pinata')) return null;
         const saved = plain(extraOf(booking).priceSnapshot);
         const price = clean(saved.productId) === programId ? money(saved.price) : null;
         const amount = storedMoney(booking).programme;

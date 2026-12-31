@@ -277,7 +277,7 @@ function savedProgrammePrice(booking, existingBooking, resolved) {
 async function priceAgreedProgramme(queryable, agreed, count, resolved, businessContext) {
     if (agreed.perChild && !(count > 0)) return { amount: agreed.amount, parts: agreed.parts };
     const more = agreed.perChild && count > agreed.parts.reduce((sum, part) => sum + part.count, 0);
-    const addedPrice = more && resolved.price != null
+    const addedPrice = more && resolved.isPerChild && resolved.price != null
         && await loadAddedChildrenPrice(queryable, businessContext) === 'current' ? resolved.price : null;
     return agreedAmount(agreed, count, addedPrice);
 }
@@ -315,9 +315,8 @@ async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
         priceDate,
         businessContext
     });
-    // The banquet activity endpoints own their fixed price but must use the
-    // server's per-child catalog rate before adding any extra host.
-    if (options.perChildOnly && !resolved?.isPerChild) return null;
+    // The banquet activity endpoints keep the price of a pinata as the form counted it.
+    if (options.keepPinataPrice && pinata && !resolved?.isPerChild) return null;
     // In a banquet a programme can move to another booking of the same party: its price moves with it.
     const agreedBooking = options.agreedBooking || options.existingBooking;
     const agreed = pinata ? null : savedProgrammePrice(pricingBooking, agreedBooking, resolved);

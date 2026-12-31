@@ -1875,6 +1875,7 @@ function normalizeRootMemberBooking(input = {}, { sourceBooking, group, business
     };
     booking.customerId = resolveAtomicBanquetCustomerId(input, { sourceBooking, group });
     if (!booking.extraData || typeof booking.extraData !== 'object' || Array.isArray(booking.extraData)) booking.extraData = {};
+    sanitizeOffer(booking.extraData);
     booking.extraData.banquetGroup = {
         ...(booking.extraData.banquetGroup || {}),
         groupId: group?.id || null,
@@ -2052,10 +2053,10 @@ async function assertMemberRoomSlotAvailable(db, booking, businessContext, { gro
 async function insertActivityWithLinks(client, root, linkedBookings, { businessContext, user, groupId, sourceBookingId }) {
     const children = (Array.isArray(linkedBookings) ? linkedBookings : []).map(item =>
         normalizeLinkedActivityBooking(item, root, { businessContext, user }));
-    sanitizeOffer(root.extraData);
+    for (const booking of [root, ...children]) sanitizeOffer(booking.extraData);
     let host;
     try {
-        await applyEffectiveBookingPrice(client, root, { businessContext, perChildOnly: true });
+        await applyEffectiveBookingPrice(client, root, { businessContext, keepPinataPrice: true });
         const hosts = await extraHostService.prepareHosts(client, [root], children, businessContext);
         host = hosts.get(root);
     } catch (err) {

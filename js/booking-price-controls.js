@@ -194,7 +194,8 @@ window.BookingPriceControls = (() => {
             if (quote || AppState.editingBookingId && !offer.candidate.code && el('bookingPromoCode')?.dataset.removed) {
                 booking.promoCode = offer.candidate.code;
                 if (offer.activityIndex) booking.promoActivityIndex = offer.activityIndex;
-                if (quote) booking.promoExpectedPrice = Number(quote.finalPrice);
+                // Without the sums of the booking the form counted from the catalogue: the server keeps the agreed price.
+                if (quote && !(typeof bookingAgreedSumHidden === 'function' && bookingAgreedSumHidden())) booking.promoExpectedPrice = Number(quote.finalPrice);
             }
         }
     }

@@ -7489,7 +7489,8 @@ function renderBookingPackageSummary() {
         ? bookingMenuCustomCakeDecorationZeroPriceWarning(totals.menuPositions || [])
         : '';
     renderBookingMenuWorkflowCard(banquetPreorderStatus);
-    const bookingSummaryTotalLabel = banquetPreorderStatus.actualAwaiting ? 'Попередня сума' : 'Разом';
+    const bookingSummaryTotalLabel = banquetPreorderStatus.actualAwaiting ? 'Попередня сума'
+        : typeof bookingAgreedSumHidden === 'function' && bookingAgreedSumHidden() ? 'Разом за каталогом' : 'Разом';
     const banquetPreorderWarning = renderBookingPreorderSummaryWarning(banquetPreorderStatus);
     const validationWarningClass = validation.boundaryWarnings?.length
         ? 'booking-summary-note--danger'
@@ -10847,7 +10848,16 @@ function bookingAgreedProgramme(program) {
     return booking ? BookingFormParts.agreedProgramme(booking, { perChild: program.perChild }) : null;
 }
 
+// A person without the right to see sums gets a booking without them, so the form can count only from the catalogue.
+function bookingAgreedSumHidden(program = null) {
+    const saved = BookingDrawerState.agreedPrices;
+    if (!saved || saved.editing !== AppState.editingBookingId || (program && isPinataProgram(program))) return false;
+    return saved.programmes.some(item => item.price === undefined && item.programId
+        && (!program || String(item.programId) === String(program.id)));
+}
+
 function bookingAgreedPriceNote(program) {
+    if (bookingAgreedSumHidden(program)) return 'Сума за каталогом. Свято тримає ціну, за якою його забронювали';
     const agreed = bookingAgreedProgramme(program);
     const current = toBookingMoney(program?.price || 0);
     if (!agreed || agreed.price === current) return '';
@@ -10863,7 +10873,7 @@ function bookingActivityBasePriceValue(program) {
     const count = savedCount ?? validBookingChildCount(resolveBookingChildrenCountSource({ program }));
     if (count === null) return 0;
     return agreed
-        ? BookingFormParts.agreedAmount(agreed, count, BookingDrawerState.agreedPrices.addedAtCurrentPrice ? program.price : null).amount
+        ? BookingFormParts.agreedAmount(agreed, count, BookingDrawerState.agreedPrices.addedAtCurrentPrice && program.perChild ? program.price : null).amount
         : toBookingMoney(Number(program.price || 0) * count);
 }
 

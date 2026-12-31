@@ -24,9 +24,9 @@ const digits = text => Number(text.replace(/\D/g, ''));
 
 async function run() {
     fs.mkdirSync(OUTPUT, { recursive: true });
-    const app = await createParkWorkFixture(['manager', 'director']);
+    const app = await createParkWorkFixture(['manager', 'director', 'reception']);
     const { db } = app;
-    const [manager, director] = app.actors;
+    const [manager, director, reception] = app.actors;
     const { party, programme, freshDay, ok } = await createBanquetParties(app, manager);
     const browser = await requirePlaywright()[ENGINE].launch({ headless: true });
 
@@ -98,16 +98,19 @@ async function run() {
         await field.selectText();
         await page.keyboard.type(text);
     }
-    /** What the form shows as the sum is what the database holds after one press. */
-    async function saveShown(page, ids, expected) {
-        await page.waitForFunction(sum => document.querySelector('#bookingPackageSummary .booking-summary-total strong')?.textContent.replace(/\D/g, '') === String(sum), expected)
-            .catch(async () => assert.equal(digits(await total(page).innerText()), expected, 'the sum in the form'));
+    async function press(page) {
         const panel = page.locator('#bookingPanel');
         const confirm = page.getByRole('button', { name: 'Зберегти бронювання', exact: true });
         await page.press(page.locator('#bookingForm .btn-submit'));
         const answered = await Promise.race([confirm.waitFor().then(() => 'question'), panel.waitFor({ state: 'hidden' }).then(() => 'saved')]);
         if (answered === 'question') await page.press(confirm);
         await panel.waitFor({ state: 'hidden' });
+    }
+    /** What the form shows as the sum is what the database holds after one press. */
+    async function saveShown(page, ids, expected) {
+        await page.waitForFunction(sum => document.querySelector('#bookingPackageSummary .booking-summary-total strong')?.textContent.replace(/\D/g, '') === String(sum), expected)
+            .catch(async () => assert.equal(digits(await total(page).innerText()), expected, 'the sum in the form'));
+        await press(page);
         const sums = await Promise.all([ids].flat().map(stored));
         assert.equal(sums.reduce((sum, value) => sum + value, 0), expected, 'the saved sum');
     }
@@ -160,6 +163,23 @@ async function run() {
             await saveShown(editor, booked.id, 900);
             assert.deepEqual(editor.unexpectedErrors(), []);
             await editor.context().close();
+        });
+        await step('a person who does not see sums saves the same party', async () => {
+            const code = `HIDDEN${size.name}`;
+            ok(await app.api(app.root, 'POST', '/api/loyalty/discounts', { code, name: 'Fixture', type: 'percent', value: 10, category: 'all', min_order: 0 }, CONTEXT));
+            const quest = await product(1000);
+            const booked = await book(quest, { promoCode: code });
+            await reprice(quest, 1200);
+            const desk = await open(reception, size);
+            await openForm(desk, booked);
+            assert.equal(await hint(desk).innerText(), 'Сума за каталогом. Свято тримає ціну, за якою його забронювали');
+            await desk.locator('#bookingPackageSummary').getByText('Разом за каталогом').waitFor();
+            await type(desk, '#bookingNotes', NOTE);
+            await desk.shot('hidden-sums', total(desk));
+            await press(desk);
+            assert.equal(await stored(booked.id), 900);
+            assert.deepEqual(desk.unexpectedErrors(), []);
+            await desk.context().close();
         });
         await step('a banquet keeps the price of its programmes', async () => {
             const event = await party({ first: 'programme', second: true });

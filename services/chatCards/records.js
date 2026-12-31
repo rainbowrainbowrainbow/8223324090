@@ -161,6 +161,7 @@ async function loadOwnCards(db, user, messageIds) {
 }
 
 async function viewRecord(db, user, card, events) {
+    if (card.kind === 'purchase_need') return require('../suppliers/chatCard').view(db, user, card);
     if (card.kind === 'cleaning') return require('./cleaning').viewCleaning(db, user, card, events);
     if (card.kind === 'request') return require('./requests').viewRequest(db, user, card);
     if (card.kind === 'event_feedback') return require('./eventFeedback').viewFeedback(db, user, card, events);

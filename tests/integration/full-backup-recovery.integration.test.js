@@ -611,9 +611,29 @@ async function createSourceFixtures(pool, suffix) {
         [messageId, conversationId]
     );
 
+    // A price is replaced by a new row that points at the old one, and a trigger refuses to rewrite it: both have to survive a restore.
+    const purchase = (await pool.query(`WITH supplier AS (INSERT INTO contractors (name) VALUES ($1) RETURNING id),
+            item AS (INSERT INTO warehouse_stock (name, quantity, unit) VALUES ($1, 12, 'пара') RETURNING id),
+            profile AS (INSERT INTO contractor_supplier_profiles (contractor_id, verification_status, verified_at) SELECT id, 'verified', NOW() FROM supplier),
+            old_price AS (INSERT INTO supplier_offers (contractor_id, warehouse_stock_id, title, unit, unit_price, source_kind, source_note, checked_on, closed_at, closed_reason)
+                SELECT supplier.id, item.id, $1, 'пара', 41.1234, 'call', 'QA', '2099-07-01', NOW(), 'replaced' FROM supplier, item RETURNING id),
+            price AS (INSERT INTO supplier_offers (contractor_id, warehouse_stock_id, title, unit, unit_price, source_kind, source_note, checked_on, previous_offer_id)
+                SELECT supplier.id, item.id, $1, 'пара', 42.5678, 'call', 'QA', '2099-07-15', old_price.id FROM supplier, item, old_price RETURNING id),
+            approval AS (INSERT INTO action_approvals (business_context, action_key, subject_type, subject_id, level, permission_key, title, facts, facts_hash, state, expires_at)
+                VALUES ('event_genix', 'place_order', 'procurement', $1, 'permission', 'warehouse.procurement.approve', $1, '{"total":"8513.56"}', repeat('a', 64), 'used', NOW()) RETURNING id),
+            list AS (INSERT INTO procurement_lists (title, status, contractor_id, requires_approval, approval_id, ordered_at)
+                SELECT $1, 'purchased', supplier.id, true, approval.id, NOW() FROM supplier, approval RETURNING id),
+            line AS (INSERT INTO procurement_items (list_id, warehouse_stock_id, name, quantity, unit_price, offer_id)
+                SELECT list.id, item.id, $1, 200, 42.5678, price.id FROM list, item, price),
+            need AS (INSERT INTO procurement_needs (title, warehouse_stock_id, quantity, unit, procurement_list_id)
+                SELECT $1, item.id, 200, 'пара', list.id FROM item, list RETURNING id),
+            source AS (INSERT INTO procurement_need_sources (need_id, source_kind, chat_message_id, reported_quantity) SELECT id, 'chat', 1, 12 FROM need)
+        SELECT id FROM list`, [`Recovery Purchase ${suffix}`])).rows[0];
+
     return {
         staffId,
         staffName: `Full Recovery Staff ${suffix}`,
+        purchaseId: purchase.id,
         correctionId: correction.id,
         firstTaskId,
         secondTaskId: Number(secondTask.rows[0].id),
@@ -645,6 +665,12 @@ async function assertFixturesRestored(pool, fixture) {
         FROM staff_substitution_pay_corrections c JOIN staff_substitutions s ON s.id=c.substitution_id
         WHERE c.id=$1`, [fixture.correctionId])).rows[0];
     assert.deepEqual(correction, { delta_minor: 5005, posting_month: '2099-08', state: 'completed' });
+
+    const purchase = (await pool.query(`SELECT l.approval_id = a.id AS approved, i.unit_price::text AS price, previous.unit_price::text AS before, n.quantity, s.reported_quantity AS counted
+        FROM procurement_lists l JOIN action_approvals a ON a.id = l.approval_id JOIN procurement_items i ON i.list_id = l.id
+        JOIN supplier_offers o ON o.id = i.offer_id JOIN supplier_offers previous ON previous.id = o.previous_offer_id
+        JOIN procurement_needs n ON n.procurement_list_id = l.id JOIN procurement_need_sources s ON s.need_id = n.id WHERE l.id = $1`, [fixture.purchaseId])).rows;
+    assert.deepEqual(purchase, [{ approved: true, price: '42.5678', before: '41.1234', quantity: 200, counted: 12 }]);
 
     const task = await pool.query(
         'SELECT dependency_ids::text AS dependency_ids FROM tasks WHERE id = $1',

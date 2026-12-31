@@ -927,7 +927,8 @@
         if (_chatActionError && !['GET', 'HEAD'].includes(String(method).toUpperCase())) {
             throw new Error(_chatActionError);
         }
-        var opts = { method: method, headers: _headers() };
+        // After «back» a browser takes answers from its memory without asking, and the chat would show yesterday's cards.
+        var opts = { method: method, headers: _headers(), cache: 'no-cache' };
         var epoch = _chatContextEpoch;
         var scope = _chatScopeKey();
         var session = typeof captureApiAuthSessionSnapshot === 'function' ? captureApiAuthSessionSnapshot() : null;
@@ -4486,6 +4487,7 @@
         var channel = _currentChannel || {};
         return {
             isDm: !!channel.isDm,
+            canPurchase: typeof canAccess === 'function' && canAccess('warehouse.procurement.manage') && getLegacyBusinessSurfaceAvailability('contractors_procurement').available,
             readOnly: channel.type === 'crm',
             canModerate: typeof canAccess === 'function' && canAccess('chat.messages.moderate'),
             writeBlocked: _ownMuteUntil[channel.id] > Date.now(),
@@ -4681,6 +4683,9 @@
                     break;
                 case 'readers':
                     _showMessageReaders(_contextMsg.id);
+                    break;
+                case 'purchase-need':
+                    if (_contextMsg) window.location.assign('/warehouse#needs/message-' + _contextMsg.id);
                     break;
                 case 'create-task':
                     if (_contextMsg) _createAITaskFromMsg(_contextMsg, _contextMsg.el);

@@ -152,6 +152,8 @@ is owned by the parent router.
 | `/api/finance/costing/management` | `routes/finance-costing-management.js` | `routes/finance-costing.js` | Performance and economic reconciliation under costing/finance guards |
 | `/api/finance/costing/actual` | `routes/finance-costing-actual.js` | `routes/finance-costing.js` | Append-only execution evidence and groups under costing/finance guards |
 | `/api/finance/costing` | `routes/finance-costing.js` | `routes/finance.js` | Versioned service costing under existing finance access guards |
+| `/api/procurement/needs` | `routes/procurement-needs.js` | `routes/procurement.js` | Needs and the comparison of offers under the purchase guards |
+| `/api/procurement/orders` | `routes/procurement-orders.js` | `routes/procurement.js` | Approval and order of a purchase; a decision needs `warehouse.procurement.approve` |
 | `/api/hermes` | `routes/hermes-schedule.js` | `routes/hermes.js` | Hermes staff and schedule reads after Hermes API-key authentication |
 
 ## Generic `/api` Route Mount Exceptions

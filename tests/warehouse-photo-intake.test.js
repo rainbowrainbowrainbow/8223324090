@@ -293,7 +293,7 @@ describe('warehouse Telegram photo intake contract', () => {
         assert.match(html, /id="locationForm"/);
         assert.match(html, /warehouse-location-manage-btn/);
         assert.match(html, /wh-edit-inline-btn/);
-        assert.match(html, /Пошук: назва, SKU, склад, підрядник/);
+        assert.match(html, /Пошук: назва, SKU, склад, постачальник/);
 
         assert.match(frontend, /openLocationStock\(locationId\)/);
         assert.match(frontend, /openLocationForm\(locationId = null\)/);

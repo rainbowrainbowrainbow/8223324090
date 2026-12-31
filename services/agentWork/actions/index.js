@@ -55,9 +55,8 @@ const registry = createRegistry([
     ...require('./chat'),
     ...require('./stock'),
     ...require('./repairs'),
-    ...require('./agents')
-    // Suppliers and purchase drafts are written in services/suppliers/agentActions.js (branch claude/suppliers):
-    // add `...require('../../suppliers/agentActions')` here when both branches are together. tests/agent-work-actions.test.js reminds.
+    ...require('./agents'),
+    ...require('../../suppliers/agentActions')
 ]);
 
 module.exports = { createRegistry, problemWith, registry, worksIn };

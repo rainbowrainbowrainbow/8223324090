@@ -37,6 +37,7 @@ const {
     requireBusinessScope,
     requireWritableBusinessScope
 } = require('../services/businessContext');
+const { ofPark } = require('../services/suppliers/parkWarehouse');
 const {
     PROGRAM_ICON_SETTINGS_KEY,
     PROGRAM_ICON_PROVIDER,
@@ -850,7 +851,7 @@ async function loadMenuAiWarehouseItems(client = pool, businessContext = DEFAULT
          LEFT JOIN warehouse_locations wl
            ON wl.id = ws.location_id
           AND COALESCE(wl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
-         LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+         LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${ofPark('ws')}
          WHERE ws.is_active = true
            AND COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
          ORDER BY
@@ -1113,7 +1114,7 @@ async function getTechCardIngredientRows(client, productId, businessContext = DE
          FROM product_stock_requirements psr
          LEFT JOIN warehouse_stock ws ON ws.id = psr.stock_id AND COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
          LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND COALESCE(wl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-         LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+         LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${ofPark('ws')}
          WHERE psr.product_id = $1
          ORDER BY psr.sort_order, psr.id`,
         [productId, businessContext]
@@ -3501,7 +3502,7 @@ router.put('/:id/tech-card', requireProductsManage, async (req, res) => {
                      LEFT JOIN warehouse_locations wl
                        ON wl.id = ws.location_id
                       AND COALESCE(wl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-                     LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+                     LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${ofPark('ws')}
                      WHERE ws.id = ANY($1::int[])
                        AND (
                            ws.is_active = true
@@ -3656,7 +3657,7 @@ router.post('/:id/tech-card/write-off', requireProductsManage, async (req, res) 
              FROM product_stock_requirements psr
              LEFT JOIN warehouse_stock ws ON ws.id = psr.stock_id AND COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
              LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND COALESCE(wl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${ofPark('ws')}
              WHERE psr.product_id = $1
              ORDER BY psr.sort_order, psr.id`,
             [id, businessContext]
@@ -3705,7 +3706,7 @@ router.post('/:id/tech-card/write-off', requireProductsManage, async (req, res) 
              LEFT JOIN warehouse_locations wl
                ON wl.id = ws.location_id
               AND COALESCE(wl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${ofPark('ws')}
              WHERE psr.product_id = $1
              ORDER BY psr.sort_order, psr.id`,
             [id, businessContext]

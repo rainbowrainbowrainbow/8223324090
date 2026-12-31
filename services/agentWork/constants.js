@@ -78,7 +78,12 @@ const DENIAL_LABELS = Object.freeze({
     due_in_past: 'Цей день уже минув.', due_is_fixed: 'Цей строк змінює лише людина.', due_limit: 'Строк пізніший, ніж дозволила людина.', due_too_early: 'Строк раніший, ніж поставила людина.',
     agent_not_found: 'Такий агент не бере цієї роботи.', cycle: 'Агенти передають роботу одне одному по колу.', too_deep: 'Роботу передали забагато разів.', too_many_steps: 'В одній роботі забагато кроків.',
     task_without_owner: 'У задачі немає відповідального.', source_gone: 'Повідомлення вже недоступне.',
-    key_required: 'Агент не назвав крок.', key_reused: 'Цей крок уже виконано з іншими даними.', bad_params: 'Агент дав неправильні дані.', crm_error: 'Збій у CRM.'
+    key_required: 'Агент не назвав крок.', key_reused: 'Цей крок уже виконано з іншими даними.', bad_params: 'Агент дав неправильні дані.', crm_error: 'Збій у CRM.',
+    // Suppliers and purchases (services/suppliers).
+    stale_basis: 'Склад змінився, поки агент рахував.', stock_not_found: 'Такого товару на складі немає.', location_not_found: 'Такого місця на складі немає.', invalid_field: 'Агент дав неправильні дані.',
+    need_not_found: 'Такої потреби немає.', need_closed: 'Цю потребу вже закрито.', need_changed: 'Потребу тим часом змінили.', need_has_purchase: 'За цією потребою вже є закупівля.', need_ordered: 'За цією потребою вже є закупівля.',
+    draft_exists: 'Чернетку закупівлі вже підготовлено.', offer_changed: 'Ціну постачальника тим часом змінили.', purchase_not_ready: 'Цю пропозицію зараз не можна замовити.', purchase_not_found: 'Такої закупівлі немає.',
+    order_by_person: 'Замовляє лише людина.'
 });
 
 // What an agent may answer itself when it cannot go on.

@@ -9,6 +9,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { BASE_URL, request, authRequest, getToken, testDate, resetToken, TEST_USER, TEST_PASS } = require('./helpers');
+const { approveAndOrder } = require('./helpers/purchase-approval');
 
 let cachedVerifiedTestUser = null;
 async function getVerifiedTestUser() {
@@ -4326,11 +4327,16 @@ describe('Procurement — Lists CRUD (v17.0)', () => {
 
     it('PUT /api/procurement/:id — updates list', async () => {
         const res = await authRequest('PUT', `/api/procurement/${testListId}`, {
-            title: 'Updated Procurement',
-            status: 'approved'
+            title: 'Updated Procurement'
         });
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
+    });
+
+    it('PUT /api/procurement/:id — a status does not replace an approval', async () => {
+        const res = await authRequest('PUT', `/api/procurement/${testListId}`, { status: 'approved' });
+        assert.equal(res.status, 409);
+        assert.equal(res.data.code, 'approval_required');
     });
 
     it('POST /api/procurement — validation errors', async () => {
@@ -4365,6 +4371,8 @@ describe('Procurement — Items CRUD (v17.0)', () => {
     });
 
     it('PUT /api/procurement/:id/items/:itemId — updates item', async () => {
+        assert.equal((await authRequest('PUT', `/api/procurement/${testListId}/items/${testItemId}`, { quantity: 8 })).status, 200);
+        await approveAndOrder(authRequest, testListId);
         const res = await authRequest('PUT', `/api/procurement/${testListId}/items/${testItemId}`, {
             isPurchased: true,
             actualPrice: 45
@@ -4374,18 +4382,21 @@ describe('Procurement — Items CRUD (v17.0)', () => {
     });
 
     it('DELETE /api/procurement/:id/items/:itemId — removes item', async () => {
-        // Add another item then delete it
-        const add = await authRequest('POST', `/api/procurement/${testListId}/items`, {
+        // Add another item then delete it. An ordered purchase takes no new lines, so this is another one.
+        const draft = await authRequest('POST', '/api/procurement', { title: 'Delete Item Test', department: 'cleaning' });
+        const listId = draft.data.list.id;
+        const add = await authRequest('POST', `/api/procurement/${listId}/items`, {
             name: 'Delete me',
             quantity: 1
         });
-        const res = await authRequest('DELETE', `/api/procurement/${testListId}/items/${add.data.item.id}`);
+        const res = await authRequest('DELETE', `/api/procurement/${listId}/items/${add.data.item.id}`);
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
     });
 
     it('POST /api/procurement/:id/items — validation errors', async () => {
-        const res = await authRequest('POST', `/api/procurement/${testListId}/items`, { name: '' });
+        const draft = await authRequest('POST', '/api/procurement', { title: 'Validation Test', department: 'cleaning' });
+        const res = await authRequest('POST', `/api/procurement/${draft.data.list.id}/items`, { name: '' });
         assert.equal(res.status, 400);
     });
 });
@@ -4410,6 +4421,8 @@ describe('Procurement — Complete (v17.0)', () => {
         await authRequest('POST', `/api/procurement/${listId}/items`, {
             name: 'Test cable', quantity: 2, estimatedPrice: 100
         });
+        assert.equal((await authRequest('POST', `/api/procurement/${listId}/complete`)).status, 409);
+        await approveAndOrder(authRequest, listId);
 
         const res = await authRequest('POST', `/api/procurement/${listId}/complete`);
         assert.equal(res.status, 200);

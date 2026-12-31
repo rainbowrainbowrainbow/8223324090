@@ -3907,7 +3907,8 @@ async function handleContractorSubmit(e) {
         telegram_username: telegramUsername.replace('@', '') || null,
         phone: phone || null,
         notes: notes || null,
-        is_active: true
+        // Editing must not bring a card back from the archive.
+        ...(editId ? {} : { is_active: true })
     };
 
     resetContractorSaveState();

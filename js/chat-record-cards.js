@@ -1,5 +1,5 @@
 /*
- * ChatRecordCards - a booking, a customer, a product, a room to clean or a request to take inside a chat message.
+ * ChatRecordCards - a booking, a customer, a product, a room to clean, what is being bought or a request to take inside a chat message.
  *
  * The message holds only the kind of the record. What is on the card comes from /api/chat-cards/records, already
  * cut for this person, and is never stored. Created by js/chat-event-cards.js. Spec: docs/specs/chat-record-cards.md
@@ -15,6 +15,7 @@
     var BASE = '/api/chat-cards/records';
     var BATCH = 50;
     var RETRY_MS = [2000, 5000, 15000, 30000];
+    var ADDED = '.chat-link-preview, .guardian-action-buttons, .chat-thread-badge, .chat-reactions, .chat-msg-actions';
     // The neutral text of a card says the same as the card, so it is hidden under it. A person's own text stays.
     var TEXTS = { booking: 'Картка бронювання', customer: 'Картка клієнта', product: 'Картка товару', cleaning: 'Потрібне прибирання', event_feedback: 'Як пройшло свято?' };
     var OPEN_LABELS = { booking: 'Відкрити бронювання', customer: 'Відкрити клієнта', product: 'Відкрити товар' };
@@ -27,6 +28,7 @@
         customer: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
         product: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><path d="M7.5 7.5h.01"/>',
         cleaning: '<path d="M14 3 11 12"/><path d="M6 12h11l2 9H4z"/><path d="M9 17v4M14 17v4"/>',
+        purchase_need: '<path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.2L20 8H6"/><path d="M9.5 20h.01M17 20h.01"/>',
         event_feedback: '<path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z"/>',
         request: '<path d="M18 11V6a2 2 0 0 0-4 0v4V4a2 2 0 0 0-4 0v7V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-3a2 2 0 0 0-4 0z"/>',
         agent_work: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5"/><circle cx="12" cy="12" r="2.5"/>',
@@ -97,6 +99,14 @@
         return '<button type="button" class="chat-event-btn' + (primary ? ' is-primary' : '') + '" data-record-action="' + action + '"' + (ui.busy ? ' disabled' : '') + '>' + label + '</button>';
     }
 
+    /** «Закінчуються капці»: a line for everything that is bought because of these words, and where it is now. */
+    function needHtml(card) {
+        return card.needs.map(function (need) {
+            return head(need.state === 'done' ? 'done' : 'purchase_need', need.title, need.text, need.state !== 'open') +
+                (need.url ? '<div class="chat-event-actions"><a class="chat-event-btn" href="' + esc(need.url) + '">Відкрити потребу</a></div>' : '');
+        }).join('');
+    }
+
     /** «Прохання»: the words are the message itself, the card says whose it is now. */
     function requestHtml(card, ui, moment) {
         var at = card.at ? moment(card.at) : '';
@@ -141,6 +151,7 @@
         if (card.kind === 'cleaning' && (card.state === 'open' || card.state === 'done')) return cleaningHtml(card, ui, moment);
         if (card.kind === 'request' && card.state !== 'closed') return requestHtml(card, ui, moment);
         if (card.kind === 'event_feedback' && (card.state === 'open' || card.state === 'early')) return feedbackHtml(card, ui);
+        if (card.kind === 'purchase_need' && card.state === 'active') return needHtml(card);
         if (card.state !== 'active') return head(card.kind, '', CLOSED, true);
         var field = card.fields.reduce(function (all, item) { all[item.key] = item.value; return all; }, {});
         var line = function (keys) { return keys.map(function (key) { return field[key]; }).filter(Boolean).join(' · '); };
@@ -193,6 +204,7 @@
             if (field) markUnsaved(box, state);
             if (field && focused === 'text') { field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length); focused = ''; }
             var bubble = box.closest('.chat-message');
+            if (bubble && html) bubble.classList.remove('media-only'); // a photo without words has no frame, a card needs one
             var text = bubble && bubble.querySelector('.chat-bubble-content');
             if (text && text.textContent.trim() === TEXTS[state.view.kind]) bubble.classList.add('has-event-card');
             // Once, and only when the server has said that the agent has really begun while this page was open. The next state takes
@@ -221,7 +233,7 @@
         async function load() {
             timer = 0;
             if (loading) return;
-            var ids = Array.from(wanted).filter(function (id) { return boxesOf(id).length; }).slice(0, BATCH);
+            var ids = Array.from(wanted).filter(function (id) { return boxesOf(id).length || bubbleOf(id); }).slice(0, BATCH);
             if (!ids.length) { wanted.clear(); return; }
             ids.forEach(function (id) { wanted.delete(id); });
             loading = true;
@@ -231,7 +243,9 @@
                 failures = 0;
                 var found = new Map(((data && data.cards) || []).map(function (view) { return [view.messageId, view]; }));
                 ids.forEach(function (id) {
+                    if (!found.has(id) && !cards.has(id)) return; // a message without a card
                     var state = stateOf(id);
+                    if (!boxesOf(id).length) attach(id);
                     if (state.busy) return;
                     var before = state.view;
                     if (found.has(id)) state.view = found.get(id);
@@ -267,25 +281,35 @@
             paint(id);
         }
 
-        /** A booking number in a text gets its card a moment after the message. */
+        function bubbleOf(id) {
+            var message = doc.querySelector('.chat-message[data-message-id="' + id + '"]');
+            return message && (message.querySelector('.chat-bubble') || message);
+        }
+
+        /**
+         * A message may get its card later: a booking number in it is found, a manager writes down what has to be bought.
+         * The card stands under what was said or shown (a photo comes without words), above what others added.
+         */
         function attach(id) {
-            var text = doc.querySelector('.chat-message[data-message-id="' + id + '"] .chat-bubble-content');
-            if (!text) return;
+            var bubble = bubbleOf(id);
+            if (!bubble) return;
             var box = doc.createElement('div');
             box.className = 'chat-event-card';
             box.dataset.recordCard = id;
-            text.insertAdjacentElement('afterend', box);
+            bubble.insertBefore(box, bubble.querySelector(ADDED));
         }
 
         function visibleIds() {
             return Array.from(doc.querySelectorAll('[data-record-card]'), function (box) { return Number(box.dataset.recordCard); });
         }
 
+        /** Nobody told a page that slept. The newest messages without a card are asked about too: one may have come meanwhile. */
         function refresh() {
             failures = 0;
             clearTimeout(timer);
             timer = 0;
-            want(visibleIds());
+            var newest = Array.from(doc.querySelectorAll('.chat-message[data-message-id]'), function (message) { return Number(message.dataset.messageId); });
+            want(visibleIds().concat(newest.filter(Boolean).slice(-BATCH)));
         }
 
         win.addEventListener('ws:chat', function (event) {

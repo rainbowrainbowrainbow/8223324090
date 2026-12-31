@@ -58,7 +58,7 @@ async function warehouseActionsSetup() {
     w.apiGetProcurementLists = async () => ({ lists: [] });
     w.eval(fragment('js/api.js', 'async function apiCreateContractor(', 'async function apiUpdateContractor('));
     w.eval(fragment('js/api.js', 'async function apiCreateProcurementList(', 'async function apiUpdateProcurementList('));
-    w.eval(read('js/warehouse-page.js'));
+    for (const name of ['suppliers-page', 'supplier-form', 'stock-picker', 'supplier-offers', 'procurement-needs', 'procurement-orders', 'warehouse-page']) w.eval(read(`js/${name}.js`));
     h.calls = calls;
     return h;
 }
@@ -71,7 +71,7 @@ test('warehouse denies opening and submitting both legacy forms without requests
         w.document.getElementById('cf-name').value = 'Synthetic draft';
         w.document.getElementById('pf-title').value = 'Synthetic list';
         w.syncWarehouseLegacyActions();
-        assert.equal(w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 4);
+        assert.equal(w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 5);
         w.openContractorForm();
         w.openProcForm();
         await w.saveContractor();
@@ -94,15 +94,15 @@ test('compatible warehouse forms save normally and a fresh server denial disable
         w.openProcForm();
         w.document.getElementById('pf-title').value = 'Synthetic list';
         await w.saveProcList();
-        assert.deepEqual(h.calls.map(item => [item.method, item.url]), [['POST', '/api/contractors'], ['POST', '/api/procurement']]);
+        assert.deepEqual(h.calls.filter(item => item.method !== 'GET').map(item => [item.method, item.url]), [['POST', '/api/contractors'], ['POST', '/api/procurement']]);
         let deniedCalls = 0;
-        w.apiNetworkFetch = async () => { deniedCalls++; return response(403, { success: false, code: 'contractors_procurement_not_migrated', error: 'Synthetic denied' }); };
+        w.apiNetworkFetch = async (url, options) => { if (options.method === 'POST') deniedCalls++; return response(403, { success: false, code: 'contractors_procurement_not_migrated', error: 'Synthetic denied' }); };
         w.openContractorForm();
         w.document.getElementById('cf-name').value = 'Retained after denial';
         await w.saveContractor();
         await w.saveContractor();
         assert.equal(deniedCalls, 1);
-        assert.equal(w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 4);
+        assert.equal(w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 5);
         assert.equal(w.document.getElementById('cf-name').value, 'Retained after denial');
     } finally { h.close(); }
 });
@@ -117,7 +117,40 @@ test('warehouse ignores a stale list response after changing business', async ()
         pending.resolve({ contractors: [{ id: 1, name: 'Stale private contractor' }] });
         await request;
         assert.doesNotMatch(h.w.document.getElementById('contractorCards').textContent, /Stale private/);
-        assert.equal(h.w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 4);
+        assert.equal(h.w.document.querySelectorAll('[data-warehouse-legacy-action]:disabled').length, 5);
+    } finally { h.close(); }
+});
+
+test('a finished purchase made by the old rules is only read, an open one keeps its buttons, a refused tick is said', async () => {
+    const h = await warehouseActionsSetup();
+    try {
+        const { w } = h;
+        const el = id => w.document.getElementById(id);
+        const said = [];
+        w.canAccess = () => true;
+        w.showNotification = text => said.push(text);
+        const show = async status => {
+            w.apiGetProcurementList = async () => ({ id: 1, title: 'Synthetic', departmentLabel: 'Synthetic', status, statusLabel: status, requiresApproval: false, items: [
+                { id: 2, name: 'Synthetic linked', quantity: 3, unit: 'шт', receivedQuantity: 1, warehouseStockId: 5, estimatedPrice: 10, isPurchased: false },
+                { id: 3, name: 'Synthetic manual', quantity: 1, unit: 'шт', triggerSource: 'manual', isPurchased: true }
+            ] });
+            await w.openProcDetail(1);
+            return [el('procDetailItems').querySelectorAll('button, input:not([disabled])').length, el('procOrder').hidden, el('procAddItem').hidden, el('procCompleteBtn').style.display];
+        };
+        assert.deepEqual(await show('delivered'), [0, false, true, 'none']);
+        assert.match(el('procOrder').textContent, /Закупівлю вже отримано, змінити її не можна/);
+        assert.deepEqual(await show('cancelled'), [0, false, true, 'none']);
+        assert.match(el('procOrder').textContent, /Закупівлю скасовано/);
+        // Two ticks, a receipt, a choice of an item and two removals.
+        assert.deepEqual(await show('in_progress'), [6, true, false, '']);
+        for (const answer of [{ success: false, error: 'Synthetic refusal' }, null]) {
+            w.apiUpdateProcurementItem = w.apiDeleteProcurementItem = async () => answer;
+            el('procDetailItems').querySelector('input').checked = true;
+            await w.toggleProcItem(1, 2, true);
+            assert.equal(el('procDetailItems').querySelector('input').checked, false, 'the tick shows what is saved');
+            await w.removeProcItem(1, 2);
+        }
+        assert.deepEqual(said, ['Synthetic refusal', 'Synthetic refusal', 'Немає відповіді від сервера. Перевірте закупівлю й повторіть.', 'Немає відповіді від сервера. Перевірте закупівлю й повторіть.']);
     } finally { h.close(); }
 });
 
@@ -235,6 +268,25 @@ test('enabled Park membership catalogs match the registry while other legacy nam
         w.fixtureProfile.accessContext.status = 'ready';
         w.AppState.currentUser.accessContext.status = 'unavailable';
         assert.equal(w.getLegacyBusinessSurfaceAvailability('catalogs').available, false);
+    } finally { h.close(); }
+});
+
+test('purchases of a Park member open only by the flag of the server', async () => {
+    const h = await setup();
+    try {
+        const w = h.w;
+        const available = () => w.getLegacyBusinessSurfaceAvailability('contractors_procurement').available;
+        w.fixtureProfile.membershipMode = 'membership';
+        w.fixtureProfile.activeProfile = { legacySurfaces: { contractors_procurement: { available: true } } };
+        assert.equal(available(), true);
+        w.fixtureScope.mode = 'all';
+        assert.equal(available(), false);
+        w.fixtureScope.mode = 'single';
+        w.fixtureProfile.activeProfile.legacySurfaces.contractors_procurement.available = false;
+        assert.equal(available(), false);
+        w.fixtureProfile.activeProfile.legacySurfaces.contractors_procurement.available = true;
+        h.switch('dar');
+        assert.equal(available(), false);
     } finally { h.close(); }
 });
 

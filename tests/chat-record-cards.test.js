@@ -29,6 +29,16 @@ test('a client cannot write a card, and the push asks who may have one', () => {
     assert.equal(mayBeLimited({ metadata: {} }), false);
 });
 
+test('what became of a shortage: a line for each thing, the link only when the server gave it', () => {
+    const card = cardHtml({ kind: 'purchase_need', state: 'active', needs: [
+        { title: 'Капці <b>', state: 'open', text: 'Замовлено, чекаємо 14 травня', url: '/warehouse#needs/5' }, { title: 'Шампунь', state: 'done', text: 'Отримано' }, { title: 'Електрик', state: 'dropped', text: 'Вирішили не замовляти' }
+    ] }, {}, moment);
+    assert.match(card, /Капці &lt;b&gt;<\/strong><p>Замовлено, чекаємо 14 травня[\s\S]*href="\/warehouse#needs\/5">Відкрити потребу[\s\S]*Шампунь[\s\S]*Отримано[\s\S]*Електрик/);
+    assert.equal(card.match(/<a /g).length, 1);
+    assert.equal(card.match(/is-muted/g).length, 2, 'what is over is quieter');
+    assert.match(cardHtml({ kind: 'purchase_need', state: 'closed' }, {}, moment), /недоступний/);
+});
+
 test('a card shows what the server sent and nothing it did not', () => {
     const booking = cardHtml({ kind: 'booking', state: 'active', fields: [field('date', '10 травня'), field('time', '14:00–16:00'), field('room', 'Зал <1>'), field('menu', 'Довге меню')] }, {}, moment);
     assert.match(booking, /10 травня · 14:00–16:00/);
@@ -50,4 +60,32 @@ test('«Прибрано» is one button, busy while it saves, and gone when the
     const done = cardHtml({ kind: 'cleaning', state: 'done', room: 'Зал 1', doneAt: '2031-05-10T17:20:00Z', doneBy: 'Роман' }, {}, moment);
     assert.match(done, /Прибрано[\s\S]*Зал 1 · о 17:20 · Роман/);
     assert.doesNotMatch(done, /<button/);
+});
+
+test('a page that slept asks about its messages: a card may have come meanwhile', async t => {
+    const { JSDOM } = require('jsdom');
+    const said = { 11: '<div class="chat-bubble-content">Слова</div>', 12: '<div class="chat-own-line"><div class="chat-bubble-content">Капці</div><span>14:00</span></div>', 13: '<div class="chat-file-attachment"></div>' };
+    const dom = new JSDOM(Object.keys(said).map(id => `<div class="chat-message" data-message-id="${id}"><div class="chat-bubble">${said[id]}<div class="chat-reactions"></div><div class="chat-msg-actions"></div></div></div>`).join('') + '<div class="chat-message" data-message-id="null"></div>');
+    t.after(() => dom.window.close());
+    const { document } = dom.window;
+    const asked = [];
+    let cards = [];
+    const service = require('../js/chat-record-cards').create({
+        window: dom.window, moment, grow: (_box, change) => change(), openSheet() {},
+        api: async (_method, path) => { asked.push(path.split('messages=')[1]); return { cards }; }
+    });
+    const settle = () => new Promise(done => setTimeout(done, 15));
+    const wake = async () => { dom.window.dispatchEvent(new dom.window.Event('ws:reconnected')); await settle(); };
+    await wake();
+    assert.deepEqual([asked, document.querySelectorAll('[data-record-card]').length], [['11,12,13'], 0], 'an ordinary message stays ordinary');
+    assert.equal(service.messageHtml({ id: 11, metadata: {} }), '', 'and gets no empty place when it is drawn again');
+    cards = [12, 13].map(messageId => ({ messageId, kind: 'purchase_need', state: 'active', needs: [{ title: 'Капці', state: 'open', text: 'Записано' }] }));
+    await wake();
+    for (const [id, above] of [[12, 'chat-own-line'], [13, 'chat-file-attachment']]) {
+        const box = document.querySelector(`[data-message-id="${id}"] [data-record-card="${id}"]`);
+        assert.match(box.textContent, /Капці\s*Записано/);
+        assert.deepEqual([box.previousElementSibling.className, box.nextElementSibling.className], [above, 'chat-reactions'], 'under the words, or the photo that came without any');
+    }
+    await wake();
+    assert.equal(document.querySelectorAll('[data-record-card]').length, 2, 'one card each, however often the page wakes');
 });

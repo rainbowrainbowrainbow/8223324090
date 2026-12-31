@@ -2220,6 +2220,7 @@ function renderTodayDepartmentSegments(items = []) {
         button.onclick = () => {
             todayFilters.department = button.dataset.department || 'all';
             if (todayData) renderToday(todayData);
+            Array.from(root.querySelectorAll("[data-department]")).find(next => next.dataset.department === todayFilters.department)?.focus({ preventScroll: true });
         };
     });
 }
@@ -2274,9 +2275,9 @@ function updateTodayHeaderMetrics(summary = {}) {
     const metrics = todayHeaderMetricsFromSummary(summary);
 
     setTodayHeaderMetricText('todayAbsentMetric', metrics.absent);
-    setTodayHeaderMetricText('todayAbsentMeta', metrics.absent > 0 ? 'старт + 5 хв минув' : 'усі на місці');
+    setTodayHeaderMetricText('todayAbsentMeta', 'понад 5 хв або неявка');
     setTodayHeaderMetricText('todayWaitingMetric', metrics.waiting);
-    setTodayHeaderMetricText('todayWaitingMeta', metrics.waiting > 0 ? 'зміна ще не почалась' : 'нікого не чекаємо');
+    setTodayHeaderMetricText('todayWaitingMeta', 'без прострочення');
     setTodayHeaderMetricText('todayOnShiftMetric', metrics.present);
     setTodayHeaderMetricText('todayOnShiftMeta', metrics.scheduled > 0 ? `з ${metrics.scheduled} за графіком` : 'графіка немає');
     setTodayHeaderMetricText('todayLateMetric', metrics.late);
@@ -2737,7 +2738,7 @@ function reloadTodayForCurrentContext(requestSeq) {
 }
 
 const TODAY_BOARD_COLUMNS = Object.freeze([
-    { key: 'waiting', title: 'Чекаємо' },
+    { key: 'waiting', title: 'Без приходу' },
     { key: 'shift', title: 'На зміні' },
     { key: 'left', title: 'Пішли' }
 ]);
@@ -2787,7 +2788,8 @@ function todayCardFacts(item, state, ctx) {
         time = plan.start || '—';
         timeLabel = 'план';
         tone = 'absent';
-        if (ctx.historical || since === null || record?.status === 'no_show') stateText = 'немає відмітки';
+        if (record?.status === 'no_show') stateText = 'позначено неявку';
+        else if (ctx.historical || since === null) stateText = 'немає відмітки приходу';
         else stateText = since < 60 ? `запізнюється ${formatTodayDuration(since)}` : `немає вже ${formatTodayDuration(since)}`;
     } else if (state === 'expected') {
         time = plan.start || '—';
@@ -3015,8 +3017,8 @@ function renderTodayBoard(items, ctx, { scheduleAvailable = true, stats }) {
         left: 'Ще ніхто не пішов.'
     };
     const columnBody = key => {
-        if (key === 'waiting') return section(absent.length && expected.length ? 'Не вийшли' : '', absent, ' hr-today-col-group--alert')
-            + section(absent.length && expected.length ? 'Очікуються' : '', expected);
+        if (key === 'waiting') return section('Не вийшли', absent, ' hr-today-col-group--alert')
+            + section('Чекаємо', expected);
         if (key === 'left') return section('', departed) + section('Поважні', excused, ' hr-today-col-group--off');
         return section('', byColumn.shift);
     };
@@ -3077,7 +3079,7 @@ function renderToday(data) {
     setTodayHeaderMetricText('todayTitle', !historical ? 'Пульс компанії' : viewDate === yesterday ? 'Пульс компанії: учора' : 'Пульс компанії: інший день');
     setTodayHeaderMetricText('todayDescription', historical
         ? 'Перегляд дня: хто працював і які зміни треба звірити.'
-        : 'Хто чекаємо, хто на зміні і хто пішов — у живому режимі.');
+        : 'Без відмітки приходу — ті, кого чекаємо, і ті, хто не вийшов.');
     const recoveryReadOnly = isTodayRecoveryReadOnly(data);
     if (recoveryReadOnly) closeTodayRowMenu();
 

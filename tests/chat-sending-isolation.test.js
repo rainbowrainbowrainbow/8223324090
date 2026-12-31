@@ -93,7 +93,7 @@ function loadChat({ storage = {}, deferUploads = false } = {}) {
         setRequestHeader(name, value) { this.headers[name] = value; }
         send(body) {
             const form = parseMultipart(body, this.headers['Content-Type']);
-            state.uploads.push({ url: this.url, form });
+            state.uploads.push({ url: this.url, form, finish: () => this.onload() });
             const reply = uploadReplies.shift();
             const [status, payload] = reply ? reply(form) : [503, {}];
             this.status = status;
@@ -329,15 +329,69 @@ describe('Ctrl+V puts a screenshot into the composer', () => {
 });
 
 describe('the preview shows the file that will be sent', () => {
+    it('keeps an album and caption when replacement is declined', async () => {
+        const chat = await openedIn(A);
+        const dialogs = () => chat.window.document.querySelectorAll('.confirm-overlay');
+        await chat.pick('one.png', { type: 'image/png' });
+        await chat.pick('two.png', { type: 'image/png' });
+        assert.equal(dialogs().length, 0);
+        chat.$('chatInput').value = 'caption';
+        await chat.pick('new.pdf');
+        assert.equal(dialogs().length, 1);
+        dialogs()[0].querySelector('.confirm-cancel').click();
+        await chat.flush();
+        assert.equal(dialogs().length, 0);
+        assert.equal(chat.$('chatInput').value, 'caption');
+        assert.equal(chat.$('chatFilePreview').querySelectorAll('.chat-album-strip-item').length, 2);
+    });
+
+    it('does not infer PNG from an extension or enqueue unreadable image data', async () => {
+        const chat = await openedIn(A);
+        await chat.pick('fake.png', { type: '' });
+        await chat.click('chatSendBtn');
+        assert.equal(chat.state.uploads.length, 0);
+        assert.ok(chat.state.notices.some(text => text.includes('PNG')));
+        assert.equal(chat.shown('chatFilePreview'), true);
+    });
+
+    it('does not show a delayed attachment refusal in the next conversation', async () => {
+        const chat = await openedIn(A, { deferUploads: true });
+        chat.uploadReply(() => [400, { error: 'attachment-error-A' }]);
+        await chat.pick('document.pdf');
+        await chat.click('chatSendBtn');
+        await chat.open(B);
+        chat.state.uploads[0].finish();
+        await chat.flush();
+        assert.ok(!chat.state.notices.some(text => text.includes('attachment-error-A')));
+        assert.equal(chat.shown('chatFilePreview'), false);
+        assert.equal(chat.entries()[0].channelId, A.id);
+        assert.equal(chat.entries()[0].state, 'failed');
+    });
+
     it('a slow photo does not replace the document picked after it', async () => {
         const chat = await openedIn(A);
         await chat.pick('photo.gif', { type: 'image/gif' });
         await chat.pick('договір.pdf');
+        chat.window.document.querySelector('.confirm-ok').click();
+        await chat.flush();
         chat.state.readers.forEach((reader) => reader.finish());
         assert.match(chat.$('chatFilePreview').textContent, /договір\.pdf/);
         assert.equal(chat.$('chatFilePreview').querySelector('img'), null);
         await chat.click('chatSendBtn');
         assert.equal(chat.state.uploads[0].form.get('file').name, 'договір.pdf');
+    });
+
+    it('ignores a replacement approved after switching chats', async () => {
+        const chat = await openedIn(A);
+        await chat.pick('photo.png', { type: 'image/png' });
+        await chat.pick('another.pdf');
+        const approve = chat.window.document.querySelector('.confirm-ok');
+        assert.ok(approve);
+        await chat.open(B);
+        approve.click();
+        await chat.flush();
+        assert.equal(chat.shown('chatFilePreview'), false);
+        assert.equal(chat.state.uploads.length, 0);
     });
 
     it('a slow photo does not appear in another chat', async () => {

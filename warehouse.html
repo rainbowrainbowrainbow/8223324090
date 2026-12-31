@@ -1022,11 +1022,11 @@
             <section class="wh-intake-panel" aria-labelledby="warehouseIntakeTitle">
                 <div class="wh-intake-panel-head">
                     <div>
-                        <div class="wh-intake-panel-kicker">Telegram bot</div>
+                        <div class="wh-intake-panel-kicker">Бот Telegram</div>
                         <h2 id="warehouseIntakeTitle" class="wh-intake-panel-title">Фото-приймання на склад</h2>
-                        <div class="wh-intake-panel-subtitle">Бот приймає фото, vision створює чернетку, а склад оновлюється тільки після підтвердження.</div>
+                        <div class="wh-intake-panel-subtitle">Бот приймає фото, система створює чернетку, а склад оновлюється тільки після підтвердження.</div>
                     </div>
-                    <button type="button" id="refreshIntakeBtn" class="btn-page-secondary">Оновити intake</button>
+                    <button type="button" id="refreshIntakeBtn" class="btn-page-secondary">Оновити</button>
                 </div>
                 <div id="warehouseBotStatus" class="wh-intake-status-grid">
                     <div class="wh-intake-loading">Завантажуємо стан бота...</div>
@@ -1036,20 +1036,27 @@
                 </div>
             </section>
 
+            <!-- Filters -->
+            <div class="wh-filters">
+                <input type="text" id="searchInput" class="wh-search" aria-label="Пошук за назвою, SKU, складом або підрядником" placeholder="Пошук: назва, SKU, склад, підрядник">
+                <select id="locationFilter" class="proc-filter-select" aria-label="Склад" onchange="onLocationFilterChange(this.value)">
+                    <option value="">Всі склади</option>
+                </select>
+                <button type="button" id="lowStockToggle" class="wh-toggle">Мало на складі</button>
+            </div>
+            <div id="activeLocationHint" class="wh-active-location-hint" style="display:none;"></div>
+
             <div class="wh-stock-mode-switcher" id="stockModeSwitcher">
                 <button type="button" class="wh-stock-mode-btn active" data-stock-mode="locations" onclick="switchStockMode('locations')">Склади</button>
                 <button type="button" class="wh-stock-mode-btn" data-stock-mode="categories" onclick="switchStockMode('categories')">Категорії</button>
             </div>
 
             <div id="locationsMode">
-                <div class="warehouse-location-toolbar">
-                    <div>
-                        <div class="warehouse-location-toolbar-title">Картки складів</div>
-                        <div class="warehouse-location-toolbar-subtitle">Натисніть картку, щоб відкрити залишки; кнопка “Редагувати” керує самою локацією.</div>
-                    </div>
+                <details class="wh-sites">
+                    <summary>Огляд складів <span id="whSiteCount"></span></summary>
                     <button type="button" id="addLocationBtn" class="btn-page-secondary" style="display:none;">+ Склад</button>
-                </div>
                 <div id="warehouseLocationCards" class="warehouse-location-cards"></div>
+                </details>
                 <div id="locationForm" class="warehouse-location-form" style="display:none;">
                     <div class="warehouse-location-form-head">
                         <div>
@@ -1083,16 +1090,6 @@
             <div id="categoriesMode" style="display:none;">
                 <div id="categoryTabs" class="category-tabs"></div>
             </div>
-
-            <!-- Filters -->
-            <div class="wh-filters">
-                <input type="text" id="searchInput" class="wh-search" aria-label="Пошук за назвою, SKU, складом або підрядником" placeholder="Пошук: назва, SKU, склад, підрядник">
-                <select id="locationFilter" class="proc-filter-select" aria-label="Склад" onchange="onLocationFilterChange(this.value)">
-                    <option value="">Всі склади</option>
-                </select>
-                <button type="button" id="lowStockToggle" class="wh-toggle">Мало на складі</button>
-            </div>
-            <div id="activeLocationHint" class="wh-active-location-hint" style="display:none;"></div>
 
             <!-- Add/edit form (hidden by default) -->
             <div id="itemForm" class="inline-form" style="display:none;">
@@ -1187,15 +1184,10 @@
                 <table class="wh-table std-table">
                     <thead>
                         <tr>
-                            <th>Назва</th>
-                            <th>Категорія</th>
-                            <th>Склад</th>
-                            <th>Підрядник</th>
-                            <th>Належить</th>
-                            <th>Залишок</th>
-                            <th>Мін.</th>
-                            <th>Одиниця</th>
-                            <th>Дії</th>
+                            <th scope="col">Позиція та категорія</th>
+                            <th scope="col">Склад і власник</th>
+                            <th scope="col">Залишок</th>
+                            <th scope="col">Дії</th>
                         </tr>
                     </thead>
                     <tbody id="stockTableBody"></tbody>

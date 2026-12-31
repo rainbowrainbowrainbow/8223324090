@@ -81,7 +81,7 @@ test('money and KPI route aggregates exclude durable finance QA ownership in eve
                 type text, status text, category text, created_at timestamp, amount numeric,
                 hashtag_active boolean, business_context text
             )`);
-            const day = new Date().toISOString().slice(0, 10);
+            const day = today;
             await client.query(`INSERT INTO reports VALUES
                 ('income','done',NULL,$1,100,true,'event_genix'),
                 ('expense','rejected',NULL,$1,15,true,'event_genix'),

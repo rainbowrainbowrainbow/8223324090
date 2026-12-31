@@ -1715,6 +1715,7 @@
         .escalation-3 { background: #F44336; animation: pulse 1s infinite; }
         @keyframes pulse { 50% { opacity: 0.4; } }
     </style>
+    <link rel="stylesheet" href="css/empty-start.css?v=__APP_VERSION__">
 </head>
 <body class="tasks-page" data-page-group="crm">
     <script>
@@ -1773,7 +1774,7 @@
 
                 <nav class="task-center-navigation" aria-label="Перегляди Центру задач">
                     <button type="button" class="board-tab" data-view="inbox">Огляд</button>
-                    <button type="button" class="board-tab" data-view="team">Команда</button>
+                    <button type="button" class="board-tab" data-view="team">Задачі команди</button>
                     <button type="button" class="board-tab" data-view="next">Планування</button>
                     <button type="button" class="board-tab" data-view="templates" hidden>Бібліотека</button>
                     <button type="button" class="board-tab" id="taskBookingRulesOpen" aria-haspopup="dialog" hidden>Автоматизації</button>
@@ -1944,6 +1945,7 @@
     <script src="js/api.js?v=__APP_VERSION__"></script>
     <script src="js/auth.js?v=__APP_VERSION__"></script>
     <script src="js/components/sidebar.js?v=__APP_VERSION__"></script>
+    <script src="js/components/empty-start.js?v=__APP_VERSION__"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
     <script src="js/sound-engine.js?v=__APP_VERSION__"></script>
     <script src="js/task-mode-policy.js?v=__APP_VERSION__"></script>

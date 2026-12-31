@@ -344,6 +344,13 @@ const CSS_SURFACE = [
         reason: 'Widget design language (D-24): .dw tokens and primitives shared by dashboard.html and the «Мій день» drawer.'
     },
     {
+        file: 'css/empty-start.css',
+        owner: 'dashboard-tasks',
+        category: 'feature-shared',
+        status: 'active',
+        reason: 'First-day shortcuts for confirmed empty views in dashboard.html and tasks.html.'
+    },
+    {
         file: 'css/crm-day-panel.css',
         owner: 'dashboard',
         category: 'shell',

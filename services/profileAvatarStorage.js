@@ -29,13 +29,6 @@ function checksumSha256(buffer) {
     return crypto.createHash('sha256').update(buffer).digest('hex');
 }
 
-function _normalizeMime(mimeType) {
-    return String(mimeType || '').split(';')[0].trim().toLowerCase();
-}
-
-function _extensionOf(filename) {
-    return path.extname(filename || '').slice(1).toLowerCase();
-}
 
 function _safePart(value, fallback = 'user') {
     return String(value || fallback)

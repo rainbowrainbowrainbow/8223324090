@@ -58,6 +58,7 @@ async function serve() {
 }
 
 const DEVICES = {
+    glossPhone: { viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true },
     phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     small: { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true },
     side: { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true },
@@ -67,7 +68,7 @@ const DEVICES = {
 };
 
 /** `page.log` collects every request that changes something. */
-async function open(browser, url, { channels = ROOMS(), messages = {}, device = 'phone', dark = false, api = {} } = {}) {
+async function open(browser, url, { channels = ROOMS(), messages = {}, device = 'phone', dark = false, blockEmoji = false, api = {} } = {}) {
     const context = await browser.newContext({
         serviceWorkers: 'block', locale: 'uk-UA', timezoneId: 'Europe/Kyiv', deviceScaleFactor: SHOTS ? 2 : 1, ...DEVICES[device]
     });
@@ -85,6 +86,7 @@ async function open(browser, url, { channels = ROOMS(), messages = {}, device = 
         const target = new URL(request.url());
         if (target.origin !== url) return route.abort('blockedbyclient');
         const at = target.pathname;
+        if (blockEmoji && at.startsWith('/assets/chat-media/emoji/')) return route.abort('failed');
         if (!at.startsWith('/api/')) return route.continue();
         const own = Object.keys(api).find((key) => new RegExp('^' + key + '$').test(request.method() + ' ' + at));
         if (request.method() !== 'GET') log.push({ method: request.method(), path: at, body: request.postData() });
@@ -142,6 +144,87 @@ async function longPress(page, point) {
 const LONG = Array.from({ length: 28 }, (_, i) => message(i + 1, i === 9 ? 'Дивись https://example.test/plan тут' : 'Повідомлення ' + (i + 1), { userId: [2, 2, 3, ME, ME][i % 5] }));
 
 const CHECKS = {
+    async 'gloss reactions keep exact Unicode keys, keyboard actions and native fallback'(run) {
+        const hearts = [
+            { emoji: '❤', userId: ME, username: 'me' },
+            { emoji: '❤', userId: 2, username: 'lesia' },
+            { emoji: '❤️', userId: 3, username: 'ostap' }
+        ];
+        const stickers = ['thanks', 'done', 'rush'].map((key, index) => message(16 + index, ['Дякую!', 'Готово!', 'Вже біжу!'][index], {
+            contentType: 'sticker', metadata: { catalogMedia: { kind: 'sticker', id: 'eg-s-gloss-' + key } }
+        }));
+        const messages = { 1: [
+            message(14, 'Усе готово до свята! 🙂', { reactions: hearts }),
+            message(15, '👍 👎 ❤️ 😂 🙂 🙏 😮 😢 🤝'),
+            ...stickers
+        ] };
+        for (const device of ['glossPhone', 'computer']) for (const dark of [false, true]) {
+            const page = await run({ messages, device, dark });
+            const name = device + (dark ? '-dark' : '-light');
+            const root = page.locator(bubble(1014));
+            const chips = root.locator('.chat-reaction-chip');
+            const values = () => chips.evaluateAll(nodes => nodes.map(el => [el.dataset.emoji, el.querySelector('span.chat-reaction-count').textContent, el.getAttribute('aria-pressed')]));
+            await place(page, 1014);
+            assert.equal(await page.evaluate(() => document.body.classList.contains('dark-mode')), dark);
+            assert.deepEqual(await values(), [['❤', '2', 'true'], ['❤️', '1', 'false']]);
+            assert.equal(await page.locator('.chat-media-sticker img').count(), 3);
+            await page.waitForFunction(() => [...document.querySelectorAll('.chat-media-sticker img')].every(i => i.naturalWidth && i.width === 96));
+            const coverage = await page.locator('.chat-media-sticker img').evaluateAll(images => images.map(img => {
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 96;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, 96, 96);
+                const pixels = ctx.getImageData(0, 0, 96, 96).data;
+                return pixels.filter((alpha, index) => index % 4 === 3 && alpha > 128).length / (96 * 96);
+            }));
+            assert.ok(coverage.every(ratio => ratio > 0.25 && ratio < 0.8), 'visible stars with transparent margins: ' + coverage);
+            await page.waitForFunction(() => [0, 1].every(i => document.documentElement.style.getPropertyValue('--chat-sheet-' + i)));
+            await shot(page, name + '-chat');
+            if (device === 'computer') await root.locator('.chat-bubble-content').click({ button: 'right' });
+            else await longPress(page, await textPoint(page, 1014));
+            const row = page.locator('#chatContextReactions button');
+            await row.first().waitFor();
+            assert.deepEqual((await row.allTextContents()).slice(0, 6), ['👍', '👎', '❤️', '😂', '🙂', '🙏']);
+            assert.equal(await row.nth(2).getAttribute('aria-pressed'), 'false');
+            assert.equal(await row.first().evaluate(el => getComputedStyle(el).fontSize), '24px');
+            await shot(page, name + '-quick');
+            await row.first().focus();
+            await page.keyboard.press('ArrowRight');
+            assert.equal(await page.evaluate(() => document.activeElement.textContent), '👎');
+            if (device === 'computer') await row.last().click(); else await row.last().tap();
+            const grid = root.locator('.chat-emoji-picker button');
+            await grid.first().waitFor();
+            assert.equal(await grid.count(), 22);
+            assert.equal(new Set(await grid.allTextContents()).size, 22);
+            assert.ok(await grid.evaluateAll(nodes => nodes.every(n => n.getAttribute('aria-label') && n.hasAttribute('aria-pressed'))));
+            await page.keyboard.press('ArrowDown');
+            assert.equal(await page.evaluate(() => document.activeElement.textContent), '😮');
+            await shot(page, name + '-all');
+            await page.keyboard.press('Escape');
+            await grid.first().waitFor({ state: 'detached' });
+            const request = async (i, method, emoji) => {
+                const [sent] = await Promise.all([
+                    page.waitForRequest(r => r.method() === method && r.url().includes('/1014/reactions')),
+                    device === 'computer' ? chips.nth(i).click() : chips.nth(i).tap()
+                ]);
+                if (method === 'POST') assert.deepEqual(sent.postDataJSON(), { emoji });
+                else assert.equal(new URL(sent.url()).pathname, '/api/chat/messages/1014/reactions/' + encodeURIComponent(emoji));
+            };
+            await request(0, 'DELETE', '❤');
+            await request(1, 'POST', '❤️');
+            await live(page, 'chat:reaction', { channelId: 1, messageId: 1014, reactions: [...hearts.slice(1), { ...hearts[0], emoji: '❤️' }] });
+            assert.deepEqual(await values(), [['❤', '1', 'false'], ['❤️', '2', 'true']]);
+            await request(1, 'DELETE', '❤️');
+            await request(0, 'POST', '❤');
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        }
+        const page = await run({ messages, device: 'glossPhone', blockEmoji: true });
+        await place(page, 1014);
+        const art = page.locator(bubble(1015) + ' .chat-emoji-art');
+        assert.deepEqual(await art.allTextContents(), ['👍', '👎', '❤️', '😂', '🙂', '🙏', '😮', '😢', '🤝']);
+        assert.ok(await art.evaluateAll(nodes => nodes.every(n => getComputedStyle(n).backgroundImage === 'none' && getComputedStyle(n).color !== 'rgba(0, 0, 0, 0)')));
+        await shot(page, 'native-fallback');
+    },
     async 'a reaction moves the chat as little as it can'(run) {
         for (const device of ['phone', 'computer']) {
             const page = await run({ messages: { 1: LONG }, device });
@@ -265,7 +348,7 @@ const CHECKS = {
             }
             await place(page, 1017);
             await longPress(page, await textPoint(page, 1017));
-            await page.locator('#chatContextReactions button').nth(1).tap();
+            await page.locator('#chatContextReactions button').nth(2).tap();
             await page.waitForTimeout(100);
             assert.deepEqual(page.log.filter((r) => /reactions/.test(r.path)).map((r) => r.body), ['{"emoji":"❤️"}']);
             assert.equal(await page.locator('#chatContextMenu').isVisible(), false);
@@ -276,7 +359,7 @@ const CHECKS = {
         await page.waitForSelector('#chatContextReactions', { state: 'visible' });
         await shot(page, 'menu-computer');
         await page.locator('#chatContextReactions [data-action="react"]').click();
-        assert.equal(await page.locator('.chat-emoji-picker button').count(), 18);
+        assert.equal(await page.locator('.chat-emoji-picker button').count(), 22);
     }
 };
 

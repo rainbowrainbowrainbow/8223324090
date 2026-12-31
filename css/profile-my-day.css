@@ -1522,3 +1522,113 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 }
 .profile-month-section > h3 { margin: 1rem 0 .5rem; font-size: 1.2rem; }
 .profile-month-section .profile-employee-details h4 { font-size: 1.05rem; }
+
+
+/* The three periods keep their reading order. Long lists scroll within their
+   own column on wide screens, leaving the completion section in reach. */
+@container (min-width: 58rem) {
+    .park-my-day-groups {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
+        align-items: start;
+    }
+    .park-my-day-groups > .park-period-column {
+        max-block-size: clamp(22rem, 55dvh, 42rem);
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+        scroll-padding-block: .5rem;
+        padding: .2rem;
+    }
+    .park-my-day-groups > .park-period-column:focus-visible {
+        outline: 2px solid var(--park-ink);
+        outline-offset: -2px;
+    }
+}
+.park-my-day .park-group-return {
+    display: block;
+    min-block-size: 44px;
+    margin-block: .4rem;
+    padding-inline: .75rem;
+    border: 1px solid var(--park-outline);
+    border-radius: .6rem;
+    background: var(--park-surface);
+    color: var(--park-ink);
+    font: inherit;
+    cursor: pointer;
+}
+.park-my-day .park-group-return:focus-visible { outline: 2px solid currentColor; }
+.park-my-day .park-date-label {
+    font-size: .825rem;
+    color: var(--park-ink);
+    font-variant-numeric: tabular-nums;
+}
+.park-my-day .cabinet-task-composer[data-cabinet-composer-simple] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .4rem;
+}
+.park-my-day .cabinet-task-composer[data-cabinet-composer-simple] > :not(details),
+.park-my-day .cabinet-task-composer[data-cabinet-composer-simple] > details[open] {
+    grid-column: 1 / -1;
+}
+.park-my-day .cabinet-task-composer[data-cabinet-composer-simple] > details {
+    min-width: 0;
+    margin-block: 0;
+}
+.park-my-day .cabinet-task-composer[data-cabinet-composer-simple] > details > summary {
+    min-height: 44px;
+    overflow-wrap: anywhere;
+}
+.park-my-day .cabinet-task-composer[data-cabinet-composer-simple] > :is(.cabinet-task-composer-status, [data-cabinet-create-context]):empty {
+    display: none;
+}
+.park-my-day .cabinet-task-composer[data-cabinet-composer-simple] .cabinet-task-composer-main {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: start;
+    gap: .5rem;
+}
+.park-my-day .cabinet-task-composer-main :is(.cabinet-task-title-field, .cabinet-assignment) {
+    grid-column: 1 / -1;
+}
+.park-my-day .cabinet-task-composer-main .cabinet-task-create-date {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    align-items: start;
+    gap: .5rem;
+}
+.park-my-day .cabinet-task-composer-main :is(label, select, input[type="date"]) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+}
+.park-my-day .cabinet-task-composer-main :is(select, input[type="date"]) {
+    inline-size: 100%;
+    min-block-size: 48px;
+}
+.park-my-day .cabinet-task-create-date label[for="cabinetTaskDate"] {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+}
+.park-my-day .cabinet-task-create-date #cabinetTaskDate { grid-area: 2 / 1 / 3 / -1; }
+.park-my-day .park-date-label { text-align: end; font-size: .75rem; letter-spacing: normal; }
+@container cabinet-composer (max-width: 21rem) {
+    .park-my-day .cabinet-task-create-date label[for="cabinetTaskDate"] {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .park-my-day .park-date-label { text-align: start; }
+}
+@container cabinet-composer (min-width: 27rem) {
+    .park-my-day .cabinet-task-composer-main .cabinet-task-create-date {
+        grid-template-columns: minmax(10rem, 1.25fr) minmax(7rem, 1fr);
+    }
+    .park-my-day .cabinet-task-composer[data-cabinet-composer-simple] .cabinet-task-composer-main {
+        grid-template-columns: minmax(0, 2.2fr) minmax(7.5rem, 1fr);
+    }
+}
+@container cabinet-composer (min-width: 50rem) {
+    .park-my-day .cabinet-task-composer-main > .cabinet-task-title-field {
+        grid-column: 1;
+    }
+    .park-my-day .cabinet-task-composer-main > .cabinet-assignment:not([open]) {
+        grid-column: 2;
+        align-self: end;
+    }
+}

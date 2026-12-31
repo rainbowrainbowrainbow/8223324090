@@ -1813,7 +1813,7 @@ describe('admission ticket migration 300 and APIs on isolated PostgreSQL', {
             }
         );
         assert.equal(tariffChange.status, 201, JSON.stringify(tariffChange.body));
-        const staleSave = await updateLegacyBookingSet({
+        const saveWithQuote = ticketQuote => updateLegacyBookingSet({
             primaryPatch: {
                 kidsCount: 13,
                 banquetGuests: 13,
@@ -1824,12 +1824,25 @@ describe('admission ticket migration 300 and APIs on isolated PostgreSQL', {
                 banquetGuests: 13,
                 banquetAdults: 2,
                 ticketQuantities: changedTicketQuantities,
-                ticketQuote: tariffPreview.body.quote
+                ticketQuote
             }
+        });
+        // A saved booking keeps the tariffs of its booking (RED-EG-AGREED-PRICE-01), so the new tariff does not touch it.
+        const savedAtAgreedTariff = await saveWithQuote(tariffPreview.body.quote);
+        assert.equal(savedAtAgreedTariff.status, 200, JSON.stringify(savedAtAgreedTariff.body));
+        const agreedPackage = (await pool.query('SELECT extra_data FROM bookings WHERE id = $1', [legacyBookingId])).rows[0].extra_data.bookingPackage;
+        assert.equal(agreedPackage.ticketSubtotal, 3750);
+        // A sum that is not the one of the server is still refused.
+        const staleSave = await saveWithQuote({
+            ...tariffPreview.body.quote,
+            ticketSubtotal: 3762,
+            ticketLines: tariffPreview.body.quote.ticketLines.map(line => (line.ticketTypeCode === 'regular_child'
+                ? { ...line, unitPriceUah: 311, subtotalUah: line.quantity * 311, tariffVersionId: tariffChange.body.tariff?.tariffVersionId || 999999 }
+                : line))
         });
         assert.equal(staleSave.status, 409, JSON.stringify(staleSave.body));
         assert.equal(staleSave.body.code, 'TICKET_PRICE_CHANGED');
-        assert.equal(staleSave.body.details.quote.ticketSubtotal, 3762);
+        assert.equal(staleSave.body.details.quote.ticketSubtotal, 3750);
         assert.equal(
             staleSave.body.details.diff.find(item => (
                 item.ticketTypeCode === 'regular_child'

@@ -90,6 +90,12 @@
     var LONG_MESSAGE_LINES = 14;
     var _expandedLongMessages = new Set();
 
+    function _rejectOversizeMessage(text) {
+        if (text.trim().length <= MESSAGE_TEXT_MAX) return false;
+        showNotification(MESSAGE_TOO_LONG_TEXT, 'error');
+        return true;
+    }
+
     function _isLongMessageText(text) {
         return text.length > LONG_MESSAGE_CHARS || text.split('\n').length > LONG_MESSAGE_LINES;
     }
@@ -4994,7 +5000,7 @@
         if (!_currentThreadId || !_threadInput) return;
         var draftText = _threadInput.value;
         var content = draftText.trim();
-        if (!content) return;
+        if (!content || _rejectOversizeMessage(content)) return;
         var threadId = _currentThreadId;
         var threadKeyText = threadId + '\n' + content;
         // Sending the same text to the same thread again reuses its key, so it is stored once.
@@ -8028,10 +8034,7 @@
     async function _sendMessage(options) {
         var silent = Boolean(options && options.silent === true); // the button passes its click here
         var typedInput = document.getElementById('chatInput');
-        if (typedInput && typedInput.value.trim().length > MESSAGE_TEXT_MAX) {
-            showNotification(MESSAGE_TOO_LONG_TEXT, 'error');
-            return;
-        }
+        if (typedInput && _rejectOversizeMessage(typedInput.value)) return;
         // If there's a pending file, upload it instead
         if (_pendingFile) {
             await _uploadFile({ silent: silent });

@@ -140,7 +140,7 @@ window.CustomerBirthdayCalls = (() => {
     }
 
     function cardHtml(card) {
-        const phone = card.phone ? `<a class="btn-page-primary bcalls-dial" href="tel:${esc(card.phone.replace(/[^\d+]/g, ''))}">Подзвонити ${esc(card.phone)}</a>`
+        const phone = card.neverCall ? '' : card.phone ? `<a class="btn-page-primary bcalls-dial" href="tel:${esc(card.phone.replace(/[^\d+]/g, ''))}">Подзвонити ${esc(card.phone)}</a>`
             : `<p class="bcalls-warn">Телефону немає.${card.instagram ? ` Instagram: ${esc(card.instagram)}` : ''}</p>`;
         return `<article class="bcalls-card"><header><h3 tabindex="-1" id="bcallsFamily">${esc(card.name || 'Клієнт')}</h3>
             ${card.temperature === 'cold' ? '<span class="bcalls-tag">Ще не святкували</span>' : ''}</header>

@@ -233,12 +233,6 @@
         return window.TimelineBusinessContext || null;
     }
 
-    function contextFromKey(key) {
-        const normalized = String(key || '').trim() || 'event_genix';
-        return timelineContextApi()?.contextForBusiness?.(normalized)
-            || timelineContextApi()?.CONTEXTS?.[normalized]
-            || fallbackContext(normalized);
-    }
 
     function normalizeTimelineView(value, fallback = 'animators') {
         return String(value || '').trim().toLowerCase() === 'rooms' ? 'rooms' : fallback;

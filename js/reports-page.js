@@ -3426,12 +3426,38 @@ const ReportsPage = (() => {
 
         renderModalHashtags();
 
-        modal.classList.remove('hidden');
-        modal.classList.add('active');
+        const show = () => {
+            modal.classList.remove('hidden');
+            modal.classList.add('active');
+        };
+        if (typeof window.openModal !== 'function' || typeof window.closeModal !== 'function') {
+            show();
+            return;
+        }
+
+        // A committed hashtag no longer appears in the input. Include the list in the draft check.
+        const snapshot = () => JSON.stringify([window.UnsafeDismissGuard?.snapshot?.(modal), _modalHashtags]);
+        const initial = snapshot();
+        window.openModal(modal, document.activeElement, {
+            show,
+            hide: hideReportModal,
+            initialFocus: '#reportType',
+            onRequestClose() {
+                if (!_reportSaving && window.UnsafeDismissGuard?.snapshot && initial === snapshot()) closeModal();
+            }
+        });
     }
 
     function closeModal() {
         const modal = document.getElementById('reportModal');
+        if (modal && typeof window.closeModal === 'function') {
+            window.closeModal(modal, { hide: hideReportModal });
+        } else {
+            hideReportModal(modal);
+        }
+    }
+
+    function hideReportModal(modal) {
         if (modal) {
             modal.classList.remove('active');
             modal.classList.add('hidden');

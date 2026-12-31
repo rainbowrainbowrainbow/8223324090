@@ -6143,6 +6143,7 @@ async function closeLostReasonModal(force = false) {
     const overlay = document.getElementById('lostReasonModal');
     const reasonMode = overlay?.dataset.reasonMode || '';
     const leadId = Number(overlay?.dataset.leadId || 0);
+    if (!force && reasonMode === 'editor_stage' && overlay.dataset.saving === 'true') return false;
     const closed = await closeLeadSecondaryModal('lostReasonModal', force);
     if (closed && reasonMode === 'stage') syncWorkspaceStageSelect(leadId);
     if (closed && reasonMode === 'lead_type') resetLeadTypeReasonRequest(null);
@@ -6219,12 +6220,26 @@ async function saveLostReason() {
     const reason = document.getElementById('lostReasonSelect')?.value;
     const notes = document.getElementById('lostReasonNotes')?.value;
     const lostReason = buildLostReasonText(reason, notes);
-    if (!lostReason) {
+    if (!reason?.trim()) {
         if (typeof showNotification === 'function') showNotification('Оберіть причину', 'warning');
         document.getElementById('lostReasonSelect')?.focus();
         return;
     }
 
+    if (overlay.dataset.reasonMode === 'editor_stage') {
+        if (leadEditorSession?.leadId !== leadId || overlay.dataset.saving === 'true') return;
+        const button = overlay.querySelector('[data-lost-reason-save]');
+        overlay.dataset.saving = 'true';
+        if (button) button.disabled = true;
+        try {
+            // Save the stage and every other dirty field in the same PATCH.
+            await saveLead({ editorLossReason: lostReason });
+        } finally {
+            delete overlay.dataset.saving;
+            if (button) button.disabled = false;
+        }
+        return;
+    }
     if (overlay.dataset.reasonMode === 'lead_type') {
         const request = leadTypeReasonRequest;
         if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.markClean(overlay);
@@ -7151,7 +7166,7 @@ function setLeadEditorSaving(saving) {
     }
 }
 
-async function saveLead() {
+async function saveLead({ editorLossReason } = {}) {
     if (!leadEditorSession?.leadId && document.getElementById('leadPractice')?.open) return;
     if (!guardLeadWrite('редагувати ліди') || leadSaveInFlight) return;
     const session = leadEditorSession;
@@ -7173,6 +7188,12 @@ async function saveLead() {
             const patchOptions = await leadTypePatchOptions(editId, body.lead_type);
             if (!patchOptions || !leadEditorIsCurrent(session)) return;
             if (patchOptions.lostReason !== undefined) body.lost_reason = patchOptions.lostReason;
+        } else if (editId && body.pipeline_stage === 'lost') {
+            if (!editorLossReason) {
+                openLostReasonSurface({ leadId: editId, stage: 'lost', reasonMode: 'editor_stage' });
+                return;
+            }
+            body.lost_reason = editorLossReason;
         } else if (!editId) {
             const stagePayload = await prepareCreateStagePayload(document.getElementById('leadPipelineStage')?.value || 'new');
             if (!stagePayload || !leadEditorIsCurrent(session)) return;
@@ -7190,6 +7211,7 @@ async function saveLead() {
             if (!res.ok || !data.success) throw new Error(data.error || 'Помилка збереження');
         }
         if (!leadEditorIsCurrent(session)) return;
+        if (editorLossReason) await closeLostReasonModal(true);
         const savedLeadId = editId || data.lead?.id;
         let linkedCustomerResult = null;
         const responseCustomerId = positiveLeadQueryId(data.customer?.id);

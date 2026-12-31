@@ -182,6 +182,8 @@ function buildGraduationSegments(services = [], serviceTiming = [], eventStartTi
     const baseMin = timeTextToMinutes(eventStartTime);
     let cursor = 0;
     return buildGraduationTimelineItems(services, serviceTiming)
+        // An entry ticket has no length of its own: it must not take fifteen minutes of the programme.
+        .filter(item => item.durationMin > 0 || (item.startTime && item.endTime))
         .map((item, index) => {
             const startMin = timeTextToMinutes(item.startTime);
             const endMin = timeTextToMinutes(item.endTime);

@@ -170,6 +170,8 @@ test('TL-RARE-03: edit replay uses the last confirmed version, including retry a
     const version = n => ({ updatedAt: '2030-05-06T13:00:0' + n + '.001Z', updatedAtVersion: 'v' + n });
     const old = { id: 'main', notes: 'before', ...version(1) };
     const updated = { id: 'main', notes: 'after', ...version(1) };
+    // Undo restores the whole booking, also the parts that no form shows together.
+    const whole = { shownParts: { programme: true, kitchen: true, comment: 'all' } };
     env.rememberEdit(old, updated, { booking: version(2) });
     const entry = app.undoStack[0];
     old.notes = updated.notes = 'no longer in drawer';
@@ -178,7 +180,7 @@ test('TL-RARE-03: edit replay uses the last confirmed version, including retry a
     const first = env.handleUndo();
     await env.handleUndo();
     assert.equal(requests.length, 1);
-    assert.deepEqual(requests[0], { url: '/api/bookings/main', method: 'PUT', data: { id: 'main', notes: 'before', ...version(2) } });
+    assert.deepEqual(requests[0], { url: '/api/bookings/main', method: 'PUT', data: { id: 'main', notes: 'before', ...version(2), ...whole } });
     gate.resolve(conflict);
     await first;
     assert.equal(app.undoStack[0], entry);
@@ -199,6 +201,32 @@ test('TL-RARE-03: edit replay uses the last confirmed version, including retry a
     assert.equal(app.redoStack.length, 0);
     assert.equal(app.bookingHistoryPending, false);
     assert.deepEqual(errors, []);
+});
+
+test('an undo empties what the edit added, because the server keeps every part that a request leaves out', async () => {
+    const { env, requests, replies } = harness();
+    const agreed = { id: 'main', price: 24410, extraData: { quoteId: 7, timelineIdentity: { lineId: 'a' } } };
+    const counted = { bookingPackage: { programBasePrice: 10530 } };
+    const saved = extra => ({ booking: { updatedAtVersion: 'v2', extraData: { quoteId: 7, timelineIdentity: { lineId: 'b' }, ...extra } } });
+    const undone = async (old, updated, extra) => {
+        env.rememberEdit(old, updated, saved(extra));
+        replies.push(ok);
+        await env.handleUndo();
+        return requests.at(-1).data;
+    };
+
+    const first = await undone(agreed, { id: 'main', price: 11055, extraData: counted, extraHost: { lineId: 'c', name: 'C' } },
+        { ...counted, priceSnapshot: { price: 390 }, extraHost: { lineId: 'c', name: 'C', amount: 525 } });
+    assert.deepEqual(first.extraData, { quoteId: 7, timelineIdentity: { lineId: 'a' }, bookingPackage: null, priceSnapshot: null, extraHost: null });
+    assert.deepEqual([first.price, first.extraHost], [24410, null], 'the agreed sum without the added host');
+
+    const own = { bookingPackage: { programBasePrice: 24225 }, extraHost: { lineId: 'b', name: 'B', amount: 700, minutes: 60 } };
+    const second = await undone({ ...agreed, extraData: own }, { id: 'main', extraHost: null, extraData: counted }, counted);
+    assert.deepEqual(second.extraData.bookingPackage, own.bookingPackage, 'a package of its own comes back');
+    assert.deepEqual(second.extraHost, { lineId: 'b', name: 'B' }, 'a removed host comes back');
+
+    const third = await undone(agreed, { id: 'main', notes: 'new' }, {});
+    assert.equal('extraHost' in third, false, 'an edit without a word about the host leaves the host alone');
 });
 
 test('TL-RARE-03: a partial batch retries only the unconfirmed record and leaves newer history intact', async () => {

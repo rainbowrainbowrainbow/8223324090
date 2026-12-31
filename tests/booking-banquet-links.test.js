@@ -7213,7 +7213,7 @@ test('PUT banquet booking-set moves the paid host, checks the destination, and r
     }
 });
 
-test('PUT banquet booking-set cancels omitted activity and preserves non-activity members', async () => {
+test('PUT banquet booking-set cancels the removed activity and preserves the other members', async () => {
     const groupUpdatedAt = '2099-01-01T00:00:00.000Z';
     await withApp([
         bookingRow({
@@ -7243,7 +7243,8 @@ test('PUT banquet booking-set cancels omitted activity and preserves non-activit
                 primaryBookingId: 'BK-ROOT',
                 expectedGroupUpdatedAt: groupUpdatedAt,
                 primaryPatch: {},
-                activities: []
+                activities: [],
+                removedActivityIds: ['BK-PINATA']
             })
         });
         const data = await res.json();

@@ -3583,6 +3583,19 @@ test('actual menu keeps minimum diagnostics but exposes deposit warning separate
     assert.deepEqual(status.warnings.map(warning => warning.code), ['banquet_deposit_missing']);
 });
 
+test('menu and deposit warnings name sums to the kopeck and whole sums as before', () => {
+    const messages = (positionsSubtotal, paid) => buildBanquetPreorderStatus({
+        booking: { category: 'kitchen', room: 'Диван 3', deposit: { paidAmount: paid, expectedAmount: paid } },
+        bookingPackage: { positionsSubtotal, menuPositions: [{ title: 'Меню', quantity: 1, unitPrice: positionsSubtotal, subtotal: positionsSubtotal }] }
+    }).warnings.map(warning => warning.message);
+    const whole = messages(1900, 500).join(' ');
+    assert.match(whole, /потрібно 2500 грн, зараз 1900 грн/);
+    assert.doesNotMatch(whole, /\d[,.]\d/);
+    const kopecks = messages(1900.5, 500.9).join(' ');
+    assert.match(kopecks, /зараз 1900,50 грн/);
+    assert.match(kopecks, /зараз 500,90 грн/);
+});
+
 test('actual menu summary, staff PDF view, and summary page omit generic minimum warning', async () => {
     const summary = buildBanquetSummary({
         mainBooking: {

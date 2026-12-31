@@ -18,7 +18,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
-const { addUah, averageUahSql } = require('../utils/financeAmounts');
+const { addUah, averageUahSql, uahText } = require('../utils/financeAmounts');
 const { notRoundTestSql } = require('../services/locationRoundTestMode');
 const { canUseAction, pageCapabilityDecision, requireAction, requirePageCapability, authenticateToken } = require('../middleware/auth');
 const { includesParkRecords, requireParkRecords } = require('../middleware/businessScopeGuard');
@@ -1503,7 +1503,7 @@ router.get('/operations/today', async (req, res) => {
                 'payment_pending',
                 'warning',
                 `Оплата: ${booking.label}`,
-                canViewRevenue ? `Борг ${booking.debtAmount} грн` : 'Є непогашений залишок',
+                canViewRevenue ? `Борг ${uahText(booking.debtAmount)} грн` : 'Є непогашений залишок',
                 { bookingId: booking.id }
             )),
             ...unconfirmedBookings.slice(0, 8).map(booking => operationsIssue('booking_unconfirmed', 'warning', `Не підтверджено: ${booking.label}`, [booking.time, booking.clientName].filter(Boolean).join(' · '), { bookingId: booking.id })),

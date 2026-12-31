@@ -404,26 +404,73 @@ const FORMATTERS = [
     ['js/booking-summary-page.js', 'formatMoney', ['formatCurrencyLabel', 'summaryMoneyAmount'], '₴'],
     ['js/booking-tickets.js', 'money', [], 'грн'],
     ['js/assistant-foundation.js', 'formatMoney', ['numberValue'], 'грн'],
-    ['services/banquetSummaryPdf.js', 'formatMoney', ['nullableNumber'], 'грн']
+    ['js/dashboard-widgets/registry.js', 'formatCurrency', [], ''],
+    ['services/banquetSummaryPdf.js', 'formatMoney', ['nullableNumber'], 'грн'],
+    ['services/banquetSummary.js', 'formatOrderMoneyLabel', ['nullableNumber'], '₴'],
+    ['services/report-bot.js', 'formatMoney', [], '₴']
 ];
 
 for (const [file, name, helpers, currency] of FORMATTERS) {
     test(`${file} ${name} shows both kopeck digits`, () => {
         const source = read(file).replace(/\r\n/g, '\n');
-        const format = new Function('canViewCenterRevenue', 'canViewLeadRevenue',
-            `${[...helpers, name].map(item => functionSource(source, item)).join('\n')}\nreturn ${name};`)(true, () => true);
+        const format = new Function('canViewCenterRevenue', 'canViewLeadRevenue', 'uahText', 'CURRENCY',
+            `${[...helpers, name].map(item => functionSource(source, item)).join('\n')}\nreturn ${name};`)(true, () => true, uahText, 'UAH');
         const shown = value => format(value).replace(/\s/g, ' ');
         // A numeric database column reaches the page as text, so the text form counts too.
         for (const [value, text] of [[4320, '4 320'], ['4320', '4 320'], [0, '0'], [90.9, '90,90'], ['88.40', '88,40'], [0.01, '0,01'], [265.64, '265,64']]) {
-            assert.equal(shown(value), `${text} ${currency}`, `${typeof value} ${value}`);
+            assert.equal(shown(value), `${text} ${currency}`.trim(), `${typeof value} ${value}`);
         }
     });
 }
 
-test('the review task of a staff report names its sum the way the page does', () => {
-    const line = read('routes/reports.js').match(/`Сума: .*`/)[0];
-    const text = amount => new Function('report', 'uahText', `return ${line}`)({ amount }, uahText).replace(/\s/g, ' ');
-    assert.deepEqual([4320, 90.9, '100.50', null].map(text), ['Сума: 4 320 грн', 'Сума: 90,90 грн', 'Сума: 100,50 грн', 'Сума: 0 грн']);
+// These texts are put together in place, so the line itself is run with a stored sum.
+for (const [name, file, label, record, field, whole] of [
+    ['the review task of a staff report', 'routes/reports.js', 'Сума:', 'report', 'amount', '4 320'],
+    ['the debt in the shift overview', 'routes/center.js', 'Борг', 'booking', 'debtAmount', '4320']
+]) {
+    test(`${name} shows both kopeck digits`, () => {
+        const line = read(file).match(new RegExp(`\`${label} .*? грн\``))[0];
+        const text = amount => new Function(record, 'uahText', `return ${line}`)({ [field]: amount }, uahText).replace(/\s/g, ' ');
+        assert.deepEqual([4320, 90.9, '100.50', null].map(text), [whole, '90,90', '100,50', '0'].map(sum => `${label} ${sum} грн`));
+    });
+}
+
+test('a small dashboard tile shortens thousands only and keeps the kopecks of a small sum', () => {
+    const format = new Function(`${functionSource(read('js/dashboard-widgets/registry.js'), 'formatCurrency')}
+        ${functionSource(read('js/dashboard-widgets/money.js'), 'compactAmount')}\nreturn compactAmount;`)();
+    assert.deepEqual([4320, 1000, 950, '90.90', 0, null].map(format), ['4.3k', '1k', '950', '90,90', '0', '0']);
+});
+
+test('the cash register names a discount to the kopeck, in the check and in the receipt', async t => {
+    const dom = new JSDOM(read('cashier-payments.html'), { url: 'http://localhost/cashier-payments?saleMode=catalog&businessContext=event_genix', runScripts: 'outside-only' });
+    t.after(() => dom.window.close());
+    const { window } = dom;
+    window.canAccess = () => true;
+    for (const file of ['js/config.js', 'js/catalog-discount-calculator.js']) window.eval(read(file));
+    // The real page functions, without sign-in and start-up requests.
+    window.eval(read('js/cashier-payments-page.js')
+        .replace("document.addEventListener('DOMContentLoaded', () => { void initCashierPaymentsPage(); });", '')
+        .replace('window.CashierPaymentsPage = {', 'window.CashierPaymentsPage = { addCatalogLine, bindCashierPromo, renderOrder,'));
+    const page = window.CashierPaymentsPage;
+    const text = id => window.document.getElementById(id).textContent.replace(/\s/g, ' ');
+    Object.assign(page.state, {
+        catalogReady: true, catalogItems: [{ itemCode: 'synthetic', name: 'Synthetic', category: 'Services', priceMinor: '10100' }],
+        routeOptions: [{ id: page.PILOT_SCOPE.routeOptionId, businessContext: page.PILOT_SCOPE.crmProfileKey, configured: true }]
+    });
+    window.document.getElementById('paymentCashierBinding').innerHTML = '<option value="3">Synthetic cashier</option>';
+    page.bindCashierPromo();
+    page.addCatalogLine();
+    window.document.getElementById('cashierPromoCode').value = 'SYNTHETIC';
+    for (const [offer, saved, due, receipt] of [
+        [{ originalPrice: 101, discountAmount: 12.1, finalPrice: 88.9 }, '12,10 ₴', '88,90 ₴', '101 ₴ − 12,10 ₴'],
+        [{ originalPrice: 900, discountAmount: 90, finalPrice: 810 }, '90 ₴', '810 ₴', '900 ₴ − 90 ₴']
+    ]) {
+        window.fetch = async () => ({ ok: true, headers: { get: () => 'application/json' }, json: async () => ({ reason: 'Знижка є.', ...offer }) });
+        await window.document.getElementById('cashierPromoApply').onclick();
+        assert.match(text('cashierPromoResult'), new RegExp(`^Знижка є\\. Знижка ${saved}\\. До оплати ${due}\\. `));
+        page.renderOrder({ order: { id: 10, totalAmountMinor: '1', sourceSnapshot: { promotion: { code: 'SYNTHETIC', ...offer } } } });
+        assert.equal(text('cashierPromoReceipt'), `SYNTHETIC · ${receipt}`);
+    }
 });
 
 test('the briefing and the old statistics fallback add prices, never glue their digits', () => {

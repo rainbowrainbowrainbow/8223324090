@@ -530,6 +530,9 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         const { average } = await one(`SELECT ROUND(AVG(price), 2)::float8 AS average FROM bookings
             WHERE date = $1 AND status = 'confirmed' AND linked_to IS NULL`, [today]);
         assert.equal((await call('GET', '/api/center/overview')).kpi.today.avgCheck, average);
+        const { incidents } = await call('GET', '/api/center/operations/today');
+        const debts = incidents.filter(issue => issue.type === 'payment_pending').map(issue => issue.detail);
+        assert.ok(debts.some(text => text.includes(',')) && debts.every(text => /^Борг \d+(,\d{2})? грн$/.test(text)), debts.join(' | '));
         assert.equal((await call('GET', '/api/stats/trends?period=day')).current.average, average);
     });
 

@@ -2,6 +2,7 @@
 
 /** Event fields for the card, read from the stored booking. Nothing here writes or decides access. */
 const { menuPositions } = require('../kitchenQueue');
+const { uahText } = require('../../utils/financeAmounts');
 const { FIELDS } = require('./access');
 
 const MONTHS = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
@@ -86,7 +87,7 @@ function trackedTexts(snapshot, names) {
         host: [...new Set(hostList(snapshot, names))].join(', '),
         kids: snapshot.kids ? String(snapshot.kids) : '',
         menu: snapshot.menu,
-        sum: snapshot.sum ? `${snapshot.sum.toLocaleString('uk-UA').replace(/\s/g, ' ')} ₴` : ''
+        sum: snapshot.sum ? `${uahText(snapshot.sum, { grouped: true }).replace(/\s/g, ' ')} ₴` : ''
     };
 }
 

@@ -97,6 +97,10 @@ async function addSource(client, needId, { kind = 'manual', messageId = null, ch
  * checked that the person may read the chat message.
  * → { id, joined }
  */
+/** Two reports of one shortage at the same moment go one after another. Held till the end of the transaction. */
+const lockSubject = (client, subject) => client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', ['procurement_need:' + subject]);
+const lockShortage = (client, stockItemId) => lockSubject(client, 'stock:' + Number(stockItemId));
+
 async function openNeed(client, { body = {}, source = {}, actor }) {
     const stockItemId = input.id(body.stockItemId);
     if (body.stockItemId && !stockItemId) throw badField('stockItemId', 'Оберіть товар зі списку.');
@@ -104,8 +108,7 @@ async function openNeed(client, { body = {}, source = {}, actor }) {
     const row = readNeed(body, null, facts?.item);
     if (row.needed_on && row.needed_on < getKyivDateStr()) throw badField('neededOn', 'До якого дня: ця дата вже минула.');
     if (!facts) await assertParkNumbers(client, { locations: [row.location_id] });
-    // Two reports of one shortage at the same moment come here one after another.
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [facts ? 'procurement_need:stock:' + facts.item.id : 'procurement_need:' + row.title.toLowerCase()]);
+    await (facts ? lockShortage(client, facts.item.id) : lockSubject(client, row.title.toLowerCase()));
     const open = facts ? await openNeedOf(client, facts.item.id) : (await client.query(
         `SELECT id FROM procurement_needs WHERE business_context = $1 AND status = 'open' AND warehouse_stock_id IS NULL AND kind = $2 AND category = $3
             AND lower(btrim(title)) = lower(btrim($4)) AND lower(unit) = lower($6) AND location_id IS NOT DISTINCT FROM $5 ORDER BY id LIMIT 1`,
@@ -295,4 +298,4 @@ async function compareFor(db, need, { priority = 'price' } = {}) {
     };
 }
 
-module.exports = { addSource, assertOpen, assertVersion, closeNeed, compareFor, editNeed, getNeed, linkWork, listNeeds, loadNeed, needsOfMessage, offersFor, openNeed, openNeedOf, shapeNeed, shapeVariant };
+module.exports = { addSource, assertOpen, assertVersion, closeNeed, compareFor, editNeed, getNeed, linkWork, listNeeds, loadNeed, lockShortage, needsOfMessage, offersFor, openNeed, openNeedOf, shapeNeed, shapeVariant };

@@ -400,7 +400,18 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
         assert.match(trainingPage, /data-profession-key/);
         assert.match(trainingPage, /scope\.professionKey/);
         assert.match(trainingPage, /\/profession-checklist/);
-        assert.match(trainingPage, /Корпоративний setup/);
+        assert.match(trainingPage, /const isGeneral = !professionKey;/);
+        assert.match(trainingPage, /scopeTitle = isGeneral \? 'Загальний корпоративний онбординг' : \(process\.profession_title \|\| professionKey\)/);
+        assert.match(trainingPage, /scopeLabel = isGeneral \? 'Загальне навчання' : \(process\.is_primary \? 'Основна професія' : 'Додаткова професія'\)/);
+        assert.match(trainingPage, /isGeneral \? '' : .*onboardingAdmissionLabel\(process\.admission_status\)/);
+        assert.match(trainingPage, /group\.processes\.map\(renderProcess\)/);
+        assert.match(trainingPage, /canManage && !cancelled \? '' : 'disabled'/);
+        const toggle = trainingPage.slice(trainingPage.indexOf('async function toggleOnboardingItem('),
+            trainingPage.indexOf('async function showStartOnboarding('));
+        assert.match(toggle, /if \(!canManageOnboarding\(\)\) \{[^}]*return;/);
+        assert.match(toggle, /if \(scope\.professionKey\) \{\s*await trainingJson\(`\/api\/hr\/staff\/\$\{scope\.staffId\}\/profession-checklist`/);
+        assert.match(toggle, /\} else \{\s*await trainingJson\(`\/api\/hr\/onboarding\/\$\{progressId\}\/check`/);
+        assert.match(trainingPage, /if \(result\.scope === 'profession'\) payload\.profession_key = result\.professionKey;/);
         assert.match(trainingPage, /onboardingStatusLabel\(process\.status \|\| process\.training_status\)/);
         assert.doesNotMatch(trainingPage, /onboardingStatusLabel\(process\.training_status \|\| process\.status\)/);
         assert.match(trainingSurface, /aria-live="polite" aria-busy="true"/);

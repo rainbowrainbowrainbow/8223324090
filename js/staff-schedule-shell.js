@@ -30,7 +30,7 @@
                         </div>
                         <button type="button" id="scheduleSearchToggle" class="schedule-toolbar-button schedule-search-toggle" aria-label="Пошук працівника" aria-expanded="false"><span aria-hidden="true">🔍</span></button>
                         <div class="staff-schedule-search-row" role="search" aria-label="Пошук співробітників у графіку">
-                            <input type="search" id="scheduleStaffSearch" class="staff-schedule-search" aria-label="Пошук співробітників у графіку" placeholder="Пошук працівника" autocomplete="off">
+                            <input type="search" id="scheduleStaffSearch" class="staff-schedule-search" aria-label="Пошук співробітників у графіку" placeholder="Пошук" title="Пошук працівника" autocomplete="off">
                         </div>
                         <button type="button" id="scheduleFiltersBtn" class="schedule-toolbar-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="scheduleFiltersPanel" title="Фільтри"><span class="schedule-filters-icon" aria-hidden="true"></span><span class="schedule-filters-text">Фільтри</span><span id="scheduleFiltersCount" class="schedule-filters-count" hidden></span></button>
                         <button type="button" id="scheduleLegendBtn" class="schedule-toolbar-button schedule-legend-trigger" data-schedule-legend aria-haspopup="dialog" aria-label="Позначення в графіку" title="Позначення в графіку"><span class="schedule-legend-icon" aria-hidden="true">?</span><span class="schedule-toolbar-label">Позначення</span></button>

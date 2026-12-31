@@ -2925,32 +2925,34 @@ function renderProgramProducts(grid, canManage) {
         const productId = escapeJsString(p.id);
         return `
             <div class="card program-card${p.isActive === false ? ' inactive' : ''}" data-id="${escapeHtml(p.id)}">
-                ${window.EventCards.renderEventCardImage(p)}
-                <div class="card-header">
+                <div class="product-line">
                     <div>
-                        ${renderProgramIconVisual(p)}
-                        <span class="card-title">${escapeHtml(p.name)}</span>
+                        <strong class="card-title">${escapeHtml(p.name)}</strong>
                         ${p.isActive === false ? '<span class="badge badge-normal">неактивна</span>' : ''}
+                        <div class="card-meta">
+                            <span>${escapeHtml(p.code)}</span>
+                            <span>${Number(p.duration || 0)} хв</span>
+                            <span>${Number(p.hosts || 0)} вед.</span>
+                            ${p.ageRange ? `<span>${escapeHtml(p.ageRange)}</span>` : ''}
+                            ${p.kidsCapacity ? `<span>${escapeHtml(p.kidsCapacity)} діт</span>` : ''}
+                            ${canManage && ['failed', 'pending'].includes(p.iconGenerationStatus)
+                                ? `<span class="product-alert">AI · ${getProgramIconStatusMeta(p).label}</span>` : ''}
+                        </div>
                     </div>
                     <span class="program-price">${renderProductPrice(p)}</span>
                 </div>
-                <div class="card-meta">
-                    <span>${escapeHtml(p.code)}</span>
-                    <span>${Number(p.duration || 0)} хв</span>
-                    <span>${Number(p.hosts || 0)} вед.</span>
-                    ${p.ageRange ? `<span>${escapeHtml(p.ageRange)}</span>` : ''}
-                    ${p.kidsCapacity ? `<span>${escapeHtml(p.kidsCapacity)} діт</span>` : ''}
-                </div>
-                ${p.description ? `<p class="program-desc">${escapeHtml(p.description.substring(0, 120))}${p.description.length > 120 ? '...' : ''}</p>` : ''}
                 ${renderProductDetails(p)}
-                ${renderProgramIconPanel(p, canManage)}
-                ${renderDocumentPanel(p, canManage)}
-                ${canManage ? `
-                    <div class="card-actions">
-                        <button type="button" class="btn-page-secondary" onclick="openProductForm('${productId}')">✏️ Редагувати</button>
-                        ${renderProductActivityButton(p)}
-                    </div>
-                ` : ''}
+                <details class="product-tools">
+                    <summary>${canManage ? 'Дії' : 'Документ'}</summary>
+                    ${renderProgramIconPanel(p, canManage)}
+                    ${renderDocumentPanel(p, canManage)}
+                    ${canManage ? `
+                        <div class="card-actions">
+                            <button type="button" class="btn-page-secondary" onclick="openProductForm('${productId}')">✏️ Редагувати</button>
+                            ${renderProductActivityButton(p)}
+                        </div>
+                    ` : ''}
+                </details>
             </div>
         `;
     }).join('');
@@ -3009,15 +3011,32 @@ function renderProductShareButton(product) {
     return button && product.isActive !== false ? `<p>${button}</p>` : '';
 }
 
-function renderProductDetailsContent(product) {
+// Use only the current product image. A category illustration is never a photo.
+function renderProductPortfolio(product) {
     const kitchen = getProductDomain(product) === 'kitchen';
     const imageUrl = kitchen ? productMenuImageUrl(product) : productMenuSafeImageUrl(product.iconUrl);
+    const caption = kitchen
+        ? (imageUrl ? 'Зображення продукту' : 'Умовна позначка')
+        : (imageUrl ? 'Іконка програми' : 'Типова ілюстрація категорії');
+    const visual = kitchen ? renderKitchenCardVisual(product, { thumbnail: getKitchenType(product) === 'menu' })
+        : imageUrl
+            ? `<img loading="lazy" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(product.name || '')}" onerror="productDetailImageError(this)">`
+            : window.EventCards.renderEventCardImage(product, { alt: caption });
+    return `<section class="product-portfolio">
+        <strong>Портфоліо</strong>
+        <div class="product-detail-media">${visual}</div>
+        <small>${caption}</small>
+    </section>`;
+}
+
+function renderProductDetailsContent(product) {
+    const kitchen = getProductDomain(product) === 'kitchen';
     if (kitchen && getKitchenType(product) === 'menu') {
         const descriptions = [...new Set([product.shortDescription, product.description].filter(Boolean))];
         return `<div class="product-details-content kitchen-menu-details-content">
             <header class="kitchen-menu-details-head"><div><h3>${escapeHtml(productMenuTitle(product))}</h3><p>${renderKitchenPrice(product)}</p></div>
                 <button type="button" class="kitchen-menu-image-close" aria-label="Закрити перегляд страви" onclick="closeKitchenMenuViewer(this)">×</button></header>
-            <div class="kitchen-menu-details-layout">${renderKitchenCardVisual(product, { thumbnail: false })}
+            <div class="kitchen-menu-details-layout">${renderProductPortfolio(product)}
                 <div class="product-detail-copy">${descriptions.map(value => `<p>${escapeHtml(value)}</p>`).join('') || '<p>Опис ще не додано</p>'}${renderKitchenDetailPanel(product, true)}${renderProductShareButton(product)}</div>
             </div></div>`;
     }
@@ -3026,11 +3045,8 @@ function renderProductDetailsContent(product) {
     const text = fields.filter(([, value]) => value).map(([label, value]) =>
         `<div><strong>${label}</strong><p>${escapeHtml(String(value))}</p></div>`).join('');
     return `<div class="product-details-content">
-            <div class="product-detail-media">${imageUrl
-                ? `<img loading="lazy" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(product.name || '')}" onerror="productDetailImageError(this)">`
-                : 'Зображення відсутнє'}</div>
-            <div class="product-detail-copy"><strong>${escapeHtml(product.name || '')}</strong>
-                <p>${renderProductPrice(product, kitchen)}</p>
+            ${renderProductPortfolio(product)}
+            <div class="product-detail-copy">
                 ${text || '<p>Опис ще не додано</p>'}
                 ${kitchen ? renderKitchenDetailPanel(product, true) : ''}
                 ${renderProductShareButton(product)}
@@ -3198,7 +3214,7 @@ function renderKitchenMenuImageDisclosure(product, canManage) {
     const state = menuImageGenerationDisplayState(product);
     const status = state?.inFlight ? 'generating' : state?.feedback ? 'failed' : getMenuImageStudioDraft(product).status;
     return `<div class="kitchen-menu-image-disclosure product-details" data-product-id="${escapeHtml(String(product.id))}" data-business-context="${escapeHtml(context)}">
-        <button type="button" class="kitchen-menu-image-open" data-menu-image-open onclick="openKitchenMenuImageStudio('${escapeJsString(product.id)}', this)">Фото меню · ${escapeHtml(menuImageDraftStatusLabel(status))}</button>
+        <button type="button" class="kitchen-menu-image-open" data-menu-image-open onclick="openKitchenMenuImageStudio('${escapeJsString(product.id)}', this)">Фото меню${status ? ` · ${escapeHtml(menuImageDraftStatusLabel(status))}` : ''}</button>
         <dialog class="kitchen-menu-image-dialog" aria-label="Редактор фото меню: ${escapeHtml(productMenuTitle(product))}" onclose="menuImageDialogClosed(this)">
             <div data-product-panel-content></div>
         </dialog>
@@ -3368,7 +3384,10 @@ function kitchenProductCard(product, canManage) {
                         host.setAttribute('data-product-panel-content', '');
                     }
                 }
-            } else syncProductCardContent(current, next);
+            } else {
+                if (name === 'product-tools') next.open = current.open;
+                syncProductCardContent(current, next);
+            }
             return current;
         });
         reconcileProductNodes(record.element, desired);
@@ -3404,49 +3423,36 @@ function refreshProductCard(productId, businessContext = getProductApiBusinessCo
 function renderKitchenProductCard(p, canManage) {
         const productId = escapeJsString(p.id);
         const subtype = getKitchenType(p);
-        const shortText = p.shortDescription || p.description || '';
         return `
             <div class="card program-card kitchen-card kitchen-product-card${subtype === 'menu' ? ' kitchen-menu-product-card' : ''}${p.isActive === false ? ' inactive' : ''}" data-id="${escapeHtml(p.id)}">
-                ${renderKitchenCardVisual(p)}
-                <p class="kitchen-menu-job-summary" role="status">${escapeHtml(menuImageGenerationMessage(menuImageGenerationDisplayState(p)))}</p>
-                <div class="kitchen-product-body">
-                    <div class="kitchen-product-main">
-                        <div class="card-header kitchen-product-header">
-                            <div>
-                                <span class="card-title">${escapeHtml(p.name)}</span>
-                                ${p.isActive === false ? '<span class="badge badge-normal">неактивна</span>' : ''}
-                                ${renderMenuCompletenessBadge(p)}
-                            </div>
-                            <span class="program-price">${renderKitchenPrice(p)}</span>
-                        </div>
+                <div class="product-line">
+                    <div>
+                        <strong class="card-title">${escapeHtml(p.name)}</strong>
+                        ${p.isActive === false ? '<span class="badge badge-normal">неактивна</span>' : ''}
                         <div class="card-meta">
                             ${subtype === 'menu' ? '' : `<span>${escapeHtml(p.code || '')}</span>`}
                             <span>${subtype === 'cake' ? 'Торт' : (p.menuSection ? escapeHtml(p.menuSection) : 'Меню')}</span>
                             ${p.weightValue ? `<span>${escapeHtml(p.weightValue)}</span>` : ''}
                             ${subtype !== 'menu' && p.priceUnit ? `<span>${escapeHtml(p.priceUnit)}</span>` : ''}
                             ${p.availabilityStatus ? `<span>${escapeHtml(MENU_AVAILABILITY_LABELS[p.availabilityStatus] || p.availabilityStatus)}</span>` : ''}
-                        </div>
-                        ${shortText ? `<p class="program-desc">${escapeHtml(shortText).substring(0, 150)}${shortText.length > 150 ? '...' : ''}</p>` : ''}
-                        <div class="kitchen-card-badges">
-                            ${p.ingredients ? '<span class="kitchen-badge">Інгредієнти</span>' : ''}
-                            ${getProductAllergenLabels(p).length ? '<span class="kitchen-badge">Алергени</span>' : ''}
-                            ${p.techCard ? '<span class="kitchen-badge">Техкарта</span>' : ''}
-                            ${p.techCardMode === 'detailed' ? `<span class="kitchen-badge">Детальна техкарта · ${Number(p.techCardLinkedIngredientCount || 0)}/${Number(p.techCardIngredientCount || 0)}</span>` : ''}
-                            ${p.priceVariantNote ? '<span class="kitchen-badge">Варіанти ціни</span>' : ''}
-                            ${subtype === 'cake' && p.cakeDecoration ? '<span class="kitchen-badge">Оформлення</span>' : ''}
+                            ${getProductAllergenLabels(p).length ? '<span>Алергени</span>' : ''}
+                            ${p.priceVariantNote ? '<span>Варіанти ціни</span>' : ''}
+                            ${renderMenuCompletenessBadge(p)}
                         </div>
                     </div>
-
+                    <span class="program-price">${renderKitchenPrice(p)}</span>
                 </div>
-                ${subtype === 'menu' ? '' : renderKitchenDetailPanel(p)}
+                <p class="kitchen-menu-job-summary" role="status">${escapeHtml(menuImageGenerationMessage(menuImageGenerationDisplayState(p)))}</p>
                 ${renderProductDetails(p)}
                 ${renderKitchenMenuImageDisclosure(p, canManage)}
                 ${canManage ? `
-                    <div class="card-actions">
-                        <button type="button" class="btn-page-secondary" onclick="openProductForm('${productId}')">✏️ Редагувати</button>
-                        ${subtype === 'menu' && p.techCardMode === 'detailed' ? `<button type="button" class="btn-page-secondary" onclick="openProductForm('${productId}', { focusWriteOff: true })">Списати склад</button>` : ''}
-                        ${renderProductActivityButton(p)}
-                    </div>
+                    <details class="product-tools"><summary>Дії</summary>
+                        <div class="card-actions">
+                            <button type="button" class="btn-page-secondary" onclick="openProductForm('${productId}')">✏️ Редагувати</button>
+                            ${subtype === 'menu' && p.techCardMode === 'detailed' ? `<button type="button" class="btn-page-secondary" onclick="openProductForm('${productId}', { focusWriteOff: true })">Списати склад</button>` : ''}
+                            ${renderProductActivityButton(p)}
+                        </div>
+                    </details>
                 ` : ''}
             </div>
         `;
@@ -3911,10 +3917,8 @@ function renderCatalogEntries() {
         && (!Number(catalog.pageCount || 0) || !Number(catalog.itemCount || 0));
     grid.innerHTML = notice + productCatalogs.map(catalog => `
         <article class="product-catalog-card${isEmptyCatalog(catalog) ? ' is-empty' : ''}">
-            <div class="product-catalog-icon">${escapeHtml(catalog.emoji || '📂')}</div>
             <div class="product-catalog-body">
                 <div class="product-catalog-title">${escapeHtml(catalog.title)}</div>
-                <div class="product-catalog-desc">${escapeHtml(catalog.description || 'Каталог продуктового блоку')}</div>
                 <div class="product-catalog-meta">
                     ${catalog.id === 'graduation'
                         ? `<span>${graduationCatalogPackageCount === null ? 'Кількість пакетів недоступна' : `Пакетів: ${graduationCatalogPackageCount}`}</span>`
@@ -3926,9 +3930,13 @@ function renderCatalogEntries() {
                 ${isEmptyCatalog(catalog)
                     ? '<span class="product-catalog-empty">Ще не заповнено</span>'
                     : `<a class="btn-page-primary" href="${escapeHtml(catalog.href || '/designs#catalogs')}">${escapeHtml(catalog.actionLabel || 'Відкрити каталог')}</a>`}
+            </div>
+            <details class="product-tools">
+                <summary>Деталі</summary>
+                <p class="product-catalog-desc">${escapeHtml(catalog.description || 'Каталог продуктового блоку')}</p>
                 ${catalog.secondaryHref ? `<a class="btn-page-secondary" href="${escapeHtml(catalog.secondaryHref)}">У «Дизайнах»</a>` : ''}
                 ${catalog.id === 'graduation' && canOpenGraduation ? '<a class="btn-page-secondary" href="/graduation">Конструктор випускного</a>' : ''}
-            </div>
+            </details>
         </article>
     `).join('');
 }
@@ -4011,7 +4019,7 @@ function setMenuProductEditorStatus(message = '', failed = false) {
 function restoreMenuProductEditorFocus(session) {
     const card = Array.from(document.querySelectorAll('.kitchen-menu-product-card[data-id]'))
         .find(node => node.dataset.id === String(session.productId));
-    const target = session.trigger?.isConnected ? session.trigger : card?.querySelector('.card-actions button');
+    const target = session.trigger?.isConnected ? session.trigger : card?.querySelector('.product-tools:not([open]) > summary, .card-actions button');
     target?.focus({ preventScroll: true });
 }
 
@@ -5225,7 +5233,7 @@ function restorePlainProductFormFocus(session) {
         .find(item => item.dataset.id === String(session.productId));
     const target = session.trigger?.isConnected && session.trigger !== document.body
         ? session.trigger
-        : card?.querySelector('.card-actions button') || document.getElementById('addProductBtn');
+        : card?.querySelector('.product-tools:not([open]) > summary, .card-actions button') || document.getElementById('addProductBtn');
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: 'nearest' });
 }

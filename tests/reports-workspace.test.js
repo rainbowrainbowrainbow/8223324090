@@ -1029,3 +1029,53 @@ test('report CSV retains quotes and multiline values when a cell is edited', asy
     document.getElementById('reportTemplateAddRowBtn').click();
     assert.equal(fields()[1].value, 'x\nyZ');
 });
+
+test('reports apply one Kyiv range and reject invalid edits even with an older list in flight', async () => {
+    let delay = false;
+    let release;
+    const { window, requests } = await setupReportsDom({
+        respond: async target => {
+            if (!delay || !target.startsWith('/api/reports?')) return null;
+            await new Promise(resolve => { release = resolve; });
+            return jsonResponse({ reports: [], total: 0 });
+        }
+    });
+    const byId = id => window.document.getElementById(id);
+    const apply = () => window.ReportsPage.applyFilters();
+    try {
+        await waitFor(() => byId('reportListPeriod').textContent, 'initial period');
+        const NativeDate = window.Date;
+        window.Date = class extends NativeDate {
+            constructor(...args) { super(...(args.length ? args : ['2026-12-31T22:30:00Z'])); }
+        };
+        for (const period of ['today', 'month', 'week', 'custom']) {
+            byId('periodFilter').value = period;
+            byId('dateFromFilter').value = byId('dateToFilter').value = '2027-01-01';
+            requests.length = 0;
+            apply();
+            await waitFor(() => byId('reportListPeriod').textContent, 'applied period');
+            const urls = requests.map(r => new URL(r.url, window.location.href))
+                .filter(url => ['/api/reports', '/api/reports/summary'].includes(url.pathname));
+            assert.deepEqual(urls.map(url => url.pathname).sort(), ['/api/reports', '/api/reports/summary']);
+            for (const url of urls) {
+                assert.equal(url.searchParams.get('dateFrom'), period === 'week' ? '2026-12-25' : '2027-01-01');
+                assert.equal(url.searchParams.get('dateTo'), '2027-01-01');
+            }
+        }
+        delay = true;
+        apply();
+        await waitFor(() => release, 'older list');
+        requests.length = 0;
+        for (const end of ['', '2026-12-31']) {
+            byId('dateToFilter').value = end;
+            apply();
+            assert.equal(requests.length, 0);
+            assert.equal(byId('sumIncome').textContent, '—');
+            assert.equal(byId('reportListPeriod').textContent, '');
+            assert.match(byId('summaryError').textContent, /періоду/);
+        }
+        release();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.match(byId('reportsTableBody').textContent, /пізніше/);
+    } finally { window.close(); }
+});

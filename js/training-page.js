@@ -311,9 +311,10 @@
     }
 
     // ═══ Tab 1: Materials ═══
-    async function loadArticles() {
+    async function loadArticles(retry = false) {
         const request = ++articlesRequest;
         const grid = document.getElementById('articlesGrid');
+        if (retry) grid.innerHTML = '<p role="status">Оновлюємо матеріали…</p>';
         try {
             const roleParam = currentRole !== 'all' ? `?role=${currentRole}` : '';
             const res = await trainingRequest(API + '/api/training/knowledge-base' + roleParam, { headers });
@@ -323,7 +324,8 @@
             articlesData = data.articles || [];
 
             if (articlesData.length === 0) {
-                grid.innerHTML = '<div class="empty-state"><div class="empty-icon">📚</div><div class="empty-text">Немає матеріалів для цієї ролі</div></div>';
+                const message = currentRole === 'all' ? 'Доступних матеріалів поки немає.' : 'Для цієї ролі матеріалів поки немає.';
+                grid.innerHTML = `<div class="empty-state"><div class="empty-icon">📚</div><div class="empty-text">${message} Перевірте план навчання на вкладці «Онбординг».</div></div>`;
                 return;
             }
 
@@ -353,7 +355,13 @@
         } catch (e) {
             if (request !== articlesRequest) return;
             console.error('Articles error', e);
-            grid.innerHTML = '<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-text">Помилка завантаження</div></div>';
+            grid.innerHTML = '<div class="empty-state" role="alert"><p>Не вдалося завантажити матеріали.</p><button type="button" class="training-action-btn" data-articles-retry>Повторити</button></div>';
+            grid.querySelector('[data-articles-retry]').addEventListener('click', () => loadArticles(true), { once: true });
+        } finally {
+            if (retry && request === articlesRequest && grid.getClientRects().length && document.activeElement === document.body) {
+                grid.tabIndex = -1;
+                (grid.querySelector('[data-articles-retry]') || grid).focus();
+            }
         }
     }
 
@@ -740,7 +748,7 @@
         if (!list) return;
         const canManage = canManageOnboarding();
         if (!Array.isArray(processes) || processes.length === 0) {
-            list.innerHTML = '<div class="training-onboarding-empty">Процесів онбордингу поки немає. Корпоративний setup і професійні допуски запускаються окремо.</div>';
+            list.innerHTML = '<div class="training-onboarding-empty"><strong>Планів навчання поки не видно.</strong> Якщо ви очікуєте завдання, уточніть у керівника, хто відповідає за ваше навчання. Коли план з’явиться, перевірте тут відповідального й перший пункт.</div>';
             return;
         }
 
@@ -758,7 +766,7 @@
             const activeTasks = Number(process.active_task_count || process.task_summary?.active || 0);
             const completedTasks = Number(process.completed_task_count || process.task_summary?.completed || 0);
             const scopeTitle = isGeneral ? 'Загальний корпоративний онбординг' : (process.profession_title || professionKey);
-            const scopeLabel = isGeneral ? 'Корпоративний setup' : (process.is_primary ? 'Основна професія' : 'Додаткова професія');
+            const scopeLabel = isGeneral ? 'Загальне навчання' : (process.is_primary ? 'Основна професія' : 'Додаткова професія');
             return `<article class="training-onboarding-card ${process.status === 'completed' ? 'is-completed' : ''}">
                 <div class="training-onboarding-card-head">
                     <div class="training-onboarding-card-title">

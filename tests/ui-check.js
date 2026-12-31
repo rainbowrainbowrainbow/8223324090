@@ -4425,7 +4425,18 @@ check('Training page script does not double-initialize sidebar', !trainingPageCo
 check('Training page preserves the shared shell instead of entering isolated mode', trainingPageCode.includes('function restoreTrainingShellVisibility') && trainingPageCode.includes('training-shell-ready') && trainingPageCode.includes("window.addEventListener('pageshow'") && trainingPageCode.includes('apiVerifyToken') && layoutCss.includes('v0.59.2: Training is a normal CRM page') && layoutCss.includes('body.training-shell-ready #mainApp') && layoutCss.includes('body.training-shell-ready:not(.auth-screen) .sidebar-nav') && layoutCss.includes('body.training-shell-ready:not(.auth-screen) #logoutBtn') && !layoutCss.includes('body.training-shell-ready:not(.auth-screen) #sidebarToggle,\nbody.training-shell-ready:not(.auth-screen) #logoutBtn'));
 check('Training workspace owns onboarding and uses shared CRM styling layer', trainingHtml.includes('css/training.css') && trainingHtml.includes('data-tab="onboarding"') && trainingHtml.includes('id="trainingOnboardingList"') && trainingHtml.includes('id="trainingStartOnboarding"') && trainingPageCode.includes("const TRAINING_TABS = new Set(['materials', 'tests', 'progress', 'leaderboard', 'onboarding'])") && trainingPageCode.includes('function activateTrainingTab') && trainingPageCode.includes("if (tabName === 'onboarding') loadOnboarding()") && trainingPageCode.includes("trainingJson('/api/hr/onboarding')") && trainingPageCode.includes("trainingJson('/api/hr/onboarding/start'") && trainingPageCode.includes("data-onboarding-check") && trainingCss.includes('v0.73.54: align /training with the shared CRM/HR visual language') && trainingCss.includes('.training-tabs') && trainingCss.includes('grid-template-columns: repeat(5, minmax(0, 1fr))') && trainingCss.includes('.training-onboarding-panel') && trainingCss.includes('html[data-theme="light"] body:not(.dark-mode) .training-page'));
 check('Training onboarding separates corporate and assigned profession scopes',
-    trainingHtml.includes('Корпоративний setup та допуск кожної призначеної професії')
+    trainingHtml.includes('Загальне навчання та підготовка за професією мають окремі плани.')
+    && trainingPageCode.includes("scopeLabel = isGeneral ? 'Загальне навчання'")
+    && trainingPageCode.includes("value: 'general', label: 'Загальний корпоративний онбординг'")
+    && trainingPageCode.includes("value: 'profession', label: 'Онбординг конкретної професії'")
+    && trainingPageCode.includes('onboardingAdmissionLabel(process.admission_status)')
+    && trainingPageCode.includes("canUseAction('training.manage')")
+    && trainingPageCode.includes("button.classList.toggle('hidden', !canManageOnboarding())")
+    && trainingPageCode.includes("normalizeTrainingTab(params.get('tab') || window.location.hash)")
+    && [dashboardHtml, tasksHtmlForProfileChecks].every(html =>
+        html.includes('href="css/empty-start.css?') && html.includes('src="js/components/empty-start.js?'))
+    && fs.readFileSync(path.join(ROOT, 'js/components/empty-start.js'), 'utf8')
+        .includes("['/training', 'Перевірити призначення', 'План навчання й відповідальний', '#onboarding']")
     && trainingHtml.includes('aria-live="polite" aria-busy="true"')
     && trainingPageCode.includes("value: 'general'")
     && trainingPageCode.includes("value: 'profession'")

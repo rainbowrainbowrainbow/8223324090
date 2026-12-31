@@ -1037,26 +1037,7 @@ body.dark-mode #programIconSettingsModal textarea { background: #111827; color: 
     .program-card .card-meta, .program-card .badge, .program-card .kitchen-badge,
     .product-doc-panel .product-doc-label, .product-doc-panel .product-doc-status, .program-icon-panel { font-size: 12px; }
 
-    /* Compact kitchen list: thumbnail, name, price; the rest is behind «Переглянути»/«Детальніше» */
-    #kitchenGrid .kitchen-product-card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; }
-    #kitchenGrid .kitchen-product-card > * { margin: 0; }
-    #kitchenGrid .kitchen-product-card > :first-child { flex: 0 0 64px; width: 64px; min-width: 64px; height: 64px; min-height: 0; padding: 0; overflow: hidden; }
-    #kitchenGrid .kitchen-product-card > :first-child.kitchen-product-media,
-    #kitchenGrid .kitchen-product-card > :first-child .kitchen-product-media { width: 64px; height: 64px; min-height: 0; aspect-ratio: 1; border-radius: 10px; }
-    #kitchenGrid .kitchen-product-card > :first-child img { width: 100%; height: 100%; object-fit: cover; }
-    #kitchenGrid .kitchen-product-card > :first-child .menu-photo-state { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
-    #kitchenGrid .kitchen-menu-job-summary { flex: 1 0 100%; order: 1; }
-    #kitchenGrid .kitchen-menu-job-summary:empty { display: none; }
-    #kitchenGrid .kitchen-product-body { display: block; flex: 1 1 0; min-width: calc(100% - 72px); padding: 0; }
-    #kitchenGrid .kitchen-product-card:not(:has(.card-actions)) .kitchen-product-body { min-width: 120px; }
-    #kitchenGrid .kitchen-product-header { margin: 0; }
-    #kitchenGrid .kitchen-product-main > .card-meta, #kitchenGrid .kitchen-product-main > .program-desc,
-    #kitchenGrid .kitchen-card-badges, #kitchenGrid .kitchen-product-card > .kitchen-detail-panel { display: none; }
-    #kitchenGrid .kitchen-product-card > .product-details, #kitchenGrid .kitchen-product-card > .card-actions { order: 2; padding: 0; border: 0; }
-    #kitchenGrid .kitchen-product-card > .card-actions { display: contents; }
-    #kitchenGrid .kitchen-product-card .card-actions button { order: 2; min-height: 44px; }
-    #kitchenGrid details.product-details[open] { flex: 1 0 100%; }
-    #kitchenGrid details.product-details > summary { display: inline-flex; align-items: center; min-height: 44px; }
+
 }
 .product-categories-list, .product-category-add, .product-categories-status, .program-icon-settings-grid, .program-icon-settings-status { margin-left: 22px; margin-right: 22px; }
 .product-categories-status { margin-bottom: 0; }
@@ -1111,3 +1092,179 @@ body.dark-mode .category-look-editor { --look-text: #f1f5f9; --look-muted: #cbd5
 .category-look-card strong { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .category-look-tile { display: grid; place-items: center; width: 34px; min-height: 60px; border-radius: 8px; background: var(--category-solid); }
 .category-look-buttons button { min-height: 44px; }
+
+/* Park product overview only. Use the actual list width, independent of the shell. */
+#main-content :is(#productsGrid, #kitchenGrid, #catalogsGrid) {
+    --list-ink: #17263a;
+    --list-note: #47576d;
+    --list-accent: #066459;
+    --list-tint: #e2f6ef;
+    --list-warn: #904008;
+    --list-error: #a5212a;
+    --list-rule: #dce3eb;
+    --list-focus: #0965bb;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    container: product-list / inline-size;
+}
+[data-theme="dark"] #main-content :is(#productsGrid, #kitchenGrid, #catalogsGrid) {
+    --list-ink: #f3f6fc;
+    --list-note: #bec9d9;
+    --list-accent: #73ecd4;
+    --list-tint: #133d3c;
+    --list-warn: #ffca80;
+    --list-error: #ffadb3;
+    --list-rule: #353b51;
+    --list-focus: #88cbff;
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) > :is(.program-card, .product-catalog-card) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 13px 16px;
+    border: 1px solid var(--list-rule);
+    border-radius: 14px;
+    box-shadow: none;
+    min-width: 0;
+    color: var(--list-ink);
+    overflow-wrap: anywhere;
+    opacity: 1;
+    transform: none;
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) > :is(.program-card, .product-catalog-card):has(> details[open]) {
+    border-color: var(--list-accent);
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-line, .product-catalog-body) {
+    min-width: 0;
+    flex: 1 1 300px;
+}
+.product-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(40%);
+    gap: 12px;
+    align-items: center;
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.card-title, .product-catalog-title, .program-price) {
+    font-size: 16px;
+    font-weight: 750;
+    line-height: 1.35;
+    color: var(--list-ink);
+    white-space: normal;
+}
+.product-line .program-price { align-self: start; text-align: right; font-variant-numeric: tabular-nums; }
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.card-meta, .product-catalog-meta) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 3px 12px;
+    margin: 4px 0 0;
+    color: var(--list-note);
+    font-size: 13px;
+    line-height: 1.45;
+}
+:is(#productsGrid, #kitchenGrid) .program-card > .product-details {
+    background: transparent;
+    padding: 0;
+    border: 0;
+    color: inherit;
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-tools, .program-card > details)[open],
+#kitchenGrid .kitchen-menu-job-summary:not(:empty) { flex: 1 0 100%; min-width: 0; }
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-tools > summary, .product-details > summary, .kitchen-menu-details-open, .kitchen-menu-image-open) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: fit-content;
+    max-width: 100%;
+    gap: 9px;
+    min-height: 44px;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    color: var(--list-accent);
+    background: var(--list-tint);
+    list-style: none;
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-tools, .product-details) > summary::-webkit-details-marker { display: none; }
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-tools, .product-details) > summary::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-tools, .product-details)[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-tools summary, .kitchen-menu-image-open) {
+    color: var(--list-note);
+    background: transparent;
+    border: 1px solid var(--list-rule);
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-tools > summary, .product-details > summary, .kitchen-menu-details-open, .kitchen-menu-image-open):hover {
+    box-shadow: inset 0 0 0 1px var(--list-accent);
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :focus-visible {
+    outline: 3px solid var(--list-focus);
+    outline-offset: 2px;
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) .product-tools { max-width: 100%; }
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) .product-tools > :not(summary) { margin-top: 10px; }
+:is(#productsGrid, #kitchenGrid) .card-actions { flex-wrap: wrap; gap: 8px; }
+:is(#productsGrid, #kitchenGrid) .product-tools :is(button, a) { min-height: 44px; white-space: normal; }
+:is(#productsGrid, #kitchenGrid) details .product-details-content {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px 0 0;
+    margin-top: 12px;
+    border-top: 1px solid var(--list-rule);
+}
+.product-portfolio { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.product-portfolio .product-detail-media { display: block; min-height: 0; overflow: hidden; }
+.product-portfolio .event-card-visual { margin: 0; width: 100%; }
+.product-portfolio .product-detail-media img { object-fit: contain; display: block; }
+.product-portfolio .product-detail-media img[hidden] { display: none; }
+.product-portfolio .kitchen-product-media { width: 100%; min-height: 0; aspect-ratio: 3/2; }
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-portfolio small, .product-catalog-desc, .product-doc-label, .product-doc-checks label, .kitchen-menu-job-summary, .program-icon-status.idle, .kitchen-detail-item strong) {
+    color: var(--list-note);
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-doc-kind, .product-catalog-status, .program-icon-status.success, .menu-completeness-badge.complete) {
+    background: var(--list-tint);
+    color: var(--list-accent);
+}
+:is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-doc-status.unlinked, .program-icon-status.pending, .product-catalog-empty, .menu-completeness-badge.partial) {
+    color: var(--list-warn);
+    background: transparent;
+}
+:is(#productsGrid, #kitchenGrid) :is(.program-icon-status.failed, .program-icon-error, .product-alert, .product-tools .btn-page-danger) {
+    color: var(--list-error);
+    background: transparent;
+}
+#catalogsGrid .product-catalog-actions { min-width: 0; max-width: 100%; }
+#catalogsGrid a { max-width: 100%; min-height: 44px; white-space: normal; }
+@container product-list (min-width: 540px) {
+    :is(#productsGrid, #kitchenGrid) details .product-details-content {
+        grid-template-columns: minmax(0, min(38%, 360px)) minmax(0, 1fr);
+    }
+}
+@container product-list (max-width: 630px) {
+    :is(#productsGrid, #kitchenGrid, #catalogsGrid) :is(.product-line, .product-catalog-body) { flex-basis: 100%; }
+    :is(#productsGrid, #kitchenGrid, #catalogsGrid) > :is(.program-card, .product-catalog-card) { padding: 12px; gap: 8px; }
+}
+#programIconSettingsBtn[hidden] { display: none; }
+#kitchenGrid .kitchen-menu-image-open { font-size: 13px; }
+#kitchenGrid .kitchen-menu-job-summary { order: 1; }
+#kitchenGrid .menu-completeness-badge { font-size: 12px; margin: 0; }
+.product-portfolio .kitchen-product-media img { position: absolute; inset: 0; }
+.product-portfolio .kitchen-product-media[data-photo-state="absent"] {
+    aspect-ratio: auto;
+    min-height: 64px;
+    background: transparent;
+    color: var(--list-note);
+}
+.product-portfolio .kitchen-product-media[data-photo-state="absent"] .menu-photo-state {
+    color: inherit;
+    background: transparent;
+}

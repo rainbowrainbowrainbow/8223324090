@@ -3,6 +3,22 @@
 const assert = require('node:assert/strict');
 const { assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
 
+async function openLeadFromTable({ page, id, name, timeoutMs, waitForWorkspace }) {
+    const row = page.locator(`#leadsTableBody [data-lead-id="${id}"]`);
+    await row.waitFor({ state: 'visible', timeout: timeoutMs });
+    assert.equal(await row.getByRole('button', { name: /^(Кейс|Деталі)$/ }).count(), 0,
+        'the list does not expose competing Case and Details entry points');
+    const opener = row.getByRole('button', { name: `Відкрити лід: ${name}`, exact: true });
+    assert.equal(await opener.count(), 1, 'the row has exactly one opener named for this lead');
+    assert.equal(await opener.getAttribute('data-lead-open'), String(id), 'the opener targets the row lead');
+    await opener.click();
+    await waitForWorkspace(page, id, name);
+    assert.equal(await page.locator('#leadWorkspaceTitle').innerText(), name);
+    const params = new URL(page.url()).searchParams;
+    assert.equal(params.get('businessContext'), 'event_genix');
+    assert.equal(params.get('leadTab'), 'overview');
+}
+
 async function checkLeadEditorNavigation({ page, pool, targetUrl, runId, timeoutMs = 45_000, waitForWorkspace, fixture }) {
     assert.equal(process.env.RUN_OMNI_LEAD_LINKS_BROWSER, 'true');
     assert.equal(process.env.REQUIRE_ISOLATED_TEST_TARGET, 'true');
@@ -33,12 +49,7 @@ async function checkLeadEditorNavigation({ page, pool, targetUrl, runId, timeout
     const detailsTab = page.locator('#leadWorkspaceTabs [data-workspace-tab="details"]');
     const communicationsTab = page.locator('#leadWorkspaceTabs [data-workspace-tab="communications"]');
     const editor = page.locator('#leadWorkspaceEditorHost #leadEditorForm');
-    const openFromTable = async (id, name) => {
-        const row = page.locator(`#leadsTableBody [data-lead-id="${id}"]`);
-        await row.waitFor({ state: 'visible', timeout: timeoutMs });
-        await row.getByRole('button', { name: 'Відкрити лід', exact: true }).click();
-        await waitForWorkspace(page, id, name);
-    };
+    const openFromTable = (id, name) => openLeadFromTable({ page, id, name, timeoutMs, waitForWorkspace });
     const expectTab = tab => page.waitForFunction(expected => {
         const params = new URL(location.href).searchParams;
         return params.get('leadTab') === expected
@@ -128,4 +139,4 @@ async function checkLeadEditorNavigation({ page, pool, targetUrl, runId, timeout
     }
 }
 
-module.exports = { checkLeadEditorNavigation };
+module.exports = { checkLeadEditorNavigation, openLeadFromTable };

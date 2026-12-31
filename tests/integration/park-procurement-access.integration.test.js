@@ -71,6 +71,32 @@ test('contractors and purchases of Park', { skip: !enabled }, async t => {
         assert.equal((await api(artDirector, 'PUT', '/api/warehouse/' + stock.id, { name: 'CHANGED', category: 'consumable' })).status, 403);
     });
 
+    await t.test('only who buys chooses the supplier of an item, a manager edits the rest of it', async () => {
+        const body = { name: 'SYNTHETIC_SHELF', category: 'consumable', minQuantity: 5, unit: 'шт' };
+        const created = await api(manager, 'POST', '/api/warehouse', { ...body, quantity: 1 });
+        assert.equal(created.status, 201);
+        const id = created.data.item.id;
+        const saved = async () => (await db.query('SELECT preferred_contractor_id AS supplier, min_quantity AS min FROM warehouse_stock WHERE id = $1', [id])).rows[0];
+        const put = (person, sent) => api(person, 'PUT', '/api/warehouse/' + id, { ...body, ...sent });
+        assert.equal((await api(manager, 'POST', '/api/warehouse', { ...body, name: 'SYNTHETIC_OTHER', quantity: 1, preferredContractorId: contractor })).status, 403);
+        assert.equal((await put(manager, { preferredContractorId: contractor })).status, 403);
+        assert.deepEqual(await saved(), { supplier: null, min: 5 });
+        assert.equal((await put(admin, { preferredContractorId: contractor })).status, 200);
+        for (const preferredContractorId of [null, '']) assert.equal((await put(manager, { preferredContractorId })).status, 403, 'taking it away is a choice too');
+        assert.equal((await put(manager, { minQuantity: 7 })).status, 200);
+        assert.equal((await put(manager, { minQuantity: 8, preferredContractorId: contractor })).status, 200, 'the same supplier changes nothing');
+        assert.deepEqual(await saved(), { supplier: contractor, min: 8 });
+    });
+
+    await t.test('a personal ban on purchases closes reading too, also for the accountant', async () => {
+        const deny = keys => db.query('UPDATE business_memberships SET action_denylist = $2 WHERE user_id = $1', [accountant.id, keys]);
+        await deny(['warehouse.procurement.manage']);
+        await refused(accountant, 'purchases are denied');
+        assert.equal((await api(accountant, 'GET', '/api/warehouse')).status, 200, 'the list of stock stays');
+        await deny([]);
+        assert.equal((await api(accountant, 'GET', '/api/procurement')).status, 200);
+    });
+
     await t.test('another business and several businesses at once get nothing, even the owner', async () => {
         await refused(root, 'owner in another business', 'dar');
         const { rows: [org] } = await db.query('SELECT organization_id FROM businesses WHERE id = $1', [f.dar.id]);

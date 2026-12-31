@@ -245,6 +245,12 @@ async function findDuplicateLocationName(name, businessContext = DEFAULT_BUSINES
     return result.rows[0] || null;
 }
 
+// Who supplies an item is chosen by those who buy (docs/access-decisions/ACCESS-2026-12-31-procurement-roles.md).
+function maySetSupplier(user, chosen, saved = null) {
+    return (chosen || null) === (saved || null) || canUseAction(user, 'warehouse.procurement.manage');
+}
+const SUPPLIER_REFUSED = { success: false, field: 'preferredContractorId', error: 'Постачальника товару змінює той, хто веде закупівлі.' };
+
 async function validateWarehouseReferences(locationId, preferredContractorId, businessContext = DEFAULT_BUSINESS_CONTEXT) {
     const errors = [];
     if (locationId) {
@@ -1085,6 +1091,7 @@ router.post('/', requireWarehouseManage, requireWarehouseRevenueFieldWrite, asyn
         const normalizedContractorId = toOptionalInt(preferredContractorId);
         const refErrors = await validateWarehouseReferences(normalizedLocationId, normalizedContractorId, businessContext);
         if (refErrors.length) return res.status(400).json({ success: false, error: refErrors.join('; ') });
+        if (!maySetSupplier(req.user, normalizedContractorId)) return res.status(403).json(SUPPLIER_REFUSED);
         const identity = stockIdentityFromPayload({ name, category, unit, owner, locationId: normalizedLocationId });
         identity.businessContext = businessContext;
         const duplicate = await findDuplicateWarehouseStock(identity);
@@ -1143,6 +1150,7 @@ router.put('/:id', requireWarehouseManage, requireWarehouseRevenueFieldWrite, as
         const normalizedContractorId = preferredContractorId === undefined ? existing.rows[0].preferred_contractor_id : sentContractorId;
         const refErrors = await validateWarehouseReferences(normalizedLocationId, sentContractorId, businessContext);
         if (refErrors.length) return res.status(400).json({ success: false, error: refErrors.join('; ') });
+        if (!maySetSupplier(req.user, normalizedContractorId, existing.rows[0].preferred_contractor_id)) return res.status(403).json(SUPPLIER_REFUSED);
         const identity = stockIdentityFromPayload({ name, category, unit, owner, locationId: normalizedLocationId });
         identity.businessContext = businessContext;
         if (stockIdentityChanged(existing.rows[0], identity)) {

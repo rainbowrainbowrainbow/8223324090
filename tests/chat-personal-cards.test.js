@@ -112,7 +112,7 @@ test('purchase cards: what is asked and what came dearer, only a link and no dec
     assert.match(draw({ kind: 'purchase_approval', what: 'Капці', state: 'withdrawn' }), /Запит відкликано/);
     assert.match(draw({ kind: 'purchase_approval', what: 'Капці', state: 'expired' }), /Строк запиту минув/);
     const dearer = draw({ kind: 'purchase_dearer', state: 'open', title: 'Капці на січень', supplier: 'Лінія', more: '37,50 ₴', receivedBy: 'Олена', lines: [{ name: 'Капці', count: '25 × 31,50 ₴', agreed: '30 ₴' }], linesTotal: 1 });
-    assert.match(dearer, /дорожчою на 37,50 ₴[\s\S]*Капці на січень · Лінія[\s\S]*25 × 31,50 ₴, погодили по 30 ₴[\s\S]*Товар прийнято: Олена\./);
+    assert.match(dearer, /ніж погодили: на 37,50 ₴[\s\S]*Капці на січень · Лінія[\s\S]*25 × 31,50 ₴, погодили по 30 ₴[\s\S]*Товар прийнято: Олена\./);
     for (const kind of ['purchase_approval', 'purchase_dearer']) assert.doesNotMatch(draw({ kind, state: 'closed' }), /<a |undefined|₴/, 'who lost the right sees no link and no sum');
 });
 

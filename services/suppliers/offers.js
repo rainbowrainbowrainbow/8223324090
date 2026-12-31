@@ -10,6 +10,7 @@ const compare = require('./compare');
 const { SupplierError, badField } = require('./errors');
 const input = require('./input');
 const journal = require('./journal');
+const { twoDigits } = require('./money');
 const { ofPark, stockNotFound } = require('./parkWarehouse');
 const { CATEGORIES } = require('./policy');
 
@@ -193,24 +194,27 @@ async function currentOffer(db, { contractorId, stockItemId, quantity }) {
     return offer || null;
 }
 
-const twoDigits = value => Number(value).toFixed(2);
-
 /**
  * The price on the invoice is the price of this supplier from today on; nobody has to type it twice. An invoice has two digits after the
  * point, so a more exact price that rounds to the same stays, only its day becomes newer. The caller holds the contractor row.
+ * `quantity` is what the purchase counts as for «від 20» and «від 50». `agreedPrice` and `orderedAt` tell news from an old agreement.
  * → { unitPrice, previousPrice } when the price is another one, otherwise null
  */
-async function takeInvoicePrice(client, { contractorId, offerId, stockItemId, quantity, unit, invoicePrice, listId, actor }) {
+async function takeInvoicePrice(client, { contractorId, offerId, stockItemId, quantity, unit, invoicePrice, agreedPrice, orderedAt, listId, actor }) {
     if (!contractorId || !(Number(invoicePrice) > 0)) return null;
     const last = offerId ? await lastVersion(client, offerId) : null;
-    const current = last && !last.closed_at ? last : await currentOffer(client, { contractorId, stockItemId, quantity });
-    // «Більше не продають» is a decision of a person: goods that were still on the way do not bring the price back.
-    if (!current && (last || !stockItemId)) return null;
+    // «Більше не продають» is a decision of a person: goods that were still on the way neither bring the price back nor change another one.
+    if (last?.closed_at) return null;
+    const current = last || await currentOffer(client, { contractorId, stockItemId, quantity });
+    // The price «від 20» says nothing about five pieces, and five pieces say nothing about it.
+    if (current ? current.min_order_quantity > quantity : !stockItemId) return null;
     const stock = await loadStock(client, current ? current.warehouse_stock_id : stockItemId);
     // A price per box is not a price per piece.
     if ((stock?.unit || current.unit) !== unit) return null;
     const today = getKyivDateStr();
     const same = current?.currency === 'UAH' && twoDigits(current.unit_price) === twoDigits(invoicePrice);
+    // Paid as agreed, and since the order the supplier has named another price: the invoice is not news, the named price is.
+    if (!same && current && twoDigits(agreedPrice) === twoDigits(invoicePrice) && current.created_at > orderedAt) return null;
     if (same && (current.checked_on === today || (current.valid_until && current.valid_until >= today))) return null;
     await addOffer(client, {
         contractorId, actor, body: {

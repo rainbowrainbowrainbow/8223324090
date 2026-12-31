@@ -181,6 +181,15 @@ async function orderAndReceipt(h, { cards, stock, needId }) {
     await buyer.locator('#procOrderError', { hasText: 'вже змінено' }).waitFor();
     assert.equal(await onShelf(), before + 15, 'the other tab is told and receives nothing');
     assert.equal(await buyer.locator('[id^="proc-receive-"]').inputValue(), '25');
+    // A slip of the finger: ten times the approved price is asked about, and nothing is taken until the answer.
+    await buyer.locator('[id^="proc-final-"]').fill('315');
+    await buyer.getByRole('button', { name: 'Прийняти на склад' }).click();
+    const doubt = buyer.locator('.confirm-overlay');
+    await doubt.getByText('Точно?').waitFor();
+    assert.match(await words(doubt), /погодили по 30 ₴, а в накладній 315 ₴/);
+    await shot(buyer, '47-price-question');
+    await doubt.getByRole('button', { name: 'Виправити' }).click();
+    assert.equal(await onShelf(), before + 15, 'nothing is taken before the answer');
     await buyer.locator('[id^="proc-final-"]').fill('31,50');
     await buyer.getByRole('button', { name: 'Прийняти на склад' }).click();
     await inState(buyer, 'delivered');
@@ -200,7 +209,7 @@ async function orderAndReceipt(h, { cards, stock, needId }) {
     await buyer.goto(h.origin + '/warehouse#contractors/' + cards.care.id);
     await buyer.locator('#supplierOffers', { hasText: '31,50 ₴' }).waitFor();
     await shot(buyer, '49-price-from-invoice');
-    const dearer = told.locator('.chat-personal-card', { hasText: 'Закупівля вийшла дорожчою на 37,50 ₴' });
+    const dearer = told.locator('.chat-personal-card', { hasText: 'Ціна в накладній вища, ніж погодили: на 37,50 ₴' });
     await dearer.waitFor();
     assert.match(await words(dearer), /Лінія догляду Капці одноразові 25–30 см 25 × 31,50 ₴, погодили по 30 ₴ Товар прийнято: .+ Відкрити закупівлю/);
     await dearer.scrollIntoViewIfNeeded();

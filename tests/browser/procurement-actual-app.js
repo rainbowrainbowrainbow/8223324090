@@ -276,7 +276,7 @@ async function everySize(h, { cards, needId, purchaseId }) {
             await view.locator('#procOrderStep form').first().scrollIntoViewIfNeeded();
             await shot(view, `36-decision-${name}`);
             await crmChat(h, root, size, { view });
-            for (const [kind, text] of [['dearer', 'вийшла дорожчою'], ['waiting', 'чекає вашого погодження']]) {
+            for (const [kind, text] of [['dearer', 'вища, ніж погодили'], ['waiting', 'чекає вашого погодження']]) {
                 const card = view.locator('.chat-personal-card', { hasText: text }).last();
                 await card.scrollIntoViewIfNeeded();
                 await fits(view, '.chat-personal-card', name + ' personal card ' + kind);

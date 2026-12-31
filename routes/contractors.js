@@ -25,7 +25,9 @@ const log = createLogger('Contractors');
 // RBAC: Contractors — authentication + management only
 router.use(authenticateToken);
 router.use(requireLegacyBusinessSurface('contractors_procurement'));
-router.use(allowAccountantPageRead('/warehouse', requireAction('warehouse.procurement.manage')));
+router.use(requireAction('warehouse.procurement.manage'));
+// An accountant whose page «Склад» is closed does not read it here either.
+router.use(allowAccountantPageRead('/warehouse', (_req, _res, next) => next()));
 router.use((req, res, next) => installRevenueResponseShaper(
     req,
     res,

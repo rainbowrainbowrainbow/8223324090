@@ -10,7 +10,17 @@ const { JSDOM } = require('jsdom');
 
 const Suppliers = require('../js/suppliers-page');
 const { BOSS, EVIL, NOBODY, assertNoMarkup, openPage, supplier } = require('./helpers/suppliers-page');
-const { words } = require('../services/suppliers/money');
+const { twoDigits, words } = require('../services/suppliers/money');
+const { typed } = require('../js/procurement-orders');
+
+test('the price that waits in the receipt is the one the server compares with, half a kopeck goes up on both sides', () => {
+    for (const [price, field] of [['0.1550', '0,16'], ['2.6750', '2,68'], ['1.0050', '1,01'], ['24.1250', '24,13'], ['24.1249', '24,12'], ['29.0000', '29'], ['90.90', '90,9']]) assert.equal(typed(price), field, price);
+    for (let units = 0; units < 200000; units += 7) {
+        const price = `${Math.floor(units / 10000)}.${String(units % 10000).padStart(4, '0')}`;
+        assert.equal(Number(typed(price).replace(',', '.')).toFixed(2), twoDigits(price), price);
+    }
+    assert.equal(twoDigits('9999999999.9950'), '10000000000.00');
+});
 
 test('exact prices, days and numbers read the Ukrainian way', () => {
     const plain = text => text.replace(/\u00a0/g, ' ');

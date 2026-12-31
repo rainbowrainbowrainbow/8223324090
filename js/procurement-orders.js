@@ -159,8 +159,16 @@
 
     // ---------- Lines ----------
 
-    /** A price for an input: «24,5», at most two digits after the comma, because a receipt keeps kopecks. */
-    const typed = value => String(Math.round(Number(value) * 100) / 100).replace('.', ',');
+    /** A price for an input: «24,5», at most two digits after the comma, because a receipt keeps kopecks. Half a kopeck goes up, as on the server. */
+    const typed = value => String(Math.round(Math.round(Number(value) * 10000) / 100) / 100).replace('.', ',');
+    /** The price on the invoice is twice the approved one, or half of it: more often a slip than the truth, and a receipt cannot be taken back. */
+    function priceQuestion(lineId, text) {
+        const { money } = page();
+        const row = order?.lines.find(item => String(item.id) === String(lineId));
+        const [agreed, paid] = [typed(row?.unitPrice || 0), text].map(price => Number(price.replace(',', '.')));
+        if (!agreed || !/^\d+([.,]\d{1,2})?$/.test(text) || (paid < agreed * 2 && paid * 2 > agreed)) return null;
+        return `Точно? «${row.name}»: погодили по ${money(agreed)}, а в накладній ${money(paid)}. Після приймання цю ціну в закупівлі вже не виправити.`;
+    }
     const number = (id, label, value, max) => `<label class="sup-field" for="${id}"><span>${page().esc(label)}</span><input type="text" inputmode="numeric" id="${id}" value="${page().esc(value)}" maxlength="${max}" autocomplete="off"></label>`;
 
     /** Goes to the shelf: a line made from an offer or tied to a stock item. A line typed by hand first needs one. */
@@ -444,5 +452,5 @@
         else bind();
     }
 
-    return { badge, completeQuestion, eventText, goTo, hide, linesHtml, noticeHtml, onNeedClick, say, show, stepHtml, summaryHtml, variantActions };
+    return { badge, completeQuestion, eventText, goTo, hide, linesHtml, noticeHtml, onNeedClick, priceQuestion, say, show, stepHtml, summaryHtml, typed, variantActions };
 }));

@@ -49,7 +49,7 @@ more than an hour late is not sent.
 ## Purchases — no switch
 
 For everybody who approves purchases (`docs/specs/suppliers.md`, «Who is told»). «Закупівля чекає вашого погодження»: what, from whom, for how much, who asks and
-until when, with a link to the purchase; it is decided there, where all terms are seen. «Закупівля вийшла дорожчою, ніж погодили»: the difference, line by
+until when, with a link to the purchase; it is decided there, where all terms are seen. «Ціна в накладній вища, ніж погодили»: the difference, line by
 line. The right is asked when the card is read: whoever has lost it sees no name and no sum.
 
 ## Not done

@@ -174,7 +174,7 @@ test('purchases: who is told, and the price of an invoice', { skip: !enabled }, 
         const seen = await view(root, cards);
         assert.equal(plain([seen.state, seen.supplier, seen.more, seen.lines]), plain(['open', 'Лінія догляду N1', '50 ₴', [{ name: 'Капці одноразові N1', count: '20 × 31,50 ₴', agreed: '29 ₴' }]]));
         assert.match(seen.receivedBy, new RegExp(accountant.user.name));
-        assert.deepEqual(await messageOf(cards[0]), { content: 'Закупівля вийшла дорожчою, ніж погодили', metadata: { personalCard: { id: Number(cards[0].id), kind: 'purchase_dearer' } } });
+        assert.deepEqual(await messageOf(cards[0]), { content: 'Ціна в накладній вища, ніж погодили', metadata: { personalCard: { id: Number(cards[0].id), kind: 'purchase_dearer' } } });
         // The next part of the same day is counted by the same card.
         ok(await receive(first, 10, '32'));
         await run();
@@ -226,6 +226,69 @@ test('purchases: who is told, and the price of an invoice', { skip: !enabled }, 
         const packs = await buy(await byHand(market, { name: 'Скотч ящиками', unit: 'уп', warehouseStockId: tape.id }));
         assert.equal(ok(await receive(packs, 10, '500')).supplierPrice, null);
         assert.equal((await offersOf(market))[0].unitPrice, '55.9000', 'a price per box is not a price per piece');
+    });
+
+    await t.test('«take all the rest» costs what was approved, whatever the first part has cost', async () => {
+        const wipes = await addStock({ name: 'Серветки N2' });
+        const received = async id => (await order(id)).price.received;
+        for (const [paid, sum] of [['120', '1080.00'], ['80', '920.00'], ['0', '600.00']]) {
+            const supplier = await offerOf('Частини N2 ' + paid, wipes, { unitPrice: '100', deliveryPrice: '0', minOrderQuantity: 1, packSize: 1 });
+            const id = await buy(await draftOf(wipes, supplier, 10));
+            ok(await receive(id, 4, paid));
+            ok(await api(buyer, 'POST', `/api/procurement/${id}/complete`));
+            assert.equal(await received(id), sum, paid);
+        }
+    });
+
+    await t.test('an invoice changes only the price it speaks of', async () => {
+        const pricesOf = async supplier => (await offersOf(supplier)).map(item => [item.minOrderQuantity, Number(item.unitPrice)]).sort((a, b) => a[0] - b[0]);
+        const again = async (supplier, stock, unitPrice, body) => ok(await api(buyer, 'POST', `/api/contractors/${supplier.id}/offers`, {
+            stockItemId: stock.id, unitPrice, deliveryPrice: '0', packSize: 1, minOrderQuantity: 1, leadTimeDays: 2, sourceKind: 'price_list', sourceNote: 'Синтетичний прайс', checkedOn: today, ...body }), 201);
+        const line = (stock, quantity, estimatedPrice) => ({ name: stock.name, unit: 'пара', warehouseStockId: stock.id, quantity, estimatedPrice });
+        const free = { deliveryPrice: '0', packSize: 1 };
+
+        // The supplier named another price while the goods were on the way, and the invoice is as agreed.
+        const cups = await addStock({ name: 'Чашки N2' });
+        const caller = await offerOf('Подзвонив N2', cups, { ...free, unitPrice: '100', minOrderQuantity: 1 });
+        const coming = await buy(await draftOf(cups, caller, 10));
+        await again(caller, cups, '130', { previousOfferId: caller.offer.id });
+        assert.equal(ok(await receive(coming, 10, '100')).supplierPrice, null);
+        assert.deepEqual(await pricesOf(caller), [[1, 130]]);
+
+        const tiers = async name => {
+            const stock = await addStock({ name });
+            const supplier = await offerOf(name, stock, { ...free, unitPrice: '10', minOrderQuantity: 20 });
+            await again(supplier, stock, '8', { minOrderQuantity: 50, allowSecond: true });
+            return { stock, supplier, high: (await offersOf(supplier)).find(item => item.minOrderQuantity === 50) };
+        };
+        const parts = await tiers('Ложки N2');
+        const sixty = await buy(await byHand(parts.supplier, line(parts.stock, 60, 8)));
+        for (const quantity of [40, 20]) ok(await receive(sixty, quantity, '8.50'));
+        assert.deepEqual(await pricesOf(parts.supplier), [[20, 10], [50, 8.5]], '60 pieces in two parts are «від 50»');
+
+        const gone = await tiers('Виделки N2');
+        const left = await buy(await draftOf(gone.stock, { offer: gone.high }, 60));
+        ok(await api(buyer, 'POST', `/api/contractors/${gone.supplier.id}/offers/${gone.high.id}/withdraw`));
+        assert.equal(ok(await receive(left, 60, '8.50')).supplierPrice, null);
+        assert.deepEqual(await pricesOf(gone.supplier), [[20, 10]], 'the withdrawn price takes no other one with it');
+
+        const few = await tiers('Тарілки N2');
+        const five = await buy(await byHand(few.supplier, line(few.stock, 5, 15)));
+        assert.equal(ok(await receive(five, 5, '15')).supplierPrice, null);
+        assert.deepEqual(await pricesOf(few.supplier), [[20, 10], [50, 8]], 'five pieces say nothing about «від 20»');
+        // Less came than was ordered: it is still the price it was ordered by.
+        const short = await buy(await draftOf(few.stock, { offer: few.high }, 60));
+        const [item] = await linesOf(short);
+        ok(await api(buyer, 'PUT', `/api/procurement/${short}/items/${item.id}`, { quantity: 30 }));
+        assert.equal(ok(await receive(short, 30, '8.20')).supplierPrice.unitPrice, '8.20');
+        assert.deepEqual(await pricesOf(few.supplier), [[20, 10], [50, 8.2]]);
+
+        // Nobody has touched the field, so nothing is dearer.
+        const pins = await addStock({ name: 'Скріпки N2' });
+        const exact = await offerOf('Копійка N2', pins, { ...free, unitPrice: '0.155', minOrderQuantity: 1, availableQuantity: 5000 });
+        const thousand = await buy(await draftOf(pins, exact, 1000));
+        assert.equal(ok(await receive(thousand, 1000, require('../../js/procurement-orders').typed((await order(thousand)).lines[0].unitPrice))).supplierPrice, null);
+        assert.deepEqual([await pricesOf(exact), (await order(thousand)).dearer], [[[1, 0.155]], []]);
     });
 
     await t.test('the list of purchases has the exact sum, without the right to prices there is no sum and no receipt', async () => {

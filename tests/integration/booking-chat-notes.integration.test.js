@@ -193,6 +193,60 @@ test('chat notes in a booking', { skip: !enabled }, async t => {
         assert.equal((await notesOf(people.manager, program)).length, 1);
     });
 
+    await t.test('a programme taken out of a banquet leaves its notes with the banquet', async () => {
+        const makeBanquet = async (group, main, part) => db.query(`WITH banquet AS (
+                INSERT INTO banquet_groups (id, primary_booking_id, date, guest_arrival_time, room, room_resource_id)
+                SELECT $1::text, id, date, '14:00', room, room_resource_id FROM bookings WHERE id = $2 RETURNING id)
+            INSERT INTO banquet_group_bookings (group_id, booking_id, role)
+            SELECT banquet.id, part.id, part.role FROM banquet, (VALUES ($2::text, 'primary'), ($3::text, 'activity')) AS part(id, role)`, [group, main, part]);
+        const texts = async id => (await notesOf(people.manager, id)).map(note => note.text);
+        await db.query("INSERT INTO timeline_resources (business_context, resource_id, type, name, is_active) VALUES ('event_genix', 'synthetic-room', 'room', 'ROOM_A', TRUE) ON CONFLICT DO NOTHING");
+        for (const [name, remove] of [
+            ['banquet', (group, part) => api(people.admin, 'DELETE', `/api/banquets/${group}/activities/${part}`, { idempotencyKey: `notes-${part}` })],
+            // The form of the banquet, saved with the programme taken out of it.
+            ['form', async (group, part, main) => {
+                const { rows: [state] } = await db.query('SELECT updated_at FROM banquet_groups WHERE id = $1', [group]);
+                return api(people.admin, 'PUT', `/api/banquets/${group}/booking-set`, {
+                    primaryBookingId: main, primaryPatch: {}, activities: [], removedActivityIds: [part],
+                    shownParts: { programme: true, kitchen: false, comment: 'activity' }, expectedGroupUpdatedAt: state.updated_at
+                });
+            }]
+        ]) {
+            const day = name === 'form' ? '2031-06-02' : '2031-06-01';
+            const main = await addBooking({ program: 'SYNTHETIC_MAIN', date: day, line: 'main-' + name });
+            const part = await addBooking({ program: 'SYNTHETIC_SHOW', date: day, time: '16:30', line: 'other-' + name, extra: {} });
+            // Added while the programme was still on its own; the banquet came later.
+            const messageId = await say(people.manager, general.id, 'Лежить на програмі ' + name);
+            const { noteId } = (await add(people.manager, messageId, part)).data;
+            const group = `L-${name}-${f.suffix}`;
+            await makeBanquet(group, main, part);
+            assert.deepEqual(await texts(main), ['Лежить на програмі ' + name]);
+            const removed = await remove(group, part, main);
+            assert.equal(removed.status, 200, JSON.stringify(removed.data));
+            assert.equal((await db.query('SELECT 1 FROM banquet_group_bookings WHERE booking_id = $1', [part])).rowCount, 0, 'the programme has left the banquet');
+            assert.equal((await read(people.manager, part)).status, 404);
+            assert.deepEqual(await texts(main), ['Лежить на програмі ' + name], name);
+            assert.equal((await add(people.manager, messageId, main)).data.added, false, 'and is not added twice');
+            const events = (await api(people.manager, 'GET', `${BASE}?customer=${customerId}`)).data.events.filter(event => event.notes.some(note => note.id === noteId));
+            assert.deepEqual(events.map(event => event.id), [main], 'in the card of the customer it stands under the banquet, once');
+            assert.equal((await api(people.waiter, 'DELETE', `${BASE}/${noteId}`)).status, 404);
+            // Brought back, the programme is an event of its own again and takes its notes along.
+            await db.query("UPDATE bookings SET status = 'confirmed' WHERE id = $1", [part]);
+            assert.deepEqual([await texts(main), await texts(part)], [[], ['Лежить на програмі ' + name]]);
+            await db.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [part]);
+            assert.equal((await api(people.manager, 'DELETE', `${BASE}/${noteId}`)).status, 200, 'it can still be removed');
+            assert.deepEqual(await texts(main), []);
+        }
+        // The same message pressed at once for both parts.
+        const main = await addBooking();
+        const part = await addBooking({ line: 'other-twice' });
+        await makeBanquet('L-twice-' + f.suffix, main, part);
+        const messageId = await say(people.manager, general.id, 'Двічі');
+        const answers = await Promise.all([main, part, main, part].map(id => add(people.manager, messageId, id)));
+        assert.deepEqual(answers.map(got => got.data.added).sort(), [false, false, false, true]);
+        assert.deepEqual(await texts(main), ['Двічі']);
+    });
+
     await t.test('where to: the event of the chat first, the search, no money and no names without the right', async () => {
         const id = await addBooking({ program: 'SYNTHETIC_UNIQUE' });
         const channelId = await addEventChat(id, [people.manager, people.admin]);

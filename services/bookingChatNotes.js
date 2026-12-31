@@ -26,6 +26,10 @@ const PHOTO_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/gif', 'imag
 const MAX_TARGETS = 30;
 const MAX_QUERY = 100;
 const ACTIVE_SQL = "LOWER(COALESCE(NULLIF(BTRIM(b.status), ''), 'confirmed')) <> 'cancelled'";
+// Written to the history when a part is cancelled and taken out of its banquet (by its button, by the form of the banquet):
+// the only trace, because the membership is deleted. Leaving alive is another action and is not listed.
+const LEFT_BANQUET_CANCELLED = Object.freeze(['banquet_activity_cancelled', 'banquet_group_activity_booking_cancelled']);
+const MAX_NOTES = 300;
 // Texts the CRM puts on a card: the card itself is read live and has nothing to copy.
 const CARD_TEXTS = new Set(Object.values(TEXTS));
 
@@ -46,7 +50,7 @@ const readsCustomers = user => holds(user, '/customers', 'page') && holds(user, 
  * Bookings of the Park whose card this person can open, out of those that match `where` (`b` is the booking).
  * The database narrows, canViewTimelineBooking decides, exactly as when the card is opened.
  */
-async function openableBookings(db, user, { where, params, join = '', columns = '', tail = '' }) {
+async function openableBookings(db, user, { where, params, join = '', columns = '', tail = '', cancelledToo = false }) {
     if (!canAccessTimelineContext(user, DEFAULT_BUSINESS_CONTEXT)) return [];
     const assignedOnly = usesParkInstructorAssignmentScope(user, DEFAULT_BUSINESS_CONTEXT);
     if (assignedOnly && !canViewTimelinePage(user, DEFAULT_BUSINESS_CONTEXT)) return [];
@@ -58,14 +62,14 @@ async function openableBookings(db, user, { where, params, join = '', columns = 
         `SELECT b.id, b.linked_to, b.business_context, b.date, b.time, b.label, b.program_name, b.room, b.room_resource_id,
                 b.line_id, b.second_animator, b.created_by, b.extra_data${columns}
            FROM bookings b ${join}
-          WHERE b.business_context = ${context} AND ${ACTIVE_SQL} AND (${where}) ${scope} ${tail}`, values);
+          WHERE b.business_context = ${context} AND ${cancelledToo ? 'TRUE' : ACTIVE_SQL} AND (${where}) ${scope} ${tail}`, values);
     return assignedOnly ? rows : rows.filter(row => canViewTimelineBooking(actor, row));
 }
 
 /** The main bookings among `ids` that open for this person, also through a linked copy (the second host). */
-async function openableEvents(db, user, ids) {
+async function openableEvents(db, user, ids, { cancelledToo = false } = {}) {
     if (!ids.length) return new Map();
-    const rows = await openableBookings(db, user, { where: 'COALESCE(b.linked_to, b.id) = ANY($1::text[])', params: [ids] });
+    const rows = await openableBookings(db, user, { where: 'COALESCE(b.linked_to, b.id) = ANY($1::text[])', params: [ids], cancelledToo });
     const events = new Map();
     for (const row of rows) {
         const id = row.linked_to || row.id;
@@ -74,17 +78,31 @@ async function openableEvents(db, user, ids) {
     return events;
 }
 
-/** A booking and the other parts of the same banquet: the kitchen and the programme are separate records of one event. */
-async function eventParts(db, bookingId) {
+/**
+ * The parts of the events of these bookings: rows { event_id, id, cancelled }. The kitchen and the programme of one banquet
+ * are separate records of one event. A part that was cancelled, also when it was taken out of the banquet for that, still
+ * belongs to it: what people have added there must not vanish while the banquet goes on. A part that left and lives is
+ * an event of its own.
+ */
+async function eventParts(db, bookingIds) {
     const { rows } = await db.query(
-        `WITH main AS (SELECT COALESCE(b.linked_to, b.id) AS id FROM bookings b WHERE b.id = $1 AND b.business_context = $2)
-         SELECT id FROM main
-         UNION
-         SELECT part.booking_id FROM main
-           JOIN banquet_group_bookings own ON own.booking_id = main.id
-           JOIN banquet_groups g ON g.id = own.group_id AND g.status <> 'cancelled' AND g.business_context = $2
-           JOIN banquet_group_bookings part ON part.group_id = own.group_id`, [bookingId, DEFAULT_BUSINESS_CONTEXT]);
-    return rows.map(row => row.id);
+        `WITH main AS (SELECT DISTINCT COALESCE(b.linked_to, b.id) AS id FROM bookings b WHERE b.id = ANY($1::text[]) AND b.business_context = $2),
+         banquet AS (
+             SELECT main.id AS event_id, g.id AS group_id FROM main
+               JOIN banquet_group_bookings own ON own.booking_id = main.id
+               JOIN banquet_groups g ON g.id = own.group_id AND g.status <> 'cancelled' AND g.business_context = $2),
+         part AS (
+             SELECT id AS event_id, id, FALSE AS has_left FROM main
+             UNION
+             SELECT banquet.event_id, member.booking_id, FALSE FROM banquet JOIN banquet_group_bookings member ON member.group_id = banquet.group_id
+             UNION
+             SELECT banquet.event_id, past.data->>'booking_id', TRUE FROM banquet
+               JOIN history past ON past.business_context = $2 AND past.action = ANY($3::text[]) AND past.data->>'group_id' = banquet.group_id
+              WHERE NOT EXISTS (SELECT 1 FROM banquet_group_bookings member WHERE member.booking_id = past.data->>'booking_id'))
+         SELECT part.event_id, part.id, NOT (${ACTIVE_SQL}) AS cancelled
+           FROM part JOIN bookings b ON b.id = part.id AND b.business_context = $2
+          WHERE NOT part.has_left OR NOT (${ACTIVE_SQL})`, [bookingIds, DEFAULT_BUSINESS_CONTEXT, LEFT_BANQUET_CANCELLED]);
+    return rows;
 }
 
 /** The event a booking number belongs to: { id, parts } when its card opens for this person, else null. */
@@ -93,10 +111,25 @@ async function openEvent(db, user, rawId) {
     if (!id) return null;
     const [own] = await openableBookings(db, user, { where: 'b.id = $1', params: [id] });
     if (!own) return null;
+    const parts = await openableEvents(db, user, (await eventParts(db, [id])).map(part => part.id), { cancelledToo: true });
     const main = own.linked_to || own.id;
-    // The rows of the event may have changed between the two questions: only parts that open are kept.
-    const events = await openableEvents(db, user, await eventParts(db, id));
-    return events.has(main) ? { id: main, parts: [...events.keys()] } : null;
+    return parts.has(main) ? { id: main, parts: [...parts.keys()] } : null;
+}
+
+/** Does an event with this booking open for this person? A cancelled booking has no card: its banquet answers for it. */
+async function openHome(db, user, bookingId) {
+    if (await openEvent(db, user, bookingId)) return true;
+    const { rows } = await db.query(
+        `SELECT member.booking_id AS id FROM bookings gone
+           JOIN banquet_group_bookings member ON member.group_id = COALESCE(
+                (SELECT own.group_id FROM banquet_group_bookings own WHERE own.booking_id = gone.id),
+                (SELECT past.data->>'group_id' FROM history past
+                  WHERE past.business_context = $2 AND past.action = ANY($3::text[]) AND past.data->>'booking_id' = gone.id ORDER BY past.id DESC LIMIT 1))
+           JOIN bookings b ON b.id = member.booking_id AND ${ACTIVE_SQL}
+          WHERE gone.id = $1 AND gone.business_context = $2 AND NOT (${ACTIVE_SQL.replaceAll('b.', 'gone.')})
+          ORDER BY member.id`, [bookingId, DEFAULT_BUSINESS_CONTEXT, LEFT_BANQUET_CANCELLED]);
+    for (const { id } of rows) if ((await openEvent(db, user, id))?.parts.includes(bookingId)) return true;
+    return false;
 }
 
 /** Without the right to the free text a person gets only what they have added themselves. */
@@ -109,9 +142,10 @@ async function loadNotes(db, user, bookingIds) {
            FROM booking_chat_notes note LEFT JOIN users u ON u.id = note.added_by_user_id
           WHERE note.booking_id = ANY($1::text[]) AND note.business_context = $2 AND note.removed_at IS NULL
             AND ($3::boolean OR note.added_by_user_id = $4)
-          ORDER BY note.added_at, note.id LIMIT 300`, [bookingIds, DEFAULT_BUSINESS_CONTEXT, readsFreeText(user), user.id]);
+          ORDER BY note.added_at DESC, note.id DESC LIMIT ${MAX_NOTES}`, [bookingIds, DEFAULT_BUSINESS_CONTEXT, readsFreeText(user), user.id]);
     const removesOthers = holds(user, REMOVE_OTHERS_RIGHT, 'action');
-    return rows.map(row => ({
+    // The newest are kept when there are too many, and shown in the order they were added.
+    return rows.reverse().map(row => ({
         id: Number(row.id), bookingId: row.booking_id, text: row.body, addedBy: row.added_by, addedAt: row.added_at,
         photos: row.photos.map(Number), canRemove: removesOthers || Number(row.added_by_user_id) === Number(user.id)
     }));
@@ -123,16 +157,24 @@ async function listBookingNotes(db, user, bookingId) {
     return event && loadNotes(db, user, event.parts);
 }
 
-/** Notes of all events of a customer, newest event first. */
+/** Notes of all events of a customer, newest event first. Notes of a cancelled part stand under its banquet. */
 async function listCustomerNotes(db, user, rawCustomerId) {
     const customerId = validId(rawCustomerId);
     if (!customerId || !holds(user, '/customers', 'page')) return [];
-    const { rows } = await db.query(
-        `SELECT DISTINCT note.booking_id FROM booking_chat_notes note JOIN bookings b ON b.id = note.booking_id
-          WHERE b.customer_id = $1 AND b.business_context = $2 AND note.removed_at IS NULL`, [customerId, DEFAULT_BUSINESS_CONTEXT]);
-    const events = await openableEvents(db, user, rows.map(row => row.booking_id));
-    const notes = await loadNotes(db, user, [...events.keys()]);
-    return [...events].map(([id, booking]) => ({ ...describeBooking(booking), id, notes: notes.filter(note => note.bookingId === id) }))
+    const { rows: bookings } = await db.query(
+        `SELECT b.id FROM bookings b WHERE b.customer_id = $1 AND b.business_context = $2 AND b.linked_to IS NULL AND ${ACTIVE_SQL}`, [customerId, DEFAULT_BUSINESS_CONTEXT]);
+    const parts = (await eventParts(db, bookings.map(row => row.id))).filter(part => part.cancelled || part.id === part.event_id);
+    const { rows: noted } = await db.query(
+        'SELECT DISTINCT booking_id AS id FROM booking_chat_notes WHERE booking_id = ANY($1::text[]) AND removed_at IS NULL', [parts.map(part => part.id)]);
+    const withNotes = new Set(noted.map(row => row.id));
+    const wanted = parts.filter(part => withNotes.has(part.id));
+    const headings = await openableEvents(db, user, wanted.map(part => part.event_id));
+    const readable = await openableEvents(db, user, wanted.map(part => part.id), { cancelledToo: true });
+    const notes = await loadNotes(db, user, [...readable.keys()]);
+    // Two parts of one banquet may both lead to the same cancelled one: it is shown once.
+    const home = new Map();
+    for (const part of wanted) if (headings.has(part.event_id) && !home.has(part.id)) home.set(part.id, part.event_id);
+    return [...headings].map(([id, booking]) => ({ ...describeBooking(booking), id, notes: notes.filter(note => home.get(note.bookingId) === id) }))
         .filter(event => event.notes.length)
         .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
 }
@@ -226,26 +268,20 @@ async function addNote(db, user, { messageId, bookingId }) {
     if (!event) return BOOKING_GONE;
     const content = await readContent(db, message);
     if (content.error) return content;
-    const existing = await db.query(
-        'SELECT id FROM booking_chat_notes WHERE booking_id = ANY($1::text[]) AND source_message_id = $2 AND removed_at IS NULL LIMIT 1', [event.parts, message.id]);
-    if (existing.rows[0]) return { status: 200, added: false, noteId: Number(existing.rows[0].id), bookingId: event.id };
     const client = await db.connect();
     try {
         await client.query('BEGIN');
-        // Deleting the message waits for this copy, or is seen here.
-        const live = await client.query('SELECT id FROM chat_messages WHERE id = $1 AND deleted_at IS NULL FOR SHARE', [message.id]);
+        // Deleting the message waits for this copy, or is seen here. So does a second press, whichever part of the event it names.
+        const live = await client.query('SELECT id FROM chat_messages WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE', [message.id]);
         if (!live.rows[0]) { await client.query('ROLLBACK'); return MESSAGE_GONE; }
+        const { rows: [existing] } = await client.query(
+            'SELECT id FROM booking_chat_notes WHERE booking_id = ANY($1::text[]) AND source_message_id = $2 AND removed_at IS NULL LIMIT 1', [event.parts, message.id]);
+        if (existing) { await client.query('ROLLBACK'); return { status: 200, added: false, noteId: Number(existing.id), bookingId: event.id }; }
         const stored = await client.query(
             `INSERT INTO booking_chat_notes (business_context, booking_id, source_message_id, body, added_by_user_id)
-             SELECT b.business_context, b.id, $2, $3, $4 FROM bookings b WHERE b.id = $1 AND b.business_context = $5
-             ON CONFLICT (booking_id, source_message_id) WHERE removed_at IS NULL DO NOTHING RETURNING id`,
+             SELECT b.business_context, b.id, $2, $3, $4 FROM bookings b WHERE b.id = $1 AND b.business_context = $5 RETURNING id`,
             [event.id, message.id, content.text, user.id, DEFAULT_BUSINESS_CONTEXT]);
-        if (!stored.rows[0]) {
-            await client.query('ROLLBACK');
-            const { rows: [twin] } = await db.query(
-                'SELECT id FROM booking_chat_notes WHERE booking_id = $1 AND source_message_id = $2 AND removed_at IS NULL', [event.id, message.id]);
-            return twin ? { status: 200, added: false, noteId: Number(twin.id), bookingId: event.id } : BOOKING_GONE;
-        }
+        if (!stored.rows[0]) { await client.query('ROLLBACK'); return BOOKING_GONE; }
         const noteId = Number(stored.rows[0].id);
         if (content.photoKeys.length) {
             // Only photos that belong to this very message: an address in its metadata proves nothing.
@@ -277,7 +313,7 @@ async function openNote(db, user, noteId) {
     if (!id) return null;
     const { rows: [note] } = await db.query('SELECT id, booking_id, added_by_user_id FROM booking_chat_notes WHERE id = $1 AND removed_at IS NULL', [id]);
     const theirs = note && (readsFreeText(user) || Number(note.added_by_user_id) === Number(user.id));
-    return theirs && await openEvent(db, user, note.booking_id) ? note : null;
+    return theirs && await openHome(db, user, note.booking_id) ? note : null;
 }
 
 /** Whoever added a note may take it back; notes of others, only people who may delete a booking. */

@@ -14,13 +14,16 @@ Owner decision: 2026-12-31, idea 24 («2а»). Access record: `docs/access-decis
 
 1. A note is a copy. Editing or deleting the message in the chat does not change it.
 2. It belongs to the main booking by its id. A linked copy (second host) leads there. The kitchen and the programme of one banquet
-   show the notes of each other. A cancelled booking does not open, so its notes are not shown either.
+   show the notes of each other. A cancelled booking does not open, but while its banquet goes on, its notes stay in the card of
+   the banquet, also when the programme was taken out of it (the history keeps which banquet it was). A part that was
+   detached and lives on, or was brought back, is an event of its own and takes its notes along.
 3. The same message is kept once per event, also after two presses at once or a lost answer.
 4. Adding needs both: the message is readable in its chat now, and the booking opens for this person.
 5. Reading follows the comment of the booking (`services/bookingFieldAccess.js`): the free text needs `bookings.details.view` and
    `bookings.contacts.view`. Everybody else who opens the card gets only the notes they have added themselves.
 6. Never copied: messages and cards with a limited audience and replies under them, messages and cards of the CRM, messages that
-   vanish by themselves, polls, stickers, voice, video, files.
+   vanish by themselves, polls, stickers, voice, video, files. A text of the CRM that a person has forwarded to another chat is a
+   message of that person and can be added.
 7. Photos are copied from the files of that very message and are given out only by `GET /api/booking-chat-notes/photos/:id`,
    with the same check as the text.
 8. A removed note stays in the table with `removed_at`; nobody can read it. It can be added again.

@@ -5,6 +5,7 @@ const { taskUrl, legacyDestination } = require('../js/task-links');
 const crypto = require('crypto');
 const { pool: defaultPool } = require('../db');
 const { isTrustedDisposableQaSource } = require('./disposableQa');
+const { isTelegramWorkOn } = require('./telegramWork');
 
 const NOTIFICATION_OUTBOX_STATUSES = Object.freeze([
     'pending',
@@ -562,6 +563,10 @@ async function listNotificationOutboxEvents(filters = {}, options = {}) {
     }
 
     const cursor = normalizeCursor(filters.cursor);
+    // Rows from before the switch stay in the table, but nobody is asked to deliver them.
+    if (!isTelegramWorkOn() && (status === 'pending' || status === 'failed')) {
+        return { events: [], pagination: { limit, hasMore: false, nextCursor: null } };
+    }
     const whereParts = ['status = $1'];
     const params = [status];
 
@@ -680,6 +685,8 @@ async function claimNotificationOutboxEvent(eventId, input = {}, options = {}) {
     if (!normalizedEventId) {
         throw notificationOutboxHttpError(404, 'OUTBOX_EVENT_NOT_FOUND', 'notification_outbox event was not found');
     }
+    // The external worker takes a notice from here only to write it to Telegram.
+    if (!isTelegramWorkOn()) throw notificationOutboxHttpError(409, 'OUTBOX_DELIVERY_OFF', 'Telegram delivery is switched off');
     const workerId = requireWorkerId(input.workerId || input.worker_id);
     const lockSeconds = normalizeLockSeconds(input.lockSeconds || input.lock_seconds);
 
@@ -951,6 +958,8 @@ async function createNotificationOutboxEvent(input = {}, options = {}) {
 }
 
 async function emitTaskCreatedNotificationOutboxEvent(task = {}, options = {}) {
+    // The only reader of this queue writes to Telegram: a row made now would wait forever.
+    if (!isTelegramWorkOn()) return { created: false, reason: 'telegram_off' };
     const ownerUserId = normalizeOwnerUserId(task);
     if (!ownerUserId) {
         return { created: false, reason: 'no_owner_user_id' };

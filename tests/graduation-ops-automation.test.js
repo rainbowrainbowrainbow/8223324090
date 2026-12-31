@@ -1,3 +1,6 @@
+// Covers the bot switched on; tests/telegram-work-off.test.js covers it switched off.
+process.env.TELEGRAM_WORK = 'on';
+
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -167,6 +170,16 @@ describe('Graduation ops automation contract', () => {
         assert.deepEqual(segments.map(segment => segment.durationMin), [30, 60, 30]);
         assert.deepEqual(segments.map(segment => segment.colorToken), ['welcome', 'animation', 'diploma']);
         assert.equal(segments[0].source, 'package');
+    });
+
+    it('gives no time to a service without its own length', () => {
+        const segments = buildGraduationSegments([
+            { serviceId: 1, name: 'Animation', sortOrder: 10, durationMin: 60 },
+            { serviceId: 6, name: 'Entry ticket', sortOrder: 20, durationMin: 0 },
+            { serviceId: 7, name: 'Bubble show', sortOrder: 30, durationMin: 30 }
+        ], [{ serviceId: 1, startTime: '12:00', endTime: '13:00' }, { serviceId: 7, startTime: '13:00', endTime: '13:30' }], '12:00');
+        assert.deepEqual(segments.map(segment => [segment.title, segment.startOffsetMin, segment.durationMin]),
+            [['Animation', 0, 60], ['Bubble show', 60, 30]]);
     });
 
     it('detects readiness and service types from canonical helpers', () => {

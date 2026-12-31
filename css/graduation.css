@@ -12,8 +12,17 @@
 /* The shared page container already supplies the outer content spacing. */
 .page-container > .grad-page { padding: 0; }
 
-/* Use the existing dark-gold text tone on light surfaces. */
-body:not(.dark-mode) .grad-page { --grad-accent: #8a641c; }
+/* Colored text has a deep tone on light surfaces and a light one on dark, so it stays readable (4.5:1). */
+.grad-page, .grad-modal {
+    --grad-good: #10B981; --grad-bad: #f87171; --grad-warn: #F59E0B;
+    --grad-ink-main: #C9A84C; --grad-ink-show: #a78bfa; --grad-ink-masterclass: #10B981;
+    --grad-ink-neon: #f472b6; --grad-ink-game: #60a5fa; --grad-ink-extra: #9CA3AF;
+}
+body:not(.dark-mode) :is(.grad-page, .grad-modal) {
+    --grad-accent: #7a5716; --grad-good: #056b4c; --grad-bad: #b91c1c; --grad-warn: #92400e;
+    --grad-ink-main: #7a5716; --grad-ink-show: #6d28d9; --grad-ink-masterclass: #056b4c;
+    --grad-ink-neon: #be185d; --grad-ink-game: #1d4ed8; --grad-ink-extra: #4b5563;
+}
 
 /* === TABS === */
 /* The look comes from .std-tabs in page-standard.css. */
@@ -256,8 +265,8 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
     letter-spacing: 0.5px;
     flex-shrink: 0;
 }
-.grad-badge-hit { background: rgba(245, 158, 11, 0.15); color: #F59E0B; }
-.grad-badge-new { background: rgba(16, 185, 129, 0.15); color: #10B981; }
+.grad-badge-hit { background: rgba(245, 158, 11, 0.15); color: var(--grad-warn); }
+.grad-badge-new { background: rgba(16, 185, 129, 0.15); color: var(--grad-good); }
 
 .grad-service-meta {
     display: flex;
@@ -276,8 +285,8 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
     font-weight: 700;
     text-transform: uppercase;
 }
-.grad-formula { background: rgba(59, 130, 246, 0.15); color: #3B82F6; }
-.grad-fixed { background: rgba(16, 185, 129, 0.15); color: #10B981; }
+.grad-formula { background: rgba(59, 130, 246, 0.15); color: var(--grad-ink-game); }
+.grad-fixed { background: rgba(16, 185, 129, 0.15); color: var(--grad-good); }
 
 .grad-entry-note { font-size: 11px; }
 
@@ -290,7 +299,7 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
 .grad-price-unit {
     font-size: 11px;
     font-weight: 400;
-    color: var(--gray-500);
+    color: var(--gray-600);
 }
 
 .grad-info-btn {
@@ -300,7 +309,7 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
     border-radius: 50%;
     border: 1px solid var(--gray-300);
     background: var(--gray-100);
-    color: var(--gray-500);
+    color: var(--gray-600);
     font-size: 13px;
     font-weight: 700;
     cursor: pointer;
@@ -345,7 +354,7 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
     border-color: var(--grad-accent, #C9A84C);
     background: rgba(201, 168, 76, 0.08);
 }
-.grad-rec-price { color: var(--gray-400); font-size: 11px; margin-left: 4px; }
+.grad-rec-price { color: var(--gray-600); font-size: 11px; margin-left: 4px; }
 
 /* #13: Timeline */
 .grad-timeline {
@@ -421,7 +430,7 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
 .grad-summary-error { border-color: #EF4444; }
 
 .grad-error {
-    color: #EF4444;
+    color: var(--grad-bad);
     font-weight: 700;
     font-size: 16px;
     text-align: center;
@@ -554,12 +563,12 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
 }
 
 .grad-btn-primary {
-    background: linear-gradient(135deg, #C9A84C, #B8942F);
+    background: #05664c;
     color: #fff;
 }
 .grad-btn-primary:hover {
     transform: translateY(-1px);
-    box-shadow: 0 4px 16px rgba(201, 168, 76, 0.3);
+    box-shadow: 0 4px 16px rgba(5, 102, 76, 0.3);
 }
 .grad-btn-primary-soft {
     background: rgba(201, 168, 76, 0.16);
@@ -598,7 +607,7 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
 /* #22: Booking button */
 .grad-btn-book {
     background: rgba(16, 185, 129, 0.12);
-    color: #10B981;
+    color: var(--grad-good);
     border-color: rgba(16, 185, 129, 0.3);
 }
 .grad-btn-book:hover { background: rgba(16, 185, 129, 0.2); }
@@ -743,7 +752,7 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
     cursor: pointer;
     background: var(--gray-100);
     border: 1px solid var(--gray-200);
-    color: var(--gray-500);
+    color: var(--gray-600);
     transition: all 0.2s;
     font-family: inherit;
     min-height: 44px;
@@ -794,7 +803,7 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
 }
 
 .grad-quote-date {
-    color: var(--gray-400);
+    color: var(--gray-600);
     font-size: 12px;
     min-width: 80px;
 }
@@ -830,7 +839,7 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
     flex-direction: column;
     gap: 6px;
 }
-.grad-setting-item label { font-size: 12px; color: var(--gray-500); }
+.grad-setting-item label { font-size: 12px; color: var(--gray-600); }
 .grad-setting-item input {
     background: var(--white);
     border: 1px solid var(--gray-300);
@@ -850,7 +859,7 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
     grid-template-columns: 1fr 80px 100px 100px 120px;
     gap: 8px;
     padding: 8px 12px;
-    color: var(--gray-500);
+    color: var(--gray-600);
     font-weight: 600;
     border-bottom: 1px solid var(--gray-200);
 }
@@ -903,7 +912,7 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
 /* Funnel */
 .grad-funnel { display: flex; flex-direction: column; gap: 8px; }
 .grad-funnel-step { display: flex; align-items: center; gap: 12px; }
-.grad-funnel-label { min-width: 120px; font-size: 13px; color: var(--gray-500); font-weight: 500; }
+.grad-funnel-label { min-width: 120px; font-size: 13px; color: var(--gray-600); font-weight: 500; }
 .grad-funnel-bar-wrap {
     flex: 1;
     height: 24px;
@@ -935,7 +944,7 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
     border-radius: 4px;
     transition: width 0.5s ease;
 }
-.grad-pop-pct { min-width: 70px; font-size: 12px; color: var(--gray-400); text-align: right; }
+.grad-pop-pct { min-width: 70px; font-size: 12px; color: var(--gray-600); text-align: right; }
 
 /* === MODAL === */
 .grad-modal {
@@ -1150,11 +1159,11 @@ body.dark-mode .grad-pop-bar-container { background: var(--gray-200); }
 .grad-pkg-price-main {
     font-size: 22px;
     font-weight: 900;
-    color: #10B981;
+    color: var(--grad-good);
 }
 .grad-pkg-price-unit {
     font-size: 13px;
-    color: var(--gray-400);
+    color: var(--gray-600);
     font-weight: 500;
 }
 .grad-pkg-meta-line {
@@ -1574,7 +1583,7 @@ body.dark-mode .catalog-page-counter { color: #aaa; }
     box-shadow: 0 18px 45px rgba(47,36,21,0.08);
 }
 .grad-diploma-kicker {
-    color: #9a6b0c;
+    color: var(--grad-accent, #C9A84C);
     font-size: 11px;
     text-transform: uppercase;
     letter-spacing: .14em;
@@ -1669,7 +1678,7 @@ body.dark-mode .catalog-page-counter { color: #aaa; }
 .grad-diploma-step-head small {
     display: block;
     margin-top: 3px;
-    color: var(--gray-500);
+    color: var(--gray-600);
     line-height: 1.35;
     font-weight: 700;
 }
@@ -1700,8 +1709,10 @@ body.dark-mode .catalog-page-counter { color: #aaa; }
     background: rgba(15,23,42,0.04);
     color: var(--gray-600);
 }
+.grad-diploma-step-actions .grad-btn-primary,
 .grad-diploma-output-actions .grad-btn-primary {
-    background: linear-gradient(135deg, #0f766e, #0d9488);
+    background: #0f766e;
+    color: #fff;
 }
 .grad-diploma-output-actions .grad-btn-primary:hover {
     box-shadow: 0 4px 16px rgba(13,148,136,0.26);
@@ -1713,7 +1724,7 @@ body.dark-mode .catalog-page-counter { color: #aaa; }
     flex: 1;
 }
 .grad-diploma-quote-select span {
-    color: var(--gray-500);
+    color: var(--gray-600);
     font-size: 12px;
     font-weight: 800;
 }
@@ -1834,7 +1845,7 @@ body.dark-mode .catalog-page-counter { color: #aaa; }
 }
 .grad-diploma-row {
     display: grid;
-    grid-template-columns: minmax(180px, 1.2fr) 150px minmax(220px, 1.6fr) 110px minmax(230px, auto);
+    grid-template-columns: minmax(180px, 1.2fr) 150px minmax(200px, 1.6fr) 110px 280px;
     gap: 12px;
     align-items: center;
     padding: 12px;
@@ -1907,7 +1918,7 @@ body.dark-mode .catalog-page-counter { color: #aaa; }
 .grad-diploma-empty p {
     margin: 0 auto 14px;
     max-width: 560px;
-    color: var(--gray-500);
+    color: var(--gray-700);
 }
 .grad-diploma-empty-actions {
     display: flex;
@@ -2104,4 +2115,180 @@ body.dark-mode .grad-diploma-head {
     .catalog-info-card { padding: 12px 10px !important; }
     .catalog-services-card { padding: 10px 14px !important; }
     .catalog-desc-card { padding: 10px 14px !important; }
+}
+
+/* Graduation event card. Keep the shared CRM navigation and theme. */
+.grad-page .grad-mast {
+    display: flex; align-items: center; justify-content: space-between; position: relative;
+    isolation: isolate; background: #103d33; padding: 24px 32px; margin: 0 0 16px;
+    border-radius: 20px; overflow: hidden; min-height: 152px;
+}
+.grad-mast .grad-eyebrow { font-size: 12px; font-weight: 900; letter-spacing: .13em; color: #94efc6; }
+.grad-page .grad-mast .std-title { color: #fff; font-weight: 900; font-size: clamp(28px, 3vw, 40px); margin-block: 4px; }
+.grad-page .grad-mast .std-sub { color: #def4e9; font-size: 16px; }
+.grad-mast .grad-cap { width: 32%; height: 100%; position: absolute; inset: 0 2% 0 auto; z-index: -1; }
+.grad-mast > div { max-width: 66%; }
+.grad-page .grad-tabs { flex-wrap: wrap; gap: 4px; }
+.grad-page .grad-tabs .grad-tab { min-height: 44px; }
+main.page-std .grad-page .grad-tabs .grad-tab.active { color: #08654f; background: #daf6e8; border-radius: 10px; }
+.grad-workspace { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(310px, 1fr); gap: 20px; align-items: start; }
+.grad-workspace > *, .grad-page .grad-service-info, .grad-page .grad-field { min-width: 0; }
+.grad-page .grad-section-title { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px; font-size: 20px; font-weight: 850; margin: 0 0 14px; color: var(--gray-800); }
+.grad-section-title span { color: #07654a; background: #def7ed; font-size: 14px; padding: 4px 9px; border-radius: 8px; }
+.grad-workspace .grad-summary { margin: 0; position: static; padding: 20px; border-color: var(--gray-200); }
+.grad-workspace .grad-summary-grid { display: block; }
+.grad-workspace .grad-summary-item { display: flex; flex-direction: row; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--gray-200); }
+.grad-workspace .grad-summary-label { text-transform: none; font-size: 14px; color: var(--gray-700); }
+.grad-workspace .grad-summary-main { color: #08684e; font-size: 24px; }
+.grad-workspace .grad-customer-row, .grad-workspace .grad-actions { flex-direction: column; align-items: stretch; }
+.grad-workspace .grad-btn { white-space: normal; min-height: 44px; }
+.grad-workspace .grad-btn-primary { background: #05664c; color: #fff; }
+[data-theme="dark"] .grad-workspace .grad-summary-main { color: #8fe7b8; }
+.grad-page :is(.grad-diploma-step,.grad-diploma-workflow,.grad-diploma-step > *, .grad-diploma-step-head > *, .grad-diploma-quote-select select, .grad-diploma-step-actions > *, .grad-table-row span) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.grad-page .grad-diploma-quote-select select { width: 100%; }
+.grad-page .grad-diploma-step { grid-template-columns: minmax(0, 1fr); }
+.grad-page .grad-diploma-workflow { grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); }
+.grad-page .grad-settings-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.grad-page .grad-setting-item, .grad-page .grad-setting-item input { min-width: 0; max-width: 100%; }
+.grad-page :is(input,select,button):focus-visible { outline: 3px solid #b58029; outline-offset: 2px; }
+@media (max-width: 1160px) {
+    .grad-workspace { grid-template-columns: minmax(0, 1fr); }
+    .grad-page .grad-table-header { display: none; }
+    .grad-page .grad-services-table { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,250px),1fr)); gap: 12px; }
+    .grad-page .grad-table-row { display: block; min-width: 0; padding: 12px; border: 1px solid var(--gray-200); border-radius: 12px; }
+    .grad-page .grad-table-row span[data-caption] { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; padding: 3px 0; font-size: 14px; }
+    .grad-table-row span[data-caption]::before { content: attr(data-caption); font-weight: 800; }
+}
+@media (max-width: 680px) {
+    .grad-page .grad-mast { min-height: 0; padding: 16px; }
+    .grad-mast .grad-cap { display: none; }
+    .grad-mast > div { max-width: 100%; }
+    main.page-std .grad-page .grad-tabs::after { display: none; }
+    main.page-std .grad-page .grad-tabs { mask-image:none; -webkit-mask-image:none; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+    main.page-std .grad-page .grad-tabs .grad-tab { padding: 6px 2px; font-size: 14px; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+    .grad-workspace .grad-controls, .grad-workspace .grad-summary { padding: 14px; }
+    .grad-workspace .grad-control-row { align-items: stretch; }
+    .grad-workspace .grad-field input { max-width: 100%; }
+    .grad-page .grad-diploma-step-actions .grad-btn { min-width: 0; white-space: normal; }
+}
+
+
+.grad-quote-pair { border-radius: 15px; border: 1px solid var(--gray-200); overflow-wrap: anywhere; min-width: 0; margin-block: 12px; }
+.grad-quote-pair .grad-quote-row { margin: 0; border: 0; flex-wrap: wrap; }
+.grad-overview { padding: 0 16px 12px; }
+.grad-overview summary { cursor: pointer; padding-block: 12px; color: var(--gray-800); font-weight: 800; }
+.grad-overview-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px),1fr)); }
+.grad-overview-grid section { min-width: 0; border-radius: 12px; padding: 16px; background: var(--gray-50); color: var(--gray-800); }
+.grad-overview-grid :is(h3,p,dl,dd) { margin: 0; }
+.grad-overview-grid h3 { margin-bottom: 12px; }
+.grad-overview-grid ol { padding-left: 20px; }
+.grad-overview-grid dl div { display:flex; padding-block: 7px; justify-content:space-between; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--gray-200); }
+.grad-overview-grid dd { font-weight: 800; }
+
+
+.grad-page .grad-field input[type="date"] { width: 168px; }
+.grad-page .grad-field input[type="time"] { width: 124px; }
+.grad-page .grad-category-items { padding-right: 4px; }
+
+/* One quote from saving to booking. */
+.grad-page [hidden], .grad-booking-dialog [hidden] { display: none !important; }
+.grad-quote-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--gray-800); }
+.grad-quote-state .grad-btn { width: auto; margin-left: auto; }
+.grad-quote-badge { padding: 4px 9px; border-radius: 8px; background: var(--gray-100); color: var(--gray-700); font-size: 14px; font-weight: 700; }
+.grad-quote-message, .grad-price-notice { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid var(--gray-300); border-radius: 12px; background: var(--gray-50); color: var(--gray-800); font-size: 14px; overflow-wrap: anywhere; }
+.grad-quote-message p, .grad-price-notice p { margin: 0; }
+.grad-quote-message.grad-quote-problem { border: 2px solid var(--danger); }
+.grad-customer-linked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; color: var(--gray-800); overflow-wrap: anywhere; }
+.grad-customer-linked .grad-btn { width: auto; }
+.grad-notes { width: 100%; box-sizing: border-box; min-height: 64px; padding: 8px 12px; border: 1px solid var(--gray-300); border-radius: 8px; background: var(--white); color: var(--gray-900); font: inherit; font-size: 16px; resize: vertical; }
+.grad-page .grad-customer-option { width: 100%; min-height: 44px; gap: 10px; border: 0; border-bottom: 1px solid var(--gray-100); background: none; font: inherit; text-align: left; overflow-wrap: anywhere; }
+.grad-page a.grad-btn, .grad-booking-dialog a.grad-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; text-align: center; text-decoration: none; }
+.grad-page .grad-btn:disabled, .grad-booking-dialog .grad-btn:disabled { opacity: .6; cursor: default; }
+.grad-quote-pair .grad-quote-actions { flex-wrap: wrap; }
+.grad-quote-pair .grad-quote-info { flex-wrap: wrap; min-width: min(100%, 220px); }
+.grad-quote-status select { max-width: 100%; min-height: 44px; padding: 6px 10px; border: 1px solid var(--gray-300); border-radius: 8px; background: var(--white); color: var(--gray-800); font: inherit; font-size: 16px; }
+
+.grad-booking-dialog { box-sizing: border-box; width: min(590px, 95vw); max-height: 92dvh; margin: auto; padding: 20px; overflow: auto; border: 1px solid var(--gray-300); border-radius: 18px; background: var(--white); color: var(--gray-800); font-size: 16px; line-height: 1.4; box-shadow: var(--shadow-xl); }
+.grad-booking-dialog::backdrop { background: rgba(7, 28, 40, .55); }
+.grad-booking-dialog form { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.grad-booking-dialog h2 { margin: 0; padding: 14px min(18px, 4vw); border-radius: 12px; background: #113e35; color: #fff; font-size: min(24px, 7vw); }
+.grad-booking-dialog p { margin: 0; }
+.grad-booking-when, .grad-booking-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.grad-booking-dialog label { min-width: 0; font-weight: 700; }
+.grad-booking-dialog :is(input, select) { display: block; box-sizing: border-box; max-width: 100%; min-height: 44px; margin-top: 4px; padding: 7px 10px; border: 1px solid #789589; border-radius: 8px; background: var(--white); color: var(--gray-900); font: inherit; font-weight: 400; }
+.grad-booking-dialog select { width: 100%; }
+.grad-booking-dialog .grad-booking-past { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.grad-booking-dialog .grad-booking-past input { flex: none; width: 24px; min-height: 24px; margin: 0; }
+.grad-booking-dialog .grad-btn-primary { background: #05664c; color: #fff; }
+.grad-booking-dialog .grad-btn { width: auto; }
+.grad-booking-dialog [data-issue]:not(:empty) { padding: 12px; border: 2px solid var(--danger); border-radius: 12px; }
+.grad-booking-dialog :is(input, select, textarea, button, a):focus-visible { outline: 3px solid #b58029; outline-offset: 2px; }
+
+/* A class list is read row by row before anybody is added. */
+.grad-roster-dialog { width: min(760px, 95vw); }
+.grad-roster-dialog [data-editor] { display: grid; gap: 8px; }
+.grad-roster-dialog textarea { box-sizing: border-box; width: 100%; height: min(230px, 32dvh); min-height: 88px; padding: 10px 12px; border: 1px solid #789589; border-radius: 8px; background: var(--white); color: var(--gray-900); font: inherit; resize: vertical; }
+.grad-roster-dialog [data-editor] p, .grad-roster-group p, .grad-roster-group small { color: var(--gray-700); font-size: 14px; }
+.grad-roster-dialog [data-result]:focus { outline: none; }
+.grad-roster-dialog [data-result]:empty { display: none; }
+.grad-roster-dialog [data-total] { font-weight: 800; }
+.grad-roster-dialog h2 small { display: block; font-size: 14px; font-weight: 700; }
+.grad-roster-foot { position: sticky; bottom: -20px; display: grid; gap: 10px; margin: 0 -20px -20px; padding: 12px 20px 20px; border-top: 1px solid var(--gray-200); background: var(--white); }
+.grad-roster-group { margin-top: 12px; padding: 12px; border: 1px solid var(--gray-300); border-radius: 12px; }
+.grad-roster-group[data-group="wrong"] { border: 2px solid var(--danger); }
+.grad-roster-group h3 { margin: 0 0 6px; font-size: 16px; }
+.grad-roster-group ul { margin: 0; padding: 0; list-style: none; }
+.grad-roster-group li { padding: 6px 0; border-top: 1px solid var(--gray-200); }
+.grad-roster-group li:first-child { border-top: 0; }
+.grad-roster-group small { display: block; font-weight: 400; }
+.grad-roster-group label { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; font-weight: 400; cursor: pointer; }
+.grad-roster-group label input { flex: none; width: 24px; min-height: 24px; margin: 0; }
+
+/* The event next to the choice of the event. */
+.grad-page .grad-diploma-context, body.dark-mode .grad-page .grad-diploma-context { padding: 0; border: 0; background: none; color: var(--gray-800); font-size: 14px; font-weight: 700; }
+.grad-diploma-context span:not(:last-child)::after { content: " ·"; }
+.grad-diploma-notice { padding: 12px 14px; border: 1px solid var(--warning); border-radius: 12px; background: var(--white); color: var(--gray-900); overflow-wrap: anywhere; }
+.grad-page .grad-diploma-pack-card { grid-template-columns: minmax(0, 1fr) auto; }
+@media (max-width: 980px) { .grad-page .grad-diploma-pack-card { grid-template-columns: minmax(0, 1fr); } }
+.grad-page .grad-diploma-mode-toggle { white-space: normal; cursor: pointer; }
+.grad-page .grad-diplomas .grad-btn { width: auto; }
+@media (max-width: 980px), (pointer: coarse) {
+    .grad-page .grad-diplomas .grad-btn { min-height: 44px; flex: 1 1 auto; }
+    .grad-page .grad-diplomas .grad-diploma-row { grid-template-columns: minmax(0, 1fr); }
+    .grad-page .grad-diplomas .grad-diploma-head { display: none; }
+}
+[data-theme="dark"] .grad-diploma-summary strong, [data-theme="dark"] .grad-diploma-kicker { color: #ffd185; }
+[data-theme="dark"] .grad-diploma-pill { color: var(--gray-800); }
+[data-theme="dark"] .grad-diploma-pill.ok { color: #8fe7b8; }
+[data-theme="dark"] .grad-diploma-pill.warn, [data-theme="dark"] .grad-diploma-mode-toggle { color: #ffd185; }
+[data-theme="dark"] .grad-diploma-pack-kicker { color: #c9f5db; }
+.grad-category-heading { margin: 0; }
+button.grad-category-title { width: 100%; min-height: 44px; border: 0; background: none; font-family: inherit; text-align: left; }
+
+/* Equal label columns: the length of a bar is compared with the bars around it. */
+.grad-analytics .grad-section-title { margin-top: 28px; }
+.grad-pop-row { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr) 76px; }
+.grad-pop-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.grad-funnel-step { display: grid; grid-template-columns: 128px minmax(0, 1fr) 80px; }
+@media (max-width: 680px) {
+    .grad-pop-row, .grad-funnel-step { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+    .grad-pop-bar-container, .grad-funnel-bar-wrap { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* A finger needs 44 pixels. */
+@media (pointer: coarse) {
+    .grad-page :is(.grad-btn, .grad-rec-btn, .grad-info-btn), .grad-page .grad-diploma-quote-select select { min-height: 44px; }
+    .grad-page .grad-info-btn, .grad-modal .grad-modal-close { min-width: 44px; }
+    .grad-modal :is(.grad-btn, .grad-modal-close) { min-height: 44px; }
+}
+.grad-modal .grad-modal-close:focus-visible { outline: 3px solid #b58029; outline-offset: 2px; }
+@media (max-width: 680px) {
+    .grad-quote-pair .grad-quote-actions { width: 100%; }
+    .grad-quote-pair .grad-quote-actions .grad-btn { flex: 1 1 130px; }
+}
+
+@media (min-width: 681px) and (max-width: 1024px) {
+    main.page-std .grad-page .grad-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); mask-image: none; -webkit-mask-image: none; }
+    main.page-std .grad-page .grad-tabs::after { display: none; }
+    main.page-std .grad-page .grad-tabs .grad-tab { min-width: 0; padding: 6px 3px; white-space: normal; overflow-wrap: anywhere; }
 }

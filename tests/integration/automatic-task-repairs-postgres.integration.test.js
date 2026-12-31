@@ -1,5 +1,8 @@
 'use strict';
 
+// Covers the bot switched on; tests/telegram-work-off.test.js covers it switched off.
+process.env.TELEGRAM_WORK = 'on';
+
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');

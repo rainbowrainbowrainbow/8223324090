@@ -27,6 +27,7 @@ const {
     loadBanquetGroupByBookingId,
     loadBanquetGroupById,
     updateBanquetBookingSet,
+    updateBanquetGraduation,
     updateBanquetGuestArrival
 } = require('../services/banquetGroups');
 const { AdmissionTicketError } = require('../services/admissionTickets');
@@ -389,6 +390,8 @@ router.put('/:groupId/booking-set', requireAction('edit_booking'), async (req, r
             packageOwnerBookingId: packageOwnerAliases.packageOwnerBookingId,
             packageOwnerPatch: packageOwnerAliases.packageOwnerPatch,
             activities: req.body?.activities,
+            removedActivityIds: req.body?.removedActivityIds,
+            shownParts: req.body?.shownParts,
             expectedGroupUpdatedAt: req.body?.expectedGroupUpdatedAt || req.body?.expected_group_updated_at,
             businessContext,
             user: req.user
@@ -396,6 +399,33 @@ router.put('/:groupId/booking-set', requireAction('edit_booking'), async (req, r
         return res.json(result);
     } catch (err) {
         if (!(err instanceof BanquetGroupError)) log.error('PUT /banquets/:groupId/booking-set error', err);
+        return sendWriteError(res, err);
+    }
+});
+
+router.put('/:groupId/graduations/:bookingId', requireAction('edit_booking'), async (req, res) => {
+    try {
+        const { groupId, bookingId } = req.params;
+        if (!validateId(groupId) || !validateId(bookingId)) {
+            return res.status(400).json({ success: false, error: 'Invalid booking or group ID' });
+        }
+        const businessContext = timelineContextFromRequest(req);
+        if (!requireTimelineContext(req, res, businessContext)) return;
+        if (!requireTimelineAction(req, res, businessContext, 'edit')) return;
+        return res.json(await updateBanquetGraduation({
+            groupId,
+            bookingId,
+            graduationEdit: req.body?.graduationEdit,
+            updatedAtVersion: req.body?.updatedAtVersion,
+            updatedAt: req.body?.updatedAt,
+            businessContext,
+            user: req.user
+        }));
+    } catch (err) {
+        if (!(err instanceof BanquetGroupError)) log.error('PUT /banquets/:groupId/graduations/:bookingId error', err);
+        if (err.code === 'BANQUET_GRADUATION_VERSION_CONFLICT') {
+            return res.status(409).json({ success: false, conflict: true, code: err.code, error: err.message, currentData: err.details.currentData });
+        }
         return sendWriteError(res, err);
     }
 });

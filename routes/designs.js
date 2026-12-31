@@ -24,6 +24,7 @@ const {
     resolveBusinessScope
 } = require('../services/businessContext');
 
+const { requireTelegramWork } = require('../services/telegramWork');
 const log = createLogger('Designs');
 
 // v39.8: Security — require authentication for all design endpoints
@@ -700,7 +701,7 @@ router.delete('/:id', async (req, res) => {
 });
 
 // --- POST /api/designs/:id/telegram — Send design to Telegram ---
-router.post('/:id/telegram', async (req, res) => {
+router.post('/:id/telegram', requireTelegramWork, async (req, res) => {
     try {
         const businessContext = requireDesignBusinessContext(req, res, { write: true });
         if (!businessContext) return;

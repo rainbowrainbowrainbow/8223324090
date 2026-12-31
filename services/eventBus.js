@@ -368,6 +368,11 @@ function classifyEventProcessingError(event, err) {
     };
 }
 
+// The action fails, so the queue of events runs it again when the groups of the companies can be read.
+function assertGroupKnown(result) {
+    if (result?.retryable) throw new Error('The group of the company is not known');
+}
+
 /**
  * Execute a single rule action.
  * Supported types: create_task, send_telegram, create_print_job, escalate, log
@@ -461,7 +466,9 @@ async function executeAction(action, payload, event, rule) {
             const customerChatId = usesCustomerChat ? customerTelegramChatIdFromPayload(payload) : null;
             const chatId = action.chat_id || customerChatId || (!usesCustomerChat ? await getConfiguredChatId() : null);
             if (chatId && message) {
-                await sendTelegramMessage(chatId, message, { company, standardNotice });
+                assertGroupKnown(await sendTelegramMessage(chatId, message, {
+                    company, standardNotice, ...(customerChatId && chatId === customerChatId ? { purpose: 'customer' } : {})
+                }));
                 log.info(usesCustomerChat ? 'Action: sent Telegram message to customer chat' : `Action: sent Telegram message to ${chatId}`);
             }
             break;
@@ -489,7 +496,7 @@ async function executeAction(action, payload, event, rule) {
                 const severity = action.severity || 'medium';
                 const icon = severity === 'high' ? '🔴' : severity === 'critical' ? '🚨' : '⚠️';
                 const msg = `${icon} <b>Ескалація</b>\n\nПодія: ${event.event_type}\nСерйозність: ${severity}\n${action.message || ''}`;
-                await sendTelegramMessage(chatId, msg, { company, standardNotice });
+                assertGroupKnown(await sendTelegramMessage(chatId, msg, { company, standardNotice }));
             }
             break;
         }

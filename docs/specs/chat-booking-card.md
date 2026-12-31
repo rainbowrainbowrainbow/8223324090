@@ -40,6 +40,8 @@ Owner decisions: 2026-12-28 (document «Чат як Telegram», sections 3, 5, 1
   no unread count, no preview, no search result, no pin and no push (`visibleCardSql`).
 - A thread under a limited message has the same audience, and its replies cannot be quoted into the feed. AI summaries
   and the daily digest of a chat skip limited messages and their threads.
+- The direct address of a file asks the same question (`canReadParkChatUpload`): a file of a limited message or of a reply under it
+  opens only for that audience, a file of a planned message only for its author. Everybody else gets the 404 of a missing file.
 - Without an event chat the holder of `chat.event_card.follow_all` (the creator) gets the card also off shift, to know:
   «Бачив» is not asked.
 - The limited message, its audience and the mark «limited» are written in one transaction.

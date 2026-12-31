@@ -148,7 +148,7 @@
             <div class="lr-fields">${select('directorUserId', 'Друга сходинка', r.directorUserId, 'Нікому')}${minutes('directorAfterMinutes', 'Через скільки хвилин після відкриття', r.directorAfterMinutes)}</div>
             ${select('copyUserId', 'Кому надсилати копію всіх нагадувань', r.copyUserId, 'Нікому')}
             ${select('chatChannelId', 'Чат відділу для картки про незакритий обхід', r.chatChannelId, 'Не надсилати', r.channels)}
-            <p class="lr-hint">Куди надходять особисті нагадування (CRM чи Telegram), вибирають у загальних налаштуваннях CRM, у пункті про нагадування за годину.</p>
+            <p class="lr-hint" data-telegram-work-only>Куди надходять особисті нагадування (CRM чи Telegram), вибирають у загальних налаштуваннях CRM, у пункті про нагадування за годину.</p>
             <button type="submit" class="lr-primary">Зберегти</button></form>`);
     }
 
@@ -171,11 +171,11 @@
         const r = state.repairReports[kind];
         const { title, when, about, time } = reports[kind];
         const chosen = id => r.recipientIds.includes(id);
-        const teamAddress = () => `<div class="lr-fields">${time(r)}<label>Куди надсилати<select name="channelMode">${[['crm', 'CRM'], ['telegram', 'Telegram'], ['both', 'CRM і Telegram']]
+        const teamAddress = () => `<div class="lr-fields">${time(r)}<label data-telegram-work-only>Куди надсилати<select name="channelMode">${[['crm', 'CRM'], ['telegram', 'Telegram'], ['both', 'CRM і Telegram']]
                 .map(([id, name]) => option(id, name, id === r.channelMode)).join('')}</select></label></div>
             <fieldset class="lr-pick"><legend>Отримувачі</legend>${people.map(person => `<label class="lr-switch"><input type="checkbox" name="recipient" value="${person.id}"
                 ${chosen(person.id) ? 'checked' : ''}> ${esc(person.name)}</label>`).join('')}</fieldset>
-            <p class="lr-hint">У кого Telegram не під’єднано, той отримає повідомлення в CRM. Якщо зберегти після часу надсилання, перше повідомлення прийде наступного разу.</p>`;
+            <p class="lr-hint"><span data-telegram-work-only>У кого Telegram не під’єднано, той отримає повідомлення в CRM. </span>Якщо зберегти після часу надсилання, перше повідомлення прийде наступного разу.</p>`;
         const people = [...state.people.options].sort((a, b) => chosen(b.id) - chosen(a.id));
         return row(`report-${kind}`, title, r.enabled ? `${when(r)} · ${state.testMode ? 'у закритий чат' : `отримувачів: ${r.recipientIds.length}`}` : 'Вимкнено', `<form data-form="report" data-kind="${kind}">
             <p>${about}</p>

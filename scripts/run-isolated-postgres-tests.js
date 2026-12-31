@@ -25,6 +25,7 @@ const EDUCATION_SERIES_ACCEPTANCE = 'tests/integration/education-series.integrat
 const HR_TIME_CORRECTION_BROWSER = 'tests/browser/hr-time-correction-actual-app-browser-smoke.js';
 const MODES = {
     'hr-time-correction-browser': [HR_TIME_CORRECTION_BROWSER],
+    'booking-number': ['tests/integration/booking-number-counter.integration.test.js'],
     'booking-shift-owner': ['tests/integration/booking-shift-owner-postgres.integration.test.js'],
     'task-outcomes': [
         'tests/integration/task-outcomes-postgres.integration.test.js',
@@ -33,6 +34,14 @@ const MODES = {
     'automatic-task-repairs': ['tests/integration/automatic-task-repairs-postgres.integration.test.js'],
     'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
     'booking-confirmed-tasks': ['tests/integration/booking-confirmed-tasks.integration.test.js'],
+    graduation: [
+        'tests/integration/graduation-quotes.integration.test.js',
+        'tests/integration/graduation-roster.integration.test.js',
+        'tests/integration/graduation-booking.integration.test.js',
+        'tests/integration/graduation-booking-number.integration.test.js',
+        'tests/integration/graduation-group.integration.test.js'
+    ],
+    'graduation-browser': ['tests/browser/graduation-quote-actual-app.js'],
     'lead-booking-browser': ['tests/browser/lead-booking-handoff.test.js'],
     'booking-day-task-browser': ['tests/browser/booking-day-task-actual-app.test.js'],
     'booking-day-task-trusted-qa': ['tests/browser/trusted-qa-booking-day-task-actual-app.test.js'],
@@ -94,6 +103,8 @@ const MODES = {
     ],
     recovery: ['tests/integration/full-backup-recovery.integration.test.js'],
     'banquet-recovery': ['tests/integration/banquet-production-recovery.integration.test.js'],
+    'banquet-save': ['tests/integration/banquet-save-keeps-parts.integration.test.js'],
+    'banquet-save-browser': ['tests/browser/banquet-save-keeps-parts-actual-app.js'],
     hr: ['tests/integration/hr-disposable.integration.test.js', 'tests/integration/staff-substitution-actual-db.integration.test.js'],
     'staff-deletion': ['tests/integration/park-hr-staff-deletion-migrated.test.js'],
     'job-instructions': ['tests/integration/job-instructions.test.js'],
@@ -213,11 +224,19 @@ const MODES = {
         // Booking tasks share this CI step: the booking-task-rules mode is not run in CI.
         'tests/integration/location-rounds.integration.test.js',
         'tests/integration/location-rounds-test-mode.integration.test.js',
+        'tests/integration/booking-number-counter.integration.test.js',
         'tests/integration/booking-task-rules-postgres.integration.test.js',
         'tests/integration/booking-confirmed-tasks.integration.test.js',
+        'tests/integration/graduation-quotes.integration.test.js',
+        'tests/integration/graduation-roster.integration.test.js',
+        'tests/integration/graduation-booking.integration.test.js',
+        'tests/integration/graduation-booking-number.integration.test.js',
+        'tests/integration/graduation-group.integration.test.js',
         'tests/integration/booking-shift-owner-postgres.integration.test.js',
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js',
+        // A saved banquet shares this CI step: the banquet-save mode is not run in CI.
+        'tests/integration/banquet-save-keeps-parts.integration.test.js',
         'tests/integration/automatic-task-repairs-postgres.integration.test.js',
         'tests/integration/recurring-task-recovery.integration.test.js'
     ],
@@ -820,6 +839,9 @@ async function runSuite(testDb, testFile, suiteMode) {
     if (taskKpiBrowser) {
         serverEnv.NODE_OPTIONS = [originalNodeOptions, '--require=./tests/helpers/my-day-task-kpi-clock.js'].join(' ').trim();
     }
+    // The Telegram bot is switched off on the site (services/telegramWork.js); these suites cover it switched on.
+    if (['telegram-crm-fullstack', 'company-records-isolation', 'booking-confirmed-tasks']
+        .some(name => testFile.includes(`${name}.integration`))) serverEnv.TELEGRAM_WORK = 'on';
     if (testFile.includes('hr-fixture-qa.integration')) {
         serverEnv.RELEASE_DEPLOY_COMMIT = 'a'.repeat(40);
         serverEnv.RELEASE_DEPLOY_BRANCH = 'codex/isolated-hr-fixture-qa';

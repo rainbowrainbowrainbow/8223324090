@@ -1,5 +1,7 @@
 'use strict';
 
+const { isTelegramWorkOn } = require('./telegramWork');
+
 const SETTING_KEY = 'operational_telegram_features';
 
 async function readOperationalTelegramFeatures(db) {
@@ -8,7 +10,7 @@ async function readOperationalTelegramFeatures(db) {
     try { value = JSON.parse(result.rows[0]?.value ?? '{}'); } catch { value = {}; }
     return {
         animatorApprovals: value?.animatorApprovals !== false,
-        afishaAnnouncements: value?.afishaAnnouncements === true,
+        afishaAnnouncements: value?.afishaAnnouncements === true && isTelegramWorkOn(),
         afishaEnabledAt: typeof value?.afishaEnabledAt === 'string' ? value.afishaEnabledAt : null
     };
 }

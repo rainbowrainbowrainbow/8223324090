@@ -468,7 +468,7 @@ function renderActiveBanquetContextBanner() {
     const roleLabel = bookingActiveBanquetRoleIntentLabel(roleIntent);
     banner.classList.toggle('is-mismatch', mismatch || !hasGroup);
     banner.classList.toggle('is-standalone-ready', Boolean(BookingDrawerState.standaloneBookingOverride));
-    banner.innerHTML = `
+    const html = `
         <div class="booking-active-banquet-context__main">
             <strong>${escapeHtml(title)}</strong>
             ${metaParts.length ? `<span>${metaParts.map(part => escapeHtml(part)).join(' · ')}</span>` : ''}
@@ -480,11 +480,51 @@ function renderActiveBanquetContextBanner() {
             <button type="button" data-booking-standalone-override>Створити окремо</button>
         </div>
     `;
+    // A field that loses focus redraws the form between the press and the release of a button: a new button loses the click.
+    if (!banner.innerHTML || banner.drawnHtml !== html) banner.innerHTML = html;
+    banner.drawnHtml = html;
     banner.hidden = false;
     banner.classList.remove('hidden');
 }
 
+function roomPartyAnswer(bookings = []) {
+    const party = sortRoomDayBookings(bookings);
+    const time = bookingRoomDayBookingTime(party[0]);
+    const what = [...new Set(party.map(booking => booking.programName || booking.label).filter(Boolean))].join(', ');
+    const withClient = party.find(roomBookingPartyCustomerId);
+    if (!withClient) return `<span>${escapeHtml(`${time} ${what || 'бронювання'} без клієнта: щоб додати до нього, спершу вкажіть там клієнта.`)}</span>`;
+    const name = bookingRoomDayBookingName(withClient);
+    return `<button type="button" class="booking-mini-action" data-room-party="${escapeHtml(party[0].id)}">${escapeHtml([`${time} ${name}`, what !== name && what].filter(Boolean).join(' · '))}</button>`;
+}
+
+// Several parties stand in the room on this day. Only the person knows which one the booking belongs to.
+function renderRoomPartyQuestion() {
+    const box = document.getElementById('bookingRoomPartyQuestion');
+    if (!box) return;
+    const parties = roomPartiesInQuestion();
+    const room = String(document.getElementById('roomSelect')?.value || '').trim();
+    const ofOneClient = Boolean(customerIdChosenByHand());
+    const html = parties.length ? `
+        <div class="booking-active-banquet-context__main">
+            <strong id="bookingRoomPartyQuestionTitle">${escapeHtml(ofOneClient ? `У кімнаті «${room}» цього дня кілька банкетів цього клієнта` : `У кімнаті «${room}» цього дня кілька свят`)}</strong>
+            <span>${ofOneClient ? 'До якого додати це бронювання?' : 'До якого додати це бронювання? Якщо свято нове, виберіть нижче його клієнта.'}</span>
+            <div class="booking-client-actions__buttons">
+                ${parties.map(roomPartyAnswer).join('')}
+                <button type="button" class="booking-mini-action" data-booking-standalone-override>Створити окремо</button>
+            </div>
+        </div>
+    ` : '';
+    if (box.drawnHtml === html) return;
+    box.innerHTML = html;
+    box.drawnHtml = html;
+    box.hidden = !html;
+    box.classList.toggle('hidden', !html);
+    renderBookingPackageSummary();
+}
+
 function renderBookingBanquetGroupSelector(options = {}) {
+    if (typeof recheckBookingSlotForAnotherParty === 'function') recheckBookingSlotForAnotherParty();
+    renderRoomPartyQuestion();
     const section = document.getElementById('bookingBanquetGroupSection');
     const select = document.getElementById('bookingBanquetGroupSelect');
     const hint = document.getElementById('bookingBanquetGroupHint');

@@ -89,11 +89,20 @@
 
         <main id="main-content" class="page-container page-std">
             <div class="grad-page">
-                <header class="std-head">
+                <header class="std-head grad-mast">
                     <div>
+                        <div class="grad-eyebrow">ПЛАНУВАННЯ ПОДІЇ</div>
                         <h1 class="std-title">Випускний</h1>
-                        <p class="std-sub">Конструктор випускного: пакети, кошики й дипломи</p>
+                        <p class="std-sub"><span id="gradMastDetail">Пакети, кошики й дипломи</span></p>
                     </div>
+                    <svg class="grad-cap" viewBox="0 0 325 160" aria-hidden="true" fill="none">
+                        <circle cx="167" cy="105" r="97" stroke="#76b69e" stroke-dasharray="4 8"/>
+                        <path d="M99 70V106Q168 158 237 106V70" fill="#73d9ae"/>
+                        <path d="M50 60 168 14 286 60 168 106Z" fill="#c9f5db"/>
+                        <path d="M168 58 252 86V119" stroke="#b67726" stroke-width="4"/>
+                        <circle cx="168" cy="58" r="6" fill="#d79443"/>
+                        <path d="M252 110 244 136Q252 140 260 136Z M50 8 55 25 71 30 55 34 50 51 46 34 29 30 46 25Z M300 77 304 90 318 94 304 98 300 112 296 98 282 94 296 90Z" fill="#ffd185"/>
+                    </svg>
                 </header>
 
                 <div class="grad-tabs std-tabs">
@@ -111,7 +120,7 @@
     </div>
 
     <!-- Info modal -->
-    <div class="grad-modal" id="gradInfoModal" onclick="if(event.target===this)this.style.display='none'">
+    <div class="grad-modal" id="gradInfoModal" role="dialog" aria-modal="true" onclick="if(event.target===this)GradPage.closeInfoModal()">
         <div class="grad-modal-content"></div>
     </div>
 

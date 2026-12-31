@@ -111,6 +111,7 @@ test('booking customer validation and payload distinguish existing, new, search-
         getBookingFormData: () => ({ time: '12:00', room: 'Room A', programId: 'bubble' }),
         bookingBoundaryWarningsForFormData: () => [],
         isOptionalTimelineRoomBookingMode: () => false,
+        roomPartiesInQuestion: () => [],
         getBookingWorkspaceHasEvent: () => true,
         bookingInlineCustomerCreationEnabled: () => true
     };

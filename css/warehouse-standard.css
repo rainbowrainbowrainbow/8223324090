@@ -166,3 +166,16 @@ body.dark-mode #stockTab .wh-qty.danger, body.dark-mode #stockTab .wh-actions .w
     #stockTab .wh-actions { grid-template-columns: auto auto; }
     #stockTab .wh-actions details { grid-column: 1 / -1; }
 }
+/* «anywhere» above lets flex squeeze the reason of an operation to a few letters: keep it readable,
+   and put it under the name where the row is narrow. */
+#stockTab .wh-history-change { flex-shrink: 0; }
+#stockTab .wh-history-reason { min-width: 150px; }
+@container stock (max-width: 699px) {
+    #stockTab .wh-history-item {
+        display: grid;
+        grid-template-columns: minmax(50px, auto) minmax(0, 1fr);
+        gap: 4px 10px;
+        align-items: baseline;
+    }
+    #stockTab .wh-history-item > :nth-child(n+3) { grid-column: 2; min-width: 0; white-space: normal; }
+}

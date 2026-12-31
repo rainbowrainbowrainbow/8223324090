@@ -13,7 +13,9 @@ const {
     timelineBusinessContextSql
 } = require('./timelineBusinessScope');
 
-const { DEFAULT_BUSINESS_CONTEXT, companyGroup, moveCompanyGroup, ownNoticeGroup, refuseOtherCompany, sendsStandardNotices } = require('./outgoingCompany');
+const { DEFAULT_BUSINESS_CONTEXT, companyGroup, groupsForMessage, moveCompanyGroup, ownNoticeGroup, refuseOtherCompany, sendsStandardNotices } = require('./outgoingCompany');
+
+const { isTelegramWorkOn, telegramWorkRefusal } = require('./telegramWork');
 
 const log = createLogger('Telegram');
 
@@ -85,13 +87,16 @@ let webhookSet = false;
 let cachedBotUsername = null;
 
 async function telegramRequest(method, body, options = {}) {
+    const off = /^send/.test(method) ? telegramWorkRefusal(options) : null;
+    if (off) return off;
     const runtime = (options.ownedToken || options.operationalOnly) ? {} : await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
     if (body?.chat_id !== undefined) {
-        const own = await ownNoticeGroup({ company: options.company, chatId: body.chat_id, method, standardNotice: options.standardNotice });
+        const groups = await groupsForMessage(body.chat_id, method);
+        const own = await ownNoticeGroup({ company: options.company, chatId: body.chat_id, method, standardNotice: options.standardNotice, groups });
         if (own) body = { ...body, chat_id: own.chatId, message_thread_id: own.threadId || undefined };
         const refused = await refuseOtherCompany({
             company: options.company, recipientCompany: options.recipientCompany, standardNotice: options.standardNotice,
-            chatId: body.chat_id, method,
+            chatId: body.chat_id, method, groups,
             // A company without an own bot writes through the bot of Park.
             botCompany: runtime.botToken && runtime.botToken !== TELEGRAM_BOT_TOKEN
                 ? options.businessContext || options.business_context : null
@@ -244,6 +249,8 @@ async function getConfiguredThreadId(settingKeys = ['telegram_thread_id']) {
 }
 
 async function sendTelegramMessage(chatId, text, options = {}) {
+    const off = telegramWorkRefusal(options);
+    if (off) return off;
     // v43.7.0: Short-circuit when no token to avoid log spam
     const runtime = await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
     if (!(runtime.botToken || TELEGRAM_BOT_TOKEN)) {
@@ -357,6 +364,8 @@ async function notifyCompanyGroup(chatId, text, bookingId, businessContext) {
 }
 
 async function notifyTelegram(type, booking, extra = {}) {
+    // Off: neither the digest nor the retry queue may collect notices that nobody will send.
+    if (!isTelegramWorkOn()) return;
     try {
         const businessContext = bookingTelegramBusinessContext(booking, extra);
         // The group and its digest belong to Park.
@@ -368,7 +377,14 @@ async function notifyTelegram(type, booking, extra = {}) {
         }
 
         const bookingId = booking.id || extra.bookingId;
-        const own = await companyGroup(businessContext);
+        let own;
+        try {
+            own = await companyGroup(businessContext);
+        } catch (err) {
+            // Not known is not "no group": neither the group of Park nor its digest may get the notice. It is tried again.
+            log.error('Notice waits: the group of the company is not known', { company: businessContext, code: err.code });
+            return enqueueRetry(null, text, type === 'delete' ? null : bookingId, businessContext);
+        }
         if (own) return await notifyCompanyGroup(own.chatId, text, bookingId, businessContext);
 
         // v22.18: Check digest mode — queue instead of sending instantly
@@ -407,7 +423,8 @@ async function notifyTelegram(type, booking, extra = {}) {
             if (existingMsgId) {
                 await deleteTelegramMessage(chatId, existingMsgId);
             }
-            await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true });
+            const last = await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true });
+            if (last?.retryable) enqueueRetry(null, text, null, businessContext);
             return;
         }
 
@@ -474,9 +491,10 @@ async function processRetryQueue(deps = {}) {
             summary.processed++;
             try {
                 if (item.messageId == null) {
-                    const result = await sendMessage(item.chatId, item.text, { company: item.businessContext, standardNotice: true, retries: 1 });
+                    const chatId = item.chatId || await getConfiguredChatId();
+                    const result = await sendMessage(chatId, item.text, { company: item.businessContext, standardNotice: true, retries: 1 });
                     if (!result?.ok) throw new Error('Retry send failed');
-                    const moved = result.result?.chat && String(result.result.chat.id) !== String(item.chatId);
+                    const moved = result.result?.chat && String(result.result.chat.id) !== String(chatId);
                     if (item.bookingId && !moved && result.result?.message_id != null) {
                         // Delivery is final. From here on only retry the local write.
                         item.messageId = result.result.message_id;
@@ -652,6 +670,8 @@ async function getTelegramChatId() {
  * Used for certificate image notifications.
  */
 async function sendTelegramPhoto(chatId, photoBuffer, caption, options = {}) {
+    const off = telegramWorkRefusal(options);
+    if (off) return off;
     const refused = await refuseOtherCompany({ company: options.company, recipientCompany: options.recipientCompany, chatId, method: 'sendPhoto' });
     if (refused) return refused;
     // Circuit breaker check
@@ -751,6 +771,8 @@ async function sendTelegramPhoto(chatId, photoBuffer, caption, options = {}) {
  * (reply_markup) are JSON-encoded. Resolves to the Bot API JSON answer.
  */
 async function sendTelegramAudio(fields, file, options = {}) {
+    const off = telegramWorkRefusal(options);
+    if (off) return off;
     const refused = await refuseOtherCompany({ company: options.company, chatId: fields?.chat_id, method: 'sendAudio' });
     if (refused) return refused;
     if (isCircuitOpen()) {

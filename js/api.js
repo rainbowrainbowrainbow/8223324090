@@ -3180,9 +3180,9 @@ async function apiUpdateBanquetGuestArrival(groupId, guestArrivalTime, updatedAt
     }
 }
 
-async function apiUpdateBooking(id, booking) {
+async function apiUpdateBooking(id, booking, path = `/bookings/${id}`) {
     try {
-        const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(`/bookings/${id}`)}`, {
+        const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl(path)}`, {
             method: 'PUT',
             headers: getTimelineAuthHeaders(),
             body: JSON.stringify(timelineApiPayload(booking))
@@ -3587,6 +3587,7 @@ async function apiGetStatsTrends(period = 'month') {
 }
 
 async function apiTelegramNotify(text) {
+    if (!window.TELEGRAM_WORK_ENABLED) return { success: false, reason: 'telegram_off' };
     try {
         const response = await apiNetworkFetch(`${API_BASE}/telegram/notify`, {
             method: 'POST',

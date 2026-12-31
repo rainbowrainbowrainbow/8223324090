@@ -198,6 +198,7 @@ const {
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const { sendTelegramMessage, getConfiguredChatId } = require('../services/telegram');
 const { formatTaskNotification } = require('../services/templates');
+const { isTelegramWorkOn } = require('../services/telegramWork');
 const log = createLogger('Tasks');
 let _triggerAlertBroadcast;
 try { _triggerAlertBroadcast = require('./dashboard').triggerAlertBroadcast; } catch {}
@@ -240,6 +241,7 @@ function getTaskEngine() {
 
 // v19.10: Send task notification to Telegram (fire-and-forget)
 async function notifyTaskAssignment(task, username) {
+    if (!isTelegramWorkOn()) return { sent: false, reason: 'telegram_off' };
     try {
         const chatId = await getConfiguredChatId();
         if (!chatId) return { sent: false, reason: 'no_chat_id' };

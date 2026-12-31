@@ -1,5 +1,6 @@
 'use strict';
 
+const { isTelegramWorkOn } = require('./telegramWork');
 const { animatorTelegramRequest: operationalTelegramRequest } = require('./animator-telegram-approval');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { announcementDateRanges } = require('./afishaAnnouncementContent');
@@ -7,6 +8,7 @@ const { announcementDateRanges } = require('./afishaAnnouncementContent');
 const CONNECT_FAILURES = new Set(['ECIRCUITOPEN', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
 
 async function deliverTelegramAnnouncement(recipient, text, options = {}) {
+    if (!isTelegramWorkOn()) return { status: 'failed', code: 'telegram_off' };
     const request = typeof options === 'function' ? options : options.request || operationalTelegramRequest;
     const payload = {
         chat_id: recipient.chatId,

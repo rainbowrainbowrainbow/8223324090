@@ -999,6 +999,8 @@ function createMultiActivityScheduleHarness(options = {}) {
         },
         scheduleSelectedActivityConflictRefresh: () => {},
         bookingEditConflictExcludeIds: () => null,
+        roomPartiesInQuestion: () => [],
+        askWhichRoomParty: () => false,
         pickRoomBanquetSourceBooking: options.pickRoomBanquetSourceBooking || (() => null),
         fetchFreshRoomBanquetSourceBooking: options.fetchFreshRoomBanquetSourceBooking || (async () => null),
         renderBookingBanquetGroupSelector: () => {
@@ -6482,13 +6484,13 @@ test('booking update calculates package only after locked legacy data and canoni
     assert.notEqual(updateEnd, -1);
     const updateRoute = source.slice(updateStart, updateEnd);
     const mergeIndex = updateRoute.indexOf('mergeExistingExtraDataForBookingUpdate(b, oldBooking)');
-    const quoteIndex = updateRoute.indexOf('await resolveAndApplyAdmissionTicketQuote({');
-    const packageIndex = updateRoute.indexOf('await applyBookingPackageEntryCharge(client, b');
+    const quoteIndex = updateRoute.indexOf('resolveAndApplyAdmissionTicketQuote({');
+    const packageIndex = updateRoute.indexOf('applyBookingPackageEntryCharge(client, b');
 
     assert.ok(mergeIndex >= 0);
     assert.ok(quoteIndex > mergeIndex);
     assert.ok(packageIndex > quoteIndex);
-    assert.match(updateRoute, /const ticketResolution = await resolveAndApplyAdmissionTicketQuote\(\{/);
+    assert.match(updateRoute, /const ticketResolution = await quoteShownTickets\(b, oldBooking, shownParts, \(\) => resolveAndApplyAdmissionTicketQuote\(\{/);
     assert.match(
         updateRoute,
         /preserveNoTicketPackage:\s*ticketResolution\.preserveNoTicketPackage === true/

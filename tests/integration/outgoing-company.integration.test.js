@@ -1,5 +1,8 @@
 'use strict';
 
+// Covers the bot switched on; tests/telegram-work-off.test.js covers it switched off.
+process.env.TELEGRAM_WORK = 'on';
+
 // Real app and database, Telegram answered at the network border. A message leaves only when the company it
 // comes from owns the group: docs/access-decisions/ACCESS-2026-12-29-company-data-isolation.md
 
@@ -8,6 +11,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const https = require('node:https');
 const { EventEmitter } = require('node:events');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { DAY, createTwoCompanies } = require('../helpers/two-companies');
 
 const OLD_COMPANIES = ['dar', 'maysternya_doli', 'crm'];
@@ -38,7 +42,7 @@ function answerTelegram(options, done) {
         const chat = sent.at(-1)?.chat;
         const ok = !blocked.has(chat) && !moved.has(chat);
         response.emit('data', JSON.stringify(moved.has(chat) ? { ok, error_code: 400, description: 'group chat was upgraded to a supergroup chat',
-            parameters: { migrate_to_chat_id: Number(moved.get(chat)) } } : ok ? { ok, result: { message_id: sent.length } } : { ok, error_code: 403, description: 'bot was kicked' }));
+            parameters: { migrate_to_chat_id: Number(moved.get(chat)) } } : ok ? { ok, result: { message_id: sent.length, chat: { id: Number(chat) } } } : { ok, error_code: 403, description: 'bot was kicked' }));
         response.emit('end');
     };
     return call;
@@ -49,6 +53,37 @@ async function chatsOf(action) {
     const result = await action();
     await settle();
     return { chats: sent.map(item => item.chat), result };
+}
+// The second notice reads the group first, then waits with everything else until the first one has saved the new number.
+async function noticeReadsBeforeTheMove(db, key, old) {
+    const { pool } = require('../../db');
+    const notice = new AsyncLocalStorage();
+    const query = pool.query;
+    let hasRead, reads = 0;
+    const read = new Promise(resolve => { hasRead = resolve; });
+    const send = text => notice.run(text, () => telegram.sendTelegramMessage(PARK_GROUP, text, { company: 'dar', standardNotice: true }));
+    const numberSaved = async () => {
+        for (let i = 0; i < 200; i += 1) {
+            if ((await db.query('SELECT value FROM settings WHERE key = $1', [key])).rows[0].value !== old) return;
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        throw new Error('the new number was not saved');
+    };
+    pool.query = async function (sql, values) {
+        const groups = notice.getStore() === 'second' && Array.isArray(values?.[0]) && values[0].includes(key);
+        const later = groups ? reads++ > 0 : false;
+        if (later) await numberSaved();
+        const result = await query.call(this, sql, values);
+        if (groups && !later) hasRead();
+        return result;
+    };
+    try {
+        const second = send('second');
+        await read;
+        return await Promise.all([send('first'), second]);
+    } finally {
+        pool.query = query;
+    }
 }
 const booking = company => ({ id: `BK-OUT-${company}`, date: DAY, time: '12:00', status: 'confirmed', programName: 'Synthetic',
     label: 'Synthetic', room: 'Synthetic room', businessContext: company, business_context: company, createdBy: 'synthetic', category: 'synthetic' });
@@ -327,6 +362,12 @@ test('the own group of a company takes its standard notices', async t => {
         await db.query("UPDATE settings SET value = $1 WHERE key = 'telegram_directory_company_dar'", [`${OLD}:`]);
         const both = await chatsOf(() => Promise.all([1, 2].map(() => telegram.sendTelegramMessage(PARK_GROUP, 'Synthetic', { company: 'dar', standardNotice: true }))));
         assert.equal(both.chats.filter(chat => chat === NEW).length, 2);
+        // The number is saved right after the second notice has read the old one.
+        await db.query("UPDATE settings SET value = $1 WHERE key = 'telegram_directory_company_dar'", [`${OLD}:`]);
+        const exact = await chatsOf(() => noticeReadsBeforeTheMove(db, 'telegram_directory_company_dar', `${OLD}:`));
+        assert.deepEqual(exact.result.map(answer => answer?.ok), [true, true], JSON.stringify(exact.result));
+        assert.deepEqual(['first', 'second'].map(text => sent.filter(item => item.chat === NEW && JSON.parse(item.body).text === text).length), [1, 1]);
+        assert.deepEqual([...new Set(exact.chats)].sort(), [NEW, OLD].sort(), 'nothing goes to another group');
         const again = await choose('crm', `${OLD}:`);
         assert.equal(again.status, 400);
         assert.match(again.message, /змінив номер/);
@@ -354,6 +395,72 @@ test('the own group of a company takes its standard notices', async t => {
             assert.equal((await db.query('SELECT value FROM settings WHERE key = $1', [key])).rows[0]?.value, before?.value);
         }
         assert.equal((await api(parkDirector, 'POST', '/api/settings', { key: 'telegram_chat_id', value: PARK_GROUP }, 'event_genix')).status, 200);
+    });
+
+    await t.test('while the groups cannot be read, a notice of a company never reaches Park', async () => {
+        const { pool } = require('../../db');
+        const query = pool.query;
+        const key = 'telegram_directory_company_dar';
+        const { processEventRules } = require('../../services/eventBus');
+        const { processRetryQueue, __retryQueueTestHooks: { reset: resetRetryQueue, getSnapshot: retryQueue } } = telegram;
+        let failures = 0;
+        const breakReading = (times = Infinity) => {
+            failures = 0;
+            pool.query = function (sql, values) {
+                if (Array.isArray(values?.[0]) && values[0].includes(key) && failures < times) {
+                    failures += 1;
+                    return Promise.reject(Object.assign(new Error('synthetic failure'), { code: '57P01' }));
+                }
+                return query.call(this, sql, values);
+            };
+        };
+        const repair = () => { pool.query = query; };
+        const standard = { company: 'dar', standardNotice: true };
+        const text = (chat, options) => chatsOf(() => telegram.sendTelegramMessage(chat, 'Synthetic', options));
+        const DAR = '-100800021';
+        await db.query('UPDATE settings SET value = $1 WHERE key = $2', [`${DAR}:`, key]);
+        await db.query("INSERT INTO rule_definitions (code, name, trigger_event, actions) VALUES ('synthetic-down', 'Synthetic', 'synthetic.down', $1)",
+            [JSON.stringify([{ type: 'send_telegram', template: 'Synthetic' }, { type: 'create_print_job', template_code: 'synthetic-group' }])]);
+        const jobs = async () => (await db.query("SELECT count(*)::int AS total FROM print_jobs WHERE printed_by = 'rule_engine'")).rows[0].total;
+        const { rows: [event] } = await db.query(`INSERT INTO event_queue (event_type, payload, idempotency_key)
+            VALUES ('synthetic.down', '{"business_context":"dar"}', 'synthetic-down') RETURNING *`);
+        const before = await jobs();
+        resetRetryQueue();
+        try {
+            breakReading();
+            for (const type of ['create', 'edit', 'status_change', 'delete']) assert.deepEqual((await notify('dar', type)).chats, [], type);
+            assert.equal(retryQueue().length, 4);
+            const refusedText = await text(PARK_GROUP, standard);
+            assert.deepEqual([refusedText.chats, refusedText.result.ok, refusedText.result.retryable], [[], false, true]);
+            const picture = await chatsOf(() => telegram.sendTelegramPhoto(PARK_GROUP, Buffer.from('synthetic'), 'Synthetic', { company: 'dar' }));
+            assert.deepEqual([picture.chats, picture.result.ok], [[], false]);
+            await db.query("INSERT INTO settings (key, value) VALUES ('notification_digest_mode', '1hour')");
+            assert.deepEqual((await notify('dar')).chats, []);
+            assert.equal((await db.query('SELECT count(*)::int AS total FROM notification_queue')).rows[0].total, 0, 'the digest of Park');
+            await db.query("DELETE FROM settings WHERE key = 'notification_digest_mode'");
+            assert.deepEqual((await chatsOf(() => processEventRules(event).catch(() => null))).chats, []);
+            assert.equal(await jobs(), before, 'the print queue of Park');
+            await assert.rejects(require('../../services/outgoingCompany').setCompanyGroup(pool, 'crm', `${DAR}:`), { statusCode: 503 });
+            // Park, personal chats: as always.
+            assert.deepEqual((await notify('event_genix')).chats, [PARK_GROUP]);
+            assert.deepEqual((await text(SECOND_GROUP, { company: 'event_genix' })).chats, [SECOND_GROUP]);
+            assert.deepEqual((await text(930001, standard)).chats, ['930001']);
+            assert.ok(failures > 0);
+
+            breakReading(1);
+            assert.deepEqual((await text(PARK_GROUP, standard)).chats, [DAR], 'one failure is read again');
+        } finally {
+            repair();
+        }
+        const waiting = retryQueue().length;
+        const later = await chatsOf(() => processRetryQueue({ now: Date.now() + 60000 }));
+        assert.deepEqual([later.chats, later.result.succeeded], [Array(waiting).fill(DAR), waiting]);
+        assert.equal(retryQueue().length, 0);
+        assert.equal(await messageId(), null, 'the number of a message in another group is not stored');
+        assert.deepEqual((await notify('dar')).chats, [DAR]);
+        assert.deepEqual((await chatsOf(() => processEventRules(event))).chats, [DAR], 'the event runs again');
+        assert.equal(await jobs(), before);
+        await db.query("DELETE FROM rule_definitions WHERE code = 'synthetic-down'");
     });
 
     await t.test('a group that became a group of Park is not used for a company', async () => {

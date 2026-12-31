@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const { createTelegramCrmIdentity, failure, telegramId } = require('../services/telegramCrmIdentity');
+const { isTelegramWorkOn } = require('../services/telegramWork');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('TelegramCRM');
 
@@ -42,6 +43,12 @@ function endpoint(work, successStatus = 200) {
     };
 }
 
+/** Off: connecting an account and every action of the bot answer the same way as the switched off pilot. */
+function endpointGuard(req, res, next) {
+    if (isTelegramWorkOn()) return next();
+    return endpoint(() => { throw failure(503, 'TELEGRAM_CRM_DISABLED', 'Інтеграція CRM тимчасово вимкнена.'); })(req, res);
+}
+
 function createTelegramCrmRouters(options = {}) {
     const pool = options.pool || require('../db').pool;
     const env = options.env || process.env;
@@ -58,7 +65,9 @@ function createTelegramCrmRouters(options = {}) {
         keyGenerator: req => String(req.user.id),
         message: { success: false, code: 'TELEGRAM_REAUTH_LIMIT', error: 'Забагато спроб. Повторіть через 15 хвилин.' }
     });
-    account.get('/', endpoint(req => identity.status(req.user)));
+    account.get('/', endpoint(async req => ({ ...await identity.status(req.user), ...(isTelegramWorkOn() ? {} : { mode: 'off' }) })));
+    // Disconnecting stays possible: it only takes access away.
+    account.use('/link', endpointGuard);
     account.post('/link', reauthLimiter, endpoint(req => identity.begin(req.user, req.body?.password), 201));
     account.post('/link/status', endpoint(req => identity.pending(req.user, requestId(req.body?.requestId), req.body?.browserProof)));
     account.post('/link/confirm', endpoint(req => identity.confirm(req.user, {
@@ -75,13 +84,14 @@ function createTelegramCrmRouters(options = {}) {
         next();
     });
     // The delivery worker has no incoming update. CRM chooses the destination from its verified binding.
-    bot.get('/notifications/recipients', endpoint(() => notifications.recipients()));
+    bot.get('/notifications/recipients', endpoint(() => (isTelegramWorkOn() ? notifications.recipients() : { recipients: [] })));
     bot.get('/notifications/health', endpoint(() => notifications.health()));
     bot.post('/notifications/heartbeat', endpoint(req => notifications.heartbeat(req.body)));
-    bot.post('/notifications/claim', endpoint(req => notifications.claim(
+    bot.post('/notifications/claim', endpoint(req => (isTelegramWorkOn() ? notifications.claim(
         req.body?.leaseId, req.body?.completionEvents === true, req.body?.cancellationEvents === true
-    )));
+    ) : { event: null })));
     bot.post('/notifications/:id/result', endpoint(req => notifications.finish(req.params.id, req.body)));
+    bot.use(endpointGuard);
     bot.use((req, res, next) => {
         try {
             req.telegramSenderId = telegramId(req.headers['x-telegram-user-id']);

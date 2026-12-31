@@ -7,6 +7,7 @@ const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox
 const { isTerminalOrArchived, taskActiveWorkSql, taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { pickShiftTaskOwner, shiftOwnerFields, workdayMoments } = require('./shiftTaskOwner');
 
+const { isTelegramWorkOn } = require('./telegramWork');
 const log = createLogger('GraduationOpsAutomation');
 
 const SOURCE_ROSTER_MISSING = 'grad_roster_missing';
@@ -182,6 +183,8 @@ function buildGraduationSegments(services = [], serviceTiming = [], eventStartTi
     const baseMin = timeTextToMinutes(eventStartTime);
     let cursor = 0;
     return buildGraduationTimelineItems(services, serviceTiming)
+        // An entry ticket has no length of its own: it must not take fifteen minutes of the programme.
+        .filter(item => item.durationMin > 0 || (item.startTime && item.endTime))
         .map((item, index) => {
             const startMin = timeTextToMinutes(item.startTime);
             const endMin = timeTextToMinutes(item.endTime);
@@ -1021,6 +1024,8 @@ async function syncGraduationOpsForUpcoming(options = {}) {
 }
 
 async function dispatchDuePrintReminders(options = {}) {
+    // Off: the reminder stays due instead of being stored as sent. The print task in CRM is created as before.
+    if (!isTelegramWorkOn()) return { sent: 0, blocked: 0 };
     const query = options.query || pool;
     const todayResult = await query.query("SELECT (NOW() AT TIME ZONE 'Europe/Kyiv')::date::text AS today");
     const today = todayResult.rows[0]?.today;
@@ -1100,7 +1105,9 @@ async function dispatchDuePrintReminders(options = {}) {
                 ? `PDF: ${artifactUrl}`
                 : 'Блокер: список дітей ще не заповнений, PDF не готовий.'
         ].join('\n');
-        await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true, silent: false });
+        const delivery = await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true, silent: false });
+        // The group of the company is not known now: the reminder stays due for the next run.
+        if (delivery?.retryable) continue;
         await upsertAutomationState(query, context.quote.id, AUTOMATION_PRINT, {
             bookingId: context.bookingId,
             state: rosterReady ? 'sent' : 'blocked',

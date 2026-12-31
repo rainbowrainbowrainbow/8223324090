@@ -1210,3 +1210,10 @@ body.dark-mode .staff-crm-badge.no-account { background: rgba(255,255,255,0.05);
     border-radius: 50%;
     object-fit: cover;
 }
+
+/* Telegram bot switch (js/config.js, TELEGRAM_WORK_ENABLED): off unless <html> says otherwise. */
+html:not([data-telegram-work="on"]) :is([data-telegram-work-only], .wh-intake-panel),
+html:not([data-telegram-work="on"]) body[data-timeline-context="event_genix"][data-timeline-display-mode="park"] #addLineBtn,
+html[data-telegram-work="on"] [data-telegram-work-off] {
+    display: none !important;
+}

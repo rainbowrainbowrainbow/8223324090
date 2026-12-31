@@ -230,6 +230,31 @@ async function run() {
         await guest.context().close();
         console.log(`ok - ${size.name}, the choice is the one of the company of the booking`);
 
+        const rule = (code, context) => app.api(context === CONTEXT ? app.root : twoCompanies, 'POST', '/api/loyalty/discounts',
+            { code, name: 'Fixture', type: 'percent', value: 10, category: 'all', min_order: 0 }, context).then(ok);
+        const [own, foreign] = [`PARK${size.name}`, `DAR${size.name}`];
+        await rule(own, CONTEXT);
+        await rule(foreign, 'dar');
+        const quote = async (code, context) => (await app.api(twoCompanies, 'POST', '/api/loyalty/promos/quote',
+            { code, originalPrice: 1000, category: 'party' }, context)).data;
+        assert.deepEqual([(await quote(own, CONTEXT)).finalPrice, (await quote(foreign, 'dar')).finalPrice], [900, 900]);
+        assert.deepEqual([(await quote(own, 'dar')).code, (await quote(foreign, CONTEXT)).code], ['promo_unknown', 'promo_unknown']);
+        const buyer = await open(twoCompanies, size);
+        const party = await book(await product(1000));
+        await openForm(buyer, party);
+        const check = async (code, answer) => {
+            await buyer.locator('#bookingPromoCode').fill(code);
+            await buyer.press(buyer.locator('#bookingPromoCheck'));
+            await buyer.locator('#bookingPromoMessage', { hasText: answer }).waitFor();
+        };
+        await check(foreign, 'Промокод не знайдено');
+        await check(own, 'Промокод застосовано');
+        await buyer.shot('two-companies-promo', buyer.locator('#bookingPromoMessage'));
+        await saveShown(buyer, party.id, 900);
+        assert.deepEqual(buyer.unexpectedErrors(), []);
+        await buyer.context().close();
+        console.log(`ok - ${size.name}, a promo code is checked in the company of the booking`);
+
         await openSettings(page);
         assert.equal(await choiceSection(page).isVisible(), false, 'a manager does not see the choice');
         assert.deepEqual([page.unexpectedErrors(), settings.unexpectedErrors()], [[], []]);

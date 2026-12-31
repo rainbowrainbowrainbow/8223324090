@@ -9,11 +9,17 @@ const { effectivePortionStep, normalizePortionStep, fitsPortionStep, assertMenuP
 const { applyBookingPackage } = require('../services/bookingPackage');
 
 test('a card without a choice sells whole portions, and tenths of a measured unit', () => {
-    for (const unit of ['порція', 'шт', 'напій', 'додаток', '', null, 'склянка']) assert.equal(effectivePortionStep(null, unit), 1, unit);
-    for (const unit of ['100г', '100 г', 'кг', '0,5 л', 'мл']) assert.equal(effectivePortionStep(null, unit), 0.1, unit);
+    for (const unit of ['порція', 'шт', 'напій', 'додаток', '', null, 'склянка', 'порція 300 г', '0,2 л / 1 л', 'гірка', 'лимонад']) assert.equal(effectivePortionStep(null, unit), 1, unit);
+    for (const unit of ['100г', '100 г', 'кг', '0,5 л', 'мл', '100 грам', '100 грамів', 'за 100 г', 'грн/100г', '₴ / 100 г',
+        'ціна за 100 г', 'Кілограм', '1 кг.', 'літр', '250 мілілітрів']) assert.equal(effectivePortionStep(null, unit), 0.1, unit);
     assert.equal(effectivePortionStep('0.50', 'порція'), 0.5);
     assert.equal(effectivePortionStep('1.00', '100 г'), 1);
     for (const value of [0, -1, 0.3, 2, 'x', '', null]) assert.equal(normalizePortionStep(value), null);
+});
+
+test('the product form reads measured units like the server', () => {
+    const line = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8').match(/^const MEASURED_UNIT = .*$/m)[0];
+    assert.equal(line('js/programs-page.js'), line('services/menuPortions.js'));
 });
 
 test('quantities are compared without binary tails', () => {

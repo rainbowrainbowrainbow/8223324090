@@ -13,6 +13,9 @@ decides which parts of a dish may be ordered.
 - `products.portion_step` (migration 568, nullable) is the smallest part of the dish: `1`, `0.5`, `0.25` or `0.1`.
 - An empty value means whole portions, or `0.1` when the serving unit is a measure (`100 г`, `кг`, `л`, `мл`): cakes are
   sold per 100 g and 12.5 x 100 g is a normal order. `services/menuPortions.js` -> `effectivePortionStep`.
+- The unit is a free text: "100 грам", "за 100 г", "грн/100г" and "кілограм" are measures too.
+- The product form always sends the step that it shows. When the unit becomes a measure (or stops being one) and nobody
+  has touched the step in this form, the form switches it to the default of the new unit.
 - A position without a product card follows the same default by its serving unit.
 - A quantity that was already saved in the same party stays valid when the card changes later. Only a new or a changed
   quantity has to follow the card.

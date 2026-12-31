@@ -23,8 +23,9 @@ function normalizePortionStep(value) {
     return PORTION_STEPS.find(step => step === Number(value)) ?? null;
 }
 
-// «100 г» or «кг» is a measure, not a portion: 1,25 kg of a cake is 12,5 of it.
-const MEASURED_UNIT = /^(?:\d+(?:[,.]\d+)?\s*)?(?:кг|г|гр|мг|л|мл)\.?$/iu;
+// «100 г» or «кг» is a measure, not a portion: 1,25 kg of a cake is 12,5 of it. The unit is a free text, so «за 100 грамів»
+// and «грн/100г» are read too. js/programs-page.js keeps the same line for its form; a test compares them.
+const MEASURED_UNIT = /^(?:(?:грн|₴)\s*\/\s*|\/\s*|(?:ціна\s+)?за\s+)?(?:\d+(?:[,.]\d+)?\s*)?(?:кг|кіло|кілограм\p{L}*|г|гр|грам\p{L}*|мг|л|літр\p{L}*|мл|мілілітр\p{L}*)\.?$/iu;
 
 /** The chosen step, or the default of a card where nobody has chosen: whole portions, 0.1 for a measured unit. */
 function effectivePortionStep(value, servingUnit) {

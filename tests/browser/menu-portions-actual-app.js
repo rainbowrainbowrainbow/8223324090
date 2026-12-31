@@ -107,6 +107,47 @@ async function run() {
         await page.context().close();
     }
 
+    /** Goods by weight: the unit alone brings the step, a choice of a person stays. */
+    async function weighedCard(size, theme) {
+        const product = await dish(`Вага${size.name}${theme[0]}`, 100);
+        const page = await open(app.root, size, theme);
+        const step = page.locator('#pf-portion-step');
+        const unit = page.locator('#pf-serving-unit');
+        const saveCard = async (method, product) => {
+            const answered = page.waitForResponse(answer => answer.request().method() === method && /\/api\/products(\/|$)/.test(new URL(answer.url()).pathname));
+            await page.press(page.locator('#saveProductBtn'));
+            const answer = await answered;
+            assert.ok(answer.ok(), await answer.text());
+            return (await db.query('SELECT portion_step::float8 AS step FROM products WHERE name = $1', [product])).rows[0].step;
+        };
+        await openCard(page, product);
+        await unit.fill('100 грам');
+        assert.equal(await step.inputValue(), '0.1');
+        await page.shot('card-weight');
+        await unit.fill('порція');
+        assert.equal(await step.inputValue(), '1');
+        await step.selectOption('0.5');
+        await unit.fill('100 г');
+        assert.equal(await step.inputValue(), '0.5', 'the choice of a person stays');
+        await step.selectOption('0.1');
+        assert.equal(await saveCard('PUT', product.name), 0.1);
+
+        await page.press(page.locator('#addProductBtn'));
+        await page.waitForFunction(() => document.getElementById('pf-name').value === '' && !menuProductEditorSession?.loading);
+        assert.equal(await step.inputValue(), '1', 'the choice made for another card does not stay');
+        const title = `Новий на вагу ${size.name}${theme[0]} ${suffix.slice(0, 4)}`;
+        await page.locator('#pf-name').fill(title);
+        await page.locator('#pf-menu-section').fill('Піца');
+        await page.locator('#pf-price').fill('100');
+        await unit.fill('за 100 г');
+        await page.locator('[data-menu-form-group="additional"]').evaluate(group => { group.open = true; });
+        await page.locator('#pf-code').fill(`QAN${size.name}${theme[0]}`);
+        await page.locator('#pf-timeline-code').fill(`N${size.name}${theme[0]}`.slice(0, 6));
+        assert.equal(await saveCard('POST', title), 0.1);
+        assert.deepEqual(page.errors, []);
+        await page.context().close();
+    }
+
     async function kitchenForm(page, event) {
         await page.goto(`${app.origin}/?date=${event.date}&timelineView=rooms`, { waitUntil: 'load' });
         await page.locator('#timelineLines .booking-block').first().waitFor({ state: 'attached' });
@@ -211,7 +252,7 @@ async function run() {
     let failed = 0;
     try {
         for (const [size, theme] of [[SIZES[0], 'light'], [SIZES[1], 'light'], [SIZES[1], 'dark']]) {
-            for (const [name, check] of Object.entries({ productCard, bookingMenu })) {
+            for (const [name, check] of Object.entries({ productCard, weighedCard, bookingMenu })) {
                 try {
                     await check(size, theme);
                     console.log(`ok ${name} ${size.name} ${theme}`);

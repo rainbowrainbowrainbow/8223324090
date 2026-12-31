@@ -227,6 +227,8 @@ async function initPage() {
     document.getElementById('pf-category')?.addEventListener('change', syncKitchenSubtypeFromForm);
     document.getElementById('pf-timeline-code')?.addEventListener('input', updateTimelineCodeCounter);
     for (const id of ['pf-price', 'pf-portion-step']) document.getElementById(id)?.addEventListener('input', updateProductPortionHint);
+    document.getElementById('pf-portion-step')?.addEventListener('input', () => { productPortionChosen = true; });
+    document.getElementById('pf-serving-unit')?.addEventListener('input', syncProductPortionWithUnit);
     document.getElementById('pf-tech-card-detailed')?.addEventListener('change', syncTechCardModePanel);
     document.getElementById('pf-allergens')?.addEventListener('input', renderAllergenChipsFromForm);
     document.getElementById('addTechCardIngredientBtn')?.addEventListener('click', () => addTechCardIngredientRow());
@@ -5292,6 +5294,26 @@ async function openProductForm(productId = null, options = {}) {
     }
 }
 
+// The same line as in services/menuPortions.js: goods with such a unit are sold by tenths unless a person chooses otherwise.
+const MEASURED_UNIT = /^(?:(?:грн|₴)\s*\/\s*|\/\s*|(?:ціна\s+)?за\s+)?(?:\d+(?:[,.]\d+)?\s*)?(?:кг|кіло|кілограм\p{L}*|г|гр|грам\p{L}*|мг|л|літр\p{L}*|мл|мілілітр\p{L}*)\.?$/iu;
+let productPortionUnit = '';
+let productPortionChosen = false;
+
+function productPortionDefault(unit) {
+    return MEASURED_UNIT.test(String(unit || '').trim()) ? '0.1' : '1';
+}
+
+// The form always sends what it shows, so a new unit brings its own default while nobody has touched the choice.
+function syncProductPortionWithUnit() {
+    const unit = document.getElementById('pf-serving-unit').value;
+    const suggested = productPortionDefault(unit);
+    if (!productPortionChosen && suggested !== productPortionDefault(productPortionUnit)) {
+        document.getElementById('pf-portion-step').value = suggested;
+        updateProductPortionHint();
+    }
+    productPortionUnit = unit;
+}
+
 // A part of the dish may cost kopecks, and a booking with such a sum is not saved: warn while the card is open.
 function updateProductPortionHint() {
     const hint = document.getElementById('pf-portion-hint');
@@ -5402,6 +5424,8 @@ async function populateProductForm(productId = null, options = {}) {
     }
 
     updateTimelineCodeCounter();
+    productPortionUnit = document.getElementById('pf-serving-unit').value;
+    productPortionChosen = false;
     updateProductPortionHint();
 
     if (!menuProductEditorSession) form.scrollIntoView({ behavior: 'smooth' });

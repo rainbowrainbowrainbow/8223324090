@@ -1,4 +1,7 @@
 'use strict';
+
+// Covers the bot switched on; tests/telegram-work-off.test.js covers it switched off.
+process.env.TELEGRAM_WORK = 'on';
 require('./helpers/forbid-real-db');
 const assert = require('node:assert/strict');
 const { test, before, after } = require('node:test');

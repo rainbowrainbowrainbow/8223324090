@@ -112,8 +112,11 @@ async function main() {
             const file = path.join(root, relative);
             return fs.existsSync(file) && fs.statSync(file).isFile() ? route.fulfill({ path: file }) : route.abort();
         });
+        await page.addInitScript(() => { window.TELEGRAM_WORK_ENABLED = true; });
         async function open(url, own = true) {
             await page.goto(origin + url);
+            // js/config.js is not served here, so the page needs the mark it sets.
+            await page.evaluate(() => document.documentElement.setAttribute('data-telegram-work', 'on'));
             await page.addScriptTag({ path: path.join(root, 'js/telegram-crm-profile.js') });
             await page.addScriptTag({ url: `${origin}/js/profile-page.js?v=${version}` });
             await page.evaluate(ownProfile => {

@@ -466,7 +466,9 @@ async function executeAction(action, payload, event, rule) {
             const customerChatId = usesCustomerChat ? customerTelegramChatIdFromPayload(payload) : null;
             const chatId = action.chat_id || customerChatId || (!usesCustomerChat ? await getConfiguredChatId() : null);
             if (chatId && message) {
-                assertGroupKnown(await sendTelegramMessage(chatId, message, { company, standardNotice }));
+                assertGroupKnown(await sendTelegramMessage(chatId, message, {
+                    company, standardNotice, ...(customerChatId && chatId === customerChatId ? { purpose: 'customer' } : {})
+                }));
                 log.info(usesCustomerChat ? 'Action: sent Telegram message to customer chat' : `Action: sent Telegram message to ${chatId}`);
             }
             break;

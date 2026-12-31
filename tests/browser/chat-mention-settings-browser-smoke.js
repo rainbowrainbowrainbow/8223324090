@@ -22,6 +22,7 @@ const json = (route, payload) => route.fulfill({ status: 200, contentType: 'appl
 
 async function check(browser, baseUrl, width) {
     const { context, page, state } = await openContext(browser, baseUrl, { viewport: { width, height: 900 } });
+    await context.addInitScript(() => { window.TELEGRAM_WORK_ENABLED = true; });
     await context.addInitScript((user) => localStorage.setItem('pzp_current_user', JSON.stringify(user)), { ...USER, permissions: PERMISSIONS });
     await context.route('**/api/auth/verify', (route) => json(route, { user: USER }));
     await context.route('**/api/auth/permissions', (route) => json(route, PERMISSIONS));

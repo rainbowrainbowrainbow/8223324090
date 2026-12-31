@@ -2583,6 +2583,7 @@ function createTimelineAddActionHarness(options = {}) {
         document: { getElementById: id => id === 'addLineBtn' ? addLineButton : null },
         AppState: { selectedDate: new Date('2026-10-02T12:00:00Z') },
         window: {
+            TELEGRAM_WORK_ENABLED: options.telegramWork !== false,
             crypto: { randomUUID: () => requestIds.shift() || '99999999-9999-4999-8999-999999999999' },
             sessionStorage: {
                 getItem: key => storage.get(key) || null,
@@ -2726,6 +2727,15 @@ test('timeline add cancellation creates no resource; Park sends the request for 
     assert.equal(park.events.saved.length, 0);
     assert.equal(park.events.notices.at(-1).type, 'error');
     assert.match(park.events.notices.at(-1).message, /Аніматора не додано/);
+});
+
+test('Park add button sends nothing and says why while the Telegram bot is off', async () => {
+    const park = createTimelineAddActionHarness({ mode: 'park', resourceModel: 'auto', telegramWork: false });
+    await park.context.addNewLine();
+    assert.equal(park.events.telegram, 0);
+    assert.equal(park.events.notePrompts, 0);
+    assert.equal(park.events.manualAdds.length, 0);
+    assert.match(park.events.notices.at(-1).message, /графіку/);
 });
 
 test('Park add button ignores a second click while the Telegram group request is pending', async () => {

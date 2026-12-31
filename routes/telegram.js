@@ -31,6 +31,7 @@ const {
 } = require('../services/timelineBusinessScope');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 
+const { isCustomerUpdate, isTelegramWorkOn, requireTelegramWork } = require('../services/telegramWork');
 const log = createLogger('TelegramRoute');
 
 function escapeTelegramHtml(value) {
@@ -267,7 +268,7 @@ router.get('/threads', authenticateToken, requireParkRecords(), async (req, res)
     }
 });
 
-router.post('/notify', authenticateToken, requireParkRecords(), async (req, res) => {
+router.post('/notify', authenticateToken, requireParkRecords(), requireTelegramWork, async (req, res) => {
     try {
         const { text } = req.body;
         if (!text) {
@@ -296,7 +297,7 @@ router.post('/notify', authenticateToken, requireParkRecords(), async (req, res)
     }
 });
 
-router.get('/digest/:date', authenticateToken, requireParkRecords(), async (req, res) => {
+router.get('/digest/:date', authenticateToken, requireParkRecords(), requireTelegramWork, async (req, res) => {
     try {
         const { date } = req.params;
         const result = await buildAndSendDigest(date, req.user);
@@ -313,7 +314,7 @@ router.get('/digest/:date', authenticateToken, requireParkRecords(), async (req,
     }
 });
 
-router.get('/reminder/:date', authenticateToken, requireParkRecords(), async (req, res) => {
+router.get('/reminder/:date', authenticateToken, requireParkRecords(), requireTelegramWork, async (req, res) => {
     try {
         const { date } = req.params;
         const result = await sendTomorrowReminder(date, req.user);
@@ -324,7 +325,7 @@ router.get('/reminder/:date', authenticateToken, requireParkRecords(), async (re
     }
 });
 
-router.post('/ask-animator', authenticateToken, async (req, res) => {
+router.post('/ask-animator', authenticateToken, requireTelegramWork, async (req, res) => {
     try {
         // Keep this route dependency lazy: webhook callbacks and task actions do not
         // need timeline context, and several isolated route consumers mock only
@@ -515,7 +516,11 @@ router.post('/webhook', async (req, res) => {
             ).catch(e => log.error(`Failed to save thread info: ${e.message}`));
         }
 
-        if (await req.app.locals.locationConsoleTelegramWebhook?.(update)) return res.sendStatus(200);
+        // Work commands, buttons, photos and group messages stay unanswered while the bot is off.
+        // Customers keep writing to it: their private texts and ratings go on below.
+        if (!isTelegramWorkOn() && !isCustomerUpdate(update)) return res.sendStatus(200);
+
+        if (isTelegramWorkOn() && await req.app.locals.locationConsoleTelegramWebhook?.(update)) return res.sendStatus(200);
 
         // v7.2: Clawd Bot — handle text commands
         if (update.message && update.message.text && update.message.text.startsWith('/')) {
@@ -1086,7 +1091,7 @@ async function handleLeadCapture(update) {
         await sendTelegramMessage(
             update.message.chat.id,
             `👋 Дякуємо за звернення!\nНаш менеджер зв'яжеться з вами найближчим часом.\n\n🎉 <b>${escapeTelegramHtml(companyTexts().brand)}</b>`,
-            { company: DEFAULT_BUSINESS_CONTEXT, parse_mode: 'HTML' }
+            { company: DEFAULT_BUSINESS_CONTEXT, purpose: 'customer', parse_mode: 'HTML' }
         );
     } catch (err) {
         log.error('handleLeadCapture error', err);

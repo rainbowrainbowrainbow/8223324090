@@ -32,7 +32,7 @@
     }
 
     async function mount(root) {
-        if (!root || root.dataset.telegramMounted) return;
+        if (!global.TELEGRAM_WORK_ENABLED || !root || root.dataset.telegramMounted) return;
         root.dataset.telegramMounted = 'true';
         root.classList.add('telegram-crm-panel');
         const userId = currentUserId();
@@ -230,7 +230,7 @@
 
     async function offer() {
         const userId = currentUserId();
-        if (!userId || document.querySelector('[data-telegram-crm-profile]')) return;
+        if (!global.TELEGRAM_WORK_ENABLED || !userId || document.querySelector('[data-telegram-crm-profile]')) return;
         const key = `telegram-crm-offer:${userId}`;
         try {
             if (localStorage.getItem(key) || sessionStorage.getItem(key)) return;

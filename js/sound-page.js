@@ -286,7 +286,7 @@
         if (!container) return;
 
         if (!_announcements.length) {
-            container.innerHTML = '<div class="sound-empty"><div class="sound-empty-icon">📢</div><p>Оголошень немає</p><p class="sound-empty-sub">Створіть перше оголошення</p></div>';
+            container.innerHTML = '<div class="sound-empty"><div class="sound-empty-icon">📢</div><p>Оголошень немає</p><p class="sound-empty-sub" data-telegram-work-only>Створіть перше оголошення</p></div>';
             return;
         }
 
@@ -313,7 +313,7 @@
                 <div class="sound-ann-actions">
                     ${a.deleted_at
                         ? `<button type="button" class="btn-outline sound-restore-ann" data-id="${a.id}">♻️ Відновити</button>`
-                        : `<button type="button" class="btn-outline sound-send-ann" data-id="${a.id}">Надіслати в Telegram</button>
+                        : `<button type="button" class="btn-outline sound-send-ann" data-telegram-work-only data-id="${a.id}">Надіслати в Telegram</button>
                     <button type="button" class="btn-icon sound-delete-ann" data-id="${a.id}" title="Видалити" aria-label="Видалити оголошення">🗑️</button>`}
                 </div>
             </div>`;

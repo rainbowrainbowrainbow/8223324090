@@ -10,6 +10,7 @@ const { BUSINESS_CONTEXTS, DEFAULT_BUSINESS_CONTEXT } = require('./businessConte
 const { listTelegramDirectory, parseTelegramAddress, telegramAddressKey } = require('./telegramDirectory');
 const { createLogger } = require('../utils/logger');
 
+const { TELEGRAM_OFF_ERROR, isTelegramWorkOn } = require('./telegramWork');
 const log = createLogger('OutgoingCompany');
 
 const PARK_GROUP_SETTINGS = ['telegram_chat_id', 'telegram_animator_chat_id', 'cert_director_chat_id', 'auto_report_chat_id',
@@ -108,6 +109,7 @@ async function setCompanyGroup(db, company, value) {
         if ((await companyGroups()).some(group => group.company !== company && group.chatId === target.chatId)) {
             throw groupError('Цю групу вже вибрано для іншої компанії.');
         }
+        if (!isTelegramWorkOn()) throw groupError(TELEGRAM_OFF_ERROR);
         const result = await require('./telegram').telegramRequest('sendMessage', {
             chat_id: target.chatId, ...(target.threadId ? { message_thread_id: target.threadId } : {}),
             text: `Сюди приходитимуть сповіщення CRM: ${BUSINESS_CONTEXTS[company].label}.`

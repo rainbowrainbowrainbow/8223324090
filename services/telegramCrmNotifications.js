@@ -21,6 +21,17 @@ const supportedResults = new Map([
     ['uncertain', new Set(['telegram_result_unknown'])]
 ]);
 
+/**
+ * Database triggers add a row for every person with a connected Telegram. While the bot is off
+ * the rows are closed, so nothing waits for the day it is switched back on.
+ */
+async function closeWaitingDeliveries(pool) {
+    const { rowCount } = await pool.query(`UPDATE telegram_crm_delivery_outbox
+        SET status='cancelled', reason='telegram_off', finished_at=NOW()
+        WHERE status IN ('pending', 'retry')`);
+    return rowCount;
+}
+
 function createTelegramCrmNotifications({ pool, identity, actorContext = defaultActorContext }) {
     async function recipients() {
         const { rows } = await pool.query(`SELECT b.user_id AS "userId",
@@ -236,4 +247,4 @@ function createTelegramCrmNotifications({ pool, identity, actorContext = default
     return { recipients, claim, finish, health, heartbeat };
 }
 
-module.exports = { createTelegramCrmNotifications };
+module.exports = { closeWaitingDeliveries, createTelegramCrmNotifications };

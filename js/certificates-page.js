@@ -210,11 +210,12 @@
             const print = !$('certBatchPrintOption')?.classList.contains('hidden') && $('certBatchPrintQr')?.checked;
             $('certBatchSummary').textContent = count + ' на разовий вхід';
             $('certBatchExpiry').textContent = expiry;
-            $('certBatchDelivery').textContent = 'Після підтвердження список буде надіслано в Telegram.' +
-                (print ? ' QR-коди також потраплять у чергу друку.' : '');
+            const deliveryText = window.TELEGRAM_WORK_ENABLED
+                ? 'Після підтвердження список буде надіслано в Telegram.' : 'Список кодів зʼявиться тут після підтвердження.';
+            $('certBatchDelivery').textContent = deliveryText + (print ? ' QR-коди також потраплять у чергу друку.' : '');
             $('certBatchInline').textContent = count + ' · ' + expiry + (print ? ' · з друком' : '');
             const delivery = document.createElement('small');
-            delivery.textContent = 'Після підтвердження список буде надіслано в Telegram.';
+            delivery.textContent = deliveryText;
             $('certBatchInline').append(delivery);
             draft.classList.toggle('hidden', !$('certBatchResult').classList.contains('hidden'));
         } else {
@@ -950,7 +951,7 @@
         state.batchSubmitting = true;
         const context = getLegacyBusinessSurfaceContextKey('certificates');
         const confirmed = await confirmCertificateAction(
-            `Створити ${quantity} ${quantity === 4 ? 'коди' : 'кодів'} на одноразовий вхід${eventName ? ` («${eventName}»)` : ''}, дійсні до ${formatDate(validUntil)} включно? Список буде надіслано в Telegram.${withPrint ? ' QR-коди потраплять у чергу друку.' : ''}`,
+            `Створити ${quantity} ${quantity === 4 ? 'коди' : 'кодів'} на одноразовий вхід${eventName ? ` («${eventName}»)` : ''}, дійсні до ${formatDate(validUntil)} включно?${window.TELEGRAM_WORK_ENABLED ? ' Список буде надіслано в Telegram.' : ''}${withPrint ? ' QR-коди потраплять у чергу друку.' : ''}`,
             'Створити', 'warning');
         if (!confirmed || validUntil !== dateInput.value || !validIssueDate(dateInput) || context !== getLegacyBusinessSurfaceContextKey('certificates')) {
             state.batchSubmitting = false;

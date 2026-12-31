@@ -1,3 +1,5 @@
+// Covers the bot switched on; tests/telegram-work-off.test.js covers it switched off.
+process.env.TELEGRAM_WORK = 'on';
 const { describe, it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -28,6 +30,7 @@ function webhookFixture({ owned = true, lookupFailure = false, operationalToken 
             if (name === './templates') return {};
             if (name === './outgoingCompany') return { DEFAULT_BUSINESS_CONTEXT: 'event_genix', refuseOtherCompany: async () => null, sendsStandardNotices: () => true };
             if (name === './timelineBusinessScope') return {};
+            if (name === './telegramWork') return require('../services/telegramWork');
             if (name === '../utils/logger') return { createLogger: () => ({ info() {}, warn() {}, error() {} }) };
             if (name === 'https') return { request(options, callback) {
                 requests.push(options.path.split('/').pop());

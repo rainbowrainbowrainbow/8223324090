@@ -12,6 +12,7 @@ const { requireAction, authenticateToken, canUseAction } = require('../middlewar
 const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
+const { requireTelegramWork } = require('../services/telegramWork');
 const log = createLogger('Contractors');
 
 // RBAC: Contractors — authentication + management only
@@ -395,7 +396,7 @@ router.post('/:id/regenerate-invite', async (req, res) => {
 });
 
 // POST /api/contractors/:id/test-message — send test message to contractor
-router.post('/:id/test-message', async (req, res) => {
+router.post('/:id/test-message', requireTelegramWork, async (req, res) => {
     try {
         const result = await pool.query('SELECT * FROM contractors WHERE id = $1', [req.params.id]);
         if (result.rows.length === 0) {

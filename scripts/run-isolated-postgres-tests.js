@@ -812,6 +812,9 @@ async function runSuite(testDb, testFile, suiteMode) {
     if (taskKpiBrowser) {
         serverEnv.NODE_OPTIONS = [originalNodeOptions, '--require=./tests/helpers/my-day-task-kpi-clock.js'].join(' ').trim();
     }
+    // The Telegram bot is switched off on the site (services/telegramWork.js); these suites cover it switched on.
+    if (['telegram-crm-fullstack', 'company-records-isolation', 'booking-confirmed-tasks']
+        .some(name => testFile.includes(`${name}.integration`))) serverEnv.TELEGRAM_WORK = 'on';
     if (testFile.includes('hr-fixture-qa.integration')) {
         serverEnv.RELEASE_DEPLOY_COMMIT = 'a'.repeat(40);
         serverEnv.RELEASE_DEPLOY_BRANCH = 'codex/isolated-hr-fixture-qa';

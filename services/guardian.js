@@ -23,6 +23,7 @@ const { companyTexts } = require('./companyCard');
 const { visibleCardSql } = require('./chatCards/visibility');
 const { nextChatSeq } = require('./chatSeq');
 
+const { isTelegramWorkOn } = require('./telegramWork');
 const log = createLogger('Guardian');
 
 const GUARDIAN_USERNAME = 'guardian';
@@ -91,7 +92,7 @@ async function callLLM(systemPrompt, userMessage, maxTokens) {
  * Only fires for: conflict high, sensitive data, 5+ blocks/hour, mass spam.
  */
 async function alertDirectorTelegram(htmlContent, alertType) {
-    if (!TELEGRAM_BOT_TOKEN) return;
+    if (!TELEGRAM_BOT_TOKEN || !isTelegramWorkOn()) return;
 
     // Rate limit: 1 alert per type per 30s
     const now = Date.now();

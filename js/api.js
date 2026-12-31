@@ -3587,6 +3587,7 @@ async function apiGetStatsTrends(period = 'month') {
 }
 
 async function apiTelegramNotify(text) {
+    if (!window.TELEGRAM_WORK_ENABLED) return { success: false, reason: 'telegram_off' };
     try {
         const response = await apiNetworkFetch(`${API_BASE}/telegram/notify`, {
             method: 'POST',

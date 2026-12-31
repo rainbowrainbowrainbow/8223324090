@@ -1,5 +1,8 @@
 'use strict';
 
+// Covers the bot switched on; tests/telegram-work-off.test.js covers it switched off.
+process.env.TELEGRAM_WORK = 'on';
+
 // Real app and database, Telegram answered at the network border. A message leaves only when the company it
 // comes from owns the group: docs/access-decisions/ACCESS-2026-12-29-company-data-isolation.md
 

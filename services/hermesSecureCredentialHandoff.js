@@ -159,6 +159,7 @@ function createOwnerDmSecureCredentialHandoff({ env = process.env, pool, telegra
             retries: 1,
             businessContext: BUSINESS_CONTEXT,
             company: BUSINESS_CONTEXT,
+            purpose: 'credentials',
             silent: false
         });
         const delivered = result?.ok === true;

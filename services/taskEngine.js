@@ -28,6 +28,7 @@ const { isTerminalStatus } = require('./taskAutomationPolicy');
 const { normalizeExplicitTaskMode, DEFAULT_TASK_MODE, LEGACY_PERSONAL_CATEGORY } = require('../js/task-mode-policy');
 const { isParkScheduleTask } = require('./parkScheduleTaskProgress');
 
+const { isTelegramWorkOn } = require('./telegramWork');
 const log = createLogger('TaskEngine');
 const TERMINAL_TASK_STATUSES = ['done', 'completed', 'complete', 'cancelled', 'canceled', 'archived'];
 // Actor labels that mean "created by the system". 'kleshnya' stays for existing rows.
@@ -386,6 +387,7 @@ async function logCanonicalTaskAction(taskId, actionType, event = {}, options = 
  * Send task notification to configured chat (with @mention and inline buttons)
  */
 async function sendTaskNotification(text, task, options = {}) {
+    if (!isTelegramWorkOn()) return { personalSent: false, groupSent: false, groupSkippedReason: 'telegram_off' };
     // P0 owner-routing guard: normal task/reminder traffic must not fall back to
     // the configured group/coordinator chat. The owner-facing Secretary / Hermes
     // outbox route is the canonical delivery path; group delivery is reserved for

@@ -309,15 +309,31 @@ const SCENARIOS = [
         await until(page, s => document.querySelector(s).classList.contains('playing') && window.__sounding() === 1, voiceButton(ID.voiceA), 'one tap does not resume A');
         assert.equal(await page.getAttribute(voiceButton(ID.voiceA), 'aria-label'), 'Поставити на паузу');
         assert.equal(await page.getAttribute(voiceButton(ID.voiceB), 'aria-label'), 'Відтворити голосове');
-        await page.waitForTimeout(300);
-        const now = await page.evaluate(s => {
-            const audio = window.__audios.find(a => !a.paused);
-            const [m, sec] = document.querySelector(s).textContent.split(' ')[0].split(':').map(Number);
-            return { position: audio.currentTime, drift: Math.abs(audio.currentTime - (m * 60 + sec)) };
-        }, `${voice(ID.voiceA)} .chat-voice-duration`);
+        const position = await page.evaluate(() => window.__audios.find(a => !a.paused).currentTime);
         assert.match(pausedA, /^0:0[123] з 0:09$/, `paused A keeps its second, got ${pausedA}`);
-        assert.ok(now.position > 1.5 && now.position < 5, `A resumed at ${now.position}`);
-        assert.ok(now.drift <= 1, `digits are ${now.drift}s away from the sound`);
+        assert.ok(position > 1.5 && position < 5, `A resumed at ${position}`);
+        // The digits are whole seconds that have passed, repainted ten times a second. Right after a second passes they are still
+        // the old ones for a moment, so one look at a random moment proves nothing: they must turn with the sound, twice.
+        const digits = `${voice(ID.voiceA)} .chat-voice-duration`;
+        const ahead = page.evaluate(selector => new Promise(done => {
+            const until = performance.now() + 1500;
+            const look = () => {
+                const [minutes, seconds] = document.querySelector(selector).textContent.split(' ')[0].split(':').map(Number);
+                const { currentTime } = window.__audios.find(a => !a.paused);
+                if (minutes * 60 + seconds > currentTime) done(`${minutes * 60 + seconds} at ${currentTime}`);
+                else if (performance.now() > until) done('');
+                else requestAnimationFrame(look);
+            };
+            look();
+        }), digits);
+        for (const turn of [1, 2]) {
+            const from = await page.evaluate(() => Math.floor(window.__audios.find(a => !a.paused).currentTime));
+            await until(page, ({ selector, after }) => {
+                const second = Math.floor(window.__audios.find(a => !a.paused).currentTime);
+                return second > after && document.querySelector(selector).textContent.startsWith(`0:0${second} `);
+            }, { selector: digits, after: from }, `turn ${turn}: the digits do not follow the sound`);
+        }
+        assert.equal(await ahead, '', 'the digits never run ahead');
     }],
     ['12', 'voice that fails to load says so and one tap retries it', [PHONE], true, async ({ page, state, device, label }) => {
         state.fail['voice-a.webm'] = 'abort';

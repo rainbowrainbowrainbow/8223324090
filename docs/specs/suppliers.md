@@ -62,6 +62,16 @@ adds the next one with a link to it. A price has a day of the check and a source
   rest that differs from the records is a warning: count first, then order.
 - `expectedVersion` on every change: another tab gets 409 `need_changed`.
 
+**Automatic needs** (`lowStock.js`, the hourly job `checkAutoOrdering`). An active rule in `auto_order_rules` and a rest at the minimum or below open a need from
+CRM with the count of the rule. It replaces the requests with buttons in Telegram, which ordered from the supplier without an approval.
+
+- It only writes down. A person chooses the offer, asks for the approval and orders, as with every other need. Nobody gets a message about it.
+- An open need of the item is never doubled nor changed. What is on the way in time counts: enough on the way means no need.
+- A need that a person closed is not opened again for 7 days (`QUIET_DAYS`). One that ended with a receipt was not refused and keeps nothing quiet.
+- Only the park. An item that fails does not hold the others and is tried again in the next hour.
+- Old buttons in Telegram (`order_approve`, `order_reject`) answer where purchases are now and change nothing. `auto_order_requests` stays as history. There is no
+  screen for the rules, here or before.
+
 **The comparison** (`compare.js`, exact kopecks in `money.js`): whole packs, not less than the minimum; goods + delivery + commission + tax + other payments.
 Offers match by the stock item, or by the same code and unit; other goods and services by the category. «Дешевше» and «Швидше» change the order.
 

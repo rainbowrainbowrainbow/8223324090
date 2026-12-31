@@ -24,9 +24,9 @@ const digits = text => Number(text.replace(/\D/g, ''));
 
 async function run() {
     fs.mkdirSync(OUTPUT, { recursive: true });
-    const app = await createParkWorkFixture(['manager', 'director', 'reception']);
+    const app = await createParkWorkFixture(['manager', 'director', 'reception', 'director']);
     const { db } = app;
-    const [manager, director, reception] = app.actors;
+    const [manager, director, reception, twoCompanies] = app.actors;
     const { party, programme, freshDay, ok } = await createBanquetParties(app, manager);
     const browser = await requirePlaywright()[ENGINE].launch({ headless: true });
 
@@ -219,6 +219,17 @@ async function run() {
         await choose(settings, 'За старою ціною, як у бронюванні', 'стільки ж, скільки й ті');
         console.log(`ok - ${size.name}, two children added at the new price`);
 
+        // The main company of this director is another one, and it charges added children the new price.
+        const guest = await open(twoCompanies, size);
+        const visited = await book(workshop);
+        await reprice(workshop, 130);
+        await openForm(guest, visited);
+        await type(guest, '#kidsCountInput', '17');
+        await saveShown(guest, visited.id, 2040);
+        assert.deepEqual(guest.unexpectedErrors(), []);
+        await guest.context().close();
+        console.log(`ok - ${size.name}, the choice is the one of the company of the booking`);
+
         await openSettings(page);
         assert.equal(await choiceSection(page).isVisible(), false, 'a manager does not see the choice');
         assert.deepEqual([page.unexpectedErrors(), settings.unexpectedErrors()], [[], []]);
@@ -234,6 +245,10 @@ async function run() {
 
     try {
         await db.query("UPDATE businesses SET access_mode = 'compatibility' WHERE id = $1", [app.park.id]);
+        await db.query('UPDATE business_memberships SET is_default = FALSE WHERE user_id = $1', [twoCompanies.id]);
+        await db.query(`INSERT INTO business_memberships (organization_id, business_id, user_id, role, is_default)
+            VALUES ($1, $2, $3, 'director', TRUE)`, [app.org.id, app.dar.id, twoCompanies.id]);
+        await db.query("INSERT INTO settings (key, value) VALUES ('added_children_price:dar', 'current')");
         for (const size of SIZES) {
             await cases(size);
             await choiceCases(size);

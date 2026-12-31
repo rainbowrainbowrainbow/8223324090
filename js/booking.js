@@ -10833,7 +10833,9 @@ async function rememberAgreedPrices(booking, context) {
     const products = getProductsSync();
     if (!saved.programmes.some(item => products.some(product => product.perChild && String(product.id) === String(item.programId || '')))) return;
     try {
-        const response = await fetch(API_BASE + '/settings/added-children-price', { headers: getTimelineAuthHeaders(false) });
+        // The choice of the company of this booking, not of the main company of the person.
+        const url = timelineApiUrl(API_BASE + '/settings/added-children-price', { businessContext: booking?.businessContext });
+        const response = await fetch(url, { headers: getTimelineAuthHeaders(false) });
         if (response.ok) saved.addedAtCurrentPrice = (await response.json()).mode === 'current';
     } catch (error) {
         console.warn('Added children price is unavailable', error);

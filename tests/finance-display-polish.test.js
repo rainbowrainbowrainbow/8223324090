@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const { JSDOM, VirtualConsole } = require('jsdom');
-const { uahText } = require('../utils/financeAmounts');
+const { addUah, averageUah, uahText } = require('../utils/financeAmounts');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -470,6 +470,26 @@ test('the cash register names a discount to the kopeck, in the check and in the 
         assert.match(text('cashierPromoResult'), new RegExp(`^Знижка є\\. Знижка ${saved}\\. До оплати ${due}\\. `));
         page.renderOrder({ order: { id: 10, totalAmountMinor: '1', sourceSnapshot: { promotion: { code: 'SYNTHETIC', ...offer } } } });
         assert.equal(text('cashierPromoReceipt'), `SYNTHETIC · ${receipt}`);
+    }
+});
+
+test('the sales window averages the chosen programs the way the server does', t => {
+    const { window } = new JSDOM('<select id="productSalesProgram"></select><div id="productSalesStats"></div>'
+        + '<table><tbody id="productSalesSummaryBody"></tbody><tbody id="productSalesDetailsBody"></tbody></table>', { url: 'http://localhost/', runScripts: 'outside-only' });
+    t.after(() => window.close());
+    window.escapeHtml = String;
+    const app = read('js/app.js');
+    const part = (from, to) => app.slice(app.indexOf(from), app.indexOf(to, app.indexOf(from)));
+    window.eval([read('js/config.js'), part('const ProductSalesState', 'function '), part('function getProductSalesMonthValue', 'function resolveTimelineBootHandler'),
+        'window.show = (data, key) => { syncProductSalesProgramOptions(data.summary, key); renderProductSalesReport(data); };'].join('\n'));
+    const details = [['A', 90.9], ['A', 90.1], ['B', 101], ['B', 2200]].map(([key, price]) => ({ programKey: key, programId: key, name: key, price }));
+    const prices = key => details.filter(row => row.programKey === key).map(row => row.price);
+    const summary = ['A', 'B'].map(key => ({ programKey: key, programId: key, name: key, count: 2, revenue: prices(key).reduce(addUah, 0), avgPrice: averageUah(prices(key)) }));
+    // 90.90 + 90.10 is a whole 181, so only the prices themselves say that the average has kopecks.
+    for (const [key, count, revenue, average] of [['', '4', '2 482 ₴', '620,50 ₴'], ['A', '2', '181 ₴', '90,50 ₴'], ['B', '2', '2 301 ₴', '1 151 ₴']]) {
+        window.show({ summary, details }, key);
+        const shown = [...window.document.querySelectorAll('#productSalesStats strong')].map(item => item.textContent.replace(/\s/g, ' '));
+        assert.deepEqual([shown[0], shown[1], shown[3]], [count, revenue, average], key || 'all programs');
     }
 });
 

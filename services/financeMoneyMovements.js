@@ -161,7 +161,7 @@ async function bookingBlockReason(client, booking, businessContext, returningCon
     }
     if (booking.linked_to || /banquet/i.test(String(booking.category || ''))) return 'Групові та банкетні бронювання мають окремий процес оплати.';
     if (booking.certificate_id) return 'Сертифікат обслуговується своїм процесом.';
-    if (BigInt(booking.paid_amount || 0) !== 0n || ['paid', 'partial'].includes(booking.payment_status)) return 'Є попередній стан оплати. Потрібне узгодження історії.';
+    if (Number(booking.paid_amount || 0) !== 0 || ['paid', 'partial'].includes(booking.payment_status)) return 'Є попередній стан оплати. Потрібне узгодження історії.';
     const result = await client.query(`SELECT
         EXISTS (SELECT 1 FROM bookings b WHERE b.linked_to = $1)
         OR EXISTS (SELECT 1 FROM banquet_group_bookings WHERE booking_id = $1)
@@ -179,7 +179,7 @@ async function bookingBlockReason(client, booking, businessContext, returningCon
         WHERE t.booking_id = $1 AND COALESCE(t.business_context, 'event_genix') = $2`, [booking.id, businessContext]);
     // The one full-price unallocated row is the existing booking-value projection, never a receipt.
     if (legacy.rows.length > 1 || legacy.rows.some(row => row.type !== 'income' || row.account_id || row.account_name
-        || row.certificate_id || row.staff_id || String(row.amount) !== String(booking.price)
+        || row.certificate_id || row.staff_id || Number(row.amount) !== Number(booking.price)
         || !row.category_system || row.category_name !== 'Бронювання'
         || ![null, undefined, 'manual', 'booking', 'booking_sync'].includes(row.source))) {
         return 'Є неоднозначні або фактичні попередні фінансові записи бронювання.';

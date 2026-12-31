@@ -98,7 +98,7 @@ test('P&L uses recognition date while cash-flow keeps actual transaction date', 
     assert.match(financeRoute, /function financeRecognitionDateSql/);
     assert.match(financeRoute, /EXTRACT\(MONTH FROM \$\{financeRecognitionDateSql\('finance_transactions'\)\}\)/);
     assert.match(financeRoute, /WHERE ft\.type = 'expense'\s+AND \$\{financeRecognitionDateSql\('ft'\)\} >= \$1::date/);
-    const weekly = financeRoute.slice(financeRoute.indexOf('const weekRow ='), financeRoute.indexOf('.inflow += day.received'));
+    const weekly = financeRoute.slice(financeRoute.indexOf('const weekRow ='), financeRoute.indexOf('week.inflow = addUah(week.inflow, day.received)'));
     assert.doesNotMatch(weekly, /financeRecognitionDateSql/);
     assert.match(payrollService, /COALESCE\(recognition_date, date::date\) >= \$1::date/);
     assert.doesNotMatch(payrollService, /COALESCE\(recognition_date, date\)::date/);

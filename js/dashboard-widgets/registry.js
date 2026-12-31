@@ -258,7 +258,7 @@
 
     function formatCurrency(amount) {
         if (amount == null || !Number.isFinite(Number(amount))) return '—';
-        return new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(Number(amount));
+        return new Intl.NumberFormat('uk-UA', { minimumFractionDigits: Number.isInteger(Number(amount)) ? 0 : 2, maximumFractionDigits: 2 }).format(Number(amount));
     }
 
     function formatUkrainianCount(count, forms) {

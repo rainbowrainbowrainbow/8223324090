@@ -34,7 +34,7 @@ const BookingTickets = (() => {
 
     function money(value) {
         const number = Number(value || 0);
-        return `${number.toLocaleString('uk-UA', { maximumFractionDigits: 2 })} грн`;
+        return `${number.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(number) ? 0 : 2, maximumFractionDigits: 2 })} грн`;
     }
 
     function bookingDate() {

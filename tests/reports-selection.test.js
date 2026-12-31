@@ -15,6 +15,7 @@ function fixture(name, query) {
     const noop = () => {};
     const deps = {
         express: require('express'), exceljs: require('exceljs'),
+        '../utils/financeAmounts': require('../utils/financeAmounts'),
         '../utils/financeReporting': require('../utils/financeReporting'),
         '../db': { pool: { query } },
         '../utils/logger': { createLogger: () => ({ warn: noop, error: noop, info: noop }) },

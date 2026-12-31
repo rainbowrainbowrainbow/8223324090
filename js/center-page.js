@@ -439,17 +439,19 @@ function timeAgo(dateStr) {
     return `${days} д. тому`;
 }
 
+// Whole hryvnias stay short, a sum with kopecks always shows both digits: 4 320 ₴, 90,90 ₴.
 function formatPrice(amount) {
     if (!canViewCenterRevenue) return '\u2014';
     if (amount === null || amount === undefined) return '0 ₴';
-    return Number(amount).toLocaleString('uk-UA') + ' ₴';
+    const value = Number(amount);
+    return value.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₴';
 }
 
 function formatCatalogPrice(amount) {
     if (amount === null || amount === undefined) return '0 ₴';
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount)) return '0 ₴';
-    return numericAmount.toLocaleString('uk-UA') + ' ₴';
+    return numericAmount.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(numericAmount) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₴';
 }
 
 function escapeHtml(str) {
@@ -1402,7 +1404,7 @@ function renderProposals(items) {
         }
 
         const discountInfo = p.discount_code
-            ? `Промокод: ${p.discount_code} (${p.discount_type === 'percent' ? p.discount_value + '%' : p.discount_value + ' ₴'})`
+            ? `Промокод: ${p.discount_code} (${promoSizeText(p.discount_type, p.discount_value)})`
             : '';
 
         return `
@@ -1735,7 +1737,7 @@ function renderBriefing(briefing) {
             const d = new Date(date + 'T12:00:00');
             const dayName = dayNames[d.getDay()] || '';
             const dayNum = d.getDate();
-            const rev = bookings.filter(x => x.status === 'confirmed').reduce((s, x) => s + (x.price || 0), 0);
+            const rev = bookings.filter(x => x.status === 'confirmed').reduce((s, x) => s + Math.round(Number(x.price || 0) * 100), 0) / 100;
             scheduleHtml += `
             <div class="briefing-day-row">
                 <span class="briefing-day-name">${dayName} ${dayNum}</span>
@@ -2531,7 +2533,8 @@ function opsText(value, fallback = '—') {
 }
 
 function opsMoney(value) {
-    return Number(value || 0).toLocaleString('uk-UA') + ' грн';
+    const amount = Number(value || 0);
+    return amount.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 }) + ' грн';
 }
 
 function opsBadge(label, tone = 'info') {
@@ -2944,15 +2947,18 @@ function centerMoneyRanges(now = new Date()) {
 }
 
 function centerMoneySum(daily, { from, to }) {
-    const sum = { value: 0, count: 0 };
+    let [kopecks, count, hasKopecks] = [0, 0, false];
     for (const row of daily) {
         const date = String(row.date || '').slice(0, 10);
         if (date < from || date > to) continue;
-        sum.value += Number(row.confirmedRevenue) || 0;
-        sum.count += Number(row.confirmedCount) || 0;
+        kopecks += Math.round((Number(row.confirmedRevenue) || 0) * 100);
+        count += Number(row.confirmedCount) || 0;
+        hasKopecks ||= row.confirmedHasKopecks === true;
     }
-    sum.average = sum.count ? Math.round(sum.value / sum.count) : null;
-    return sum;
+    const value = kopecks / 100;
+    // The rule of every report: the average stays whole until one of the prices has kopecks.
+    const average = hasKopecks ? Math.round(kopecks / count) / 100 : Math.round(value / count);
+    return { value, count, average: count ? average : null };
 }
 
 // Running total for every day of the range, index 0 = first day.
@@ -3626,8 +3632,8 @@ async function loadConversion() {
                                 <span>${m.conversion}%</span>
                             </div>
                         </td>
-                        <td>${m.avg_check.toLocaleString('uk-UA')} ₴</td>
-                        <td><strong>${m.revenue.toLocaleString('uk-UA')} ₴</strong></td>
+                        <td>${m.avg_check.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(m.avg_check) ? 0 : 2, maximumFractionDigits: 2 })} ₴</td>
+                        <td><strong>${m.revenue.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(m.revenue) ? 0 : 2, maximumFractionDigits: 2 })} ₴</strong></td>
                     </tr>
                 `).join('')}</tbody>
             </table>`;
@@ -4235,13 +4241,17 @@ function bindCenterSectionLoading() {
 
 document.addEventListener('DOMContentLoaded', initCenterPage);
 
+function promoSizeText(type, value) {
+    return value == null ? 'розмір приховано' : type === 'percent' ? String(value).replace('.', ',') + '%' : formatPrice(value);
+}
+
 async function openPromoDirectory(root) {
     const categories = { all:'Усі послуги', workshop:'Майстер-класи', party:'Свята', tickets:'Квитки', catalog:'Каса' };
     const esc = text => escapeHtml(String(text ?? ''));
-    const cost = price => new Intl.NumberFormat('uk-UA',{maximumFractionDigits:2}).format(Number(price))+' ₴';
+    const cost = formatPrice;
     const format = day => day ? day.slice(0,10).split('-').reverse().join('.') : '';
     const period = item => item.valid_from || item.valid_until ? (format(item.valid_from)||'…')+' — '+(format(item.valid_until)||'…') : 'Безстроково';
-    const rate = item => '−'+item.value+(item.type==='fixed'?' ₴':'%');
+    const rate = item => (Number(item.value) ? '−' : '')+promoSizeText(item.type,item.value);
     const label = item => categories[item.category || 'all'] || item.category;
     const uses = item => item.usage_count+' / '+(item.max_uses || '∞');
     const pair = (key,value) => `<div class="pc-pair"><span>${esc(key)}</span><b>${esc(value)}</b></div>`;
@@ -4283,7 +4293,7 @@ async function openPromoDirectory(root) {
             '<p style="padding:24px 4px">'+(codes.length?'За цими умовами кодів немає.':'Промокодів ще немає.')+'</p>';
     }
     function audit(history) {
-        const describe = d => d.cap_percent ? 'Межа '+d.cap_percent+'%' :
+        const describe = d => d.cap_percent ? 'Межа '+d.cap_percent+'%'+(d.exact_discounts===undefined ? '' : ' · копійки '+(d.exact_discounts?'увімкнено':'вимкнено')) :
             [d.public_code || d.code,d.name,rate(d),label(d),period(d),'від '+cost(d.min_order || 0),
              'ліміт '+(d.max_uses||'∞')+', на клієнта '+(d.per_customer||'∞'),d.is_active?'увімкнено':'пауза'].join(' · ');
         return history.map(h=>`<div class="pc-pair"><span><strong>${esc(h.actor)} · ${esc(new Date(h.changed_at).toLocaleString('uk-UA',{timeZone:'Europe/Kyiv'}))}</strong>
@@ -4299,24 +4309,42 @@ async function openPromoDirectory(root) {
         <div id="pcRows"></div><details><summary>Максимальна знижка · ${settings.capPercent}%</summary>
         <p>Для придатних позицій діє одна найвигідніша знижка. Пільгові квитки не входять.</p>
         ${settings.canManage?`<form id="pcCap" class="pc-top"><label>Межа, %<input name="cap" type="number" value="${settings.capPercent}" min="1" max="99" required></label><button>Зберегти межу</button></form>`:''}
-        ${audit(settings.history)}</details>`;
+        ${exactSwitch()}${audit(settings.history)}</details>`;
         drawRows();
         focus();
     }
+    // Absent until the database can store kopecks, then an explicit choice of one business.
+    function exactSwitch() {
+        if (settings.exactDiscounts===null || settings.exactDiscounts===undefined) return '';
+        const on=settings.exactDiscounts;
+        return `<div class="pc-top pc-exact"><div><b>Копійки у відсотках · ${on?'увімкнено':'вимкнено'}</b>
+            <small>${on?'101 ₴ зі знижкою 12,5% = 88,38 ₴.':'Зараз сума округлюється до гривні: 101 ₴ зі знижкою 12,5% = 88 ₴.'} Збережені бронювання не перераховуються.${settings.canSwitchExact?'':' Змінює власник або директор.'}</small></div>
+            ${settings.canSwitchExact?button('exact',on?'Вимкнути копійки':'Увімкнути копійки'):''}</div>`;
+    }
+    // The size of a code in hundredths, or the reason why it cannot be saved. The server repeats the same checks.
+    function promoSize(text, percent) {
+        const units = parseHundredths(text);
+        const kept = percent && current?.type==='percent' && units===parseHundredths(current.value);
+        if (percent && settings.exactDiscounts) return units!==null && units<=10000 ? { units }
+            : { error:'Введіть від 0 до 100%, не більше двох знаків після коми, наприклад 12,55.' };
+        if (units!==null && (kept || (units%100===0 && units>=100 && units<=(percent?10000:1000000000)))) return { units };
+        return { error:percent ? 'Введіть цілий відсоток від 1 до 100.' : 'Введіть цілу суму від 1 до 10 000 000 ₴.' };
+    }
     function edit(item={}) {
+        if (item.value!=null) item={...item,value:String(item.value).replace('.',',')};
         const field = (name,text,type='text',attrs='')=>`<label>${text}<input name="${name}" type="${type}" ${attrs} value="${esc(item[name]??'')}"></label>`;
         root.innerHTML=header+back+`<form id="pcEditor"><div class="pc-top"><h1 tabindex="-1">${item.id?'Редагування коду':'Новий код'}</h1>
         <button class="pc-primary">${item.id?'Зберегти зміни':'Створити код'}</button></div><div role="alert"></div>
         <div class="pc-grid"><div class="pc-grid">
         ${field('name','Назва','text','required maxlength="200"')}${field('code','Код','text','required maxlength="40" autocomplete="off"')}
         <label>Тип знижки<select name="type"><option value="percent">Відсоток</option><option value="fixed" ${item.type==='fixed'?'selected':''}>Сума у ₴</option></select></label>
-        ${field('value','Розмір (ціле число)','text','inputmode="numeric" pattern="[0-9]+" required')}
+        ${field('value',settings.exactDiscounts?'Розмір (% до сотих або цілі ₴)':'Розмір (ціле число)','text',`inputmode="${settings.exactDiscounts?'decimal':'numeric'}" autocomplete="off" required`)}
         <label>Послуги<select name="category">${Object.entries(categories).map(([k,v])=>`<option value="${k}" ${k===item.category?'selected':''}>${v}</option>`).join('')}</select></label>
         ${field('min_order','Мінімальна сума, ₴','number','min="0" placeholder="0"')}
         ${field('valid_from','Початок за Києвом','date')}${field('valid_until','До кінця дня','date')}
         ${field('max_uses','Використань усього','number','min="1" placeholder="Без обмежень"')}
         ${field('per_customer','На одного клієнта','number','min="1" placeholder="Без обмежень"')}
-        </div><aside class="pc-preview"><h2>Як зміниться ціна</h2><label>Приклад замовлення, ₴<input type="number" min="1" step="1" name="sample" value="4320"></label>
+        </div><aside class="pc-preview"><h2>Як зміниться ціна</h2><label>Приклад замовлення, ₴<input type="text" inputmode="decimal" name="sample" value="4320"></label>
         <div id="pcExample"></div><small>Знижки не додаються. Межа — ${settings.capPercent}%. Система обирає найвигіднішу пропозицію.</small></aside></div></form>`;
         preview();
         focus();
@@ -4326,24 +4354,29 @@ async function openPromoDirectory(root) {
         const field = editor.elements.namedItem('value');
         const percent = editor.elements.namedItem('type').value === 'percent';
         // A number input can silently turn a typed decimal comma into a different integer.
-        const amount = Number(field.value);
-        const max = percent ? 100 : 10000000;
-        const error = percent
-            ? 'Введіть цілий відсоток від 1 до 100.'
-            : 'Введіть цілу суму від 1 до 10 000 000 ₴.';
-        const invalid = field.validity.patternMismatch || amount < 1 || amount > max;
-        field.setCustomValidity(invalid && field.value ? error : '');
-        if (invalid) {
+        const { units, error } = promoSize(field.value, percent);
+        field.setCustomValidity(error && field.value ? error : '');
+        if (error) {
             root.querySelector('#pcExample').textContent = field.value ? error : 'Вкажіть розмір знижки.';
             return;
         }
         const data = new FormData(editor);
-        const gross=Number(data.get('sample') || 0);
-        const requested=data.get('type')==='fixed'?amount:Math.round(amount*gross/100);
-        const saving=Math.min(requested,Math.floor(gross*settings.capPercent/100));
-        root.querySelector('#pcExample').innerHTML=gross<Number(data.get('min_order') || 0)?'<p>Менше мінімальної суми.</p>':
-            pair(categories[data.get('category')],cost(gross))+pair(data.get('code')?.toUpperCase() || 'Знижка','−'+cost(saving))+
-            '<h3>'+pair('До оплати',cost(gross-saving))+'</h3>'+(requested>saving?'<p>Знижку обмежено до '+settings.capPercent+'%.</p>':'');
+        const gross = parseHundredths(data.get('sample'));
+        if (!gross) {
+            root.querySelector('#pcExample').textContent = 'Введіть приклад суми, наприклад 101 або 101,50.';
+            return;
+        }
+        const cap = settings.capPercent;
+        // The server repeats this: an exact percent rounds the sum to pay once, half a kopeck up.
+        const exact = percent && settings.exactDiscounts;
+        const applied = exact ? Math.min(units, cap*100) : units;
+        const requested = percent ? Math.round(gross*units/1000000)*100 : units;
+        const saving = exact ? gross-Number((BigInt(gross)*BigInt(10000-applied)+5000n)/10000n)
+            : Math.min(requested, Math.floor(gross*cap/10000)*100);
+        const capped = exact ? units>applied : requested>saving;
+        root.querySelector('#pcExample').innerHTML=gross<Number(data.get('min_order') || 0)*100?'<p>Менше мінімальної суми.</p>':
+            pair(categories[data.get('category')],cost(gross/100))+pair(data.get('code')?.toUpperCase() || 'Знижка',(saving?'−':'')+cost(saving/100))+
+            '<h3>'+pair('До оплати',cost((gross-saving)/100))+'</h3>'+(capped?'<p>Знижку обмежено до '+cap+'%.</p>':'');
     }
     async function detail(item) {
         const result=await request('promos/'+item.id+'/report');
@@ -4389,6 +4422,12 @@ async function openPromoDirectory(root) {
                 await request('discounts/'+current.id,'PUT',{is_active:!current.is_active});
                 return list();
             }
+            case 'exact': {
+                const enabled=!settings.exactDiscounts;
+                if (!await confirmModal(enabled?'Рахувати відсоток нових знижок до копійки?':'Повернути округлення нових знижок до гривні?')) return;
+                await request('promos/exact','PUT',{enabled});
+                return list();
+            }
             default:return list();
             }
         });
@@ -4401,7 +4440,8 @@ async function openPromoDirectory(root) {
             if (f.id==='pcCap') await request('promos/cap','PUT',{capPercent:Number(form.cap)});
             else {
                 delete form.sample;
-                for (const key of ['value','min_order','max_uses','per_customer']) form[key]=form[key]?Number(form[key]):null;
+                form.value=parseHundredths(form.value)/100;
+                for (const key of ['min_order','max_uses','per_customer']) form[key]=form[key]?Number(form[key]):null;
                 form.min_order ||= 0;
                 form.valid_from ||= null;
                 form.valid_until ||= null;

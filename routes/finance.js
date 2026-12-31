@@ -12,7 +12,7 @@ const { createLogger } = require('../utils/logger');
 const { requireAction } = require('../middleware/auth');
 const { publish } = require('../services/eventBus');
 const { getSalaryReport } = require('../services/payroll');
-const { normalizeFinanceTransactionAmount } = require('../utils/financeAmounts');
+const { normalizeFinanceTransactionAmount, addUah, averageUahSql, uahText } = require('../utils/financeAmounts');
 const { shiftCalendarDate, kyivCalendarDate, weekStartDate, getTrendPeriods, getForecastPeriod, buildForecastSummary,
     buildHistoricalAverage } = require('../utils/financeReporting');
 const { createFinanceMoneyService, isLocalManualMoneyEnabled,
@@ -23,7 +23,7 @@ const { resolveFinanceQaAccess, createFinanceQaAccount, createFinanceQaCategory 
 const { businessBookingSql } = require('../services/financeQaReadScope');
 const { refreshAnalyticsAfterWrite } = require('../services/analyticsCache');
 const { BOOKING_PAYMENT_TYPE, readMoneySummary, mergeDailyMoney, readShiftCash } = require('../services/financeReceivedMoney');
-const { readDebts, readDebtSummary, recordBookingPayment, reverseBookingPayment } = require('../services/bookingDebtPayments');
+const { readDebts, readDebtSummary, recordBookingPayment, reverseBookingPayment, exactSql, collectedSql } = require('../services/bookingDebtPayments');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { classifyLegacyManualSalaryFinance } = require('../services/payrollSettlement');
 const {
@@ -110,7 +110,7 @@ function financeTransactionPayload(r = {}) {
         categoryName: r.category_name,
         categoryIcon: r.category_icon,
         categoryColor: r.category_color,
-        amount: r.amount,
+        amount: r.amount == null ? r.amount : Number(r.amount),
         description: r.description,
         date: r.date,
         paymentMethod: r.payment_method,
@@ -548,14 +548,14 @@ router.post('/transactions', async (req, res) => {
             publish('finance.income', {
                 transactionId: r.id,
                 businessContext: r.business_context,
-                amount: r.amount,
+                amount: r.amount == null ? r.amount : Number(r.amount),
                 description: r.description || '',
                 category: ''
             }, `finance.income:${r.business_context}:${r.id}`).catch(e => log.warn('eventBus publish income:', e.message));
         }
 
         res.status(201).json({
-            id: r.id, type: r.type, categoryId: r.category_id, amount: r.amount,
+            id: r.id, type: r.type, categoryId: r.category_id, amount: r.amount == null ? r.amount : Number(r.amount),
             description: r.description, date: r.date, paymentMethod: r.payment_method,
             accountId: r.account_id, accountName: r.account_name, source: r.source || 'manual',
             recognitionDate: r.recognition_date || null,
@@ -731,7 +731,7 @@ router.get('/dashboard', async (req, res) => {
         // Income by category
         const incomeByCategory = await pool.query(`
             SELECT COALESCE(fc.name, 'Без категорії') AS name, fc.icon, fc.color,
-                COALESCE(SUM(ft.amount), 0)::int AS total
+                COALESCE(SUM(ft.amount), 0)::float8 AS total
             FROM finance_transactions ft
             LEFT JOIN finance_categories fc ON ft.category_id = fc.id AND ${businessScopeSql('fc', '$3')}
             WHERE ft.type = 'income'
@@ -786,12 +786,12 @@ router.get('/dashboard', async (req, res) => {
                 planned: money.planned,
                 plannedCount: money.plannedCount,
                 expense: t.total_expense,
-                profit: money.held - t.total_expense,
+                profit: addUah(money.held, -t.total_expense),
                 incomeCount: money.heldCount,
                 expenseCount: t.expense_count
             },
             bookingRevenue: {
-                revenue: money.bookingsHeld + money.planned,
+                revenue: addUah(money.bookingsHeld, money.planned),
                 count: money.bookingsHeldCount + money.plannedCount
             },
             incomeByCategory: incomeByCategory.rows.map(r => ({
@@ -825,7 +825,7 @@ router.get('/report/monthly', async (req, res) => {
         const result = await pool.query(`
             SELECT
                 EXTRACT(MONTH FROM ${financeRecognitionDateSql('finance_transactions')})::int AS month,
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS income,
+                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::float8 AS income,
                 COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS expense
             FROM finance_transactions
             WHERE EXTRACT(YEAR FROM ${financeRecognitionDateSql('finance_transactions')}) = $1
@@ -847,14 +847,14 @@ router.get('/report/monthly', async (req, res) => {
                 monthName: MONTH_NAMES[m - 1],
                 income,
                 expense,
-                profit: income - expense
+                profit: addUah(income, -expense)
             });
         }
 
         const yearTotals = months.reduce((acc, m) => ({
-            income: acc.income + m.income,
+            income: addUah(acc.income, m.income),
             expense: acc.expense + m.expense,
-            profit: acc.profit + m.profit
+            profit: addUah(acc.profit, m.profit)
         }), { income: 0, expense: 0, profit: 0 });
 
         res.json({ year, months, totals: yearTotals });
@@ -1005,7 +1005,7 @@ router.get('/budget/comparison', async (req, res) => {
         const actuals = await pool.query(`
             SELECT fc.id AS category_id, ft.type,
                 COALESCE(fc.name, 'Без категорії') AS name, fc.icon, fc.color,
-                COALESCE(SUM(ft.amount), 0)::int AS actual_amount,
+                COALESCE(SUM(ft.amount), 0)::float8 AS actual_amount,
                 COUNT(*)::int AS transaction_count
             FROM finance_transactions ft
             LEFT JOIN finance_categories fc ON ft.category_id = fc.id
@@ -1063,7 +1063,7 @@ router.get('/budget/comparison', async (req, res) => {
 
         // Totals by type
         const incomePlanned = comparison.filter(c => c.categoryType === 'income').reduce((s, c) => s + c.planned, 0);
-        const incomeActual = comparison.filter(c => c.categoryType === 'income').reduce((s, c) => s + c.actual, 0);
+        const incomeActual = comparison.filter(c => c.categoryType === 'income').reduce((s, c) => addUah(s, c.actual), 0);
         const expensePlanned = comparison.filter(c => c.categoryType === 'expense').reduce((s, c) => s + c.planned, 0);
         const expenseActual = comparison.filter(c => c.categoryType === 'expense').reduce((s, c) => s + c.actual, 0);
 
@@ -1076,7 +1076,7 @@ router.get('/budget/comparison', async (req, res) => {
                 incomePlanned, incomeActual,
                 expensePlanned, expenseActual,
                 profitPlanned: incomePlanned - expensePlanned,
-                profitActual: incomeActual - expenseActual
+                profitActual: addUah(incomeActual, -expenseActual)
             }
         });
     } catch (err) {
@@ -1139,7 +1139,7 @@ router.get('/export-xlsx', requireFinanceExport, async (req, res) => {
                 id: r.id,
                 type: TRANSACTION_TYPE_LABELS[r.type] || r.type,
                 category: r.category_name || '',
-                amount: r.amount,
+                amount: r.amount == null ? r.amount : Number(r.amount),
                 description: r.description || '',
                 date: r.date,
                 payment: PAYMENT_METHOD_LABELS[r.payment_method] || r.payment_method || '',
@@ -1166,7 +1166,7 @@ router.get('/export-xlsx', requireFinanceExport, async (req, res) => {
 // Quotes keep separators and line breaks inside their cell; the apostrophe stops
 // a spreadsheet from running text as a formula.
 function csvCell(value) {
-    if (typeof value === 'number') return String(value);
+    if (typeof value === 'number') return uahText(value);
     const text = String(value ?? '');
     return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
 }
@@ -1186,7 +1186,7 @@ router.get('/export', requireFinanceExport, async (req, res) => {
         const rows = (await readTransactionsForExport(req.query, businessContext)).map(r => {
             const historicalClassification = financePayrollHistoricalClassification(r);
             return [r.id, TRANSACTION_TYPE_LABELS[r.type] || r.type, r.category_name,
-                r.amount, r.description, r.date,
+                Number(r.amount), r.description, r.date,
                 PAYMENT_METHOD_LABELS[r.payment_method] || r.payment_method,
                 historicalClassification?.classification,
                 historicalClassification?.message,
@@ -1226,7 +1226,7 @@ router.get('/shift/current', async (req, res) => {
                 id: s.id, openedBy: s.opened_by, openedAt: s.opened_at,
                 openingCash: s.opening_cash, notes: s.notes,
                 cashIncome: cash.income, cashExpense: cash.expense,
-                expectedCash: s.opening_cash + cash.income - cash.expense
+                expectedCash: addUah(addUah(s.opening_cash, cash.income), -cash.expense)
             },
             isOpen: true
         });
@@ -1353,25 +1353,36 @@ router.get('/forecast', async (req, res) => {
             to: shiftCalendarDate(period.from, -1), days: 90 };
         // Keep booking value distinct from the legacy recorded payment balance.
         // A paid status remains settled even when older rows lack paid_amount.
-        const outstandingSql = `CASE WHEN payment_status = 'paid' THEN 0
-            ELSE GREATEST(COALESCE(price, 0) - COALESCE(paid_amount, 0), 0) END`;
+        // An integer-only database has no versioned amounts or receipt ledger yet.
+        const { rows: [schema] } = await pool.query(
+            "SELECT to_regclass('finance_booking_payment_receipts') IS NOT NULL AS versioned");
+        const versioned = schema?.versioned === true;
+        const paidSql = versioned
+            ? `CASE WHEN ${exactSql} THEN ${collectedSql} ELSE COALESCE(b.paid_amount,0) END`
+            : 'COALESCE(b.paid_amount,0)';
+        const outstandingSql = `CASE WHEN NOT exact AND payment_status='paid' THEN 0
+            ELSE GREATEST(COALESCE(price, 0) - effective_paid, 0) END`;
 
         const bookings = await pool.query(`
+            WITH scoped AS (
+                SELECT b.date, b.price, b.payment_status, ${versioned ? exactSql : 'FALSE'} AS exact,
+                    ${paidSql} AS effective_paid
+                FROM bookings b WHERE ${businessBookingSql('b')} AND b.date >= $1 AND b.date <= $2
+                    AND b.status = 'confirmed' AND b.linked_to IS NULL
+                    AND COALESCE(b.business_context, ${BUSINESS_SQL_DEFAULT}) = $3
+            )
             SELECT date, COUNT(*)::int AS booking_count,
-                COALESCE(SUM(price), 0)::int AS expected_revenue,
-                COALESCE(SUM(paid_amount), 0)::int AS recorded_paid,
-                COALESCE(SUM(${outstandingSql}), 0)::int AS expected_outstanding,
+                COALESCE(SUM(price), 0) AS expected_revenue,
+                COALESCE(SUM(effective_paid), 0) AS recorded_paid,
+                COALESCE(SUM(${outstandingSql}), 0) AS expected_outstanding,
                 COUNT(*) FILTER (WHERE (${outstandingSql}) > 0)::int AS unpaid_booking_count
-            FROM bookings
-            WHERE ${businessBookingSql()} AND date >= $1 AND date <= $2 AND status = 'confirmed' AND linked_to IS NULL
-              AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3
-            GROUP BY date ORDER BY date
+            FROM scoped GROUP BY date ORDER BY date
         `, [period.from, period.to, businessContext]);
 
         const history = await pool.query(`
             SELECT date,
                 COUNT(*)::int AS booking_count,
-                COALESCE(SUM(price), 0)::int AS expected_revenue
+                COALESCE(SUM(price), 0)::float8 AS expected_revenue
             FROM bookings
             WHERE ${businessBookingSql()} AND date >= $1 AND date <= $2 AND status = 'confirmed' AND linked_to IS NULL
               AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3
@@ -1385,6 +1396,7 @@ router.get('/forecast', async (req, res) => {
             historicalAverage: buildHistoricalAverage(history.rows, historicalPeriod),
             basis: { bookingValue: 'confirmed_primary_booking_price',
                 expectedOutstanding: 'legacy_booking_balance', recordedPaid: 'legacy_booking_paid_amount',
+                netHalfUpV1: 'verified_collection_minor',
                 date: 'booking_date', history: 'calendar_days_including_zero', timeZone: 'Europe/Kyiv' }
         });
     } catch (err) {
@@ -1465,7 +1477,7 @@ router.get('/report/pnl', async (req, res) => {
 
         // Revenue by category
         const income = await pool.query(`
-            SELECT COALESCE(fc.name, 'Без категорії') AS name, fc.icon, COALESCE(SUM(ft.amount), 0)::int AS total
+            SELECT COALESCE(fc.name, 'Без категорії') AS name, fc.icon, COALESCE(SUM(ft.amount), 0)::float8 AS total
             FROM finance_transactions ft
             LEFT JOIN finance_categories fc ON ft.category_id = fc.id AND ${businessScopeSql('fc', '$3')}
             WHERE ft.type = 'income'
@@ -1489,15 +1501,15 @@ router.get('/report/pnl', async (req, res) => {
 
         // Booking revenue (cross-reference)
         const bookingRev = await pool.query(`
-            SELECT COALESCE(SUM(price), 0)::int AS total
+            SELECT COALESCE(SUM(price), 0)::float8 AS total
             FROM bookings WHERE ${businessBookingSql()} AND date >= $1 AND date <= $2
             AND status = 'confirmed' AND linked_to IS NULL
             AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3
         `, [from, to, businessContext]);
 
-        const totalIncome = income.rows.reduce((s, r) => s + r.total, 0);
+        const totalIncome = income.rows.reduce((s, r) => addUah(s, r.total), 0);
         const totalExpenses = expenses.rows.reduce((s, r) => s + r.total, 0);
-        const grossProfit = totalIncome - totalExpenses;
+        const grossProfit = addUah(totalIncome, -totalExpenses);
         const margin = totalIncome > 0 ? Math.round((grossProfit / totalIncome) * 100) : 0;
 
         // Previous period comparison
@@ -1515,7 +1527,7 @@ router.get('/report/pnl', async (req, res) => {
 
         const prevTotals = await pool.query(`
             SELECT
-                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::int AS income,
+                COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0)::float8 AS income,
                 COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)::int AS expense
             FROM finance_transactions
             WHERE ${financeRecognitionDateSql('')} >= $1::date
@@ -1537,7 +1549,7 @@ router.get('/report/pnl', async (req, res) => {
             summary: {
                 totalIncome, totalExpenses, grossProfit, margin,
                 previousIncome: prev.income, previousExpenses: prev.expense,
-                previousProfit: prev.income - prev.expense,
+                previousProfit: addUah(prev.income, -prev.expense),
                 incomeChange: prev.income > 0 ? Math.round(((totalIncome - prev.income) / prev.income) * 100) : 0,
                 expenseChange: prev.expense > 0 ? Math.round(((totalExpenses - prev.expense) / prev.expense) * 100) : 0
             }
@@ -1567,7 +1579,11 @@ router.get('/debts', async (req, res) => {
             debts: rows.map(r => ({
                 bookingId: r.id, date: r.date, time: r.time,
                 label: r.label, programName: r.program_name,
-                price: r.price, paidAmount: Number(r.collected_amount),
+                price: r.price == null ? r.price : Number(r.price), paidAmount: Number(r.collected_amount),
+                // Named only while the parts add up: a price edited later by hand leaves the old parts behind.
+                ...(Number(r.discount_amount) > 0 && addUah(r.price, r.discount_amount) === Number(r.original_price)
+                    ? { originalPrice: Number(r.original_price), discountAmount: Number(r.discount_amount) } : {}),
+                ...(r.exact_amount ? { amountScale: 2 } : {}),
                 debtAmount: Number(r.debt_amount),
                 paymentStatus: r.payment_status,
                 customerId: r.customer_id,
@@ -1653,9 +1669,9 @@ ${financeBookingDateLineHtml(b)}
 <thead><tr><th>№</th><th>Послуга</th><th>Тривалість</th><th>Сума, ₴</th></tr></thead>
 <tbody>
 <tr><td>1</td><td>${_escH(b.program_name || b.label || b.program_code || 'Розважальна програма')}</td>
-<td>${_escH(b.duration || 0)} хв</td><td>${(b.price || 0).toLocaleString('uk-UA')}</td></tr>
+<td>${_escH(b.duration || 0)} хв</td><td>${uahText(b.price, { grouped: true })}</td></tr>
 </tbody>
-<tfoot><tr><td colspan="3" class="total">РАЗОМ:</td><td class="total">${(b.price || 0).toLocaleString('uk-UA')} ₴</td></tr></tfoot>
+<tfoot><tr><td colspan="3" class="total">РАЗОМ:</td><td class="total">${uahText(b.price, { grouped: true })} ₴</td></tr></tfoot>
 </table>
 <p>Роботи виконані в повному обсязі. Замовник претензій до якості та обсягу наданих послуг не має.</p>
 <div class="signatures">
@@ -1711,9 +1727,12 @@ router.get('/advanced-dashboard', async (req, res) => {
         };
         for (const day of trendMoney.daily) {
             const month = monthRow(day.date.slice(0, 7));
-            month.income += day.held;
-            month.received += day.received;
-            if (day.received && day.date >= trend.weeksFrom) weekRow(day.date).inflow += day.received;
+            month.income = addUah(month.income, day.held);
+            month.received = addUah(month.received, day.received);
+            if (day.received && day.date >= trend.weeksFrom) {
+                const week = weekRow(day.date);
+                week.inflow = addUah(week.inflow, day.received);
+            }
         }
         for (const row of trendExpenses.rows) monthRow(row.month).expense += row.expense;
         for (const row of flowExpenses.rows) weekRow(row.date).outflow += row.expense;
@@ -1738,9 +1757,9 @@ router.get('/advanced-dashboard', async (req, res) => {
         const metrics = await pool.query(`
             SELECT
                 (SELECT COALESCE(SUM(amount), 0)::int FROM finance_transactions WHERE type = 'expense' AND ${financeRecognitionDateSql('')} >= $1::date AND ${financeRecognitionDateSql('')} <= $2::date AND ${businessScopeSql('', '$3')}) AS month_expense,
-                (SELECT COALESCE(SUM(price), 0)::int FROM bookings WHERE ${businessBookingSql()} AND date >= $1::text AND date <= $2::text AND status = 'confirmed' AND linked_to IS NULL AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3) AS month_bookings_revenue,
+                (SELECT COALESCE(SUM(price), 0)::float8 FROM bookings WHERE ${businessBookingSql()} AND date >= $1::text AND date <= $2::text AND status = 'confirmed' AND linked_to IS NULL AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3) AS month_bookings_revenue,
                 (SELECT COUNT(*)::int FROM bookings WHERE ${businessBookingSql()} AND date >= $1::text AND date <= $2::text AND status = 'confirmed' AND linked_to IS NULL AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3) AS month_bookings_count,
-                (SELECT COALESCE(AVG(price), 0)::int FROM bookings WHERE ${businessBookingSql()} AND date >= $1::text AND date <= $2::text AND status = 'confirmed' AND linked_to IS NULL AND price > 0 AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3) AS avg_booking_price
+                (SELECT ${averageUahSql('price')} FROM bookings WHERE ${businessBookingSql()} AND date >= $1::text AND date <= $2::text AND status = 'confirmed' AND linked_to IS NULL AND price > 0 AND COALESCE(business_context, ${BUSINESS_SQL_DEFAULT}) = $3) AS avg_booking_price
         `, [range.from, range.to, businessContext]);
 
         // Debt summary
@@ -1751,9 +1770,9 @@ router.get('/advanced-dashboard', async (req, res) => {
         res.json({
             revenueTrend: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
             cashFlow: [...weeks.values()].sort((a, b) => a.week.localeCompare(b.week))
-                .map(r => ({ ...r, netFlow: r.inflow - r.outflow })),
+                .map(r => ({ ...r, netFlow: addUah(r.inflow, -r.outflow) })),
             topExpenses: topExpenses.rows.map(r => ({
-                description: r.description, amount: r.amount,
+                description: r.description, amount: r.amount == null ? r.amount : Number(r.amount),
                 date: r.date, category: r.category_name, icon: r.icon
             })),
             paymentDistribution: monthMoney.receivedMethods.map(r => ({ payment_method: r.method, total: r.total, count: r.count })),
@@ -1762,7 +1781,7 @@ router.get('/advanced-dashboard', async (req, res) => {
                 monthReceived: monthMoney.received,
                 monthPlanned: monthMoney.planned,
                 monthExpense: m.month_expense,
-                monthProfit: monthMoney.held - m.month_expense,
+                monthProfit: addUah(monthMoney.held, -m.month_expense),
                 bookingsRevenue: m.month_bookings_revenue,
                 bookingsCount: m.month_bookings_count,
                 avgBookingPrice: m.avg_booking_price,

@@ -54,6 +54,8 @@ test('a change says what was and what is, in words people read', async () => {
         date: { before: '10 травня', after: '1 червня' }, time: { before: '14:00–16:00', after: '16:30–18:30' },
         sum: { before: '5 000 ₴', after: '12 500 ₴' }
     });
+    const discount = await describeChange(db, trackedSnapshot(booking({ price: 1000 })), trackedSnapshot(booking({ price: '909.90' })));
+    assert.deepEqual(discount, { sum: { before: '1 000 ₴', after: '909,90 ₴' } });
 });
 
 test('only a real change of an ordinary confirmed event is queued, without contacts', async () => {

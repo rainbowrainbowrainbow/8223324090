@@ -2,6 +2,7 @@
 
 const { DEFAULT_BUSINESS_CONTEXT, normalizeBusinessContextList } = require('./businessContext');
 const { confirmedDepositSql } = require('./depositMoneyState');
+const { addUah } = require('../utils/financeAmounts');
 const { businessBookingIdSql, businessBookingSql } = require('./financeQaReadScope');
 
 /*
@@ -113,7 +114,7 @@ async function readReceivedMoney(client, { from, to, scope }) {
 async function readHeldBookings(client, { from, to, scope }) {
     const { rows } = await client.query(`
         SELECT b.date::date::text AS date, b.date::date > ${KYIV_TODAY_SQL} AS planned,
-            COALESCE(SUM(b.price), 0)::bigint AS total, COUNT(*)::int AS count
+            COALESCE(SUM(b.price), 0) AS total, COUNT(*)::int AS count
         FROM bookings b
         WHERE ${businessBookingSql('b')} AND ${contextSql('b.business_context', '$3')}
           AND b.date::date >= $1::date AND b.date::date <= $2::date
@@ -124,15 +125,42 @@ async function readHeldBookings(client, { from, to, scope }) {
     for (const row of rows) {
         const total = Number(row.total);
         if (row.planned) {
-            result.plannedTotal += total;
+            result.plannedTotal = addUah(result.plannedTotal, total);
             result.plannedCount += row.count;
         } else {
-            result.total += total;
+            result.total = addUah(result.total, total);
             result.count += row.count;
             result.daily.push({ date: row.date, total });
         }
     }
     return result;
+}
+
+/**
+ * Today's delivered bookings by the Kyiv clock: `finished` plus `ahead` is today's part of
+ * readHeldBookings. Without a duration an event takes two hours, as in services/scheduler.js;
+ * without a readable time it stays ahead until the day is over.
+ */
+async function readHeldToday(client, { scope }) {
+    const { rows: [today] } = await client.query(`
+        SELECT COALESCE(SUM(price) FILTER (WHERE finished), 0) AS finished_total,
+            COUNT(*) FILTER (WHERE finished)::int AS finished_count,
+            COALESCE(SUM(price) FILTER (WHERE NOT finished), 0) AS ahead_total,
+            COUNT(*) FILTER (WHERE NOT finished)::int AS ahead_count
+        FROM (SELECT b.price, CASE WHEN b.time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]'
+                THEN b.date::date + LEFT(b.time, 5)::time + make_interval(mins => COALESCE(b.duration, 120))
+                    <= NOW() AT TIME ZONE 'Europe/Kyiv' ELSE FALSE END AS finished
+            FROM bookings b
+            WHERE ${businessBookingSql('b')} AND ${contextSql('b.business_context', '$1')}
+              AND b.date::date = ${KYIV_TODAY_SQL}
+              AND b.linked_to IS NULL AND b.status = 'confirmed') held
+    `, [contextsOf(scope)]);
+    return {
+        finishedTotal: Number(today.finished_total),
+        finishedCount: today.finished_count,
+        aheadTotal: Number(today.ahead_total),
+        aheadCount: today.ahead_count
+    };
 }
 
 /**
@@ -166,11 +194,11 @@ async function readMoneySummary(client, period) {
         if (!days.has(date)) days.set(date, { date, held: 0, received: 0 });
         return days.get(date);
     };
-    for (const row of held.daily) day(row.date).held += row.total;
-    for (const row of other.daily) day(row.date).held += row.total;
-    for (const row of received.daily) day(row.date).received += row.total;
+    for (const row of held.daily) day(row.date).held = addUah(day(row.date).held, row.total);
+    for (const row of other.daily) day(row.date).held = addUah(day(row.date).held, row.total);
+    for (const row of received.daily) day(row.date).received = addUah(day(row.date).received, row.total);
     return {
-        held: held.total + other.total,
+        held: addUah(held.total, other.total),
         heldCount: held.count + other.count,
         bookingsHeld: held.total,
         bookingsHeldCount: held.count,
@@ -216,5 +244,5 @@ async function readShiftCash(client, { openedAt, scope }) {
 
 module.exports = {
     BOOKING_PAYMENT_TYPE, bookingValueRowSql, contextsOf, receivedMovementsSql,
-    readHeldBookings, readReceivedMoney, readOtherIncome, readMoneySummary, mergeDailyMoney, readShiftCash
+    readHeldBookings, readHeldToday, readReceivedMoney, readOtherIncome, readMoneySummary, mergeDailyMoney, readShiftCash
 };

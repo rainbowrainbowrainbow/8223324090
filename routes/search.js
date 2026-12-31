@@ -13,6 +13,7 @@ router.use((req, res, next) => installRevenueResponseShaper(
 ));
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
+const { uahText } = require('../utils/financeAmounts');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { searchOwnMessages } = require('../services/globalMessageSearch');
 const { buildTaskVisibilityScope } = require('../services/taskPolicy');
@@ -130,7 +131,7 @@ router.get('/', async (req, res) => {
                     type: 'booking',
                     id: r.id,
                     title: `${r.label || r.program_name} - ${r.id}`,
-                    subtitle: `${r.date} ${r.time} | ${r.status === 'confirmed' ? 'Підтв.' : 'Попер.'} | ${r.price || 0} грн`,
+                    subtitle: `${r.date} ${r.time} | ${r.status === 'confirmed' ? 'Підтв.' : 'Попер.'} | ${uahText(r.price)} грн`,
                     date: r.date,
                     status: r.status,
                     href: timelinePath(timelineContext, r.date, r.id),
@@ -151,7 +152,7 @@ router.get('/', async (req, res) => {
                         r.total_bookings ? `${r.total_bookings} бронювань` : null
                     ].filter(Boolean).join(' | '),
                     href: scopedQueryPath(`/customers?open=${encodeURIComponent(r.id)}`, businessContext),
-                    meta: { phone: r.phone, instagram: r.instagram, totalSpent: r.total_spent, lastVisit: r.last_visit, businessContext }
+                    meta: { phone: r.phone, instagram: r.instagram, totalSpent: r.total_spent == null ? r.total_spent : Number(r.total_spent), lastVisit: r.last_visit, businessContext }
                 })),
                 tasks: tasks.rows.map(r => ({
                     type: 'task',

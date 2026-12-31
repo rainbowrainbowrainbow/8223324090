@@ -10852,7 +10852,7 @@ function bookingAgreedPriceNote(program) {
     const current = toBookingMoney(program?.price || 0);
     if (!agreed || agreed.price === current) return '';
     const unit = agreed.perChild ? '/дит' : '';
-    return `Ціна бронювання${unit ? ` ${formatPrice(agreed.price)}${unit}` : ''}, зараз у каталозі ${formatPrice(current)}${unit}`;
+    return `Ціна бронювання${unit ? ` ${formatPrice(agreed.price)}${unit}` : ''}, зараз у каталозі ${formatPrice(current)}`;
 }
 
 function bookingActivityBasePriceValue(program) {

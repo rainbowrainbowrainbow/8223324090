@@ -110,8 +110,12 @@ async function needAndComparison(h, { cards, stock }) {
     const { root, actor, open, shot, pass, one } = h;
     const needs = async () => Number((await one('SELECT COUNT(*) AS n FROM procurement_needs WHERE warehouse_stock_id = $1', [stock.id])).n);
     const page = await open(actor('manager'), '/warehouse', 'desktop');
-    await page.locator('.warehouse-location-card', { hasText: 'Синтетична рецепція' }).click();
-    await page.locator('tbody tr', { hasText: 'Капці одноразові' }).getByRole('button', { name: 'Треба купити' }).click();
+    await page.locator('.wh-sites > summary').click();
+    await page.locator('.wh-site-select', { hasText: 'Синтетична рецепція' }).click();
+    const row = page.locator('#stockTableBody tr', { hasText: 'Капці одноразові' });
+    await row.locator('summary', { hasText: 'Ще дії' }).click();
+    await shot(page, '23-stock-more');
+    await row.getByRole('button', { name: 'Треба купити' }).click();
     await page.locator('#nf-facts', { hasText: 'На складі 12 пар' }).waitFor();
     assert.equal(await page.locator('#nf-quantity').inputValue(), '38', 'the count that lacks is offered');
     await page.locator('#nf-quantity').fill('0');
@@ -223,13 +227,25 @@ async function needAndComparison(h, { cards, stock }) {
     return id;
 }
 
-/** Every size, both themes: the list, the need with the comparison, both forms, a purchase that waits for a decision. */
+/** The compact stock list: a table or cards by the room there is, a purchase begins under «Ще дії». */
+async function stockList(view, { fits, shot }, name) {
+    await view.locator('[data-page-tab="stock"]').click();
+    const item = view.locator('#stockTableBody tr:visible, #stockCards .wh-card:visible', { hasText: 'Капці одноразові' });
+    await item.locator('summary', { hasText: 'Ще дії' }).click();
+    await item.getByRole('button', { name: 'Треба купити' }).scrollIntoViewIfNeeded();
+    await fits(view, '#stockTab', name + ' stock');
+    await shot(view, `29-stock-${name}`);
+    await view.locator('[data-page-tab="procurement"]').click();
+}
+
+/** Every size, both themes: the stock, the list, the need with the comparison, both forms, a purchase that waits for a decision. */
 async function everySize(h, { cards, needId, purchaseId }) {
     const { root, open, shot, fits, pass } = h;
     for (const size of ['small', 'phone', 'landscape', 'tablet', 'desktop', 'wide']) {
         await Promise.all((size === 'phone' || size === 'wide' ? [false, true] : [size === 'small']).map(async dark => {
             const view = await open(root, '/warehouse#procurement', size, { dark });
             const name = `${size}${dark ? '-dark' : ''}`;
+            await stockList(view, h, name);
             await view.locator('.need-row').first().waitFor();
             await fits(view, '#procurementTab', name + ' purchases');
             await shot(view, `30-needs-${name}`);

@@ -186,6 +186,7 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         assert.equal((await card(waiter, slippersMessage)).label, 'Прийнято');
     });
 
+    let dangerous;
     await t.test('«розетка»: danger goes to a person at once, without advice how to repair', async () => {
         const events = [];
         const socket = new WebSocket(origin.replace(/^http/, 'ws') + '/ws');
@@ -214,7 +215,8 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         for (const text of [repairs[0].description, noun(ready.reports)]) assert.doesNotMatch(text, /вимкніть|викрут|зніміть|замініть|відкрутіть|розберіть|самостійно відремонт/i);
         const mine = await api(technician, 'GET', `/api/tasks/${repairs[0].id}`);
         assert.equal(mine.status, 200, 'the technician has it among the ordinary tasks');
-        await until(async () => (await db.query("SELECT 1 FROM chat_personal_cards WHERE kind = 'agent_work' AND user_id = $1 AND delivered_at IS NOT NULL", [director.id])).rowCount, 'the personal message about the danger, at any hour');
+        dangerous = `report:${delegation.id}:`;
+        await until(async () => (await db.query("SELECT 1 FROM chat_personal_cards WHERE kind = 'agent_work' AND user_id = $1 AND delivered_at IS NOT NULL AND starts_with(subject_key, $2)", [director.id, dangerous])).rowCount, 'the personal message about the danger, at any hour');
         await until(() => events.some(event => event.type === 'chat:card-changed' && Number(event.payload.messageId) === message.id), 'open pages hear that the state has changed');
         assert.ok(!noun(events).includes('Розетка') && !noun(events).includes('Великий зал'), 'a live event carries only numbers');
 
@@ -236,7 +238,8 @@ test('AI agents in the running app', { skip: !enabled }, async t => {
         assert.ok(rows.length >= 1);
         for (const row of rows) assert.equal(row.content, 'Агент чекає на вас');
         if (!inWorkingHours(Date.now())) assert.ok(rows.every(row => row.subject_key.startsWith('report:')), 'at night only the danger is sent');
-        const risky = rows.find(row => row.subject_key.startsWith('report:'));
+        // By day the ordinary works around it have their cards too.
+        const risky = rows.find(row => row.subject_key.startsWith(dangerous));
         const shown = (await api(director, 'GET', '/api/chat-personal/cards?ids=' + risky.id)).data.cards[0];
         assert.deepEqual([shown.state, shown.agentName, shown.risk], ['open', 'Експлуатація', true]);
         for (const person of [waiter, technician]) assert.deepEqual((await api(person, 'GET', '/api/chat-personal/cards?ids=' + risky.id)).data.cards, [], person.role);

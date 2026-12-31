@@ -976,7 +976,7 @@ function closeMovementModal() {
     document.getElementById('movementModal').style.display = 'none';
 }
 
-/** 🛒 on a stock row: a need with the count that lacks. The supplier and the price are chosen in the need, after a comparison. */
+/** «Треба купити» in the stock list: a need with the count that lacks. The supplier and the price are chosen in the need, after a comparison. */
 function openNeedFromStockItem(itemId) {
     const item = allItems.find(entry => entry.id === itemId);
     if (!item) return;

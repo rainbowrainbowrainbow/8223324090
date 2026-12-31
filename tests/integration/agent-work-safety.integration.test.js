@@ -116,6 +116,8 @@ test('signals and the review of agents', { skip: !enabled }, async t => {
     });
 
     await t.test('the card: danger at any hour, the rest in working hours, once, to directors only', async () => {
+        // Run by day, the works above have already told everything at the real hour. The hours below are set by hand.
+        await db.query("DELETE FROM chat_personal_cards WHERE kind = 'agent_safety'");
         const key = (agent, kind) => `signal:${agent.id}:${kind}:${today}`;
         const danger = [key(found.foreign, 'foreign_record'), key(found.words, 'private_words')].flatMap(forDirectors);
         const rest = [key(found.tries, 'tries'), key(found.after, 'after_stop')].flatMap(forDirectors);

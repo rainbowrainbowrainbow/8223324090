@@ -56,7 +56,7 @@ adds the next one with a link to it. A price has a day of the check and a source
 
 - One open need per item (without a stock row: per name, unit, category and place): the next report of the same shortage joins it. The count to buy is not added up; the last counted rest, the earliest day
   and «терміново» are taken over, and every report stays in the list with its author.
-- Sources: by hand, a stock row (🛒), a chat message (only its number is stored; the text is read from the chat for those who may read it), an agent.
+- Sources: by hand, a stock row («Ще дії», «Треба купити»), a chat message (only its number is stored; the text is read from the chat for those who may read it), an agent.
 - The warehouse facts are counted at every opening: on the shelf by the records, on the way (only orders that have a day and arrive in time; an
   order whose day has passed is shown as overdue and is not counted), given out in 7 days, «бракує» = minimum − shelf − on the way. A counted
   rest that differs from the records is a warning: count first, then order.

@@ -47,6 +47,8 @@ async function openHarness() {
     const shot = (page, name) => page.screenshot({ path: path.join(OUTPUT, `${name}${ENGINE === 'chromium' ? '' : '-' + ENGINE}.png`) });
     /** Nothing leaves the screen sideways, and a finger can hit every control of `area`. */
     const fits = async (page, area, name) => {
+        // Every page of CRM slides in from the left for a moment (css/layout.css, ptSlideInRight): measured when it stands still.
+        await page.waitForFunction(() => document.getAnimations().every(item => item.playState !== 'running' || item.effect.getComputedTiming().iterations === Infinity));
         const wide = await page.locator(area).evaluateAll(boxes => boxes.flatMap(box => [box, ...box.querySelectorAll('*')]).filter(item => {
             const size = item.getBoundingClientRect();
             return size.width && (size.right > document.documentElement.clientWidth + 1 || size.left < -1);

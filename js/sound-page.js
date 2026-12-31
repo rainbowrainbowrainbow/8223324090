@@ -286,7 +286,7 @@
         if (!container) return;
 
         if (!_announcements.length) {
-            container.innerHTML = '<div class="sound-empty"><div class="sound-empty-icon">📢</div><p>Оголошень немає</p><p class="sound-empty-sub">Створіть перше оголошення</p></div>';
+            container.innerHTML = '<div class="sound-empty"><div class="sound-empty-icon">📢</div><p>Оголошень немає</p><p class="sound-empty-sub" data-telegram-work-only>Створіть перше оголошення</p></div>';
             return;
         }
 

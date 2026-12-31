@@ -1332,3 +1332,26 @@ check('owner directory paginates more than 200 authorized confirmed participants
         assert.equal((await bot('/owners?businessContext=event_genix&cursor='+cursor,undefined,peerTelegram)).status,400);
     }
 });
+
+check('switching the bot off closes the deliveries that wait and keeps the finished ones', async () => {
+    const { closeWaitingDeliveries } = require('../../services/telegramCrmNotifications');
+    const { emitTaskCreatedNotificationOutboxEvent } = require('../../services/notificationOutbox');
+    const { rows: [task] } = await pool.query(`INSERT INTO tasks(title,status,owner_user_id,assigned_to,created_by,date,business_context)
+        VALUES('Disposable switched-off task','todo',$1,$2,$2,CURRENT_DATE,'event_genix') RETURNING *`, [peer.id, peer.username]);
+    const state = async () => (await pool.query('SELECT status, reason FROM telegram_crm_delivery_outbox WHERE task_id=$1', [task.id])).rows;
+    assert.deepEqual(await state(), [{ status: 'pending', reason: null }]);
+    const finished = async () => (await pool.query(`SELECT id, status, reason FROM telegram_crm_delivery_outbox
+        WHERE status NOT IN ('pending','retry') AND reason IS DISTINCT FROM 'telegram_off' ORDER BY id`)).rows;
+    const before = await finished();
+    assert.ok(await closeWaitingDeliveries(pool) >= 1);
+    assert.deepEqual(await state(), [{ status: 'cancelled', reason: 'telegram_off' }]);
+    assert.deepEqual(await finished(), before);
+    assert.equal(await closeWaitingDeliveries(pool), 0);
+    const switchValue = process.env.TELEGRAM_WORK;
+    delete process.env.TELEGRAM_WORK;
+    try {
+        const result = await emitTaskCreatedNotificationOutboxEvent(task, { pool, hermesOutboxEnabled: true });
+        assert.equal(result.reason, 'telegram_off');
+    } finally { process.env.TELEGRAM_WORK = switchValue; }
+    assert.equal((await pool.query('SELECT 1 FROM notification_outbox WHERE task_id=$1', [task.id])).rowCount, 0);
+});

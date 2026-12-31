@@ -33,6 +33,8 @@ const { apiVersionRewrite } = require('./middleware/apiVersioning');
 const { staticDocGuard, landingNotFound } = require('./middleware/staticDocGuard');
 const { APP_VERSION, createVersionedHtml } = require('./middleware/versionedHtml');
 const { ensureWebhook, getConfiguredChatId, TELEGRAM_BOT_TOKEN, TELEGRAM_DEFAULT_CHAT_ID, drainTelegramRequests, getInFlightCount, processRetryQueue } = require('./services/telegram');
+const { isTelegramWorkOn } = require('./services/telegramWork');
+const { closeWaitingDeliveries } = require('./services/telegramCrmNotifications');
 const { ensureReportBotWebhook, REPORT_BOT_TOKEN } = require('./services/report-bot');
 const { buildDesignBlobFallbackHandler } = require('./services/designStorage');
 const { buildProfileAvatarBlobFallbackHandler } = require('./services/profileAvatarStorage');
@@ -975,6 +977,9 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkExpiredChatMessages', checkExpiredChatMessages, { dedup: null }), 60000));
         // v19.15: Telegram notification retry queue (every 30s)
         schedulerIntervals.push(setInterval(() => processRetryQueue().catch(err => log.error('Retry queue error', err)), 30000));
+        if (!isTelegramWorkOn()) {
+            schedulerIntervals.push(setInterval(guardScheduler('closeWaitingDeliveries', () => closeWaitingDeliveries(pool), { dedup: null }), 60000));
+        }
         // v22.18: Auto review requests (hourly) + Team pulse reminder (daily) + Auto ordering (hourly)
         schedulerIntervals.push(setInterval(guardScheduler('checkAutoReviewRequests', checkAutoReviewRequests, { dedup: 'hourly' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkTeamPulseReminder', checkTeamPulseReminder, { dedup: 'daily' }), 60000));

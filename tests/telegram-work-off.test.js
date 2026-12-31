@@ -190,6 +190,21 @@ test('queues: a Guardian alert is closed at once, an external worker gets nothin
     assert.equal(writes().length, 0);
 });
 
+test('queues: a new task leaves nothing waiting, old rows are not offered', async () => {
+    const outbox = require('../services/notificationOutbox');
+    const task = { id: 5, owner_user_id: 7, title: 'Synthetic', status: 'todo' };
+    assert.deepEqual(await outbox.emitTaskCreatedNotificationOutboxEvent(task, { hermesOutboxEnabled: true }),
+        { created: false, reason: 'telegram_off' });
+    for (const status of [undefined, 'pending', 'failed']) {
+        assert.deepEqual((await outbox.listNotificationOutboxEvents({ status })).events, []);
+    }
+    assert.equal(sql.length, 0);
+    const { closeWaitingDeliveries } = require('../services/telegramCrmNotifications');
+    await closeWaitingDeliveries(pool);
+    assert.match(sql[0].query, /status='cancelled', reason='telegram_off'.*WHERE status IN \('pending', 'retry'\)/);
+    assert.match(read('server.js'), /if \(!isTelegramWorkOn\(\)\) \{\s*schedulerIntervals\.push\(setInterval\(guardScheduler\('closeWaitingDeliveries'/);
+});
+
 test('schedule: nothing is stored as sent when it was not', async () => {
     assert.equal(await require('../services/training').sendWeeklyTrainingPrompts(), 0);
     assert.deepEqual(await require('../services/graduationOpsAutomation').dispatchDuePrintReminders(), { sent: 0, blocked: 0 });

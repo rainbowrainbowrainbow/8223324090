@@ -563,6 +563,10 @@ async function listNotificationOutboxEvents(filters = {}, options = {}) {
     }
 
     const cursor = normalizeCursor(filters.cursor);
+    // Rows from before the switch stay in the table, but nobody is asked to deliver them.
+    if (!isTelegramWorkOn() && (status === 'pending' || status === 'failed')) {
+        return { events: [], pagination: { limit, hasMore: false, nextCursor: null } };
+    }
     const whereParts = ['status = $1'];
     const params = [status];
 
@@ -954,6 +958,8 @@ async function createNotificationOutboxEvent(input = {}, options = {}) {
 }
 
 async function emitTaskCreatedNotificationOutboxEvent(task = {}, options = {}) {
+    // The only reader of this queue writes to Telegram: a row made now would wait forever.
+    if (!isTelegramWorkOn()) return { created: false, reason: 'telegram_off' };
     const ownerUserId = normalizeOwnerUserId(task);
     if (!ownerUserId) {
         return { created: false, reason: 'no_owner_user_id' };

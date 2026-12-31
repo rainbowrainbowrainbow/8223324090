@@ -6,7 +6,7 @@
 
 const assert = require('node:assert/strict');
 const { until } = require('../helpers/suppliers-fixture');
-const { orderAndReceipt, serviceDone, waitingPurchase } = require('./procurement-order-scenario');
+const { crmChat, orderAndReceipt, serviceDone, waitingPurchase } = require('./procurement-order-scenario');
 const { openHarness, seedPrototype } = require('./suppliers-actual-app');
 const { getKyivDateStr } = require('../../services/booking');
 const { addDays } = require('../../services/suppliers/compare');
@@ -17,7 +17,7 @@ const words = async locator => (await locator.innerText()).replace(/[\s\u00a0]+/
 /** The other offers of the prototype, the same way as the page sends them. */
 async function seedOffers(h, { cards, stock }) {
     const offer = async (key, body) => {
-        const answer = await h.api(h.actor('manager'), 'POST', `/api/contractors/${cards[key].id}/offers`, {
+        const answer = await h.api(h.actor('admin'), 'POST', `/api/contractors/${cards[key].id}/offers`, {
             stockItemId: stock.id, deliveryPrice: '100', sourceKind: 'price_list', sourceNote: 'Синтетичний прайс', checkedOn: today, ...body
         });
         assert.equal(answer.status, 201, JSON.stringify(answer.data));
@@ -33,7 +33,7 @@ async function seedOffers(h, { cards, stock }) {
 async function pricesInTheCard(h, { cards }) {
     const { root, actor, open, shot, pass, one } = h;
     const count = async () => Number((await one('SELECT COUNT(*) AS n FROM supplier_offers WHERE contractor_id = $1', [cards.care.id])).n);
-    const page = await open(actor('manager'), '/warehouse#contractors/' + cards.care.id, 'desktop');
+    const page = await open(actor('admin'), '/warehouse#contractors/' + cards.care.id, 'desktop');
     const block = page.locator('#supplierOffers');
     await block.locator('text=Цін ще немає').waitFor();
     await page.getByRole('button', { name: '+ Ціна' }).click();
@@ -90,18 +90,20 @@ async function pricesInTheCard(h, { cards }) {
     pass('price: a newer one keeps the earlier one, another tab does not overwrite it');
     await other.context().close();
 
-    const extra = await h.api(actor('manager'), 'POST', `/api/contractors/${cards.care.id}/offers`, { kind: 'goods', title: 'Бахіли сині', category: 'consumable', unit: 'пара', unitPrice: '2', sourceKind: 'call', sourceNote: 'Марта', checkedOn: today });
+    const extra = await h.api(actor('admin'), 'POST', `/api/contractors/${cards.care.id}/offers`, { kind: 'goods', title: 'Бахіли сині', category: 'consumable', unit: 'пара', unitPrice: '2', sourceKind: 'call', sourceNote: 'Марта', checkedOn: today });
     assert.equal(extra.status, 201);
     await page.reload();
     const gone = block.locator('[data-offer]', { hasText: 'Бахіли сині' });
     await gone.getByRole('button', { name: 'Більше не продають' }).click();
     await page.locator('.confirm-overlay .confirm-ok').click();
     await gone.waitFor({ state: 'detached' });
-    const admin = await open(actor('admin'), '/warehouse#contractors/' + cards.care.id, 'phone');
-    await admin.locator('#supplierCard h3', { hasText: 'Лінія догляду' }).waitFor();
-    assert.equal(await admin.locator('#supplierOffers').count(), 0, 'no prices without the money right');
-    pass('price: it leaves the card when it is not sold, an administrator sees no sums');
-    await admin.context().close();
+    // The owner has taken the prices away from the art director, and it stays so till the end of the scenario.
+    await h.hidePrices(actor('art_director'));
+    const noSums = await open(actor('art_director'), '/warehouse#contractors/' + cards.care.id, 'phone');
+    await noSums.locator('#supplierCard h3', { hasText: 'Лінія догляду' }).waitFor();
+    assert.equal(await noSums.locator('#supplierOffers').count(), 0, 'no prices without the right');
+    pass('price: it leaves the card when it is not sold, whoever has no right for prices sees no sums');
+    await noSums.context().close();
     await page.context().close();
 }
 
@@ -109,7 +111,7 @@ async function pricesInTheCard(h, { cards }) {
 async function needAndComparison(h, { cards, stock }) {
     const { root, actor, open, shot, pass, one } = h;
     const needs = async () => Number((await one('SELECT COUNT(*) AS n FROM procurement_needs WHERE warehouse_stock_id = $1', [stock.id])).n);
-    const page = await open(actor('manager'), '/warehouse', 'desktop');
+    const page = await open(actor('admin'), '/warehouse', 'desktop');
     await page.locator('.wh-sites > summary').click();
     await page.locator('.wh-site-select', { hasText: 'Синтетична рецепція' }).click();
     const row = page.locator('#stockTableBody tr', { hasText: 'Капці одноразові' });
@@ -145,26 +147,26 @@ async function needAndComparison(h, { cards, stock }) {
     await page.locator('[data-priority="speed"][aria-pressed="true"]').waitFor();
     pass('need: the shortage is offered, a double press makes one need, the comparison counts the whole price and names reasons');
 
-    // The reception counted the shelf and told an administrator: it is the same shortage.
-    const admin = await open(actor('admin'), '/warehouse#procurement', 'phone');
-    await admin.locator('.need-row', { hasText: 'Капці одноразові' }).waitFor();
-    await admin.getByRole('button', { name: '+ Потреба' }).click();
-    assert.equal(await admin.locator('#nf-budget-field').isVisible(), false, 'no sums without the money right');
-    await admin.locator('#nf-stock input').fill('капці');
-    await admin.locator('#nf-stock .sup-picks button').first().click();
-    await admin.locator('#nf-facts', { hasText: 'кількість не подвоїться' }).waitFor();
-    await admin.locator('#nf-reported').fill('100');
-    await admin.locator('#nf-note').fill('Порахували на рецепції');
-    await admin.locator('#nf-urgent').check();
-    await admin.locator('#needForm [type="submit"]').click();
-    await admin.locator('#needBody', { hasText: 'Порахували 100 пар, а за обліком 12 пар' }).waitFor();
+    // The reception counted the shelf and told the art director: it is the same shortage.
+    const noSums = await open(actor('art_director'), '/warehouse#procurement', 'phone');
+    await noSums.locator('.need-row', { hasText: 'Капці одноразові' }).waitFor();
+    await noSums.getByRole('button', { name: '+ Потреба' }).click();
+    assert.equal(await noSums.locator('#nf-budget-field').isVisible(), false, 'no sums without the money right');
+    await noSums.locator('#nf-stock input').fill('капці');
+    await noSums.locator('#nf-stock .sup-picks button').first().click();
+    await noSums.locator('#nf-facts', { hasText: 'кількість не подвоїться' }).waitFor();
+    await noSums.locator('#nf-reported').fill('100');
+    await noSums.locator('#nf-note').fill('Порахували на рецепції');
+    await noSums.locator('#nf-urgent').check();
+    await noSums.locator('#needForm [type="submit"]').click();
+    await noSums.locator('#needBody', { hasText: 'Порахували 100 пар, а за обліком 12 пар' }).waitFor();
     assert.equal(await needs(), 1);
-    const joined = await words(admin.locator('#needBody'));
+    const joined = await words(noSums.locator('#needBody'));
     assert.ok(joined.includes('Кількість 40 пар'), 'the count is not added up | ' + joined);
     assert.ok(joined.includes('Порахували на рецепції'));
-    assert.ok(!joined.includes('₴'), 'an administrator sees no sums');
-    await shot(admin, '25-need-admin-phone');
-    await admin.context().close();
+    assert.ok(!joined.includes('₴'), 'no sums without the right for prices');
+    await shot(noSums, '25-need-no-sums-phone');
+    await noSums.context().close();
     pass('need: the second report joins the first one, sums stay with those who may see them');
 
     // This tab still shows the need as it was before the report.
@@ -195,12 +197,12 @@ async function needAndComparison(h, { cards, stock }) {
     pass('need: a failure is not an empty comparison, «back» and Escape work');
 
     // A role without purchases asks the server directly.
-    for (const person of [actor('reception'), actor('animator')]) {
+    for (const person of [actor('manager'), actor('reception'), actor('animator')]) {
         for (const [method, route, body] of [['GET', '/api/procurement/needs'], ['GET', `/api/procurement/needs/${id}`], ['POST', '/api/procurement/needs', { stockItemId: stock.id, quantity: 1 }], ['GET', `/api/procurement/needs/${id}/compare`]]) {
             assert.equal((await h.api(person, method, route, body)).status, 403, person.role + ' ' + method + ' ' + route);
         }
     }
-    assert.equal((await h.api(actor('admin'), 'GET', `/api/procurement/needs/${id}/compare`)).status, 403, 'an administrator does not compare prices');
+    assert.equal((await h.api(actor('art_director'), 'GET', `/api/procurement/needs/${id}/compare`)).status, 403, 'nobody compares prices without the right for them');
 
     // A service: nobody has a price, then the price of a call appears.
     await page.getByRole('button', { name: '+ Потреба' }).click();
@@ -273,6 +275,13 @@ async function everySize(h, { cards, needId, purchaseId }) {
             await shot(view, `35-purchase-${name}`);
             await view.locator('#procOrderStep form').first().scrollIntoViewIfNeeded();
             await shot(view, `36-decision-${name}`);
+            await crmChat(h, root, size, { view });
+            for (const [kind, text] of [['dearer', 'вийшла дорожчою'], ['waiting', 'чекає вашого погодження']]) {
+                const card = view.locator('.chat-personal-card', { hasText: text }).last();
+                await card.scrollIntoViewIfNeeded();
+                await fits(view, '.chat-personal-card', name + ' personal card ' + kind);
+                await shot(view, `37-crm-${kind}-${name}`);
+            }
             await view.context().close();
         }));
     }

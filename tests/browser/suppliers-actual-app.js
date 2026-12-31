@@ -75,7 +75,7 @@ async function seedPrototype(h) {
     await db.query('UPDATE contractors SET is_active = false');
     const stock = await addStock({ name: 'Капці одноразові 25–30 см', quantity: 12, min: 50, unit: 'пара', sku: 'SL-01-' + h.suffix });
     const cards = {};
-    const add = async (key, name, body, supplier) => { cards[key] = await addSupplier(name, body, { supplier: { responsibleUserId: actor('manager').id, ...supplier } }); };
+    const add = async (key, name, body, supplier) => { cards[key] = await addSupplier(name, body, { supplier: { responsibleUserId: actor('admin').id, ...supplier } }); };
     await add('care', 'Лінія догляду', { phone: '+380000000201', telegram_username: 'synthetic_care', leadTimeDays: 2, isPreferred: true, orderingNotes: 'Дзвонити до 16:00, склад у вихідні не працює' }, {
         legalName: 'ТОВ «Лінія догляду» (вигадана)', companyCode: '00000201', email: 'care@example.test', website: 'https://example.test/care',
         paymentTerms: 'Після отримання, на рахунок', deliveryTerms: 'Курʼєр до 18:00, до рецепції', returnTerms: '14 днів, якщо не відкрито', minOrderAmount: '500',
@@ -146,10 +146,10 @@ async function run() {
         pass('form: one card after a double press, a twin is named');
 
         // ---- Two people edit one card ----
-        const second = await open(actor('manager'), '/warehouse#contractors/' + cards.textile.id, 'desktop', { dark: true });
+        const second = await open(actor('admin'), '/warehouse#contractors/' + cards.textile.id, 'desktop', { dark: true });
         await second.locator('#supplierCard h3', { hasText: 'Текстиль Плюс' }).waitFor();
-        assert.equal(await second.getByRole('button', { name: 'Підтвердити перевірку' }).count() + await second.getByRole('button', { name: 'Призупинити' }).count(), 0, 'a manager does not vouch');
-        await shot(second, '04-card-dark-manager');
+        assert.equal(await second.getByRole('button', { name: 'Підтвердити перевірку' }).count() + await second.getByRole('button', { name: 'Призупинити' }).count(), 0, 'whoever buys does not vouch');
+        await shot(second, '04-card-dark-buyer');
         await second.locator('[data-card-edit]').click();
         await second.locator('#cf-terms summary').click();
         await second.locator('#cf-payment').fill('Передоплата 50%');
@@ -225,19 +225,38 @@ async function run() {
         await page.getByRole('button', { name: 'Спробувати ще раз' }).click();
         await page.locator('.sup-row').first().waitFor({ state: 'attached' });
         pass('503: the list says it and loads again');
-        const admin = await open(actor('admin'), '/warehouse#contractors/' + cards.care.id, 'desktop');
-        await admin.locator('#supplierCard h3', { hasText: 'Лінія догляду' }).waitFor();
-        const hidden = (await admin.locator('#supplierCard').innerText()).replace(/\u00a0/g, ' ');
-        assert.ok(!hidden.includes('₴'), 'no price without the money right');
-        await admin.locator('[data-card-edit]').click();
-        await admin.locator('#cf-terms summary').click();
-        assert.equal(await admin.locator('#cf-min-amount').isVisible(), false);
-        await admin.locator('#cf-returns').fill('30 днів');
-        await admin.locator('#contractorForm [type="submit"]').click();
-        await admin.locator('#supplierCard', { hasText: '30 днів' }).waitFor();
+        const buyer = await open(actor('admin'), '/warehouse#contractors/' + cards.care.id, 'desktop');
+        await buyer.locator('#supplierCard', { hasText: '29' }).waitFor();
+        assert.ok((await buyer.locator('#supplierCard').innerText()).replace(/\u00a0/g, ' ').includes('29 ₴'), 'an administrator buys, so the prices of a supplier are open');
+        await buyer.context().close();
+        // The owner may take the prices away from one person.
+        await h.hidePrices(actor('art_director'));
+        const noSums = await open(actor('art_director'), '/warehouse#contractors/' + cards.care.id, 'desktop');
+        await noSums.locator('#supplierCard h3', { hasText: 'Лінія догляду' }).waitFor();
+        const hidden = (await noSums.locator('#supplierCard').innerText()).replace(/\u00a0/g, ' ');
+        assert.ok(!hidden.includes('₴'), 'no price without the right for prices');
+        await noSums.locator('[data-card-edit]').click();
+        await noSums.locator('#cf-terms summary').click();
+        assert.equal(await noSums.locator('#cf-min-amount').isVisible(), false);
+        await noSums.locator('#cf-returns').fill('30 днів');
+        await noSums.locator('#contractorForm [type="submit"]').click();
+        await noSums.locator('#supplierCard', { hasText: '30 днів' }).waitFor();
         const kept = await h.card(root, cards.care.id);
         assert.deepEqual([kept.minOrderAmount, kept.companyCode], ['500.00', '00000201'], 'what the person did not see is kept');
-        pass('roles: prices are hidden, saving keeps what is hidden');
+        pass('roles: an administrator sees prices, without the right they are hidden and saving keeps them');
+
+        // ---- A manager has the stock and nothing about purchases, also by an old link ----
+        for (const [route, size] of [['/warehouse', 'desktop'], ['/warehouse#contractors/' + cards.care.id, 'phone'], ['/warehouse#procurement', 'phone']]) {
+            const manager = await open(actor('manager'), route, size);
+            await manager.locator('#stockTab').waitFor();
+            await manager.locator('#stockTableBody tr:visible, #stockCards .wh-card:visible').first().waitFor();
+            for (const tab of ['procurement', 'contractors']) assert.equal(await manager.locator(`[data-page-tab="${tab}"]`).isVisible(), false, tab + ' ' + route);
+            for (const area of ['#procurementTab', '#contractorsTab', '#supplierCard']) assert.equal(await manager.locator(area).isVisible(), false, area + ' ' + route);
+            await shot(manager, `06-manager-${size}${route.includes('#') ? '-' + route.split('#')[1].split('/')[0] : ''}`);
+            await manager.context().close();
+        }
+        assert.equal((await api(actor('manager'), 'GET', '/api/contractors/directory')).status, 403);
+        pass('roles: a manager has no tabs of purchases and suppliers, an old link opens the stock');
 
         // ---- Every size, both themes ----
         for (const size of ['small', 'phone', 'landscape', 'tablet', 'desktop', 'wide']) {

@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const { JSDOM, VirtualConsole } = require('jsdom');
+const { uahText } = require('../utils/financeAmounts');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -321,6 +322,26 @@ test('a day with only a payment is named as received and every chart colour has 
     assert.deepEqual(bookingsLegend, ['Виручка', 'Кількість бронювань']);
 });
 
+test('the overview chart names a day to the kopeck, with both digits', t => {
+    const f = fixture(t, { widgets: true });
+    f.state.analyticsCharts = { ...CHARTS, dailyFinance: [
+        { date: '2026-12-08', income: 88.38, received: 50.5, expense: 0 },
+        { date: '2026-12-09', income: 4320, received: 0.01, expense: 1000 }
+    ] };
+    f.window.renderOverviewWorkspace();
+    const chart = f.el('dailyFinanceChart');
+    const text = node => node.replace(/\s+/g, ' ').trim();
+    const expected = [
+        ['08.12.2026', 'Проведено: 88,38 ₴', 'Отримано: 50,50 ₴', 'Витрати: 0 ₴'],
+        ['09.12.2026', 'Проведено: 4 320 ₴', 'Отримано: 0,01 ₴', 'Витрати: 1 000 ₴']
+    ];
+    [...chart.querySelectorAll('input[type="radio"]')].forEach((day, index) => {
+        day.click();
+        assert.equal(text(day.getAttribute('aria-label')), expected[index].join(', '));
+        assert.deepEqual([...chart.querySelector('.flow-detail').children].map(item => text(item.textContent)), expected[index]);
+    });
+});
+
 test('journal categories do not assume planned bookings have income entries', t => {
     const f = fixture(t);
     const category = f.el('incomeCats').closest('.fin-cat-section');
@@ -374,6 +395,7 @@ const FORMATTERS = [
     ['js/config.js', 'formatPrice', ['normalizePriceAmount'], '₴'],
     ['js/finance-page.js', 'formatMoney', [], '₴'],
     ['js/analytics-page.js', 'fmtMoney', [], '₴'],
+    ['js/reports-page.js', 'formatAmount', [], '₴'],
     ['js/customers-page.js', 'formatMoney', [], '₴'],
     ['js/center-page.js', 'formatPrice', [], '₴'],
     ['js/center-page.js', 'formatCatalogPrice', [], '₴'],
@@ -397,6 +419,12 @@ for (const [file, name, helpers, currency] of FORMATTERS) {
         }
     });
 }
+
+test('the review task of a staff report names its sum the way the page does', () => {
+    const line = read('routes/reports.js').match(/`Сума: .*`/)[0];
+    const text = amount => new Function('report', 'uahText', `return ${line}`)({ amount }, uahText).replace(/\s/g, ' ');
+    assert.deepEqual([4320, 90.9, '100.50', null].map(text), ['Сума: 4 320 грн', 'Сума: 90,90 грн', 'Сума: 100,50 грн', 'Сума: 0 грн']);
+});
 
 test('the briefing and the old statistics fallback add prices, never glue their digits', () => {
     const source = read('js/settings.js');

@@ -488,6 +488,10 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
         const dashboard = await call('GET', reportRoutes[0]);
         assert.equal(dashboard.totals.held, Number(held));
         assert.equal(dashboard.totals.received, Number(received));
+        // The day chart draws numbers only: a sum that arrives as text would read as "no data".
+        const { expense } = await one(`SELECT SUM(amount)::float8 AS expense FROM finance_transactions WHERE type = 'expense' AND date = $1`, [today]);
+        const { dailyFinance: [day] } = await call('GET', `/api/analytics/charts?from=${today}&to=${today}`);
+        assert.deepEqual([day.income, day.received, day.expense], [Number(held), Number(received), expense]);
         const pnl = await call('GET', reportRoutes[3]);
         assert.equal(minor(pnl.summary.totalIncome) % 100, minor(held) % 100, 'the monthly result keeps the kopecks');
         const csv = await call('GET', `/api/finance/export?from=${today}&to=${today}`);

@@ -6,6 +6,7 @@
  */
 
 const { kyivCalendarDate, shiftCalendarDate } = require('../utils/financeReporting');
+const { uahText } = require('../utils/financeAmounts');
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
@@ -609,7 +610,7 @@ async function createReportHandoffTask(report, req) {
         const title = `Перевірити звіт #${reportId}`;
         const description = [
             `Звіт: ${report.description || report.rawData?.reportTableTemplate?.title || report.category || 'табличний звіт'}`,
-            `Сума: ${Number(report.amount || 0).toLocaleString('uk-UA')} грн`,
+            `Сума: ${uahText(report.amount, { grouped: true })} грн`,
             `Статус звіту: ${report.lifecycleStatus === 'closed' ? 'закритий' : 'потребує перевірки'}`,
             `Хто подав: ${report.submittedBy || currentUsername(req)}`,
             report.closedByUsername ? `Закрив: ${report.closedByUsername}` : null,

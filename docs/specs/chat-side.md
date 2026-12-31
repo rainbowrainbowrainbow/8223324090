@@ -24,6 +24,9 @@ No migration, no change of access.
 - Several tabs share one sound: `SoundEngine._claim`, and a browser lock for tabs that get the message in the same moment.
 - A page with the chat holds two live connections, so the server allows ten per person instead of five.
 
+- While the column is closed, shows the widgets or steps aside, the chat keeps its size and is only not seen. Who was at the end
+  comes back to the newest message; who was reading above stays there and has the «Нові» button. Nothing is read meanwhile.
+
 ## Code
 
 - `js/crm-day-panel.js` owns the column; `js/crm-side-chat.js` and `css/crm-side-chat.css` are the chat tab, loaded from 769 px.

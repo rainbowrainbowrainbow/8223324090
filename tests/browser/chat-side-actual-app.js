@@ -26,7 +26,11 @@ async function run() {
     }
     await f.db.query("UPDATE chat_channels SET name = '#Загальний' WHERE id = $1", [f.general.id]);
     await f.addBooking({ date: f.today, time: '14:00', extra: {} });
+    const lastSaid = {};
     const say = async (role, channelId, content) => {
+        // The server asks one person for a pause between messages.
+        await new Promise(resolve => setTimeout(resolve, Math.max(0, (lastSaid[role] || 0) + 700 - Date.now())));
+        lastSaid[role] = Date.now();
         const { status } = await f.api(people[role], 'POST', `/api/chat/channels/${channelId}/messages`, { content });
         assert.equal(status, 201);
     };
@@ -181,6 +185,60 @@ async function run() {
         pass('one message is one sound and one unread, also with two tabs');
     };
 
+    // Messages that come while the chat is out of sight: closed, behind the widgets, or giving way to a booking.
+    const outOfSight = async () => {
+        const booking = async page => { await newBooking(page); await page.locator('.crm-side-chat__frame').waitFor({ state: 'hidden' }); };
+        const ways = [
+            ['closed', 1280, closeColumn, page => page.locator('.crm-side-tab').click()],
+            ['widgets', 1280, page => page.locator('[data-crm-side-tab="widgets"]').click(), page => page.locator('[data-crm-side-tab="chat"]').click()],
+            ['booking', 1024, booking, page => page.locator('#bookingPanel').getByRole('button', { name: /Закрити/ }).first().click()]
+        ];
+        const lines = Array.from({ length: 24 }, (_, index) => `${index + 1}. Справа зі списку`).join('\n');
+        for (const title of ['Список на ранок', 'Список на вечір']) await say('animator', f.general.id, `${title}\n${lines}`);
+        for (const [name, width, hide, back] of ways) {
+            const made = await context(width, 768);
+            const page = await open(made, '/');
+            await page.locator('.crm-side-tab').click();
+            const list = chat(page).locator('#chatMessages');
+            await chat(page).locator('#chatInput:not([disabled])').waitFor();
+            await chat(page).getByText('Список на вечір').first().waitFor();
+            const below = () => list.evaluate(el => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+            const count = () => page.evaluate(() => window.ChatState?.loadState === 'ready' ? window.ChatState.totalUnread : null);
+            await chat(page).locator('#chatInput').click();
+            const wheel = async distance => { await list.hover(); await page.mouse.wheel(0, distance); await still(page); };
+            await wheel(9000); // it opens at the first unread message
+            await until(async () => (await count()) === 0 && (await below()) < 2, name + ': everything is read');
+            const pill = chat(page).locator('.chat-new-messages-pill');
+
+            for (const [part, amount] of [['short', 1], ['several', 4]]) {
+                await hide(page);
+                for (let index = 1; index <= amount; index += 1) await say('waiter', f.general.id, `${name} ${part} ${index}`);
+                await until(async () => (await count()) === amount, `${name} ${part}: not read while out of sight`);
+                await back(page);
+                await page.locator('.crm-side-chat__frame').waitFor();
+                await until(async () => (await below()) < 2, `${name} ${part}: the newest message is in sight`);
+                assert.equal(await pill.isVisible(), false);
+                if (part === 'several') await shot(page, `out-of-sight-${name}`);
+                await chat(page).locator('#chatInput').click();
+                await until(async () => (await count()) === 0, `${name} ${part}: read in the chat`);
+            }
+
+            await wheel(-500);
+            const place = await list.evaluate(el => el.scrollTop);
+            await hide(page);
+            for (const index of [1, 2]) await say('waiter', f.general.id, `${name} above ${index}`);
+            await until(async () => (await count()) === 2, name + ' above: not read');
+            await back(page);
+            await pill.waitFor();
+            assert.match(await pill.textContent(), /Нові \(2\)/);
+            assert.ok(Math.abs(await list.evaluate(el => el.scrollTop) - place) < 2, name + ': the place of the reader is kept');
+            await pill.click();
+            await until(async () => (await count()) === 0, name + ' above: read at the end');
+            await made.close();
+            pass(`${name}: messages that came out of sight are seen on return`);
+        }
+    };
+
     const dark = async () => {
         const made = await context(1280, 800, { dark: true });
         const page = await open(made, '/tasks');
@@ -209,6 +267,7 @@ async function run() {
         await Promise.all([besideBooking(1280, 800), besideBooking(1440, 900), besideBooking(1920, 1080), tablet()]);
         await Promise.all([sections(), dark(), phone()]);
         await numbers();
+        await outOfSight();
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

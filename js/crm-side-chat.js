@@ -123,11 +123,13 @@
         frame.addEventListener('load', onFrameLoad);
         frame.src = chatUrl(true);
         box.append(frame);
+        panel.host.classList.add('keeps-chat');
     }
 
     function dropFrame() {
         frame?.remove();
         frame = null;
+        panel?.host.classList.remove('keeps-chat');
     }
 
     // ── What the chat page tells the column (js/chat-side-mode.js) ──────────

@@ -155,6 +155,11 @@ html.crm-side-docked .crm-day-panel__drawer { box-shadow: none; }
 }
 
 .crm-side-chat__state[hidden] { display: none; }
+
+/* A closed column or the widgets tab: the chat stays laid out, only not seen. Without a size the conversation could not
+   follow its new messages, nor tell whether the person was reading the end. */
+.crm-day-panel.keeps-chat .crm-day-panel__drawer[hidden] { display: flex; visibility: hidden; pointer-events: none; }
+.crm-day-panel.keeps-chat:not(.is-chat) .crm-side-chat { position: absolute; inset: 49px 0 0; display: flex; visibility: hidden; pointer-events: none; }
 .crm-side-chat__state p { margin: 0; }
 
 @media (prefers-reduced-motion: no-preference) {

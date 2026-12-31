@@ -841,6 +841,7 @@
     // Theme «Призма»: SoundEngine/SoundPolicy decide (mapping, priority, dedupe).
     // The chat page only reports what happened and whether the conversation is on screen.
     function _isViewingChannel(channelId) {
+        if (window.ChatSideFrame && !window.ChatSideFrame.isShown()) return false; // the column is closed
         return !!(_currentChannel && String(channelId) === String(_currentChannel.id)
             && document.hasFocus() && document.visibilityState === 'visible');
     }

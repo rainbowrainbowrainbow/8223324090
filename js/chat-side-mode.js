@@ -76,6 +76,7 @@
 
     global.ChatSideFrame = Object.freeze({
         layersWindow,
+        isShown: () => Boolean(column()?.isShown()),
         // The person is in the chat already, or has just opened it.
         wantsFocus: () => doc.hasFocus() || Boolean(column()?.takeFocusWish()),
         signedOut: () => column()?.noteSignedOut()

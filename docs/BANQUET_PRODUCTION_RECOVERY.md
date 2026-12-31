@@ -521,7 +521,7 @@ After apply, run verification in this order:
 Do not store raw production JSON in the repository or chat. Keep evidence
 aggregate-only unless an owner explicitly asks for a bounded operator review.
 
-## Parts lost by the booking form of 0.86.70 and older
+## Parts lost by the booking form of 0.86.74 and older
 
 Until the fix in `services/banquetFormParts.js` a save of a party from the card
 of its programme emptied the menu, guests and tables of its kitchen, and a save

@@ -304,7 +304,7 @@ async function runViewport(chromium, fixture, device) {
         const stickerTabSelected = await page.$eval('.chat-media-panel [role="tab"][aria-selected="true"]', el => el.textContent.trim());
         assert.match(stickerTabSelected, /Стікери/, `${label}: the sticker tab opens first`);
         const tileCount = await page.$$eval('.chat-media-panel .chat-media-tile', els => els.length);
-        assert.ok(tileCount >= 32, `${label}: all 32 stickers are listed (${tileCount})`);
+        assert.equal(tileCount, 38, 'one active version per sticker');
         await shot(page, `${label}-1-stickers`);
 
         // 2. Every target is at least 44x44.
@@ -351,6 +351,7 @@ async function runViewport(chromium, fixture, device) {
         const sticker = state.posts[0];
         assert.equal(sticker.contentType, 'sticker');
         assert.match(sticker.catalogMediaId, /^eg-s-[a-z0-9-]+$/);
+        assert.equal(sticker.catalogMediaId, 'eg-s-gloss-thanks');
         assert.doesNotMatch(JSON.stringify(sticker), /https?:\/\//, `${label}: the sticker request carries no URL`);
         await shot(page, `${label}-3-sent-sticker`);
 

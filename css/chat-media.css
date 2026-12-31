@@ -246,6 +246,11 @@
     object-fit: contain;
 }
 
+.chat-message .chat-media-sticker .chat-sticker-image[src*="/stickers/gloss-"] {
+    width: 96px;
+    height: 96px;
+}
+
 .chat-media-gif .chat-attached-gif {
     width: min(240px, 68vw);
     height: auto;

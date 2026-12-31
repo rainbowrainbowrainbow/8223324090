@@ -63,3 +63,44 @@ test('Railway release helper deploys a pushed clean artifact with manifest and m
     assert.match(ci, /name: omni-browser-\$\{\{ github\.sha \}\}/);
     assert.doesNotMatch(ci, /^\s+paths(?:-ignore)?:/m);
 });
+
+test('runtime workflow probe emits the build decision for real Git snapshots', t => {
+    const { execFileSync } = require('node:child_process');
+    const cwd = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'runtime-inputs-'));
+    t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+    const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+    git('init', '--quiet', '--object-format=sha1');
+    const snapshot = (file, content) => {
+        fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+        fs.writeFileSync(path.join(cwd, file), content);
+        git('add', '--', file);
+        return git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+            'commit-tree', git('write-tree'), '-m', 'fixture');
+    };
+    const probe = (event, head) => {
+        const eventPath = path.join(cwd, 'event.json');
+        fs.writeFileSync(eventPath, JSON.stringify(event));
+        return execFileSync(process.execPath, [path.join(ROOT, 'scripts/runtime-artifact-inputs.js')], {
+            cwd, encoding: 'utf8', env: { ...env, GITHUB_EVENT_PATH: eventPath, GITHUB_SHA: head }
+        }).trim();
+    };
+
+    const before = snapshot('package.json', '{"version":"0.86.70"}');
+    const release = snapshot('package.json', '{"version":"0.86.71"}');
+    const ordinary = snapshot('README.md', 'notes');
+    assert.equal(probe({ before, ref: 'refs/heads/codex/eventgenix-production' }, release), 'build=true');
+    assert.equal(probe({ before: release, pull_request: { base: { sha: before } } }, release), 'build=true');
+    assert.equal(probe({ before: release }, ordinary), 'build=false');
+    for (const base of [undefined, '0'.repeat(40), 'invalid', 'f'.repeat(40)]) {
+        assert.equal(probe({ before: base }, ordinary), 'build=true');
+    }
+    const packaging = snapshot('package.json', '{"version":"0.86.71","main":"server.js"}');
+    assert.equal(probe({ before: ordinary }, packaging), 'build=true');
+    const workflow = snapshot('.github/workflows/runtime-artifact.yml', '# changed workflow');
+    assert.equal(probe({ before: packaging }, workflow), 'build=true');
+    const script = snapshot('scripts/runtime-artifact-inputs.js', '// changed probe');
+    assert.equal(probe({ before: workflow }, script), 'build=true');
+    const malformed = snapshot('package.json', '{');
+    assert.equal(probe({ before: script }, malformed), 'build=true');
+});

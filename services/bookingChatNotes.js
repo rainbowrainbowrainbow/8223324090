@@ -105,15 +105,23 @@ async function eventParts(db, bookingIds) {
     return rows;
 }
 
+/** Which of these parts this person may read. A cancelled record opens only a part that is cancelled itself, never a living one. */
+async function readableParts(db, user, parts) {
+    const ids = cancelled => parts.filter(part => part.cancelled === cancelled).map(part => part.id);
+    const living = await openableEvents(db, user, ids(false));
+    const cancelled = await openableEvents(db, user, ids(true), { cancelledToo: true });
+    return new Set([...living.keys(), ...cancelled.keys()]);
+}
+
 /** The event a booking number belongs to: { id, parts } when its card opens for this person, else null. */
 async function openEvent(db, user, rawId) {
     const id = validBookingId(rawId);
     if (!id) return null;
     const [own] = await openableBookings(db, user, { where: 'b.id = $1', params: [id] });
     if (!own) return null;
-    const parts = await openableEvents(db, user, (await eventParts(db, [id])).map(part => part.id), { cancelledToo: true });
+    const parts = await readableParts(db, user, await eventParts(db, [id]));
     const main = own.linked_to || own.id;
-    return parts.has(main) ? { id: main, parts: [...parts.keys()] } : null;
+    return parts.has(main) ? { id: main, parts: [...parts] } : null;
 }
 
 /** Does an event with this booking open for this person? A cancelled booking has no card: its banquet answers for it. */
@@ -169,8 +177,8 @@ async function listCustomerNotes(db, user, rawCustomerId) {
     const withNotes = new Set(noted.map(row => row.id));
     const wanted = parts.filter(part => withNotes.has(part.id));
     const headings = await openableEvents(db, user, wanted.map(part => part.event_id));
-    const readable = await openableEvents(db, user, wanted.map(part => part.id), { cancelledToo: true });
-    const notes = await loadNotes(db, user, [...readable.keys()]);
+    const readable = await readableParts(db, user, wanted);
+    const notes = await loadNotes(db, user, [...readable]);
     // Two parts of one banquet may both lead to the same cancelled one: it is shown once.
     const home = new Map();
     for (const part of wanted) if (headings.has(part.event_id) && !home.has(part.id)) home.set(part.id, part.event_id);

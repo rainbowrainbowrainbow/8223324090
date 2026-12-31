@@ -7,6 +7,7 @@ const { requireAction, authenticateToken } = require('../middleware/auth');
 const { requireParkRecords } = require('../middleware/businessScopeGuard');
 const { createLogger } = require('../utils/logger');
 const agent = require('../lib/marketing-agent');
+const { publicPost } = require('../lib/content-delivery');
 
 const log = createLogger('MarketingAPI');
 
@@ -47,9 +48,10 @@ router.post('/generate-post', requireAction('marketing.ai.generate'), async (req
 // POST /api/marketing-agent/regenerate/:id
 router.post('/regenerate/:id', requireAction('marketing.ai.generate'), async (req, res) => {
     try {
-        const post = await agent.regeneratePost(parseInt(req.params.id));
+        const post = await agent.regeneratePost(Number(req.params.id), req.body?.revision);
         res.json({ success: true, data: post });
     } catch (err) {
+        if ([404, 409].includes(err.statusCode)) return res.status(err.statusCode).json({ success: false, error: err.message });
         log.error('POST /regenerate error', err);
         res.status(500).json({ success: false, error: err.message });
     }
@@ -58,9 +60,10 @@ router.post('/regenerate/:id', requireAction('marketing.ai.generate'), async (re
 // POST /api/marketing-agent/publish/:id
 router.post('/publish/:id', requireAction('marketing.publish'), async (req, res) => {
     try {
-        const result = await agent.publishPost(parseInt(req.params.id));
-        res.json({ success: true, ...result });
+        const result = await agent.publishPost(Number(req.params.id), req.body?.revision);
+        res.json(result);
     } catch (err) {
+        if ([404, 409].includes(err.statusCode)) return res.status(err.statusCode).json({ success: false, error: err.message });
         log.error('POST /publish error', err);
         res.status(500).json({ success: false, error: err.message });
     }
@@ -70,7 +73,7 @@ router.post('/publish/:id', requireAction('marketing.publish'), async (req, res)
 router.post('/publish-scheduled', requireAction('marketing.publish_scheduled'), async (req, res) => {
     try {
         const results = await agent.publishScheduled();
-        res.json({ success: true, data: results, count: results.length });
+        res.json({ success: results.every(item => item.success), data: results, count: results.length });
     } catch (err) {
         log.error('POST /publish-scheduled error', err);
         res.status(500).json({ success: false, error: err.message });
@@ -98,7 +101,10 @@ router.get('/log', async (req, res) => {
             WHERE ai_generated = true
             ORDER BY updated_at DESC LIMIT 50
         `);
-        res.json({ success: true, data: result.rows });
+        res.json({ success: true, data: result.rows.map(row => {
+            const { platform_post_ids, delivery } = publicPost(row);
+            return { ...row, platform_post_ids, delivery };
+        }) });
     } catch (err) {
         log.error('GET /log error', err);
         res.status(500).json({ success: false, error: err.message });

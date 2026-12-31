@@ -124,27 +124,28 @@
                 <button type="button" class="rpt-filter-btn secondary btn-page-ghost" onclick="ReportsPage.resetFilters()">Скинути</button>
             </div>
 
-            <!-- Summary cards -->
+            <h3 id="reportSummaryPeriod" aria-live="polite">Звіти за вибраний період</h3>
+            <p>Суми поданих звітів за датою створення. Записи з вимкненим хештегом не входять до сум.</p>
             <div class="rpt-summary" id="summaryCards">
                 <div class="rpt-card income">
                     <div class="rpt-card-icon" aria-hidden="true">+</div>
                     <div class="rpt-card-value" id="sumIncome">0 ₴</div>
-                    <div class="rpt-card-label">Доходи сьогодні</div>
+                    <div class="rpt-card-label">Доходи за вибіркою</div>
                 </div>
                 <div class="rpt-card expense">
                     <div class="rpt-card-icon" aria-hidden="true">−</div>
                     <div class="rpt-card-value" id="sumExpense">0 ₴</div>
-                    <div class="rpt-card-label">Витрати сьогодні</div>
+                    <div class="rpt-card-label">Витрати за вибіркою</div>
                 </div>
                 <div class="rpt-card profit">
                     <div class="rpt-card-icon" aria-hidden="true">=</div>
                     <div class="rpt-card-value" id="sumProfit">0 ₴</div>
-                    <div class="rpt-card-label">Прибуток</div>
+                    <div class="rpt-card-label">Різниця за вибіркою</div>
                 </div>
                 <div class="rpt-card pending">
                     <div class="rpt-card-icon" aria-hidden="true">…</div>
                     <div class="rpt-card-value" id="sumPending">0</div>
-                    <div class="rpt-card-label">Очікують</div>
+                    <div class="rpt-card-label">Нові активні звіти</div>
                 </div>
             </div>
 
@@ -155,7 +156,7 @@
                         <p class="rpt-template-eyebrow">Таблиця як в Excel</p>
                         <h3 id="reportTemplateTitle">Шаблони таблиць звітів</h3>
                         <p>
-                            Обери стандартний формат, заповни таблицю як у Excel, експортуй CSV або створи запис звіту.
+                            CSV та XLSX цієї таблиці містять рядки відкритого документа. Фільтри реєстру діють окремо.
                             Завантажений JSON-шаблон може мати власні колонки, рядки й підказку для оператора.
                         </p>
                     </div>
@@ -219,7 +220,7 @@
                 </div>
             </section>
 
-            <!-- Hashtag dashboard cards -->
+            <h3>Керування хештегами · усі періоди й автори майданчика</h3>
             <div class="rpt-hashtag-dashboard" id="hashtagDashboard"></div>
 
             <!-- On-duty accountants -->

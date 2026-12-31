@@ -62,16 +62,14 @@ function fakeDatabase(seed) {
                 }
                 return { rows: [{ ...customer }] };
             }
-            if (/FROM lead_customer_links lcl\s+JOIN customers c/.test(sql)) {
+            if (/WITH candidates AS/.test(sql)) {
                 const [leadId, business] = params;
-                const link = state.links.filter(l => l.lead_id === leadId && l.business_context === business)
-                    .sort((a, b) => b.seq - a.seq)[0];
-                const customer = link && state.customers.find(c => c.id === link.customer_id && ctx(c) === business);
-                return { rows: customer ? [{ ...customer }] : [] };
+                return { rows: state.customers.filter(c => ctx(c) === business && !c.archived_at &&
+                    (c.lead_id === leadId || state.links.some(l => l.lead_id === leadId &&
+                        l.business_context === business && l.customer_id === c.id))).map(c => ({ id: c.id, linked: true })) };
             }
-            if (/FROM customers\s+WHERE lead_id = \$1/.test(sql)) {
-                const [leadId, business] = params;
-                return { rows: state.customers.filter(c => c.lead_id === leadId && ctx(c) === business).map(c => ({ ...c })) };
+            if (/SELECT \* FROM customers WHERE id/.test(sql)) {
+                return { rows: state.customers.filter(c => c.id === params[0] && ctx(c) === params[1] && !c.archived_at) };
             }
             throw new Error('Unexpected query: ' + sql.slice(0, 80));
         }
@@ -94,6 +92,7 @@ function fakeDatabase(seed) {
 function loadJunction() {
     const logs = [];
     const context = vm.createContext({
+        leadCustomerChoices: require('../services/leadBookingWrite').leadCustomerChoices,
         DEFAULT_BUSINESS_CONTEXT: 'event_genix',
         normalizeBusinessContext: value => String(value || '').trim() || null,
         normalizeCustomerSource: value => String(value || 'unknown'),
@@ -103,7 +102,7 @@ function loadJunction() {
         JSON, Number, String, parseInt
     });
     vm.runInContext(block(leadsRoute, 'async function linkLeadCustomer(', 'function customerMatchesBusinessContext(')
-        + block(leadsRoute, 'async function findDurablyLinkedCustomerForLead(', 'async function ensureDealCustomerForLead('), context);
+        + block(leadsRoute, 'function customerMatchesBusinessContext(', 'async function ensureDealCustomerForLead('), context);
     return { context, logs };
 }
 
@@ -202,4 +201,36 @@ test('every linking path writes link and lead_id through one transaction client'
 test('customer list and card read leads from lead_customer_links (X-04/X-05)', () => {
     assert.match(customersRoute, /leadPipelineStage: row\.pipeline_stage/);
     assert.match(customersRoute, /FROM lead_customer_links/);
+});
+
+test('booking sync skips a different customer after the deal card has been resolved', async () => {
+    const { context } = loadJunction();
+    const db = fakeDatabase(seed());
+    const before = structuredClone(db.state());
+    const result = await db.transaction(q => context.syncLeadBookingCustomer(q, db.state().leads[0],
+        'event_genix', { expectedCustomerId: 2 }));
+    assert.equal(result, null);
+    assert.deepEqual(db.state(), before);
+});
+
+test('two leads share one customer through history even after booking references are removed', async () => {
+    const { context } = loadJunction();
+    const data = seed();
+    data.bookings[1].customer_id = 1;
+    const db = fakeDatabase(data);
+    for (const lead of data.leads.slice(0, 2)) {
+        await db.transaction(q => context.syncLeadBookingCustomer(q, lead, 'event_genix', { userId: 7 }));
+    }
+    const second = { ...data.leads[1], booking_id: null };
+    const read = () => context.findDurablyLinkedCustomerForLead(db.queryable, second, 'event_genix');
+    assert.equal(db.state().customers[0].lead_id, 10);
+    assert.deepEqual(db.state().links.map(row => [row.lead_id, row.customer_id]), [[10, 1], [11, 1]]);
+    assert.equal((await read()).id, 1);
+    await context.linkLeadCustomer(db.queryable, { leadId: 11, customerId: 2, linkType: 'operator_link' });
+    const snapshot = structuredClone(db.state());
+    assert.equal(await read(), null);
+    const result = await context.resolveDealCard(db.queryable, second, 'event_genix');
+    assert.equal(result.mode, 'choice_required');
+    assert.deepEqual(result.choices.map(row => row.id), [1, 2]);
+    assert.deepEqual(db.state(), snapshot);
 });

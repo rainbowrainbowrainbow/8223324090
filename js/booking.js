@@ -14397,6 +14397,10 @@ function buildBookingObject(formData, program) {
         obj.leadRequestId = leadSession.leadRequestId;
         obj.additionalFor = leadSession.additionalFor;
         obj.leadCustomerChoice = obj.customerId ? 'existing' : (obj.customer ? 'new' : leadSession.leadCustomerChoice);
+        if (obj.customerId === leadSession.customerId && leadSession.choices?.length > 1) {
+            const linked = leadSession.choices.filter(c => c.linked);
+            if (linked.length) obj.confirmedLinkedIds = linked.map(c => c.id);
+        }
     } else if (!AppState.editingBookingId) {
         // X-03: the drawer's lead choice (link the open lead or create one).
         const leadLink = bookingLeadLinkPayload();

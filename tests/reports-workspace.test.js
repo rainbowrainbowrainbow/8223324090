@@ -130,7 +130,7 @@ async function setupReportsDom(setupOptions = {}) {
                 ]
             });
         }
-        if (target.startsWith('/api/reports/summary')) return jsonResponse(setupOptions.summary ?? { today: { income: 0, expense: 0, newReports: 0 }, statuses: { new: 0 } });
+        if (target.startsWith('/api/reports/summary')) return jsonResponse(setupOptions.summary ?? { totals: { income: 0, expense: 0 }, today: { income: 0, expense: 0, newReports: 0 }, statuses: { new: 0 } });
         if (target.startsWith('/api/reports/accountants')) return jsonResponse([]);
         if (target.startsWith('/api/reports/hashtags')) {
             return jsonResponse([
@@ -221,11 +221,11 @@ async function setupReportsDom(setupOptions = {}) {
     return { window, requests };
 }
 
-test('reports preserve zero pending today when the selected period has older pending items', async () => {
-    const { window } = await setupReportsDom({ summary: { today: { newReports: 0, income: 123 }, statuses: { new: 9 } } });
+test('reports show the selected period even when today has different sums and zero new reports', async () => {
+    const { window } = await setupReportsDom({ summary: { totals: { income: 3500, expense: 300 }, today: { newReports: 0, income: 120, expense: 0 }, statuses: { new: 9 } } });
     try {
-        await waitFor(() => window.document.getElementById('sumIncome').textContent.includes('123'), 'render daily amounts');
-        assert.equal(window.document.getElementById('sumPending').textContent, '0');
+        await waitFor(() => window.document.getElementById('sumProfit').textContent.replace(/\s/g, '').includes('3200'), 'render period totals');
+        assert.equal(window.document.getElementById('sumPending').textContent, '9');
     } finally {
         window.close();
     }
@@ -249,7 +249,7 @@ test('a failed summary keeps the cards, a later success restores them, a late fa
     let mode = 'fail';
     let releaseLate;
     const { window } = await setupReportsDom({
-        summary: { today: { newReports: 2, income: 123 } },
+        summary: { totals: { income: 123, expense: 0 }, statuses: { new: 2 } },
         respond: async target => {
             if (!target.startsWith('/api/reports/summary') || mode === 'ok') return null;
             if (mode === 'late') await new Promise(resolve => { releaseLate = resolve; });
@@ -1078,4 +1078,34 @@ test('reports apply one Kyiv range and reject invalid edits even with an older l
         await new Promise(resolve => setTimeout(resolve, 20));
         assert.match(byId('reportsTableBody').textContent, /пізніше/);
     } finally { window.close(); }
+});
+
+
+test('report cards and rows freeze the same author, status, site, category, dates and hashtag', async t => {
+    const { window, requests } = await setupReportsDom();
+    t.after(() => window.close());
+    const el = id => window.document.getElementById(id);
+    await waitFor(() => el('reportListPeriod').textContent && el('hashtagFilter').options.length > 1);
+    window.CrmBusinessContext = { scope: () => ({ activeContext: 'site-a' }), apiUrl: url => url + '&businessContext=site-a' };
+    el('submittedByFilter').add(new window.Option('Tester', 'Tester'));
+    for (const [key, value] of Object.entries({ submittedBy: 'Tester', status: 'done', type: 'expense',
+        category: 'Офіс', hashtag: 'visible-ops', period: 'custom', dateFrom: '2099-02-01', dateTo: '2099-02-28' })) {
+        el(key + 'Filter').value = value;
+    }
+    requests.length = 0;
+    window.ReportsPage.applyFilters();
+    el('statusFilter').value = 'new';
+    await waitFor(() => el('reportListPeriod').textContent.includes('Tester'));
+    const urls = requests.filter(r => /^\/api\/reports(\/summary)?\?/.test(r.url)).map(r => new URL(r.url, window.location.href));
+    assert.equal(urls.length, 2);
+    for (const { searchParams } of urls) {
+        searchParams.delete('limit');
+        searchParams.delete('offset');
+        assert.deepEqual(Object.fromEntries(searchParams), { period: 'custom', dateFrom: '2099-02-01', dateTo: '2099-02-28',
+            businessContext: 'site-a', submittedBy: 'Tester', status: 'done', type: 'expense', category: 'Офіс', hashtag: 'visible-ops' });
+    }
+    assert.equal(el('reportListPeriod').textContent, el('reportSummaryPeriod').textContent);
+    assert.match(el('reportSummaryPeriod').textContent, /site-a.*Tester.*Опрацьовано/);
+    assert.equal(el('sumProfit').textContent, '0 ₴');
+    assert.match(el('reportsTableBody').textContent, /Немає звітів/);
 });

@@ -10,6 +10,9 @@ const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'js', 'content-page.js
 const NOW = Date.UTC(2026, 11, 25, 10, 0);
 
 const POSTS = [
+    { id: 6, title: 'Approved', revision: '101', approvalCurrent: true, status: 'approved', platforms: ['telegram'] },
+    { id: 7, title: 'Partial', revision: '102', approvalCurrent: true, status: 'partial',
+        delivery: { telegram: 'published', facebook: 'failed', instagram: 'unknown' } },
     { id: 1, title: 'First week', status: 'draft', platforms: ['telegram'], week_number: 49, year: 2026, day_of_week: 2 },
     { id: 2, title: 'Christmas', status: 'scheduled', platforms: ['instagram'], week_number: 52, year: 2026, day_of_week: 5,
         scheduled_at: '2026-12-25T08:30:00.000Z' },
@@ -131,8 +134,37 @@ test('CT-05: the schedule field shows Kyiv time and saves the same instant back'
 
 test('CT-05: scheduling sends the typed Kyiv time as an exact instant', async () => {
     const view = await createPage();
+    await view.page.openPost(6);
     view.document.getElementById('postSchedule').value = '2026-12-28T00:30';
-    await view.page.schedulePost(2);
+    await view.page.schedulePost(6);
     const request = view.requests.findLast(item => item.path.endsWith('/schedule'));
+    assert.equal(request.body.revision, '101');
     assert.equal(request.body.scheduled_at, '2026-12-27T22:30:00.000Z');
+});
+
+test('draft cannot schedule and dirty editor cannot approve, publish or schedule a stale revision', async () => {
+    const view = await createPage();
+    await view.page.openPost(1);
+    const controls = view.document.getElementById('modalActions');
+    assert.doesNotMatch(controls.innerHTML, /schedulePost|publishPostNow/);
+    await view.page.openPost(6);
+    assert.match(controls.innerHTML, /schedulePost/);
+    view.document.getElementById('postBody').value = 'unsaved';
+    view.document.getElementById('postSchedule').value = '2026-12-28T10:00';
+    await view.page.approvePost(6);
+    await view.page.schedulePost(6);
+    await view.page.publishPostNow(6);
+    assert.ok(view.requests.every(request => request.method === 'GET'));
+});
+
+test('partial post displays each destination with only a failed-channel retry action', async () => {
+    const view = await createPage();
+    await view.page.openPost(7);
+    const controls = view.document.getElementById('modalActions').textContent;
+    assert.match(controls, /Повторити лише невдалі/);
+    assert.doesNotMatch(controls, /Зберегти|Перегенерувати/);
+    const text = view.document.getElementById('postCurrentStatus').textContent;
+    assert.match(text, /telegram — Опубліковано/);
+    assert.match(text, /facebook — Помилка/);
+    assert.match(text, /instagram — Потрібна звірка/);
 });

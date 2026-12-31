@@ -1291,6 +1291,7 @@ router.get('/repeat-sales', async (req, res) => {
         const bookingAgg = scopedBookingAggregateSql(req.user, params, 'b', businessContext, { repeatSalesOnly: true });
         const contextSql = activeCustomerContextCondition(params, businessContext, 'c');
         const queries = buildRepeatSalesQueries({
+            businessContext,
             segment: req.query.segment,
             sort: req.query.sort,
             page: req.query.page,

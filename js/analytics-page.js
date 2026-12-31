@@ -227,8 +227,82 @@ function fmtDayMonth(value) {
     return month && day ? `${day}.${month}` : '';
 }
 
+// The overview uses one signed scale for all three series. Keep the source rows intact.
+function renderOverviewFlows(el, daily) {
+    const series = [
+        ['income', 'Проведено', 'success'],
+        ['received', 'Отримано', 'info'],
+        ['expense', 'Витрати', 'danger']
+    ];
+    const rows = daily.map(day => series.map(([key]) =>
+        Number.isFinite(day[key]) ? day[key] : null
+    ));
+    const values = rows.flat().filter(value => value !== null);
+    if (!values.length) {
+        el.innerHTML = '<div class="an-empty-state">Немає даних</div>';
+        return;
+    }
+
+    const low = Math.min(0, ...values);
+    const high = Math.max(0, ...values);
+    const target = (high - low || 1) / 4;
+    const magnitude = 10 ** Math.floor(Math.log10(target));
+    const step = [1, 2, 5, 10].find(n => n * magnitude >= target) * magnitude;
+    const bottom = Math.floor(low / step);
+    const top = Math.ceil(high / step) || (bottom ? 0 : 1);
+    const position = tick => 100 * (tick - bottom) / (top - bottom);
+    const ticks = Array.from({ length: top - bottom + 1 }, (_, i) => top - i);
+    const axis = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 12 });
+    const details = rows.map((row) => row.map((value, i) =>
+        series[i][1] + ': ' + (value === null ? 'немає даних' : fmtMoney(value))
+    ));
+
+    el.innerHTML = `
+        <div class="flow-unit">грн</div>
+        <div class="flow-grid">
+            <div class="flow-axis" aria-hidden="true">${ticks.map(tick => `
+                <span style="--offset:${position(tick)}%">${axis.format(tick * step)}</span>
+            `).join('')}</div>
+            <div class="flow-plot">
+                ${ticks.map(tick => `<i style="bottom:${position(tick)}%;opacity:${tick ? 0.16 : 0.65}"></i>`).join('')}
+                <div class="flow-days" role="radiogroup" aria-label="Фінансові потоки по днях">
+                    ${rows.map((row, index) => `
+                        <label>
+                            <input type="radio" name="overviewFlowDay" ${index ? '' : 'checked'}
+                                aria-label="${escapeHtml(fmtDate(daily[index].date) + ', ' + details[index].join(', '))}">
+                            <span class="flow-bars" aria-hidden="true">
+                                ${row.map((value, i) => value === null ? '' : `
+                                    <span class="an-legend-dot--${series[i][2]}" style="grid-column:${i + 1};
+                                        bottom:${position(Math.min(0, value / step))}%;
+                                        height:${100 * Math.abs(value / step) / (top - bottom)}%"></span>
+                                `).join('')}
+                            </span>
+                            ${escapeHtml(fmtDayMonth(daily[index].date))}
+                        </label>
+                    `).join('')}
+                </div>
+            </div>
+        </div>
+        <div class="flow-detail" aria-hidden="true"></div>`;
+
+    const detail = el.querySelector('.flow-detail');
+    function showDay(index) {
+        detail.innerHTML = `<strong>${escapeHtml(fmtDate(daily[index].date))}</strong>` +
+            details[index].map((text, i) => `<span><i class="an-legend-dot an-legend-dot--${series[i][2]}"></i>${escapeHtml(text)}</span>`).join('');
+    }
+    showDay(0);
+    el.querySelectorAll('input').forEach((input, index) => {
+        input.onchange = () => showDay(index);
+        input.onfocus = () => input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+}
+
 function renderDailyFinanceChart(daily) {
     const el = document.getElementById('dailyFinanceChart');
+    if (el.closest('.fa-overview-trend')) {
+        renderOverviewFlows(el, daily);
+        return;
+    }
     if (!daily.length) {
         el.innerHTML = '<div class="an-empty-state">Немає даних</div>';
         renderChartReadout(el, 'dailyFinance', []);

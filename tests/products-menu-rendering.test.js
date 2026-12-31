@@ -64,7 +64,18 @@ test('initial menu keeps visible business facts and actions but creates no hidde
         assert.doesNotMatch(h.card('burger-0').textContent, /Синтетичний склад|Технологічна карта/);
         assert.equal(h.card('burger-0').querySelector('.kitchen-menu-ai-actions'), null);
         assert.match(h.card('burger-0').textContent, /Переглянути/);
-        assert.equal(h.card('burger-0').querySelector('details'), null);
+        // The only disclosure in the compact list is for secondary actions.
+        for (const row of h.w.document.querySelectorAll('.kitchen-product-card')) {
+            assert.equal(row.querySelector('img, [data-menu-photo-url], dialog[open]'), null);
+            const tools = row.querySelector(':scope > details.product-tools');
+            assert.ok(tools && !tools.open);
+            assert.equal(row.querySelectorAll('details').length, 1);
+            assert.equal(tools.querySelector(':scope > summary').textContent, 'Дії');
+            assert.ok(tools.querySelector('.card-actions button'));
+            for (const action of ['[data-menu-details-open]', '[data-menu-image-open]']) {
+                assert.equal(row.querySelector(action).closest('details'), null);
+            }
+        }
         assert.match(h.card('burger-0').textContent, /Алергени/);
         assert.match(h.card('burger-0').textContent, /Редагувати/);
         assert.match(h.card('burger-0').textContent, /Фото меню/);
@@ -266,7 +277,11 @@ test('read-only viewers use the current image, preserve focus and never write or
         const details = h.open(product.id, 'details');
         const content = details.querySelector('.product-details-content');
         assert.ok(details.open);
-        assert.equal(details.querySelector('img').getAttribute('src'), product.iconUrl);
+        const image = details.querySelector('.kitchen-product-media img');
+        assert.equal(image.getAttribute('src'), '/uploads/catalog-images/cards/384/current.jpg');
+        assert.equal(image.dataset.originalPhotoSrc, product.iconUrl);
+        assert.equal(image.alt, product.name);
+        assert.equal(h.card(product.id).querySelector('.product-tools, [data-menu-image-open]'), null);
         assert.match(content.textContent, /Синтетичний склад/);
         assert.match(content.textContent, /Технологічна карта/);
         assert.match(content.textContent, /Короткий код таймлайна/);
@@ -302,8 +317,17 @@ test('current and draft photo zoom remain separate and available while the studi
             h.w.closeKitchenMenuViewer(viewer);
             assert.equal(h.w.document.activeElement, button);
         }
-        assert.equal(h.card(product.id).querySelector('img').getAttribute('src'), '/uploads/catalog-images/cards/384/current.jpg');
-        assert.equal(h.card(product.id).querySelector('[data-menu-photo-url]').dataset.menuPhotoUrl, product.iconUrl);
+        // Studio previews and full-screen zoom keep their separate originals.
+        assert.deepEqual(Array.from(buttons, button => button.dataset.menuPhotoUrl),
+            [product.iconUrl, product.aiCardDraft.imageStudio.imageUrl]);
+        for (const button of buttons) {
+            assert.equal(button.querySelector('img').getAttribute('src'), button.dataset.menuPhotoUrl);
+        }
+        h.w.closeKitchenMenuImageStudio(studio);
+        assert.equal(studio.open, false);
+        const details = h.open(product.id, 'details');
+        assert.equal(details.querySelector('img').getAttribute('src'), '/uploads/catalog-images/cards/384/current.jpg');
+        assert.equal(details.querySelector('[data-menu-photo-url]').dataset.menuPhotoUrl, product.iconUrl);
         assert.equal(h.calls.product, 0);
     } finally { h.close(); }
 });
@@ -350,10 +374,17 @@ test('AI actions live only in the menu editor and keep unsaved form values', asy
 test('card variants keep original-view identity and fall back only once without changing approved product data', () => {
     const product = menu(), before = JSON.stringify(product), h = harness([product]);
     try {
-        const card = h.card(product.id), image = card.querySelector('img');
+        const card = h.card(product.id);
+        assert.equal(card.querySelector('img, [data-menu-photo-url]'), null);
+        const details = h.open(product.id, 'details');
+        const image = details.querySelector('.kitchen-product-media img');
+        assert.equal(image.dataset.originalPhotoSrc, product.iconUrl);
+        assert.equal(image.alt, product.name);
         assert.equal(image.getAttribute('src'), '/uploads/catalog-images/cards/384/current.jpg');
         assert.match(image.getAttribute('srcset'), /cards\/768\/current\.jpg 768w/);
-        assert.equal(card.querySelector('[data-menu-photo-url]').dataset.menuPhotoUrl, product.iconUrl);
+        const opener = details.querySelector('[data-menu-photo-url]');
+        assert.equal(opener.dataset.menuPhotoUrl, product.iconUrl);
+        assert.equal(opener.getAttribute('aria-label'), 'Відкрити фото: ' + product.name);
         h.w.productMenuCardHandleImageError(image);
         assert.equal(image.getAttribute('src'), product.iconUrl);
         assert.equal(image.hasAttribute('srcset'), false);
@@ -361,6 +392,10 @@ test('card variants keep original-view identity and fall back only once without 
         h.w.productMenuCardHandleImageError(image);
         assert.equal(image.closest('[data-photo-state]').dataset.photoState, 'error');
         assert.equal(image.hasAttribute('src'), false);
+        assert.equal(image.hidden, true);
+        assert.match(details.querySelector('[data-photo-status]').textContent, /не вдалося завантажити/);
+        assert.equal(opener.dataset.menuPhotoUrl, product.iconUrl);
+        assert.equal(h.calls.products, 0);
         assert.equal(JSON.stringify(product), before);
         assert.equal(h.calls.product, 0);
         assert.equal(h.w.productMenuCardThumbnailUrl('https://other.example/uploads/catalog-images/items/a.png'), '');

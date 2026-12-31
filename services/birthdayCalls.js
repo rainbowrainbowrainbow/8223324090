@@ -14,7 +14,7 @@ const { birthdayChildrenSql, activeBirthdayChildSql } = require('./customerBirth
 const { ageOnDate, birthdayInYear, daysUntilBirthday, daysUntilBirthdaySql, kyivDate } = require('./birthdayDates');
 const { childIdentityName } = require('./customerChildren');
 const { lessonBookingSql } = require('./educationLessonBooking');
-const { familyPhoneSql, familyCardsSql, sameBusinessSql, findFamily } = require('./customerFamily');
+const { familyPhoneSql, familyCardsSql, familyCallOptOutsSql, neverCallCustomerIdsSql, sameBusinessSql, findFamily } = require('./customerFamily');
 
 const BIRTHDAY_CALLS_CONTEXT = DEFAULT_BUSINESS_CONTEXT;
 const ENABLED_KEY = 'birthday_calls_enabled';
@@ -150,10 +150,7 @@ async function loadRows(query, { businessContext, today, leadDays, family }) {
              WHERE b.customer_id = ANY($2::int[]) AND ${partySql('b', '$1')}
                AND NULLIF(BTRIM(b.date), '')::date >= $3::date - ${PARTY_WINDOW_DAYS}
              ORDER BY b.date, b.id`, [...scope, today]),
-        await query.query(
-            // An archived card of the family still says "never call".
-            `SELECT DISTINCT o.customer_id, ${familyPhoneSql('c')} AS family
-             FROM customer_call_optouts o JOIN customers c ON c.id = o.customer_id WHERE o.business_context = $1`, [businessContext]),
+        await query.query(familyCallOptOutsSql('$1'), [businessContext]),
         await query.query(
             `SELECT b.customer_id, COUNT(DISTINCT b.date)::int AS count, MAX(NULLIF(BTRIM(b.date), '')::date)::text AS last_date,
                     (ARRAY_AGG(b.program_name ORDER BY b.date DESC, b.id))[1] AS last_program
@@ -367,14 +364,12 @@ const byTurn = (a, b) => Number(b.temperature === 'warm') - Number(a.temperature
 
 async function listMissingBirthdays(query, { businessContext }) {
     const { rows } = await query.query(
-        `WITH cards AS MATERIALIZED (${familyCardsSql('$1')})
-         SELECT cc.id AS child_id, cc.name, c.id AS customer_id, c.name AS customer_name, COUNT(*) OVER ()::int AS total
+        `SELECT cc.id AS child_id, cc.name, c.id AS customer_id, c.name AS customer_name, COUNT(*) OVER ()::int AS total
          FROM customer_children cc JOIN customers c ON c.id = cc.customer_id AND c.archived_at IS NULL
           AND COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = cc.business_context
          WHERE cc.business_context = $1 AND cc.birthday IS NULL AND NULLIF(BTRIM(cc.name), '') IS NOT NULL
            AND ${activeBirthdayChildSql('cc')}
-           AND c.id NOT IN (SELECT id FROM cards WHERE family IN (
-               SELECT cards.family FROM cards JOIN customer_call_optouts o ON o.customer_id = cards.id AND o.business_context = $1))
+           AND c.id NOT IN (${neverCallCustomerIdsSql('$1')})
          ORDER BY c.updated_at DESC NULLS LAST, cc.id LIMIT 20`, [businessContext]
     );
     return {
@@ -586,9 +581,7 @@ async function recordQueueEntries(db, { businessContext = BIRTHDAY_CALLS_CONTEXT
 async function dropNeverCall(query, rows, { businessContext = BIRTHDAY_CALLS_CONTEXT } = {}) {
     if (!rows.length) return rows;
     const { rows: found } = await query.query(
-        `WITH cards AS MATERIALIZED (${familyCardsSql('$1')})
-         SELECT id FROM cards WHERE family IN (
-             SELECT cards.family FROM cards JOIN customer_call_optouts o ON o.customer_id = cards.id AND o.business_context = $1)`, [businessContext]
+        neverCallCustomerIdsSql('$1'), [businessContext]
     );
     const never = new Set(found.map(row => Number(row.id)));
     return rows.filter(row => !never.has(Number(row.id)));

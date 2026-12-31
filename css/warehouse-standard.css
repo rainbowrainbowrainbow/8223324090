@@ -69,3 +69,99 @@ main.page-std.wh-std .proc-card {
     main.page-std.wh-std .proc-filter-select { flex: 1 1 150px; min-width: 0; height: 44px; font-size: 16px; }
     main.page-std.wh-std .wh-toggle { height: 44px; }
 }
+
+/* The sidebar can leave much less space than the viewport suggests. */
+#stockTab { container: stock / inline-size; min-width: 0; overflow-wrap: anywhere; }
+#stockTab :is(.wh-actions button, .wh-sites button, #refreshIntakeBtn, summary, .wh-search, #locationFilter, .wh-toggle, .wh-stock-mode-btn) {
+    min-height: 44px;
+    min-width: 44px;
+}
+#stockTab :focus-visible { outline: 3px solid var(--std-accent); outline-offset: 2px; }
+#stockTab .wh-filters { display: flex; flex-wrap: wrap; margin-bottom: 8px; }
+#stockTab .wh-search { max-width: none; flex: 1 1 230px; }
+#stockTab #locationFilter { flex: 1 1 145px; max-width: 100%; }
+#stockTab .wh-intake-panel:has(#warehouseBotStatus > .wh-intake-warning) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    margin: 0 0 10px;
+}
+#stockTab .wh-intake-panel:has(#warehouseBotStatus > .wh-intake-warning) .wh-intake-panel-head { order: 1; margin: 0; }
+#stockTab .wh-intake-panel:has(#warehouseBotStatus > .wh-intake-warning) :is(.wh-intake-panel-head > div, .wh-intake-list) { display: none; }
+#stockTab #warehouseBotStatus:has(.wh-intake-warning) { display: block; flex: 1; margin: 0; }
+#stockTab #warehouseBotStatus > .wh-intake-warning { padding: 0; background: none; border: none; color: var(--std-text); }
+#stockTab .wh-stock-mode-switcher { margin-bottom: 4px; }
+#stockTab .wh-sites { margin-bottom: 8px; }
+#stockTab summary { cursor: pointer; line-height: 44px; color: var(--std-text); }
+#stockTab .wh-sites > summary { width: fit-content; font-weight: 600; }
+#stockTab .warehouse-location-cards { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 8px; }
+#stockTab .warehouse-location-card { padding: 8px; cursor: default; }
+#stockTab .wh-site-select {
+    display: grid;
+    gap: 4px;
+    text-align: left;
+    background: transparent;
+    color: var(--std-text);
+    border: none;
+    cursor: pointer;
+    width: 100%;
+    overflow-wrap: anywhere;
+}
+#stockTab .wh-item-main { display: grid; gap: 3px; font-size: 13px; color: var(--std-muted); min-width: 0; }
+#stockTab .wh-item-main strong { font-size: 15px; color: var(--std-text); }
+#stockTab .wh-qty.danger, #stockTab .wh-actions .wh-caution { color: #ad2433; }
+body.dark-mode #stockTab .wh-qty.danger, body.dark-mode #stockTab .wh-actions .wh-caution { color: #ffadb6; }
+#stockTab .wh-actions {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    gap: 8px;
+    align-items: start;
+    justify-content: start;
+}
+#stockTab .wh-actions :is(button, summary) {
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 14px;
+    background: var(--std-field);
+    color: var(--std-text);
+    border-radius: 10px;
+    border: 1px solid var(--std-line);
+    padding: 0 10px;
+    cursor: pointer;
+    text-align: center;
+}
+#stockTab .wh-actions :is(button, summary):hover { background: var(--std-on); }
+#stockTab .wh-actions details[open] { grid-column: 1 / -1; display: grid; gap: 8px; }
+#stockTab .wh-actions details button:not([hidden]) { display: block; width: 100%; margin-top: 8px; }
+#stockTab .wh-actions details button:last-child { margin-top: 20px; }
+#stockTab .wh-table { table-layout: fixed; min-width: 0; width: 100%; }
+#stockTab .wh-table :is(th, td) { white-space: normal; padding: 10px 8px; vertical-align: top; }
+#stockTab .wh-table th:nth-child(3) { width: 120px; }
+#stockTab .wh-table th:last-child { width: 330px; }
+/* The original mobile cards omit movement history and deletion.
+   Match the viewport even when a narrow content area shows cards on desktop. */
+@media (max-width: 768px) {
+    #stockTab .wh-actions button.wh-table-action { display: none !important; }
+}
+@container stock (max-width: 879px) {
+    #stockTab .wh-table-wrap { display: none; }
+    #stockTab .wh-cards { display: flex; gap: 8px; }
+    #stockTab .wh-card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(90px, 26%);
+        gap: 8px;
+        padding: 12px;
+        align-items: start;
+    }
+    #stockTab .wh-card > :nth-child(2) { text-align: right; }
+    #stockTab .wh-card > :nth-child(n+3) { grid-column: 1 / -1; }
+    #stockTab .wh-card > :nth-child(3) { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+}
+@container stock (max-width: 560px) {
+    #stockTab .wh-search { flex-basis: 100%; }
+}
+@container stock (max-width: 360px) {
+    #stockTab .wh-actions { grid-template-columns: auto auto; }
+    #stockTab .wh-actions details { grid-column: 1 / -1; }
+}

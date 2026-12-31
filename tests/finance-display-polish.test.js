@@ -284,8 +284,37 @@ test('a day with only a payment is named as received and every chart colour has 
     assert.deepEqual(legacyLegend, ['Проведено', 'Отримано', 'Витрати']);
 
     f.state.analyticsCharts = { ...CHARTS, dailyFinance: days };
-    f.window.renderOverviewWorkspace();
+    // The shared analytics widget still uses compact chips outside the overview.
+    const charts = f.window.document.createElement('div');
+    charts.id = 'chartsContent';
+    f.window.document.body.append(charts);
+    f.window.CrmAnalyticsWidgets.renderCharts(f.state.analyticsCharts);
     assert.deepEqual(chips('dailyFinance'), expected);
+    charts.remove();
+
+    const snapshot = JSON.stringify(days);
+    f.window.renderOverviewWorkspace();
+    const chart = f.el('dailyFinanceChart');
+    const radios = [...chart.querySelectorAll('[role="radiogroup"] input[type="radio"]')];
+    const amounts = [
+        ['08.12.2026', 'Проведено: 0 ₴', 'Отримано: 3 000 ₴', 'Витрати: 0 ₴'],
+        ['09.12.2026', 'Проведено: 5 000 ₴', 'Отримано: 0 ₴', 'Витрати: 1 000 ₴'],
+        ['10.12.2026', 'Проведено: 0 ₴', 'Отримано: 0 ₴', 'Витрати: 0 ₴']
+    ];
+    const normalize = text => text.replace(/\s+/g, ' ').trim();
+    assert.equal(radios.length, amounts.length);
+    assert.ok(radios[0].checked);
+    radios.forEach((radio, index) => {
+        assert.equal(normalize(radio.getAttribute('aria-label')), amounts[index].join(', '));
+        radio.click();
+        assert.deepEqual(radios.map(input => input.checked), radios.map(input => input === radio));
+        const detail = chart.querySelector('.flow-detail');
+        assert.deepEqual([...detail.children].map(item => normalize(item.textContent)), amounts[index]);
+        assert.deepEqual([...detail.querySelectorAll('.an-legend-dot')].map(dot => dot.classList[1]),
+            ['an-legend-dot--success', 'an-legend-dot--info', 'an-legend-dot--danger']);
+    });
+    assert.equal(JSON.stringify(days), snapshot);
+    assert.equal(f.requests.length, 0);
 
     f.window.renderInsightsWorkspace();
     const bookingsLegend = [...f.el('dailyBookingsChart').closest('section').querySelectorAll('.an-legend-item')].map(item => item.textContent.trim());

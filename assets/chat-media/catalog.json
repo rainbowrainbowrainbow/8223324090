@@ -21,6 +21,26 @@
       "height": 512
     },
     {
+      "id": "eg-s-gloss-done",
+      "pack": "Команда",
+      "title": "Готово!",
+      "alt": "Зірка із зеленою галочкою",
+      "keywords": [
+        "готово",
+        "є",
+        "зроблено",
+        "виконано",
+        "супер",
+        "так",
+        "ок"
+      ],
+      "file": "stickers/gloss-done.webp",
+      "preview": "previews/s-gloss-done.webp",
+      "width": 320,
+      "height": 320,
+      "replaces": "eg-s-done"
+    },
+    {
       "id": "eg-s-done",
       "pack": "Команда",
       "title": "Готово!",
@@ -38,6 +58,26 @@
       "preview": "previews/s-done.webp",
       "width": 512,
       "height": 512
+    },
+    {
+      "id": "eg-s-gloss-rush",
+      "pack": "Команда",
+      "title": "Вже біжу!",
+      "alt": "Зірка біжить з кавою",
+      "keywords": [
+        "іду",
+        "йду",
+        "біжу",
+        "лечу",
+        "вже",
+        "скоро",
+        "поспішаю"
+      ],
+      "file": "stickers/gloss-rush.webp",
+      "preview": "previews/s-gloss-rush.webp",
+      "width": 320,
+      "height": 320,
+      "replaces": "eg-s-rush"
     },
     {
       "id": "eg-s-rush",
@@ -301,6 +341,25 @@
       "preview": "previews/s-mic.webp",
       "width": 512,
       "height": 512
+    },
+    {
+      "id": "eg-s-gloss-thanks",
+      "pack": "Емоції",
+      "title": "Дякую!",
+      "alt": "Зірка обіймає серце",
+      "keywords": [
+        "дякую",
+        "спасибі",
+        "вдячність",
+        "серце",
+        "любов",
+        "лист"
+      ],
+      "file": "stickers/gloss-thanks.webp",
+      "preview": "previews/s-gloss-thanks.webp",
+      "width": 320,
+      "height": 320,
+      "replaces": "eg-s-thanks"
     },
     {
       "id": "eg-s-thanks",

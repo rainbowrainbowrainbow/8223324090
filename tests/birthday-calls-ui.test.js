@@ -81,6 +81,8 @@ test('"never call" is not offered as a checkbox again and is lifted by its own b
     await window.CustomerBirthdayCalls.load();
     panel.querySelector('[data-bcalls="result"][data-value="refused"]').click();
     assert.equal(panel.querySelector('[data-bcalls-never]'), null);
+    assert.equal(panel.querySelector('a[href^="tel:"]'), null);
+    assert.match(panel.textContent, /Просили більше ніколи не дзвонити/);
     assert.equal(panel.querySelector('.bcalls-other i'), null);
     assert.equal(panel.querySelector('[data-bcalls="card"][data-value="6"]').textContent, '<i>QA</i> Second');
     panel.querySelector('.bcalls-card [data-bcalls="allow"]').click();

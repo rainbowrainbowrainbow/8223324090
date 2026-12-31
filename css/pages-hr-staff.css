@@ -7693,3 +7693,44 @@ body.staff-schedule-compact #linkModalOverlay .modal-actions {
 body.staff-schedule-compact #linkModalOverlay #linkConfirmBtn {
     flex: 1 1 100%;
 }
+
+/* The suggestion remains unconfirmed. Keep its label separate from the time. */
+#scheduleWrapper .schedule-table .sch-cell.status-unset .sch-typical-plan {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    opacity: 1;
+    font-style: normal;
+    color: var(--sch-muted);
+}
+#scheduleWrapper .schedule-table .sch-cell .sch-typical-tag {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+    border-bottom: 1px dashed currentColor;
+}
+#scheduleWrapper .schedule-table .sch-cell .sch-segment-lines:not(.is-multi) .sch-profession {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+}
+@container (58px <= width <= 72px) {
+    #scheduleWrapper .schedule-table .sch-cell .sch-segment-lines:not(.is-multi) .sch-segment-line {
+        padding-inline: 0;
+        letter-spacing: -0.02em;
+    }
+}
+@container (min-width: 58px) {
+    #scheduleWrapper .schedule-table .sch-cell .sch-segment-lines:not(.is-multi) .sch-profession {
+        display: block;
+    }
+}
+@container (max-width: 48px) {
+    #scheduleWrapper .schedule-table .sch-cell .sch-typical-tag {
+        font-size: 0;
+    }
+    #scheduleWrapper .schedule-table .sch-cell .sch-typical-tag::before {
+        content: "тип.";
+        font-size: 12px;
+    }
+}

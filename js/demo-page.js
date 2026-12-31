@@ -16,6 +16,7 @@ function resolveManageSettingsAccess() {
 
 let activeTab = 'packages';
 let demoModeLoaded = false;
+let packageRequest = 0;
 
 // ==========================================
 // API
@@ -140,14 +141,23 @@ async function loadOverview() {
 // PACKAGES TAB
 // ==========================================
 
-async function loadPackages() {
+async function loadPackages(retry = false) {
+    const request = ++packageRequest;
+    const grid = document.getElementById('packagesGrid');
+    if (retry) grid.innerHTML = '<p role="status">Оновлюємо пакети…</p>';
     const data = await apiGet('/packages');
+    if (request !== packageRequest) return;
     if (!data?.success) {
-        document.getElementById('packagesGrid').innerHTML = '<div class="demo-empty">Помилка</div>';
-        return;
+        grid.innerHTML = '<div class="demo-empty" role="alert"><p>Не вдалося завантажити тарифні пакети.</p><button type="button" class="btn-primary" data-packages-retry>Повторити</button></div>';
+        grid.querySelector('[data-packages-retry]').addEventListener('click', () => loadPackages(true), { once: true });
+    } else {
+        packages = data.packages || [];
+        renderPackages(packages);
     }
-    packages = data.packages || [];
-    renderPackages(packages);
+    if (retry && grid.getClientRects().length && document.activeElement === document.body) {
+        grid.tabIndex = -1;
+        (grid.querySelector('[data-packages-retry]') || grid).focus();
+    }
 }
 
 function renderPackages(pkgs) {

@@ -4670,11 +4670,24 @@ const saveLeadBlock = sourceBlock(leadsCode, 'async function saveLead', 'async f
 const leadDomReadyBlock = sourceBlock(leadsCode, "document.addEventListener('DOMContentLoaded'", 'async function loadUsers');
 const leadCustomerSearchEndpointCount = (leadsCode.match(/\/api\/customers\/search/g) || []).length;
 const legacyLeadPatchRouteBlock = sourceBlock(leadsRouteCode, "router.patch('/:id',", "// POST /api/leads/:id/collaboration-task");
+const dismissedDealBlock = sourceBlock(updateLeadStageBlock, 'if (!openedCustomerCard) {', 'return true;');
+const stageRefreshBlock = sourceBlock(updateLeadStageBlock, 'async function refreshAfterLeadStageMove(', '\n}');
 check('Lead deal stage refreshes kanban even when customer card prompt is dismissed',
-    updateLeadStageBlock.includes("const openedCustomerCard = stage === 'deal'")
+    updateLeadStageBlock.includes('const needsChoice = await handleDealCustomerChoice(normalizedLeadId, data);')
+    && updateLeadStageBlock.includes("const openedCustomerCard = !needsChoice && stage === 'deal' && stageChanged && data.customer?.id")
+    && updateLeadStageBlock.includes('? await offerDealCustomerCardFlow(normalizedLeadId, data.lead, data.customer, data.customerLinkMode)')
     && updateLeadStageBlock.includes('if (!openedCustomerCard) {')
+    && dismissedDealBlock.includes('await refreshAfterLeadStageMove(normalizedLeadId, {')
+    && dismissedDealBlock.includes('fromStage: previousStage,')
+    && dismissedDealBlock.includes('toStage: stage,')
+    && dismissedDealBlock.includes('serverLead: data.lead,')
+    && dismissedDealBlock.includes("if (workspaceLeadId === normalizedLeadId) openLeadWorkspace(normalizedLeadId, { pushState: false });")
+    && stageRefreshBlock.includes('adjustKanbanStageTotal(fromStage, -1);')
+    && stageRefreshBlock.includes('if (stillVisible) adjustKanbanStageTotal(toStage, 1);')
+    && stageRefreshBlock.includes('kanbanColumnKeyForStage(fromStage), kanbanColumnKeyForStage(toStage)')
+    && stageRefreshBlock.includes('renderKanban(key)')
+    && stageRefreshBlock.includes('if (changed) refreshLeadStatsQuietly();')
     && updateLeadStageBlock.includes('await loadLeads();')
-    && updateLeadStageBlock.includes("if (workspaceLeadId === normalizedLeadId) openLeadWorkspace(normalizedLeadId, { pushState: false });")
     && !/if\s*\(openedCustomerCard\)\s*return\s+true/.test(updateLeadStageBlock)
     && updateLeadStageBlock.includes('notifyLeadStageMoveFailure(data);')
     && updateLeadStageBlock.includes('finally')
@@ -4836,7 +4849,23 @@ check('Lead kanban stage moves use optimistic locking',
     && leadsCode.includes('Лід уже змінили в іншому місці. Оновлюю дошку.')
     && leadsCode.includes('updated_at: draggingCard?.dataset.updatedAt || leadUpdatedAtForStageMove(leadId)')
     && leadsCode.includes('await loadLeads();'));
-check('Lead/customer journey uses durable many-to-one link history', htmlContains('db/migrations/262_leads_customer_links_and_value.sql', 'CREATE TABLE IF NOT EXISTS lead_customer_links') && leadsRouteCode.includes('function linkLeadCustomer') && leadsRouteCode.includes('INSERT INTO lead_customer_links (business_context, lead_id, customer_id, link_type, source, metadata, created_by, updated_at)') && leadsRouteCode.includes('FROM lead_customer_links lcl') && leadsRouteCode.includes("linkType: 'deal_customer'") && leadsRouteCode.includes("linkType: 'operator_link'") && htmlContains('routes/customers.js', 'customer.leadLinks'));
+const leadLinkWriter = sourceBlock(leadsRouteCode, 'async function linkLeadCustomer(', '\n}\n');
+const dealCardResolver = sourceBlock(leadsRouteCode, 'async function resolveDealCard(', '\n}');
+const leadChoiceReader = sourceBlock(fileText('services/leadBookingWrite.js'), 'async function leadCustomerChoices(', '\n}');
+check('Lead/customer journey uses durable many-to-one link history',
+    htmlContains('db/migrations/262_leads_customer_links_and_value.sql', 'CREATE TABLE IF NOT EXISTS lead_customer_links')
+    && leadLinkWriter.includes('INSERT INTO lead_customer_links (business_context, lead_id, customer_id, link_type, source, metadata, created_by, updated_at)')
+    && leadLinkWriter.includes('ON CONFLICT (business_context, lead_id, customer_id, link_type) DO UPDATE SET')
+    && /const\s*\{[^}]*\bleadCustomerChoices\b[^}]*\}\s*=\s*require\('\.\.\/services\/leadBookingWrite'\)/.test(leadsRouteCode)
+    && dealCardResolver.includes('const choices = await leadCustomerChoices(db, lead, context, {}, user);')
+    && dealCardResolver.includes('if (choices.length !== 1 || !choices[0].linked)')
+    && dealCardResolver.includes("mode: 'choice_required'")
+    && /EXISTS\s*\(\s*SELECT 1 FROM lead_customer_links x WHERE x\.lead_id = \$1\s+AND x\.customer_id = c\.id AND x\.business_context = \$2\s*\)/.test(leadChoiceReader)
+    && leadChoiceReader.includes("WHERE COALESCE(c.business_context, 'event_genix') = $2 AND c.archived_at IS NULL")
+    && leadChoiceReader.includes('SELECT * FROM candidates WHERE linked OR phone_match OR instagram_match')
+    && leadsRouteCode.includes("linkType: 'deal_customer'")
+    && leadsRouteCode.includes("linkType: 'operator_link'")
+    && htmlContains('routes/customers.js', 'customer.leadLinks'));
 check('Lead desired date guest counts use normalized event preference storage', htmlContains('db/migrations/281_lead_event_preferences.sql', 'CREATE TABLE IF NOT EXISTS lead_event_preferences') && htmlContains('db/migrations/281_lead_event_preferences.sql', 'idx_lead_event_preferences_unique_lead') && leadsRouteCode.includes('function saveLeadEventPreference') && leadsRouteCode.includes('INSERT INTO lead_event_preferences') && leadsRouteCode.includes('eventPreference') && leadsCode.includes('function leadEventPreferenceFromLead') && leadsCode.includes('body.eventPreference = eventDate ?') && leadsCode.includes('notes: previousPreference.notes ?? previousPreference.note ?? null') && !leadsCode.includes('function notesWithLeadGuestSummary'));
 check('Lead conversion resolves the preferred calendar day server-side before the legacy lead date',
     fileText('routes/leads.js').includes('COALESCE(lep.preferred_date, l.event_date) AS event_date')

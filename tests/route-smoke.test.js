@@ -1070,6 +1070,7 @@ function createFakePool() {
         .sort((left, right) => Number(right.is_active !== false) - Number(left.is_active !== false)
             || Number(left.sort_order) - Number(right.sort_order)
             || Number(left.id) - Number(right.id));
+    const lastLeadWrite = new Map();
     const checklistProgressKey = (staffId, checklistItemId) => `${Number(staffId)}:${Number(checklistItemId)}`;
     const checklistProgressForProfession = professionKey => Array.from(hrState.professionChecklistProgress.values())
         .filter(row => String(row.profession_key) === String(professionKey));
@@ -3149,7 +3150,16 @@ function createFakePool() {
             if (/FROM customer_cards WHERE lead_id = \$1(?: AND COALESCE\(business_context, 'event_genix'\) = \$2)? LIMIT 1/i.test(text)) {
                 return { rows: [{ lead_id: params[0], event_type: 'birthday', event_date: '2099-05-12', guest_count: 20, notes: 'Card note' }] };
             }
+            // Customer sync re-locks the saved lead. The workspace fixture below
+            // represents an already linked customer, not this first conversion.
+            if (/^SELECT l\.\*, l\.event_date::text AS event_date FROM leads l .*FOR UPDATE$/i.test(text)) {
+                const row = lastLeadWrite.get(Number(params[0]));
+                return { rows: row?.business_context === params[1] ? [row] : [] };
+            }
             if (/^WITH candidates AS .*SELECT \* FROM candidates WHERE linked OR phone_match OR instagram_match/i.test(text)) {
+                if (/^SELECT l\.\*, l\.event_date::text AS event_date FROM leads l .*FOR UPDATE$/i.test(queries.at(-2)?.text)) {
+                    return { rows: [] };
+                }
                 assert.equal(Number(params[0]), 501);
                 assert.equal(params[1], 'event_genix');
                 return { rows: [{ id: 701, name: 'Workspace Customer', linked: true, phone_match: true, instagram_match: true }] };
@@ -3469,6 +3479,7 @@ function createFakePool() {
                 if (leadType !== undefined) row.lead_type = leadType;
                 else if (previousLeadType !== undefined) row.lead_type = previousLeadType;
                 if (lostReason !== undefined) row.lost_reason = lostReason;
+                lastLeadWrite.set(Number(row.id), { ...row });
                 return {
                     rows: [row], rowCount: 1
                 };

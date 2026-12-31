@@ -78,7 +78,7 @@ function harness(t, options = {}) {
             openLeadWorkspace, formatLeadHistoryEntry, splitLeadWorkspaceBookings, leadNextActionState,
             leadWsEventCueText, leadLostReasonReportRows, validateLeadEditorContacts, renderLeadLossReport,
             checkLeadContactMatches, saveLeadNextAction, completeLeadNextAction, saveLeadQuickNote,
-            editLead, saveLead, showLostReasonModal, saveLostReason, closeLostReasonModal, openAddModal, openLeadLossReport,
+            updateLeadStage, createLeadCustomerCard, editLead, saveLead, showLostReasonModal, saveLostReason, closeLostReasonModal, openAddModal, openLeadLossReport,
             prefillFromCustomer: (...args) => prefillLeadModalFromCustomer(...args),
             setup: () => setupEvents(),
             state: () => ({ leadId: workspaceLeadId })
@@ -847,3 +847,192 @@ test('dead mailing view code and its dialog are gone from the funnel (L-11 follo
     assert.match(source, /const LEAD_VIEW_MODES = new Set\(\['table', 'kanban'\]\);/);
     assert.doesNotMatch(source, /Контакт додано до розсилки/);
 });
+
+test('deal picker lists both reasons, cancel saves only the stage, reopening allows a deliberate choice', async t => {
+    const h = harness(t, { ui: true });
+    const choices = [
+        { id: 701, name: 'First', phone_match: true },
+        { id: 702, name: 'Second', instagram_match: true }
+    ];
+    const dialogs = [];
+    h.window.HTMLDialogElement.prototype.showModal = function () { dialogs.push(this); };
+    h.window.HTMLDialogElement.prototype.close = function (value) {
+        this.returnValue = value;
+        this.dispatchEvent(new h.window.Event('close'));
+    };
+    h.setHandler(r => {
+        if (r.method === 'PATCH') return jsonResponse({
+            success: true, lead: { id: 605, pipeline_stage: 'deal' }, customerLinkMode: 'choice_required', customerChoices: choices
+        });
+        if (r.method === 'POST') return jsonResponse({ success: true, customer: { id: 702, name: 'Second' } });
+        return jsonResponse({ success: true, workspace: workspace(605, { customerChoices: choices }) });
+    });
+    await h.app.editLead(605);
+    h.document.getElementById('leadPipelineStage').value = 'deal';
+    const pending = h.app.saveLead();
+    await h.flush();
+    const buttons = [...dialogs[0].querySelectorAll('button')];
+    assert.match(buttons[0].textContent, /701.*First.*телефон/);
+    assert.match(buttons[1].textContent, /702.*Second.*Instagram/);
+    assert.deepEqual(h.mutations().map(r => r.method), ['PATCH']);
+    buttons.at(-1).click();
+    await pending;
+    assert.equal(h.mutations().length, 1);
+    await h.app.openLeadWorkspace(605);
+    assert.match(h.document.body.textContent, /Уточніть клієнта/);
+    const retry = h.app.createLeadCustomerCard(605);
+    await h.flush();
+    dialogs[1].querySelectorAll('button')[1].click();
+    await retry;
+    assert.deepEqual(h.mutations().map(r => r.method), ['PATCH', 'POST']);
+    assert.match(h.mutations()[1].url, /605\/link-customer/);
+    assert.deepEqual(JSON.parse(h.mutations()[1].body), { customerId: 702, fromLeadChoices: true, businessContext: 'event_genix' });
+});
+
+test('kanban uses the server choices and never falls back to a card after a rejected pick', async t => {
+    const h = harness(t, { ui: true });
+    h.window.HTMLDialogElement.prototype.showModal = function () {
+        this.returnValue = '702';
+        this.dispatchEvent(new h.window.Event('close'));
+    };
+    h.setHandler(r => r.method === 'PATCH' ? jsonResponse({
+        success: true, lead: { id: 605, pipeline_stage: 'deal' }, customerLinkMode: 'choice_required',
+        customerChoices: [{ id: 701, name: 'One' }, { id: 702, name: 'Two' }]
+    }) : jsonResponse({ success: false, code: 'lead_customer_changed' }, false));
+    assert.equal(await h.app.updateLeadStage(605, 'deal'), true);
+    assert.deepEqual(h.mutations().map(r => r.method), ['PATCH', 'POST']);
+    assert.equal(JSON.parse(h.mutations()[1].body).customerId, 702);
+    assert.ok(h.notifications.some(([text]) => /Перевірте вибір/.test(text)));
+});
+
+test('linked conflict: both cards appear, cancel keeps the stage and a deliberate alternative includes seen links', async t => {
+    const h = harness(t, { ui: true });
+    const choices = [
+        { id: 702, name: 'Prior', linked: true },
+        { id: 701, name: 'Alternative', phone_match: true }
+    ];
+    const dialogs = [];
+    h.window.HTMLDialogElement.prototype.showModal = function () { dialogs.push(this); };
+    h.window.HTMLDialogElement.prototype.close = function (value) {
+        this.returnValue = value;
+        this.dispatchEvent(new h.window.Event('close'));
+    };
+    h.setHandler(r => {
+        if (r.method === 'PATCH') return jsonResponse({
+            success: true, lead: { id: 605, pipeline_stage: 'deal' }, customerLinkMode: 'choice_required', customerChoices: choices
+        });
+        if (r.method === 'POST') return jsonResponse({ success: true, customer: { id: 701 }, mode: 'linked_existing' });
+        return jsonResponse({ success: true, workspace: workspace(605, { customerChoices: choices }) });
+    });
+    const move = h.app.updateLeadStage(605, 'deal');
+    await h.flush();
+    const buttons = [...dialogs[0].querySelectorAll('button')];
+    assert.equal(buttons.length, 3);
+    assert.match(buttons[0].textContent, /702.*Prior.*вже прив’язано/);
+    assert.match(buttons[1].textContent, /701.*Alternative.*телефон/);
+    buttons[2].click();
+    assert.equal(await move, true);
+    assert.deepEqual(h.mutations().map(r => r.method), ['PATCH']);
+    assert.ok(h.notifications.some(([text]) => /прив’язки залишено без змін/.test(text)));
+    await h.app.openLeadWorkspace(605);
+    const choose = h.app.createLeadCustomerCard(605);
+    await h.flush();
+    dialogs[1].querySelectorAll('button')[1].click();
+    assert.equal(await choose, true);
+    assert.deepEqual(h.mutations().map(r => r.method), ['PATCH', 'POST']);
+    assert.deepEqual(JSON.parse(h.mutations()[1].body), {
+        customerId: 701, fromLeadChoices: true, confirmedLinkedIds: [702], businessContext: 'event_genix'
+    });
+    assert.equal((await h.window.chooseLeadBookingCustomer([choices[0]])).id, 702);
+    assert.equal(dialogs.length, 2);
+});
+
+test('booking: a conflicting match needs the observed links and must still match the locked lead', async () => {
+    const { prepareLeadWrite } = require('../services/leadBookingWrite');
+    const choices = [{ id: 702, linked: true }, { id: 701, phone_match: true }];
+    let phone = '0000000001';
+    const fake = { async query(sql, params) {
+        if (/SELECT l\.\*, l\.event_date/.test(sql)) return { rows: [{ id: 605, phone: '+380000000001' }] };
+        if (/SELECT details FROM lead_interactions|SELECT b.id, b.status/.test(sql)) return { rows: [] };
+        if (/WITH candidates AS/.test(sql)) return { rows: choices };
+        if (/SELECT c.id, c.name, c.phone/.test(sql)) return { rows: [{ id: params[0], phone }], rowCount: 1 };
+        assert.fail('unexpected query');
+    } };
+    const prepare = body => prepareLeadWrite(fake, { leadId: 605, ...body }, 'event_genix', { id: 12, role: 'manager' });
+    await assert.rejects(prepare({}), { code: 'lead_customer_choice_required' });
+    const prior = { customerId: 702, leadCustomerChoice: 'existing' };
+    await assert.rejects(prepare(prior), { code: 'lead_customer_changed' });
+    assert.equal((await prepare({ ...prior, confirmedLinkedIds: [702] })).leadId, 605);
+    const draft = { customerId: 701, leadCustomerChoice: 'existing' };
+    await assert.rejects(prepare(draft), { code: 'lead_customer_changed' });
+    await assert.rejects(prepare({ ...draft, confirmedLinkedIds: [777] }), { code: 'lead_customer_changed' });
+    const booking = read('js/booking.js');
+    const start = booking.indexOf('const leadSession = AppState.leadConversionContext;', booking.indexOf('// v15.1+: CRM customer'));
+    const end = booking.indexOf('// v33.8.0: Certificate code', start);
+    assert.ok(start >= 0 && end > start);
+    const obj = { customerId: 701 };
+    vm.runInNewContext(booking.slice(start, end), { obj, AppState: {
+        leadConversionContext: { leadId: 605, customerId: 701, choices }
+    } });
+    assert.deepEqual(plain(obj.confirmedLinkedIds), [702]);
+    assert.equal((await prepare(obj)).leadId, 605);
+    phone = '0000000003';
+    await assert.rejects(prepare(obj), { code: 'lead_customer_changed' });
+});
+
+for (const ambiguous of [false, true]) {
+    test('kanban refreshes both columns after dismissing ' + (ambiguous ? 'a required customer choice' : 'the card offer'), async t => {
+        const h = harness(t, { ui: true });
+        const find = selector => h.document.querySelector(selector);
+        const column = stage => find(`.kanban-column[data-stage="${stage}"]`);
+        const counts = () => ['contacted', 'deal'].map(stage => column(stage).querySelector('.kanban-count').textContent);
+        h.window.eval(`
+            currentView = 'kanban';
+            currentFilter = '';
+            leadsData = [
+                { id: 605, client_name: 'Fixture', pipeline_stage: 'contacted', updated_at: '2099-01-01T00:00:00Z' },
+                { id: 606, client_name: 'Other', pipeline_stage: 'deal' }
+            ];
+            leadKanbanPagination = { contacted: { total: 5 }, deal: { total: 8 } };
+            renderKanban();
+        `);
+        const untouched = column('new');
+        assert.ok(untouched);
+        assert.deepEqual(counts(), ['1 / 5', '1 / 8']);
+        h.window.HTMLDialogElement.prototype.showModal = function () {};
+        h.window.HTMLDialogElement.prototype.close = function (value) {
+            this.returnValue = value;
+            this.dispatchEvent(new h.window.Event('close'));
+        };
+        const result = ambiguous ? {
+            customerLinkMode: 'choice_required',
+            customerChoices: [{ id: 701, name: 'Prior', linked: true }, { id: 702, name: 'Other', phone_match: true }]
+        } : { customerLinkMode: 'already_linked', customer: { id: 701, name: 'Prior' } };
+        h.setHandler(r => r.method === 'PATCH' ? jsonResponse({
+            success: true, lead: { id: 605, pipeline_stage: 'deal', updated_at: '2099-01-02T00:00:00Z' }, ...result
+        }) : jsonResponse({ returnLater: { due: 3 } }));
+        const move = h.app.updateLeadStage(605, 'deal');
+        await h.flush();
+        const cancel = find(ambiguous ? 'dialog.confirm-dialog .confirm-cancel' : '.confirm-overlay .confirm-cancel');
+        assert.equal(cancel?.textContent, ambiguous ? 'Повернутись' : 'Пізніше');
+        if (ambiguous) {
+            assert.match(find('dialog.confirm-dialog').textContent, /701.*Prior.*702.*Other/);
+            assert.equal(find('.confirm-overlay'), null);
+        }
+        assert.equal(h.requests.length, 1);
+        cancel.click();
+        assert.equal(await move, true);
+        await h.flush();
+        assert.deepEqual(h.requests.map(r => [r.method, r.url.split('?')[0]]), [
+            ['PATCH', '/api/leads/605/stage'], ['GET', '/api/leads/stats']
+        ]);
+        assert.deepEqual(counts(), ['0 / 4', '2 / 9']);
+        assert.equal(column('new'), untouched);
+        assert.equal(h.document.querySelectorAll('.kanban-card[data-id="605"]').length, 1);
+        const card = column('deal').querySelector('.kanban-card[data-id="605"]');
+        assert.equal(card.dataset.updatedAt, '2099-01-02T00:00:00Z');
+        assert.equal(card.classList.contains('is-stage-pending'), false);
+        assert.equal(find('#leadsStats .lead-queue-summary-due')?.textContent, 'сьогодні 3');
+        assert.equal(find('dialog.confirm-dialog, .confirm-overlay:not(.confirm-exit)'), null);
+    });
+}

@@ -904,46 +904,34 @@ function reportRange(query, today) {
     return { dateFrom: start, dateTo: today };
 }
 
+function reportSelection(params, scope, query, from, to) {
+    const conditions = [reportScopeCondition(params, scope, 'r')];
+    const bind = value => '$' + params.push(value);
+    if (from && to) {
+        conditions.push(`r.created_at >= ${bind(from)}::date`, `r.created_at < (${bind(to)}::date + interval '1 day')`);
+    }
+    if (['income', 'expense'].includes(query.type)) {
+        conditions.push(`r.type = ${bind(query.type)}`);
+    }
+    if (query.status) conditions.push(`r.status = ${bind(query.status)}`);
+    if (query.submittedBy) conditions.push(`BTRIM(r.submitted_by) = ${bind(query.submittedBy)}`);
+    if (query.category) conditions.push(`r.category = ${bind(query.category)}`);
+    if (query.hashtag) conditions.push(`r.hashtags @> ${bind(JSON.stringify([query.hashtag]))}::jsonb`);
+    return conditions.join(' AND ');
+}
+
 router.get('/', async (req, res) => {
     try {
         const businessScope = ensureReportBusinessScope(req, res);
         if (!businessScope) return;
-        const { type, status, submittedBy, category, hashtag, limit = 100, offset = 0 } = req.query;
+        const { limit = 100, offset = 0 } = req.query;
         // Keep unfiltered list requests unbounded.
         const { dateFrom, dateTo, error } = reportRange(req.query, kyivCalendarDate());
         if (error) return res.status(400).json({ error });
         const bounded = req.query.period !== undefined || req.query.dateFrom !== undefined;
 
-        function buildWhere(params) {
-            let where = ` AND ${reportScopeCondition(params, businessScope, 'r')}`;
-            if (type && ['income', 'expense'].includes(type)) {
-                params.push(type);
-                where += ` AND r.type = $${params.length}`;
-            }
-            if (status) {
-                params.push(status);
-                where += ` AND r.status = $${params.length}`;
-            }
-            if (submittedBy) {
-                params.push(`%${submittedBy}%`);
-                where += ` AND r.submitted_by ILIKE $${params.length}`;
-            }
-            if (category) {
-                params.push(category);
-                where += ` AND r.category = $${params.length}`;
-            }
-            if (hashtag) {
-                params.push(JSON.stringify([hashtag]));
-                where += ` AND r.hashtags @> $${params.length}::jsonb`;
-            }
-            if (bounded) {
-                params.push(dateFrom);
-                where += ` AND r.created_at >= $${params.length}::date`;
-                params.push(dateTo);
-                where += ` AND r.created_at < ($${params.length}::date + interval '1 day')`;
-            }
-            return where;
-        }
+        const buildWhere = params => ' AND ' + reportSelection(params, businessScope, req.query,
+            bounded ? dateFrom : null, bounded ? dateTo : null);
 
         const params = [];
         let sql = `
@@ -990,83 +978,68 @@ router.get('/summary', async (req, res) => {
         const { dateFrom: fromDate, dateTo: toDate, error } = reportRange(req.query, today);
         if (error) return res.status(400).json({ error });
 
-        function reportSummaryParams(...values) {
-            const params = [...values];
-            const scopeSql = reportScopeCondition(params, businessScope, '');
-            return { params, scopeSql };
-        }
+        const params = [];
+        const selected = reportSelection(params, businessScope, req.query, fromDate, toDate);
+        const moneyRows = `${selected} AND r.hashtag_active IS NOT FALSE`;
 
         // Totals (only hashtag_active reports)
-        const totalQuery = reportSummaryParams(fromDate, toDate);
         const totalsResult = await pool.query(`
             SELECT
                 type,
                 COUNT(*) as count,
                 COALESCE(SUM(amount), 0) as total
-            FROM reports
-            WHERE created_at >= $1::date AND created_at < ($2::date + interval '1 day')
-              AND hashtag_active IS NOT FALSE
-              AND ${totalQuery.scopeSql}
+            FROM reports r
+            WHERE ${moneyRows}
             GROUP BY type
-        `, totalQuery.params);
+        `, params);
 
         const income = totalsResult.rows.find(r => r.type === 'income');
         const expense = totalsResult.rows.find(r => r.type === 'expense');
 
         // By day (for line chart)
-        const dailyQuery = reportSummaryParams(fromDate, toDate);
         const dailyResult = await pool.query(`
             SELECT
                 created_at::date AS day,
                 type,
                 COALESCE(SUM(amount), 0) as total
-            FROM reports
-            WHERE created_at >= $1::date AND created_at < ($2::date + interval '1 day')
-              AND hashtag_active IS NOT FALSE
-              AND ${dailyQuery.scopeSql}
+            FROM reports r
+            WHERE ${moneyRows}
             GROUP BY day, type
             ORDER BY day
-        `, dailyQuery.params);
+        `, params);
 
         // By category (for pie chart)
-        const categoryQuery = reportSummaryParams(fromDate, toDate);
         const categoryResult = await pool.query(`
             SELECT
                 COALESCE(category, 'Інше') AS category,
                 type,
                 COALESCE(SUM(amount), 0) as total
-            FROM reports
-            WHERE created_at >= $1::date AND created_at < ($2::date + interval '1 day')
-              AND hashtag_active IS NOT FALSE
-              AND ${categoryQuery.scopeSql}
+            FROM reports r
+            WHERE ${moneyRows}
             GROUP BY category, type
             ORDER BY total DESC
-        `, categoryQuery.params);
+        `, params);
 
         // Status counts
-        const statusQuery = reportSummaryParams(fromDate, toDate);
         const statusResult = await pool.query(`
             SELECT status, COUNT(*) as count
-            FROM reports
-            WHERE created_at >= $1::date AND created_at < ($2::date + interval '1 day')
-              AND hashtag_active IS NOT FALSE
-              AND ${statusQuery.scopeSql}
+            FROM reports r
+            WHERE ${selected} AND r.hashtag_active IS NOT FALSE
             GROUP BY status
-        `, statusQuery.params);
+        `, params);
 
-        // Today's stats
-        const todayQuery = reportSummaryParams(today);
+        // Backwards-compatible, separate calendar-day aggregate with the same non-date filters.
+        const todayParams = [];
+        const todaySelection = reportSelection(todayParams, businessScope, req.query, today, today);
         const todayResult = await pool.query(`
             SELECT
                 type,
                 COUNT(*) FILTER (WHERE status = 'new') as count,
                 COALESCE(SUM(amount), 0) as total
-            FROM reports
-            WHERE created_at::date = $1::date
-              AND hashtag_active IS NOT FALSE
-              AND ${todayQuery.scopeSql}
+            FROM reports r
+            WHERE ${todaySelection} AND r.hashtag_active IS NOT FALSE
             GROUP BY type
-        `, todayQuery.params);
+        `, todayParams);
 
         const todayIncome = todayResult.rows.find(r => r.type === 'income');
         const todayExpense = todayResult.rows.find(r => r.type === 'expense');

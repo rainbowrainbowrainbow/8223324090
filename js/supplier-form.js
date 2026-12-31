@@ -24,7 +24,7 @@
     const value = id => el(id).value.trim();
     const esc = text => root.Suppliers.esc(text);
     const context = () => root.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
-    const seesMoney = () => typeof root.canAccess === 'function' && root.canAccess('view_revenue');
+    const seesMoney = () => typeof root.canAccess === 'function' && root.canAccess('warehouse.procurement.prices');
 
     function addRow(kind, item = {}) {
         const row = root.document.createElement('div');

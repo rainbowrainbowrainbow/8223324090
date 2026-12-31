@@ -133,7 +133,7 @@ test('sums are neither asked nor sent without the right, a failed comparison is 
     await w.ProcurementNeeds.open(3);
     await settle();
     assert.equal(state.calls.some(([, url]) => url.includes('/compare')), false);
-    assert.match(el('needBody').textContent, /Порівняння цін бачать ті, кому відкрито суми/);
+    assert.match(el('needBody').textContent, /Порівняння цін бачать лише ті, кому відкрито ціни закупівель/);
     await w.ProcurementNeeds.openForm({ need: w.ProcurementNeeds.current() });
     assert.equal(el('nf-budget-field').hidden, true);
     el('nf-quantity').value = '45';

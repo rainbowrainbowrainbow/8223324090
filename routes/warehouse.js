@@ -46,8 +46,9 @@ function requireWarehousePhotoIntakeRevenueWrite(req, res, next) {
 router.param('id', (req, res, next, val) => { if (val && !/^\d+$/.test(val)) return res.status(400).json({ error: 'Invalid ID format' }); next(); });
 
 // AC-23: warehouse management follows the /warehouse page capability, so an explicit
-// page allow/deny reaches the API. An accountant page preset is read-only.
-const requireWarehouseManage = requirePageCapability('/warehouse', { readOnlyRoles: ['accountant'] });
+// page allow/deny reaches the API. The page presets of the accountant and the art director are read-only: they buy
+// (/api/procurement), the list of stock is kept by others.
+const requireWarehouseManage = requirePageCapability('/warehouse', { readOnlyRoles: ['accountant', 'art_director'] });
 const VALID_CATEGORIES = ['consumable', 'craft', 'props', 'food', 'decor', 'prizes', 'office', 'tech', 'pinata'];
 const VALID_UNITS = ['шт', 'пара', 'рул', 'уп', 'кг', 'л', 'м', 'компл', 'набір'];
 const VALID_OWNERS = ['park', 'dar', 'shared'];
@@ -1118,7 +1119,7 @@ router.put('/:id', requireWarehouseManage, requireWarehouseRevenueFieldWrite, as
         if (!businessContext) return;
         const { id } = req.params;
         const existing = await pool.query(
-            `SELECT id, name, category, unit, owner, location_id, purchase_unit_price FROM warehouse_stock WHERE id = $1 AND ${businessScopeSql('', '$2')}`,
+            `SELECT id, name, category, unit, owner, location_id, purchase_unit_price, preferred_contractor_id FROM warehouse_stock WHERE id = $1 AND ${businessScopeSql('', '$2')}`,
             [id, businessContext]
         );
         if (existing.rows.length === 0) {
@@ -1133,12 +1134,14 @@ router.put('/:id', requireWarehouseManage, requireWarehouseRevenueFieldWrite, as
         const {
             name, category = 'consumable', minQuantity = 0,
             unit = 'шт', notes = null, owner = 'park',
-            locationId = null, preferredContractorId = null, sku = null,
+            locationId = null, preferredContractorId, sku = null,
             purchaseUnitPrice, isProcuredExternally = false
         } = req.body;
         const normalizedLocationId = toOptionalInt(locationId);
-        const normalizedContractorId = toOptionalInt(preferredContractorId);
-        const refErrors = await validateWarehouseReferences(normalizedLocationId, normalizedContractorId, businessContext);
+        // Who edits an item without the right to suppliers does not send one: the saved supplier stays.
+        const sentContractorId = toOptionalInt(preferredContractorId);
+        const normalizedContractorId = preferredContractorId === undefined ? existing.rows[0].preferred_contractor_id : sentContractorId;
+        const refErrors = await validateWarehouseReferences(normalizedLocationId, sentContractorId, businessContext);
         if (refErrors.length) return res.status(400).json({ success: false, error: refErrors.join('; ') });
         const identity = stockIdentityFromPayload({ name, category, unit, owner, locationId: normalizedLocationId });
         identity.businessContext = businessContext;

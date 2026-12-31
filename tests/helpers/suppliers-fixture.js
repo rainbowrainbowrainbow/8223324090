@@ -4,7 +4,8 @@
 // they follow the approved prototype (docs/specs/suppliers.md).
 const { createEventCardFixture, until } = require('./chat-event-cards-fixture');
 
-const ROLES = ['director', 'manager', 'admin', 'accountant', 'reception', 'animator'];
+// The administrator, the accountant and the art director buy, the manager does not: docs/access-decisions/ACCESS-2026-12-31-procurement-roles.md
+const ROLES = ['director', 'manager', 'admin', 'accountant', 'art_director', 'reception', 'animator'];
 
 async function createSuppliersFixture(roles = ROLES) {
     const f = await createEventCardFixture(roles, { offDuty: roles.map((_, index) => index) });
@@ -27,7 +28,9 @@ async function createSuppliersFixture(roles = ROLES) {
     };
     const card = async (person, id) => (await api(person, 'GET', `/api/contractors/${id}/card`)).data.supplier;
     const verify = (id, person = root) => api(person, 'POST', `/api/contractors/${id}/verification`, { status: 'verified', note: 'Синтетична перевірка договору' });
-    return { ...f, actor, one, location, addStock, addSupplier, card, verify };
+    /** By role whoever buys sees prices. The owner may still take them away from one person. */
+    const hidePrices = person => db.query("UPDATE business_memberships SET action_denylist = ARRAY['warehouse.procurement.prices'] WHERE user_id = $1", [person.id]);
+    return { ...f, actor, one, location, addStock, addSupplier, card, verify, hidePrices };
 }
 
 module.exports = { ROLES, createSuppliersFixture, until };

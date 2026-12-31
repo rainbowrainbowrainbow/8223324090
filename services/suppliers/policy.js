@@ -5,10 +5,10 @@
  * Spec: docs/specs/suppliers.md
  */
 
-// Who may approve a purchase and vouch for a supplier. Granted by the registry, never by a role list.
+// Who buys, who sees what it costs and who approves a purchase and vouches for a supplier. Granted by the registry, never by a role list.
 const MANAGE_RIGHT = 'warehouse.procurement.manage';
+const MONEY_RIGHT = 'warehouse.procurement.prices';
 const APPROVE_RIGHT = 'warehouse.procurement.approve';
-const MONEY_RIGHT = 'view_revenue';
 
 const CATEGORIES = Object.freeze({
     general: 'Загальні',

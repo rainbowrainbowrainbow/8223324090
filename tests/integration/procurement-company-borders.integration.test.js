@@ -13,9 +13,9 @@ const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
 const MARK = 'ЧУЖИЙ_СКЛАД';
 
 test('purchases of Park and the stock of another company', { skip: !enabled }, async t => {
-    const f = await createSuppliersFixture(['director', 'manager', 'manager', 'admin']);
+    const f = await createSuppliersFixture(['director', 'admin', 'manager', 'admin']);
     const { db, root, api, one, location, addStock, addSupplier, card, suffix } = f;
-    const [director, manager, foreign, both] = f.actors;
+    const [director, buyer, foreign, both] = f.actors;
     t.after(async () => {
         await db.end();
         await require('../../db').pool.end();
@@ -36,27 +36,27 @@ test('purchases of Park and the stock of another company', { skip: !enabled }, a
         (SELECT COUNT(*) FROM warehouse_history h WHERE h.stock_id = ws.id)::int AS history,
         (SELECT COUNT(*) FROM warehouse_stock s WHERE s.business_context = 'dar')::int AS items FROM warehouse_stock ws WHERE ws.id = $1`, [theirs.id]);
     const before = await theirState();
-    const purchase = async (body = {}) => (await api(manager, 'POST', '/api/procurement', { title: 'Закупівля меж', department: 'admin', ...body })).data.list;
-    const line = async (listId, body = {}) => (await api(manager, 'POST', `/api/procurement/${listId}/items`, { name: 'Рядок меж', quantity: 3, unit: 'пара', estimatedPrice: 24, ...body })).data.item;
+    const purchase = async (body = {}) => (await api(buyer, 'POST', '/api/procurement', { title: 'Закупівля меж', department: 'admin', ...body })).data.list;
+    const line = async (listId, body = {}) => (await api(buyer, 'POST', `/api/procurement/${listId}/items`, { name: 'Рядок меж', quantity: 3, unit: 'пара', estimatedPrice: 24, ...body })).data.item;
     const clean = (answer, label) => assert.ok(!JSON.stringify(answer.data).includes(MARK), label + ' names nothing of the other company');
 
     await t.test('suggestions and the message to a supplier show only the own warehouse', async () => {
         for (const path of ['/api/procurement/suggestions/low-stock', '/api/procurement/suggestions/kitchen-demand']) {
-            const answer = await api(manager, 'GET', path);
+            const answer = await api(buyer, 'GET', path);
             assert.equal(answer.status, 200, path);
             clean(answer, path);
         }
-        const low = await api(manager, 'GET', '/api/procurement/suggestions/low-stock');
+        const low = await api(buyer, 'GET', '/api/procurement/suggestions/low-stock');
         assert.ok(low.data.suggestions.some(item => item.stockId === ours.id), 'the own item is still suggested');
-        const draft = await api(manager, 'GET', `/api/contractors/${supplier.id}/order-context?stockItemId=${theirs.id}`);
+        const draft = await api(buyer, 'GET', `/api/contractors/${supplier.id}/order-context?stockItemId=${theirs.id}`);
         clean(draft, 'order-context');
         assert.equal(draft.data.stockItem, null);
-        assert.equal((await api(manager, 'GET', `/api/contractors/${supplier.id}/order-context?stockItemId=${ours.id}`)).data.stockItem.id, ours.id);
+        assert.equal((await api(buyer, 'GET', `/api/contractors/${supplier.id}/order-context?stockItemId=${ours.id}`)).data.stockItem.id, ours.id);
     });
 
     await t.test('a number of the other company is refused on every write', async () => {
         for (const [id, status] of [['abc', 404], ['0', 404], ['99999999999', 400]]) {
-            assert.equal((await api(manager, 'POST', '/api/procurement/from-stock-item/' + id, {})).status, status, id);
+            assert.equal((await api(buyer, 'POST', '/api/procurement/from-stock-item/' + id, {})).status, status, id);
         }
         const list = await purchase();
         const item = await line(list.id, { warehouseStockId: ours.id });
@@ -79,7 +79,7 @@ test('purchases of Park and the stock of another company', { skip: !enabled }, a
             receive(loose.id, { stockId: theirs.id }),
             receive(loose.id, { warehouseStockId: theirs.id, locationId: theirPlace.id, selectExistingStock: true })
         ]) {
-            const answer = await api(manager, method, path, body);
+            const answer = await api(buyer, method, path, body);
             assert.ok([404, 409].includes(answer.status), `${method} ${path} ${JSON.stringify(body)}: ${answer.status}`);
             clean(answer, path);
         }
@@ -94,23 +94,23 @@ test('purchases of Park and the stock of another company', { skip: !enabled }, a
         const item = await one(`INSERT INTO procurement_items (list_id, stock_id, warehouse_stock_id, contractor_id, name, quantity, unit, estimated_price)
             VALUES ($1, $2, $2, $3, 'Давній рядок', 3, 'шт', 10) RETURNING id`, [list.id, theirs.id, supplier.id]);
         await db.query('INSERT INTO contractor_stock_links (contractor_id, warehouse_stock_id, last_price) VALUES ($1, $2, 777)', [supplier.id, theirs.id]);
-        clean(await api(manager, 'GET', '/api/procurement'), 'the list of purchases');
-        const shown = await api(manager, 'GET', '/api/procurement/' + list.id);
+        clean(await api(buyer, 'GET', '/api/procurement'), 'the list of purchases');
+        const shown = await api(buyer, 'GET', '/api/procurement/' + list.id);
         clean(shown, 'the purchase');
         assert.deepEqual([shown.data.items[0].name, shown.data.items[0].stockName, shown.data.items[0].stockQuantity], ['Давній рядок', null, null]);
-        clean(await api(manager, 'GET', `/api/contractors/${supplier.id}/order-context?procurementItemId=${item.id}`), 'the message about it');
-        assert.deepEqual((await card(manager, supplier.id)).stockItems, []);
-        assert.deepEqual((await api(manager, 'GET', '/api/contractors/directory?q=' + encodeURIComponent(MARK))).data.suppliers, []);
-        const received = await api(manager, 'POST', `/api/procurement/${list.id}/items/${item.id}/receive`, { receivedQty: 1 });
+        clean(await api(buyer, 'GET', `/api/contractors/${supplier.id}/order-context?procurementItemId=${item.id}`), 'the message about it');
+        assert.deepEqual((await card(buyer, supplier.id)).stockItems, []);
+        assert.deepEqual((await api(buyer, 'GET', '/api/contractors/directory?q=' + encodeURIComponent(MARK))).data.suppliers, []);
+        const received = await api(buyer, 'POST', `/api/procurement/${list.id}/items/${item.id}/receive`, { receivedQty: 1 });
         assert.equal(received.status, 404);
         clean(received, 'the refusal');
-        assert.equal((await api(manager, 'POST', `/api/procurement/${list.id}/complete`)).status, 404);
+        assert.equal((await api(buyer, 'POST', `/api/procurement/${list.id}/complete`)).status, 404);
         assert.deepEqual(await theirState(), before);
         assert.equal((await one('SELECT status FROM procurement_lists WHERE id = $1', [list.id])).status, 'draft');
         // The way out: choose an own item and place, then receive.
-        assert.equal((await api(manager, 'PUT', '/api/procurement/' + list.id, { targetLocationId: location.id })).status, 200);
-        assert.equal((await api(manager, 'PUT', `/api/procurement/${list.id}/items/${item.id}`, { warehouseStockId: ours.id })).status, 200);
-        assert.equal((await api(manager, 'POST', `/api/procurement/${list.id}/items/${item.id}/receive`, { receivedQty: 3 })).status, 200);
+        assert.equal((await api(buyer, 'PUT', '/api/procurement/' + list.id, { targetLocationId: location.id })).status, 200);
+        assert.equal((await api(buyer, 'PUT', `/api/procurement/${list.id}/items/${item.id}`, { warehouseStockId: ours.id })).status, 200);
+        assert.equal((await api(buyer, 'POST', `/api/procurement/${list.id}/items/${item.id}/receive`, { receivedQty: 3 })).status, 200);
         assert.equal((await one('SELECT quantity FROM warehouse_stock WHERE id = $1', [ours.id])).quantity, 5);
         assert.deepEqual(await theirState(), before);
     });
@@ -121,7 +121,7 @@ test('purchases of Park and the stock of another company', { skip: !enabled }, a
         const list = await purchase({ title: 'Без локації' });
         const item = await line(list.id, { name: 'Рядок без локації', estimatedPrice: 5 });
         await approveAndOrder((method, path, body) => api(root, method, path, body), list.id);
-        const received = await api(manager, 'POST', `/api/procurement/${list.id}/items/${item.id}/receive`, { receivedQty: 3 });
+        const received = await api(buyer, 'POST', `/api/procurement/${list.id}/items/${item.id}/receive`, { receivedQty: 3 });
         assert.equal(received.status, 200);
         assert.notEqual(received.data.targetLocationId, theirPlace.id);
         assert.equal((await one('SELECT COUNT(*)::int AS n FROM warehouse_stock WHERE location_id = $1', [theirPlace.id])).n, 1, 'only their own item is there');
@@ -153,16 +153,16 @@ test('purchases of Park and the stock of another company', { skip: !enabled }, a
         assert.ok(names(techCard).includes(MARK + ' товар'), 'the ingredient of the own dish is there');
         assert.ok(!/меж QA|4321/.test(names(techCard)), 'the technical card does not name the contractor of Park');
         // Park still sees the contractor of its own item.
-        assert.equal((await api(manager, 'PUT', '/api/warehouse/' + ours.id, { name: 'Капці для меж', category: 'consumable', minQuantity: 10, unit: 'шт', locationId: location.id,
+        assert.equal((await api(buyer, 'PUT', '/api/warehouse/' + ours.id, { name: 'Капці для меж', category: 'consumable', minQuantity: 10, unit: 'шт', locationId: location.id,
             preferredContractorId: supplier.id })).status, 200);
-        assert.ok(names(await api(manager, 'GET', '/api/warehouse/' + ours.id)).includes('меж QA'));
+        assert.ok(names(await api(buyer, 'GET', '/api/warehouse/' + ours.id)).includes('меж QA'));
     });
 
     await t.test('only a person of Park can be responsible for a supplier', async () => {
         const choose = person => api(director, 'PUT', '/api/contractors/' + supplier.id, { supplier: { responsibleUserId: person.id } });
         const refused = await choose(foreign);
         assert.deepEqual([refused.status, refused.data.field], [400, 'responsibleUserId']);
-        for (const person of [both, manager]) assert.equal((await choose(person)).status, 200, person.role);
-        assert.equal((await card(director, supplier.id)).responsible.id, manager.id);
+        for (const person of [both, buyer]) assert.equal((await choose(person)).status, 200, person.role);
+        assert.equal((await card(director, supplier.id)).responsible.id, buyer.id);
     });
 });

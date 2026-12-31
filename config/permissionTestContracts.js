@@ -438,10 +438,20 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     // access-fix:legacy-roles — begin
     ...legacyRoleActionContracts(),
     // access-fix:legacy-roles — end
+    'warehouse.procurement.manage': actionContract('warehouse.procurement.manage', {
+        frontendScenario: 'the tabs «Закупівлі» and «Підрядники» of «Склад» are there for holders only',
+        backendScenario: '/api/contractors, /api/procurement: the administrator, the accountant and the art director 200, a manager 403',
+        mutation: true, sensitive: true, testFiles: ['tests/procurement-access.test.js', 'tests/integration/park-procurement-access.integration.test.js']
+    }),
+    'warehouse.procurement.prices': actionContract('warehouse.procurement.prices', {
+        frontendScenario: 'without it the forms of suppliers, needs and purchases have no sums',
+        backendScenario: 'prices of suppliers and purchases are in the answer for holders only; the administrator still gets no other sum of the CRM',
+        mutation: true, sensitive: true, testFiles: ['tests/procurement-access.test.js', 'tests/integration/suppliers.integration.test.js']
+    }),
     'warehouse.procurement.approve': actionContract('warehouse.procurement.approve', {
         frontendScenario: 'the state of verification in a supplier card is changed by holders only',
-        backendScenario: 'POST /api/contractors/:id/verification: creator and director 200, a manager with procurement rights 403',
-        mutation: true, sensitive: true, testFiles: ['tests/integration/suppliers.integration.test.js']
+        backendScenario: 'POST /api/contractors/:id/verification: creator and director 200, an administrator with procurement rights 403',
+        mutation: true, sensitive: true, testFiles: ['tests/integration/suppliers.integration.test.js', 'tests/integration/procurement-orders.integration.test.js']
     }),
     'events.unscoped.view': actionContract('events.unscoped.view', {
         frontendScenario: 'no screen reads the event queue',

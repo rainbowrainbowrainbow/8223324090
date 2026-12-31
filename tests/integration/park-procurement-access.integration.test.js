@@ -1,7 +1,7 @@
 'use strict';
 
 // Contractors and purchases have no business of their own, so they belong to Park. They are open to members of Park only.
-// Who may do what: docs/access-decisions/ACCESS-2026-12-30-park-procurement-open.md
+// Who may do what: docs/access-decisions/ACCESS-2026-12-30-park-procurement-open.md, ACCESS-2026-12-31-procurement-roles.md
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
@@ -27,13 +27,14 @@ test('contractors and purchases of Park', { skip: !enabled }, async t => {
     };
 
     await t.test('members of Park with the page and the right work with them', async () => {
-        for (const person of [root, director, manager, admin, accountant]) {
+        for (const person of [root, director, admin, accountant, artDirector]) {
             for (const path of READS) assert.equal((await api(person, 'GET', path)).status, 200, `${person.role} ${path}`);
             assert.deepEqual(await surface(person), { mode: 'membership', value: { available: true, code: null } }, person.role);
         }
-        const added = await api(manager, 'POST', '/api/contractors', { name: 'SYNTHETIC_ADDED' });
-        assert.equal(added.status, 200);
-        assert.equal((await api(manager, 'POST', '/api/procurement', { title: 'SYNTHETIC_ADDED', department: 'admin', plannedDate: '2032-03-14' })).status, 201);
+        for (const person of [admin, accountant, artDirector]) {
+            assert.equal((await api(person, 'POST', '/api/contractors', { name: 'SYNTHETIC_ADDED ' + person.role })).status, 200, person.role);
+            assert.equal((await api(person, 'POST', '/api/procurement', { title: 'SYNTHETIC_ADDED', department: 'admin', plannedDate: '2032-03-14' })).status, 201, person.role);
+        }
     });
 
     const refused = async (person, label, context) => {
@@ -48,10 +49,26 @@ test('contractors and purchases of Park', { skip: !enabled }, async t => {
     };
 
     await t.test('without the page or the right the answer is a refusal', async () => {
-        for (const person of [artDirector, reception, animator]) {
-            await refused(person, person.role);
-            assert.equal((await surface(person)).value.available, false, person.role);
+        for (const person of [manager, reception, animator]) await refused(person, person.role);
+        for (const person of [reception, animator]) assert.equal((await surface(person)).value.available, false, person.role);
+        // A manager keeps the page with the stock, the purchases on it are not theirs.
+        assert.equal((await api(manager, 'GET', '/api/warehouse')).status, 200);
+    });
+
+    await t.test('the administrator and the art director see prices in purchases and nowhere else', async () => {
+        const { rows: [stock] } = await db.query(`INSERT INTO warehouse_stock (name, category, quantity, min_quantity, unit, purchase_unit_price, business_context)
+            VALUES ('SYNTHETIC_STOCK', 'consumable', 1, 5, 'шт', 777, 'event_genix') RETURNING id`);
+        await db.query("INSERT INTO procurement_items (list_id, warehouse_stock_id, name, quantity, unit, unit_price, estimated_price) VALUES ($1, $2, 'SYNTHETIC_LINE', 3, 'шт', 24.5, 25)", [list, stock.id]);
+        const shelf = person => api(person, 'GET', '/api/warehouse/' + stock.id);
+        for (const person of [admin, artDirector]) {
+            assert.equal((await api(person, 'GET', `/api/procurement/${list}`)).data.items[0].unitPrice, '24.5000', person.role);
+            const answer = await shelf(person);
+            assert.equal(answer.status, 200, person.role);
+            assert.doesNotMatch(JSON.stringify(answer.data), /777/, person.role);
         }
+        assert.match(JSON.stringify((await shelf(root)).data), /777/);
+        // The art director looks at the stock and does not keep it.
+        assert.equal((await api(artDirector, 'PUT', '/api/warehouse/' + stock.id, { name: 'CHANGED', category: 'consumable' })).status, 403);
     });
 
     await t.test('another business and several businesses at once get nothing, even the owner', async () => {
@@ -67,8 +84,8 @@ test('contractors and purchases of Park', { skip: !enabled }, async t => {
     });
 
     await t.test('a page or a membership taken away closes them at once', async () => {
-        await db.query("UPDATE business_memberships SET page_denylist = ARRAY['/warehouse'] WHERE user_id = $1 AND business_id = $2", [manager.id, f.park.id]);
-        await refused(manager, 'the page is denied');
+        await db.query("UPDATE business_memberships SET page_denylist = ARRAY['/warehouse'] WHERE user_id = $1 AND business_id = $2", [accountant.id, f.park.id]);
+        await refused(accountant, 'the page is denied');
         await db.query('UPDATE business_memberships SET business_id = $2 WHERE user_id = $1', [admin.id, f.dar.id]);
         await refused(admin, 'works in another business now');
     });

@@ -29,13 +29,13 @@ router.use((req, res, next) => installRevenueResponseShaper(
     req,
     res,
     next,
-    canUseAction(req.user, 'view_revenue')
+    canUseAction(req.user, 'warehouse.procurement.prices')
 ));
 function requireContractorRevenueFieldWrite(req, res, next) {
     const body = req.body || {};
     const sendsMoney = Object.prototype.hasOwnProperty.call(body, 'priceNote')
         || Object.prototype.hasOwnProperty.call(body.supplier || {}, 'minOrderAmount');
-    if (canUseAction(req.user, 'view_revenue') || !sendsMoney) return next();
+    if (canUseAction(req.user, 'warehouse.procurement.prices') || !sendsMoney) return next();
     return res.status(403).json({ error: 'Insufficient permissions' });
 }
 
@@ -96,7 +96,7 @@ router.post('/:id/verification', requireAction('warehouse.procurement.approve'),
 
 // Prices of one supplier. A price is a version with a date and a source; whoever does not see sums does not write them.
 // POST /api/contractors/:id/offers — add a price, or replace the one in `previousOfferId`
-router.post('/:id/offers', requireAction('view_revenue'), async (req, res) => {
+router.post('/:id/offers', requireAction('warehouse.procurement.prices'), async (req, res) => {
     try {
         const id = requireContractorId(req);
         const saved = await inTransaction(pool, async client => {
@@ -110,7 +110,7 @@ router.post('/:id/offers', requireAction('view_revenue'), async (req, res) => {
 });
 
 // POST /api/contractors/:id/offers/:offerId/withdraw — it is not sold any more; the history stays
-router.post('/:id/offers/:offerId/withdraw', requireAction('view_revenue'), async (req, res) => {
+router.post('/:id/offers/:offerId/withdraw', requireAction('warehouse.procurement.prices'), async (req, res) => {
     try {
         const id = requireContractorId(req);
         await inTransaction(pool, async client => {
@@ -124,7 +124,7 @@ router.post('/:id/offers/:offerId/withdraw', requireAction('view_revenue'), asyn
 });
 
 // GET /api/contractors/:id/offers/:offerId/history — every version of one price
-router.get('/:id/offers/:offerId/history', requireAction('view_revenue'), async (req, res) => {
+router.get('/:id/offers/:offerId/history', requireAction('warehouse.procurement.prices'), async (req, res) => {
     try {
         res.json({ success: true, versions: await offers.offerHistory(pool, requireContractorId(req), req.params.offerId) });
     } catch (err) {

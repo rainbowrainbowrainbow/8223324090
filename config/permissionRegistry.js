@@ -57,6 +57,8 @@ const FISCAL_PHASE1_OPERATOR_ACCESS = Object.freeze(['creator', 'director', 'acc
 const CASHIER_PRO_OPERATOR_ACCESS = Object.freeze(['creator', 'director', 'accountant', 'manager', 'senior_manager', 'admin']);
 const CASHIER_PRO_APPROVER_ACCESS = Object.freeze(['creator', 'director', 'accountant', 'manager', 'senior_manager']);
 const FISCAL_AUDIT_ACCESS = Object.freeze(['creator', 'director', 'accountant', 'manager', 'senior_manager', 'art_director']);
+// ACCESS-2026-12-31-procurement-roles: who buys for the park. Managers have nothing to do with purchases.
+const PROCUREMENT_ACCESS = Object.freeze(['creator', 'director', 'vice_director', 'accountant', 'art_director', 'admin']);
 const PAYROLL_VIEW_ROLES = Object.freeze(['creator', 'director', 'vice_director', 'hr', 'accountant']);
 const PAYROLL_REVERSE_CLOSE_ROLES = Object.freeze(['creator', 'director', 'accountant']);
 const PAYROLL_RULE_ROLES = Object.freeze(['creator', 'director', 'hr', 'accountant']);
@@ -376,7 +378,7 @@ const PAGE_PERMISSIONS = Object.freeze([
     }),
     page({
         key: '/warehouse', label: 'Склад', group: 'system', canonicalPath: '/warehouse',
-        defaultRoles: [...MANAGER_UP, 'admin'], risk: 'high', sidebarLinks: ['/warehouse'],
+        defaultRoles: [...MANAGER_UP, 'art_director', 'admin'], risk: 'high', sidebarLinks: ['/warehouse'],
         frontendConsumers: [source('warehouse.html', 'js/auth.js')],
         apiConsumers: [api('routes/warehouse.js', '/api/warehouse', null), api('routes/procurement.js', '/api/procurement', null)]
     }),
@@ -981,7 +983,6 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('routes/board.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/bookings.js', "canUseAction(user, 'view_revenue')", { enforces: true }),
             source('routes/center.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
-            source('routes/contractors.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/customers.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/dashboard.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/event-queue.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
@@ -991,7 +992,6 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('routes/leads.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/loyalty.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/print.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
-            source('routes/procurement.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/sales.js', "requireAction('view_revenue')", { enforces: true }),
             source('routes/search.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
             source('routes/tasks.js', "canUseAction(req.user, 'view_revenue')", { enforces: true }),
@@ -1009,10 +1009,6 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/finance.js', '/api/finance', 'view_revenue'),
             api('routes/graduation.js', '/api/graduation financial mutations and exports', 'view_revenue'),
             api('routes/print.js', '/api/print/jobs revenue-bearing payloads', 'view_revenue'),
-            api('routes/contractors.js', '/api/contractors/:id/offers prices of a supplier', 'view_revenue'),
-            api('routes/procurement-needs.js', 'GET /api/procurement/needs/:id/compare, POST /:id/draft', 'view_revenue'),
-            api('routes/procurement-orders.js', 'POST /api/procurement/orders/:id/request, /:id/place', 'view_revenue'),
-            api('routes/procurement.js', '/api/procurement/export-xlsx', 'view_revenue'),
             api('routes/sales.js', '/api/sales/booking-upsells', 'view_revenue'),
             api('routes/reports.js', '/api/reports financial reports', 'view_revenue'),
             api('routes/settings.js', '/api/settings/stats/:dateFrom/:dateTo', 'view_revenue'),
@@ -1594,9 +1590,6 @@ const ACTION_PERMISSIONS = Object.freeze([
                 ['routes/quiz.js', '/api/quiz/questions']]],
         ['catalogs.manage', 'Керувати каталогами: позиції, сторінки, обкладинки, AI-зображення, публікація', 'product', ADMIN_UP, 'high',
             [['routes/catalogs.js', '/api/catalogs']]],
-        ['warehouse.procurement.manage', 'Закупівлі і контрагенти складу', 'product', ADMIN_UP, 'high',
-            [['routes/contractors.js', '/api/contractors'], ['routes/procurement.js', '/api/procurement']],
-            [['services/staffSubstitutionSources.js', "'warehouse.procurement.manage'"]]],
         ['demo.manage', 'Керувати демо-режимом: сценарії, сесії, перемикач', 'system', ADMIN_UP, 'high',
             [['routes/demo.js', '/api/demo scenarios, sessions, toggle']]],
         ['sound.access', 'Звук і музика: доступ до API', 'product', [...MANAGER_UP, 'art_director', 'admin'], 'medium',
@@ -1663,16 +1656,48 @@ const ACTION_PERMISSIONS = Object.freeze([
     ]),
     // access-fix:legacy-roles — end
     action({
+        key: 'warehouse.procurement.manage', label: 'Закупівлі й постачальники', group: 'product',
+        defaultRoles: PROCUREMENT_ACCESS, risk: 'high', accessFixStream: 'suppliers',
+        frontendConsumers: [
+            source('js/warehouse-page.js', "canAccess('warehouse.procurement.manage')", { enforces: true }),
+            source('js/settings.js', "canAccess('warehouse.procurement.manage')", { enforces: true }),
+            source('js/chat-page.js', "canAccess('warehouse.procurement.manage')", { enforces: true })
+        ],
+        backendConsumers: [source('services/staffSubstitutionSources.js', "'warehouse.procurement.manage'", { enforces: true })],
+        apiConsumers: [
+            api('routes/contractors.js', '/api/contractors', 'warehouse.procurement.manage'),
+            api('routes/procurement.js', '/api/procurement', 'warehouse.procurement.manage')
+        ],
+        notes: 'ACCESS-2026-12-31-procurement-roles: the administrator, the accountant and the art director buy, managers do not. The page «Склад» stays with managers without the two tabs.'
+    }),
+    action({
+        key: 'warehouse.procurement.prices', label: 'Бачити й записувати ціни в закупівлях і постачальниках', group: 'product',
+        defaultRoles: PROCUREMENT_ACCESS, risk: 'high', accessFixStream: 'suppliers',
+        dependsOn: ['warehouse.procurement.manage'],
+        frontendConsumers: [
+            source('js/warehouse-page.js', "canAccess('warehouse.procurement.prices')", { enforces: true }),
+            source('js/supplier-form.js', "canAccess('warehouse.procurement.prices')", { enforces: true })
+        ],
+        backendConsumers: [source('services/suppliers/policy.js', "'warehouse.procurement.prices'", { enforces: true })],
+        apiConsumers: [
+            api('routes/contractors.js', '/api/contractors prices and their history', 'warehouse.procurement.prices'),
+            api('routes/procurement.js', '/api/procurement prices, receipts and the export', 'warehouse.procurement.prices'),
+            api('routes/procurement-needs.js', '/api/procurement/needs budget, comparison and draft', 'warehouse.procurement.prices'),
+            api('routes/procurement-orders.js', '/api/procurement/orders request, decision and order', 'warehouse.procurement.prices')
+        ],
+        notes: 'ACCESS-2026-12-31-procurement-roles: purchase prices do not depend on view_revenue any more. It opens no sum anywhere else, also not the price in the list of stock.'
+    }),
+    action({
         key: 'warehouse.procurement.approve', label: 'Погоджувати закупівлі й перевіряти постачальників', group: 'product',
         defaultRoles: ['creator', 'director'], risk: 'high', accessFixStream: 'suppliers',
-        dependsOn: ['warehouse.procurement.manage', 'view_revenue'],
+        dependsOn: ['warehouse.procurement.manage', 'warehouse.procurement.prices'],
         frontendConsumers: [source('js/suppliers-page.js', 'can.canVerify')],
         backendConsumers: [source('services/suppliers/policy.js', "'warehouse.procurement.approve'", { enforces: true })],
         apiConsumers: [
             api('routes/contractors.js', 'POST /api/contractors/:id/verification', 'warehouse.procurement.approve'),
             api('routes/procurement-orders.js', 'POST /api/procurement/orders/:id/decision', 'warehouse.procurement.approve')
         ],
-        notes: 'ACCESS-2026-12-30-procurement-approval. A purchase created after this right appeared needs an approval; an AI agent never holds it.'
+        notes: 'ACCESS-2026-12-30-procurement-approval, confirmed by the owner on 2026-12-31. Every purchase created after this right appeared needs an approval; an AI agent never holds it.'
     }),
     // Internal product roadmap. To show it to someone else, add the role to defaultRoles of roadmap.view.
     action({

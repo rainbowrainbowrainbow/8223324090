@@ -887,11 +887,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -1043,6 +1038,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -2031,11 +2036,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -2187,6 +2187,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -3135,11 +3145,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -3291,6 +3296,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -4239,11 +4254,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -4395,6 +4405,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -5348,11 +5368,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -5504,6 +5519,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -6452,11 +6477,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -6608,6 +6628,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -7556,11 +7586,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -7712,6 +7737,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -8675,11 +8710,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -8831,6 +8861,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -9824,11 +9864,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -9980,6 +10015,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -10948,11 +10993,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -11104,6 +11144,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -12052,11 +12102,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -12208,6 +12253,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -13176,11 +13231,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -13332,6 +13382,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -14300,11 +14360,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -14456,6 +14511,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -15449,11 +15514,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -15605,6 +15665,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -16578,11 +16648,6 @@
           "after": false
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": false
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": false
@@ -16734,6 +16799,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -17722,11 +17797,6 @@
           "after": true
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": true
@@ -17880,6 +17950,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": true
         },
         {
           "action": "warehouse.procurement.approve",
@@ -18089,11 +18169,6 @@
           "after": true
         },
         {
-          "capability": "action:warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "capability": "action:demo.manage",
           "before": false,
           "after": true
@@ -18120,6 +18195,16 @@
         },
         {
           "capability": "action:finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
           "before": false,
           "after": true
         }
@@ -19011,11 +19096,6 @@
           "after": true
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": true
@@ -19171,6 +19251,16 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
@@ -19319,11 +19409,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -20240,11 +20325,6 @@
           "after": true
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": true
@@ -20400,6 +20480,16 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
@@ -20508,11 +20598,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -21429,11 +21514,6 @@
           "after": true
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": true
@@ -21589,6 +21669,16 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
@@ -21697,11 +21787,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -21888,7 +21973,7 @@
         {
           "page": "/warehouse",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "page": "/training",
@@ -22633,11 +22718,6 @@
           "after": true
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": true
@@ -22793,6 +22873,16 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "warehouse.procurement.approve",
           "before": false,
           "after": false
@@ -22821,6 +22911,11 @@
         },
         {
           "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/warehouse",
           "before": false,
           "after": true
         },
@@ -22965,11 +23060,6 @@
           "after": true
         },
         {
-          "capability": "action:warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "capability": "action:demo.manage",
           "before": false,
           "after": true
@@ -23026,6 +23116,16 @@
         },
         {
           "capability": "action:finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
           "before": false,
           "after": true
         }
@@ -23917,11 +24017,6 @@
           "after": true
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": true
@@ -24075,6 +24170,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": true
         },
         {
           "action": "warehouse.procurement.approve",
@@ -24254,11 +24359,6 @@
           "after": true
         },
         {
-          "capability": "action:warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "capability": "action:demo.manage",
           "before": false,
           "after": true
@@ -24285,6 +24385,16 @@
         },
         {
           "capability": "action:finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
           "before": false,
           "after": true
         }
@@ -25176,11 +25286,6 @@
           "after": true
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": true
@@ -25332,6 +25437,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -25549,11 +25664,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -26520,11 +26630,6 @@
           "after": true
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": true
@@ -26676,6 +26781,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": false
         },
@@ -26913,11 +27028,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -27889,11 +27999,6 @@
           "after": true
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": true
@@ -28047,6 +28152,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": true
         },
         {
           "action": "warehouse.procurement.approve",
@@ -28306,11 +28421,6 @@
           "after": true
         },
         {
-          "capability": "action:warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "capability": "action:demo.manage",
           "before": false,
           "after": true
@@ -28407,6 +28517,16 @@
         },
         {
           "capability": "action:finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
           "before": false,
           "after": true
         }
@@ -29298,11 +29418,6 @@
           "after": true
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": true
@@ -29456,6 +29571,16 @@
           "action": "products.menu_image.reconcile",
           "before": false,
           "after": false
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": true
         },
         {
           "action": "warehouse.procurement.approve",
@@ -29790,11 +29915,6 @@
           "after": true
         },
         {
-          "capability": "action:warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "capability": "action:demo.manage",
           "before": false,
           "after": true
@@ -29936,6 +30056,16 @@
         },
         {
           "capability": "action:finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
           "before": false,
           "after": true
         },
@@ -30832,11 +30962,6 @@
           "after": true
         },
         {
-          "action": "warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "action": "demo.manage",
           "before": false,
           "after": true
@@ -30988,6 +31113,16 @@
         },
         {
           "action": "products.menu_image.reconcile",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
           "before": false,
           "after": true
         },
@@ -31369,11 +31504,6 @@
           "after": true
         },
         {
-          "capability": "action:warehouse.procurement.manage",
-          "before": false,
-          "after": true
-        },
-        {
           "capability": "action:demo.manage",
           "before": false,
           "after": true
@@ -31525,6 +31655,16 @@
         },
         {
           "capability": "action:products.menu_image.reconcile",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
           "before": false,
           "after": true
         },

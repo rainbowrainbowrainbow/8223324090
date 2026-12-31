@@ -16,8 +16,8 @@ const PARK = 'event_genix';
 
 test('what an agent may do with suppliers and purchases', { skip: !enabled }, async t => {
     const f = await createSuppliersFixture();
-    const { db, api, actor, addStock, addSupplier, verify, one } = f;
-    const [director, manager, admin, reception] = ['director', 'manager', 'admin', 'reception'].map(actor);
+    const { db, api, actor, addStock, addSupplier, verify, hidePrices, one } = f;
+    const [director, manager, buyer, artDirector, reception] = ['director', 'manager', 'admin', 'art_director', 'reception'].map(actor);
     const { pool } = require('../../db');
     t.after(async () => { await db.end(); await pool.end(); });
     const today = getKyivDateStr();
@@ -28,7 +28,7 @@ test('what an agent may do with suppliers and purchases', { skip: !enabled }, as
 
     let delegation = 700;
     /** One call, as the gateway makes it. `from` is the work the agent has: { sourceKind, sourceId }. */
-    async function perform(key, input, { owner = director, initiator = manager, from = {}, taskId = 9001 } = {}) {
+    async function perform(key, input, { owner = director, initiator = buyer, from = {}, taskId = 9001 } = {}) {
         const action = actions.find(item => item.key === key);
         const client = await pool.connect();
         try {
@@ -56,7 +56,7 @@ test('what an agent may do with suppliers and purchases', { skip: !enabled }, as
     const offerOf = async (name, stock, body, { verified = true } = {}) => {
         const supplier = await addSupplier(name);
         if (verified) ok(await verify(supplier.id));
-        const saved = ok(await api(manager, 'POST', `/api/contractors/${supplier.id}/offers`, {
+        const saved = ok(await api(buyer, 'POST', `/api/contractors/${supplier.id}/offers`, {
             ...(stock ? { stockItemId: stock.id } : {}), unitPrice: '29', deliveryPrice: '100', packSize: 10, minOrderQuantity: 20, leadTimeDays: 2, availableQuantity: 220,
             sourceKind: 'call', sourceNote: 'Марта, по телефону', checkedOn: today, ...body
         }), 201);
@@ -103,7 +103,7 @@ test('what an agent may do with suppliers and purchases', { skip: !enabled }, as
         const sure = await perform('procurement.prepare_draft', { needId: need.data.needId, quantity: 1, contractorId: electrician.id, reason: 'Домовились на ранок телефоном' });
         assert.ok(sure.data.draftId > 0);
         assert.equal(sure.data.needId, need.data.needId);
-        const { order } = ok(await api(manager, 'GET', '/api/procurement/orders/' + sure.data.draftId));
+        const { order } = ok(await api(buyer, 'GET', '/api/procurement/orders/' + sure.data.draftId));
         assert.deepEqual([order.state, order.service, order.reason], ['draft', true, 'Домовились на ранок телефоном']);
     });
 
@@ -120,8 +120,9 @@ test('what an agent may do with suppliers and purchases', { skip: !enabled }, as
             VALUES ('Капці «Дару» Z5', 'consumable', 5, 50, 'пара', $1, 'dar') RETURNING id`, [theirPlace.id]);
         await assert.rejects(draftFor({ stockItemId: gift.id, basis: { stockQuantity: 5 } }), refused('stock_not_found'));
         // Prices reach nobody who does not see them, neither through an own agent nor through the agent of a director.
-        for (const people of [{ initiator: admin }, { owner: admin }, { initiator: reception }]) await assert.rejects(perform('suppliers.match', wanted, people), refused('no_right'));
-        await assert.rejects(draftFor({ contractorId: care.id }, { initiator: admin }), refused('no_right'));
+        await hidePrices(artDirector);
+        for (const people of [{ initiator: artDirector }, { owner: artDirector }, { initiator: manager }, { initiator: reception }]) await assert.rejects(perform('suppliers.match', wanted, people), refused('no_right'));
+        await assert.rejects(draftFor({ contractorId: care.id }, { initiator: artDirector }), refused('no_right'));
         assert.equal(await purchases(), 0);
         assert.equal(await count('procurement_needs WHERE warehouse_stock_id = $1', [slippers.id]), 0);
     });
@@ -144,10 +145,10 @@ test('what an agent may do with suppliers and purchases', { skip: !enabled }, as
         draft = made.data;
         assert.deepEqual([draft.duplicateOf, draft.quantity, draft.totalPrice, draft.contractorId, draft.url], [null, 180, 5320, care.id, '/warehouse#procurement/' + draft.draftId]);
         assert.match(made.summary, /Нічого не замовлено/);
-        const { need } = ok(await api(manager, 'GET', '/api/procurement/needs/' + draft.needId));
-        assert.deepEqual([need.taskId, need.createdBy, need.purchase.id, need.purchase.state, need.sources[0].kind], [9001, 'Synthetic work manager', draft.draftId, 'draft', 'agent']);
+        const { need } = ok(await api(buyer, 'GET', '/api/procurement/needs/' + draft.needId));
+        assert.deepEqual([need.taskId, need.createdBy, need.purchase.id, need.purchase.state, need.sources[0].kind], [9001, 'Synthetic work admin', draft.draftId, 'draft', 'agent']);
         assert.ok(need.history.length >= 2 && need.history.every(line => line.actorType === 'agent' && line.onBehalfOf), 'the history never calls an agent a person');
-        assert.equal((await one('SELECT created_by FROM procurement_lists WHERE id = $1', [draft.draftId])).created_by, manager.username);
+        assert.equal((await one('SELECT created_by FROM procurement_lists WHERE id = $1', [draft.draftId])).created_by, buyer.username);
 
         for (const input of [{ contractorId: care.id }, { contractorId: textile.id, quantity: 300, reason: 'Дешевше' }, {}]) {
             const again = await draftFor(input, { taskId: 9002 });
@@ -158,15 +159,15 @@ test('what an agent may do with suppliers and purchases', { skip: !enabled }, as
     });
 
     await t.test('an agent takes no approval back, asks nobody and orders nothing', async () => {
-        const order = async () => ok(await api(manager, 'GET', '/api/procurement/orders/' + draft.draftId)).order;
-        ok(await api(manager, 'POST', `/api/procurement/orders/${draft.draftId}/request`, { factsHash: (await order()).factsHash }));
+        const order = async () => ok(await api(buyer, 'GET', '/api/procurement/orders/' + draft.draftId)).order;
+        ok(await api(buyer, 'POST', `/api/procurement/orders/${draft.draftId}/request`, { factsHash: (await order()).factsHash }));
         ok(await api(director, 'POST', `/api/procurement/orders/${draft.draftId}/decision`, { decision: 'approve', factsHash: (await order()).factsHash }));
         assert.equal((await draftFor({ contractorId: textile.id, neededBy: addDays(today, 1), reason: 'Раніше' })).data.duplicateOf, draft.draftId);
         assert.equal((await order()).state, 'approved', 'the terms a person has approved stay as they are');
         await assert.rejects(perform('procurement.place_order', { listId: draft.draftId }), refused('order_by_person', /людина/));
         await assert.rejects(perform('procurement.place_order', { listId: draft.draftId }, { initiator: director }), refused('order_by_person'));
         assert.equal((await order()).state, 'approved');
-        ok(await api(manager, 'POST', `/api/procurement/orders/${draft.draftId}/place`, { factsHash: (await order()).factsHash }));
+        ok(await api(buyer, 'POST', `/api/procurement/orders/${draft.draftId}/place`, { factsHash: (await order()).factsHash }));
         assert.equal((await draftFor({ contractorId: care.id })).data.duplicateOf, draft.draftId, 'ordered and not received yet is still the same purchase');
         assert.equal(await count('action_approvals WHERE subject_id = $1', [String(draft.draftId)]), 1);
     });
@@ -175,8 +176,8 @@ test('what an agent may do with suppliers and purchases', { skip: !enabled }, as
         const cups = await addStock({ name: 'Стаканчики Z5', quantity: 10, min: 50 });
         await offerOf('Посуд Z5', cups, {});
         const input = { stockItemId: cups.id, quantity: 40, basis: { stockQuantity: 10, onTheWay: 0 } };
-        const listId = ok(await api(manager, 'POST', '/api/procurement', { title: 'Стаканчики вручну', department: 'cafe' }), 201).list.id;
-        ok(await api(manager, 'POST', `/api/procurement/${listId}/items`, { name: cups.name, quantity: 40, unit: 'пара', warehouseStockId: cups.id }), 201);
+        const listId = ok(await api(buyer, 'POST', '/api/procurement', { title: 'Стаканчики вручну', department: 'cafe' }), 201).list.id;
+        ok(await api(buyer, 'POST', `/api/procurement/${listId}/items`, { name: cups.name, quantity: 40, unit: 'пара', warehouseStockId: cups.id }), 201);
         assert.equal((await draftFor(input)).data.duplicateOf, listId);
         await db.query("UPDATE procurement_lists SET status = 'purchased', requires_approval = false, planned_date = $2 WHERE id = $1", [listId, by]);
         await assert.rejects(draftFor(input), refused('stale_basis', /їде 40/));
@@ -185,8 +186,8 @@ test('what an agent may do with suppliers and purchases', { skip: !enabled }, as
 
     await t.test('a chat message stays with the need, for those who may read that chat', async () => {
         const beads = await addStock({ name: 'Намистини Z5', quantity: 3, min: 20 });
-        const { id: channelId } = await one("INSERT INTO chat_channels (name, slug, type, created_by) VALUES ('Синтетичний склад', $2, 'group', $1) RETURNING id", [manager.id, 'agents-' + f.suffix]);
-        await db.query("INSERT INTO chat_channel_members (channel_id, user_id, role) VALUES ($1, $2, 'member'), ($1, $3, 'member')", [channelId, manager.id, reception.id]);
+        const { id: channelId } = await one("INSERT INTO chat_channels (name, slug, type, created_by) VALUES ('Синтетичний склад', $2, 'group', $1) RETURNING id", [buyer.id, 'agents-' + f.suffix]);
+        await db.query("INSERT INTO chat_channel_members (channel_id, user_id, role) VALUES ($1, $2, 'member'), ($1, $3, 'member')", [channelId, buyer.id, reception.id]);
         const { id: messageId } = await one("INSERT INTO chat_messages (channel_id, user_id, seq, content) VALUES ($1, $2, 1, 'Намистин лишилось 3') RETURNING id", [channelId, reception.id]);
         const from = { sourceKind: 'chat_message', sourceId: String(messageId) };
         const made = await draftFor({ stockItemId: beads.id, quantity: 17, basis: { stockQuantity: 3, onTheWay: 0 } }, { from });
@@ -194,7 +195,7 @@ test('what an agent may do with suppliers and purchases', { skip: !enabled }, as
         const { rows } = await db.query('SELECT source_kind, chat_message_id, chat_channel_id FROM procurement_need_sources WHERE need_id = $1', [made.data.needId]);
         assert.deepEqual(rows.map(row => [row.source_kind, Number(row.chat_message_id), row.chat_channel_id]), [['chat', messageId, channelId]]);
         const seenBy = async person => ok(await api(person, 'GET', '/api/procurement/needs/' + made.data.needId)).need.sources[0].message;
-        assert.equal((await seenBy(manager)).text, 'Намистин лишилось 3');
+        assert.equal((await seenBy(buyer)).text, 'Намистин лишилось 3');
         assert.equal(await seenBy(director), null, 'not a member of the chat');
     });
 });

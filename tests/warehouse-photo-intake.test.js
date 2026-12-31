@@ -275,7 +275,7 @@ describe('warehouse Telegram photo intake contract', () => {
         const frontend = readRepoFile('js', 'warehouse-page.js');
         const api = readRepoFile('js', 'api.js');
 
-        assert.match(route, /const requireWarehouseManage = requirePageCapability\('\/warehouse', \{ readOnlyRoles: \['accountant'\] \}\)/);
+        assert.match(route, /const requireWarehouseManage = requirePageCapability\('\/warehouse', \{ readOnlyRoles: \['accountant', 'art_director'\] \}\)/);
         assert.match(route, /router\.post\('\/locations', requireWarehouseManage/);
         assert.match(route, /router\.put\('\/locations\/:id', requireWarehouseManage/);
         assert.match(route, /router\.delete\('\/locations\/:id', requireWarehouseManage/);

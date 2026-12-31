@@ -59,3 +59,9 @@ noticed. An independent review found that Park could read and move the stock of 
 ## Rollback
 
 Revert the commit. There is no migration, and no stored data changes.
+
+## 2026-12-31 — other roles, by the owner
+
+The section stays open for members of Park only. Who of them buys and sees prices was decided by the owner and replaces the table above:
+the administrator, the accountant and the art director, not managers
+([ACCESS-2026-12-31-procurement-roles](ACCESS-2026-12-31-procurement-roles.md)).

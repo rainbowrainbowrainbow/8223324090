@@ -199,7 +199,7 @@
             <section class="need-part"><h4>Що відомо CRM</h4>${factsHtml(item) || '<p class="sup-empty">Це послуга, залишку на складі в неї немає.</p>'}</section></div>
             ${item.purchase ? `<section class="need-part"><h4>Замовлення</h4><p><button type="button" class="sup-link" data-purchase="${item.purchase.id}">${esc(item.purchase.title)}</button> <span class="sup-sub">${esc(item.purchase.stateLabel)}</span></p></section>` : ''}
             ${open ? `<section class="need-part"><h4>У кого замовити</h4><div id="needCompare">${can.canSeePrices ? '<p class="sup-empty" role="status">Рахуємо пропозиції…</p>'
-        : '<p class="sup-empty">Порівняння цін бачать ті, кому відкрито суми: керівник, менеджер або бухгалтер.</p>'}</div></section>` : ''}
+        : '<p class="sup-empty">Порівняння цін бачать лише ті, кому відкрито ціни закупівель.</p>'}</div></section>` : ''}
             <section class="need-part"><h4>Звідки потреба</h4>${sourcesHtml(item)}</section>${historyHtml(item)}`;
     }
 

@@ -198,7 +198,7 @@
         const fix = `<p class="sup-empty">Далі не можна, доки не виправлено те, що позначено червоним.</p>${again ? `<div class="sup-actions">${again}</div>` : ''}`;
         const yes = `Погодити ${can.canSeePrices ? money(item.price.total) : ''}`;
         if (['draft', 'changed', 'expired', 'rejected'].includes(item.state)) {
-            if (!can.canSeePrices) return '<p class="sup-empty">Надіслати на погодження може той, хто бачить суми: менеджер, бухгалтер або керівник.</p>';
+            if (!can.canSeePrices) return '<p class="sup-empty">Надіслати на погодження може той, кому відкрито ціни закупівель.</p>';
             if (hard) return fix;
             const explain = item.problems.length || item.reason || item.state === 'rejected';
             return `<form data-step="${can.canApprove ? 'approve' : 'request'}">${explain ? area('po-reason', 'Пояснення для того, хто погоджує', item.reason || '') : ''}
@@ -210,7 +210,7 @@
                 <div class="sup-actions"><button type="submit" class="btn-page-primary">Відхилити закупівлю</button>${button('Назад', 'data-refuse')}</div></form>`;
         }
         if (item.state === 'approved') {
-            if (!can.canSeePrices) return '<p class="sup-empty">Позначити як замовлене може той, хто бачить суми: менеджер, бухгалтер або керівник.</p>';
+            if (!can.canSeePrices) return '<p class="sup-empty">Позначити як замовлене може той, кому відкрито ціни закупівель.</p>';
             if (hard) return fix;
             return `<p class="sup-empty">CRM нічого не надсилає постачальнику й не платить. Замовте самі, а потім позначте це тут.</p>
                 <form data-step="place"><div class="po-form">${number('po-number', 'Номер замовлення (якщо є)', '', 120).replace('inputmode="numeric" ', '')}

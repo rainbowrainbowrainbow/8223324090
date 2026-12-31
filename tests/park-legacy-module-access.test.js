@@ -61,7 +61,8 @@ test('contractors and purchases follow the warehouse page', () => {
         assert.equal(legacyBusinessSurfaceAccess({ ...denied, method }, 'contractors_procurement').available, false, method);
         assert.equal(legacyBusinessSurfaceAccess({ ...request('event_genix', 'manager'), method }, 'contractors_procurement').available, true, method);
     }
-    assert.equal(legacyBusinessSurfaceAccess(request('event_genix', 'art_director'), 'contractors_procurement').available, false);
+    assert.equal(legacyBusinessSurfaceAccess(request('event_genix', 'art_director'), 'contractors_procurement').available, true);
+    assert.equal(legacyBusinessSurfaceAccess(request('event_genix', 'marketer'), 'contractors_procurement').available, false);
     assert.equal(parkLegacySurfaceAvailability(denied.user, 'event_genix').contractors_procurement.available, false);
 });
 

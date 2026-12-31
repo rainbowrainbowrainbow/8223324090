@@ -17,11 +17,11 @@ const { CATEGORIES } = require('../services/suppliers/policy');
 const { stockFacts } = require('../services/suppliers/stockFacts');
 const log = createLogger('ProcurementNeeds');
 
-const rightsOf = user => ({ canSeePrices: canUseAction(user, 'view_revenue') });
+const rightsOf = user => ({ canSeePrices: canUseAction(user, 'warehouse.procurement.prices') });
 
 // A budget is a sum: whoever does not see sums does not write them either.
 function guardBudget(req, res, next) {
-    if (req.body?.budgetAmount === undefined || canUseAction(req.user, 'view_revenue')) return next();
+    if (req.body?.budgetAmount === undefined || canUseAction(req.user, 'warehouse.procurement.prices')) return next();
     return res.status(403).json({ success: false, code: 'forbidden', error: 'Бюджет може вказати людина, яка бачить суми.' });
 }
 
@@ -84,13 +84,13 @@ router.post('/:id/close', answer('Close need error', async req => {
 }));
 
 // The order of the offers is an order of prices, so it is only for those who see prices.
-router.get('/:id/compare', requireAction('view_revenue'), answer('Compare offers error', async req => {
+router.get('/:id/compare', requireAction('warehouse.procurement.prices'), answer('Compare offers error', async req => {
     const need = needs.shapeNeed(await needs.loadNeed(pool, req.params.id));
     return { comparison: await needs.compareFor(pool, need, { priority: req.query.priority }) };
 }));
 
 // «Підготувати замовлення»: the chosen offer becomes a draft of a purchase. Nothing leaves the CRM here.
-router.post('/:id/draft', requireAction('view_revenue'), answer('Prepare order error', async (req, res) => {
+router.post('/:id/draft', requireAction('warehouse.procurement.prices'), answer('Prepare order error', async (req, res) => {
     const prepared = await inTransaction(pool, client => orders.prepareDraft(client, { needId: req.params.id, body: req.body || {}, actor: userActor(req.user) }));
     if (prepared.result === 'created') res.status(201);
     const { listId: purchaseId, ...told } = prepared;

@@ -26,3 +26,9 @@ The accountant's rights are not changed.
 Revert the commits of the branch. The columns with verdicts and approvals stay and are not read.
 
 Tests: `tests/integration/suppliers.integration.test.js`, `tests/browser/suppliers-actual-app.js`.
+
+## 2026-12-31 — confirmed by the owner
+
+The owner chose himself and the director. While the section is a trial every purchase is approved, without a minimal sum. The right now needs
+`warehouse.procurement.prices` instead of `view_revenue`:
+[ACCESS-2026-12-31-procurement-roles](ACCESS-2026-12-31-procurement-roles.md).

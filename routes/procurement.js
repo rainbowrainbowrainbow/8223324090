@@ -30,12 +30,12 @@ const {
 // RBAC: Procurement — management + admin only
 router.use(requireLegacyBusinessSurface('contractors_procurement'));
 router.use(allowAccountantPageRead('/warehouse', requireAction('warehouse.procurement.manage')));
-const requireProcurementRevenue = requireAction('view_revenue');
+const requireProcurementRevenue = requireAction('warehouse.procurement.prices');
 router.use((req, res, next) => installRevenueResponseShaper(
     req,
     res,
     next,
-    canUseAction(req.user, 'view_revenue')
+    canUseAction(req.user, 'warehouse.procurement.prices')
 ));
 
 // The people who wrote about a shortage see in the chat how its purchase goes.
@@ -47,7 +47,7 @@ router.use('/needs', require('./procurement-needs'));
 router.use('/orders', require('./procurement-orders'));
 
 function requireProcurementRevenueFieldWrite(req, res, next) {
-    if (canUseAction(req.user, 'view_revenue')) return next();
+    if (canUseAction(req.user, 'warehouse.procurement.prices')) return next();
     const protectedFields = ['estimatedPrice', 'actualPrice', 'finalPrice'];
     const hasProtectedField = protectedFields.some(field => Object.prototype.hasOwnProperty.call(req.body || {}, field));
     if (!hasProtectedField) return next();
@@ -338,7 +338,7 @@ router.get('/', async (req, res) => {
     }
 });
 
-router.get('/export-xlsx', requireAction('export_data'), requireAction('view_revenue'), exportProcurementXlsx);
+router.get('/export-xlsx', requireAction('export_data'), requireAction('warehouse.procurement.prices'), exportProcurementXlsx);
 
 // GET /api/procurement/:id — get single list with items
 router.get('/:id', async (req, res) => {

@@ -1,7 +1,7 @@
 'use strict';
 
 // The card and the directory of suppliers against the running app and real PostgreSQL. Spec: docs/specs/suppliers.md
-// Who may do what: docs/access-decisions/ACCESS-2026-12-30-procurement-approval.md
+// Who may do what: docs/access-decisions/ACCESS-2026-12-30-procurement-approval.md, ACCESS-2026-12-31-procurement-roles.md
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createSuppliersFixture } = require('../helpers/suppliers-fixture');
@@ -10,8 +10,8 @@ const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
 
 test('suppliers: card and directory', { skip: !enabled }, async t => {
     const f = await createSuppliersFixture();
-    const { db, root, api, actor, addStock, addSupplier, card, one } = f;
-    const [director, manager, admin, accountant, reception, animator] = ['director', 'manager', 'admin', 'accountant', 'reception', 'animator'].map(actor);
+    const { db, root, api, actor, addStock, addSupplier, card, hidePrices, one } = f;
+    const [director, manager, buyer, accountant, artDirector, reception, animator] = ['director', 'manager', 'admin', 'accountant', 'art_director', 'reception', 'animator'].map(actor);
     t.after(async () => {
         await db.end();
         await require('../../db').pool.end();
@@ -49,7 +49,7 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
     const goods = await addSupplier('Лінія догляду QA', { phone: '+380000000201', telegram_username: 'synthetic_care' }, {
         supplier: {
             legalName: 'Синтетична юрособа', companyCode: '00000201', email: 'care@example.test', website: 'example.test/care', paymentTerms: 'після отримання',
-            deliveryTerms: 'курʼєр до 18:00', returnTerms: '14 днів', minOrderAmount: '1200,50', responsibleUserId: manager.id,
+            deliveryTerms: 'курʼєр до 18:00', returnTerms: '14 днів', minOrderAmount: '1200,50', responsibleUserId: buyer.id,
             contacts: [{ name: 'Синтетична Особа', role: 'менеджер', phone: '+380000000202', email: '' }, { name: '', role: '', phone: '', email: '' }],
             documents: [{ title: 'Договір', url: 'https://example.test/contract' }], reviewOn: '2031-01-15'
         }
@@ -61,7 +61,7 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
     await t.test('the card shows what was entered, the directory finds it', async () => {
         const shown = await card(root, goods.id);
         assert.deepEqual([shown.status, shown.goods, shown.services, shown.companyCode, shown.website, shown.minOrderAmount, shown.reviewOn, shown.responsible.id],
-            ['candidate', true, false, '00000201', 'https://example.test/care', '1200.50', '2031-01-15', manager.id]);
+            ['candidate', true, false, '00000201', 'https://example.test/care', '1200.50', '2031-01-15', buyer.id]);
         assert.deepEqual(shown.contacts, [{ name: 'Синтетична Особа', role: 'менеджер', phone: '+380000000202', email: null }]);
         assert.deepEqual(shown.stockItems.map(item => [item.stockItemId, item.supplierSku, Number(item.lastPrice), item.isPrimary]), [[slippers.id, 'CARE-77', 29.5, true]]);
         assert.deepEqual(shown.history.map(item => item.event), ['supplier.created']);
@@ -70,7 +70,7 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
         for (const [query, expected] of [
             ['?q=' + encodeURIComponent('одноразові 25'), ['Лінія догляду QA']], ['?q=CARE-77', ['Лінія догляду QA']], ['?q=0000201', ['Лінія догляду QA']],
             ['?q=' + encodeURIComponent('Синтетична Особа'), ['Лінія догляду QA']], ['?kind=services&category=repair', ['Електрик QA']],
-            ['?responsible=' + manager.id, ['Лінія догляду QA']], ['?q=' + encodeURIComponent('100%_немає'), []], ['?q=%25', []]
+            ['?responsible=' + buyer.id, ['Лінія догляду QA']], ['?q=' + encodeURIComponent('100%_немає'), []], ['?q=%25', []]
         ]) assert.deepEqual(names(await directory(root, query)), expected, query);
         const page = await directory(root, '?limit=1');
         assert.equal(page.data.suppliers.length, 1);
@@ -81,7 +81,7 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
 
     await t.test('only a person with the approval right vouches for a supplier', async () => {
         const verdict = (person, body) => api(person, 'POST', `/api/contractors/${goods.id}/verification`, body);
-        for (const person of [manager, admin, accountant, reception, animator]) {
+        for (const person of [manager, buyer, accountant, artDirector, reception, animator]) {
             assert.equal((await verdict(person, { status: 'verified', note: 'спроба' })).status, 403, person.role);
         }
         assert.equal((await card(root, goods.id)).status, 'candidate');
@@ -93,8 +93,8 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
             ['verified', 'Договір і відгуки', director.user.name]);
         assert.equal((await verdict(root, { status: 'suspended', note: 'зірвав строк', expectedStatus: 'candidate' })).status, 409, 'somebody has already decided');
         assert.deepEqual(names(await directory(root, '?status=verified')), ['Лінія догляду QA']);
-        // A manager still edits the card, and this never changes the state of verification.
-        const edited = await api(manager, 'PUT', '/api/contractors/' + goods.id, { supplier: { deliveryTerms: 'самовивіз', verification_status: 'suspended', status: 'suspended' } });
+        // Whoever buys still edits the card, and this never changes the state of verification.
+        const edited = await api(buyer, 'PUT', '/api/contractors/' + goods.id, { supplier: { deliveryTerms: 'самовивіз', verification_status: 'suspended', status: 'suspended' } });
         assert.equal(edited.status, 200);
         const after = await card(root, goods.id);
         assert.deepEqual([after.status, after.deliveryTerms, after.paymentTerms], ['verified', 'самовивіз', 'після отримання']);
@@ -103,14 +103,14 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
     await t.test('two tabs: the second one is told instead of erasing the first', async () => {
         const { revision } = await card(root, electrician.id);
         const save = (person, body) => api(person, 'PUT', '/api/contractors/' + electrician.id, body);
-        assert.equal((await save(manager, { orderingNotes: 'перша вкладка', supplier: { expectedRevision: revision, legalName: 'Перша' } })).status, 200);
+        assert.equal((await save(buyer, { orderingNotes: 'перша вкладка', supplier: { expectedRevision: revision, legalName: 'Перша' } })).status, 200);
         const second = await save(root, { orderingNotes: 'друга вкладка', supplier: { expectedRevision: revision, legalName: 'Друга' } });
         assert.deepEqual([second.status, second.data.code], [409, 'supplier_changed']);
         const kept = await card(root, electrician.id);
         assert.deepEqual([kept.orderingNotes, kept.legalName], ['перша вкладка', 'Перша']);
         // The settings page changes the same card, so an open card notices it too.
         assert.equal((await save(root, { phone: '+380000000302' })).status, 200);
-        assert.equal((await save(manager, { supplier: { expectedRevision: kept.revision, legalName: 'Пізня' } })).status, 409);
+        assert.equal((await save(buyer, { supplier: { expectedRevision: kept.revision, legalName: 'Пізня' } })).status, 409);
         // A half that fails takes the other half back.
         const broken = await save(root, { orderingNotes: 'не має лишитись', supplier: { email: 'без равлика' } });
         assert.deepEqual([broken.status, broken.data.field], [400, 'email']);
@@ -133,12 +133,12 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
     await t.test('neither the settings page nor an edit makes a twin', async () => {
         // The settings page sends no supplier part.
         for (const body of [{ name: 'Лінія догляду QA' }, { name: 'Інша назва QA', phone: '+38 000 000 02 01' }]) {
-            const twin = await api(manager, 'POST', '/api/contractors', body);
+            const twin = await api(buyer, 'POST', '/api/contractors', body);
             assert.deepEqual([twin.status, twin.data.code, twin.data.existing?.id], [409, 'supplier_exists', goods.id], JSON.stringify(body));
             assert.match(twin.data.error, /вкладка «Постачальники»/, 'the settings page has no button for another company');
         }
         const other = await addSupplier('Сусід QA', { phone: '+380000000801', telegram_username: 'synthetic_neighbour' }, { supplier: { companyCode: '00000801' } });
-        const edit = (body, person = manager) => api(person, 'PUT', '/api/contractors/' + other.id, body);
+        const edit = (body, person = buyer) => api(person, 'PUT', '/api/contractors/' + other.id, body);
         for (const body of [{ name: 'лінія догляду  QA' }, { phone: '0000000201' }, { telegram_username: 'Synthetic_Care' }, { supplier: { companyCode: '00000201' } }]) {
             const twin = await edit(body);
             assert.deepEqual([twin.status, twin.data.code, twin.data.existing?.id], [409, 'supplier_exists', goods.id], JSON.stringify(body));
@@ -154,7 +154,7 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
     await t.test('a change of the legal details takes the verification back, a change of the phone is written down', async () => {
         const firm = await addSupplier('Реквізити QA', { phone: '+380000000901' }, { supplier: { legalName: 'Синтетична стара', companyCode: '00000901' } });
         const verified = async () => { assert.equal((await f.verify(firm.id, director)).status, 200); };
-        const edit = body => api(manager, 'PUT', '/api/contractors/' + firm.id, body);
+        const edit = body => api(buyer, 'PUT', '/api/contractors/' + firm.id, body);
         await verified();
         // The settings page sends everything it knows, also what has not changed: that is not an event.
         const lines = (await card(root, firm.id)).history.length;
@@ -166,7 +166,7 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
         let shown = await card(root, firm.id);
         assert.equal(shown.status, 'verified');
         assert.deepEqual([shown.history[0].event, shown.history[0].actor, shown.history[0].details.changes],
-            ['supplier.edited', manager.user.name, [{ field: 'phone', from: '+380000000901', to: '+380000000902' }]]);
+            ['supplier.edited', buyer.user.name, [{ field: 'phone', from: '+380000000901', to: '+380000000902' }]]);
         for (const supplier of [{ legalName: 'Синтетична нова' }, { companyCode: '00000902' }]) {
             const changed = await edit({ supplier });
             assert.deepEqual([changed.status, changed.data.verificationReset], [200, true], JSON.stringify(supplier));
@@ -182,19 +182,20 @@ test('suppliers: card and directory', { skip: !enabled }, async t => {
     });
 
     await t.test('prices are hidden without the money right, a role without the purchases right sees nothing', async () => {
-        const hidden = await api(admin, 'GET', `/api/contractors/${goods.id}/card`);
+        await hidePrices(artDirector);
+        const hidden = await api(artDirector, 'GET', `/api/contractors/${goods.id}/card`);
         assert.equal(hidden.status, 200);
         const text = JSON.stringify(hidden.data);
         assert.ok(!/29\.5|1200\.50/.test(text), 'no price and no minimal sum in the answer');
         assert.equal(hidden.data.rights.canSeePrices, false);
-        assert.equal((await api(admin, 'PUT', '/api/contractors/' + goods.id, { supplier: { minOrderAmount: '1' } })).status, 403);
-        assert.equal((await api(admin, 'PUT', '/api/contractors/' + goods.id, { supplier: { returnTerms: '30 днів' } })).status, 200);
+        assert.equal((await api(artDirector, 'PUT', '/api/contractors/' + goods.id, { supplier: { minOrderAmount: '1' } })).status, 403);
+        assert.equal((await api(artDirector, 'PUT', '/api/contractors/' + goods.id, { supplier: { returnTerms: '30 днів' } })).status, 200);
         assert.equal((await card(root, goods.id)).minOrderAmount, '1200.50', 'saving without the money field keeps the sum');
         assert.equal(hidden.data.supplier.companyCode, '00000201', 'the code of the company is not money');
 
+        for (const person of [buyer, accountant]) assert.equal((await card(person, goods.id)).minOrderAmount, '1200.50', person.role);
         assert.equal((await directory(accountant)).status, 200);
-        assert.equal((await card(accountant, goods.id)).minOrderAmount, '1200.50');
-        for (const person of [reception, animator]) {
+        for (const person of [manager, reception, animator]) {
             assert.equal((await directory(person)).status, 403, person.role);
             assert.equal((await api(person, 'GET', `/api/contractors/${goods.id}/card`)).status, 403, person.role);
         }

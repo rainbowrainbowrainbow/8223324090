@@ -53,7 +53,7 @@ let canManage = false;
 
 // Mirrors routes/warehouse.js requirePageCapability('/warehouse', { readOnlyRoles }) (AC-23/AC-26):
 // the /warehouse page right allows writes, except when it comes only from a read-only role preset.
-const WAREHOUSE_READ_ONLY_ROLE_PRESETS = Object.freeze(['accountant']);
+const WAREHOUSE_READ_ONLY_ROLE_PRESETS = Object.freeze(['accountant', 'art_director']);
 
 function canWriteWarehousePage(user = AppState.currentUser) {
     if (typeof resolveCapability !== 'function') return typeof canAccessPage === 'function' && canAccessPage('/warehouse') === true;
@@ -114,8 +114,13 @@ function escapeHtml(str) {
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function canViewProcurementRevenue() {
+/** The price of an item in the list of stock. What a purchase costs is another right. */
+function canViewStockPrices() {
     return typeof canAccess === 'function' && canAccess('view_revenue');
+}
+
+function canViewProcurementRevenue() {
+    return typeof canAccess === 'function' && canAccess('warehouse.procurement.prices');
 }
 
 function canOpenProcurementNeeds() {
@@ -164,6 +169,11 @@ async function initPage() {
     else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
 
     canManage = canWriteWarehousePage(user);
+    // Whoever does not buy has the stock without the tabs of purchases and suppliers, and does not choose a supplier in the card of an item.
+    const buys = canOpenProcurementNeeds();
+    document.querySelectorAll('[data-page-tab="procurement"], [data-page-tab="contractors"]').forEach(tab => { tab.hidden = !buys; });
+    const itemContractorField = document.getElementById('wf-contractor')?.closest('.form-field');
+    if (itemContractorField) itemContractorField.hidden = !buys;
     syncWarehouseLegacyActions();
     const addBtn = document.getElementById('addItemBtn');
     if (addBtn) addBtn.style.display = canManage ? '' : 'none';
@@ -181,7 +191,7 @@ async function initPage() {
     if (procurementAutoSuggest) procurementAutoSuggest.hidden = !canViewRevenue;
     const warehousePriceInput = document.getElementById('wf-purchase-price');
     const warehousePriceField = warehousePriceInput?.closest('.form-field');
-    if (warehousePriceField) warehousePriceField.hidden = !canViewRevenue;
+    if (warehousePriceField) warehousePriceField.hidden = !canViewStockPrices();
 
     if (typeof bindLogoutButton === 'function') bindLogoutButton();
 
@@ -509,7 +519,7 @@ function renderStock() {
         return;
     }
     empty.style.display = 'none';
-    const canBuy = canManage && canOpenProcurementNeeds();
+    const canBuy = canOpenProcurementNeeds();
 
     const rows = filtered.map(item => {
         const low = item.quantity <= item.minQuantity;
@@ -540,9 +550,9 @@ function renderStock() {
                 ${canManage ? `
                     <button type="button" onclick="openItemForm(${item.id})">Редагувати картку</button>
                     <button type="button" onclick="openTransferModal(${item.id})">Перемістити</button>
-                    ${canBuy ? `<button type="button" onclick="openNeedFromStockItem(${item.id})">Треба купити</button>` : ''}
-                    <button type="button" class="wh-caution wh-table-action" onclick="deleteItem(${item.id})">Видалити</button>
                 ` : ''}
+                ${canBuy ? `<button type="button" onclick="openNeedFromStockItem(${item.id})">Треба купити</button>` : ''}
+                ${canManage ? `<button type="button" class="wh-caution wh-table-action" onclick="deleteItem(${item.id})">Видалити</button>` : ''}
             </details>
         </div>`;
         return { low, info, location, balance, actions };
@@ -794,7 +804,7 @@ function openItemForm(itemId = null) {
         const skuEl = document.getElementById('wf-sku');
         if (skuEl) skuEl.value = item.sku || '';
         const priceEl = document.getElementById('wf-purchase-price');
-        if (priceEl && canViewProcurementRevenue()) priceEl.value = item.purchaseUnitPrice || 0;
+        if (priceEl && canViewStockPrices()) priceEl.value = item.purchaseUnitPrice || 0;
         const procuredEl = document.getElementById('wf-procured-externally');
         if (procuredEl) procuredEl.checked = item.isProcuredExternally === true;
         var ownerEl = document.getElementById('wf-owner');
@@ -817,7 +827,7 @@ function openItemForm(itemId = null) {
         const skuElNew = document.getElementById('wf-sku');
         if (skuElNew) skuElNew.value = '';
         const priceElNew = document.getElementById('wf-purchase-price');
-        if (priceElNew && canViewProcurementRevenue()) priceElNew.value = 0;
+        if (priceElNew && canViewStockPrices()) priceElNew.value = 0;
         const procuredElNew = document.getElementById('wf-procured-externally');
         if (procuredElNew) procuredElNew.checked = false;
         var ownerElNew = document.getElementById('wf-owner');
@@ -856,11 +866,12 @@ async function saveItem() {
         notes: document.getElementById('wf-notes')?.value.trim() || null,
         owner: document.getElementById('wf-owner')?.value || 'park',
         locationId: document.getElementById('wf-location')?.value || null,
-        preferredContractorId: document.getElementById('wf-contractor')?.value || null,
+        // Not sent by those who do not see the list of suppliers: the saved one stays.
+        ...(canOpenProcurementNeeds() ? { preferredContractorId: document.getElementById('wf-contractor')?.value || null } : {}),
         sku: document.getElementById('wf-sku')?.value.trim() || null,
         isProcuredExternally: document.getElementById('wf-procured-externally')?.checked === true
     };
-    if (canViewProcurementRevenue()) {
+    if (canViewStockPrices()) {
         item.purchaseUnitPrice = stockInputNumber('wf-purchase-price', true, true);
         if (item.purchaseUnitPrice === null) return showNotification('Перевірте закупівельну ціну. Дозволено до двох знаків після коми.', 'error');
     }
@@ -1271,7 +1282,10 @@ function switchPageTab(tab, record = null) {
 
 function openWarehouseHashTab() {
     const [hash, record] = window.location.hash.slice(1).split('/');
-    if (hash === 'stock' || hash === 'procurement' || hash === 'pinata' || hash === 'contractors' || hash === 'costumes') {
+    if (['procurement', 'contractors', 'needs'].includes(hash) && !canOpenProcurementNeeds()) {
+        // A hint about low stock leads everybody to purchases; whoever does not buy sees the stock.
+        switchPageTab('stock');
+    } else if (hash === 'stock' || hash === 'procurement' || hash === 'pinata' || hash === 'contractors' || hash === 'costumes') {
         // «Back» from a need or a purchase closes its window.
         if (window.ProcurementNeeds?.isOpen()) window.ProcurementNeeds.close({ stay: true });
         if (!record && currentProcListId) closeProcDetail();
@@ -1333,7 +1347,7 @@ function refreshWarehouseLegacyData() {
 
 // Active suppliers for the lists in the forms of stock and purchases. The directory itself is js/suppliers-page.js.
 async function loadWarehouseContractors() {
-    if (!syncWarehouseLegacyActions().available) {
+    if (!syncWarehouseLegacyActions().available || !canOpenProcurementNeeds()) {
         warehouseContractors = [];
         populateContractorSelects();
         return;
@@ -1482,6 +1496,7 @@ async function createKitchenDemandProcurement(stockId) {
 }
 
 async function loadProcLists() {
+    if (!canOpenProcurementNeeds()) return;
     const availability = syncWarehouseLegacyActions();
     if (!availability.available) {
         procLists = [];

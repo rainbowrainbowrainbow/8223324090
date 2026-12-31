@@ -113,7 +113,7 @@ test('the form sends only what was changed, and sums stay with those who see the
         if (options.method === 'PUT') return { status: 200, body: { success: true, contractor: { id: 7 } } };
         return url.includes('/card') ? { status: 200, body: { success: true, supplier: card, rights: { ...BOSS, canSeePrices: false } } } : directory(['Лінія догляду']);
     });
-    w.canAccess = right => right !== 'view_revenue';
+    w.canAccess = right => right !== 'warehouse.procurement.prices';
     await w.Suppliers.openCard(7);
     w.openContractorForm(7);
     assert.equal(el('cf-min-amount-field').hidden, true);

@@ -6850,7 +6850,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         }
         b.customerId = updateCustomerId;
 
-        sanitizeOffer(ensureBookingExtraDataObject(b), oldBooking);
+        sanitizeOffer(ensureBookingExtraDataObject(b), oldBooking, b.programId);
         // A client-supplied pinata service is priced independently of the catalog.
         // Its normalized amount replaces any earlier base, even if it equals the previous gross.
         const pinataServicePriced = pinataFields.pinataMode === 'client' || (pinataFields.pinataMode === 'none'

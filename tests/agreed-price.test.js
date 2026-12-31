@@ -46,6 +46,16 @@ test('a sum that does not divide evenly stays, and stays whole', () => {
     assert.equal(agreedAmount(agreed, 16).amount, 1547);
 });
 
+test('an uneven share survives a change of the count and the way back', () => {
+    const keep = (sum, count, parts) => row({ price: sum, kids_count: count }, { priceSnapshot: { productId: 'mk', price: 1, perChild: true, childParts: parts } });
+    const first = agreedAmount(agreedProgramme(row({ price: 1450 }), { perChild: true }), 17, 120);
+    assert.equal(first.amount, 1690);
+    const back = agreedAmount(agreedProgramme(keep(1690, 17, JSON.parse(JSON.stringify(first.parts)))), 15);
+    assert.equal(back.amount, 1450);
+    // 1 491 for 15 children is 99.4 each: a whole sum stays whole.
+    assert.equal(agreedAmount(agreedProgramme(row({ price: 1491 }), { perChild: true }), 14).amount, 1392);
+});
+
 test('nothing is agreed without a programme or a price, but the line of a second animator stays free', () => {
     assert.equal(agreedProgramme(row({ program_id: null })), null);
     assert.equal(agreedProgramme(row({ price: null })), null);

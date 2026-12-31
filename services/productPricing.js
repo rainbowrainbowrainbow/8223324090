@@ -384,7 +384,7 @@ async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
             productCategory: resolved.category,
             price: unitPrice,
             perChild,
-            ...(kept.parts?.length > 1 ? { childParts: kept.parts } : {}),
+            ...(kept.parts?.length > 1 || kept.parts?.[0]?.share ? { childParts: kept.parts } : {}),
             finalPrice
         };
         return extra.priceSnapshot;

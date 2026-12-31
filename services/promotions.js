@@ -38,7 +38,7 @@ async function loadHeldRule(client, context, ruleId, lock) {
 // What was promised with the discount. An older offer kept only the amount: today's rule explains it when it gives the
 // same amount, otherwise its share of the price does.
 function heldTerms(previous, rule, clamp) {
-    if (previous.terms) return { type: previous.terms.type, value: previous.terms.value, min_order: previous.terms.minOrder };
+    if (previous.terms) return { type: previous.terms.type, value: previous.terms.discount, min_order: previous.terms.minAmount };
     const base = money(previous.eligiblePrice), given = money(previous.discountAmount);
     if (rule.type==='fixed') return previous.capped ? {} : { value: previous.discountAmount };
     return clamp(base * Number(rule.value) / 100, base)===given ? {} : { value: given / base * 100 };
@@ -92,7 +92,7 @@ async function selectPromotion(client, options) {
     // A discount that was given stays: with its code, or as the loyalty of the same client.
     let { held, use } = previous && cleanCode(previous.code)===code && (code ? previous.ruleId : previous.source==='loyalty')
         ? await givenOffer(client, businessContext, bookingId, previous, code) : { held: null, use: null };
-    const sameCustomer = Number(customerId || 0)===Number(held?.customerId ?? use?.customer_id ?? 0);
+    const sameCustomer = Number(customerId || 0)===Number(use?.customer_id ?? 0);
     if (!code && !sameCustomer) held = null;
     let rule = null;
     if (code) rule = held ? await loadHeldRule(client, businessContext, held.ruleId, lock) : await loadRule(client, businessContext, code, lock);
@@ -131,8 +131,7 @@ async function selectPromotion(client, options) {
         catalog:'Вигідніше чинне правило каси. Промокод не списано.', none:'Знижок немає.'}[source];
     const capped = (source==='code' ? desired : source==='loyalty' ? eligible*loyaltyPercent/100 : savings) > savings + quantum/2;
     return {
-        ...(source==='code' ? { terms: { type: rule.type, value: Number(rule.value), minOrder: Number(rule.min_order) || 0 } } : {}),
-        customerId: Number(customerId) || null,
+        ...(source==='code' ? { terms: { type: rule.type, discount: Number(rule.value), minAmount: Number(rule.min_order) || 0 } } : {}),
         ruleId: source==='code' ? Number(rule.rule_id) : null,
         code: source==='code' ? code : '', source, reason: reason+(capped ? ' Застосовано межу '+capPercent+'%.' : ''),
         originalPrice:gross/100, discountAmount:savings/100, finalPrice:(gross-savings)/100,

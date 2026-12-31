@@ -12,6 +12,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
+const { redactRevenueFields } = require('../../services/revenueAccessPolicy');
 const { getToken, BASE_URL } = require('../helpers');
 const { createBanquetParties, CONTEXT, KITCHEN } = require('../helpers/banquet-party-fixture');
 
@@ -226,6 +227,9 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
         ok(await api('POST', '/api/loyalty/discounts', { code: 'HELD', name: 'Fixture', type: 'percent', value: 10, category: 'all', min_order: 0 }));
         const workshop = await product(100, true);
         const { id } = await book(workshop, { promoCode: 'HELD' });
+        const { promotion } = (await one('SELECT extra_data FROM bookings WHERE id = $1', [id])).extra_data;
+        assert.deepEqual(promotion.terms, { type: 'percent', discount: 10, minAmount: 0 });
+        assert.deepEqual(redactRevenueFields(promotion).terms, { type: 'percent' }, 'a person who does not see sums does not see the terms');
         const reserved = async () => (await db.query("SELECT original_minor::int AS sum, state FROM promotion_uses WHERE reference = $1 AND state = 'reserved'", [id])).rows;
         await db.query("UPDATE discount_codes SET value = 5, is_active = FALSE, valid_until = CURRENT_DATE - 1, min_order = 5000 WHERE code = 'HELD'");
         const { customerId } = await detail(id);
@@ -236,7 +240,7 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
         assert.equal(await price(id), 1800);
         assert.deepEqual(await reserved(), [{ sum: 200000, state: 'reserved' }]);
         // An offer of an older version did not say its percent.
-        await db.query("UPDATE bookings SET extra_data = extra_data #- '{promotion,terms}' #- '{promotion,customerId}' WHERE id = $1", [id]);
+        await db.query("UPDATE bookings SET extra_data = extra_data #- '{promotion,terms}' WHERE id = $1", [id]);
         await put(id, { kidsCount: 30 });
         assert.equal(await price(id), 2700);
         // A person takes the code away: it does not come back.
@@ -289,7 +293,7 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
 
     await t.test('a discount that a request brought is not a given one', async () => {
         const forged = { source: 'loyalty', code: '', loyaltyPercent: 99, capPercent: 99, customerId: null, eligiblePrice: 1000,
-            originalPrice: 1000, discountAmount: 10, terms: { type: 'percent', value: 99, minOrder: 0 } };
+            originalPrice: 1000, discountAmount: 10, terms: { type: 'percent', discount: 99, minAmount: 0 } };
         const quest = await product(1000);
         const root = await book(quest);
         const { rows: [{ customer_id: customerId }] } = await db.query('SELECT customer_id FROM bookings WHERE id = $1', [root.id]);
@@ -349,6 +353,46 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
         await put(id, { kidsCount: 17 });
         ok(await api('PUT', url, { mode: 'agreed' }));
         assert.equal(await price(id), 1700);
+    });
+
+    await t.test('children who left and came back pay the same uneven share', async () => {
+        const workshop = await product(100, true);
+        const { id } = await book(workshop);
+        await db.query("UPDATE bookings SET price = 1450, extra_data = extra_data - 'priceSnapshot' - 'bookingPackage' WHERE id = $1", [id]);
+        await reprice(workshop, 120);
+        ok(await api('PUT', '/api/settings/added-children-price', { mode: 'current' }));
+        const sums = [];
+        for (const kidsCount of [17, 15, 1]) {
+            await put(id, { kidsCount });
+            sums.push(await price(id));
+        }
+        ok(await api('PUT', '/api/settings/added-children-price', { mode: 'agreed' }));
+        await put(id, { kidsCount: 15 });
+        assert.deepEqual([...sums, await price(id)], [1690, 1450, 97, 1450]);
+    });
+
+    await t.test('an entry price that came with a request is not agreed', async () => {
+        const { ids } = await party({ first: 'programme' });
+        const entry = async id => (await one('SELECT extra_data FROM bookings WHERE id = $1', [id])).extra_data.bookingPackage.entryCharge;
+        const real = await entry(ids.kitchen);
+        const forged = { ...real, unitPrice: 1, subtotal: real.quantity };
+        const cheap = { bookingPackage: { ...packageOf(KITCHEN), entryCharge: forged, entrySubtotal: forged.subtotal } };
+
+        const place = await freshDay();
+        const { id, date, time, room, roomResourceId, ...kitchen } = await detail(ids.kitchen);
+        const made = ok(await api('POST', '/api/bookings', { ...kitchen, ...KITCHEN, date: place.date, time: '12:00', room: place.room.name,
+            roomResourceId: place.room.id, customerId: await client(), extraData: { bookingWorkspace: kitchen.extraData.bookingWorkspace, ...cheap } }));
+        assert.ok((await entry(made.booking.id)).unitPrice > 1);
+
+        await db.query("UPDATE bookings SET extra_data = extra_data #- '{bookingPackage,entryCharge}' WHERE id = $1", [made.booking.id]);
+        await put(made.booking.id, { extraData: cheap });
+        assert.notEqual((await entry(made.booking.id))?.unitPrice, 1);
+    });
+
+    await t.test('a booking without a programme keeps no price of one', async () => {
+        const { id } = await book(await product(1000));
+        await put(id, { programId: null, programCode: 'BANQUET', programName: 'Банкет', category: 'banquet' });
+        assert.equal((await one('SELECT extra_data FROM bookings WHERE id = $1', [id])).extra_data.priceSnapshot, undefined);
     });
 
     // True today, and it has to stay true.

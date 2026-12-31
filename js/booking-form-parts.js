@@ -87,6 +87,12 @@
         return { gross, kitchen, programme };
     }
 
+    // What the children pay. A `share` is a part of an old sum that does not divide evenly: it brings no kopecks into it.
+    function childrenTotal(parts, whole) {
+        const total = money(parts.reduce((sum, part) => sum + part.count * part.price, 0));
+        return whole && parts.some(part => part.share) ? Math.round(total) : total;
+    }
+
     /*
      * The price for which a programme was booked: a party keeps it, whatever happens to the catalogue later.
      *
@@ -108,7 +114,6 @@
         if (!amount && price === null && !clean(read(booking, 'linkedTo'))) return null;
 
         const count = Number(read(booking, 'kidsCount')) || 0;
-        const total = list => money(list.reduce((sum, part) => sum + part.count * part.price, 0));
         const counted = price !== null && count > 1 && price > 0
             ? { [money(price * count)]: true, [price]: false }[amount] : undefined;
         if (!(price !== null && typeof saved.perChild === 'boolean' ? saved.perChild : counted ?? perChild)) {
@@ -116,10 +121,11 @@
         }
         if (count < 1) return { programId, perChild: true, amount, price: price ?? amount, parts: [] };
         const stored = Array.isArray(saved.childParts) ? saved.childParts.map(part => ({
-            count: Number(plain(part).count) || 0, price: money(plain(part).price) ?? 0
+            count: Number(plain(part).count) || 0, price: Number(plain(part).price) || 0, ...(plain(part).share ? { share: true } : {})
         })) : [];
-        const parts = stored.length && total(stored) === amount && stored.reduce((sum, part) => sum + part.count, 0) === count
-            ? stored : [{ count, price: price !== null && money(price * count) === amount ? price : amount / count }];
+        const whole = Number.isInteger(amount);
+        const parts = stored.length && childrenTotal(stored, whole) === amount && stored.reduce((sum, part) => sum + part.count, 0) === count
+            ? stored : [price !== null && money(price * count) === amount ? { count, price } : { count, price: amount / count, share: true }];
         return { programId, perChild: true, amount, price: parts[0].price, parts };
     }
 
@@ -143,10 +149,7 @@
             change += leaving;
             if (!last.count) parts.pop();
         }
-        const amount = money(parts.reduce((sum, part) => sum + part.count * part.price, 0));
-        // An uneven share of an old whole sum does not bring kopecks into it.
-        const uneven = parts.some(part => money(part.price) !== part.price);
-        return { amount: uneven && Number.isInteger(agreed.amount) ? Math.round(amount) : amount, parts };
+        return { amount: childrenTotal(parts, Number.isInteger(agreed.amount)), parts };
     }
 
     // The older automatic entry of a kitchen: what one guest pays on this kind of day.

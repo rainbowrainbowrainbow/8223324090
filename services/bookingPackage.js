@@ -1,3 +1,4 @@
+const { isDeepStrictEqual } = require('node:util');
 const BOOKING_PACKAGE_SCHEMA_VERSION = 3;
 const SERVICE_EVENT_TYPES = new Set(['food_service', 'cake', 'drinks', 'room_setup', 'custom']);
 const SERVICE_EVENT_STATUSES = new Set(['planned', 'done', 'skipped']);
@@ -547,6 +548,22 @@ function hasBookingPackageInput(booking = {}) {
         || Boolean(extra.bookingPackage || extra.booking_package || extra.menuPositions || extra.serviceEvents);
 }
 
+// An entry charge is kept as it is only when it is the saved one. Any other came with the request, and the server counts
+// the entry by itself: a party keeps the price that is saved here.
+function isSavedEntryCharge(charge, { previousBooking, sourceBooking, primaryBooking } = {}) {
+    return [previousBooking, sourceBooking, primaryBooking].some(row => {
+        const extra = extraDataObjectOf(row || {});
+        const saved = extra.bookingPackage || extra.booking_package || {};
+        return isDeepStrictEqual(saved.entryCharge || saved.entry_charge, charge);
+    });
+}
+
+function requestedEntryCharge(booking) {
+    const extra = extraDataObjectOf(booking);
+    const requested = extra.bookingPackage || extra.booking_package || {};
+    return requested.entryCharge || requested.entry_charge || null;
+}
+
 function buildBookingPackage(booking = {}, options = {}) {
     const extra = booking.extraData || booking.extra_data || {};
     const previousPackage = extra.bookingPackage || extra.booking_package || {};
@@ -612,7 +629,7 @@ function buildBookingPackage(booking = {}, options = {}) {
     const entryResult = hasTicketSnapshot
         ? { entryCharge: null, entrySubtotal: 0, warnings: [] }
         : (
-            previousEntryCharge && options.forceLegacyEntryReprice !== true
+            previousEntryCharge && options.forceLegacyEntryReprice !== true && isSavedEntryCharge(previousEntryCharge, options)
                 ? {
                     entryCharge: previousEntryCharge,
                     entrySubtotal: previousEntrySubtotal,
@@ -816,7 +833,8 @@ async function applyBookingPackageEntryCharge(queryable, booking = {}, options =
         savedPositions: [options.previousBooking, options.sourceBooking, options.primaryBooking].flatMap(savedMenuPositions),
         businessContext: options.businessContext
     });
-    if (options.preserveNoTicketPackage === true) {
+    const requestedEntry = requestedEntryCharge(booking);
+    if (options.preserveNoTicketPackage === true && (!requestedEntry || isSavedEntryCharge(requestedEntry, options))) {
         return applyBookingPackage(booking, options);
     }
     const banquetPreorderRuleContract = options.banquetPreorderRuleContract

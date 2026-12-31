@@ -4434,7 +4434,7 @@ async function updateBanquetBookingSet({
                 ticketResolution = await quoteShownTickets(booking, existingRow, entry.shown, resolveTickets);
             }
             const previousHost = parseExtraData(existingRow || {}).extraHost;
-            sanitizeOffer(booking.extraData, existingRow);
+            sanitizeOffer(booking.extraData, existingRow, booking.programId);
             if (booking.extraData.bookingPackage) delete booking.extraData.bookingPackage.extraHostSubtotal;
             if (!partlyShown && previousHost && Number(booking.price) === Number(existingRow.price)) {
                 booking.price = Math.max(0, Number(existingRow.original_price ?? existingRow.price) - Number(previousHost.amount || 0));

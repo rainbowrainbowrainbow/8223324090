@@ -2,7 +2,7 @@
 
 // Only a fresh catalog calculation can authorize a booking discount.
 // A client-supplied price snapshot, category or prior discount is never proof.
-function sanitizeOffer(extra, existing) {
+function sanitizeOffer(extra, existing, programId) {
     if (!extra || typeof extra !== 'object') return;
     delete extra.partyId;
     if (existing?.extra_data?.partyId) extra.partyId = existing.extra_data.partyId;
@@ -10,8 +10,10 @@ function sanitizeOffer(extra, existing) {
     delete extra.extraHost;
     if (existing?.extra_data?.promotion) extra.promotion = existing.extra_data.promotion;
     // The agreed price of a programme is read from the saved snapshot, so a request cannot bring its own.
+    // The snapshot leaves together with its programme.
     delete extra.priceSnapshot;
-    if (existing?.extra_data?.priceSnapshot) extra.priceSnapshot = structuredClone(existing.extra_data.priceSnapshot);
+    const saved = existing?.extra_data?.priceSnapshot;
+    if (saved && programId && String(saved.productId) === String(programId)) extra.priceSnapshot = structuredClone(saved);
 }
 
 function reject(message, statusCode = 422) {

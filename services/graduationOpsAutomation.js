@@ -7,6 +7,7 @@ const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox
 const { isTerminalOrArchived, taskActiveWorkSql, taskOutcomeOwnerChangeSql } = require('./taskAutomationPolicy');
 const { pickShiftTaskOwner, shiftOwnerFields, workdayMoments } = require('./shiftTaskOwner');
 
+const { isTelegramWorkOn } = require('./telegramWork');
 const log = createLogger('GraduationOpsAutomation');
 
 const SOURCE_ROSTER_MISSING = 'grad_roster_missing';
@@ -1023,6 +1024,8 @@ async function syncGraduationOpsForUpcoming(options = {}) {
 }
 
 async function dispatchDuePrintReminders(options = {}) {
+    // Off: the reminder stays due instead of being stored as sent. The print task in CRM is created as before.
+    if (!isTelegramWorkOn()) return { sent: 0, blocked: 0 };
     const query = options.query || pool;
     const todayResult = await query.query("SELECT (NOW() AT TIME ZONE 'Europe/Kyiv')::date::text AS today");
     const today = todayResult.rows[0]?.today;

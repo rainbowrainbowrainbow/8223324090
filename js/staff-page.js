@@ -3654,12 +3654,13 @@ function closeScheduleToolbarPopovers(except = null, options = {}) {
 // instead of losing its right edge. Phone bottom sheets keep their full width.
 function keepScheduleDropdownOffDayTab(panel) {
     panel.style.translate = '';
-    const tab = document.querySelector('.crm-day-panel__tab')?.getBoundingClientRect();
-    if (!tab?.width || getComputedStyle(panel).position === 'fixed') return;
+    if (getComputedStyle(panel).position === 'fixed') return;
     const box = panel.getBoundingClientRect();
-    if (box.right > tab.left && box.top < tab.bottom && box.bottom > tab.top) {
-        panel.style.translate = `${Math.floor(tab.left - box.right - 8)}px`;
-    }
+    const edges = ['.crm-day-panel__tab', '.crm-side-tab']
+        .map(selector => document.querySelector(selector)?.getBoundingClientRect())
+        .filter(tab => tab?.width && box.right > tab.left && box.top < tab.bottom && box.bottom > tab.top)
+        .map(tab => tab.left);
+    if (edges.length) panel.style.translate = `${Math.floor(Math.min(...edges) - box.right - 8)}px`;
 }
 
 function setScheduleToolbarPopover(trigger, open, options = {}) {

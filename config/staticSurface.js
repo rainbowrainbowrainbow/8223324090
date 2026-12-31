@@ -404,6 +404,14 @@ const ROOT_HTML_SURFACE = [
         purpose: 'Task management page.'
     },
     {
+        file: 'agents.html',
+        canonicalPath: '/agents',
+        owner: 'agents',
+        status: 'canonical-page',
+        aliases: [],
+        purpose: 'AI agents: what waits for my decision, the work in progress and the agents themselves.'
+    },
+    {
         file: 'job-instructions.html',
         canonicalPath: '/job-instructions',
         owner: 'job-instructions',

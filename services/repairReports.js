@@ -7,7 +7,7 @@ const { businessRecipientSql } = require('./businessUserAccess');
 const { findTester, isTestMode, notRoundTestSql } = require('./locationRoundTestMode');
 const { listRepairs, repairTaskSql } = require('./repairs');
 const { checklistError, checklistId } = require('./taskChecklists');
-const { CHANNEL_MODES, defaultDeliverers } = require('./taskKpiReminder');
+const { CHANNEL_MODES, channelsFor, defaultDeliverers } = require('./taskKpiReminder');
 const { normalizeUserId } = require('./taskPolicy');
 const { pushTaskBusinessScopeCondition } = require('./taskBusinessScope');
 const { kyivWallTimeToUtc } = require('./taskScheduling');
@@ -151,7 +151,7 @@ async function runRepairReports(db, { now = new Date(), deliverers = {}, log = n
         const people = !test ? await activeRecipients(db, businessContext, report.recipient_user_ids) : tester?.chat_slug ? [tester] : [];
         for (const person of people) {
             // Without a linked Telegram the report still arrives, in the CRM.
-            for (const channel of !test && person.telegram_chat_id ? CHANNEL_MODES[report.channel_mode] : ['crm']) {
+            for (const channel of !test && person.telegram_chat_id ? channelsFor(report.channel_mode) : ['crm']) {
                 const { rowCount } = await db.query(
                     `INSERT INTO repair_report_deliveries (business_context, kind, report_date, user_id, channel)
                      VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, [businessContext, kind, date, person.id, channel]);

@@ -551,6 +551,7 @@ const BookingPackageState = {
     editIndex: null,
     catalogFilter: 'all',
     catalogEditing: null,
+    portionHint: null,
     catalogInsight: null,
     catalogInsightNudgeTimer: null,
     catalogProductsLoading: false,
@@ -3908,6 +3909,45 @@ function formatBookingMenuPositionQuantity(item = {}) {
     );
 }
 
+// The smallest part of a dish comes from its product card; docs/specs/menu-portions.md. The server checks the same.
+const BOOKING_MENU_PORTION_RULES = {
+    1: 'лише цілі порції',
+    0.5: 'цілі порції або половинки',
+    0.25: 'крок 0,25 порції',
+    0.1: 'крок 0,1'
+};
+
+// A product without the field comes from an older cache: any part passes here and the server decides.
+function bookingMenuPortionStep(product = {}) {
+    return BOOKING_MENU_PORTION_RULES[product.portionStep] ? Number(product.portionStep) : 0.1;
+}
+
+function bookingMenuQuantityFits(quantity, step) {
+    return Math.round(quantity * 100) % Math.round(step * 100) === 0;
+}
+
+// «+» and «−» move by a whole portion; below one «−» goes down by a half or a quarter. A weight is typed.
+function bookingMenuSteppedQuantity(quantity, delta, step) {
+    if (!bookingMenuQuantityFits(quantity, step)) {
+        const parts = quantity / step;
+        return Math.round((delta > 0 ? Math.ceil(parts) : Math.floor(parts)) * step * 100) / 100;
+    }
+    const move = delta < 0 && quantity <= 1 && step > 0.1 ? step : 1;
+    return Math.max(0, Math.round((quantity + Math.sign(delta) * move) * 100) / 100);
+}
+
+// A booking keeps whole hryvnias, so a menu that adds up to kopecks cannot be saved: say it next to the dish at once.
+function bookingMenuKopecksHint(item, positions = getBookingMenuPositions()) {
+    if (!item || Number.isInteger(toBookingMoney(item.subtotal)) || Number.isInteger(bookingMenuPositionsSubtotal(positions))) return '';
+    return `${formatBookingMenuQuantityNumber(item.quantity)} × ${formatPrice(item.unitPrice)} = ${formatPrice(item.subtotal)}. Сума з копійками не збережеться: змініть кількість або ціну.`;
+}
+
+function bookingMenuCatalogWarningsHtml(product, item, positions) {
+    const hint = product && BookingPackageState.portionHint?.productId === String(product.id) ? BookingPackageState.portionHint.text : '';
+    return [hint, bookingMenuKopecksHint(item, positions)].filter(Boolean)
+        .map(text => `<div class="booking-menu-catalog-price-warning" role="status">${escapeHtml(text)}</div>`).join('');
+}
+
 function isBookingMenuCatalogProduct(product = {}) {
     const type = bookingKitchenType(product);
     const isKitchenMenu = product.domain === 'kitchen' && (type === 'menu' || type === 'cake');
@@ -5244,6 +5284,7 @@ function commitBookingMenuCatalogPositions(nextPositions, options = {}) {
         .filter(Boolean);
     BookingPackageState.editIndex = null;
     BookingPackageState.catalogEditing = null;
+    BookingPackageState.portionHint = null;
     renderBookingMenuPositions({ renderCatalog: options.renderCatalog !== false });
     syncLegacyBanquetMenuFromPositions(true);
     renderBookingPackageSummary();
@@ -5259,7 +5300,7 @@ function upsertBookingMenuCatalogProduct(productId, delta) {
     const currentQty = positions
         .filter(item => String(item.productId || '') === String(product.id))
         .reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-    const nextQty = Math.max(0, Math.round((currentQty + delta) * 100) / 100);
+    const nextQty = bookingMenuSteppedQuantity(currentQty, delta, bookingMenuPortionStep(product));
     const nextPositions = positions.filter((item, index) =>
         index === firstIndex || String(item.productId || '') !== String(product.id)
     );
@@ -5299,7 +5340,7 @@ function updateBookingMenuCatalogProduct(productId, updates = {}) {
         ? positions[firstIndex]
         : bookingMenuCatalogPositionFromProduct(product, 1);
     const quantity = updates.quantity !== undefined
-        ? Math.max(Math.round(Number(updates.quantity || 0) * 10) / 10, 0.1)
+        ? Math.max(Math.round(Number(updates.quantity || 0) * 100) / 100, 0.1)
         : Number(current.quantity || 1);
     const unitPrice = updates.unitPrice !== undefined
         ? toBookingMoney(updates.unitPrice)
@@ -5327,6 +5368,7 @@ function setBookingMenuCatalogEditing(productId, field, options = {}) {
     BookingPackageState.catalogEditing = productId && field
         ? { productId: String(productId), field }
         : null;
+    BookingPackageState.portionHint = null;
     renderBookingMenuCatalogList();
     renderBookingMenuCatalogCart();
     if (productId && field) {
@@ -5368,7 +5410,18 @@ function commitBookingMenuCatalogInlineInput(input) {
     const priceProductId = input.dataset.menuCatalogPriceInput;
     const noteProductId = input.dataset.menuCatalogNoteInput;
     if (quantityProductId) {
-        const quantity = Math.max(Math.round(bookingMenuCatalogNumberValue(input.value, 1) * 10) / 10, 0.1);
+        const product = getBookingMenuProducts().find(item => String(item.id) === String(quantityProductId));
+        const step = bookingMenuPortionStep(product);
+        const quantity = Math.round(bookingMenuCatalogNumberValue(input.value, 0) * 100) / 100;
+        const saved = bookingMenuCatalogPosition(quantityProductId)?.quantity;
+        if (product && quantity !== saved && (!(quantity > 0) || !bookingMenuQuantityFits(quantity, step))) {
+            const typed = quantity > 0 ? `Кількість ${bookingMenuCatalogQuantityLabel(quantity)} не підходить` : 'Вкажіть кількість більше нуля';
+            const text = `${typed}: для цієї страви дозволено ${BOOKING_MENU_PORTION_RULES[step]}. Це налаштовують у картці продукту.`;
+            BookingPackageState.portionHint = { productId: String(quantityProductId), title: bookingMenuProductTitle(product), text };
+            BookingPackageState.catalogEditing = null;
+            refreshBookingMenuCatalogAfterPositionChange({ preserveScroll: true });
+            return;
+        }
         updateBookingMenuCatalogProduct(quantityProductId, { quantity });
         return;
     }
@@ -5536,6 +5589,10 @@ function setBookingMenuCatalogOpen(open, options = {}) {
     if (!nextOpen && !options.skipCommit) {
         commitActiveBookingMenuCatalogInput();
     }
+    // The hint stands next to the dish, so a catalogue that closes takes it away: repeat it over the form.
+    const refused = BookingPackageState.portionHint;
+    BookingPackageState.portionHint = null;
+    if (!nextOpen && refused) showNotification(`${refused.title}. ${refused.text}`, 'warning');
     panel.classList.toggle('hidden', !nextOpen);
     panel.hidden = !nextOpen;
     panel.setAttribute('aria-hidden', nextOpen ? 'false' : 'true');
@@ -5665,7 +5722,7 @@ function renderBookingMenuCatalogList(products = getBookingMenuProducts()) {
             rows.push(`<div class="booking-menu-catalog-group-heading">${escapeHtml(groupLabel)}</div>`);
         }
         const quantityControl = isBookingMenuCatalogEditing(product.id, 'quantity')
-            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-qty-input" type="number" min="0.1" step="0.1" value="${escapeHtml(String(qty || 1))}" data-menu-catalog-quantity-input="${escapeHtml(product.id)}" aria-label="Кількість ${escapeHtml(title)}">`
+            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-qty-input" type="text" inputmode="decimal" value="${escapeHtml(bookingMenuCatalogQuantityLabel(qty || 1))}" data-menu-catalog-quantity-input="${escapeHtml(product.id)}" aria-label="Кількість ${escapeHtml(title)}">`
             : `<button type="button" class="booking-menu-catalog-qty" data-menu-catalog-edit-quantity="${escapeHtml(product.id)}" aria-label="Змінити кількість ${escapeHtml(title)}">${escapeHtml(bookingMenuCatalogQuantityLabel(qty))}</button>`;
         const priceControl = isBookingMenuCatalogEditing(product.id, 'price')
             ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-price-input" type="number" min="0" step="1" value="${escapeHtml(String(unitPrice))}" data-menu-catalog-price-input="${escapeHtml(product.id)}" aria-label="Ціна ${escapeHtml(title)}">`
@@ -5694,6 +5751,7 @@ function renderBookingMenuCatalogList(products = getBookingMenuProducts()) {
                             ${note ? `<span class="booking-menu-catalog-note-preview">${escapeHtml(note)}</span>` : ''}
                         </div>
                         ${customCakeDecorationWarning ? `<div class="booking-menu-catalog-price-warning">${escapeHtml(customCakeDecorationWarning)}</div>` : ''}
+                        ${bookingMenuCatalogWarningsHtml(product, selectedPosition, positions)}
                     </div>
                     ${bookingMenuCatalogInsightActionsHtml(product, title)}
                 </div>
@@ -5735,7 +5793,7 @@ function renderBookingMenuCatalogCart() {
         const cartQuantityLabel = formatBookingMenuPositionQuantity(item);
         const customCakeDecorationWarning = bookingMenuCustomCakeDecorationZeroPriceWarning([item]);
         const quantityControl = productId && isBookingMenuCatalogEditing(productId, 'quantity')
-            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-qty-input" type="number" min="0.1" step="0.1" value="${escapeHtml(String(quantity))}" data-menu-catalog-quantity-input="${escapeHtml(productId)}" aria-label="Кількість ${escapeHtml(title)}">`
+            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-qty-input" type="text" inputmode="decimal" value="${escapeHtml(bookingMenuCatalogQuantityLabel(quantity))}" data-menu-catalog-quantity-input="${escapeHtml(productId)}" aria-label="Кількість ${escapeHtml(title)}">`
             : productId
                 ? `<button type="button" class="booking-menu-catalog-qty" data-menu-catalog-edit-quantity="${escapeHtml(productId)}" aria-label="Змінити кількість ${escapeHtml(title)}">${escapeHtml(bookingMenuCatalogQuantityLabel(quantity))}</button>`
                 : `<span class="booking-menu-catalog-cart-static">${escapeHtml(bookingMenuCatalogQuantityLabel(quantity))}</span>`;
@@ -5768,6 +5826,7 @@ function renderBookingMenuCatalogCart() {
                 ${noteEditor}
                 <div class="booking-menu-catalog-cart-subtotal">${escapeHtml(formatPrice(item.subtotal || 0))}</div>
                 ${customCakeDecorationWarning ? `<div class="booking-menu-catalog-price-warning">${escapeHtml(customCakeDecorationWarning)}</div>` : ''}
+                ${bookingMenuCatalogWarningsHtml(product, item, positions)}
             </div>
         `;
     }).join('');
@@ -18060,6 +18119,7 @@ async function showBookingDetails(bookingId, options = {}) {
         `<button onclick="duplicateBooking('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Повторити</button>`,
         `<button onclick="showRecurringModal('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Повторюване</button>`,
         `<button onclick="openBookingChat('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Чат команди</button>`,
+        typeof ChatShare === 'undefined' ? '' : ChatShare.buttonHtml({ kind: 'booking', id: booking.id, businessContext: booking.businessContext || booking.business_context || timelineBusinessContextValue(), className: 'booking-detail-secondary-action' }),
         roomFirstServiceBooking
             ? `<button onclick="openRoomBookingAnimationBridge('${escapeHtml(booking.id)}')" class="booking-detail-secondary-action">Додати активну програму</button>`
             : '',
@@ -18214,6 +18274,7 @@ async function showBookingDetails(bookingId, options = {}) {
             <span class="status-badge status-badge--${booking.status === 'preliminary' ? 'preliminary' : 'confirmed'}">${booking.status === 'preliminary' ? '⏳ Попереднє' : '✅ Підтверджене'}</span>
         </div>
         ${commentDetailHtml}
+        ${bookingDetailSafeRender('chat-notes', booking, () => (typeof BookingChatNotes === 'undefined' ? '' : BookingChatNotes.blockHtml(booking)))}
         ${booking.groupName && !(isEducationBooking && (lesson.groupName || booking.groupName)) ? `<div class="booking-detail-row"><span class="label">Група:</span><span class="value">${escapeHtml(booking.groupName)}</span></div>` : ''}
         ${fullBanquetDetailHtml}
         ${renderLegacyBanquetEditIntegrityGuard(banquetEditIntegrityIssue)}

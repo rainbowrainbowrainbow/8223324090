@@ -439,7 +439,7 @@ function renderDesignGrid() {
                         <button data-design-copy="${esc(d.id)}" title="Скопіювати">📋</button>
                         <button data-design-pin="${esc(d.id)}" title="${d.isPinned ? 'Відкріпити' : 'Закріпити'}">${d.isPinned ? '⭐' : '☆'}</button>
                         <button data-design-edit="${esc(d.id)}" title="Редагувати">✏️</button>
-                        <button class="btn-tg" data-design-telegram="${esc(d.id)}" title="Telegram">📲</button>
+                        <button class="btn-tg" data-telegram-work-only data-design-telegram="${esc(d.id)}" title="Telegram">📲</button>
                         <button class="btn-delete" data-design-delete="${esc(d.id)}" title="Видалити">🗑</button>
                     </div>
                 </div>

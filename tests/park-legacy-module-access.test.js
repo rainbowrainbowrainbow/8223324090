@@ -7,6 +7,8 @@ const { legacyBusinessSurfaceAccess } = require('../services/legacyBusinessSurfa
 const { parkLegacySurfaceAvailability } = require('../services/parkLegacyModuleAccess');
 const { buildBusinessOperatingProfile } = require('../services/businessProfile');
 
+const RECOVERED = ['certificates', 'art', 'contractors_procurement'];
+
 function request(context = 'event_genix', role = 'senior_manager', pageDenylist = []) {
     const account = { id: 101, role, default_business_context: context };
     const rows = ['event_genix', 'dar'].map((key, index) => ({
@@ -18,10 +20,10 @@ function request(context = 'event_genix', role = 'senior_manager', pageDenylist 
     return { user, headers: { 'x-business-context': context }, query: {}, body: {}, method: 'GET', path: '/' };
 }
 
-test('Park memberships can use both recovered surfaces with their canonical page permissions', () => {
+test('Park memberships can use every recovered surface with their canonical page permissions', () => {
     for (const role of ['senior_manager', 'director', 'creator']) {
         const req = request('event_genix', role);
-        for (const surface of ['certificates', 'art']) {
+        for (const surface of RECOVERED) {
             assert.equal(legacyBusinessSurfaceAccess(req, surface).available, true, `${role}:${surface}`);
         }
         for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
@@ -53,6 +55,17 @@ test('new and batch certificate pages and Art aliases retain explicit denials', 
     assert.equal(parkLegacySurfaceAvailability(artDenied.user, 'event_genix').art.available, false);
 });
 
+test('contractors and purchases follow the warehouse page', () => {
+    const denied = request('event_genix', 'manager', ['/warehouse']);
+    for (const method of ['GET', 'POST', 'PUT', 'DELETE']) {
+        assert.equal(legacyBusinessSurfaceAccess({ ...denied, method }, 'contractors_procurement').available, false, method);
+        assert.equal(legacyBusinessSurfaceAccess({ ...request('event_genix', 'manager'), method }, 'contractors_procurement').available, true, method);
+    }
+    assert.equal(legacyBusinessSurfaceAccess(request('event_genix', 'art_director'), 'contractors_procurement').available, true);
+    assert.equal(legacyBusinessSurfaceAccess(request('event_genix', 'marketer'), 'contractors_procurement').available, false);
+    assert.equal(parkLegacySurfaceAvailability(denied.user, 'event_genix').contractors_procurement.available, false);
+});
+
 test('Park certificate code lookup requires both the check role and current Park membership', () => {
     const allowed = request('event_genix', 'animator');
     allowed.path = '/code/CERT-2099-00001';
@@ -69,14 +82,14 @@ test('Park certificate code lookup requires both the check role and current Park
 
 test('foreign and aggregate business scopes remain unavailable, even to Creator', () => {
     for (const context of ['dar', 'crm', 'maysternya_doli', 'fixture_foreign']) {
-        for (const surface of ['certificates', 'art']) {
+        for (const surface of RECOVERED) {
             assert.equal(legacyBusinessSurfaceAccess(request(context, 'creator'), surface).available, false);
         }
     }
     for (const mode of ['all', 'multi']) {
         const req = request('event_genix', 'creator');
         req.query = { businessScope: mode, businessContexts: 'event_genix,dar' };
-        for (const surface of ['certificates', 'art']) assert.equal(legacyBusinessSurfaceAccess(req, surface).available, false);
+        for (const surface of RECOVERED) assert.equal(legacyBusinessSurfaceAccess(req, surface).available, false);
     }
 });
 
@@ -98,7 +111,7 @@ test('missing, revoked, inactive, duplicate and mismatched membership identities
     for (const corrupt of corruptions) {
         const req = request();
         corrupt(req.user);
-        for (const surface of ['certificates', 'art']) {
+        for (const surface of RECOVERED) {
             assert.equal(legacyBusinessSurfaceAccess(req, surface).available, false, corrupt.toString());
             assert.equal(parkLegacySurfaceAvailability(req.user, 'event_genix')[surface].available, false);
         }

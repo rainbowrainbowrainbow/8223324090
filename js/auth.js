@@ -1893,7 +1893,8 @@ const AUTH_SAFE_RETURN_ROUTE_MODULES = new Set([
     'hermes-studio',
     'status',
     'round',
-    'round-settings'
+    'round-settings',
+    'agents'
 ]);
 // Not CRM pages with their own access key: every action there is checked by /api/location-rounds.
 const AUTH_RETURN_ROUTES_CHECKED_BY_API = new Set(['/round', '/round-settings']);
@@ -1946,6 +1947,10 @@ function normalizeSafeAuthReturnRoute(value) {
         if (/^[a-z][a-z0-9_]{0,63}$/.test(context || '')) query.set('businessContext', context);
         if (params.get('mode') === 'edit') query.set('mode', 'edit');
         return `/profile?${query}`;
+    }
+    // A link to one work of an agent («Відкрити роботу» in a notification) keeps its number through the login.
+    if (moduleName === 'agents' && segments.length === 1 && /^[1-9]\d{0,14}$/.test(params?.get('work') || '')) {
+        return `/agents?work=${params.get('work')}`;
     }
     const output = [moduleName];
     const staticChildren = AUTH_SAFE_RETURN_STATIC_CHILDREN.get(moduleName) || new Set();
@@ -4751,7 +4756,7 @@ function _profileTabSettings(data) {
             <div class="prof-user-details">
                 <div class="profile-points-row"><span>Користувач</span><span class="profile-points-val">${data.user.username}</span></div>
                 <div class="profile-points-row"><span>Зареєстрований</span><span class="profile-points-val">${createdAt}</span></div>
-                <div class="profile-points-row"><span>Telegram</span><span class="profile-points-val ${tgStatus ? 'positive' : ''}">${tgStatus ? 'Підключено' : 'Не підключено'}</span></div>
+                <div class="profile-points-row" data-telegram-work-only><span>Telegram</span><span class="profile-points-val ${tgStatus ? 'positive' : ''}">${tgStatus ? 'Підключено' : 'Не підключено'}</span></div>
             </div>
         </div>
         <div class="prof-section">

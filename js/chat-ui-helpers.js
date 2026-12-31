@@ -125,8 +125,8 @@
 
     /**
      * The message menu as data: which actions one message offers, in menu order.
-     * `message` is {kind, isOwn, isDeleted, isForwarded, hasThread},
-     * `chat` is {isDm, canModerate, writeBlocked, readOnly}; in a read-only chat nothing offers to answer.
+     * `message` is {kind, isOwn, isDeleted, isForwarded, hasThread, fitsBooking},
+     * `chat` is {isDm, canModerate, canPurchase, writeBlocked, readOnly, canDelegate}; in a read-only chat nothing offers to answer.
      * The server checks every action again; this list only decides what is shown.
      */
     function messageMenuActions(message, chat) {
@@ -154,8 +154,11 @@
             ['bookmark', true],
             ['remind', true],
             ['mark-important', moderates],
+            ['purchase-need', !!chat.canPurchase && canAnswer && message.kind !== 'poll'],
             // A request gets its task from «Беру».
             ['create-task', message.kind !== 'request'],
+            ['to-booking', !!message.fitsBooking],
+            ['delegate-agent', !!chat.canDelegate && canAnswer && !message.kind],
             ['select', true],
             ['delete', canDelete]
         ].filter(function (row) { return row[1]; }).map(function (row) { return row[0]; });

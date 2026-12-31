@@ -846,7 +846,7 @@ const swaggerSpec = {
           category: { type: 'string', enum: ['consumable', 'craft', 'props', 'food', 'decor', 'prizes', 'office', 'tech'] },
           quantity: { type: 'integer' },
           minQuantity: { type: 'integer' },
-          unit: { type: 'string', enum: ['шт', 'рул', 'уп', 'кг', 'л', 'м', 'компл', 'набір'] },
+          unit: { type: 'string', enum: ['шт', 'пара', 'рул', 'уп', 'кг', 'л', 'м', 'компл', 'набір'] },
           notes: { type: 'string', nullable: true },
           isActive: { type: 'boolean' },
           createdAt: { type: 'string', format: 'date-time' },

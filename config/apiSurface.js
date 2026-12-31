@@ -50,6 +50,20 @@ const NESTED_API_ROUTE_MOUNTS = [
         reason: 'Versioned service costing inherits the existing finance role and action guards.'
     },
     {
+        mount: '/api/procurement/needs',
+        routeFile: 'routes/procurement-needs.js',
+        parentRouteFile: 'routes/procurement.js',
+        owner: 'procurement-needs',
+        reason: 'Needs and the comparison of offers inherit the company, the purchase capability and the hiding of sums from purchases.'
+    },
+    {
+        mount: '/api/procurement/orders',
+        routeFile: 'routes/procurement-orders.js',
+        parentRouteFile: 'routes/procurement.js',
+        owner: 'procurement-orders',
+        reason: 'The approval and the order of a purchase inherit the purchase guards; a decision also needs warehouse.procurement.approve.'
+    },
+    {
         mount: '/api/hermes',
         routeFile: 'routes/hermes-schedule.js',
         parentRouteFile: 'routes/hermes.js',

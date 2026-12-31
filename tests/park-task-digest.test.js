@@ -48,6 +48,7 @@ async function manual({ rows = [task, ...hidden], bookings = { success: true, co
         './services/booking': { getKyivDateStr: () => today },
         './services/scheduler': { buildAndSendDigest: async () => bookings },
         './services/parkTaskDigest': digestService,
+        './services/telegramWork': require('../services/telegramWork'),
         './services/telegram': {
             getConfiguredChatId: async () => chat,
             sendTelegramMessage: async (id, text) => {

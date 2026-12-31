@@ -923,6 +923,7 @@
                 <button type="submit">Зберегти результат</button>
             </form>` : ''}
             ${taskOutcomeBlock(task, actions, detailActions)}
+            <div class="ag-scope" data-agent-task hidden></div>
             ${unlockRequestId ? `<p data-schedule-unlock-period>Відкрити дні ${escape(unlockMeta.dateFrom === unlockMeta.dateTo ? unlockMeta.dateFrom : `${unlockMeta.dateFrom} – ${unlockMeta.dateTo}`)} для ${escape(unlockMeta.requesterName || 'співробітника')} на 24 години.</p>${unlockActions}` : ''}
             ${substitution?.id && substitutionState ? `<p data-task-substitution>Підміна №${escape(substitution.id)} · ${substitutionState}</p>` : ''}
             ${expectedResult ? `<p><strong>Очікуваний результат</strong> · ${escape(expectedResult)}</p>` : ''}
@@ -968,6 +969,8 @@
             </form>` : ''}
             <section data-dialog-detail-action hidden></section>`;
             bindTaskHistory(content.querySelector('[data-task-dialog-history]'), loadHistory, controller.signal);
+            // Which AI agent works on this task, or «Доручити агенту»; stays empty while agents are off (js/agent-delegate.js).
+            void global.AgentWork?.mountTask(content.querySelector('[data-agent-task]'), { id: taskId, closed: ['done', 'archived', 'cancelled'].includes(task.status), canGive: Boolean(actions.edit) });
             if (inspection) global.TaskInspection?.bind(content.querySelector('[data-inspection-root]'), task, inspection, refresh, controller.signal);
             const editor = content.querySelector('[data-dialog-editor]');
             const schedule = content.querySelector('[data-dialog-schedule]');

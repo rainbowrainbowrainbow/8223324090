@@ -348,7 +348,7 @@ async function _loadRecentCatalogItems() {
                 </div>
                 <div class="catalog-mini-actions">
                     <button class="btn-ghost btn-xs" onclick="cloneCatalogItem(${safeId})" title="Дублювати">📋</button>
-                    <button class="btn-ghost btn-xs" onclick="shareCatalogItemTelegram(${safeId})" title="Надіслати в TG">📤</button>
+                    <button class="btn-ghost btn-xs" data-telegram-work-only onclick="shareCatalogItemTelegram(${safeId})" title="Надіслати в TG">📤</button>
                 </div>
             </div>`;
         }).join('');

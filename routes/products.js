@@ -37,6 +37,7 @@ const {
     requireBusinessScope,
     requireWritableBusinessScope
 } = require('../services/businessContext');
+const { ofPark } = require('../services/suppliers/parkWarehouse');
 const {
     PROGRAM_ICON_SETTINGS_KEY,
     PROGRAM_ICON_PROVIDER,
@@ -73,6 +74,7 @@ const {
     pollMenuImageWithKie,
     storeMenuImageWithKie
 } = require('../services/menuPhotoGeneration');
+const { normalizePortionStep, effectivePortionStep } = require('../services/menuPortions');
 const {
     buildMenuImageContext,
     createExternalMenuImageDraft,
@@ -850,7 +852,7 @@ async function loadMenuAiWarehouseItems(client = pool, businessContext = DEFAULT
          LEFT JOIN warehouse_locations wl
            ON wl.id = ws.location_id
           AND COALESCE(wl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
-         LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+         LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${ofPark('ws')}
          WHERE ws.is_active = true
            AND COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
          ORDER BY
@@ -1009,6 +1011,8 @@ function normalizeProductPayload(body = {}) {
         servingUnit: domain === 'kitchen'
             ? cleanNullableString(pickField(body, 'servingUnit', 'serving_unit', null), 60)
             : null,
+        // Absent in a request of an older page: the saved choice stays.
+        portionStep: domain === 'kitchen' ? pickField(body, 'portionStep', 'portion_step', null) : null,
         weightValue: domain === 'kitchen'
             ? cleanNullableString(pickField(body, 'weightValue', 'weight_value', null), 120)
             : null,
@@ -1113,7 +1117,7 @@ async function getTechCardIngredientRows(client, productId, businessContext = DE
          FROM product_stock_requirements psr
          LEFT JOIN warehouse_stock ws ON ws.id = psr.stock_id AND COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
          LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND COALESCE(wl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-         LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+         LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${ofPark('ws')}
          WHERE psr.product_id = $1
          ORDER BY psr.sort_order, psr.id`,
         [productId, businessContext]
@@ -1235,6 +1239,7 @@ function mapProductRow(row, options = {}) {
         techCardLinkedIngredientCount: Number(row.tech_card_linked_ingredient_count || 0),
         menuSection: row.menu_section || null,
         servingUnit: row.serving_unit || null,
+        portionStep: effectivePortionStep(row.portion_step, row.serving_unit),
         weightValue: row.weight_value || null,
         priceVariantNote: row.price_variant_note || null,
         availabilityStatus: row.availability_status || (row.is_active === false ? 'hidden' : 'active'),
@@ -1313,6 +1318,9 @@ function validateProduct(body) {
     }
     if (body.availabilityStatus && !PRODUCT_AVAILABILITY_STATUSES.has(body.availabilityStatus)) {
         errors.push('availabilityStatus must be active, draft, seasonal, sold_out, or hidden');
+    }
+    if (body.portionStep !== undefined && body.portionStep !== null && !normalizePortionStep(body.portionStep)) {
+        errors.push('Порції: виберіть лише цілі, половинки, чверті або крок 0,1');
     }
     if (body.techCardMode && !PRODUCT_TECH_CARD_MODES.has(body.techCardMode)) {
         errors.push('techCardMode must be simple or detailed');
@@ -3191,7 +3199,7 @@ router.post('/', requireProductsManage, async (req, res) => {
             isCustom = false, isActive = true, sortOrder = 0, domain, kitchenType,
             shortDescription, promoDescription, ingredients, techCard,
             techCardMode, allergens,
-            menuSection, servingUnit, weightValue, priceVariantNote, availabilityStatus,
+            menuSection, servingUnit, portionStep, weightValue, priceVariantNote, availabilityStatus,
             cakeDecoration
         } = payload;
 
@@ -3220,10 +3228,10 @@ router.post('/', requireProductsManage, async (req, res) => {
         }
 
         const result = await client.query(
-            `INSERT INTO products (id, business_context, code, timeline_code, label, name, icon, category, duration, price, hosts, age_range, kids_capacity, description, domain, kitchen_type, short_description, promo_description, ingredients, tech_card, tech_card_mode, allergens, menu_section, serving_unit, weight_value, price_variant_note, availability_status, cake_decoration, is_per_child, has_filler, is_custom, sort_order, updated_by, is_active)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
+            `INSERT INTO products (id, business_context, code, timeline_code, label, name, icon, category, duration, price, hosts, age_range, kids_capacity, description, domain, kitchen_type, short_description, promo_description, ingredients, tech_card, tech_card_mode, allergens, menu_section, serving_unit, weight_value, price_variant_note, availability_status, cake_decoration, is_per_child, has_filler, is_custom, sort_order, updated_by, is_active, portion_step)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35::numeric)
              RETURNING *`,
-            [id, businessContext, code, timelineCode, label, name, icon || '', category, duration, price, hosts, ageRange || null, kidsCapacity || null, description || null, domain, kitchenType, shortDescription, promoDescription, ingredients, techCard, techCardMode, JSON.stringify(allergens || []), menuSection, servingUnit, weightValue, priceVariantNote, availabilityStatus, cakeDecoration, isPerChild, hasFiller, isCustom, sortOrder, req.user.username, isActive !== false]
+            [id, businessContext, code, timelineCode, label, name, icon || '', category, duration, price, hosts, ageRange || null, kidsCapacity || null, description || null, domain, kitchenType, shortDescription, promoDescription, ingredients, techCard, techCardMode, JSON.stringify(allergens || []), menuSection, servingUnit, weightValue, priceVariantNote, availabilityStatus, cakeDecoration, isPerChild, hasFiller, isCustom, sortOrder, req.user.username, isActive !== false, portionStep]
         );
         await upsertProductPriceRule(client, result.rows[0], req.user.username);
         const product = await getProductWithPriceRule(client, id, businessContext);
@@ -3281,7 +3289,7 @@ router.put('/:id', requireProductsManage, async (req, res) => {
             sortOrder = 0, domain, kitchenType,
             shortDescription, promoDescription, ingredients, techCard,
             techCardMode, allergens,
-            menuSection, servingUnit, weightValue, priceVariantNote, availabilityStatus,
+            menuSection, servingUnit, portionStep, weightValue, priceVariantNote, availabilityStatus,
             cakeDecoration
         } = payload;
 
@@ -3313,9 +3321,9 @@ router.put('/:id', requireProductsManage, async (req, res) => {
                 ingredients=$17, tech_card=$18, tech_card_mode=$19, allergens=$20::jsonb, menu_section=$21, serving_unit=$22,
                 weight_value=$23, price_variant_note=$24, availability_status=$25,
                 cake_decoration=$26, is_per_child=$27, has_filler=$28, is_custom=$29,
-                is_active=$30, sort_order=$31, updated_at=NOW(), updated_by=$32
+                is_active=$30, sort_order=$31, updated_at=NOW(), updated_by=$32, portion_step=COALESCE($35::numeric, portion_step)
              WHERE id=$33 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $34 RETURNING *`,
-            [code, timelineCode, label, name, icon || '', category, duration, price, hosts, ageRange || null, kidsCapacity || null, description || null, domain, kitchenType, shortDescription, promoDescription, ingredients, techCard, techCardMode, JSON.stringify(allergens || []), menuSection, servingUnit, weightValue, priceVariantNote, availabilityStatus, cakeDecoration, isPerChild, hasFiller, isCustom, isActive, sortOrder, req.user.username, id, businessContext]
+            [code, timelineCode, label, name, icon || '', category, duration, price, hosts, ageRange || null, kidsCapacity || null, description || null, domain, kitchenType, shortDescription, promoDescription, ingredients, techCard, techCardMode, JSON.stringify(allergens || []), menuSection, servingUnit, weightValue, priceVariantNote, availabilityStatus, cakeDecoration, isPerChild, hasFiller, isCustom, isActive, sortOrder, req.user.username, id, businessContext, portionStep]
         );
         await upsertProductPriceRule(client, result.rows[0], req.user.username);
         const product = await getProductWithPriceRule(client, id, businessContext);
@@ -3501,7 +3509,7 @@ router.put('/:id/tech-card', requireProductsManage, async (req, res) => {
                      LEFT JOIN warehouse_locations wl
                        ON wl.id = ws.location_id
                       AND COALESCE(wl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-                     LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+                     LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${ofPark('ws')}
                      WHERE ws.id = ANY($1::int[])
                        AND (
                            ws.is_active = true
@@ -3656,7 +3664,7 @@ router.post('/:id/tech-card/write-off', requireProductsManage, async (req, res) 
              FROM product_stock_requirements psr
              LEFT JOIN warehouse_stock ws ON ws.id = psr.stock_id AND COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
              LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND COALESCE(wl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${ofPark('ws')}
              WHERE psr.product_id = $1
              ORDER BY psr.sort_order, psr.id`,
             [id, businessContext]
@@ -3705,7 +3713,7 @@ router.post('/:id/tech-card/write-off', requireProductsManage, async (req, res) 
              LEFT JOIN warehouse_locations wl
                ON wl.id = ws.location_id
               AND COALESCE(wl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${ofPark('ws')}
              WHERE psr.product_id = $1
              ORDER BY psr.sort_order, psr.id`,
             [id, businessContext]

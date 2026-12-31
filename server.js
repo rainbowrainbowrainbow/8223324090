@@ -33,6 +33,8 @@ const { apiVersionRewrite } = require('./middleware/apiVersioning');
 const { staticDocGuard, landingNotFound } = require('./middleware/staticDocGuard');
 const { APP_VERSION, createVersionedHtml } = require('./middleware/versionedHtml');
 const { ensureWebhook, getConfiguredChatId, TELEGRAM_BOT_TOKEN, TELEGRAM_DEFAULT_CHAT_ID, drainTelegramRequests, getInFlightCount, processRetryQueue } = require('./services/telegram');
+const { isTelegramWorkOn } = require('./services/telegramWork');
+const { closeWaitingDeliveries } = require('./services/telegramCrmNotifications');
 const { ensureReportBotWebhook, REPORT_BOT_TOKEN } = require('./services/report-bot');
 const { buildDesignBlobFallbackHandler } = require('./services/designStorage');
 const { buildProfileAvatarBlobFallbackHandler } = require('./services/profileAvatarStorage');
@@ -455,10 +457,12 @@ app.use('/api/chat-cards', require('./routes/chat-event-cards'));
 app.use('/api/chat-personal', require('./routes/chat-personal'));
 app.use('/api/chat-daily', require('./routes/chat-daily'));
 app.use('/api/event-guest-chat', require('./routes/event-guest-chat'));
+app.use('/api/booking-chat-notes', require('./routes/booking-chat-notes'));
 app.use('/api/guest-chat', require('./routes/guest-chat'));
 app.use('/api/guardian', require('./routes/guardian'));
 app.use('/api/graduation', require('./routes/graduation'));
 app.use('/api/agents', require('./routes/agents'));
+app.use('/api/agent-work/v1', require('./routes/agent-work'));
 app.use('/api/hermes', require('./routes/hermes'));
 app.use('/api/hermes-studio', require('./routes/hermes-studio'));
 app.use('/api/summary', require('./routes/summary'));
@@ -503,7 +507,7 @@ app.use('/api', settingsRouter);
 
 // --- Daily digest endpoint (Task 6) ---
 // It writes to the group of Park, so it needs what its button in the control centre needs.
-app.get('/api/shifts/daily-digest', requirePageCapability('/center'), requireParkRecords(), async (req, res) => {
+app.get('/api/shifts/daily-digest', requirePageCapability('/center'), requireParkRecords(), require('./services/telegramWork').requireTelegramWork, async (req, res) => {
     try {
         const { getKyivDateStr } = require('./services/booking');
         const { buildAndSendDigest } = require('./services/scheduler');
@@ -564,6 +568,9 @@ app.get('/maysternya-doli', (req, res) => {
 // v7.8: Standalone pages
 app.get('/tasks', (req, res) => {
     res.sendFile(path.join(__dirname, 'tasks.html'));
+});
+app.get('/agents', (req, res) => {
+    res.sendFile(path.join(__dirname, 'agents.html'));
 });
 app.get('/programs', (req, res) => {
     res.sendFile(path.join(__dirname, 'programs.html'));
@@ -972,9 +979,14 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkPersonalCards', checkPersonalCards, { dedup: null }), 60000));
         const { checkDailyCards } = require('./services/chatCards/daily');
         schedulerIntervals.push(setInterval(guardScheduler('checkDailyCards', checkDailyCards, { dedup: null }), 60000));
+        const { checkAgentWork } = require('./services/agentWork/dispatcher');
+        schedulerIntervals.push(setInterval(guardScheduler('checkAgentWork', checkAgentWork, { dedup: null }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkExpiredChatMessages', checkExpiredChatMessages, { dedup: null }), 60000));
         // v19.15: Telegram notification retry queue (every 30s)
         schedulerIntervals.push(setInterval(() => processRetryQueue().catch(err => log.error('Retry queue error', err)), 30000));
+        if (!isTelegramWorkOn()) {
+            schedulerIntervals.push(setInterval(guardScheduler('closeWaitingDeliveries', () => closeWaitingDeliveries(pool), { dedup: null }), 60000));
+        }
         // v22.18: Auto review requests (hourly) + Team pulse reminder (daily) + Auto ordering (hourly)
         schedulerIntervals.push(setInterval(guardScheduler('checkAutoReviewRequests', checkAutoReviewRequests, { dedup: 'hourly' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkTeamPulseReminder', checkTeamPulseReminder, { dedup: 'daily' }), 60000));

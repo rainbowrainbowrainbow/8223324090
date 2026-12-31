@@ -4,6 +4,17 @@
  */
 
 // ==========================================
+// TELEGRAM BOT SWITCH
+// ==========================================
+
+// The working side of the Telegram bot is off. Must equal TELEGRAM_WORK_ENABLED in
+// services/telegramWork.js: change both together to bring its screens and notices back.
+const TELEGRAM_WORK_ON = false;
+window.TELEGRAM_WORK_ENABLED = TELEGRAM_WORK_ON || window.TELEGRAM_WORK_ENABLED === true; // a test presets it
+// Marked elements are hidden by css/base.css unless this attribute is here.
+if (window.TELEGRAM_WORK_ENABLED) document.documentElement.setAttribute('data-telegram-work', 'on');
+
+// ==========================================
 // UTILITIES
 // ==========================================
 
@@ -440,6 +451,7 @@ function mapApiProductToTimelineProduct(p) {
         kitchenType: p.kitchenType || p.kitchen_type || null,
         menuSection: p.menuSection || p.menu_section || null,
         servingUnit: p.servingUnit || p.serving_unit || null,
+        portionStep: Number(p.portionStep ?? p.portion_step) || null,
         weightValue: p.weightValue || p.weight_value || null,
         priceVariantNote: p.priceVariantNote || p.price_variant_note || null,
         availabilityStatus: p.availabilityStatus || p.availability_status || null,

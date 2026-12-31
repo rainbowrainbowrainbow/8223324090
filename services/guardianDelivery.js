@@ -7,6 +7,8 @@ const { lockChatQueue, nextChatSeq } = require('./chatSeq');
 const { broadcastToChannel: defaultBroadcastToChannel } = require('./websocket');
 const { provisionGuardianDirectorDm: defaultProvisionGuardianDirectorDm } = require('./guardianDmProvisioning');
 
+const { isTelegramWorkOn } = require('./telegramWork');
+
 const log = createLogger('GuardianDelivery');
 
 const GUARDIAN_DIRECTOR_DM_REQUESTED = 'guardian.director_dm.requested';
@@ -237,6 +239,8 @@ async function deliverDirectorDm(payload, event, deps = {}) {
 }
 
 async function deliverTelegramAlert(payload, event, deps = {}) {
+    // Closed at once: an alert that will not be sent must not be retried or end as a dead letter.
+    if (!isTelegramWorkOn()) return { handled: true, outcome: 'telegram_off', delivered: false };
     const fetchImpl = deps.fetchImpl || globalThis.fetch;
     const telegramBotToken = deps.telegramBotToken ?? process.env.TELEGRAM_BOT_TOKEN;
     const bossTelegramId = deps.bossTelegramId ?? process.env.BOSS_TELEGRAM_ID ?? process.env.TELEGRAM_CHAT_ID;

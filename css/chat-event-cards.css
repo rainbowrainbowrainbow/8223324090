@@ -81,6 +81,11 @@
     line-height: 1.4;
 }
 
+/* A photo reaches the edges of its frame, the card under it keeps the distance that a caption has. */
+.chat-message.has-media:not(.media-file):not(.media-voice) .chat-event-card {
+    padding: 4px 9px;
+}
+
 .chat-event-card p,
 .chat-event-card dl,
 .chat-event-card dd,

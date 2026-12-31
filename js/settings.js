@@ -406,6 +406,11 @@ async function addNewLine() {
         return;
     }
 
+    if (!window.TELEGRAM_WORK_ENABLED) {
+        showNotification('Запит на аніматора йшов через Telegram, а його вимкнено. Поставте людині зміну в графіку, і вона зʼявиться на таймлайні.', 'info');
+        return;
+    }
+
     // v3.9: Modal instead of prompt()
     const note = await showNoteModal();
     if (note === null) return; // Скасовано
@@ -720,6 +725,7 @@ async function deleteLine() {
 // ==========================================
 
 function handleTelegramResult(r) {
+    if (r?.reason === 'telegram_off') return;
     if (r && r.success) {
         showNotification('Сповіщення надіслано в Telegram', 'success');
     } else if (r && r.reason === 'no_chat_id') {
@@ -2001,8 +2007,9 @@ async function showSettings() {
     // v12.6: Load contractors
     const contractorsSection = document.getElementById('settingsContractorsSection');
     if (contractorsSection) {
-        // AC-26: routes/contractors.js serves contractors to the /warehouse page holders.
-        const canSeeContractors = typeof canAccessPage === 'function' && canAccessPage('/warehouse') === true;
+        // The same rights as routes/contractors.js: the page «Склад» and the right to purchases.
+        const canSeeContractors = typeof canAccessPage === 'function' && canAccessPage('/warehouse') === true
+            && typeof canAccess === 'function' && canAccess('warehouse.procurement.manage') === true;
         contractorsSection.style.display = canSeeContractors ? 'block' : 'none';
         if (canSeeContractors) renderContractors();
     }
@@ -3814,24 +3821,25 @@ async function renderContractors() {
     }
     container.innerHTML = contractors.map(c => {
         const specs = (c.specialty || []).join(', ') || '—';
-        const connected = c.telegram_chat_id ? '🟢' : '🔴';
+        const telegramWork = Boolean(window.TELEGRAM_WORK_ENABLED);
+        const connected = !telegramWork ? '' : c.telegram_chat_id ? '🟢 ' : '🔴 ';
         const tgInfo = c.telegram_username ? `@${_escS(c.telegram_username)}` : (c.telegram_chat_id ? `ID: ${c.telegram_chat_id}` : 'не підключено');
         const activeClass = c.is_active ? '' : ' rule-inactive';
         return `
         <div class="automation-rule${activeClass}" data-id="${c.id}">
             <div class="automation-rule-header">
                 <div class="automation-rule-info">
-                    <strong>${connected} ${escapeHtml(c.name)}</strong>
+                    <strong>${connected}${escapeHtml(c.name)}</strong>
                     <span class="automation-rule-meta">
-                        ${escapeHtml(specs)} · ${tgInfo}
+                        ${escapeHtml(specs)}${telegramWork ? ` · ${tgInfo}` : ''}
                         ${c.phone ? ' · ' + escapeHtml(c.phone) : ''}
                     </span>
                     ${c.notes ? `<span class="automation-rule-actions-info">${escapeHtml(c.notes)}</span>` : ''}
                 </div>
                 <div class="automation-rule-controls">
-                    <button class="btn-submit btn-sm btn-blue" onclick="testContractorMessage(${c.id})" title="Тест">📲</button>
+                    <button class="btn-submit btn-sm btn-blue" data-telegram-work-only onclick="testContractorMessage(${c.id})" title="Тест">📲</button>
                     <button class="btn-submit btn-sm" onclick="showEditContractor(${c.id})" title="Редагувати">✏️</button>
-                    <button class="btn-submit btn-sm" onclick="copyContractorInvite(${c.id})" title="Invite посилання">🔗</button>
+                    <button class="btn-submit btn-sm" data-telegram-work-only onclick="copyContractorInvite(${c.id})" title="Invite посилання">🔗</button>
                     <button class="btn-danger btn-sm" onclick="deleteContractor(${c.id})">✕</button>
                 </div>
             </div>
@@ -3907,7 +3915,8 @@ async function handleContractorSubmit(e) {
         telegram_username: telegramUsername.replace('@', '') || null,
         phone: phone || null,
         notes: notes || null,
-        is_active: true
+        // Editing must not bring a card back from the archive.
+        ...(editId ? {} : { is_active: true })
     };
 
     resetContractorSaveState();
@@ -4283,7 +4292,7 @@ async function handleCertificateSubmit(event) {
         showCertDetail(result.certificate.id);
 
         // Preserve the existing desktop delivery path; no background send on mobile.
-        if (!isCertificateTouchDevice()) {
+        if (window.TELEGRAM_WORK_ENABLED && !isCertificateTouchDevice()) {
             try { sendCertImageToTelegram(result.certificate); } catch(e) { console.warn('cert img:', e); }
         }
     } catch (err) {

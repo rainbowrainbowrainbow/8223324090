@@ -80,6 +80,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -837,6 +842,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -858,11 +883,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -1022,6 +1042,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -1045,6 +1080,11 @@
         },
         {
           "capability": "page:/chat",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/agents",
           "before": false,
           "after": true
         },
@@ -1085,6 +1125,11 @@
         },
         {
           "capability": "action:chat.event_card.sum",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -1184,6 +1229,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -1941,6 +1991,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -1962,11 +2032,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -2126,6 +2191,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -2143,12 +2223,22 @@
       ],
       "changes": [
         {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "page:/training",
           "before": false,
           "after": true
         },
         {
           "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -2248,6 +2338,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -3005,6 +3100,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -3026,11 +3141,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -3190,6 +3300,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -3207,12 +3332,22 @@
       ],
       "changes": [
         {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "page:/training",
           "before": false,
           "after": true
         },
         {
           "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -3312,6 +3447,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -4069,6 +4209,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -4090,11 +4250,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -4254,6 +4409,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -4271,6 +4441,11 @@
       ],
       "changes": [
         {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "page:/training",
           "before": false,
           "after": true
@@ -4282,6 +4457,11 @@
         },
         {
           "capability": "action:chat.event_card.place",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -4381,6 +4561,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -5138,6 +5323,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -5159,11 +5364,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -5323,6 +5523,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -5340,12 +5555,22 @@
       ],
       "changes": [
         {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "page:/training",
           "before": false,
           "after": true
         },
         {
           "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -5445,6 +5670,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -6202,6 +6432,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -6223,11 +6473,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -6387,6 +6632,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -6404,12 +6664,22 @@
       ],
       "changes": [
         {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "page:/training",
           "before": false,
           "after": true
         },
         {
           "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -6509,6 +6779,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -7266,6 +7541,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -7287,11 +7582,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -7451,6 +7741,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -7473,6 +7778,11 @@
           "after": true
         },
         {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "page:/training",
           "before": false,
           "after": true
@@ -7489,6 +7799,11 @@
         },
         {
           "capability": "action:hr.staff.blacklist.view",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -7588,6 +7903,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -8345,6 +8665,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -8366,11 +8706,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -8530,6 +8865,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -8548,6 +8898,11 @@
       "changes": [
         {
           "capability": "page:/",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/agents",
           "before": false,
           "after": true
         },
@@ -8598,6 +8953,11 @@
         },
         {
           "capability": "action:dashboard.widget.exceptions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -8697,6 +9057,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -9454,6 +9819,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -9475,11 +9860,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -9639,6 +10019,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -9655,6 +10050,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/training",
           "before": false,
@@ -9682,6 +10082,11 @@
         },
         {
           "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -9781,6 +10186,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -10538,6 +10948,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -10559,11 +10989,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -10723,6 +11148,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -10740,12 +11180,22 @@
       ],
       "changes": [
         {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "page:/training",
           "before": false,
           "after": true
         },
         {
           "capability": "page:/job-instructions",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -10845,6 +11295,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -11602,6 +12057,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -11623,11 +12098,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -11787,6 +12257,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -11803,6 +12288,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/training",
           "before": false,
@@ -11830,6 +12320,11 @@
         },
         {
           "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -11929,6 +12424,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -12686,6 +13186,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -12707,11 +13227,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -12871,6 +13386,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -12889,6 +13419,11 @@
       "changes": [
         {
           "capability": "page:/kitchen-queue",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/agents",
           "before": false,
           "after": true
         },
@@ -12914,6 +13449,11 @@
         },
         {
           "capability": "action:kitchen.queue.mark_ready",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -13013,6 +13553,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -13770,6 +14315,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -13791,11 +14356,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -13955,6 +14515,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -13973,6 +14548,11 @@
       "changes": [
         {
           "capability": "page:/kitchen-queue",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/agents",
           "before": false,
           "after": true
         },
@@ -14023,6 +14603,11 @@
         },
         {
           "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -14122,6 +14707,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -14879,6 +15469,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -14900,11 +15510,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -15064,6 +15669,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -15086,6 +15706,11 @@
           "after": true
         },
         {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "page:/job-instructions",
           "before": false,
           "after": true
@@ -15102,6 +15727,11 @@
         },
         {
           "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -15211,6 +15841,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -15968,6 +16603,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -15989,11 +16644,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": false
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": false
         },
@@ -16153,6 +16803,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -16171,6 +16836,11 @@
       "changes": [
         {
           "capability": "page:/",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/agents",
           "before": false,
           "after": true
         },
@@ -16206,6 +16876,11 @@
         },
         {
           "capability": "action:dashboard.widget.bookings_today",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.use",
           "before": false,
           "after": true
         },
@@ -16315,6 +16990,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -17072,6 +17752,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -17093,11 +17793,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -17257,6 +17952,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -17273,6 +17983,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/training",
           "before": false,
@@ -17424,6 +18139,11 @@
           "after": true
         },
         {
+          "capability": "action:agents.use",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -17445,11 +18165,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -17480,6 +18195,16 @@
         },
         {
           "capability": "action:finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
           "before": false,
           "after": true
         }
@@ -17561,6 +18286,11 @@
         {
           "page": "/chat",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/agents",
+          "before": false,
           "after": true
         },
         {
@@ -18321,6 +19051,26 @@
           "after": true
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -18342,11 +19092,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -18506,6 +19251,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -18522,6 +19282,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/job-instructions",
           "before": false,
@@ -18618,6 +19383,11 @@
           "after": true
         },
         {
+          "capability": "action:agents.use",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -18639,11 +19409,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -18753,6 +19518,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -19510,6 +20280,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -19531,11 +20321,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -19695,6 +20480,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -19711,6 +20511,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/training",
           "before": false,
@@ -19767,6 +20572,11 @@
           "after": true
         },
         {
+          "capability": "action:agents.use",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -19788,11 +20598,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -19902,6 +20707,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -20659,6 +21469,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -20680,11 +21510,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -20844,6 +21669,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -20862,6 +21702,11 @@
       "changes": [
         {
           "capability": "page:/",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/agents",
           "before": false,
           "after": true
         },
@@ -20916,6 +21761,11 @@
           "after": true
         },
         {
+          "capability": "action:agents.use",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -20937,11 +21787,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -21066,6 +21911,11 @@
           "after": true
         },
         {
+          "page": "/agents",
+          "before": false,
+          "after": true
+        },
+        {
           "page": "/chat-settings",
           "before": false,
           "after": false
@@ -21123,7 +21973,7 @@
         {
           "page": "/warehouse",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "page": "/training",
@@ -21823,6 +22673,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -21844,11 +22714,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -22008,6 +22873,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -22026,6 +22906,16 @@
       "changes": [
         {
           "capability": "page:/",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/warehouse",
           "before": false,
           "after": true
         },
@@ -22140,6 +23030,11 @@
           "after": true
         },
         {
+          "capability": "action:agents.use",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -22161,11 +23056,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -22226,6 +23116,16 @@
         },
         {
           "capability": "action:finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
           "before": false,
           "after": true
         }
@@ -22307,6 +23207,11 @@
         {
           "page": "/chat",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/agents",
+          "before": false,
           "after": true
         },
         {
@@ -23067,6 +23972,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -23088,11 +24013,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -23252,6 +24172,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -23268,6 +24203,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/promos",
           "before": false,
@@ -23389,6 +24329,11 @@
           "after": true
         },
         {
+          "capability": "action:agents.use",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -23410,11 +24355,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -23445,6 +24385,16 @@
         },
         {
           "capability": "action:finance.accounts.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
           "before": false,
           "after": true
         }
@@ -23526,6 +24476,11 @@
         {
           "page": "/chat",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/agents",
+          "before": false,
           "after": true
         },
         {
@@ -24286,6 +25241,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -24307,11 +25282,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -24471,6 +25441,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -24489,6 +25474,11 @@
       "changes": [
         {
           "capability": "page:/kitchen-queue",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/agents",
           "before": false,
           "after": true
         },
@@ -24648,6 +25638,11 @@
           "after": true
         },
         {
+          "capability": "action:agents.use",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -24669,11 +25664,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -24830,6 +25820,11 @@
         {
           "page": "/chat",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/agents",
+          "before": false,
           "after": true
         },
         {
@@ -25590,6 +26585,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -25611,11 +26626,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -25775,6 +26785,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -25791,6 +26816,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/promos",
           "before": false,
@@ -25972,6 +27002,11 @@
           "after": true
         },
         {
+          "capability": "action:agents.use",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -25993,11 +27028,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -26159,6 +27189,11 @@
         {
           "page": "/chat",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/agents",
+          "before": false,
           "after": true
         },
         {
@@ -26919,6 +27954,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -26940,11 +27995,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -27104,6 +28154,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -27120,6 +28185,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/promos",
           "before": false,
@@ -27321,6 +28391,11 @@
           "after": true
         },
         {
+          "capability": "action:agents.use",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -27342,11 +28417,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -27449,6 +28519,16 @@
           "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
+          "before": false,
+          "after": true
         }
       ]
     },
@@ -27528,6 +28608,11 @@
         {
           "page": "/chat",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/agents",
+          "before": false,
           "after": true
         },
         {
@@ -28288,6 +29373,26 @@
           "after": false
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -28309,11 +29414,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -28473,6 +29573,21 @@
           "after": false
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": false
@@ -28489,6 +29604,11 @@
         }
       ],
       "changes": [
+        {
+          "capability": "page:/agents",
+          "before": false,
+          "after": true
+        },
         {
           "capability": "page:/promos",
           "before": false,
@@ -28750,6 +29870,26 @@
           "after": true
         },
         {
+          "capability": "action:agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.manage_team",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.approve_critical",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.settings.manage",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -28771,11 +29911,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -28923,6 +30058,21 @@
           "capability": "action:finance.accounts.manage",
           "before": false,
           "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.approve",
+          "before": false,
+          "after": true
         }
       ]
     },
@@ -29002,6 +30152,11 @@
         {
           "page": "/chat",
           "before": true,
+          "after": true
+        },
+        {
+          "page": "/agents",
+          "before": false,
           "after": true
         },
         {
@@ -29762,6 +30917,26 @@
           "after": true
         },
         {
+          "action": "agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.manage_team",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.approve_critical",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "agents.settings.manage",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "notes.use",
           "before": false,
           "after": true
@@ -29783,11 +30958,6 @@
         },
         {
           "action": "catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "action": "warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -29947,6 +31117,21 @@
           "after": true
         },
         {
+          "action": "warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.prices",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "warehouse.procurement.approve",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "events.unscoped.view",
           "before": false,
           "after": true
@@ -29970,6 +31155,11 @@
         },
         {
           "capability": "page:/maysternya-doli",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/agents",
           "before": false,
           "after": true
         },
@@ -30269,6 +31459,26 @@
           "after": true
         },
         {
+          "capability": "action:agents.use",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.manage_team",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.approve_critical",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:agents.settings.manage",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:notes.use",
           "before": false,
           "after": true
@@ -30290,11 +31500,6 @@
         },
         {
           "capability": "action:catalogs.manage",
-          "before": false,
-          "after": true
-        },
-        {
-          "capability": "action:warehouse.procurement.manage",
           "before": false,
           "after": true
         },
@@ -30450,6 +31655,21 @@
         },
         {
           "capability": "action:products.menu_image.reconcile",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.prices",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:warehouse.procurement.approve",
           "before": false,
           "after": true
         },

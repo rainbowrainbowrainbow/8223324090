@@ -86,6 +86,8 @@ const RESERVED_MIGRATIONS = new Map([
     [506, '506_repair_tasks.sql'],
     [507, '507_depremium_source.sql']
 ]);
+// Numbers kept for the parallel packages of 30-31 December 2026 (graduation, fractional money, dashboard, suppliers and others).
+for (const number of [541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 557, 562, 563, 564, 565, 567]) PACKAGE2_RESERVED_GAPS.add(number);
 const VERBOSE = process.argv.includes('--verbose');
 
 function rel(file) {

@@ -88,7 +88,7 @@ test('page scripts gate AC-22 surfaces by registry rights, not role lists', () =
     const settings = read('js/settings.js');
     assert.match(settings, /const manage = typeof canAccess === 'function' && canAccess\('products\.manage'\) === true;/);
     assert.match(settings, /canAccess\('certificates\.manage'\) === true;/);
-    assert.match(settings, /const canSeeContractors = typeof canAccessPage === 'function' && canAccessPage\('\/warehouse'\) === true;/);
+    assert.match(settings, /const canSeeContractors = typeof canAccessPage === 'function' && canAccessPage\('\/warehouse'\) === true\s+&& typeof canAccess === 'function' && canAccess\('warehouse\.procurement\.manage'\) === true;/);
     assert.match(settings, /if \(!canManageTimelineResources\(\)\) \{/);
     assert.doesNotMatch(settings, /currentUser\.role (===|!==) '(admin|viewer)'/);
 
@@ -127,7 +127,7 @@ test('timeline resource "+" mirrors the server create guard', () => {
     assert.match(route, /canUseAction\(req\.user, 'timeline\.resources\.manage'\)/);
 });
 
-test('warehouse write UI matches requirePageCapability with the accountant read-only preset', () => {
+test('warehouse write UI matches requirePageCapability with the read-only presets of the accountant and the art director', () => {
     const source = read('js/warehouse-page.js');
     const body = sliceBetween(source, 'const WAREHOUSE_READ_ONLY_ROLE_PRESETS', 'async function initPage');
     const sandbox = { resolveCapability: frontendResolve, AppState: { currentUser: null }, result: null };
@@ -136,13 +136,14 @@ test('warehouse write UI matches requirePageCapability with the accountant read-
         ...registry.ROLE_HIERARCHY.map(role => ({ role })),
         { role: 'accountant', extra_roles: ['manager'] },
         { role: 'accountant', page_allowlist: ['/warehouse'] },
+        { role: 'art_director', extra_roles: ['admin'] },
         { role: 'manager', page_denylist: ['/warehouse'] }
     ];
     // The test resolver ignores server snapshots, like a fresh login without permissions.
     const resolver = sandbox.resolveCapability;
     sandbox.resolveCapability = (user, key, context = {}) => resolver(user, key, { ...context, ignoreServer: true });
     for (const user of users) {
-        const expected = pageCapabilityDecision(user, '/warehouse', 'POST', { readOnlyRoles: ['accountant'] }).allowed;
+        const expected = pageCapabilityDecision(user, '/warehouse', 'POST', { readOnlyRoles: ['accountant', 'art_director'] }).allowed;
         assert.equal(sandbox.result(user), expected, JSON.stringify(user));
     }
 });

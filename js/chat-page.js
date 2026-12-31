@@ -841,6 +841,7 @@
     // Theme «Призма»: SoundEngine/SoundPolicy decide (mapping, priority, dedupe).
     // The chat page only reports what happened and whether the conversation is on screen.
     function _isViewingChannel(channelId) {
+        if (window.ChatSideFrame && !window.ChatSideFrame.isShown()) return false; // the column is closed
         return !!(_currentChannel && String(channelId) === String(_currentChannel.id)
             && document.hasFocus() && document.visibilityState === 'visible');
     }
@@ -927,7 +928,8 @@
         if (_chatActionError && !['GET', 'HEAD'].includes(String(method).toUpperCase())) {
             throw new Error(_chatActionError);
         }
-        var opts = { method: method, headers: _headers() };
+        // After «back» a browser takes answers from its memory without asking, and the chat would show yesterday's cards.
+        var opts = { method: method, headers: _headers(), cache: 'no-cache' };
         var epoch = _chatContextEpoch;
         var scope = _chatScopeKey();
         var session = typeof captureApiAuthSessionSnapshot === 'function' ? captureApiAuthSessionSnapshot() : null;
@@ -2114,7 +2116,8 @@
                     sessionStorage.setItem('crm:resume-chat', /^[1-9]\d*$/.test(id) ? id : 'inbox');
                 } catch {}
             }
-            window.location.href = '/';
+            if (window.ChatSideFrame) window.ChatSideFrame.signedOut();
+            else window.location.href = '/';
             return;
         }
         _currentUserId = String(verified.id || verified.userId);
@@ -4486,11 +4489,19 @@
         var channel = _currentChannel || {};
         return {
             isDm: !!channel.isDm,
+            canPurchase: typeof canAccess === 'function' && canAccess('warehouse.procurement.manage') && getLegacyBusinessSurfaceAvailability('contractors_procurement').available,
             readOnly: channel.type === 'crm',
             canModerate: typeof canAccess === 'function' && canAccess('chat.messages.moderate'),
-            writeBlocked: _ownMuteUntil[channel.id] > Date.now()
+            writeBlocked: _ownMuteUntil[channel.id] > Date.now(),
+            canDelegate: _canDelegate
         };
     }
+
+    // «Доручити агенту» (js/agent-delegate.js) is offered only after the server has said that agents are on for this person.
+    var _canDelegate = false;
+    window.addEventListener('chat:channel-selected', function () {
+        if (window.AgentWork) window.AgentWork.available('chat_message').then(function (ready) { _canDelegate = ready; });
+    });
 
     function _messageActions(msgEl) {
         return ChatUiHelpers.messageMenuActions({
@@ -4498,7 +4509,8 @@
             isOwn: msgEl.classList.contains('own'),
             isDeleted: msgEl.classList.contains('is-deleted'),
             isForwarded: msgEl.dataset.forwarded === '1',
-            hasThread: !!msgEl.querySelector('.chat-thread-badge')
+            hasThread: !!msgEl.querySelector('.chat-thread-badge'),
+            fitsBooking: typeof ChatToBooking !== 'undefined' && ChatToBooking.fits(msgEl)
         }, _messageMenuChat());
     }
 
@@ -4675,8 +4687,17 @@
                 case 'readers':
                     _showMessageReaders(_contextMsg.id);
                     break;
+                case 'purchase-need':
+                    if (_contextMsg) window.location.assign('/warehouse#needs/message-' + _contextMsg.id);
+                    break;
                 case 'create-task':
                     if (_contextMsg) _createAITaskFromMsg(_contextMsg, _contextMsg.el);
+                    break;
+                case 'to-booking':
+                    ChatToBooking.open(_contextMsg.id, _contextMsg.el);
+                    break;
+                case 'delegate-agent':
+                    if (_contextMsg) void window.AgentWork.openDelegate({ source: { kind: 'chat_message', id: String(_contextMsg.id) } });
                     break;
                 case 'select':
                     if (_selection) _selection.start(_contextMsg.el);
@@ -7283,7 +7304,10 @@
         }
 
         // Focus input. On a touch screen it would open the keyboard over the messages: the person taps the box.
-        if (inputEl && !_isTouchScreen()) inputEl.focus();
+        // Beside a working page it would take the keyboard from the form there.
+        if (!window.ChatSideFrame || window.ChatSideFrame.wantsFocus()) {
+            if (inputEl && !_isTouchScreen()) inputEl.focus();
+        }
 
         // Check if user has active mute in this channel (covers page reload)
         _checkAndShowMuteOverlay();
@@ -10216,6 +10240,8 @@
     var _lastNotice = { text: '', at: 0 };
     function _showIncomingNotice(channelId, messageId, mention, sender, forwarded) {
         if (document.visibilityState !== 'visible' || typeof showNotification !== 'function') return;
+        // Beside a working page the open conversation is in sight: its new message needs no banner.
+        if (window.ChatSideFrame && _isOpenChannel(channelId)) return;
         var channel = _findChannel(channelId);
         if (!mention && channel && channel.muted) return;
         var key = messageId == null ? null : 'chat:' + channelId + ':' + messageId;
@@ -12452,7 +12478,7 @@
         var mentionPopup = document.getElementById('chatMentionPopup');
         var moreMenu = document.getElementById('chatMoreMenu');
         return window.ChatLayers.create({
-            window: window,
+            window: window.ChatSideFrame ? window.ChatSideFrame.layersWindow() : window,
             layers: [
                 { name: 'search', isOpen: _searchIsOpen, close: function () { _closeSearchBar(true); } },
                 { name: 'selection', isOpen: _isSelecting, close: function () { _selection.stop(); } },

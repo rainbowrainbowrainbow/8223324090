@@ -1155,7 +1155,7 @@ function getLegacyBusinessSurfaceAvailability(surface = 'catalogs') {
     const ready = Boolean(user && profile?.accessContext?.status === 'ready'
         && user.accessContext?.status === 'ready'
         && profile.activeBusinessId === scope.activeContext);
-    const recovered = ['certificates', 'art'].includes(key)
+    const recovered = ['certificates', 'art', 'contractors_procurement'].includes(key)
         && profile?.activeProfile?.legacySurfaces?.[key]?.available === true;
     const parkCatalogs = key === 'catalogs' && profile?.membershipMode === 'membership'
         && profile?.activeProfile?.modules?.source === 'business_registry'
@@ -3587,6 +3587,7 @@ async function apiGetStatsTrends(period = 'month') {
 }
 
 async function apiTelegramNotify(text) {
+    if (!window.TELEGRAM_WORK_ENABLED) return { success: false, reason: 'telegram_off' };
     try {
         const response = await apiNetworkFetch(`${API_BASE}/telegram/notify`, {
             method: 'POST',

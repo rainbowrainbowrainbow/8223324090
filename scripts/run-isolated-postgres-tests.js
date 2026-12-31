@@ -31,6 +31,7 @@ const MODES = {
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js'
     ],
+    'task-created-once': ['tests/integration/task-created-once.integration.test.js'],
     'automatic-task-repairs': ['tests/integration/automatic-task-repairs-postgres.integration.test.js'],
     'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
     'booking-confirmed-tasks': ['tests/integration/booking-confirmed-tasks.integration.test.js'],
@@ -104,6 +105,8 @@ const MODES = {
     recovery: ['tests/integration/full-backup-recovery.integration.test.js'],
     'banquet-recovery': ['tests/integration/banquet-production-recovery.integration.test.js'],
     'banquet-save': ['tests/integration/banquet-save-keeps-parts.integration.test.js'],
+    'menu-portions': ['tests/integration/menu-portions.integration.test.js'],
+    'menu-portions-browser': ['tests/browser/menu-portions-actual-app.js'],
     'banquet-save-browser': ['tests/browser/banquet-save-keeps-parts-actual-app.js'],
     'agreed-price': ['tests/integration/agreed-price.integration.test.js'],
     hr: ['tests/integration/hr-disposable.integration.test.js', 'tests/integration/staff-substitution-actual-db.integration.test.js'],
@@ -120,6 +123,15 @@ const MODES = {
         'tests/integration/company-data-isolation.integration.test.js',
         'tests/integration/company-records-isolation.integration.test.js',
         'tests/integration/outgoing-company.integration.test.js',
+        'tests/integration/park-procurement-access.integration.test.js',
+        'tests/integration/suppliers.integration.test.js',
+        'tests/integration/supplier-offers.integration.test.js',
+        'tests/integration/procurement-orders.integration.test.js',
+        'tests/integration/procurement-notices.integration.test.js',
+        'tests/integration/low-stock-needs.integration.test.js',
+        'tests/integration/supplier-agent-actions.integration.test.js',
+        'tests/integration/supplier-chat.integration.test.js',
+        'tests/integration/procurement-company-borders.integration.test.js',
         'tests/integration/private-data-visibility.integration.test.js',
         'tests/integration/permission-capabilities.integration.test.js',
         'tests/integration/timeline-membership-postgres.test.js',
@@ -210,6 +222,12 @@ const MODES = {
         'tests/integration/chat-multi-actions.integration.test.js',
         'tests/integration/chat-quiet-automatic.integration.test.js',
         'tests/integration/chat-global-search.integration.test.js',
+        'tests/integration/booking-chat-notes.integration.test.js',
+        'tests/integration/agent-work-gateway.integration.test.js',
+        'tests/integration/agent-work-purchases.integration.test.js',
+        'tests/integration/agent-work-safety.integration.test.js',
+        'tests/integration/agent-work-schedule.integration.test.js',
+        'tests/integration/agent-work.integration.test.js',
         // Booking tasks share this CI step: the booking-task-rules mode is not run in CI.
         'tests/integration/location-rounds.integration.test.js',
         'tests/integration/location-rounds-test-mode.integration.test.js',
@@ -224,8 +242,10 @@ const MODES = {
         'tests/integration/booking-shift-owner-postgres.integration.test.js',
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js',
+        'tests/integration/task-created-once.integration.test.js',
         // A saved banquet shares this CI step: the banquet-save mode is not run in CI.
         'tests/integration/banquet-save-keeps-parts.integration.test.js',
+        'tests/integration/menu-portions.integration.test.js',
         'tests/integration/automatic-task-repairs-postgres.integration.test.js',
         'tests/integration/recurring-task-recovery.integration.test.js'
     ],
@@ -237,6 +257,21 @@ const MODES = {
     'chat-mention-ladder': ['tests/integration/chat-mention-ladder.integration.test.js'],
     'chat-personal': ['tests/integration/chat-personal-cards.integration.test.js'],
     'schedule-wishes': ['tests/integration/schedule-wishes.integration.test.js'],
+    'park-procurement-access': ['tests/integration/park-procurement-access.integration.test.js'],
+    suppliers: ['tests/integration/suppliers.integration.test.js', 'tests/integration/supplier-offers.integration.test.js',
+        'tests/integration/procurement-orders.integration.test.js', 'tests/integration/procurement-notices.integration.test.js', 'tests/integration/low-stock-needs.integration.test.js', 'tests/integration/supplier-agent-actions.integration.test.js', 'tests/integration/procurement-company-borders.integration.test.js',
+        'tests/integration/supplier-chat.integration.test.js', 'tests/integration/procurement-partial-receipts.integration.test.js'],
+    'supplier-offers': ['tests/integration/supplier-offers.integration.test.js'],
+    'procurement-orders': ['tests/integration/procurement-orders.integration.test.js'],
+    'low-stock-needs': ['tests/integration/low-stock-needs.integration.test.js'],
+    'procurement-notices': ['tests/integration/procurement-notices.integration.test.js'],
+    'supplier-agent-actions': ['tests/integration/supplier-agent-actions.integration.test.js'],
+    'supplier-chat': ['tests/integration/supplier-chat.integration.test.js'],
+    'procurement-receipts': ['tests/integration/procurement-partial-receipts.integration.test.js'],
+    'procurement-borders': ['tests/integration/procurement-company-borders.integration.test.js'],
+    'suppliers-browser': ['tests/browser/suppliers-actual-app.js'],
+    'procurement-browser': ['tests/browser/procurement-actual-app.js'],
+    'supplier-chat-browser': ['tests/browser/supplier-chat-actual-app.js'],
     'schedule-wishes-browser': ['tests/browser/schedule-wishes-actual-app.js'],
     'repair-metric': ['tests/integration/repair-metric.integration.test.js'],
     'chat-daily': ['tests/integration/chat-daily-cards.integration.test.js'],
@@ -245,14 +280,20 @@ const MODES = {
     'chat-cards': ['tests/integration/chat-event-cards.integration.test.js', 'tests/integration/chat-record-cards.integration.test.js',
         'tests/integration/chat-event-finish.integration.test.js', 'tests/integration/chat-rule-seeds.integration.test.js'],
     'chat-cards-browser': ['tests/browser/chat-event-cards-actual-app.js', 'tests/browser/chat-record-cards-actual-app.js', 'tests/browser/chat-event-finish-actual-app.js'],
+    'booking-chat-notes': ['tests/integration/booking-chat-notes.integration.test.js'],
+    'booking-chat-notes-browser': ['tests/browser/booking-chat-notes-actual-app.js'],
     'chat-albums': ['tests/integration/chat-albums.integration.test.js'],
     'chat-multi-actions': ['tests/integration/chat-multi-actions.integration.test.js'],
     'chat-quiet-automatic': ['tests/integration/chat-quiet-automatic.integration.test.js'],
     'chat-global-search': ['tests/integration/chat-global-search.integration.test.js'],
+    'chat-side-browser': ['tests/browser/chat-side-actual-app.js'],
     'chat-global-search-browser': ['tests/browser/chat-global-search-actual-app.js'],
     'chat-quiet-automatic-browser': ['tests/browser/chat-quiet-automatic-actual-app.js'],
     'chat-multi-actions-browser': ['tests/browser/chat-multi-actions-actual-app.js'],
     'chat-albums-browser': ['tests/browser/chat-albums-actual-app.js'],
+    'agent-work': ['tests/integration/agent-work-gateway.integration.test.js', 'tests/integration/agent-work-purchases.integration.test.js', 'tests/integration/agent-work-safety.integration.test.js',
+        'tests/integration/agent-work-schedule.integration.test.js', 'tests/integration/agent-work.integration.test.js'],
+    'agent-work-browser': ['tests/browser/agent-work-actual-app.js'],
     'chat-parallel': ['tests/integration/chat-parallel-messages.test.js'],
     'chat-guests': ['tests/integration/event-guest-chat.integration.test.js'],
     'chat-guests-browser': ['tests/browser/event-guest-chat-actual-app.js'],
@@ -759,7 +800,9 @@ function runsAgainstDatabaseOnly(testFile) {
         || testFile.includes('customer-merge-preview-postgres.test')
         || testFile.includes('customer-data-quality-postgres.test')
         || testFile.includes('clean-install-postgres.test')
-        || testFile.includes('legacy-upload-backfill.integration');
+        || testFile.includes('legacy-upload-backfill.integration')
+        // Beside a live app its minute job could take the work these tests put in the queue.
+        || /agent-work-(gateway|purchases|safety|schedule)\.integration/.test(testFile);
 }
 
 function assertLocalManualMoneyDatabase(testDb) {
@@ -810,6 +853,9 @@ async function runSuite(testDb, testFile, suiteMode) {
     if (taskKpiBrowser) {
         serverEnv.NODE_OPTIONS = [originalNodeOptions, '--require=./tests/helpers/my-day-task-kpi-clock.js'].join(' ').trim();
     }
+    // The Telegram bot is switched off on the site (services/telegramWork.js); these suites cover it switched on.
+    if (['telegram-crm-fullstack', 'company-records-isolation', 'booking-confirmed-tasks']
+        .some(name => testFile.includes(`${name}.integration`))) serverEnv.TELEGRAM_WORK = 'on';
     if (testFile.includes('hr-fixture-qa.integration')) {
         serverEnv.RELEASE_DEPLOY_COMMIT = 'a'.repeat(40);
         serverEnv.RELEASE_DEPLOY_BRANCH = 'codex/isolated-hr-fixture-qa';

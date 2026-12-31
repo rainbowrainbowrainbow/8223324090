@@ -155,7 +155,7 @@ async function redirectLegacyStart(message, send) {
     if (message.chat?.type !== 'private' || message.from?.id !== message.chat.id) return true;
     const reply = await send('sendMessage', { chat_id: message.chat.id,
         text: 'Код для цієї гри видає Пошта Таємного Санти.',
-        reply_markup: { inline_keyboard: [[{ text: 'Відкрити бота гри', url: 'https://t.me/' + BOT_NAME + '?start=santa_' + match[1] }]] } });
+        reply_markup: { inline_keyboard: [[{ text: 'Відкрити бота гри', url: 'https://t.me/' + BOT_NAME + '?start=santa_' + match[1] }]] } }, { purpose: 'santa' });
     if (!reply?.ok) throw new Error('Santa bot redirect failed');
     return true;
 }

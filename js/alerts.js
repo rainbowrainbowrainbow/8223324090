@@ -571,6 +571,7 @@ document.addEventListener('keydown', event => {
 
 // Genix Чат has no alert bell outside CRM mode, so it must not poll for one.
 function _isAlertBellAbsent() {
+    if (window.ChatSideFrame) return true; // the page beside the chat has the bell
     return window.CrmChatApp?.active === true && window.CrmChatApp.crmMode !== true;
 }
 

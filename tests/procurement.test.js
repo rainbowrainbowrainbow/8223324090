@@ -6,6 +6,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { authRequest } = require('./helpers');
+const { approveAndOrder } = require('./helpers/purchase-approval');
 
 describe('Procurement', () => {
     let createdListId;
@@ -82,9 +83,7 @@ describe('Procurement', () => {
     it('PUT /api/procurement/:id/items/:itemId — update item', async () => {
         assert.ok(createdListId && createdItemId);
         const res = await authRequest('PUT', `/api/procurement/${createdListId}/items/${createdItemId}`, {
-            quantity: 20,
-            actualPrice: 200,
-            isPurchased: true
+            quantity: 20
         });
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
@@ -95,6 +94,14 @@ describe('Procurement', () => {
         const res = await authRequest('DELETE', `/api/procurement/${createdListId}/items/${createdItemId}`);
         assert.equal(res.status, 200);
         assert.ok(res.data.success);
+    });
+
+    it('a line is bought only after an approval and an order', async () => {
+        const added = await authRequest('POST', `/api/procurement/${createdListId}/items`, { name: 'Smoke Test Bought Item', quantity: 1, estimatedPrice: 200 });
+        const line = `/api/procurement/${createdListId}/items/${added.data.item.id}`;
+        assert.equal((await authRequest('PUT', line, { isPurchased: true, actualPrice: 200 })).status, 409);
+        await approveAndOrder(authRequest, createdListId);
+        assert.equal((await authRequest('PUT', line, { isPurchased: true, actualPrice: 200 })).status, 200);
     });
 
     // ==========================================

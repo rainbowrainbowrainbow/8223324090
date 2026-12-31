@@ -8,6 +8,7 @@ const { sendTelegramMessage } = require('./telegram');
 const { createLogger } = require('../utils/logger');
 const { loadParkWorkParticipantIds } = require('./parkWorkModuleAccess');
 
+const { isTelegramWorkOn } = require('./telegramWork');
 const log = createLogger('Training');
 
 const DIRECTOR_TELEGRAM_ID = 674972415;
@@ -23,6 +24,8 @@ function getISOWeek(date) {
 
 // Send weekly training prompt to all active staff with telegram_id
 async function sendWeeklyTrainingPrompts() {
+    // Off: a prompt that was not sent must not be stored as sent.
+    if (!isTelegramWorkOn()) return 0;
     const now = new Date();
     const week = getISOWeek(now);
     const year = now.getFullYear();
@@ -68,6 +71,7 @@ async function sendWeeklyTrainingPrompts() {
 
 // Send weekly summary to director (Friday)
 async function sendWeeklySummaryToDirector() {
+    if (!isTelegramWorkOn()) return;
     const candidates = await pool.query('SELECT id FROM users WHERE telegram_chat_id::text = $1 AND is_active IS TRUE', [String(DIRECTOR_TELEGRAM_ID)]);
     if (candidates.rows.length !== 1) return;
     const recipientId = Number(candidates.rows[0].id);

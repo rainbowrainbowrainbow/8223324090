@@ -189,6 +189,7 @@
     var CLAIMS_KEY = 'eg_sound_claims';
     var WAV_BASE = 'sounds/prism/';
     var VIEW_CLAIM_GRACE_MS = 60; // a tab that is not viewing the chat waits so the viewing tab's claim lands first
+    var CLAIM_LOCK_MS = 2000; // by then the claim itself has reached every tab
     var MESSAGE_DEFER_MS = 180; // lets a server «mention» event for the same message win
     var SERVER_URL = '/api/sound-settings';
     // Legacy play() names -> prism kinds. connect/disconnect/reaction stay silent in every theme now.
@@ -534,8 +535,21 @@
                 this.lastDecision = decision;
                 return decision;
             }
-            this._output(kind, decision.volume);
+            var self = this;
+            this._onceForAllTabs(ev.key, function () { self._output(kind, decision.volume); });
             return decision;
+        },
+
+        // Two tabs are two processes: both can read the claims before either write arrives, and the message would
+        // ring twice. A browser lock is given to one of them only.
+        _onceForAllTabs: function (key, play) {
+            var locks = key && typeof navigator !== 'undefined' && navigator.locks;
+            if (!locks || !locks.request) { play(); return; }
+            locks.request('eg-sound:' + key, { ifAvailable: true }, function (lock) {
+                if (!lock) return undefined;
+                play();
+                return new Promise(function (resolve) { setTimeout(resolve, CLAIM_LOCK_MS); });
+            }).catch(play);
         },
 
         _output: function (kind, volume) {

@@ -96,6 +96,26 @@ test('deposit card: a button to the booking and no sum', () => {
     assert.doesNotMatch(html, /грн|₴/);
 });
 
+test('purchase cards: what is asked and what came dearer, only a link and no decision in the chat', () => {
+    const draw = card => ChatPersonalCards.cardHtml({ id: 8, url: '/warehouse#procurement/7', ...card }, {}, NOW);
+    const asked = { kind: 'purchase_approval', state: 'open', what: 'Капці', supplier: 'Лінія <b>', total: '1 260 ₴', until: kyiv('11:30', '2027-01-18'), askedBy: 'Олена', askedAt: kyiv('11:30'),
+        lines: [{ name: 'Капці <i>', count: '40 × 28,13 ₴' }], linesTotal: 1 };
+    const open = draw(asked);
+    assert.match(open, /Закупівля чекає вашого погодження[\s\S]*Лінія &lt;b&gt; · 1 260 ₴[\s\S]*Капці &lt;i&gt;[\s\S]*40 × 28,13 ₴/);
+    assert.match(open, /Просить Олена, о 11:30\. Чекає до 18 січня о 11:30\./);
+    assert.match(open, /is-primary" href="\/warehouse#procurement\/7">Переглянути й вирішити</);
+    assert.doesNotMatch(open, /<button|<b>|<i>|Усього позицій/);
+    assert.match(draw({ ...asked, linesTotal: 9 }), /Усього позицій: 9/);
+    const over = { kind: 'purchase_approval', what: 'Капці', by: 'Марко', at: kyiv('11:45') };
+    assert.match(draw({ ...over, state: 'approved' }), /Капці[\s\S]*Погоджено: Марко, о 11:45\.[\s\S]*>Відкрити закупівлю</);
+    assert.match(draw({ ...over, state: 'rejected' }), /Відхилено: Марко, о 11:45\./);
+    assert.match(draw({ kind: 'purchase_approval', what: 'Капці', state: 'withdrawn' }), /Запит відкликано/);
+    assert.match(draw({ kind: 'purchase_approval', what: 'Капці', state: 'expired' }), /Строк запиту минув/);
+    const dearer = draw({ kind: 'purchase_dearer', state: 'open', title: 'Капці на січень', supplier: 'Лінія', more: '37,50 ₴', receivedBy: 'Олена', lines: [{ name: 'Капці', count: '25 × 31,50 ₴', agreed: '30 ₴' }], linesTotal: 1 });
+    assert.match(dearer, /ніж погодили: на 37,50 ₴[\s\S]*Капці на січень · Лінія[\s\S]*25 × 31,50 ₴, погодили по 30 ₴[\s\S]*Товар прийнято: Олена\./);
+    for (const kind of ['purchase_approval', 'purchase_dearer']) assert.doesNotMatch(draw({ kind, state: 'closed' }), /<a |undefined|₴/, 'who lost the right sees no link and no sum');
+});
+
 test('a card of an unknown kind or without access shows one neutral line', () => {
     for (const card of [{ id: 1, kind: 'wish', state: 'open' }, { id: 1, kind: 'deposit', state: 'gone' }]) {
         assert.match(ChatPersonalCards.cardHtml(card, {}, NOW), /вже недоступне/);

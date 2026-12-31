@@ -1,0 +1,336 @@
+/* «З чату» in the card of a booking and of a customer (js/booking-chat-notes.js), and the window «Додати в бронювання»
+   of the chat (js/chat-to-booking.js). */
+
+.booking-chat-notes {
+    margin: 12px 0;
+    font-size: 15px;
+    line-height: 1.45;
+}
+
+.booking-chat-notes[hidden] {
+    display: none;
+}
+
+.booking-chat-notes h4 {
+    margin: 0 0 4px;
+    font-size: 16px;
+}
+
+.booking-chat-notes h5 {
+    margin: 12px 0 0;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.booking-chat-notes p {
+    margin: 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.booking-chat-notes-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.booking-chat-notes-list li {
+    padding: 10px 0 4px;
+    border-bottom: 1px solid var(--gray-200, #e2e8f0);
+}
+
+.booking-chat-notes-photos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.booking-chat-notes-photo {
+    position: relative;
+    aspect-ratio: 1;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 12px;
+    background: var(--gray-100, #f1f5f9);
+    color: inherit;
+    cursor: pointer;
+}
+
+.booking-chat-notes-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.booking-chat-notes-photo:not([data-state="ready"]) img {
+    visibility: hidden;
+}
+
+.booking-chat-notes-photo:not([data-state="ready"])::after {
+    content: "Завантаження…";
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 6px;
+    font-size: 13px;
+}
+
+.booking-chat-notes-photo[data-state="failed"]::after {
+    content: "Не завантажилось. Торкніться, щоб спробувати ще раз";
+}
+
+.booking-chat-notes-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 12px;
+    color: var(--gray-600, #475569);
+    font-size: 13px;
+}
+
+.booking-chat-notes-remove,
+.booking-chat-notes-retry {
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--gray-700, #334155);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.booking-chat-notes-viewer {
+    box-sizing: border-box;
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: #0f172a;
+}
+
+.booking-chat-notes-viewer[open] {
+    display: grid;
+    place-items: center;
+}
+
+.booking-chat-notes-viewer img {
+    max-width: 100vw;
+    max-height: 100dvh;
+    object-fit: contain;
+}
+
+.booking-chat-notes-viewer button {
+    position: fixed;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: 12px;
+    width: 48px;
+    height: 48px;
+    border: 0;
+    border-radius: 24px;
+    background: #1e293b;
+    color: #fff;
+    font-size: 28px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.chat-to-booking {
+    box-sizing: border-box;
+    width: min(480px, calc(100vw - 24px));
+    max-height: min(680px, calc(100dvh - 24px));
+    margin: auto;
+    padding: 16px;
+    border: 1px solid var(--gray-200, #e2e8f0);
+    border-radius: 16px;
+    background: #fff;
+    color: var(--gray-900, #0f172a);
+    font-size: 15px;
+}
+
+.chat-to-booking[open] {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.chat-to-booking::backdrop {
+    background: rgba(15, 23, 42, 0.55);
+}
+
+.chat-to-booking-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.chat-to-booking h2 {
+    margin: 0;
+    font-size: 18px;
+    line-height: 1.3;
+}
+
+.chat-to-booking h3 {
+    margin: 8px 0 4px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.chat-to-booking-close {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+    font-size: 26px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.chat-to-booking input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 46px;
+    padding: 8px 12px;
+    border: 1px solid var(--gray-300, #cbd5e1);
+    border-radius: 12px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+}
+
+.chat-to-booking input[hidden],
+.chat-to-booking-status:empty,
+.chat-to-booking-list:empty {
+    display: none;
+}
+
+.chat-to-booking-status {
+    margin: 0;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.chat-to-booking-status.is-error {
+    color: #b91c1c;
+}
+
+.chat-to-booking-status a,
+.chat-to-booking-status button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #047857;
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.chat-to-booking-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.chat-to-booking-list ul {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.chat-to-booking-target {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    min-height: 56px;
+    padding: 8px 12px;
+    border: 1px solid rgba(100, 116, 139, 0.35);
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.chat-to-booking-target:hover {
+    background: rgba(16, 185, 129, 0.12);
+}
+
+.chat-to-booking-target:disabled {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+.chat-to-booking-target small {
+    color: var(--gray-600, #475569);
+    font-size: 13px;
+}
+
+.chat-to-booking :focus-visible,
+.booking-chat-notes :focus-visible,
+.booking-chat-notes-viewer :focus-visible {
+    outline: 2px solid #10b981;
+    outline-offset: -2px;
+}
+
+body.dark-mode .booking-chat-notes-list li {
+    border-color: #334155;
+}
+
+body.dark-mode .booking-chat-notes-photo {
+    background: #334155;
+}
+
+body.dark-mode .booking-chat-notes-meta,
+body.dark-mode .booking-chat-notes-remove,
+body.dark-mode .booking-chat-notes-retry,
+body.dark-mode .chat-to-booking-target small {
+    color: #cbd5e1;
+}
+
+body.dark-mode .chat-to-booking {
+    border-color: #334155;
+    background: #1e293b;
+    color: #f1f5f9;
+}
+
+body.dark-mode .chat-to-booking input {
+    border-color: #475569;
+}
+
+body.dark-mode .chat-to-booking-status a,
+body.dark-mode .chat-to-booking-status button {
+    color: #6ee7b7;
+}
+
+body.dark-mode .chat-to-booking-status.is-error {
+    color: #fca5a5;
+}
+
+@media print {
+    .booking-chat-notes {
+        display: none;
+    }
+}

@@ -13,6 +13,16 @@ const { allowAccountantPageRead } = require('../middleware/accountant-page-read'
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
+const approval = require('../services/suppliers/approval');
+const { SupplierError, inTransaction, sendSupplierError } = require('../services/suppliers/errors');
+const { userActor } = require('../services/suppliers/journal');
+const money = require('../services/suppliers/money');
+const orders = require('../services/suppliers/orders');
+const { assertParkNumbers, ofPark, stockNotFound } = require('../services/suppliers/parkWarehouse');
+const { departmentOf } = require('../services/suppliers/policy');
+const { STATES, stateOf } = require('../services/suppliers/purchaseState');
+const { PENDING_RECEIPT, STOCK_LINE, recalcTotals } = require('../services/suppliers/purchaseTotals');
+const { stockFacts } = require('../services/suppliers/stockFacts');
 const log = createLogger('Procurement');
 const {
     buildHermesRequestHash, claimHermesIdempotencyKey, storeHermesIdempotencyResponse
@@ -20,17 +30,27 @@ const {
 
 // RBAC: Procurement — management + admin only
 router.use(requireLegacyBusinessSurface('contractors_procurement'));
-router.use(allowAccountantPageRead('/warehouse', requireAction('warehouse.procurement.manage')));
-const requireProcurementRevenue = requireAction('view_revenue');
+router.use(requireAction('warehouse.procurement.manage'));
+// An accountant whose page «Склад» is closed does not read it here either.
+router.use(allowAccountantPageRead('/warehouse', (_req, _res, next) => next()));
+const requireProcurementRevenue = requireAction('warehouse.procurement.prices');
 router.use((req, res, next) => installRevenueResponseShaper(
     req,
     res,
     next,
-    canUseAction(req.user, 'view_revenue')
+    canUseAction(req.user, 'warehouse.procurement.prices')
 ));
 
+// The people who wrote about a shortage see in the chat how its purchase goes.
+router.use(require('../services/suppliers/chatCard').announceSaved);
+
+// What has to be bought and the comparison of offers. Before `/:id`: a need is not a purchase.
+router.use('/needs', require('./procurement-needs'));
+// The approval and the order of one purchase.
+router.use('/orders', require('./procurement-orders'));
+
 function requireProcurementRevenueFieldWrite(req, res, next) {
-    if (canUseAction(req.user, 'view_revenue')) return next();
+    if (canUseAction(req.user, 'warehouse.procurement.prices')) return next();
     const protectedFields = ['estimatedPrice', 'actualPrice', 'finalPrice'];
     const hasProtectedField = protectedFields.some(field => Object.prototype.hasOwnProperty.call(req.body || {}, field));
     if (!hasProtectedField) return next();
@@ -79,22 +99,13 @@ function procurementNumber(value, field, { min = 0, decimal = false } = {}) {
 }
 
 function procurementFailure(res, err) {
+    if (err instanceof SupplierError) return sendSupplierError(res, err, log, 'Procurement error');
     const conflict = err.code === 'IDEMPOTENCY_KEY_CONFLICT' || err.code === 'IDEMPOTENCY_KEY_IN_PROGRESS';
     const status = conflict ? 409 : err.code === '22003' ? 400 : err.statusCode || 500;
     const error = conflict ? 'Ця дія вже оброблена з іншими даними. Оновіть закупівлю.'
         : err.code === '22003' ? 'Перевищено допустиму кількість або загальну суму.'
         : status === 500 ? 'Internal server error' : err.message;
     return res.status(status).json({ success: false, field: err.field, error });
-}
-
-// A purchase checkbox cannot substitute for a warehouse receipt. A manual,
-// unlinked line retains its existing checkbox-based accounting.
-const STOCK_LINE = '(warehouse_stock_id IS NOT NULL OR stock_id IS NOT NULL OR COALESCE(received_quantity, 0) > 0)';
-const PENDING_RECEIPT = `(${STOCK_LINE} AND COALESCE(received_quantity, 0) < quantity)`;
-
-async function lockProcurementList(client, id) {
-    const list = await client.query('SELECT id FROM procurement_lists WHERE id = $1 FOR UPDATE', [id]);
-    if (!list.rowCount) throw httpError(404, 'Закупівлю не знайдено.');
 }
 
 const PROCUREMENT_SUBSTITUTION_SELECT = `(
@@ -133,8 +144,16 @@ function mapListRow(row) {
         contractorName: row.contractor_name || null,
         contractorPhone: row.contractor_phone || null,
         contractorTelegramUsername: row.contractor_telegram_username || null,
-        source: row.source || 'manual'
+        source: row.source || 'manual',
+        orderedAt: row.ordered_at || null,
+        ...approvalState(row)
     };
+}
+
+/** «Чекає погодження», «Погоджено»… A purchase made by the old rules keeps only its status. */
+function approvalState(row) {
+    const state = stateOf(row, row.approval, { received: Number(row.received_count) > 0 });
+    return { requiresApproval: row.requires_approval === true, state, stateLabel: STATES[state] };
 }
 
 function mapItemRow(row) {
@@ -146,6 +165,9 @@ function mapItemRow(row) {
         quantity: row.quantity,
         unit: row.unit,
         estimatedPrice: row.estimated_price,
+        // The exact price of the chosen offer; a price typed by hand has none.
+        unitPrice: row.unit_price ?? null,
+        offerId: row.offer_id ? Number(row.offer_id) : null,
         actualPrice: row.actual_price,
         isPurchased: row.is_purchased,
         notes: row.notes,
@@ -181,16 +203,12 @@ router.post('/from-stock-item/:stockItemId', requireProcurementRevenue, async (r
         const stock = await client.query(`
             SELECT ws.*, wl.name AS location_name
             FROM warehouse_stock ws
-            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
-            WHERE ws.id = $1 AND ws.is_active = true
-        `, [stockItemId]);
+            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND ${ofPark('wl')}
+            WHERE ws.id = $1 AND ws.is_active = true AND ${ofPark('ws')}
+        `, [toOptionalInt(stockItemId)]);
         if (!stock.rowCount) return res.status(404).json({ success: false, error: 'Stock item not found' });
 
         const item = stock.rows[0];
-        const CATEGORY_DEPT = {
-            craft: 'animators', props: 'animators', prizes: 'animators', decor: 'animators', pinata: 'animators',
-            consumable: 'cleaning', office: 'admin', food: 'cafe', tech: 'tech'
-        };
         const deficit = Math.max(Number(item.min_quantity || 0) - Number(item.quantity || 0), 1);
         const quantity = procurementNumber(req.body.quantity === undefined ? deficit : req.body.quantity, 'quantity', { min: 1 });
         const estimate = procurementNumber(item.purchase_unit_price ?? 0, 'estimatedPrice', { decimal: true });
@@ -204,16 +222,24 @@ router.post('/from-stock-item/:stockItemId', requireProcurementRevenue, async (r
         const today = new Date().toISOString().slice(0, 10);
 
         await client.query('BEGIN');
+        await assertParkNumbers(client, { locations: [targetLocationId] });
+        // A second press, or another person at the same moment, finds the purchase of the first one.
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [`procurement_from_stock:${item.id}`]);
+        const facts = await stockFacts(client, item.id);
+        const [already] = [...facts.orders.filter(line => !line.overdue), ...facts.drafts];
+        if (already) {
+            throw new SupplierError(409, 'purchase_exists', `Цей товар уже є в закупівлі №${already.listId} «${already.title}». Другу не створено.`, { purchaseId: already.listId });
+        }
         const list = await client.query(`
             INSERT INTO procurement_lists (
                 title, department, planned_date, notes, created_by,
-                target_location_id, contractor_id, source
+                target_location_id, contractor_id, source, requires_approval
             )
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true)
             RETURNING *
         `, [
             source === 'kitchen_tech_card' ? `Кухонний попит: ${item.name}` : `Поповнення: ${item.name}`,
-            CATEGORY_DEPT[item.category] || 'admin',
+            departmentOf(item.category),
             today,
             sourceNote,
             req.user.username,
@@ -285,11 +311,13 @@ router.get('/', async (req, res) => {
                 c.phone AS contractor_phone,
                 c.telegram_username AS contractor_telegram_username,
                 ${PROCUREMENT_SUBSTITUTION_SELECT},
+                ${approval.latestSql('pl.id')} AS approval,
+                COUNT(pi.id) FILTER (WHERE COALESCE(pi.received_quantity, 0) > 0)::int AS received_count,
                 COUNT(pi.id)::int AS item_count,
                 COUNT(pi.id) FILTER (WHERE pi.is_purchased = true)::int AS purchased_count
             FROM procurement_lists pl
             LEFT JOIN staff s ON pl.assigned_to = s.id
-            LEFT JOIN warehouse_locations wl ON wl.id = pl.target_location_id
+            LEFT JOIN warehouse_locations wl ON wl.id = pl.target_location_id AND ${ofPark('wl')}
             LEFT JOIN contractors c ON c.id = pl.contractor_id
             LEFT JOIN procurement_items pi ON pi.list_id = pl.id
             ${where}
@@ -306,14 +334,15 @@ router.get('/', async (req, res) => {
                 pl.updated_at DESC
         `, params);
 
-        res.json({ lists: result.rows.map(mapListRow) });
+        const totals = await orders.totalsOf(pool, result.rows.map(row => row.id));
+        res.json({ lists: result.rows.map(row => ({ ...mapListRow(row), totalPrice: totals.get(row.id) || null })) });
     } catch (err) {
         log.error('GET / error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
 
-router.get('/export-xlsx', requireAction('export_data'), requireAction('view_revenue'), exportProcurementXlsx);
+router.get('/export-xlsx', requireAction('export_data'), requireAction('warehouse.procurement.prices'), exportProcurementXlsx);
 
 // GET /api/procurement/:id — get single list with items
 router.get('/:id', async (req, res) => {
@@ -326,10 +355,12 @@ router.get('/:id', async (req, res) => {
                    c.name AS contractor_name,
                    c.phone AS contractor_phone,
                    c.telegram_username AS contractor_telegram_username,
-                   ${PROCUREMENT_SUBSTITUTION_SELECT}
+                   ${PROCUREMENT_SUBSTITUTION_SELECT},
+                   ${approval.latestSql('pl.id')} AS approval,
+                   (SELECT COUNT(*) FROM procurement_items got WHERE got.list_id = pl.id AND COALESCE(got.received_quantity, 0) > 0)::int AS received_count
             FROM procurement_lists pl
             LEFT JOIN staff s ON pl.assigned_to = s.id
-            LEFT JOIN warehouse_locations wl ON wl.id = pl.target_location_id
+            LEFT JOIN warehouse_locations wl ON wl.id = pl.target_location_id AND ${ofPark('wl')}
             LEFT JOIN contractors c ON c.id = pl.contractor_id
             WHERE pl.id = $1
         `, [id]);
@@ -349,9 +380,9 @@ router.get('/:id', async (req, res) => {
                    wl.name AS target_location_name
             FROM procurement_items pi
             JOIN procurement_lists pl ON pl.id = pi.list_id
-            LEFT JOIN warehouse_stock ws ON COALESCE(pi.warehouse_stock_id, pi.stock_id) = ws.id
+            LEFT JOIN warehouse_stock ws ON COALESCE(pi.warehouse_stock_id, pi.stock_id) = ws.id AND ${ofPark('ws')}
             LEFT JOIN contractors c ON c.id = COALESCE(pi.contractor_id, pl.contractor_id)
-            LEFT JOIN warehouse_locations wl ON wl.id = COALESCE(pl.target_location_id, ws.location_id)
+            LEFT JOIN warehouse_locations wl ON wl.id = COALESCE(pl.target_location_id, ws.location_id) AND ${ofPark('wl')}
             WHERE pi.list_id = $1
             ORDER BY pi.is_purchased, pi.id
         `, [id]);
@@ -377,13 +408,14 @@ router.post('/', async (req, res) => {
         if (department && !VALID_DEPARTMENTS.includes(department)) {
             return res.status(400).json({ error: 'invalid department' });
         }
+        await assertParkNumbers(pool, { locations: [toOptionalInt(targetLocationId)] });
 
         const result = await pool.query(`
             INSERT INTO procurement_lists (
                 title, department, planned_date, assigned_to, notes, created_by,
-                target_location_id, contractor_id, source
+                target_location_id, contractor_id, source, requires_approval
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true)
             RETURNING *
         `, [
             title.trim(), department || 'admin', plannedDate || null, assignedTo || null, notes || null, req.user.username,
@@ -394,7 +426,7 @@ router.post('/', async (req, res) => {
         res.status(201).json({ success: true, list: mapListRow(result.rows[0]) });
     } catch (err) {
         log.error('POST / error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return procurementFailure(res, err);
     }
 });
 
@@ -414,9 +446,18 @@ router.put('/:id', async (req, res) => {
 
         // Serialize a manual status update with receipt, completion and item edits.
         await client.query('BEGIN');
-        const existing = await client.query('SELECT * FROM procurement_lists WHERE id = $1 FOR UPDATE', [id]);
-        if (!existing.rowCount) throw httpError(404, 'Procurement list not found');
-        const cur = existing.rows[0];
+        const locked = await orders.lockPurchase(client, id);
+        orders.assertMaySetStatus(locked, status);
+        const movesSupplier = contractorId !== undefined && toOptionalInt(contractorId) !== locked.contractor_id;
+        const edits = [title, department, plannedDate, assignedTo, notes, targetLocationId, contractorId, source].some(value => value !== undefined);
+        if (edits) orders.assertMayEdit(locked, { material: movesSupplier });
+        const cur = (await client.query('SELECT * FROM procurement_lists WHERE id = $1', [id])).rows[0];
+        if (orders.isClosed(locked)) {
+            // The same status once more, for example a second press: nothing to write.
+            await client.query('COMMIT');
+            return res.json({ success: true, list: mapListRow(cur) });
+        }
+        if (targetLocationId !== undefined) await assertParkNumbers(client, { locations: [toOptionalInt(targetLocationId)] });
         if (status === 'delivered') {
             const pending = await client.query(
                 `SELECT 1 FROM procurement_items WHERE list_id = $1 AND ${PENDING_RECEIPT} LIMIT 1`, [id]
@@ -442,6 +483,11 @@ router.put('/:id', async (req, res) => {
             source || cur.source || 'manual',
             id
         ]);
+        const actor = userActor(req.user);
+        if (status === 'cancelled' && cur.status !== 'cancelled') await orders.afterCancel(client, id, actor);
+        else if (status === 'draft' && cur.status === 'approved') await orders.withdraw(client, id, 'Повернули до чернетки.');
+        else await orders.changed(client, id, actor);
+        if (result.rows[0].status === 'delivered' && cur.status !== 'delivered') await orders.afterReceipt(client, id, { actor });
 
         await client.query('COMMIT');
         log.info(`Procurement list updated: #${id} by ${req.user.username}`);
@@ -459,18 +505,18 @@ router.put('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const result = await pool.query(
-            `UPDATE procurement_lists SET status = 'cancelled', updated_at = NOW() WHERE id = $1 RETURNING *`,
-            [id]
-        );
-        if (result.rows.length === 0) {
-            return res.status(404).json({ error: 'Procurement list not found' });
-        }
+        await inTransaction(pool, async client => {
+            const list = await orders.lockPurchase(client, id);
+            if (list.status === 'cancelled') return;
+            orders.assertMaySetStatus(list, 'cancelled');
+            await client.query("UPDATE procurement_lists SET status = 'cancelled', updated_at = NOW() WHERE id = $1", [id]);
+            await orders.afterCancel(client, id, userActor(req.user));
+        });
         log.info(`Procurement list cancelled: #${id} by ${req.user.username}`);
         res.json({ success: true });
     } catch (err) {
         log.error('DELETE /:id error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        return procurementFailure(res, err);
     }
 });
 
@@ -491,10 +537,11 @@ router.post('/:id/items', requireProcurementRevenueFieldWrite, async (req, res) 
         if (quantity !== undefined) procurementNumber(quantity, 'quantity', { min: 1 });
         if (estimatedPrice !== undefined) procurementNumber(estimatedPrice, 'estimatedPrice');
         await client.query('BEGIN');
-        await lockProcurementList(client, id);
+        orders.assertMayEdit(await orders.lockPurchase(client, id), { material: true });
         if (!name || typeof name !== 'string' || name.trim().length === 0) {
             throw httpError(400, 'name is required');
         }
+        await assertParkNumbers(client, { stock: [toOptionalInt(stockId), toOptionalInt(warehouseStockId)] });
 
         const result = await client.query(`
             INSERT INTO procurement_items (
@@ -519,6 +566,7 @@ router.post('/:id/items', requireProcurementRevenueFieldWrite, async (req, res) 
 
         // Recalculate total estimated
         await recalcTotals(id, client);
+        await orders.changed(client, id, userActor(req.user));
         await client.query('COMMIT');
 
         res.status(201).json({ success: true, item: mapItemRow(result.rows[0]) });
@@ -545,7 +593,7 @@ router.put('/:id/items/:itemId', requireProcurementRevenue, async (req, res) => 
         if (estimatedPrice !== undefined) procurementNumber(estimatedPrice, 'estimatedPrice');
         if (actualPrice !== undefined && actualPrice !== null) procurementNumber(actualPrice, 'actualPrice');
         await client.query('BEGIN');
-        await lockProcurementList(client, id);
+        const list = await orders.lockPurchase(client, id);
         const existing = await client.query(
             'SELECT * FROM procurement_items WHERE id = $1 AND list_id = $2 FOR UPDATE', [itemId, id]
         );
@@ -560,30 +608,51 @@ router.put('/:id/items/:itemId', requireProcurementRevenue, async (req, res) => 
         if (ordered < received) {
             throw httpError(409, 'Кількість менша за вже отриману.');
         }
+        await assertParkNumbers(client, { stock: [toOptionalInt(stockId), toOptionalInt(warehouseStockId)] });
+        // What an approval covers, besides the quantity.
+        const agreed = {
+            name: (name || cur.name).trim(),
+            unit: unit || cur.unit,
+            estimated_price: estimatedPrice !== undefined ? estimatedPrice : cur.estimated_price,
+            contractor_id: contractorId !== undefined ? toOptionalInt(contractorId) : cur.contractor_id,
+            warehouse_stock_id: (warehouseStockId !== undefined || stockId !== undefined) ? toOptionalInt(warehouseStockId || stockId) : cur.warehouse_stock_id,
+            stock_id: (stockId !== undefined || warehouseStockId !== undefined) ? toOptionalInt(stockId || warehouseStockId) : cur.stock_id
+        };
+        const same = column => String(agreed[column] ?? '') === String(cur[column] ?? '');
+        orders.assertMayEdit(list, {
+            spends: (isPurchased === true && !cur.is_purchased) || (Number(actualPrice) > 0 && Number(actualPrice) !== Number(cur.actual_price)),
+            material: ordered > Number(cur.quantity) || !Object.keys(agreed).every(same)
+        });
         const result = await client.query(`
             UPDATE procurement_items SET
                 name = $1, quantity = $2, unit = $3,
                 estimated_price = $4, actual_price = $5,
                 is_purchased = $6, notes = $7, note = $8,
-                contractor_id = $9, warehouse_stock_id = $10, stock_id = $11
+                contractor_id = $9, warehouse_stock_id = $10, stock_id = $11,
+                unit_price = CASE WHEN $13 THEN unit_price END
             WHERE id = $12 RETURNING *
         `, [
-            (name || cur.name).trim(),
+            agreed.name,
             quantity !== undefined ? quantity : cur.quantity,
-            unit || cur.unit,
-            estimatedPrice !== undefined ? estimatedPrice : cur.estimated_price,
+            agreed.unit,
+            agreed.estimated_price,
             actualPrice !== undefined ? actualPrice : cur.actual_price,
             received > 0 && changedOrder ? ordered === received
                 : (isPurchased !== undefined ? isPurchased : cur.is_purchased),
             notes !== undefined ? notes : cur.notes,
             note !== undefined ? note : cur.note,
-            contractorId !== undefined ? toOptionalInt(contractorId) : cur.contractor_id,
-            (warehouseStockId !== undefined || stockId !== undefined) ? toOptionalInt(warehouseStockId || stockId) : cur.warehouse_stock_id,
-            (stockId !== undefined || warehouseStockId !== undefined) ? toOptionalInt(stockId || warehouseStockId) : cur.stock_id,
-            itemId
+            agreed.contractor_id,
+            agreed.warehouse_stock_id,
+            agreed.stock_id,
+            itemId,
+            same('estimated_price')
         ]);
 
-        await recalcTotals(id, client, { settle: changedOrder && ordered === received });
+        const settle = changedOrder && ordered === received;
+        await recalcTotals(id, client, { settle });
+        const actor = userActor(req.user);
+        await orders.changed(client, id, actor);
+        if (settle) await orders.afterReceipt(client, id, { actor });
         await client.query('COMMIT');
 
         res.json({ success: true, item: mapItemRow(result.rows[0]) });
@@ -602,7 +671,7 @@ router.delete('/:id/items/:itemId', requireProcurementRevenue, async (req, res) 
     try {
         const { id, itemId } = req.params;
         await client.query('BEGIN');
-        await lockProcurementList(client, id);
+        orders.assertMayEdit(await orders.lockPurchase(client, id), { material: true });
         const result = await client.query(
             'DELETE FROM procurement_items WHERE id = $1 AND list_id = $2 RETURNING id', [itemId, id]
         );
@@ -610,6 +679,7 @@ router.delete('/:id/items/:itemId', requireProcurementRevenue, async (req, res) 
             throw httpError(404, 'Item not found');
         }
         await recalcTotals(id, client);
+        await orders.changed(client, id, userActor(req.user));
         await client.query('COMMIT');
         res.json({ success: true });
     } catch (err) {
@@ -654,10 +724,14 @@ router.post('/:id/items/:itemId/receive', requireProcurementRevenue, requireProc
                 return res.json({ ...prior.record.response_body, replayed: true });
             }
         }
-        await lockProcurementList(client, id);
-        const result = await receiveProcurementItem(client, id, itemId, body, req.user.username);
+        const list = await orders.lockPurchase(client, id);
+        await orders.beginReceipt(client, list);
+        const actor = userActor(req.user);
+        const { orderedStockId, ...result } = await receiveProcurementItem(client, id, itemId, body, req.user.username);
+        const [newPrice = null] = await orders.noteReceipt(client, list, { actor, received: [receiptLine(result, orderedStockId)] });
         await recalcTotals(id, client, { settle: true });
-        const response = { success: true, ...result };
+        await orders.afterReceipt(client, id, { actor });
+        const response = { success: true, ...result, supplierPrice: newPrice };
         if (claim && !await storeHermesIdempotencyResponse({
             ...claim, responseStatus: 200, responseBody: response
         })) throw new Error('Receipt confirmation could not be saved');
@@ -679,11 +753,12 @@ router.post('/:id/complete', requireProcurementRevenue, async (req, res) => {
 
         await client.query('BEGIN');
 
-        const list = await client.query('SELECT * FROM procurement_lists WHERE id = $1 FOR UPDATE', [id]);
-        if (list.rows.length === 0) {
-            await client.query('ROLLBACK');
-            return res.status(404).json({ error: 'Procurement list not found' });
+        const list = await orders.lockPurchase(client, id);
+        if (list.status === 'delivered') {
+            await client.query('COMMIT');
+            return res.json({ success: true, restockedCount: 0 });
         }
+        await orders.beginReceipt(client, list);
 
         // A manual purchase without a stock link counts towards the purchase total only.
         await client.query(
@@ -699,20 +774,25 @@ router.post('/:id/complete', requireProcurementRevenue, async (req, res) => {
 
         // Receive each open item into its target warehouse location.
         let restockedCount = 0;
+        const received = [];
         for (const item of items.rows) {
             const remaining = Number(item.quantity) - Number(item.received_quantity ?? 0);
             if (remaining > 0 && (item.pending_receipt || !item.is_purchased)) {
-                await receiveProcurementItem(client, id, item.id, { receivedQty: remaining }, req.user.username);
+                const { orderedStockId, ...result } = await receiveProcurementItem(client, id, item.id, { receivedQty: remaining }, req.user.username);
+                received.push(receiptLine(result, orderedStockId));
                 restockedCount++;
             }
         }
 
+        const actor = userActor(req.user);
+        await orders.noteReceipt(client, list, { actor, received });
         await recalcTotals(id, client);
         // Update list status
         await client.query(
             `UPDATE procurement_lists SET status = 'delivered', updated_at = NOW() WHERE id = $1`,
             [id]
         );
+        await orders.afterReceipt(client, id, { actor });
 
         await client.query('COMMIT');
 
@@ -739,11 +819,16 @@ router.get('/suggestions/low-stock', async (req, res) => {
                    ws.location_id, wl.name AS location_name,
                    ws.preferred_contractor_id, c.name AS preferred_contractor_name,
                    ws.purchase_unit_price,
+                   EXISTS (
+                       SELECT 1 FROM procurement_items pi JOIN procurement_lists pl ON pl.id = pi.list_id
+                       WHERE COALESCE(pi.warehouse_stock_id, pi.stock_id) = ws.id AND pl.status NOT IN ('delivered', 'cancelled')
+                         AND COALESCE(pi.received_quantity, 0) < pi.quantity
+                   ) AS in_purchase,
                    COALESCE(kitchen.linked_menu_count, 0) AS linked_menu_count,
                    kitchen.linked_menu_items,
                    COALESCE(kitchen.base_menu_usage, 0) AS base_menu_usage
             FROM warehouse_stock ws
-            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
+            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND ${ofPark('wl')}
             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
             LEFT JOIN LATERAL (
                 SELECT
@@ -752,25 +837,21 @@ router.get('/suggestions/low-stock', async (req, res) => {
                     COALESCE(SUM(psr.quantity), 0)::int AS base_menu_usage
                 FROM product_stock_requirements psr
                 JOIN products p ON p.id = psr.product_id
-                WHERE psr.stock_id = ws.id
+                WHERE psr.stock_id = ws.id AND ${ofPark('p')}
                   AND COALESCE(p.domain, 'program') = 'kitchen'
                   AND p.kitchen_type = 'menu'
                   AND COALESCE(p.tech_card_mode, 'simple') = 'detailed'
                   AND COALESCE(p.is_active, true) = true
             ) kitchen ON true
-            WHERE ws.is_active = true AND ws.quantity <= ws.min_quantity
+            WHERE ws.is_active = true AND ws.quantity <= ws.min_quantity AND ${ofPark('ws')}
             ORDER BY (ws.min_quantity - ws.quantity) DESC, ws.category, ws.name
         `);
 
-        // Map warehouse categories to departments
-        const CATEGORY_DEPT = {
-            craft: 'animators', props: 'animators', prizes: 'animators', decor: 'animators', pinata: 'animators',
-            consumable: 'cleaning', office: 'admin',
-            food: 'cafe', tech: 'tech'
-        };
-
+        // What somebody already buys is not offered again: a second press of «Авто з нестач» used to make the same purchases twice.
+        const missing = result.rows.filter(r => !r.in_purchase);
         res.json({
-            suggestions: result.rows.map(r => ({
+            inPurchases: result.rows.length - missing.length,
+            suggestions: missing.map(r => ({
                 stockId: r.id,
                 name: r.name,
                 category: r.category,
@@ -778,7 +859,7 @@ router.get('/suggestions/low-stock', async (req, res) => {
                 minQuantity: r.min_quantity,
                 deficit: r.min_quantity - r.quantity,
                 unit: r.unit,
-                suggestedDepartment: CATEGORY_DEPT[r.category] || 'admin',
+                suggestedDepartment: departmentOf(r.category),
                 targetLocationId: r.location_id || null,
                 targetLocationName: r.location_name || null,
                 contractorId: r.preferred_contractor_id || null,
@@ -808,7 +889,7 @@ router.get('/suggestions/kitchen-demand', async (req, res) => {
                    kitchen.linked_menu_items,
                    kitchen.base_menu_usage
             FROM warehouse_stock ws
-            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
+            LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id AND ${ofPark('wl')}
             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
             JOIN LATERAL (
                 SELECT
@@ -817,13 +898,13 @@ router.get('/suggestions/kitchen-demand', async (req, res) => {
                     COALESCE(SUM(psr.quantity), 0)::int AS base_menu_usage
                 FROM product_stock_requirements psr
                 JOIN products p ON p.id = psr.product_id
-                WHERE psr.stock_id = ws.id
+                WHERE psr.stock_id = ws.id AND ${ofPark('p')}
                   AND COALESCE(p.domain, 'program') = 'kitchen'
                   AND p.kitchen_type = 'menu'
                   AND COALESCE(p.tech_card_mode, 'simple') = 'detailed'
                   AND COALESCE(p.is_active, true) = true
             ) kitchen ON kitchen.linked_menu_count > 0
-            WHERE ws.is_active = true
+            WHERE ws.is_active = true AND ${ofPark('ws')}
             ORDER BY
                 CASE WHEN ws.quantity <= ws.min_quantity THEN 0 ELSE 1 END,
                 (ws.quantity - ws.min_quantity),
@@ -884,7 +965,7 @@ async function exportProcurementXlsx(req, res) {
         const result = await pool.query(`
             SELECT pl.title, pl.department, pl.status, pl.planned_date,
                    pi.name AS item_name, pi.quantity, pi.unit,
-                   pi.estimated_price, pi.actual_price, pi.is_purchased,
+                   COALESCE(pi.unit_price, pi.estimated_price) AS estimated_price, pi.actual_price, pi.is_purchased,
                    s.name AS assigned_name
             FROM procurement_lists pl
             JOIN procurement_items pi ON pi.list_id = pl.id
@@ -924,7 +1005,7 @@ async function exportProcurementXlsx(req, res) {
                 item: r.item_name,
                 qty: r.quantity,
                 unit: r.unit,
-                estimated: r.estimated_price,
+                estimated: r.estimated_price === null ? null : Number(r.estimated_price),
                 actual: r.actual_price || '',
                 purchased: r.is_purchased ? 'Так' : 'Ні',
                 assigned: r.assigned_name || ''
@@ -953,8 +1034,8 @@ function httpError(statusCode, message) {
 
 async function resolveDefaultLocationId(client) {
     const result = await client.query(
-        `SELECT id FROM warehouse_locations
-         WHERE slug = 'office' AND is_active = true
+        `SELECT wl.id FROM warehouse_locations wl
+         WHERE wl.slug = 'office' AND wl.is_active = true AND ${ofPark('wl')}
          LIMIT 1`
     );
     return result.rows[0]?.id || null;
@@ -984,15 +1065,13 @@ async function ensureReceiptStock(client, item, locationId, username) {
         return created.rows[0];
     }
 
-    const stock = await client.query('SELECT * FROM warehouse_stock WHERE id = $1 FOR UPDATE', [stockId]);
-    if (!stock.rowCount) throw httpError(404, 'Linked stock item not found');
+    const stock = await client.query(`SELECT ws.* FROM warehouse_stock ws WHERE ws.id = $1 AND ${ofPark('ws')} FOR UPDATE`, [stockId]);
     const row = stock.rows[0];
-
-    if (item.selectedExistingStock && (!row.is_active || (row.business_context || DEFAULT_BUSINESS_CONTEXT) !== DEFAULT_BUSINESS_CONTEXT
-        || row.unit !== item.unit
+    if (item.selectedExistingStock && (!row?.is_active || row.unit !== item.unit
         || !row.location_id || String(row.location_id) !== String(locationId))) {
         throw httpError(409, 'Товар або локацію змінено. Оберіть товар повторно.');
     }
+    if (!row) throw stockNotFound();
     if (!row.location_id && locationId) {
         const updated = await client.query(
             `UPDATE warehouse_stock SET location_id = $1, updated_at = NOW(), updated_by = $2 WHERE id = $3 RETURNING *`,
@@ -1003,13 +1082,14 @@ async function ensureReceiptStock(client, item, locationId, username) {
 
     if (locationId && row.location_id && String(row.location_id) !== String(locationId)) {
         const sibling = await client.query(
-            `SELECT * FROM warehouse_stock
-             WHERE is_active = true
-               AND location_id = $1
-               AND name = $2
-               AND category = $3
-               AND unit = $4
-               AND COALESCE(owner, 'park') = COALESCE($5, 'park')
+            `SELECT ws.* FROM warehouse_stock ws
+             WHERE ws.is_active = true
+               AND ws.location_id = $1
+               AND ws.name = $2
+               AND ws.category = $3
+               AND ws.unit = $4
+               AND COALESCE(ws.owner, 'park') = COALESCE($5, 'park')
+               AND ${ofPark('ws')}
              LIMIT 1 FOR UPDATE`,
             [locationId, row.name, row.category, row.unit, row.owner || 'park']
         );
@@ -1035,22 +1115,40 @@ async function ensureReceiptStock(client, item, locationId, username) {
     return row;
 }
 
+/** A receipt never swaps what was bought: a line that has its item or its supplier takes no other one. */
+function assertSameGoods(item, body) {
+    const other = (known, value) => value !== undefined && value !== null && value !== '' && toOptionalInt(value) !== known;
+    const stockId = item.warehouse_stock_id || item.stock_id;
+    if (stockId && (other(stockId, body.warehouseStockId) || other(stockId, body.stockId))) {
+        throw new SupplierError(409, 'other_item', 'У закупівлі інший товар. Оновіть закупівлю й прийміть саме його.');
+    }
+    const contractorId = item.contractor_id || item.list_contractor_id;
+    if ((contractorId || item.requires_approval) && other(contractorId, body.contractorId)) {
+        throw new SupplierError(409, 'other_supplier', 'У закупівлі інший постачальник. Оновіть закупівлю.');
+    }
+}
+
 async function receiveProcurementItem(client, listId, itemId, body = {}, username = 'system') {
     const itemResult = await client.query(`
-        SELECT pi.*, pl.title AS list_title, pl.target_location_id, pl.contractor_id AS list_contractor_id
+        SELECT pi.*, pl.title AS list_title, pl.target_location_id, pl.contractor_id AS list_contractor_id, pl.requires_approval, so.kind AS offer_kind,
+               ws.location_id AS shelf_id
         FROM procurement_items pi
         JOIN procurement_lists pl ON pl.id = pi.list_id
+        LEFT JOIN supplier_offers so ON so.id = pi.offer_id
+        LEFT JOIN warehouse_stock ws ON ws.id = COALESCE(pi.warehouse_stock_id, pi.stock_id) AND ${ofPark('ws')}
         WHERE pi.id = $1 AND pi.list_id = $2
         FOR UPDATE OF pi
     `, [itemId, listId]);
     if (!itemResult.rowCount) throw httpError(404, 'Procurement item not found');
 
     const item = itemResult.rows[0];
+    if (item.offer_kind === 'service') throw new SupplierError(409, 'service_not_received', 'Це послуга, на склад її не приймають. Натисніть «Завершити», коли роботу виконано.');
     const receivedQty = procurementNumber(body.receivedQty === undefined ? body.receivedQuantity : body.receivedQty,
         'receivedQty', { min: 1 });
     if (body.receivedQuantity !== undefined && procurementNumber(body.receivedQuantity, 'receivedQuantity', { min: 1 }) !== receivedQty) {
         throw httpError(400, 'Кількості приймання суперечать одна одній.');
     }
+    assertSameGoods(item, body);
     const received = Number(item.received_quantity ?? 0);
     if (body.expectedReceivedQuantity !== undefined
         && procurementNumber(body.expectedReceivedQuantity, 'expectedReceivedQuantity') !== received) {
@@ -1059,11 +1157,15 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
     if (receivedQty > Number(item.quantity) - received) {
         throw httpError(409, 'Кількість перевищує неотриманий залишок позиції.');
     }
+    // Without a price of its own a part costs what was approved, whatever an earlier part has cost.
+    const agreedPrice = money.twoDigits(item.unit_price ?? item.estimated_price ?? 0);
     const priorPrice = received > 0 ? item.final_price : null;
     const finalPrice = procurementNumber(body.finalPrice === undefined
-        ? priorPrice ?? item.actual_price ?? item.estimated_price ?? 0 : body.finalPrice, 'finalPrice', { decimal: true });
+        ? item.requires_approval ? agreedPrice : priorPrice ?? item.actual_price ?? agreedPrice : body.finalPrice,
+    'finalPrice', { decimal: true });
 
-    const requestedLocationId = toOptionalInt(body.locationId) || item.target_location_id || null;
+    // Without a place in the purchase the goods go where this item already lies, not to a second row of it in the office.
+    const requestedLocationId = toOptionalInt(body.locationId) || item.target_location_id || item.shelf_id || null;
     const locationId = requestedLocationId || await resolveDefaultLocationId(client);
     // The picker must never fall back to creating a new SKU or a location sibling.
     const selectedExistingStock = body.selectExistingStock === true;
@@ -1072,6 +1174,8 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
         || (item.target_location_id && String(item.target_location_id) !== String(locationId)))) {
         throw httpError(409, 'Позицію змінено. Оновіть закупівлю та оберіть товар повторно.');
     }
+    // The place of a chosen item is compared with the item itself.
+    if (!selectedExistingStock) await assertParkNumbers(client, { locations: [locationId] });
     const stock = await ensureReceiptStock(client, {
         ...item,
         selectedExistingStock,
@@ -1154,34 +1258,15 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
         item: mapItemRow(updatedItem.rows[0]),
         stock: updatedStock.rows[0],
         receivedQuantity: receivedQty,
-        targetLocationId: locationId
+        targetLocationId: locationId,
+        // The goods may land on another shelf, under another number; the price belongs to the item that was ordered.
+        orderedStockId: selectedExistingStock ? stock.id : item.warehouse_stock_id || item.stock_id || stock.id
     };
 }
 
-async function recalcTotals(listId, client = pool, { settle = false } = {}) {
-    await client.query(`
-        UPDATE procurement_lists SET
-            total_estimated = totals.estimated,
-            total_actual = totals.actual,
-            status = CASE
-                WHEN status = 'delivered' AND totals.missing_stock THEN 'in_progress'
-                WHEN $2 AND status <> 'cancelled' AND NOT totals.has_open_item THEN 'delivered'
-                ELSE status
-            END,
-            updated_at = NOW()
-        FROM (
-            SELECT COALESCE(SUM(quantity::bigint * estimated_price), 0) AS estimated,
-                   COALESCE(SUM((CASE
-                       WHEN ${STOCK_LINE} THEN COALESCE(received_quantity, 0)
-                       WHEN is_purchased THEN quantity
-                       ELSE 0
-                   END)::bigint * COALESCE(actual_price, estimated_price)), 0) AS actual,
-                   BOOL_OR(${PENDING_RECEIPT}) AS missing_stock,
-                   BOOL_OR(${PENDING_RECEIPT} OR NOT COALESCE(is_purchased, false)) AS has_open_item
-            FROM procurement_items WHERE list_id = $1
-        ) totals
-        WHERE id = $1
-    `, [listId, settle]);
+/** One line for the story of the purchase: what has arrived and for how much. */
+function receiptLine({ item, receivedQuantity }, stockItemId) {
+    return { itemId: item.id, stockItemId, name: item.name, quantity: receivedQuantity, unit: item.unit, price: item.finalPrice, left: Number(item.quantity) - item.receivedQuantity };
 }
 
 module.exports = router;

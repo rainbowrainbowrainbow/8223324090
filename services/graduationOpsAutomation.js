@@ -1100,7 +1100,9 @@ async function dispatchDuePrintReminders(options = {}) {
                 ? `PDF: ${artifactUrl}`
                 : 'Блокер: список дітей ще не заповнений, PDF не готовий.'
         ].join('\n');
-        await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true, silent: false });
+        const delivery = await sendTelegramMessage(chatId, text, { company: businessContext, standardNotice: true, silent: false });
+        // The group of the company is not known now: the reminder stays due for the next run.
+        if (delivery?.retryable) continue;
         await upsertAutomationState(query, context.quote.id, AUTOMATION_PRINT, {
             bookingId: context.bookingId,
             state: rosterReady ? 'sent' : 'blocked',

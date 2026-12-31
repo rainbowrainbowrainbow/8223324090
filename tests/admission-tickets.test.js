@@ -1253,7 +1253,12 @@ test('catalog groups context-scoped history and selects latest effective tariff 
 test('resolver SQL selects effective version by event date and revision without timezone conversion', () => {
     assert.match(
         serviceSource,
-        /version\.effective_from <= \$4::date[\s\S]*ORDER BY version\.effective_from DESC, version\.revision DESC/
+        /version\.effective_from <= \$4::date[\s\S]*ORDER BY[\s\S]*version\.effective_from DESC, version\.revision DESC/
+    );
+    // A saved booking takes its own tariffs first: the lines it holds, then the ones known when it was priced.
+    assert.match(
+        serviceSource,
+        /ORDER BY version\.id = ANY\(\$6::bigint\[\]\) DESC,\s+COALESCE\(version\.created_at <= \$7::timestamptz AND version\.effective_from <= \$8::date, FALSE\) DESC,\s+version\.effective_from DESC/
     );
     assert.doesNotMatch(serviceSource, /AT TIME ZONE/i);
 });

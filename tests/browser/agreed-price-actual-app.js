@@ -12,6 +12,7 @@ const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
 const { createBanquetParties, CONTEXT } = require('../helpers/banquet-party-fixture');
 const requirePlaywright = require('../helpers/playwright');
 const { waitForQuietTimeline } = require('../helpers/browser-smoke-sync');
+const { trackPageErrors } = require('./page-error-tracker');
 
 const OUTPUT = process.env.AGREED_PRICE_SHOT_DIR || path.resolve(__dirname, '../../output/agreed-price');
 const SCALE = Number(process.env.AGREED_PRICE_SHOT_SCALE) || 1;
@@ -58,8 +59,8 @@ async function run() {
                 pzp_crm_business_context: 'event_genix', pzp_crm_business_context_user: String(user.id), pzp_dark_mode: String(dark) })) localStorage.setItem(key, value);
         }, { token: actor.token, user: actor.user, dark: theme === 'dark' });
         const page = await context.newPage();
-        page.errors = [];
-        page.on('pageerror', error => page.errors.push(error.message));
+        const errors = trackPageErrors(page, { origin: app.origin });
+        page.unexpectedErrors = () => errors.unexpected();
         page.press = locator => (size.touch ? locator.tap() : locator.click());
         page.shot = async (name, locator) => {
             // The form redraws its rows while it reads the deposit, so the scroll does not wait for a still element.
@@ -157,7 +158,7 @@ async function run() {
             await type(editor, '#bookingNotes', NOTE);
             await editor.shot('discount-total', total(editor));
             await saveShown(editor, booked.id, 900);
-            assert.deepEqual(editor.errors, []);
+            assert.deepEqual(editor.unexpectedErrors(), []);
             await editor.context().close();
         });
         await step('a banquet keeps the price of its programmes', async () => {
@@ -172,7 +173,7 @@ async function run() {
             await saveShown(page, [event.ids.programme, event.ids.second], before[0] + before[1]);
             assert.deepEqual([await stored(event.ids.programme), await stored(event.ids.second), await stored(event.ids.kitchen)], before);
         });
-        assert.deepEqual(page.errors, []);
+        assert.deepEqual(page.unexpectedErrors(), []);
         await page.context().close();
     }
 
@@ -200,7 +201,7 @@ async function run() {
 
         await openSettings(page);
         assert.equal(await choiceSection(page).isVisible(), false, 'a manager does not see the choice');
-        assert.deepEqual([page.errors, settings.errors], [[], []]);
+        assert.deepEqual([page.unexpectedErrors(), settings.unexpectedErrors()], [[], []]);
         await Promise.all([page, settings].map(item => item.context().close()));
         const dark = await open(director, size, 'dark');
         await openSettings(dark);

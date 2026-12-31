@@ -203,6 +203,8 @@
     }
 
     function syncDate() {
+        const range = byId('timelineLines')?.querySelector('.timeline-week-range');
+        if (!daySelected() && range) return setText(tools.dateText, range.textContent);
         const [year, month, day] = String(byId('timelineDate')?.value || '').split('-').map(Number);
         if (!year) return setText(tools.dateText, 'Вибрати дату');
         const date = new Date(year, month - 1, day);
@@ -268,7 +270,7 @@
             return item;
         };
         const preliminary = legend.querySelector('.preliminary-dot')?.closest('.legend-item') || null;
-        legend.insertBefore(added('', look.chip('greeting'), 'Вітання'), preliminary);
+        legend.insertBefore(added('tboard-legend-greeting', look.chip('greeting'), 'Вітання'), preliminary);
         legend.insertBefore(added('tboard-legend-confirmed', '<span class="tboard-legend-state"></span>', 'Підтверджено'), preliminary);
     }
 
@@ -281,7 +283,9 @@
         const afisha = lines.querySelector('.afisha-timeline-line')?.offsetHeight || 0;
         const below = (byId('addLineBtn')?.offsetHeight || 0) + (document.querySelector('.legend')?.offsetHeight || 0) + ROWS_BOTTOM_GAP;
         const top = lines.getBoundingClientRect().top + window.scrollY;
-        const free = window.innerHeight - top - afisha - below;
+        const shortcuts = lines.querySelector(':scope > .timeline-shortcuts')?.offsetHeight || 0;
+        const promotionHeight = shortcuts ? document.querySelector('.timeline-promotions')?.offsetHeight || 0 : 0;
+        const free = window.innerHeight - top - afisha - below - shortcuts - promotionHeight;
         const height = `${Math.max(ANIMATOR_ROW_MIN, Math.min(ANIMATOR_ROW_MAX, Math.floor(free / rows)))}px`;
         if (lines.style.getPropertyValue('--tb-animator-row') === height) return false;
         lines.style.setProperty('--tb-animator-row', height);
@@ -334,7 +338,7 @@
         body().classList.toggle('timeline-board', active);
         const dayChanged = body().classList.contains('timeline-board-day') !== day;
         body().classList.toggle('timeline-board-day', day);
-        syncLegend(active);
+        syncLegend(isParkTimeline());
         syncNowLabel();
         if (syncRowHeight() || dayChanged) fitCards();
         syncCounts(active);
@@ -398,6 +402,7 @@
         if (filters) observer.observe(filters, { attributes: true, attributeFilter: ['class'], subtree: true });
         const lines = byId('timelineLines');
         if (lines) new MutationObserver(() => {
+            if (isBoard()) syncDate();
             syncNowLabel();
             if (syncRowHeight()) fitCards();
         }).observe(lines, { childList: true });

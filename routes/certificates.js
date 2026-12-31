@@ -12,6 +12,7 @@ const { resolveCapability } = require('../services/accountAccessPolicy');
 const {
     mapCertificateRow,
     calculateValidUntil,
+    validIssueDate,
     normalizeCertificateIdentity,
     validateCertificateInput,
     buildCertificateCheckUrl,
@@ -129,7 +130,7 @@ router.get('/', async (req, res) => {
         const sourceCounts = Object.fromEntries(sourceResult.rows.map(row => [row.issue_source || 'single', Number(row.count) || 0]));
 
         const result = await pool.query(
-            `SELECT * FROM certificates ${where} ORDER BY created_at DESC LIMIT $${idx++} OFFSET $${idx++}`,
+            `SELECT * FROM certificates ${where} ORDER BY created_at DESC, id DESC LIMIT $${idx++} OFFSET $${idx++}`,
             [...params, lim, off]
         );
 
@@ -308,6 +309,9 @@ router.post('/', async (req, res) => {
     const client = await pool.connect();
     try {
         const { displayMode, displayValue, typeText, typeCode, validUntil, notes, season } = req.body;
+        if (!validIssueDate(validUntil)) {
+            return res.status(400).json({ error: 'Вкажіть коректну дату від сьогодні за київським часом (validUntil)' });
+        }
         const finalTypeText = typeText || (typeCode === CERTIFICATE_TYPE_CODES.SUBSCRIPTION
             ? SUBSCRIPTION_TYPE_TEXT : typeCode === CERTIFICATE_TYPE_CODES.VERIFICATION_ONLY
                 ? 'Інший тип' : BATCH_CERTIFICATE_TYPE_TEXT);
@@ -421,6 +425,9 @@ router.post('/batch', async (req, res) => {
         const typeText = BATCH_CERTIFICATE_TYPE_TEXT;
         const eventName = typeof req.body.eventName === 'string' ? req.body.eventName.trim().slice(0, 200) : '';
         const validUntil = req.body.validUntil;
+        if (!validIssueDate(validUntil)) {
+            return res.status(400).json({ error: 'Вкажіть коректну дату від сьогодні за київським часом (validUntil)' });
+        }
         const season = VALID_SEASONS.includes(req.body.season) ? req.body.season : getCurrentSeason();
 
         let defaultDays = 45;

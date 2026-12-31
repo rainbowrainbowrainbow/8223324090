@@ -8,7 +8,7 @@ const path = require('node:path');
 const requirePlaywright = require('../helpers/playwright');
 const { Pool } = require('pg');
 const { checkLeadEditorModes } = require('./lead-editor-mode-fixtures');
-const { checkLeadEditorNavigation } = require('./lead-editor-navigation-fixtures');
+const { checkLeadEditorNavigation, openLeadFromTable } = require('./lead-editor-navigation-fixtures');
 const { checkOmniWorkspaceNavigation } = require('./omni-workspace-navigation-fixtures');
 const { checkLeadCommunicationSelection } = require('./lead-communication-selection-fixtures');
 const {
@@ -718,12 +718,9 @@ async function main() {
 
     try {
         await page.goto(`${TARGET_URL}/sales-funnel`, { waitUntil: 'domcontentloaded' });
-        const leadRow = page.locator(`#leadsTableBody [data-lead-id="${fixture.leadId}"]`);
-        await leadRow.waitFor({ state: 'visible', timeout: TIMEOUT_MS });
-        assert.equal(await leadRow.getByRole('button', { name: /^(Кейс|Деталі)$/ }).count(), 0,
-            'the list does not expose competing Case and Details entry points');
-        await leadRow.getByRole('button', { name: 'Відкрити лід', exact: true }).click();
-        await waitForWorkspace(page, fixture.leadId);
+        await openLeadFromTable({
+            page, id: fixture.leadId, name: `Legacy lead ${RUN_ID}`, timeoutMs: TIMEOUT_MS, waitForWorkspace
+        });
 
         const overviewTab = page.locator('#leadWorkspaceTabs [data-workspace-tab="overview"]');
         const detailsTab = page.locator('#leadWorkspaceTabs [data-workspace-tab="details"]');

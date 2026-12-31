@@ -178,7 +178,10 @@ test('event card resolver is wired into event UI surfaces', () => {
     assert.match(eventCardsJs, /loading="\$\{loading\}"/);
     assert.match(eventCardsJs, /decoding="\$\{decoding\}"/);
 
-    assert.match(readProjectFile('js', 'programs-page.js'), /window\.EventCards\.renderEventCardImage\(p\)/);
+    const programs = readProjectFile('js', 'programs-page.js');
+    const portfolio = programs.slice(programs.indexOf('function renderProductPortfolio('),
+        programs.indexOf('function renderProductDetailsContent('));
+    assert.match(portfolio, /window\.EventCards\.renderEventCardImage\(product,\s*\{\s*alt:\s*caption\s*\}\)/);
     assert.match(readProjectFile('js', 'afisha-page.js'), /window\.EventCards\.renderEventCardImage\(item,\s*\{\s*modifier:\s*'compact'\s*\}\)/);
     assert.match(readProjectFile('js', 'afisha-page.js'), /window\.EventCards\.renderEventCardImage\(item,\s*\{\s*modifier:\s*'workspace'\s*\}\)/);
     assert.match(readProjectFile('js', 'booking.js'), /window\.EventCards\.renderEventCardImage\(bookingEventCardRecord,\s*\{\s*modifier:\s*'booking'\s*\}\)/);
@@ -199,4 +202,50 @@ test('lead workspace does not render decorative event card images', () => {
     assert.doesNotMatch(readProjectFile('leads.html'), /js\/event-cards\.js/);
     assert.doesNotMatch(readProjectFile('js', 'leads-page.js'), /EventCards\.renderEventCardImage\(lead/);
     assert.doesNotMatch(readProjectFile('js', 'leads-page.js'), /event-card-visual--workspace/);
+});
+
+test('program details resolve images only for the current business and keep editing permission separate', t => {
+    const dom = new JSDOM(readProjectFile('programs.html'), {
+        url: 'http://localhost/programs', runScripts: 'outside-only'
+    });
+    const w = dom.window;
+    t.after(() => w.close());
+    const { resolveCapability } = require('../services/accountAccessPolicy');
+    w.AppState = { currentUser: { role: 'accountant' } };
+    w.canAccess = key => resolveCapability(w.AppState.currentUser, key).allowed;
+    w.formatPrice = value => String(value);
+    w.EventCards = { renderEventCardImage };
+    w.programsFixture = [
+        { id: 'quest', name: 'QA', category: 'quest', domain: 'program', businessContext: 'event_genix' },
+        { id: 'icon', name: 'QA icon', domain: 'program', iconUrl: '/images/qa.png', businessContext: 'event_genix' }
+    ];
+    // Render the real catalog without starting an authenticated session.
+    const source = readProjectFile('js', 'programs-page.js');
+    require('node:vm').runInContext(source.replace("document.addEventListener('DOMContentLoaded', initPage);", ''),
+        dom.getInternalVMContext());
+    w.eval("allProducts = programsFixture; productsLoadState = 'ready'; renderProducts();");
+    const grid = w.document.getElementById('productsGrid');
+    const edit = '[onclick^="openProductForm"]';
+    assert.equal(grid.querySelector(edit), null);
+    const panel = grid.querySelector('[data-product-id="quest"]');
+    assert.equal(panel.dataset.businessContext, 'event_genix');
+    panel.open = true;
+    panel.dataset.businessContext = 'other';
+    w.hydrateProductPanel(panel);
+    assert.equal(panel.querySelector('[data-product-panel-content]').childElementCount, 0);
+    panel.dataset.businessContext = 'event_genix';
+    w.hydrateProductPanel(panel);
+    const image = panel.querySelector('.product-portfolio .event-card-visual img');
+    assert.equal(image.getAttribute('src'), '/images/event-cards/event-card-quest.png');
+    assert.equal(image.alt, 'Типова ілюстрація категорії');
+    assert.equal(image.loading || image.getAttribute('loading'), 'lazy');
+    assert.equal(grid.querySelector(edit), null);
+    const iconPanel = grid.querySelector('[data-product-id="icon"]');
+    iconPanel.open = true;
+    w.hydrateProductPanel(iconPanel);
+    assert.equal(iconPanel.querySelector('.product-detail-media img').getAttribute('src'), '/images/qa.png');
+    assert.equal(iconPanel.querySelector('.event-card-visual'), null);
+    w.AppState.currentUser = { role: 'creator' };
+    w.renderProducts();
+    assert.ok(grid.querySelector(edit), 'editing remains available with products.manage');
 });

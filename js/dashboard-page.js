@@ -1715,6 +1715,11 @@ const DashboardPage = (() => {
             </div>
             ${action}
         `;
+        if (window.EmptyStart) {
+            const metrics = dashboardKpiItems();
+            window.EmptyStart.render(container.closest('.dashboard-tier-orient'),
+                orientation.tone === 'calm' && metrics.length > 0 && metrics.every(item => item.value === 0));
+        }
         announceDayOrientation(orientation);
         renderKpiStrip();
         updateDashboardPageAlert();

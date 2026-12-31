@@ -181,7 +181,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
 body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .staff-schedule-search-row {
     display: block;
     flex: 1 1 120px;
-    max-width: 260px;
+    max-width: 320px;
     min-width: 120px;
     margin: 0 0 0 auto;
     padding: 0;

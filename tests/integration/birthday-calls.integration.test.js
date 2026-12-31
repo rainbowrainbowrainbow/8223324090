@@ -78,6 +78,20 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
     const kid = (name, days, today) => ({ name, birthday: born(days, today) });
     const refuse = { refusalReason: 'at_home' };
 
+    // Use a fixed qualifying booking aggregate so only family policy varies.
+    async function repeatNeverCall(customer) {
+        const { buildRepeatSalesQueries } = require('../../services/customerRepeatSales');
+        const q = buildRepeatSalesQueries({
+            businessContext: PARK, segment: 'regular', params: [customer.id, PARK],
+            contextSql: 'c.business_context = $2',
+            bookingAggSql: 'SELECT $1::int AS customer_id, 2 AS rfm_frequency, CURRENT_DATE AS rfm_last_visit, NULL::date AS next_booking_date, CURRENT_DATE AS metrics_as_of'
+        });
+        const { rows } = await db.query(q.sql, q.params);
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].id, customer.id);
+        return rows[0].never_call;
+    }
+
     await t.test('a child enters 30 days before and not later than 7 days before', async () => {
         for (const [days, expected] of [[31, 0], [30, 1], [7, 1], [6, 0]]) {
             const f = await family([kid('Alpha', days)]);
@@ -247,10 +261,13 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         assert.deepEqual(await two.due(addDays(real, 1)), [], 'a corrected phone does not lose the refusal');
         const { rows: names } = await db.query('SELECT DISTINCT customer_id FROM customer_call_optouts WHERE customer_id = ANY($1::int[])', [[one.id, two.id, third.id]]);
         assert.deepEqual(names.map(row => row.customer_id).sort((a, b) => a - b), [one.id, two.id]);
+        assert.equal(await repeatNeverCall(third), true);
         await calls.allowBirthdayCalls(db, { customerId: third.id });
+        assert.equal(await repeatNeverCall(third), false);
         assert.equal((await third.due(addDays(real, 1))).length, 1);
         const [park, foreign] = await twoCards([kid('Alpha', 20)], [kid('Alpha', 20)], { ctx: 'maysternya_doli' });
         await db.query("INSERT INTO customer_call_optouts (business_context, customer_id) VALUES ('maysternya_doli', $1)", [foreign.id]);
+        assert.equal(await repeatNeverCall(park), false, 'other business');
         const { cards } = await park.queue();
         assert.equal(cards.length, 1);
         assert.deepEqual(cards[0].otherCards, []);
@@ -261,9 +278,11 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         await db.query("INSERT INTO customer_call_optouts (business_context, customer_id) VALUES ('event_genix', $1)", [one.id]);
         await db.query('UPDATE customers SET archived_at = NOW() WHERE id = $1', [one.id]);
         assert.deepEqual(await two.due(), []);
+        assert.equal(await repeatNeverCall(two), true, 'refusal on archived sibling card');
         const blank = [await family([kid('Alpha', 20)], { phone: 'немає' }), await family([kid('Alpha', 20)], { phone: 'немає' })];
         await blank[0].say('refused', refuse, { neverCall: true });
         assert.equal((await blank[1].due()).length, 1);
+        assert.equal(await repeatNeverCall(blank[1]), false, 'invalid numbers are separate');
     });
 
     await t.test('a number on more than three cards belongs to nobody: every card is a family of its own', async () => {
@@ -277,6 +296,8 @@ test('birthday call queue', { skip: !enabled, timeout: 240000 }, async t => {
         const { rows: [{ count }] } = await db.query('SELECT COUNT(*)::int AS count FROM customer_call_optouts WHERE customer_id = ANY($1::int[])', [[first, ...others].map(f => f.id)]);
         assert.equal(count, 1);
         assert.deepEqual(await first.due(), []);
+        assert.equal(await repeatNeverCall(first), true);
+        assert.equal(await repeatNeverCall(others[0]), false, 'four cards sharing a phone are independent');
         for (const f of others) assert.equal((await f.due()).length, 1);
         await calls.recordQueueEntries(db, { today: real, leadDays: 30 });
         assert.deepEqual([(await first.saved()).length, (await others[2].saved()).length], [1, 1]);

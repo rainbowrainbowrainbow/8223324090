@@ -614,6 +614,9 @@
         const block = document.createElement('button');
         block.type = 'button';
         block.className = `afisha-flag afisha-type-${item.type === 'regular' ? 'regular' : (slot ? 'birthday' : 'event')}${slot?.conflict ? ' afisha-birthday--conflict' : ''}`;
+        if (slot && grid.classList.contains('mini-line-grid') && document.body.classList.contains('timeline-mode-park')) {
+            window.CategoryLook?.apply(block, 'greeting');
+        }
         block.dataset.afishaId = item.id;
         block.dataset.eventTime = item.time;
         block.dataset.eventDate = item.date;

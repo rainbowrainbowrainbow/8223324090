@@ -852,6 +852,16 @@ describe('Placeholder Interpolation', () => {
         tasks.forEach(t => cleanupTaskIds.push(t.id));
     });
 
+    it('rejects a per-child T-shirt booking without a child count', async () => {
+        const booking = await createBooking({
+            date, time: '19:10', lineId,
+            programId: 'mk_tshirt', programCode: 'МКФ', label: 'МКФ(120)',
+            programName: 'МК Футболки', category: 'master_class'
+        });
+        assert.equal(booking.status, 422);
+        assert.equal(booking.data.code, 'BOOKING_CHILD_COUNT_REQUIRED');
+    });
+
     it('Interpolation replaces {tshirtSizes} from extra_data', async () => {
         const marker = 'INTERP-TSHIRT-006';
         const rule = await createRule({
@@ -864,7 +874,7 @@ describe('Placeholder Interpolation', () => {
 
         const booking = await createBooking({
             date, time: nextTime(), lineId,
-            programId: 'mk_tshirt', programCode: 'МКФ', label: 'МКФ(120)',
+            kidsCount: 6, programId: 'mk_tshirt', programCode: 'МКФ', label: 'МКФ(120)',
             programName: 'МК Футболки', category: 'master_class',
             extraData: { tshirt_sizes: { S: 2, M: 3, L: 0, XL: 1 } }
         });
@@ -895,7 +905,7 @@ describe('Placeholder Interpolation', () => {
 
         const booking = await createBooking({
             date, time: nextTime(), lineId,
-            programId: 'mk_tshirt', programCode: 'МКФ', label: 'МКФ(120)',
+            kidsCount: 6, programId: 'mk_tshirt', programCode: 'МКФ', label: 'МКФ(120)',
             programName: 'МК Футболки', category: 'master_class'
             // No extraData
         });
@@ -922,7 +932,7 @@ describe('Placeholder Interpolation', () => {
 
         const booking = await createBooking({
             date, time: nextTime(), lineId,
-            programId: 'mk_tshirt', programCode: 'МКФ', label: 'МКФ(120)',
+            kidsCount: 6, programId: 'mk_tshirt', programCode: 'МКФ', label: 'МКФ(120)',
             programName: 'МК Футболки', category: 'master_class',
             extraData: { tshirt_sizes: { S: 0, M: 0 } }
         });
@@ -1110,7 +1120,7 @@ describe('Integration (E2E) — Automation Flows', () => {
         const res = await authRequest('POST', '/api/bookings/full', {
             main: {
                 date, time: '12:00', lineId,
-                programId: 'mk_tshirt', programCode: 'МКФ', label: 'МКФ(120)',
+                kidsCount: 6, programId: 'mk_tshirt', programCode: 'МКФ', label: 'МКФ(120)',
                 programName: 'МК Футболки', room: 'Ninja', category: 'master_class',
                 duration: 120, price: 3000, status: 'confirmed', createdBy: 'admin'
             },
@@ -1169,13 +1179,16 @@ describe('Integration (E2E) — Automation Flows', () => {
 
         await sleep(1000);
 
-        // booking_create rule should fire, booking_confirm should NOT
-        const createTasks = await findAutoTasks(markerCreate);
-        assert.ok(createTasks.length >= 1, 'booking_create rule should have fired');
-        createTasks.forEach(t => cleanupTaskIds.push(t.id));
-
-        const confirmTasksBefore = await findAutoTasks(markerConfirm);
-        assert.equal(confirmTasksBefore.length, 0, 'booking_confirm rule should NOT fire yet');
+        // A preliminary booking must not trigger either rule.
+        async function readRuleTasks() {
+            const result = await authRequest('GET', '/api/tasks?type=auto_complete&date=' + date);
+            assert.equal(result.status, 200);
+            assert.ok(Array.isArray(result.data));
+            return marker => result.data.filter(task => task.title?.includes(marker));
+        }
+        const beforeConfirm = await readRuleTasks();
+        assert.equal(beforeConfirm(markerCreate).length, 0, 'booking_create must wait for confirmation');
+        assert.equal(beforeConfirm(markerConfirm).length, 0, 'booking_confirm rule should NOT fire yet');
 
         // Confirm the booking (preliminary → confirmed)
         const updateRes = await authRequest('PUT', `/api/bookings/${bookingId}`, {
@@ -1189,10 +1202,13 @@ describe('Integration (E2E) — Automation Flows', () => {
 
         await sleep(1500);
 
-        // Now booking_confirm should have fired
-        const confirmTasksAfter = await findAutoTasks(markerConfirm);
-        assert.ok(confirmTasksAfter.length >= 1, 'booking_confirm rule should have fired after confirmation');
-        confirmTasksAfter.forEach(t => cleanupTaskIds.push(t.id));
+        // Confirmation must trigger both rules exactly once.
+        const afterConfirm = await readRuleTasks();
+        const createTasks = afterConfirm(markerCreate);
+        const confirmTasksAfter = afterConfirm(markerConfirm);
+        [...createTasks, ...confirmTasksAfter].forEach(t => cleanupTaskIds.push(t.id));
+        assert.equal(createTasks.length, 1, 'booking_create must fire once at confirmation');
+        assert.equal(confirmTasksAfter.length, 1, 'booking_confirm must fire once at confirmation');
     });
 
     it('E2E: disabled rule (is_active=false) does not create tasks', async () => {

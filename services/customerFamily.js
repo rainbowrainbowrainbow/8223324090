@@ -33,6 +33,23 @@ function familyCardsSql(contextParam) {
               FROM customers c WHERE ${sameBusinessSql('c', contextParam)}) numbered`;
 }
 
+// Promotional calls only. An archived card can still carry the family's refusal.
+function familyCallOptOutsSql(contextParam) {
+    return `SELECT DISTINCT o.customer_id, ${familyPhoneSql('c')} AS family
+        FROM customer_call_optouts o JOIN customers c ON c.id = o.customer_id
+        WHERE o.business_context = ${contextParam} AND ${sameBusinessSql('c', contextParam)}`;
+}
+
+// Match by id or family, just like the birthday queue. Family keys for shared
+// and invalid numbers are card-specific, so they cannot match a phone here.
+function neverCallCustomerIdsSql(contextParam) {
+    return `WITH refusals AS MATERIALIZED (${familyCallOptOutsSql(contextParam)})
+        SELECT id FROM (${familyCardsSql(contextParam)}) cards
+        WHERE EXISTS (SELECT 1 FROM refusals)
+          AND (id IN (SELECT customer_id FROM refusals)
+               OR family IN (SELECT family FROM refusals WHERE family IS NOT NULL))`;
+}
+
 /** The family of one card: its key and card ids; null when the card is not in this business. */
 async function findFamily(query, { businessContext, customerId }) {
     const { rows } = await query.query(
@@ -47,4 +64,4 @@ async function findFamily(query, { businessContext, customerId }) {
     };
 }
 
-module.exports = { familyPhoneSql, familyCardsSql, sameBusinessSql, findFamily };
+module.exports = { familyPhoneSql, familyCardsSql, familyCallOptOutsSql, neverCallCustomerIdsSql, sameBusinessSql, findFamily };

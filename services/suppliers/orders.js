@@ -399,12 +399,15 @@ async function noteReceipt(client, list, { actor, received }) {
 
 /** The goods are already on the shelf: a price that cannot be written down, for example of an archived item, does not send them back. */
 async function takePrice(client, list, part, actor) {
-    const { rows: [item] } = await client.query('SELECT contractor_id, offer_id FROM procurement_items WHERE id = $1', [part.itemId]);
+    // The whole line counts, not the part that came: 60 pieces in two parts are still «від 50». So does the minimum that was met when it was ordered.
+    const { rows: [item] } = await client.query(
+        `SELECT i.contractor_id, i.offer_id, COALESCE(i.unit_price, i.estimated_price, 0) AS price, GREATEST(i.quantity, o.min_order_quantity) AS quantity
+           FROM procurement_items i LEFT JOIN supplier_offers o ON o.id = i.offer_id WHERE i.id = $1`, [part.itemId]);
     await client.query('SAVEPOINT invoice_price');
     try {
         const price = await offers.takeInvoicePrice(client, {
-            contractorId: item.contractor_id, offerId: item.offer_id, stockItemId: part.stockItemId, quantity: part.quantity + part.left, unit: part.unit,
-            invoicePrice: part.price, listId: list.id, actor
+            contractorId: item.contractor_id, offerId: item.offer_id, stockItemId: part.stockItemId, quantity: item.quantity, unit: part.unit,
+            invoicePrice: part.price, agreedPrice: item.price, orderedAt: list.ordered_at, listId: list.id, actor
         });
         await client.query('RELEASE SAVEPOINT invoice_price');
         return price;
@@ -433,7 +436,7 @@ function dearerParts(items, parts) {
     const found = new Map();
     for (const part of parts) {
         const item = items.find(row => row.id === part.item_id);
-        if (!item || Number(part.price) <= Number(Number(item.price).toFixed(2))) continue;
+        if (!item || Number(part.price) <= Number(money.twoDigits(item.price))) continue;
         const key = `${item.id}:${part.price}`;
         const same = found.get(key) || { name: item.name, unit: item.unit, quantity: 0, unitPrice: item.price, finalPrice: Number(part.price).toFixed(2) };
         found.set(key, { ...same, quantity: same.quantity + part.quantity });

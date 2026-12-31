@@ -1871,6 +1871,8 @@ async function receiveProcItem(itemId) {
     if (receiptRequests.has(key)) return;
     receiptRequests.add(key);
     try {
+        const doubt = arrived && window.ProcurementOrders.priceQuestion(item.id, paid.value.trim());
+        if (doubt && !await confirmModal(doubt, { type: 'warning', okText: 'Так, точно', cancelText: 'Виправити' })) return paid.focus();
         const payload = {
             receivedQty: remaining,
             expectedReceivedQuantity: received,

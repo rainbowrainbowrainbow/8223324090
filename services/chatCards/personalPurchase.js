@@ -99,5 +99,5 @@ async function viewDearer(db, user, card) {
 
 module.exports = {
     [APPROVAL]: { text: 'Закупівля чекає вашого погодження', collect: collectWaiting, isCurrent: stillWaiting, view: viewWaiting },
-    [DEARER]: { text: 'Закупівля вийшла дорожчою, ніж погодили', collect: collectDearer, view: viewDearer }
+    [DEARER]: { text: 'Ціна в накладній вища, ніж погодили', collect: collectDearer, view: viewDearer }
 };

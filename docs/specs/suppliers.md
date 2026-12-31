@@ -100,15 +100,17 @@ transaction; a second press changes nothing. Nothing here writes to a supplier o
 
 **Receipt.** In parts, with the price on the invoice, under an `operationId`: a repeated press or a lost answer counts once, another tab is told what is
 left. A line that has its item or supplier takes no other one (409 `other_item`, `other_supplier`). A dearer invoice is not blocked, it is shown: sums are
-counted from every part in the story, not from the last price. «Решти не буде» closes a line. When nothing more is expected, the need closes. A service has no stock row.
+counted from every part in the story, not from the last price. «Отримати все, що лишилось» takes the approved price. A price twice the approved one or
+half of it is asked about in the window («Точно?») before the goods are taken: a receipt cannot be taken back. «Решти не буде» closes a line. When nothing more is expected, the need closes. A service has no stock row.
 
 **The price on the invoice is the price of the supplier** (decided by the owner on 2026-12-31: `offers.takeInvoicePrice`). A receipt closes the current price
 and adds the next version with the source «Рахунок або накладна» and the number of the purchase; the other terms stay. Nobody types it a second time.
 
 - The same price only becomes fresh again, and a purchase that was made or approved with the earlier check loses nothing by it (`offers.confirmedBy`). Another
   price does stop the purchases that are not ordered yet, as every change of a price does.
-- An invoice has two digits after the point, so 24,13 confirms 24,125. A line typed by hand gives the supplier its first price for this item.
-- Not written down: a price that somebody has withdrawn, another unit than the price has («ящик» is not «шт»), a purchase by the old rules. The goods are taken all the same.
+- The whole line decides between «від 20» and «від 50», not the part that came. An invoice as agreed does not undo a price that the supplier has named since the order.
+- An invoice has two digits after the point, half a kopeck goes up here and in the field, so 24,13 confirms 24,125. A line typed by hand gives the supplier its first price for this item.
+- Not written down: a price that somebody has withdrawn (no other price of the supplier changes instead), fewer pieces than every price of the supplier asks for, another unit than the price has («ящик» is not «шт»), a purchase by the old rules. The goods are taken all the same.
 - 30 and 7 days stay. A new price may be entered on any day.
 
 **Who is told** (decided by the owner on 2026-12-31). Everybody who may approve and sees purchase prices gets a personal card in the own conversation «CRM»
@@ -116,7 +118,7 @@ and adds the next version with the source «Рахунок або накладн
 
 - a purchase waits for a decision: at once and at any hour when a person asks, 09:00–20:00 when an agent does. An own request of a person who may approve is told
   only when it is still open after half a minute. The card follows the purchase: decided by whom, taken back, out of time;
-- goods came dearer than was approved: once per purchase and day, with the difference and who took them. Nothing waits for an answer.
+- a price on an invoice is higher than the approved one, even when the whole purchase came cheaper: once per purchase and day, with the difference and who took them. Nothing waits for an answer.
 
 API: `POST /api/procurement/needs/:id/draft`, `GET /api/procurement/orders/:id`, `POST …/:id/request`, `…/decision`, `…/place`; the receipt, edits and
 cancelling go through the old `/api/procurement/:id` routes, which ask `services/suppliers/orders.js` first. The screen is `js/procurement-orders.js`.

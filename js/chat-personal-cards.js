@@ -193,7 +193,7 @@
         /** The invoice was higher than the approved price. Nothing waits for an answer: the goods are already taken. */
         purchase_dearer: function (card) {
             if (card.state !== 'open') return note('purchase_dearer', 'Ця закупівля вам недоступна.');
-            return shell('purchase_dearer', 'Закупівля вийшла дорожчою на ' + card.more, [card.title, card.supplier].filter(Boolean).map(esc).join(' · '), purchaseLines(card) +
+            return shell('purchase_dearer', 'Ціна в накладній вища, ніж погодили: на ' + card.more, [card.title, card.supplier].filter(Boolean).map(esc).join(' · '), purchaseLines(card) +
                 '<p class="chat-event-count">' + esc('Товар прийнято' + (card.receivedBy ? ': ' + card.receivedBy : '') + '.') + '</p>' +
                 purchaseLink(card, 'Відкрити закупівлю'));
         },

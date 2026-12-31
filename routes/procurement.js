@@ -16,6 +16,7 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
 const approval = require('../services/suppliers/approval');
 const { SupplierError, inTransaction, sendSupplierError } = require('../services/suppliers/errors');
 const { userActor } = require('../services/suppliers/journal');
+const money = require('../services/suppliers/money');
 const orders = require('../services/suppliers/orders');
 const { assertParkNumbers, ofPark, stockNotFound } = require('../services/suppliers/parkWarehouse');
 const { departmentOf } = require('../services/suppliers/policy');
@@ -29,7 +30,9 @@ const {
 
 // RBAC: Procurement — management + admin only
 router.use(requireLegacyBusinessSurface('contractors_procurement'));
-router.use(allowAccountantPageRead('/warehouse', requireAction('warehouse.procurement.manage')));
+router.use(requireAction('warehouse.procurement.manage'));
+// An accountant whose page «Склад» is closed does not read it here either.
+router.use(allowAccountantPageRead('/warehouse', (_req, _res, next) => next()));
 const requireProcurementRevenue = requireAction('warehouse.procurement.prices');
 router.use((req, res, next) => installRevenueResponseShaper(
     req,
@@ -1154,9 +1157,11 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
     if (receivedQty > Number(item.quantity) - received) {
         throw httpError(409, 'Кількість перевищує неотриманий залишок позиції.');
     }
+    // Without a price of its own a part costs what was approved, whatever an earlier part has cost.
+    const agreedPrice = money.twoDigits(item.unit_price ?? item.estimated_price ?? 0);
     const priorPrice = received > 0 ? item.final_price : null;
     const finalPrice = procurementNumber(body.finalPrice === undefined
-        ? priorPrice ?? item.actual_price ?? (item.unit_price === null ? item.estimated_price ?? 0 : Number(item.unit_price).toFixed(2)) : body.finalPrice,
+        ? item.requires_approval ? agreedPrice : priorPrice ?? item.actual_price ?? agreedPrice : body.finalPrice,
     'finalPrice', { decimal: true });
 
     // Without a place in the purchase the goods go where this item already lies, not to a second row of it in the office.

@@ -2,7 +2,7 @@
 
 Owner request: 2026-12-29, package 4 «Постачальники». Prototype and rules: `/mnt/project-files/paketi-20261230/04-suppliers/`.
 Goal: it is visible who sells what and for how much, offers are easy to compare, and no order goes out without the
-approval of a responsible person. Branch `claude/suppliers`, migrations 558–563.
+approval of a responsible person. Branch `claude/agents-suppliers-2`, migrations 558–561.
 
 ## One list of companies
 
@@ -38,7 +38,7 @@ Rules of saving:
 5. A card with purchases, prices, work, ratings or a verdict is not deleted (409 `supplier_has_history`): it goes to the archive. Editing on
    the settings page does not bring it back.
 6. A responsible person is an active account that works in Park now. When the person leaves, the card says so.
-7. Sums (`minOrderAmount`, `lastPrice`, totals) are absent for people without `view_revenue`; the form then does not send them.
+7. Sums (`minOrderAmount`, `lastPrice`, totals) are absent for people without `warehouse.procurement.prices`; the form then does not send them.
 
 ## Stage 3. Prices, needs, comparison
 
@@ -102,6 +102,22 @@ transaction; a second press changes nothing. Nothing here writes to a supplier o
 left. A line that has its item or supplier takes no other one (409 `other_item`, `other_supplier`). A dearer invoice is not blocked, it is shown: sums are
 counted from every part in the story, not from the last price. «Решти не буде» closes a line. When nothing more is expected, the need closes. A service has no stock row.
 
+**The price on the invoice is the price of the supplier** (decided by the owner on 2026-12-31: `offers.takeInvoicePrice`). A receipt closes the current price
+and adds the next version with the source «Рахунок або накладна» and the number of the purchase; the other terms stay. Nobody types it a second time.
+
+- The same price only becomes fresh again, and a purchase that was made or approved with the earlier check loses nothing by it (`offers.confirmedBy`). Another
+  price does stop the purchases that are not ordered yet, as every change of a price does.
+- An invoice has two digits after the point, so 24,13 confirms 24,125. A line typed by hand gives the supplier its first price for this item.
+- Not written down: a price that somebody has withdrawn, another unit than the price has («ящик» is not «шт»), a purchase by the old rules. The goods are taken all the same.
+- 30 and 7 days stay. A new price may be entered on any day.
+
+**Who is told** (decided by the owner on 2026-12-31). Everybody who may approve and sees purchase prices gets a personal card in the own conversation «CRM»
+(`services/chatCards/personalPurchase.js`, `docs/specs/crm-personal-chat.md`):
+
+- a purchase waits for a decision: at once and at any hour when a person asks, 09:00–20:00 when an agent does. An own request of a person who may approve is told
+  only when it is still open after half a minute. The card follows the purchase: decided by whom, taken back, out of time;
+- goods came dearer than was approved: once per purchase and day, with the difference and who took them. Nothing waits for an answer.
+
 API: `POST /api/procurement/needs/:id/draft`, `GET /api/procurement/orders/:id`, `POST …/:id/request`, `…/decision`, `…/place`; the receipt, edits and
 cancelling go through the old `/api/procurement/:id` routes, which ask `services/suppliers/orders.js` first. The screen is `js/procurement-orders.js`.
 
@@ -125,16 +141,17 @@ poll) → `/warehouse#needs/message-<id>` → the form of a need, filled in.
 | | See the directory and needs | Edit cards, open needs | See and add prices, compare | Verify, approve |
 |---|---|---|---|---|
 | creator, director | yes | yes | yes | yes |
-| vice director, senior manager, manager, accountant | yes | yes | yes | no |
-| admin | yes | yes | no | no |
-| reception, animators, cooks and other roles | no | no | no | no |
+| admin, accountant, art director, vice director | yes | yes | yes | no |
+| managers, reception, animators, cooks and other roles | no | no | no | no |
 
 The state of a need under its chat message is seen by everybody who reads that chat.
-`warehouse.procurement.manage` and the page `/warehouse` are as before. The accountant already held this right; it is not changed here.
+Decided by the owner: `docs/access-decisions/ACCESS-2026-12-31-procurement-roles.md`. Who buys (`warehouse.procurement.manage`), who sees what it costs
+(`warehouse.procurement.prices`) and who approves (`warehouse.procurement.approve`) are three rights; none of them opens a sum in another section. Managers have
+the page «Склад» without the two tabs, the art director and the accountant only read the list of stock.
 
 ## Tests
 
 - `npm run test:integration:suppliers` (disposable PostgreSQL); `npm run test:browser:suppliers` and `npm run test:browser:procurement` (real app
   and clicks, 320–1440, both themes); `tests/suppliers-page.test.js`, `tests/suppliers-compare.test.js`, `tests/procurement-needs-page.test.js`,
-  `tests/procurement-orders-page.test.js`, `tests/supplier-chat.test.js`. The whole way of the slippers by clicks, from the chat to the shelf:
+  `tests/procurement-orders-page.test.js`, `tests/supplier-chat.test.js`, `tests/procurement-access.test.js`. The whole way of the slippers by clicks, from the chat to the shelf:
   `npm run test:browser:supplier-chat`.

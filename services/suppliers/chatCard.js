@@ -59,7 +59,7 @@ function announceSoon({ needId = null, listId = null }) {
         .catch(error => log.warn(`Need card refresh failed: ${error.message}`));
 }
 
-/** Router guard of /api/procurement: whatever was saved about a need or a purchase reaches its messages at once. */
+/** Router guard of /api/procurement: whatever was saved about a need or a purchase reaches its messages, and those who approve, at once. */
 function announceSaved(req, res, next) {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
         const [, first, second] = /^\/([^/]+)(?:\/(\d+))?/.exec(req.path) || [];
@@ -67,10 +67,13 @@ function announceSaved(req, res, next) {
             if (res.statusCode >= 300) return;
             const needId = Number(first === 'needs' ? second || res.locals.needId : 0);
             const listId = Number(first === 'orders' ? second : first);
-            if (needId || listId) announceSoon({ needId: needId || null, listId: listId || null });
+            if (!needId && !listId) return;
+            const changed = { needId: needId || null, listId: listId || null };
+            announceSoon(changed);
+            require('./notices').announceSoon(changed);
         });
     }
     next();
 }
 
-module.exports = { announceSaved, announceSoon, attach, lineOf, view };
+module.exports = { announceSaved, announceSoon, attach, lineOf, view, worksWithPurchases };

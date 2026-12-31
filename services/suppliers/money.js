@@ -37,4 +37,11 @@ const kopecks = value => units(value, 2);
 /** 126000n → «1260.00», the same form as NUMERIC(14,2). */
 const text = value => `${value / 100n}.${String(value % 100n).padStart(2, '0')}`;
 
-module.exports = { kopecks, lineAmount, perPiece, percentOf, text };
+/** «2 400 ₴», «90,90 ₴»: a decimal text for people, in the same words as money() on the page of purchases. */
+function words(value) {
+    const [whole, part = ''] = String(value).split('.');
+    const cents = part.replace(/0+$/, '');
+    return whole.replace(/\B(?=(\d{3})+$)/g, '\u00a0') + (cents ? ',' + cents.padEnd(2, '0') : '') + '\u00a0₴';
+}
+
+module.exports = { kopecks, lineAmount, perPiece, percentOf, text, words };

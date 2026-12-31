@@ -165,12 +165,14 @@
 
     /** Goes to the shelf: a line made from an offer or tied to a stock item. A line typed by hand first needs one. */
     const isStock = row => Boolean(row.stockItemId || row.offerId || row.received);
+    const isComing = (item, can) => COMING.includes(item.state) && can.canSeePrices && !item.service;
+    const mayTake = (row, item, can) => isComing(item, can) && isStock(row) && row.quantity > row.received;
 
     function lineHtml(row, item, can) {
         const { esc, amount, money } = page();
         const left = row.quantity - row.received;
         const known = isStock(row);
-        const coming = COMING.includes(item.state) && can.canSeePrices && !item.service;
+        const coming = isComing(item, can);
         const about = [
             amount(row.quantity, row.unit) + (can.canSeePrices && Number(row.unitPrice) ? ` × ${money(row.unitPrice)} = ${money(row.amount)}` : ''), row.supplierName,
             isOpen(item.state) || item.service ? '' : known ? `отримано ${row.received} з ${row.quantity}` : row.isPurchased ? 'куплено' : ''
@@ -180,12 +182,12 @@
             ${change ? `<div class="sup-actions">${button('Змінити', 'data-line-edit')}${row.offerId ? '' : button('Прибрати', 'data-line-remove')}</div>
                 <form class="po-form" data-line-form hidden>${number(`po-quantity-${row.id}`, 'Скільки', row.quantity, 10)}${row.offerId ? '' : number(`po-price-${row.id}`, 'Ціна, ₴ (цілі гривні)', Math.round(Number(row.unitPrice)), 10)}
                     <button type="submit" class="btn-page-primary">Зберегти</button>${['waiting', 'approved'].includes(item.state) ? '<p class="sup-sub">Після зміни погодження доведеться просити ще раз.</p>' : ''}</form>` : ''}
-            ${coming && known && left > 0 ? `<form class="po-form" data-line-receive>${number(`proc-receive-${row.id}`, 'Скільки приїхало', left, 10)}${number(`proc-final-${row.id}`, 'Ціна за накладною, ₴', typed(row.unitPrice), 13)}
+            ${mayTake(row, item, can) ? `<form class="po-form" data-line-receive>${number(`proc-receive-${row.id}`, 'Скільки приїхало', left, 10)}${number(`proc-final-${row.id}`, 'Ціна за накладною, ₴', typed(row.unitPrice), 13)}
                 <button type="submit" class="btn-page-primary">Прийняти на склад</button>${row.received ? button('Решти не буде', 'data-line-rest') : ''}</form>` : ''}
             ${coming && !known && !row.isPurchased ? `<div class="sup-actions">${button('Обрати товар на складі', 'data-line-stock')}${button('Куплено, на склад не ставимо', 'data-line-bought')}</div>` : ''}</li>`;
     }
 
-    const linesHtml = (item, can) => (item.lines.length ? `<ul class="po-lines">${item.lines.map(row => lineHtml(row, item, can)).join('')}</ul>${isOpen(item.state) ? button('+ Ще позиція', 'data-line-add') : ''}` : '<p class="sup-empty">Позицій ще немає. Додайте, що саме купуємо.</p>');
+    const linesHtml = (item, can) => (item.lines.length ? `${item.lines.some(row => mayTake(row, item, can)) ? '<p class="sup-sub">Впишіть ціну з накладної: CRM запише її як нову ціну постачальника.</p>' : ''}<ul class="po-lines">${item.lines.map(row => lineHtml(row, item, can)).join('')}</ul>${isOpen(item.state) ? button('+ Ще позиція', 'data-line-add') : ''}` : '<p class="sup-empty">Позицій ще немає. Додайте, що саме купуємо.</p>');
 
     // ---------- The next step ----------
 
@@ -385,7 +387,7 @@
     function completeQuestion() {
         if (!order) return null;
         return order.service ? { text: 'Роботу виконано повністю?', okText: 'Так, виконано', done: 'Роботу прийнято' }
-            : { text: 'Прийняти на склад усе, що лишилось, за погодженою ціною? Якщо приїхала лише частина, вкажіть кількість біля позиції.', okText: 'Прийняти все', done: 'Усе отримано' };
+            : { text: 'Прийняти на склад усе, що лишилось, за погодженою ціною? Якщо приїхала лише частина або в накладній інша ціна, впишіть це біля позиції.', okText: 'Прийняти все', done: 'Усе отримано' };
     }
 
     function onClick(event) {

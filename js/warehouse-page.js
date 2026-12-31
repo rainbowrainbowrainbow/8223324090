@@ -1543,8 +1543,8 @@ function renderProcLists() {
 
     container.innerHTML = procLists.map(list => {
         const progress = list.itemCount > 0 ? Math.round((list.purchasedCount / list.itemCount) * 100) : 0;
-        const totalFmt = canViewProcurementRevenue() && list.totalEstimated > 0
-            ? `<span class="proc-card-total">${list.totalEstimated.toLocaleString('uk-UA')} ₴</span>` : '';
+        const totalFmt = canViewProcurementRevenue() && Number(list.totalPrice) > 0
+            ? `<span class="proc-card-total">${escapeHtml(window.Suppliers.money(list.totalPrice))}</span>` : '';
 
         const badge = window.ProcurementOrders.badge(list);
         return `<div class="proc-card" onclick="openProcDetail(${list.id})">
@@ -1660,8 +1660,7 @@ async function openProcDetail(listId) {
     document.getElementById('procDetailMeta').innerHTML = data.requiresApproval ? `${data.departmentLabel} ${statusBadge}` :
         `${data.departmentLabel} ${statusBadge} ${data.plannedDate ? `· 📅 ${data.plannedDate}` : ''} ${data.assignedName ? `· 👤 ${escapeHtml(data.assignedName)}` : ''} ${data.targetLocationName ? `· 🏬 ${escapeHtml(data.targetLocationName)}` : ''} ${data.contractorName ? `· 🤝 ${escapeHtml(data.contractorName)}` : ''}`;
     if (canViewProcurementRevenue() && data.totalActual != null && !data.requiresApproval) {
-        const actual = Number(data.totalActual).toLocaleString('uk-UA');
-        document.getElementById('procDetailMeta').append(` · Фактично ${actual} ₴`);
+        document.getElementById('procDetailMeta').append(` · Фактично ${window.Suppliers.money(data.totalActual)}`);
     }
     const substitution = renderProcurementSubstitution(data.substitution);
     if (substitution) document.getElementById('procDetailMeta').insertAdjacentHTML('beforeend', `<div>${substitution}</div>`);
@@ -1694,7 +1693,7 @@ function renderProcDetailItems(items) {
         const linked = item.warehouseStockId != null || item.stockId != null || received > 0;
         const manual = !linked && (item.triggerSource || 'manual') === 'manual';
         const priceFmt = canViewProcurementRevenue() && item.estimatedPrice > 0
-            ? `<span class="proc-item-price">${(item.quantity * item.estimatedPrice).toLocaleString('uk-UA')} ₴</span>` : '';
+            ? `<span class="proc-item-price">${escapeHtml(window.Suppliers.money((item.quantity * item.estimatedPrice).toFixed(2)))}</span>` : '';
         const pending = linked && received < Number(item.quantity);
         const nameClass = item.isPurchased && !pending ? 'proc-item-purchased' : '';
 
@@ -1894,7 +1893,8 @@ async function receiveProcItem(itemId) {
         if (result?.success) pendingReceipts.delete(key);
         if (currentProcListId !== listId || context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
         if (result?.success) {
-            showNotification('Позицію оприбутковано на склад', 'success');
+            const price = result.supplierPrice?.unitPrice;
+            showNotification('Позицію оприбутковано на склад' + (price ? `. Нова ціна постачальника: ${window.Suppliers.money(price)}` : ''), 'success');
             void loadProcLists();
             await Promise.all([openProcDetail(listId), loadStock(), loadHistory()]);
         } else {

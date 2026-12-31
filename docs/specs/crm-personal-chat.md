@@ -46,6 +46,12 @@ more than an hour late is not sent.
 - Date, time, room and program by the rights of the reader, and «Відкрити бронювання». No sum, no client.
 - Cancelled, finished and QA events are skipped.
 
+## Purchases — no switch
+
+For everybody who approves purchases (`docs/specs/suppliers.md`, «Who is told»). «Закупівля чекає вашого погодження»: what, from whom, for how much, who asks and
+until when, with a link to the purchase; it is decided there, where all terms are seen. «Закупівля вийшла дорожчою, ніж погодили»: the difference, line by
+line. The right is asked when the card is read: whoever has lost it sees no name and no sum.
+
 ## Not done
 
 Banners and pinned announcements, a dashboard block, a settings screen (two switches are next to the event cards in

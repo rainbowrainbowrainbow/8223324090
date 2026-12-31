@@ -8,11 +8,12 @@ const STOCK_LINE = '(warehouse_stock_id IS NOT NULL OR stock_id IS NOT NULL OR C
 const PENDING_RECEIPT = `(${STOCK_LINE} AND COALESCE(received_quantity, 0) < quantity)`;
 
 // Every part of a purchase with an approval has its own price in the story; a line keeps only the last one. The older purchases have no story.
-const PARTS = `SELECT j.id, (part->>'itemId')::int AS item_id, (part->>'quantity')::int AS quantity, part->>'price' AS price
+const PARTS = `SELECT j.id, (part->>'itemId')::int AS item_id, (part->>'quantity')::int AS quantity, part->>'price' AS price,
+        to_char(j.created_at AT TIME ZONE 'Europe/Kyiv', 'YYYY-MM-DD') AS day, j.actor_user_id
     FROM procurement_journal j CROSS JOIN LATERAL jsonb_array_elements(j.details->'lines') part
    WHERE j.procurement_list_id = $1 AND j.event = 'order.received'`;
 
-/** What has arrived so far, part by part: [{ item_id, quantity, price }] */
+/** What has arrived so far, part by part: [{ item_id, quantity, price, day, actor_user_id }] */
 const receivedParts = async (db, listId) => (await db.query(PARTS + ' ORDER BY j.id', [listId])).rows;
 
 async function recalcTotals(listId, client, { settle = false } = {}) {

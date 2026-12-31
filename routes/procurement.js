@@ -331,7 +331,8 @@ router.get('/', async (req, res) => {
                 pl.updated_at DESC
         `, params);
 
-        res.json({ lists: result.rows.map(mapListRow) });
+        const totals = await orders.totalsOf(pool, result.rows.map(row => row.id));
+        res.json({ lists: result.rows.map(row => ({ ...mapListRow(row), totalPrice: totals.get(row.id) || null })) });
     } catch (err) {
         log.error('GET / error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -721,13 +722,13 @@ router.post('/:id/items/:itemId/receive', requireProcurementRevenue, requireProc
             }
         }
         const list = await orders.lockPurchase(client, id);
-        orders.assertMayReceive(list);
+        await orders.beginReceipt(client, list);
         const actor = userActor(req.user);
-        const result = await receiveProcurementItem(client, id, itemId, body, req.user.username);
-        await orders.noteReceipt(client, list, { actor, received: [receiptLine(result)] });
+        const { orderedStockId, ...result } = await receiveProcurementItem(client, id, itemId, body, req.user.username);
+        const [newPrice = null] = await orders.noteReceipt(client, list, { actor, received: [receiptLine(result, orderedStockId)] });
         await recalcTotals(id, client, { settle: true });
         await orders.afterReceipt(client, id, { actor });
-        const response = { success: true, ...result };
+        const response = { success: true, ...result, supplierPrice: newPrice };
         if (claim && !await storeHermesIdempotencyResponse({
             ...claim, responseStatus: 200, responseBody: response
         })) throw new Error('Receipt confirmation could not be saved');
@@ -754,7 +755,7 @@ router.post('/:id/complete', requireProcurementRevenue, async (req, res) => {
             await client.query('COMMIT');
             return res.json({ success: true, restockedCount: 0 });
         }
-        orders.assertMayReceive(list);
+        await orders.beginReceipt(client, list);
 
         // A manual purchase without a stock link counts towards the purchase total only.
         await client.query(
@@ -774,7 +775,8 @@ router.post('/:id/complete', requireProcurementRevenue, async (req, res) => {
         for (const item of items.rows) {
             const remaining = Number(item.quantity) - Number(item.received_quantity ?? 0);
             if (remaining > 0 && (item.pending_receipt || !item.is_purchased)) {
-                received.push(receiptLine(await receiveProcurementItem(client, id, item.id, { receivedQty: remaining }, req.user.username)));
+                const { orderedStockId, ...result } = await receiveProcurementItem(client, id, item.id, { receivedQty: remaining }, req.user.username);
+                received.push(receiptLine(result, orderedStockId));
                 restockedCount++;
             }
         }
@@ -1251,13 +1253,15 @@ async function receiveProcurementItem(client, listId, itemId, body = {}, usernam
         item: mapItemRow(updatedItem.rows[0]),
         stock: updatedStock.rows[0],
         receivedQuantity: receivedQty,
-        targetLocationId: locationId
+        targetLocationId: locationId,
+        // The goods may land on another shelf, under another number; the price belongs to the item that was ordered.
+        orderedStockId: selectedExistingStock ? stock.id : item.warehouse_stock_id || item.stock_id || stock.id
     };
 }
 
 /** One line for the story of the purchase: what has arrived and for how much. */
-function receiptLine({ item, receivedQuantity }) {
-    return { itemId: item.id, name: item.name, quantity: receivedQuantity, unit: item.unit, price: item.finalPrice, left: Number(item.quantity) - item.receivedQuantity };
+function receiptLine({ item, receivedQuantity }, stockItemId) {
+    return { itemId: item.id, stockItemId, name: item.name, quantity: receivedQuantity, unit: item.unit, price: item.finalPrice, left: Number(item.quantity) - item.receivedQuantity };
 }
 
 module.exports = router;

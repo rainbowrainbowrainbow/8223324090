@@ -14,7 +14,7 @@ const { ofPark, stockNotFound } = require('./parkWarehouse');
 const { CATEGORIES } = require('./policy');
 
 const SOURCES = Object.freeze({
-    price_list: 'Прайс', website: 'Сайт', call: 'Дзвінок', chat: 'Переписка', invoice: 'Рахунок', agent_search: 'Пошук агента', other: 'Інше'
+    price_list: 'Прайс', website: 'Сайт', call: 'Дзвінок', chat: 'Переписка', invoice: 'Рахунок або накладна', agent_search: 'Пошук агента', other: 'Інше'
 });
 const CURRENCIES = ['UAH', 'EUR', 'USD'];
 const day = column => `to_char(${column}, 'YYYY-MM-DD')`;
@@ -163,6 +163,67 @@ async function addOffer(client, { contractorId, body = {}, actor }) {
     return { id: Number(added.id), repeated: false };
 }
 
+/** The last version of a price, whatever became of it. `offerId` may be any of its versions. */
+async function lastVersion(db, offerId) {
+    const { rows: [last] } = await db.query(
+        `WITH RECURSIVE newer AS (
+            SELECT id FROM supplier_offers WHERE id = $1
+            UNION SELECT n.id FROM supplier_offers n JOIN newer ON n.previous_offer_id = newer.id
+         )
+         SELECT ${SELECT} ${FROM} WHERE o.id = (SELECT MAX(id) FROM newer)`, [offerId]);
+    return last || null;
+}
+
+// What the sum of an order depends on. The day of the check, its source and the stock of the supplier change nothing in it.
+const TERMS = ['unitPrice', 'currency', 'packSize', 'minOrderQuantity', 'deliveryPrice', 'commissionPercent', 'extraAmount', 'taxPercent'];
+
+/** The current version that only confirms the same terms on a later day, or null. A purchase made with the older one loses nothing by it. */
+async function confirmedBy(db, offer) {
+    if (offer.closedReason !== 'replaced') return null;
+    const last = shapeOffer(await lastVersion(db, offer.id));
+    return !last.closedAt && TERMS.every(term => last[term] === offer[term]) ? last : null;
+}
+
+/** The current price of a supplier for this thing in this quantity: of «від 20» and «від 50» an order of 30 has the first. */
+async function currentOffer(db, { contractorId, stockItemId, quantity }) {
+    const { rows: [offer] } = await db.query(
+        `SELECT ${SELECT} ${FROM} WHERE o.contractor_id = $1 AND o.business_context = $2 AND o.warehouse_stock_id = $3 AND o.closed_at IS NULL
+          ORDER BY o.min_order_quantity <= $4 DESC, CASE WHEN o.min_order_quantity <= $4 THEN -o.min_order_quantity ELSE o.min_order_quantity END, o.id DESC LIMIT 1`,
+        [contractorId, DEFAULT_BUSINESS_CONTEXT, stockItemId, quantity]);
+    return offer || null;
+}
+
+const twoDigits = value => Number(value).toFixed(2);
+
+/**
+ * The price on the invoice is the price of this supplier from today on; nobody has to type it twice. An invoice has two digits after the
+ * point, so a more exact price that rounds to the same stays, only its day becomes newer. The caller holds the contractor row.
+ * → { unitPrice, previousPrice } when the price is another one, otherwise null
+ */
+async function takeInvoicePrice(client, { contractorId, offerId, stockItemId, quantity, unit, invoicePrice, listId, actor }) {
+    if (!contractorId || !(Number(invoicePrice) > 0)) return null;
+    const last = offerId ? await lastVersion(client, offerId) : null;
+    const current = last && !last.closed_at ? last : await currentOffer(client, { contractorId, stockItemId, quantity });
+    // «Більше не продають» is a decision of a person: goods that were still on the way do not bring the price back.
+    if (!current && (last || !stockItemId)) return null;
+    const stock = await loadStock(client, current ? current.warehouse_stock_id : stockItemId);
+    // A price per box is not a price per piece.
+    if ((stock?.unit || current.unit) !== unit) return null;
+    const today = getKyivDateStr();
+    const same = current?.currency === 'UAH' && twoDigits(current.unit_price) === twoDigits(invoicePrice);
+    if (same && (current.checked_on === today || (current.valid_until && current.valid_until >= today))) return null;
+    await addOffer(client, {
+        contractorId, actor, body: {
+            ...(current ? shapeOffer(current) : { stockItemId }), previousOfferId: current?.id,
+            // Sums in another currency say nothing about hryvnias.
+            ...(current && current.currency !== 'UAH' ? { deliveryPrice: null, extraAmount: '0' } : {}),
+            unitPrice: same ? current.unit_price : twoDigits(invoicePrice), currency: 'UAH', availableQuantity: null, checkedOn: today, validUntil: null,
+            sourceKind: 'invoice', sourceUrl: null, sourceNote: `Закупівля №${listId}`
+        }
+    });
+    return same ? null : { unitPrice: twoDigits(invoicePrice), previousPrice: current?.unit_price || null };
+}
+
 /** «Більше не продають»: the price stays in the history and leaves the comparison. */
 async function withdrawOffer(client, { contractorId, offerId, actor }) {
     const offer = await loadOffer(client, contractorId, offerId, { lock: true });
@@ -197,4 +258,4 @@ async function offerHistory(db, contractorId, offerId) {
     return rows.map(row => shapeOffer(row, today));
 }
 
-module.exports = { SELECT, FROM, SOURCES, addOffer, listOffers, loadOffer, offerHistory, shapeOffer, withdrawOffer };
+module.exports = { SELECT, FROM, SOURCES, addOffer, confirmedBy, listOffers, loadOffer, offerHistory, shapeOffer, takeInvoicePrice, withdrawOffer };

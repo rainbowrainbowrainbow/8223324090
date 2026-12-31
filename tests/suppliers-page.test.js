@@ -10,6 +10,7 @@ const { JSDOM } = require('jsdom');
 
 const Suppliers = require('../js/suppliers-page');
 const { BOSS, EVIL, NOBODY, assertNoMarkup, openPage, supplier } = require('./helpers/suppliers-page');
+const { words } = require('../services/suppliers/money');
 
 test('exact prices, days and numbers read the Ukrainian way', () => {
     const plain = text => text.replace(/\u00a0/g, ' ');
@@ -18,6 +19,7 @@ test('exact prices, days and numbers read the Ukrainian way', () => {
     assert.equal(plain(Suppliers.money('0.5400', 'EUR')), '0,54 €');
     assert.equal(plain(Suppliers.money('0.1250')), '0,125 ₴', 'a part of a kopeck is not rounded away');
     assert.equal(Suppliers.money(null), '');
+    for (const sum of ['2400.00', '90.90', '0.1250', '1234567.5', '7']) assert.equal(words(sum), Suppliers.money(sum), 'the server writes a sum with the same words');
     const now = new Date('2031-05-12T09:00:00Z');
     assert.equal(Suppliers.dayText('2031-05-15', now), '15 травня');
     assert.equal(Suppliers.dayText('2030-05-15', now), '15 травня 2030');

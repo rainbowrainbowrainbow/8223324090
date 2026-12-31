@@ -6,6 +6,7 @@
  * which screen changed them. Nothing here writes to a supplier or pays: «Замовлено» is a mark of a person who has ordered.
  * Spec: docs/specs/suppliers.md, stage 4
  */
+const { createLogger } = require('../../utils/logger');
 const { getKyivDateStr } = require('../booking');
 const approval = require('./approval');
 const compare = require('./compare');
@@ -19,6 +20,8 @@ const { ofPark } = require('./parkWarehouse');
 const { departmentOf } = require('./policy');
 const { STATES, stateOf } = require('./purchaseState');
 const { recalcTotals, receivedParts } = require('./purchaseTotals');
+
+const log = createLogger('PurchaseOrders');
 
 // ---------- The purchase with everything that decides about it ----------
 
@@ -55,6 +58,17 @@ function priceOf(items, offer) {
         tax: money.percentOf(goods, offer?.taxPercent ?? '0'), extra: money.kopecks(offer?.extraAmount ?? '0')
     };
     return { ...parts, total: Object.values(parts).reduce((sum, part) => sum + part, 0n) };
+}
+
+/** The full price of each of these purchases, as in its window: Map(number → «2520.00»). */
+async function totalsOf(db, listIds) {
+    const { rows } = await db.query(
+        `SELECT pi.list_id, pi.quantity, COALESCE(pi.unit_price, pi.estimated_price) AS price, pi.offer_id, so.delivery_price AS "deliveryPrice",
+                so.commission_percent AS "commissionPercent", so.tax_percent AS "taxPercent", so.extra_amount AS "extraAmount"
+           FROM procurement_items pi LEFT JOIN supplier_offers so ON so.id = pi.offer_id WHERE pi.list_id = ANY($1::int[]) ORDER BY pi.id`, [listIds]);
+    const purchases = new Map();
+    for (const row of rows) purchases.set(row.list_id, [...purchases.get(row.list_id) || [], row]);
+    return new Map([...purchases].map(([id, items]) => [id, money.text(priceOf(items, items.find(item => item.offer_id !== null)).total)]));
 }
 
 async function loadPurchase(db, listId) {
@@ -101,9 +115,13 @@ async function otherPurchases(db, purchase) {
     return rows;
 }
 
+/** The price of the purchase with its latest check: the same terms confirmed on a later day, for example by an invoice, are not another price. */
+const priceNow = async (db, { offer }) => (offer && await offers.confirmedBy(db, offer)) || offer;
+
 /** `hard`: not until it is fixed. The others a person may accept, with a written reason. */
 async function problemsOf(db, purchase, today = getKyivDateStr()) {
-    const { list, items, need, offer, line, suppliers, price } = purchase;
+    const { list, items, need, line, suppliers, price } = purchase;
+    const offer = await priceNow(db, purchase);
     const found = new Map();
     const add = (code, hard, text) => { if (!found.has(code)) found.set(code, { code, hard, text }); };
     if (!items.length) add('empty', true, 'Додайте, що саме купуємо');
@@ -243,7 +261,7 @@ async function withdraw(client, listId, why) {
 const titleOf = ({ list, items, suppliers, price }) => {
     const [first] = items;
     const what = items.length === 1 ? `${first.name}, ${first.quantity} ${first.unit}` : `${list.title}: позицій ${items.length}`;
-    return `Замовити: ${what}${list.contractor_id ? `, ${suppliers.get(list.contractor_id)?.name}` : ''}, ${money.text(price.total).replace('.', ',')} ₴`;
+    return `Замовити: ${what}${list.contractor_id ? `, ${suppliers.get(list.contractor_id)?.name}` : ''}, ${money.words(money.text(price.total))}`;
 };
 
 /** «Надіслати на погодження». `factsHash` is what the person has on the screen. → whether it is a new request */
@@ -264,7 +282,7 @@ async function requestApproval(client, { listId, body = {}, actor }) {
         throw new SupplierError(409, 'already_rejected', 'Саме такі умови вже відхилили. Змініть їх або поясніть, чому просите ще раз.');
     }
     const asked = await approval.request(client, {
-        listId: purchase.list.id, title: titleOf(purchase), facts: purchase.facts, actor, validUntil: purchase.offer?.freshUntil || null
+        listId: purchase.list.id, title: titleOf(purchase), facts: purchase.facts, actor, validUntil: (await priceNow(client, purchase))?.freshUntil || null
     });
     if (asked.duplicate) return false;
     await client.query("UPDATE procurement_lists SET status = 'draft', updated_at = NOW() WHERE id = $1 AND status = 'approved'", [purchase.list.id]);
@@ -325,10 +343,12 @@ function assertLive(list) {
     if (list.status === 'delivered') throw new SupplierError(409, 'purchase_delivered', 'Цю закупівлю вже отримано, змінити чи скасувати її не можна. Щоб докупити, створіть нову.');
 }
 
-/** Goods are taken only by an order that somebody has allowed. */
-function assertMayReceive(list) {
+/** Goods are taken only by an order that somebody has allowed. The suppliers are locked before the shelves, as when a price is saved in a card. */
+async function beginReceipt(client, list) {
     assertLive(list);
     if (list.requires_approval && !list.ordered_at) throw approvalRequired();
+    await client.query(
+        `SELECT id FROM contractors WHERE id = $2 OR id IN (SELECT contractor_id FROM procurement_items WHERE list_id = $1) ORDER BY id FOR UPDATE`, [list.id, list.contractor_id]);
 }
 
 /** `spends`: marks a line as bought or paid. `material`: changes what was approved, except a smaller quantity. */
@@ -361,11 +381,38 @@ async function afterCancel(client, listId, actor) {
     await journal.record(client, 'order.cancelled', { actor, listId, needId: need?.id, details: { wasOrdered: Boolean(list.ordered_at) } });
 }
 
-/** The story of a receipt with the price of every part. Before `recalcTotals`, which counts the sums from it. */
+/**
+ * The story of a receipt with the price of every part, and the prices of the invoice for the cards of the suppliers. Before `recalcTotals`,
+ * which counts the sums from the story. → the prices that are new for a supplier
+ */
 async function noteReceipt(client, list, { actor, received }) {
-    if (!list.requires_approval || !received.length) return;
+    if (!list.requires_approval || !received.length) return [];
     const { rows: [need] } = await client.query(NEED, [list.id]);
     await journal.record(client, 'order.received', { actor, listId: list.id, needId: need?.id, details: { lines: received } });
+    const found = [];
+    for (const part of received) {
+        const price = await takePrice(client, list, part, actor);
+        if (price) found.push({ name: part.name, ...price });
+    }
+    return found;
+}
+
+/** The goods are already on the shelf: a price that cannot be written down, for example of an archived item, does not send them back. */
+async function takePrice(client, list, part, actor) {
+    const { rows: [item] } = await client.query('SELECT contractor_id, offer_id FROM procurement_items WHERE id = $1', [part.itemId]);
+    await client.query('SAVEPOINT invoice_price');
+    try {
+        const price = await offers.takeInvoicePrice(client, {
+            contractorId: item.contractor_id, offerId: item.offer_id, stockItemId: part.stockItemId, quantity: part.quantity + part.left, unit: part.unit,
+            invoicePrice: part.price, listId: list.id, actor
+        });
+        await client.query('RELEASE SAVEPOINT invoice_price');
+        return price;
+    } catch (error) {
+        await client.query('ROLLBACK TO SAVEPOINT invoice_price');
+        log.warn(`The invoice price of purchase ${list.id}, line ${part.itemId}, is not in the card of the supplier: ${error.message}`);
+        return null;
+    }
 }
 
 /** After goods were taken or the rest was given up: the need is closed when nothing more is expected. */
@@ -381,7 +428,7 @@ async function afterReceipt(client, listId, { actor }) {
 
 const NAMES = "SELECT id, COALESCE(NULLIF(name, ''), username) AS name FROM users WHERE id = ANY($1::int[])";
 
-/** Taken for more than was approved: nothing is blocked, the person sees it. A receipt keeps two digits after the point. */
+/** Taken for more than was approved: nothing is blocked, those who approve are told. A receipt keeps two digits after the point. */
 function dearerParts(items, parts) {
     const found = new Map();
     for (const part of parts) {
@@ -394,6 +441,17 @@ function dearerParts(items, parts) {
     return [...found.values()];
 }
 
+/** What came dearer on one day (Kyiv, YYYY-MM-DD), by how much and who took it. Null when nothing did. */
+async function dearerOn(db, listId, day) {
+    const { list, items, suppliers } = await loadPurchase(db, listId);
+    const parts = (await receivedParts(db, list.id)).filter(part => part.day === day);
+    const lines = dearerParts(items, parts);
+    if (!lines.length) return null;
+    const more = lines.reduce((sum, line) => sum + money.lineAmount(line.finalPrice, line.quantity) - money.lineAmount(line.unitPrice, line.quantity), 0n);
+    const { rows } = await db.query(NAMES, [[...new Set(parts.map(part => part.actor_user_id).filter(Boolean))]]);
+    return { id: list.id, title: list.title, supplier: suppliers.get(list.contractor_id)?.name || null, lines, more: money.text(more), receivedBy: rows.map(row => row.name) };
+}
+
 /** Everything the window of a purchase shows about its approval and order. Sums stay under names that the revenue rule hides. */
 async function readOrder(db, listId) {
     const purchase = await loadPurchase(db, listId);
@@ -404,6 +462,8 @@ async function readOrder(db, listId) {
     const nameOf = id => rows.find(row => row.id === id)?.name || null;
     const state = stateOf(list, last, { hash: purchase.hash, received: items.some(item => item.received > 0) });
     const open = !['free', 'ordered', 'partial', 'delivered', 'cancelled'].includes(state);
+    // Before the order the latest check of the price matters, after it the one that was approved.
+    const source = open ? await priceNow(db, purchase) : offer;
     const supplier = suppliers.get(list.contractor_id);
     return {
         id: list.id, state, stateLabel: STATES[state], requiresApproval: list.requires_approval, factsHash: purchase.hash,
@@ -411,7 +471,7 @@ async function readOrder(db, listId) {
         need: need && { id: Number(need.id), title: need.title, budgetAmount: need.budget_amount, neededOn: need.needed_on, status: need.status },
         price: { ...purchase.sums, received: money.text(parts.reduce((sum, part) => sum + money.lineAmount(part.price, part.quantity), 0n)) },
         reason: list.choice_reason, expectedOn: list.planned_date || null, place: list.place_name || null,
-        offer: offer && { id: offer.id, sourceLabel: offer.sourceLabel, sourceUrl: offer.sourceUrl, sourceNote: offer.sourceNote, checkedOn: offer.checkedOn, freshUntil: offer.freshUntil },
+        offer: source && { id: offer.id, sourceLabel: source.sourceLabel, sourceUrl: source.sourceUrl, sourceNote: source.sourceNote, checkedOn: source.checkedOn, freshUntil: source.freshUntil },
         problems: open ? await problemsOf(db, purchase) : [],
         approval: last && {
             state: last.state, requestedBy: nameOf(last.requestedByUserId) || (last.agentId ? 'Агент' : null), requestedAt: last.createdAt, expiresAt: last.expiresAt,
@@ -430,6 +490,6 @@ async function readOrder(db, listId) {
 }
 
 module.exports = {
-    afterCancel, afterReceipt, assertMayEdit, assertMayReceive, assertMaySetStatus, changed, decide, isClosed, loadPurchase, lockPurchase, noteReceipt, placeOrder, prepareDraft,
-    readOrder, requestApproval, withdraw
+    afterCancel, afterReceipt, assertMayEdit, assertMaySetStatus, beginReceipt, changed, dearerOn, decide, isClosed, loadPurchase, lockPurchase, noteReceipt, placeOrder, prepareDraft,
+    readOrder, requestApproval, totalsOf, withdraw
 };

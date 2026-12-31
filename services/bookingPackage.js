@@ -1,3 +1,4 @@
+const { isDeepStrictEqual } = require('node:util');
 const BOOKING_PACKAGE_SCHEMA_VERSION = 3;
 const SERVICE_EVENT_TYPES = new Set(['food_service', 'cake', 'drinks', 'room_setup', 'custom']);
 const SERVICE_EVENT_STATUSES = new Set(['planned', 'done', 'skipped']);
@@ -9,6 +10,7 @@ const { buildBanquetPreorderStatus, loadBanquetPreorderRuleContract } = require(
 const { hasBanquetMenuWorkflowInput, normalizeBanquetMenuWorkflow } = require('./banquetMenuWorkflow');
 const { buildMenuMinimumAdjustment, calculateBanquetMenuFinancials } = require('./banquetMenuFinalization');
 const { assertMenuPortions, assertWholeMenuTotal } = require('./menuPortions');
+const { agreedEntryPrice } = require('../js/booking-form-parts');
 const BANQUET_ENTRY_PRICE_RULE_CODE_LIST = Object.freeze(Object.values(BANQUET_ENTRY_PRICE_RULE_CODES));
 const BANQUET_ENTRY_SOURCE = 'banquet_entry_price_rules';
 const LEGACY_ENTRY_WARNING_CODES = new Set([
@@ -355,7 +357,8 @@ function buildBanquetEntryCharge(booking = {}, options = {}) {
     const ruleCode = BANQUET_ENTRY_PRICE_RULE_CODES[dateType];
     const rules = normalizeRuleMap(options.priceRules);
     const rule = rules.get(ruleCode);
-    const unitPrice = numericRuleValue(rule);
+    // A saved kitchen keeps the entry price for which it was booked.
+    const unitPrice = agreedEntryPrice(options.previousBooking, dateType) ?? numericRuleValue(rule);
     if (unitPrice === null) {
         warnings.push({
             code: 'entry_price_rule_missing',
@@ -545,6 +548,22 @@ function hasBookingPackageInput(booking = {}) {
         || Boolean(extra.bookingPackage || extra.booking_package || extra.menuPositions || extra.serviceEvents);
 }
 
+// An entry charge is kept as it is only when it is the saved one. Any other came with the request, and the server counts
+// the entry by itself: a party keeps the price that is saved here.
+function isSavedEntryCharge(charge, { previousBooking, sourceBooking, primaryBooking } = {}) {
+    return [previousBooking, sourceBooking, primaryBooking].some(row => {
+        const extra = extraDataObjectOf(row || {});
+        const saved = extra.bookingPackage || extra.booking_package || {};
+        return isDeepStrictEqual(saved.entryCharge || saved.entry_charge, charge);
+    });
+}
+
+function requestedEntryCharge(booking) {
+    const extra = extraDataObjectOf(booking);
+    const requested = extra.bookingPackage || extra.booking_package || {};
+    return requested.entryCharge || requested.entry_charge || null;
+}
+
 function buildBookingPackage(booking = {}, options = {}) {
     const extra = booking.extraData || booking.extra_data || {};
     const previousPackage = extra.bookingPackage || extra.booking_package || {};
@@ -610,7 +629,7 @@ function buildBookingPackage(booking = {}, options = {}) {
     const entryResult = hasTicketSnapshot
         ? { entryCharge: null, entrySubtotal: 0, warnings: [] }
         : (
-            previousEntryCharge && options.forceLegacyEntryReprice !== true
+            previousEntryCharge && options.forceLegacyEntryReprice !== true && isSavedEntryCharge(previousEntryCharge, options)
                 ? {
                     entryCharge: previousEntryCharge,
                     entrySubtotal: previousEntrySubtotal,
@@ -754,6 +773,10 @@ function buildBookingPackage(booking = {}, options = {}) {
             || previousPackage.ticket_pricing_date
             || booking.date
         );
+        // The day whose tariffs were agreed: it stays when the party moves to another day.
+        result.ticketTariffDate = normalizeDateOnly(
+            ticketQuote?.tariffDate || previousPackage.ticketTariffDate || result.ticketPricingDate
+        );
         result.ticketPricedAt = cleanText(
             ticketQuote?.pricedAt
             || ticketQuote?.priced_at
@@ -810,7 +833,8 @@ async function applyBookingPackageEntryCharge(queryable, booking = {}, options =
         savedPositions: [options.previousBooking, options.sourceBooking, options.primaryBooking].flatMap(savedMenuPositions),
         businessContext: options.businessContext
     });
-    if (options.preserveNoTicketPackage === true) {
+    const requestedEntry = requestedEntryCharge(booking);
+    if (options.preserveNoTicketPackage === true && (!requestedEntry || isSavedEntryCharge(requestedEntry, options))) {
         return applyBookingPackage(booking, options);
     }
     const banquetPreorderRuleContract = options.banquetPreorderRuleContract

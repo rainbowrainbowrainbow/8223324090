@@ -1875,6 +1875,7 @@ function normalizeRootMemberBooking(input = {}, { sourceBooking, group, business
     };
     booking.customerId = resolveAtomicBanquetCustomerId(input, { sourceBooking, group });
     if (!booking.extraData || typeof booking.extraData !== 'object' || Array.isArray(booking.extraData)) booking.extraData = {};
+    sanitizeOffer(booking.extraData);
     booking.extraData.banquetGroup = {
         ...(booking.extraData.banquetGroup || {}),
         groupId: group?.id || null,
@@ -2052,10 +2053,10 @@ async function assertMemberRoomSlotAvailable(db, booking, businessContext, { gro
 async function insertActivityWithLinks(client, root, linkedBookings, { businessContext, user, groupId, sourceBookingId }) {
     const children = (Array.isArray(linkedBookings) ? linkedBookings : []).map(item =>
         normalizeLinkedActivityBooking(item, root, { businessContext, user }));
-    sanitizeOffer(root.extraData);
+    for (const booking of [root, ...children]) sanitizeOffer(booking.extraData);
     let host;
     try {
-        await applyEffectiveBookingPrice(client, root, { businessContext, perChildOnly: true });
+        await applyEffectiveBookingPrice(client, root, { businessContext, keepPinataPrice: true });
         const hosts = await extraHostService.prepareHosts(client, [root], children, businessContext);
         host = hosts.get(root);
     } catch (err) {
@@ -4388,6 +4389,11 @@ async function updateBanquetBookingSet({
             });
         }
         const normalizedBookings = normalizedEntries.map(item => item.booking);
+        // Without its first programme a banquet gives the next one to the primary booking.
+        const holds = (row, booking) => cleanId(row?.program_id) && cleanId(row.program_id) === cleanId(booking.programId);
+        const programmeOrigin = ({ booking, existingRow }) => (holds(existingRow, booking) ? existingRow
+            : [primaryRow, ...existingActivityRows.values()].find(row => holds(row, booking)
+                && !normalizedEntries.some(item => item.existingRow === row && holds(row, item.booking))) || existingRow);
         for (const entry of normalizedEntries) {
             const { booking, existingRow } = entry;
             if (entry.kind === 'package_owner') {
@@ -4428,14 +4434,17 @@ async function updateBanquetBookingSet({
                 ticketResolution = await quoteShownTickets(booking, existingRow, entry.shown, resolveTickets);
             }
             const previousHost = parseExtraData(existingRow || {}).extraHost;
-            sanitizeOffer(booking.extraData, existingRow);
+            sanitizeOffer(booking.extraData, existingRow, booking.programId);
             if (booking.extraData.bookingPackage) delete booking.extraData.bookingPackage.extraHostSubtotal;
             if (!partlyShown && previousHost && Number(booking.price) === Number(existingRow.price)) {
                 booking.price = Math.max(0, Number(existingRow.original_price ?? existingRow.price) - Number(previousHost.amount || 0));
             }
-            const priceProgramme = () => applyEffectiveBookingPrice(client, booking, { businessContext: context, existingBooking: existingRow });
+            const priceProgramme = () => applyEffectiveBookingPrice(client, booking, {
+                businessContext: context, existingBooking: existingRow, agreedBooking: programmeOrigin(entry)
+            });
             const pricePackage = () => applyBookingPackageEntryCharge(client, booking, {
                 businessContext: context,
+                previousBooking: existingRow,
                 sourceBooking: existingRow,
                 primaryBooking: primaryRow,
                 preserveNoTicketPackage: Boolean(ticketResolution?.preserveNoTicketPackage)

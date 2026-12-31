@@ -22,7 +22,7 @@ const {
     read,
     rentsRoom,
     snake,
-    storedKitchenTotal,
+    storedMoney,
     withoutHiddenParts: withoutHiddenFields,
     workspaceOf
 } = require('../js/booking-form-parts');
@@ -65,15 +65,6 @@ function withoutHiddenParts(row, patch, shown) {
         delete kept[snake(key)];
     }
     return kept;
-}
-
-// The stored money of a booking without its extra host and before its discount.
-function storedMoney(row) {
-    const saved = packageOf(row);
-    const host = money(plain(extraOf(row).extraHost).amount) ?? 0;
-    const gross = Math.max(0, money((money(row.original_price ?? row.price) ?? 0) - host));
-    const kitchen = storedKitchenTotal(row);
-    return { gross, kitchen, programme: money(read(saved, 'programBasePrice')) ?? Math.max(0, money(gross - kitchen)) };
 }
 
 // The kitchen was not on the screen: its menu, guests and money are the stored ones. `programme` is the new price of

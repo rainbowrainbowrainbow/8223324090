@@ -163,7 +163,7 @@ router.post('/promos/quote', apply, async (req,res) => {
             if (eligiblePrice != null) validateQuoteAmount(eligiblePrice);
             quote=await promo.quoteBooking(pool,{code,customerId,category,bookingId,originalPrice,eligiblePrice,businessContext:context});
         }
-        const {sourceName,applicable,ruleId,...publicQuote}=quote;
+        const {sourceName,applicable,ruleId,terms,customerId:quotedCustomer,...publicQuote}=quote;
         res.json(publicQuote);
     } catch(err) { replyError(res,err); }
 });

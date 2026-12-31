@@ -1992,6 +1992,12 @@ async function showSettings() {
         }
     }
 
+    const addedChildrenPriceSection = document.getElementById('settingsAddedChildrenPriceSection');
+    if (addedChildrenPriceSection) {
+        addedChildrenPriceSection.hidden = !canManageSettings;
+        if (canManageSettings) await loadAddedChildrenPriceIntoModal();
+    }
+
     const workingHoursSection = document.getElementById('settingsWorkingHoursSection');
     if (workingHoursSection) {
         workingHoursSection.hidden = !canManageSettings;
@@ -2211,6 +2217,48 @@ async function saveScheduleDayLockSetting(toggle, status) {
     } finally {
         toggle.disabled = false;
     }
+}
+
+// «Діти, яких додали пізніше»: saves on change for the business of the open timeline.
+const ADDED_CHILDREN_PRICE_TEXT = {
+    agreed: 'Зараз додані діти платять стільки ж, скільки й ті, кого записали одразу.',
+    current: 'Зараз додані діти платять за сьогоднішньою ціною програми.'
+};
+
+function showAddedChildrenPrice(mode) {
+    document.querySelectorAll('input[name="settingsAddedChildrenPrice"]').forEach(input => {
+        input.checked = input.value === mode;
+        input.disabled = !mode;
+    });
+    document.getElementById('settingsAddedChildrenPriceStatus').textContent = ADDED_CHILDREN_PRICE_TEXT[mode]
+        || 'Не вдалося прочитати вибір. Відкрийте налаштування ще раз.';
+}
+
+async function requestAddedChildrenPrice(options) {
+    const response = await fetch(timelineSettingsApiUrl('/settings/added-children-price'), options);
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !ADDED_CHILDREN_PRICE_TEXT[result?.mode]) throw new Error(result?.error || 'Не вдалося зберегти вибір');
+    return result.mode;
+}
+
+async function loadAddedChildrenPriceIntoModal() {
+    let saved = null;
+    try {
+        saved = await requestAddedChildrenPrice({ headers: getAuthHeaders(false) });
+    } catch (err) {
+        console.warn('[AddedChildrenPrice] settings load failed', err);
+    }
+    showAddedChildrenPrice(saved);
+    document.getElementById('settingsAddedChildrenPriceSection').onchange = async (event) => {
+        const mode = event.target.value;
+        try {
+            saved = await requestAddedChildrenPrice({ method: 'PUT', headers: getAuthHeaders(), body: JSON.stringify({ mode }) });
+            showNotification('Вибір збережено', 'success');
+        } catch (err) {
+            showNotification(err.message, 'error');
+        }
+        showAddedChildrenPrice(saved);
+    };
 }
 
 // Г21: who gets the «Відкрити період» task. Only holders of hr.schedule.supervise are offered.

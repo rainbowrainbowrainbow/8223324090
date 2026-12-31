@@ -1726,6 +1726,12 @@ body.timeline-dashboard-page .pinata-client-filler-active input:disabled {
     font-weight: 700;
 }
 
+.selected-activity-agreed-price {
+    color: var(--gray-500);
+    font-size: 11px;
+    font-weight: 700;
+}
+
 .selected-activity-schedule {
     color: var(--primary-dark);
     font-size: 11px;

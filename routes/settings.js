@@ -303,6 +303,12 @@ router.get('/health/deep', async (req, res) => {
 // v39.8: Security — require authentication for remaining endpoints
 router.use(authenticateToken);
 const mobileNavigation = require('../services/mobileNavigation');
+const {
+    MODES: ADDED_CHILDREN_PRICES,
+    loadAddedChildrenPrice,
+    saveAddedChildrenPrice,
+    settingsKey: addedChildrenPriceKey
+} = require('../services/addedChildrenPrice');
 const { KEY: PRODUCT_ROADMAP_KEY } = require('../services/productRoadmap');
 mobileNavigation.register(router, pool, logAdminAction);
 
@@ -636,6 +642,42 @@ router.put('/settings/timeline-display', requireSettingsManagement, async (req, 
         res.json(payload);
     } catch (err) {
         log.error('PUT /settings/timeline-display error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// «Діти, яких додали пізніше»: the agreed or the current price of a programme, per business.
+// The booking form reads it to show the same sum as the save.
+router.get('/settings/added-children-price', async (req, res) => {
+    try {
+        const context = timelineContextFromRequest(req);
+        if (!requireTimelineContext(req, res, context) || !requireTimelineAction(req, res, context, 'view')) return;
+        res.json({ mode: await loadAddedChildrenPrice(pool, context) });
+    } catch (err) {
+        log.error('GET /settings/added-children-price error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+router.put('/settings/added-children-price', requireSettingsManagement, async (req, res) => {
+    try {
+        const context = timelineContextFromRequest(req);
+        if (!requireTimelineAction(req, res, context, 'settings')) return;
+        if (!ADDED_CHILDREN_PRICES.includes(req.body?.mode)) {
+            return res.status(400).json({ error: 'Оберіть стару або нову ціну для доданих дітей.' });
+        }
+        const before = await loadAddedChildrenPrice(pool, context);
+        const mode = await saveAddedChildrenPrice(pool, context, req.body.mode);
+        logAdminAction('added_children_price_update', 'settings', {
+            username: req.user?.username,
+            target: addedChildrenPriceKey(context),
+            details: { mode, previousMode: before },
+            ip: req.ip,
+            requestId: req.headers['x-request-id']
+        });
+        res.json({ mode });
+    } catch (err) {
+        log.error('PUT /settings/added-children-price error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });

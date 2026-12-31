@@ -24,6 +24,8 @@ const LEGACY_GAPS = new Set([55, 56, 57, 58, 59, 69, 70, 84, 85]);
 // allowed while those branches are not merged yet; a file with this number is fine too.
 // 518-521 and 526, 531, 535 and 538 belong to parallel December branches (chat packs, repeat sales); see the coordinator's list.
 const PACKAGE2_RESERVED_GAPS = new Set([473, 474, 475, 476, 477, 478, 482, 483, 485, 486, 503, 504, 505, 506, 507, 508, 518, 519, 520, 521, 526, 527, 528, 531, 535, 536, 537, 538]);
+// 541-557 belong to the parallel packages of 30 December 2026 (graduation, fractional money, AI agents); suppliers own 558-563.
+for (let number = 541; number <= 557; number += 1) PACKAGE2_RESERVED_GAPS.add(number);
 const RESERVED_MIGRATIONS = new Map([
     // Parallel work on location rounds, depremium source, job instructions and task outcomes.
     // Check exact filenames even after the branches converge.

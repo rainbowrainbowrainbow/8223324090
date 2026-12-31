@@ -46,10 +46,11 @@ function requireWarehousePhotoIntakeRevenueWrite(req, res, next) {
 router.param('id', (req, res, next, val) => { if (val && !/^\d+$/.test(val)) return res.status(400).json({ error: 'Invalid ID format' }); next(); });
 
 // AC-23: warehouse management follows the /warehouse page capability, so an explicit
-// page allow/deny reaches the API. An accountant page preset is read-only.
-const requireWarehouseManage = requirePageCapability('/warehouse', { readOnlyRoles: ['accountant'] });
+// page allow/deny reaches the API. The page presets of the accountant and the art director are read-only: they buy
+// (/api/procurement), the list of stock is kept by others.
+const requireWarehouseManage = requirePageCapability('/warehouse', { readOnlyRoles: ['accountant', 'art_director'] });
 const VALID_CATEGORIES = ['consumable', 'craft', 'props', 'food', 'decor', 'prizes', 'office', 'tech', 'pinata'];
-const VALID_UNITS = ['шт', 'рул', 'уп', 'кг', 'л', 'м', 'компл', 'набір'];
+const VALID_UNITS = ['шт', 'пара', 'рул', 'уп', 'кг', 'л', 'м', 'компл', 'набір'];
 const VALID_OWNERS = ['park', 'dar', 'shared'];
 const BUSINESS_SQL_DEFAULT = `'${DEFAULT_BUSINESS_CONTEXT}'`;
 
@@ -88,6 +89,9 @@ function businessScopeSql(alias = '', paramRef = '$1') {
     return `COALESCE(${column}, ${BUSINESS_SQL_DEFAULT}) = ${paramRef}`;
 }
 
+// Contractors carry no business, so they belong to Park: the stock of another company neither accepts nor shows them.
+const PARK_CONTRACTOR_JOIN = `LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id AND ${businessScopeSql('ws', BUSINESS_SQL_DEFAULT)}`;
+
 // Map DB row to API response (snake_case -> camelCase)
 function mapStockRow(row) {
     return {
@@ -107,7 +111,7 @@ function mapStockRow(row) {
         locationId: row.location_id || null,
         locationName: row.location_name || null,
         locationSlug: row.location_slug || null,
-        preferredContractorId: row.preferred_contractor_id || null,
+        preferredContractorId: (row.business_context || DEFAULT_BUSINESS_CONTEXT) === DEFAULT_BUSINESS_CONTEXT ? row.preferred_contractor_id || null : null,
         preferredContractorName: row.preferred_contractor_name || null,
         purchaseUnitPrice: row.purchase_unit_price !== undefined ? Number(row.purchase_unit_price || 0) : 0,
         sku: row.sku || null,
@@ -241,6 +245,12 @@ async function findDuplicateLocationName(name, businessContext = DEFAULT_BUSINES
     return result.rows[0] || null;
 }
 
+// Who supplies an item is chosen by those who buy (docs/access-decisions/ACCESS-2026-12-31-procurement-roles.md).
+function maySetSupplier(user, chosen, saved = null) {
+    return (chosen || null) === (saved || null) || canUseAction(user, 'warehouse.procurement.manage');
+}
+const SUPPLIER_REFUSED = { success: false, field: 'preferredContractorId', error: 'Постачальника товару змінює той, хто веде закупівлі.' };
+
 async function validateWarehouseReferences(locationId, preferredContractorId, businessContext = DEFAULT_BUSINESS_CONTEXT) {
     const errors = [];
     if (locationId) {
@@ -251,11 +261,11 @@ async function validateWarehouseReferences(locationId, preferredContractorId, bu
         if (!location.rowCount) errors.push('locationId does not point to an active warehouse location');
     }
     if (preferredContractorId) {
-        const contractor = await pool.query(
+        const contractor = businessContext === DEFAULT_BUSINESS_CONTEXT && await pool.query(
             'SELECT id FROM contractors WHERE id = $1 AND is_active = true',
             [preferredContractorId]
         );
-        if (!contractor.rowCount) errors.push('preferredContractorId does not point to an active contractor');
+        if (!contractor?.rowCount) errors.push('preferredContractorId does not point to an active contractor');
     }
     return errors;
 }
@@ -560,7 +570,7 @@ router.get('/', async (req, res) => {
                 c.last_ordered_at
              FROM warehouse_stock ws
              LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
-             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+             ${PARK_CONTRACTOR_JOIN}
              ${where}
              ORDER BY wl.sort_order NULLS LAST, ws.category, ws.sort_order NULLS LAST, ws.name`,
             params
@@ -571,7 +581,7 @@ router.get('/', async (req, res) => {
             `SELECT COUNT(*)
              FROM warehouse_stock ws
              LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
-             LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+             ${PARK_CONTRACTOR_JOIN}
              ${where ? where + ' AND' : 'WHERE'} ws.quantity <= ws.min_quantity`,
             params
         );
@@ -1039,7 +1049,7 @@ router.get('/:id', async (req, res) => {
                    c.name AS preferred_contractor_name, c.last_order_price, c.last_ordered_at
             FROM warehouse_stock ws
             LEFT JOIN warehouse_locations wl ON wl.id = ws.location_id
-            LEFT JOIN contractors c ON c.id = ws.preferred_contractor_id
+            ${PARK_CONTRACTOR_JOIN}
             WHERE ws.id = $1 AND ${businessScopeSql('ws', '$2')}
         `, [id, businessContext]);
         if (result.rows.length === 0) {
@@ -1081,6 +1091,7 @@ router.post('/', requireWarehouseManage, requireWarehouseRevenueFieldWrite, asyn
         const normalizedContractorId = toOptionalInt(preferredContractorId);
         const refErrors = await validateWarehouseReferences(normalizedLocationId, normalizedContractorId, businessContext);
         if (refErrors.length) return res.status(400).json({ success: false, error: refErrors.join('; ') });
+        if (!maySetSupplier(req.user, normalizedContractorId)) return res.status(403).json(SUPPLIER_REFUSED);
         const identity = stockIdentityFromPayload({ name, category, unit, owner, locationId: normalizedLocationId });
         identity.businessContext = businessContext;
         const duplicate = await findDuplicateWarehouseStock(identity);
@@ -1115,7 +1126,7 @@ router.put('/:id', requireWarehouseManage, requireWarehouseRevenueFieldWrite, as
         if (!businessContext) return;
         const { id } = req.params;
         const existing = await pool.query(
-            `SELECT id, name, category, unit, owner, location_id, purchase_unit_price FROM warehouse_stock WHERE id = $1 AND ${businessScopeSql('', '$2')}`,
+            `SELECT id, name, category, unit, owner, location_id, purchase_unit_price, preferred_contractor_id FROM warehouse_stock WHERE id = $1 AND ${businessScopeSql('', '$2')}`,
             [id, businessContext]
         );
         if (existing.rows.length === 0) {
@@ -1130,13 +1141,16 @@ router.put('/:id', requireWarehouseManage, requireWarehouseRevenueFieldWrite, as
         const {
             name, category = 'consumable', minQuantity = 0,
             unit = 'шт', notes = null, owner = 'park',
-            locationId = null, preferredContractorId = null, sku = null,
+            locationId = null, preferredContractorId, sku = null,
             purchaseUnitPrice, isProcuredExternally = false
         } = req.body;
         const normalizedLocationId = toOptionalInt(locationId);
-        const normalizedContractorId = toOptionalInt(preferredContractorId);
-        const refErrors = await validateWarehouseReferences(normalizedLocationId, normalizedContractorId, businessContext);
+        // Who edits an item without the right to suppliers does not send one: the saved supplier stays.
+        const sentContractorId = toOptionalInt(preferredContractorId);
+        const normalizedContractorId = preferredContractorId === undefined ? existing.rows[0].preferred_contractor_id : sentContractorId;
+        const refErrors = await validateWarehouseReferences(normalizedLocationId, sentContractorId, businessContext);
         if (refErrors.length) return res.status(400).json({ success: false, error: refErrors.join('; ') });
+        if (!maySetSupplier(req.user, normalizedContractorId, existing.rows[0].preferred_contractor_id)) return res.status(403).json(SUPPLIER_REFUSED);
         const identity = stockIdentityFromPayload({ name, category, unit, owner, locationId: normalizedLocationId });
         identity.businessContext = businessContext;
         if (stockIdentityChanged(existing.rows[0], identity)) {

@@ -9,6 +9,7 @@ main.wh-std #procurementTab,
 main.wh-std #contractorsTab,
 main.wh-std #costumesTab,
 main.wh-std #pinataTab { margin-top: 16px; }
+main.page-std.wh-std .wh-page-tab[hidden] { display: none; }
 
 main.page-std.wh-std .wh-stock-mode-switcher {
     border-color: var(--std-line);

@@ -1,5 +1,5 @@
 /*
- * ChatRecordCards - a booking, a customer, a product, a room to clean or a request to take inside a chat message.
+ * ChatRecordCards - a booking, a customer, a product, a room to clean, what is being bought or a request to take inside a chat message.
  *
  * The message holds only the kind of the record. What is on the card comes from /api/chat-cards/records, already
  * cut for this person, and is never stored. Created by js/chat-event-cards.js. Spec: docs/specs/chat-record-cards.md
@@ -15,6 +15,7 @@
     var BASE = '/api/chat-cards/records';
     var BATCH = 50;
     var RETRY_MS = [2000, 5000, 15000, 30000];
+    var ADDED = '.chat-link-preview, .guardian-action-buttons, .chat-thread-badge, .chat-reactions, .chat-msg-actions';
     // The neutral text of a card says the same as the card, so it is hidden under it. A person's own text stays.
     var TEXTS = { booking: 'Картка бронювання', customer: 'Картка клієнта', product: 'Картка товару', cleaning: 'Потрібне прибирання', event_feedback: 'Як пройшло свято?' };
     var OPEN_LABELS = { booking: 'Відкрити бронювання', customer: 'Відкрити клієнта', product: 'Відкрити товар' };
@@ -27,8 +28,10 @@
         customer: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
         product: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><path d="M7.5 7.5h.01"/>',
         cleaning: '<path d="M14 3 11 12"/><path d="M6 12h11l2 9H4z"/><path d="M9 17v4M14 17v4"/>',
+        purchase_need: '<path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.2L20 8H6"/><path d="M9.5 20h.01M17 20h.01"/>',
         event_feedback: '<path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z"/>',
         request: '<path d="M18 11V6a2 2 0 0 0-4 0v4V4a2 2 0 0 0-4 0v7V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-3a2 2 0 0 0-4 0z"/>',
+        agent_work: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5"/><circle cx="12" cy="12" r="2.5"/>',
         problem: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
         done: '<path d="M20 6 9 17l-5-5"/>'
     };
@@ -43,8 +46,8 @@
         });
     }
 
-    function head(kind, title, line, muted) {
-        return '<div class="chat-event-head' + (muted ? ' is-muted' : '') + '"><span class="chat-event-icon">' + icon(kind) + '</span><div>' +
+    function head(kind, title, line, muted, ownIcon) {
+        return '<div class="chat-event-head' + (muted ? ' is-muted' : '') + '"><span class="chat-event-icon">' + (ownIcon || icon(kind)) + '</span><div>' +
             (title ? '<strong>' + esc(title) + '</strong>' : '') + (line ? '<p>' + esc(line) + '</p>' : '') + '</div></div>';
     }
 
@@ -96,6 +99,14 @@
         return '<button type="button" class="chat-event-btn' + (primary ? ' is-primary' : '') + '" data-record-action="' + action + '"' + (ui.busy ? ' disabled' : '') + '>' + label + '</button>';
     }
 
+    /** «Закінчуються капці»: a line for everything that is bought because of these words, and where it is now. */
+    function needHtml(card) {
+        return card.needs.map(function (need) {
+            return head(need.state === 'done' ? 'done' : 'purchase_need', need.title, need.text, need.state !== 'open') +
+                (need.url ? '<div class="chat-event-actions"><a class="chat-event-btn" href="' + esc(need.url) + '">Відкрити потребу</a></div>' : '');
+        }).join('');
+    }
+
     /** «Прохання»: the words are the message itself, the card says whose it is now. */
     function requestHtml(card, ui, moment) {
         var at = card.at ? moment(card.at) : '';
@@ -109,16 +120,38 @@
             (ui.error ? '<p class="chat-event-error" role="alert">' + esc(ui.error) + '</p>' : '');
     }
 
+    var AGENT_WAITS = { needs_input: 'Чекає вашої відповіді', ready_for_review: 'Готово, перевірте результат', failed: 'Потрібна ваша допомога' };
+
+    /**
+     * Who works on this message and where the work is. Everybody in the chat sees the agent and its state; the rest comes only to
+     * those who see the task. Nothing at all is shown when agents are off or the task is private. Spec: docs/specs/agent-work.md
+     */
+    function agentWorkHtml(card, moment) {
+        if (card.state === 'hidden' || card.state === 'closed') return '';
+        var over = card.state === 'accepted' || card.state === 'stopped';
+        var line = card.waitsFor === 'you' ? AGENT_WAITS[card.state]
+            : card.label + (card.state === 'running' && card.startedAt ? ' · почав ' + moment(card.startedAt) : '') + (card.waitsFor ? ' · ' + card.waitsFor : '');
+        // The same icon as on the page «Агенти», so an agent is recognised at a glance.
+        var face = card.state !== 'accepted' && typeof AgentWork !== 'undefined' && AgentWork.face ? AgentWork.face(card.avatar) : '';
+        return head(card.state === 'accepted' ? 'done' : 'agent_work', 'Агент «' + card.agentName + '»', line, over, face) +
+            (card.steps && card.steps.length ? '<ul class="chat-agent-steps">' + card.steps.map(function (step) {
+                return '<li><span>' + esc(step.agentName) + '</span> ' + esc(step.label) + '</li>';
+            }).join('') + '</ul>' : '') +
+            (card.url ? '<div class="chat-event-actions"><a class="chat-event-btn' + (card.canAct ? ' is-primary' : '') + '" href="' + esc(card.url) + '">Відкрити роботу</a></div>' : '');
+    }
+
     // The heading takes these fields; a long menu is in the sheet «Свято».
     var IN_HEAD = { booking: ['date', 'time', 'room', 'menu'], customer: ['name'], product: ['name', 'price'] };
 
     /** What one card says to this person. `ui`: { busy, error }. */
     function cardHtml(card, ui, moment) {
         ui = ui || {};
+        if (card.kind === 'agent_work') return agentWorkHtml(card, moment);
         if (card.state === 'gone' || card.state === 'cancelled') return head(card.kind, '', GONE[card.kind], true);
         if (card.kind === 'cleaning' && (card.state === 'open' || card.state === 'done')) return cleaningHtml(card, ui, moment);
         if (card.kind === 'request' && card.state !== 'closed') return requestHtml(card, ui, moment);
         if (card.kind === 'event_feedback' && (card.state === 'open' || card.state === 'early')) return feedbackHtml(card, ui);
+        if (card.kind === 'purchase_need' && card.state === 'active') return needHtml(card);
         if (card.state !== 'active') return head(card.kind, '', CLOSED, true);
         var field = card.fields.reduce(function (all, item) { all[item.key] = item.value; return all; }, {});
         var line = function (keys) { return keys.map(function (key) { return field[key]; }).filter(Boolean).join(' · '); };
@@ -171,8 +204,16 @@
             if (field) markUnsaved(box, state);
             if (field && focused === 'text') { field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length); focused = ''; }
             var bubble = box.closest('.chat-message');
+            if (bubble && html) bubble.classList.remove('media-only'); // a photo without words has no frame, a card needs one
             var text = bubble && bubble.querySelector('.chat-bubble-content');
             if (text && text.textContent.trim() === TEXTS[state.view.kind]) bubble.classList.add('has-event-card');
+            // Once, and only when the server has said that the agent has really begun while this page was open. The next state takes
+            // the mark away, or its new icon would move again; not before the movement is seen, two states may come in one frame.
+            if (state.began) {
+                box.classList.add('is-agent-started');
+                box.startUnseen = true;
+                box.addEventListener('animationstart', function () { box.startUnseen = false; }, { once: true });
+            } else if (!box.startUnseen) box.classList.remove('is-agent-started');
             if (focused) {
                 var again = box.querySelector('[data-record-action="' + focused + '"]') || box.querySelector('a, button');
                 if (again) again.focus({ preventScroll: true });
@@ -192,7 +233,7 @@
         async function load() {
             timer = 0;
             if (loading) return;
-            var ids = Array.from(wanted).filter(function (id) { return boxesOf(id).length; }).slice(0, BATCH);
+            var ids = Array.from(wanted).filter(function (id) { return boxesOf(id).length || bubbleOf(id); }).slice(0, BATCH);
             if (!ids.length) { wanted.clear(); return; }
             ids.forEach(function (id) { wanted.delete(id); });
             loading = true;
@@ -202,11 +243,16 @@
                 failures = 0;
                 var found = new Map(((data && data.cards) || []).map(function (view) { return [view.messageId, view]; }));
                 ids.forEach(function (id) {
+                    if (!found.has(id) && !cards.has(id)) return; // a message without a card
                     var state = stateOf(id);
+                    if (!boxesOf(id).length) attach(id);
                     if (state.busy) return;
+                    var before = state.view;
                     if (found.has(id)) state.view = found.get(id);
                     else if (state.view) state.view = { kind: state.view.kind, state: 'closed' };
+                    state.began = Boolean(state.live && !(before && before.startedAt) && state.view && state.view.startedAt);
                     paint(id);
+                    state.began = false;
                 });
             } catch (error) {
                 // Without the network the message keeps its neutral text (or the last card) and asks again.
@@ -235,32 +281,42 @@
             paint(id);
         }
 
-        /** A booking number in a text gets its card a moment after the message. */
+        function bubbleOf(id) {
+            var message = doc.querySelector('.chat-message[data-message-id="' + id + '"]');
+            return message && (message.querySelector('.chat-bubble') || message);
+        }
+
+        /**
+         * A message may get its card later: a booking number in it is found, a manager writes down what has to be bought.
+         * The card stands under what was said or shown (a photo comes without words), above what others added.
+         */
         function attach(id) {
-            var text = doc.querySelector('.chat-message[data-message-id="' + id + '"] .chat-bubble-content');
-            if (!text) return;
+            var bubble = bubbleOf(id);
+            if (!bubble) return;
             var box = doc.createElement('div');
             box.className = 'chat-event-card';
             box.dataset.recordCard = id;
-            text.insertAdjacentElement('afterend', box);
+            bubble.insertBefore(box, bubble.querySelector(ADDED));
         }
 
         function visibleIds() {
             return Array.from(doc.querySelectorAll('[data-record-card]'), function (box) { return Number(box.dataset.recordCard); });
         }
 
+        /** Nobody told a page that slept. The newest messages without a card are asked about too: one may have come meanwhile. */
         function refresh() {
             failures = 0;
             clearTimeout(timer);
             timer = 0;
-            want(visibleIds());
+            var newest = Array.from(doc.querySelectorAll('.chat-message[data-message-id]'), function (message) { return Number(message.dataset.messageId); });
+            want(visibleIds().concat(newest.filter(Boolean).slice(-BATCH)));
         }
 
         win.addEventListener('ws:chat', function (event) {
             var detail = event.detail || {};
             var id = detail.eventType === 'chat:card-changed' && detail.payload ? Number(detail.payload.messageId) : 0;
             if (!id) return;
-            stateOf(id);
+            stateOf(id).live = true;
             if (!boxesOf(id).length) attach(id);
             want([id]);
         });

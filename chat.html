@@ -31,6 +31,7 @@
     <link rel="stylesheet" href="css/chat-album.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/chat-selection.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/booking-chat-notes.css?v=__APP_VERSION__">
+    <link rel="stylesheet" href="css/agent-delegate.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/pwa-hints.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/dark-mode.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/responsive.css?v=__APP_VERSION__">
@@ -404,6 +405,10 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                 Хто прочитав
             </button>
+            <button type="button" class="chat-context-item" data-action="purchase-need">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h7.9a1.5 1.5 0 0 0 1.5-1.2L20 8H6"/><path d="M9.5 20h.01M17 20h.01"/></svg>
+                Потреба в закупівлі
+            </button>
             <button type="button" class="chat-context-item" data-action="create-task">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                 Створити задачу
@@ -411,6 +416,10 @@
             <button type="button" class="chat-context-item" data-action="to-booking" aria-haspopup="dialog" style="display:none">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></svg>
                 В бронювання
+            </button>
+            <button type="button" class="chat-context-item" data-action="delegate-agent" style="display:none">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/><circle cx="12" cy="12" r="2.5"/></svg>
+                Доручити агенту
             </button>
             <button type="button" class="chat-context-item" data-action="select">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 12l3 3 5-6"/></svg>
@@ -635,6 +644,7 @@
     <script src="js/chat-selection.js?v=__APP_VERSION__" defer></script>
     <script src="js/chat-request-form.js?v=__APP_VERSION__" defer></script>
     <script src="js/chat-to-booking.js?v=__APP_VERSION__" defer></script>
+    <script src="js/agent-delegate.js?v=__APP_VERSION__" defer></script>
     <script src="js/chat-page.js?v=__APP_VERSION__" defer></script>
     <script src="js/ui.js?v=__APP_VERSION__"></script>
     <script src="js/alerts.js?v=__APP_VERSION__"></script>

@@ -928,7 +928,8 @@
         if (_chatActionError && !['GET', 'HEAD'].includes(String(method).toUpperCase())) {
             throw new Error(_chatActionError);
         }
-        var opts = { method: method, headers: _headers() };
+        // After «back» a browser takes answers from its memory without asking, and the chat would show yesterday's cards.
+        var opts = { method: method, headers: _headers(), cache: 'no-cache' };
         var epoch = _chatContextEpoch;
         var scope = _chatScopeKey();
         var session = typeof captureApiAuthSessionSnapshot === 'function' ? captureApiAuthSessionSnapshot() : null;
@@ -4488,11 +4489,19 @@
         var channel = _currentChannel || {};
         return {
             isDm: !!channel.isDm,
+            canPurchase: typeof canAccess === 'function' && canAccess('warehouse.procurement.manage') && getLegacyBusinessSurfaceAvailability('contractors_procurement').available,
             readOnly: channel.type === 'crm',
             canModerate: typeof canAccess === 'function' && canAccess('chat.messages.moderate'),
-            writeBlocked: _ownMuteUntil[channel.id] > Date.now()
+            writeBlocked: _ownMuteUntil[channel.id] > Date.now(),
+            canDelegate: _canDelegate
         };
     }
+
+    // «Доручити агенту» (js/agent-delegate.js) is offered only after the server has said that agents are on for this person.
+    var _canDelegate = false;
+    window.addEventListener('chat:channel-selected', function () {
+        if (window.AgentWork) window.AgentWork.available('chat_message').then(function (ready) { _canDelegate = ready; });
+    });
 
     function _messageActions(msgEl) {
         return ChatUiHelpers.messageMenuActions({
@@ -4678,11 +4687,17 @@
                 case 'readers':
                     _showMessageReaders(_contextMsg.id);
                     break;
+                case 'purchase-need':
+                    if (_contextMsg) window.location.assign('/warehouse#needs/message-' + _contextMsg.id);
+                    break;
                 case 'create-task':
                     if (_contextMsg) _createAITaskFromMsg(_contextMsg, _contextMsg.el);
                     break;
                 case 'to-booking':
                     ChatToBooking.open(_contextMsg.id, _contextMsg.el);
+                    break;
+                case 'delegate-agent':
+                    if (_contextMsg) void window.AgentWork.openDelegate({ source: { kind: 'chat_message', id: String(_contextMsg.id) } });
                     break;
                 case 'select':
                     if (_selection) _selection.start(_contextMsg.el);

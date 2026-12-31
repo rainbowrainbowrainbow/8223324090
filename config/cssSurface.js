@@ -428,6 +428,13 @@ const CSS_SURFACE = [
         reason: 'Wishes for the schedule, shown to the person who composes it, linked directly by staff.html and profile.html.'
     },
     {
+        file: 'css/suppliers.css',
+        owner: 'warehouse',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Suppliers on the warehouse page: the directory, the card, prices, comparison and their windows.'
+    },
+    {
         file: 'css/staff-account-form.css',
         owner: 'staff-account-form',
         category: 'page-scoped',
@@ -772,6 +779,20 @@ const CSS_SURFACE = [
         category: 'shell',
         status: 'active',
         reason: 'Root booking timeline styles.'
+    },
+    {
+        file: 'css/agent-delegate.css',
+        owner: 'agents',
+        category: 'shared',
+        status: 'active',
+        reason: 'AI agents: the delegation window, the agent line in a task card and the state of the work under a chat message.'
+    },
+    {
+        file: 'css/agents.css',
+        owner: 'agents',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'AI agents: the page «Агенти».'
     },
     {
         file: 'css/job-instructions.css',

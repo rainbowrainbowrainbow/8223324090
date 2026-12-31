@@ -2007,8 +2007,9 @@ async function showSettings() {
     // v12.6: Load contractors
     const contractorsSection = document.getElementById('settingsContractorsSection');
     if (contractorsSection) {
-        // AC-26: routes/contractors.js serves contractors to the /warehouse page holders.
-        const canSeeContractors = typeof canAccessPage === 'function' && canAccessPage('/warehouse') === true;
+        // The same rights as routes/contractors.js: the page «Склад» and the right to purchases.
+        const canSeeContractors = typeof canAccessPage === 'function' && canAccessPage('/warehouse') === true
+            && typeof canAccess === 'function' && canAccess('warehouse.procurement.manage') === true;
         contractorsSection.style.display = canSeeContractors ? 'block' : 'none';
         if (canSeeContractors) renderContractors();
     }
@@ -3914,7 +3915,8 @@ async function handleContractorSubmit(e) {
         telegram_username: telegramUsername.replace('@', '') || null,
         phone: phone || null,
         notes: notes || null,
-        is_active: true
+        // Editing must not bring a card back from the archive.
+        ...(editId ? {} : { is_active: true })
     };
 
     resetContractorSaveState();

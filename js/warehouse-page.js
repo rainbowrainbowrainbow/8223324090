@@ -53,7 +53,7 @@ let canManage = false;
 
 // Mirrors routes/warehouse.js requirePageCapability('/warehouse', { readOnlyRoles }) (AC-23/AC-26):
 // the /warehouse page right allows writes, except when it comes only from a read-only role preset.
-const WAREHOUSE_READ_ONLY_ROLE_PRESETS = Object.freeze(['accountant']);
+const WAREHOUSE_READ_ONLY_ROLE_PRESETS = Object.freeze(['accountant', 'art_director']);
 
 function canWriteWarehousePage(user = AppState.currentUser) {
     if (typeof resolveCapability !== 'function') return typeof canAccessPage === 'function' && canAccessPage('/warehouse') === true;
@@ -114,8 +114,17 @@ function escapeHtml(str) {
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function canViewProcurementRevenue() {
+/** The price of an item in the list of stock. What a purchase costs is another right. */
+function canViewStockPrices() {
     return typeof canAccess === 'function' && canAccess('view_revenue');
+}
+
+function canViewProcurementRevenue() {
+    return typeof canAccess === 'function' && canAccess('warehouse.procurement.prices');
+}
+
+function canOpenProcurementNeeds() {
+    return typeof canAccess === 'function' && canAccess('warehouse.procurement.manage');
 }
 
 function guardProcurementRevenueMutation() {
@@ -130,7 +139,7 @@ function guardProcurementRevenueMutation() {
 function syncProcurementRevenueMutationUi(root = document) {
     if (canViewProcurementRevenue()) return;
     root.querySelectorAll(
-        '[onclick^="createProcurementFromStockItem("], [onclick^="receiveProcItem("], '
+        '[onclick^="receiveProcItem("], '
         + '[onclick^="createKitchenDemandProcurement("], [onchange^="toggleProcItem("], '
         + '[onclick^="removeProcItem("]'
     ).forEach(button => {
@@ -153,11 +162,18 @@ async function initPage() {
     }
 
     AppState.currentUser = user;
+    // A link from a chat, a task or a notification opens this page directly, without the rights that another page has loaded.
+    if (typeof requireActionPermissions === 'function' && !await requireActionPermissions(user)) return;
     const _userEl = document.getElementById('currentUser'); if (_userEl) _userEl.textContent = user.name;
     if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
     else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
 
     canManage = canWriteWarehousePage(user);
+    // Whoever does not buy has the stock without the tabs of purchases and suppliers, and does not choose a supplier in the card of an item.
+    const buys = canOpenProcurementNeeds();
+    document.querySelectorAll('[data-page-tab="procurement"], [data-page-tab="contractors"]').forEach(tab => { tab.hidden = !buys; });
+    const itemContractorField = document.getElementById('wf-contractor')?.closest('.form-field');
+    if (itemContractorField) itemContractorField.hidden = !buys;
     syncWarehouseLegacyActions();
     const addBtn = document.getElementById('addItemBtn');
     if (addBtn) addBtn.style.display = canManage ? '' : 'none';
@@ -175,7 +191,7 @@ async function initPage() {
     if (procurementAutoSuggest) procurementAutoSuggest.hidden = !canViewRevenue;
     const warehousePriceInput = document.getElementById('wf-purchase-price');
     const warehousePriceField = warehousePriceInput?.closest('.form-field');
-    if (warehousePriceField) warehousePriceField.hidden = !canViewRevenue;
+    if (warehousePriceField) warehousePriceField.hidden = !canViewStockPrices();
 
     if (typeof bindLogoutButton === 'function') bindLogoutButton();
 
@@ -233,12 +249,6 @@ function setupEventListeners() {
     // Close modal on backdrop click
     document.getElementById('qtyModal')?.addEventListener('click', (e) => {
         if (e.target === document.getElementById('qtyModal')) closeQtyModal(false);
-    });
-
-    let contractorSearchTimer;
-    document.getElementById('contractorSearchInput')?.addEventListener('input', () => {
-        clearTimeout(contractorSearchTimer);
-        contractorSearchTimer = setTimeout(() => loadWarehouseContractors(), 300);
     });
 
     // Escape key
@@ -509,6 +519,7 @@ function renderStock() {
         return;
     }
     empty.style.display = 'none';
+    const canBuy = canOpenProcurementNeeds();
 
     const rows = filtered.map(item => {
         const low = item.quantity <= item.minQuantity;
@@ -522,7 +533,7 @@ function renderStock() {
         const location = `<div class="wh-item-main">
             <strong>${escapeHtml(item.locationName || 'Без складу')}</strong>
             <span>Власник: ${escapeHtml(getOwnerLabel(item.owner))}</span>
-            ${item.preferredContractorName ? `<span>Підрядник: ${escapeHtml(item.preferredContractorName)}</span>` : ''}
+            ${item.preferredContractorName ? `<span>Постачальник: ${escapeHtml(item.preferredContractorName)}</span>` : ''}
         </div>`;
         const balance = `<div class="wh-item-main">
             <strong class="wh-qty ${low ? 'danger' : 'ok'}">${item.quantity} ${escapeHtml(item.unit)}</strong>
@@ -539,9 +550,9 @@ function renderStock() {
                 ${canManage ? `
                     <button type="button" onclick="openItemForm(${item.id})">Редагувати картку</button>
                     <button type="button" onclick="openTransferModal(${item.id})">Перемістити</button>
-                    <button type="button" onclick="createProcurementFromStockItem(${item.id})">Створити закупку</button>
-                    <button type="button" class="wh-caution wh-table-action" onclick="deleteItem(${item.id})">Видалити</button>
                 ` : ''}
+                ${canBuy ? `<button type="button" onclick="openNeedFromStockItem(${item.id})">Треба купити</button>` : ''}
+                ${canManage ? `<button type="button" class="wh-caution wh-table-action" onclick="deleteItem(${item.id})">Видалити</button>` : ''}
             </details>
         </div>`;
         return { low, info, location, balance, actions };
@@ -703,7 +714,7 @@ function renderWarehouseIntakeCard(intake) {
                 <label>К-сть<input data-intake-field="quantity" type="number" min="1" value="${draft.quantity || 1}"></label>
                 <label>Одиниця
                     <select data-intake-field="unit">
-                        ${['шт','рул','уп','кг','л','м','компл','набір'].map(u => `<option value="${u}" ${(draft.unit || 'шт') === u ? 'selected' : ''}>${u}</option>`).join('')}
+                        ${['шт','пара','рул','уп','кг','л','м','компл','набір'].map(u => `<option value="${u}" ${(draft.unit || 'шт') === u ? 'selected' : ''}>${u}</option>`).join('')}
                     </select>
                 </label>
                 <label>Категорія<select data-intake-field="category">${categoryOptions}</select></label>
@@ -793,7 +804,7 @@ function openItemForm(itemId = null) {
         const skuEl = document.getElementById('wf-sku');
         if (skuEl) skuEl.value = item.sku || '';
         const priceEl = document.getElementById('wf-purchase-price');
-        if (priceEl && canViewProcurementRevenue()) priceEl.value = item.purchaseUnitPrice || 0;
+        if (priceEl && canViewStockPrices()) priceEl.value = item.purchaseUnitPrice || 0;
         const procuredEl = document.getElementById('wf-procured-externally');
         if (procuredEl) procuredEl.checked = item.isProcuredExternally === true;
         var ownerEl = document.getElementById('wf-owner');
@@ -816,7 +827,7 @@ function openItemForm(itemId = null) {
         const skuElNew = document.getElementById('wf-sku');
         if (skuElNew) skuElNew.value = '';
         const priceElNew = document.getElementById('wf-purchase-price');
-        if (priceElNew && canViewProcurementRevenue()) priceElNew.value = 0;
+        if (priceElNew && canViewStockPrices()) priceElNew.value = 0;
         const procuredElNew = document.getElementById('wf-procured-externally');
         if (procuredElNew) procuredElNew.checked = false;
         var ownerElNew = document.getElementById('wf-owner');
@@ -855,11 +866,12 @@ async function saveItem() {
         notes: document.getElementById('wf-notes')?.value.trim() || null,
         owner: document.getElementById('wf-owner')?.value || 'park',
         locationId: document.getElementById('wf-location')?.value || null,
-        preferredContractorId: document.getElementById('wf-contractor')?.value || null,
+        // Not sent by those who do not see the list of suppliers: the saved one stays.
+        ...(canOpenProcurementNeeds() ? { preferredContractorId: document.getElementById('wf-contractor')?.value || null } : {}),
         sku: document.getElementById('wf-sku')?.value.trim() || null,
         isProcuredExternally: document.getElementById('wf-procured-externally')?.checked === true
     };
-    if (canViewProcurementRevenue()) {
+    if (canViewStockPrices()) {
         item.purchaseUnitPrice = stockInputNumber('wf-purchase-price', true, true);
         if (item.purchaseUnitPrice === null) return showNotification('Перевірте закупівельну ціну. Дозволено до двох знаків після коми.', 'error');
     }
@@ -975,17 +987,11 @@ function closeMovementModal() {
     document.getElementById('movementModal').style.display = 'none';
 }
 
-async function createProcurementFromStockItem(itemId) {
-    if (!guardProcurementRevenueMutation()) return;
-    const result = await apiCreateProcurementFromStockItem(itemId, { targetLocationId: currentLocationId || null });
-    if (result?.success && result.list) {
-        showNotification('Закупку створено з дефіциту', 'success');
-        switchPageTab('procurement');
-        await loadProcLists();
-        openProcDetail(result.list.id);
-    } else {
-        showNotification(result?.error || 'Не вдалося створити закупку', 'error');
-    }
+/** «Треба купити» in the stock list: a need with the count that lacks. The supplier and the price are chosen in the need, after a comparison. */
+function openNeedFromStockItem(itemId) {
+    const item = allItems.find(entry => entry.id === itemId);
+    if (!item) return;
+    ProcurementNeeds.openForm({ stockItem: item, source: { kind: 'low_stock' } });
 }
 
 // ==========================================
@@ -1033,7 +1039,7 @@ function openRestockModal(itemId) {
     document.getElementById('qtyModalAmount').value = 1;
     document.getElementById('qtyModalAmount')?.removeAttribute('max');
     document.getElementById('qtyModalReason').value = '';
-    document.getElementById('qtyModalReason').placeholder = 'Закупка, доставка...';
+    document.getElementById('qtyModalReason').placeholder = 'Закупівля, доставка...';
     document.getElementById('qtyModalConfirm').textContent = 'Поповнити';
     document.getElementById('qtyModalConfirm').className = 'btn-page-primary';
     document.getElementById('qtyModalConfirm').style.background = '';
@@ -1253,7 +1259,7 @@ window.archiveWarehouseCostume = async function(costumeId) {
 // v17.0: PAGE TABS (Stock / Procurement)
 // ==========================================
 
-function switchPageTab(tab) {
+function switchPageTab(tab, record = null) {
     document.querySelectorAll('.wh-page-tab').forEach(t => t.classList.toggle('active', t.dataset.pageTab === tab));
     document.getElementById('stockTab').style.display = tab === 'stock' ? '' : 'none';
     document.getElementById('procurementTab').style.display = tab === 'procurement' ? '' : 'none';
@@ -1267,15 +1273,26 @@ function switchPageTab(tab) {
     if (tab === 'procurement') {
         if (procLists.length === 0) loadProcLists();
         loadProcurementKitchenDemand();
+        void window.ProcurementNeeds?.load();
+        if (record) void openProcDetail(Number(record));
     }
-    if (tab === 'contractors') loadWarehouseContractors();
+    if (tab === 'contractors') window.Suppliers?.show(record);
     if (tab === 'costumes') loadWarehouseCostumes();
 }
 
 function openWarehouseHashTab() {
-    const hash = window.location.hash.slice(1);
-    if (hash === 'stock' || hash === 'procurement' || hash === 'pinata' || hash === 'contractors' || hash === 'costumes') {
-        switchPageTab(hash);
+    const [hash, record] = window.location.hash.slice(1).split('/');
+    if (['procurement', 'contractors', 'needs'].includes(hash) && !canOpenProcurementNeeds()) {
+        // A hint about low stock leads everybody to purchases; whoever does not buy sees the stock.
+        switchPageTab('stock');
+    } else if (hash === 'stock' || hash === 'procurement' || hash === 'pinata' || hash === 'contractors' || hash === 'costumes') {
+        // «Back» from a need or a purchase closes its window.
+        if (window.ProcurementNeeds?.isOpen()) window.ProcurementNeeds.close({ stay: true });
+        if (!record && currentProcListId) closeProcDetail();
+        switchPageTab(hash, record);
+    } else if (hash === 'needs') {
+        switchPageTab('procurement');
+        void window.ProcurementNeeds?.open(record);
     }
 }
 
@@ -1312,145 +1329,58 @@ window.addEventListener('crmBusinessContextChanged', () => {
 window.addEventListener('legacyBusinessSurfaceUnavailable', event => {
     if (event.detail?.surface === 'contractors_procurement') syncWarehouseLegacyActions();
 });
-window.addEventListener('crmBusinessProfileChanged', () => syncWarehouseLegacyActions());
+window.addEventListener('crmBusinessProfileChanged', refreshWarehouseLegacyData);
 window.addEventListener('crmBusinessScopeChanged', () => syncWarehouseLegacyActions());
 
-async function loadWarehouseContractors(options = {}) {
-    const availability = syncWarehouseLegacyActions();
-    if (!availability.available) {
+// The business profile comes after the page: what was asked before it is asked once more. So is everything after the
+// rights of the person have changed.
+let warehouseLegacyContext = null;
+function refreshWarehouseLegacyData() {
+    if (!syncWarehouseLegacyActions().available) return;
+    if (warehouseLegacyContext === window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
+    void loadWarehouseContractors();
+    if (document.getElementById('procurementTab')?.style.display !== 'none') void loadProcLists();
+    // The answer about a purchase opened by a link came before the profile and was not used.
+    const linked = /^#procurement\/(\d+)$/.exec(window.location.hash);
+    if (linked && !currentProcListId) void openProcDetail(Number(linked[1]));
+}
+
+// Active suppliers for the lists in the forms of stock and purchases. The directory itself is js/suppliers-page.js.
+async function loadWarehouseContractors() {
+    if (!syncWarehouseLegacyActions().available || !canOpenProcurementNeeds()) {
         warehouseContractors = [];
-        renderContractorCards();
-        const empty = document.getElementById('contractorEmptyState');
-        if (empty) {
-            empty.textContent = availability.message || 'Підрядники тимчасово недоступні в цьому кабінеті.';
-            empty.style.display = '';
-        }
+        populateContractorSelects();
         return;
     }
     const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
-    const category = document.getElementById('contractorCategoryFilter')?.value || '';
-    const q = document.getElementById('contractorSearchInput')?.value.trim() || '';
-    const data = await apiGetContractors({ category, q, active: true });
+    warehouseLegacyContext = context;
+    const data = await apiGetContractors({ active: true });
     if (context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
     warehouseContractors = data.contractors || [];
-    renderContractorCards();
     populateContractorSelects();
-    if (!options.silent && !warehouseContractors.length) {
-        const empty = document.getElementById('contractorEmptyState');
-        if (empty) empty.style.display = '';
-    }
 }
 
 function populateContractorSelects() {
     const options = ['<option value="">— не вибрано —</option>'].concat(
-        warehouseContractors.map(c => `<option value="${c.id}">${escapeHtml(c.name)}${c.category ? ' · ' + escapeHtml(c.category) : ''}</option>`)
+        warehouseContractors.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`)
     ).join('');
     ['wf-contractor', 'pf-contractor', 'pd-item-contractor'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.innerHTML = id === 'pd-item-contractor' ? options.replace('— не вибрано —', 'Підрядник') : options;
+        if (el) el.innerHTML = id === 'pd-item-contractor' ? options.replace('— не вибрано —', 'Постачальник') : options;
     });
-}
-
-function renderContractorCards() {
-    const container = document.getElementById('contractorCards');
-    const empty = document.getElementById('contractorEmptyState');
-    if (!container) return;
-    if (!warehouseContractors.length) {
-        container.innerHTML = '';
-        if (empty) empty.style.display = '';
-        return;
-    }
-    if (empty) empty.style.display = 'none';
-    container.innerHTML = warehouseContractors.map(c => {
-        const contact = [c.phone, c.telegram_username ? '@' + c.telegram_username : ''].filter(Boolean).join(' · ') || 'Контакт не задано';
-        const reliability = Number(c.reliability_score || c.avg_reliability || 0);
-        return `<article class="contractor-card">
-            <div class="contractor-card-head">
-                <div>
-                    <div class="contractor-title">${escapeHtml(c.name)}</div>
-                    <div class="contractor-meta">${escapeHtml(c.category || 'general')} · reliability ${reliability.toFixed(1)}</div>
-                </div>
-                ${c.is_preferred ? '<span class="wh-owner-badge">preferred</span>' : ''}
-            </div>
-            <div class="contractor-meta">${escapeHtml(contact)}</div>
-            <div class="contractor-note">${escapeHtml(c.ordering_notes || c.notes || c.price_note || '')}</div>
-            <div class="contractor-actions">
-                <button type="button" class="wh-mini-btn primary" onclick="openContractorOrderContext(${c.id})">Order context</button>
-                <button type="button" class="wh-mini-btn" onclick="openContractorForm(${c.id})">Редагувати</button>
-            </div>
-        </article>`;
-    }).join('');
-}
-
-function openContractorForm(id = null) {
-    if (!syncWarehouseLegacyActions(true).available) return;
-    const c = id ? warehouseContractors.find(x => String(x.id) === String(id)) : null;
-    document.getElementById('cf-id').value = c?.id || '';
-    document.getElementById('cf-name').value = c?.name || '';
-    document.getElementById('cf-category').value = c?.category || 'general';
-    document.getElementById('cf-phone').value = c?.phone || '';
-    document.getElementById('cf-telegram').value = c?.telegram_username || '';
-    document.getElementById('cf-channel').value = c?.preferred_channel || 'phone';
-    document.getElementById('cf-reliability').value = c?.reliability_score || c?.avg_reliability || 0;
-    document.getElementById('cf-intro').value = c?.intro_context || '';
-    document.getElementById('cf-first-template').value = c?.first_message_template || '';
-    document.getElementById('cf-repeat-template').value = c?.repeat_order_template || '';
-    document.getElementById('cf-notes').value = c?.ordering_notes || c?.notes || '';
-    document.getElementById('cf-preferred').checked = c?.is_preferred === true;
-    document.getElementById('contractorFormTitle').textContent = c ? 'Редагувати підрядника' : 'Новий підрядник';
-    document.getElementById('contractorFormModal').style.display = '';
-}
-
-function closeContractorForm() {
-    document.getElementById('contractorFormModal').style.display = 'none';
-}
-
-async function saveContractor() {
-    if (!syncWarehouseLegacyActions(true).available) return;
-    const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
-    const id = document.getElementById('cf-id')?.value;
-    const payload = {
-        name: document.getElementById('cf-name')?.value.trim(),
-        category: document.getElementById('cf-category')?.value || 'general',
-        phone: document.getElementById('cf-phone')?.value.trim() || null,
-        telegram_username: document.getElementById('cf-telegram')?.value.trim().replace(/^@/, '') || null,
-        preferredChannel: document.getElementById('cf-channel')?.value || 'phone',
-        reliabilityScore: parseFloat(document.getElementById('cf-reliability')?.value || '0') || 0,
-        introContext: document.getElementById('cf-intro')?.value.trim() || null,
-        firstMessageTemplate: document.getElementById('cf-first-template')?.value.trim() || null,
-        repeatOrderTemplate: document.getElementById('cf-repeat-template')?.value.trim() || null,
-        orderingNotes: document.getElementById('cf-notes')?.value.trim() || null,
-        notes: document.getElementById('cf-notes')?.value.trim() || null,
-        isPreferred: document.getElementById('cf-preferred')?.checked === true,
-        specialty: [document.getElementById('cf-category')?.value || 'general']
-    };
-    if (!payload.name) {
-        showNotification('Назва підрядника обовʼязкова', 'error');
-        return;
-    }
-    const result = id ? await apiUpdateContractor(id, payload) : await apiCreateContractor(payload);
-    if (context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
-    noteWarehouseLegacyFailure(result, context);
-    if (result?.success) {
-        showNotification('Підрядника збережено', 'success');
-        closeContractorForm();
-        await loadWarehouseContractors();
-    } else {
-        showNotification(result?.error || 'Помилка збереження підрядника', 'error');
-    }
 }
 
 async function openContractorOrderContext(contractorId, opts = {}) {
     const ctx = await apiGetContractorOrderContext(contractorId, opts);
     if (!ctx?.success) {
-        showNotification('Не вдалося завантажити order-context', 'error');
+        showNotification('Не вдалося підготувати повідомлення. Спробуйте ще раз.', 'error');
         return;
     }
-    document.getElementById('contractorContactTitle').textContent = `Підрядник: ${ctx.contractor.name}`;
+    document.getElementById('contractorContactTitle').textContent = `Написати: ${ctx.contractor.name}`;
     document.getElementById('contractorContactMeta').innerHTML = [
         ctx.contractor.phone ? `📞 ${escapeHtml(ctx.contractor.phone)}` : '',
         ctx.contractor.telegramUsername ? `Telegram: @${escapeHtml(ctx.contractor.telegramUsername)}` : '',
-        ctx.contractor.preferredChannel ? `Канал: ${escapeHtml(ctx.contractor.preferredChannel)}` : '',
+        ctx.contractor.preferredChannel ? `Краще через: ${escapeHtml({ phone: 'телефон', telegram: 'Telegram', mixed: 'будь-який спосіб' }[ctx.contractor.preferredChannel] || ctx.contractor.preferredChannel)}` : '',
         ctx.missingContact ? '<b style="color:#EF4444">Немає контакту</b>' : ''
     ].filter(Boolean).join(' · ');
     document.getElementById('contractorFirstMessageDraft').value = ctx.firstMessageDraft || '';
@@ -1461,7 +1391,7 @@ async function openProcItemContractorCard(procurementItemId) {
     const item = (currentProcDetail?.items || []).find(x => String(x.id) === String(procurementItemId));
     const contractorId = item?.contractorId || currentProcDetail?.contractorId;
     if (!contractorId) {
-        showNotification('Для цієї позиції не задано підрядника', 'error');
+        showNotification('Для цієї позиції не вибрано постачальника', 'error');
         return;
     }
     await openContractorOrderContext(contractorId, { procurementItemId });
@@ -1557,12 +1487,16 @@ async function createKitchenDemandProcurement(stockId) {
         switchPageTab('procurement');
         await loadProcLists();
         openProcDetail(result.list.id);
+    } else if (result?.code === 'purchase_exists') {
+        showNotification(result.error, 'warning');
+        openProcDetail(result.purchaseId);
     } else {
         showNotification(result?.error || 'Не вдалося створити закупку з кухонного попиту', 'error');
     }
 }
 
 async function loadProcLists() {
+    if (!canOpenProcurementNeeds()) return;
     const availability = syncWarehouseLegacyActions();
     if (!availability.available) {
         procLists = [];
@@ -1577,9 +1511,16 @@ async function loadProcLists() {
     const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
     const dept = document.getElementById('procDeptFilter')?.value || '';
     const status = document.getElementById('procStatusFilter')?.value || '';
-    const data = await apiGetProcurementLists({ department: dept, status: status });
+    // «Чекають погодження» is not a status of its own: such a purchase is still a draft.
+    const waiting = status === 'waiting';
+    const data = await apiGetProcurementLists({ department: dept, status: waiting ? 'draft' : status });
     if (context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
-    procLists = data.lists || [];
+    procLists = (data.lists || []).filter(list => !waiting || list.state === 'waiting');
+    const notice = document.getElementById('procNotice');
+    notice.innerHTML = waiting ? '' : window.ProcurementOrders.noticeHtml(procLists);
+    notice.hidden = !notice.innerHTML;
+    // The place of the empty list may still hold an earlier refusal.
+    document.getElementById('procEmptyState').textContent = dept || status ? 'За цими умовами закупівель немає.' : 'Закупівель ще немає.';
     renderProcLists();
 }
 
@@ -1602,13 +1543,14 @@ function renderProcLists() {
 
     container.innerHTML = procLists.map(list => {
         const progress = list.itemCount > 0 ? Math.round((list.purchasedCount / list.itemCount) * 100) : 0;
-        const totalFmt = canViewProcurementRevenue() && list.totalEstimated > 0
-            ? `<span class="proc-card-total">${list.totalEstimated.toLocaleString('uk-UA')} ₴</span>` : '';
+        const totalFmt = canViewProcurementRevenue() && Number(list.totalPrice) > 0
+            ? `<span class="proc-card-total">${escapeHtml(window.Suppliers.money(list.totalPrice))}</span>` : '';
 
+        const badge = window.ProcurementOrders.badge(list);
         return `<div class="proc-card" onclick="openProcDetail(${list.id})">
             <div class="proc-card-header">
                 <span class="proc-card-title">${escapeHtml(list.title)}</span>
-                <span class="proc-status-badge proc-status-${list.status}">${escapeHtml(list.statusLabel)}</span>
+                <span class="proc-status-badge proc-status-${badge.tone}">${escapeHtml(badge.label)}</span>
             </div>
             <div class="proc-card-meta">
                 <span>${escapeHtml(list.departmentLabel)}</span>
@@ -1641,7 +1583,7 @@ function openProcForm(listId = null) {
     const pfContractor = document.getElementById('pf-contractor');
     if (pfContractor) pfContractor.value = '';
     document.getElementById('pf-notes').value = '';
-    document.getElementById('procFormTitle').textContent = 'Новий список закупок';
+    document.getElementById('procFormTitle').textContent = 'Нова закупівля';
 
     if (listId) {
         const list = procLists.find(l => l.id === listId);
@@ -1704,26 +1646,29 @@ async function openProcDetail(listId) {
     const request = ++procurementDetailRequest;
     const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
     const data = await apiGetProcurementList(listId);
-    if (!data || request !== procurementDetailRequest
+    if (request !== procurementDetailRequest
         || context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
+    if (!data) return showNotification('Закупівля не відкрилась. Спробуйте ще раз.', 'error');
     currentProcListId = listId;
     currentProcDetail = data;
 
     document.getElementById('procDetailTitle').textContent = data.title;
 
-    const statusBadge = `<span class="proc-status-badge proc-status-${data.status}">${escapeHtml(data.statusLabel)}</span>`;
-    document.getElementById('procDetailMeta').innerHTML =
+    const badge = window.ProcurementOrders.badge(data);
+    const statusBadge = `<span class="proc-status-badge proc-status-${badge.tone}">${escapeHtml(badge.label)}</span>`;
+    // What the block of a purchase with an approval says itself is not said twice.
+    document.getElementById('procDetailMeta').innerHTML = data.requiresApproval ? `${data.departmentLabel} ${statusBadge}` :
         `${data.departmentLabel} ${statusBadge} ${data.plannedDate ? `· 📅 ${data.plannedDate}` : ''} ${data.assignedName ? `· 👤 ${escapeHtml(data.assignedName)}` : ''} ${data.targetLocationName ? `· 🏬 ${escapeHtml(data.targetLocationName)}` : ''} ${data.contractorName ? `· 🤝 ${escapeHtml(data.contractorName)}` : ''}`;
-    if (canViewProcurementRevenue() && data.totalActual != null) {
-        const actual = Number(data.totalActual).toLocaleString('uk-UA');
-        document.getElementById('procDetailMeta').append(` · Фактично ${actual} ₴`);
+    if (canViewProcurementRevenue() && data.totalActual != null && !data.requiresApproval) {
+        document.getElementById('procDetailMeta').append(` · Фактично ${window.Suppliers.money(data.totalActual)}`);
     }
     const substitution = renderProcurementSubstitution(data.substitution);
     if (substitution) document.getElementById('procDetailMeta').insertAdjacentHTML('beforeend', `<div>${substitution}</div>`);
     const pdContractor = document.getElementById('pd-item-contractor');
     if (pdContractor) pdContractor.value = data.contractorId || '';
 
-    renderProcDetailItems(data.items || []);
+    // A purchase that needs an approval shows its lines, its approval and its order in js/procurement-orders.js.
+    if (!data.requiresApproval) renderProcDetailItems(data.items || []);
 
     const complBtn = document.getElementById('procCompleteBtn');
     const canComplete = canViewProcurementRevenue()
@@ -1731,12 +1676,15 @@ async function openProcDetail(listId) {
     complBtn.style.display = canComplete ? '' : 'none';
 
     document.getElementById('procDetailModal').style.display = '';
+    await window.ProcurementOrders.show(data);
 }
 
 function renderProcDetailItems(items) {
     const container = document.getElementById('procDetailItems');
+    // What was received or cancelled is only read (the server refuses it too).
+    const closed = ['delivered', 'cancelled'].includes(currentProcDetail?.status);
     if (items.length === 0) {
-        container.innerHTML = '<div style="padding:20px;text-align:center;color:var(--gray-400);">Додайте позиції нижче</div>';
+        container.innerHTML = `<div style="padding:20px;text-align:center;color:var(--gray-400);">${closed ? 'Позицій немає' : 'Додайте позиції нижче'}</div>`;
         return;
     }
 
@@ -1745,17 +1693,17 @@ function renderProcDetailItems(items) {
         const linked = item.warehouseStockId != null || item.stockId != null || received > 0;
         const manual = !linked && (item.triggerSource || 'manual') === 'manual';
         const priceFmt = canViewProcurementRevenue() && item.estimatedPrice > 0
-            ? `<span class="proc-item-price">${(item.quantity * item.estimatedPrice).toLocaleString('uk-UA')} ₴</span>` : '';
+            ? `<span class="proc-item-price">${escapeHtml(window.Suppliers.money((item.quantity * item.estimatedPrice).toFixed(2)))}</span>` : '';
         const pending = linked && received < Number(item.quantity);
         const nameClass = item.isPurchased && !pending ? 'proc-item-purchased' : '';
 
-        const choice = manual && canViewProcurementRevenue() ? `
+        const choice = manual && !closed && canViewProcurementRevenue() ? `
             <div style="flex-basis:100%;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                 <small>Без складу</small>
                 <button type="button" class="btn-page-secondary" onclick="chooseProcStock(${item.id}, this)">Обрати товар</button>
             </div>` : '';
         return `<div class="proc-item-row" ${choice ? 'style="flex-wrap:wrap"' : ''}>
-            <input type="checkbox" class="proc-item-check" ${item.isPurchased ? 'checked' : ''}
+            <input type="checkbox" class="proc-item-check" ${item.isPurchased ? 'checked' : ''} ${closed ? 'disabled' : ''}
                    onchange="toggleProcItem(${currentProcListId}, ${item.id}, this.checked)">
             <span class="proc-item-name">
                 <span class="${nameClass}">${escapeHtml(item.name)}</span>
@@ -1765,9 +1713,9 @@ function renderProcDetailItems(items) {
             ${item.targetLocationName ? `<span class="wh-owner-badge">${escapeHtml(item.targetLocationName)}</span>` : ''}
             ${item.contractorName ? `<span class="wh-owner-badge">${escapeHtml(item.contractorName)}</span>` : ''}
             ${priceFmt ? `<span>План ${priceFmt}</span>` : ''}
-            ${item.contractorId || currentProcDetail?.contractorId ? `<button class="wh-btn" onclick="openProcItemContractorCard(${item.id})" title="Контакт підрядника" style="width:28px;height:28px;font-size:12px;">🤝</button>` : ''}
-            ${manual ? '' : `<button class="wh-btn restock" onclick="receiveProcItem(${item.id})" title="Оприбуткувати" style="width:28px;height:28px;font-size:12px;">↧</button>`}
-            <button class="wh-btn danger" onclick="removeProcItem(${currentProcListId}, ${item.id})" title="Видалити" style="width:28px;height:28px;font-size:12px;">✕</button>
+            ${item.contractorId || currentProcDetail?.contractorId ? `<button class="wh-btn" onclick="openProcItemContractorCard(${item.id})" title="Написати постачальнику" style="width:28px;height:28px;font-size:12px;">🤝</button>` : ''}
+            ${manual || closed ? '' : `<button class="wh-btn restock" onclick="receiveProcItem(${item.id})" title="Оприбуткувати" style="width:28px;height:28px;font-size:12px;">↧</button>`}
+            ${closed ? '' : `<button class="wh-btn danger" onclick="removeProcItem(${currentProcListId}, ${item.id})" title="Видалити" style="width:28px;height:28px;font-size:12px;">✕</button>`}
             ${choice}
         </div>`;
     }).join('');
@@ -1779,6 +1727,9 @@ function closeProcDetail() {
     document.getElementById('procDetailModal').style.display = 'none';
     currentProcListId = null;
     currentProcDetail = null;
+    window.ProcurementOrders.hide();
+    // Otherwise the same link would not open the purchase again, and a reload would.
+    if (/^#procurement\/\d/.test(window.location.hash)) history.replaceState(history.state, '', '#procurement');
 }
 
 async function addProcItem() {
@@ -1817,24 +1768,22 @@ async function addProcItem() {
     }
 }
 
+/** A refused change is said, and the window shows the purchase as it really is. */
+function noteProcItemRefusal(result) {
+    if (!result?.success) showNotification(result?.error || 'Немає відповіді від сервера. Перевірте закупівлю й повторіть.', 'error');
+}
+
 async function toggleProcItem(listId, itemId, checked) {
     if (!guardProcurementRevenueMutation()) return;
-    try {
-        await apiUpdateProcurementItem(listId, itemId, { isPurchased: checked });
-    } catch (e) {
-        showNotification('Помилка оновлення: ' + e.message, 'error');
-        await openProcDetail(listId);
-    }
+    const result = await apiUpdateProcurementItem(listId, itemId, { isPurchased: checked });
+    noteProcItemRefusal(result);
+    if (!result?.success) await openProcDetail(listId);
 }
 
 async function removeProcItem(listId, itemId) {
     if (!guardProcurementRevenueMutation()) return;
-    try {
-        await apiDeleteProcurementItem(listId, itemId);
-        await openProcDetail(listId);
-    } catch (e) {
-        showNotification('Помилка видалення: ' + e.message, 'error');
-    }
+    noteProcItemRefusal(await apiDeleteProcurementItem(listId, itemId));
+    await openProcDetail(listId);
 }
 
 const receiptRequests = new Set();
@@ -1910,11 +1859,20 @@ async function receiveProcItem(itemId) {
     if (!Number.isInteger(remaining) || remaining <= 0) {
         return showNotification('Немає кількості для оприбуткування. Оновіть закупівлю.', 'error');
     }
+    // A purchase with an approval asks how many have come and the price on the invoice (js/procurement-orders.js).
+    const arrived = document.getElementById('proc-receive-' + itemId);
+    const paid = document.getElementById('proc-final-' + itemId);
+    if (arrived && (!/^[1-9]\d*$/.test(arrived.value.trim()) || Number(arrived.value) > remaining)) {
+        window.ProcurementOrders.say(`Прийняти можна від 1 до ${remaining}.`);
+        return arrived.focus();
+    }
     const context = window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement');
     const key = JSON.stringify([context, listId, itemId]);
     if (receiptRequests.has(key)) return;
     receiptRequests.add(key);
     try {
+        const doubt = arrived && window.ProcurementOrders.priceQuestion(item.id, paid.value.trim());
+        if (doubt && !await confirmModal(doubt, { type: 'warning', okText: 'Так, точно', cancelText: 'Виправити' })) return paid.focus();
         const payload = {
             receivedQty: remaining,
             expectedReceivedQuantity: received,
@@ -1928,6 +1886,7 @@ async function receiveProcItem(itemId) {
             payload.selectExistingStock = true;
         }
         if (canViewProcurementRevenue()) payload.finalPrice = item.estimatedPrice ?? 0;
+        if (arrived) Object.assign(payload, { receivedQty: Number(arrived.value), finalPrice: paid.value.trim() });
         const signature = JSON.stringify(payload);
         const previous = pendingReceipts.get(key);
         const operationId = previous?.signature === signature ? previous.operationId : crypto.randomUUID();
@@ -1936,10 +1895,17 @@ async function receiveProcItem(itemId) {
         if (result?.success) pendingReceipts.delete(key);
         if (currentProcListId !== listId || context !== window.getLegacyBusinessSurfaceContextKey?.('contractors_procurement')) return;
         if (result?.success) {
-            showNotification('Позицію оприбутковано на склад', 'success');
+            const price = result.supplierPrice?.unitPrice;
+            showNotification('Позицію оприбутковано на склад' + (price ? `. Нова ціна постачальника: ${window.Suppliers.money(price)}` : ''), 'success');
+            void loadProcLists();
             await Promise.all([openProcDetail(listId), loadStock(), loadHistory()]);
         } else {
-            showNotification(result?.error || 'Немає підтвердження. Повторіть приймання цієї позиції.', 'error');
+            const refusal = result?.error || 'Немає підтвердження. Повторіть приймання цієї позиції.';
+            if (!arrived) return showNotification(refusal, 'error');
+            // Another tab may have received a part already: the window shows what is really left.
+            await openProcDetail(listId);
+            const now = Number(currentProcDetail?.items?.find(row => row.id === item.id)?.receivedQuantity ?? received);
+            window.ProcurementOrders.say(result || now === received ? refusal : `Відповідь загубилась, але приймання записано: отримано ${now} з ${item.quantity}.`);
         }
     } finally {
         receiptRequests.delete(key);
@@ -1952,12 +1918,14 @@ async function completeProcList() {
     if (hasPendingStockChoice()) {
         return showNotification('Натисніть «Оприбуткувати» для обраного товару або оберіть «Без складу».', 'error');
     }
-    const message = 'Закупити все? Пов’язані товари поповняться автоматично. Ручні позиції без зв’язку врахуємо лише в сумі закупівлі.';
-    if (!await confirmModal(message, { type: 'warning', okText: 'Закупити' })) return;
+    const question = window.ProcurementOrders.completeQuestion();
+    const message = question?.text || 'Закупити все? Пов’язані товари поповняться автоматично. Ручні позиції без зв’язку врахуємо лише в сумі закупівлі.';
+    if (!await confirmModal(message, { type: 'warning', okText: question?.okText || 'Закупити' })) return;
 
     const result = await apiCompleteProcurement(currentProcListId);
     if (result && result.success) {
-        showNotification(`Закупку завершено! Поповнено ${result.restockedCount || 0} позицій на складі`, 'success');
+        showNotification(question?.done || `Закупку завершено! Поповнено ${result.restockedCount || 0} позицій на складі`, 'success');
+        void window.ProcurementNeeds.load();
         closeProcDetail();
         await Promise.all([loadProcLists(), loadStock()]);
     } else {
@@ -1972,8 +1940,9 @@ async function loadSuggestions() {
     }
     const data = await apiGetProcurementSuggestions();
     const suggestions = data.suggestions || [];
+    const already = data.inPurchases ? ` У відкритих закупівлях уже є: ${data.inPurchases}.` : '';
     if (suggestions.length === 0) {
-        showNotification('Всі позиції в нормі — нічого поповнювати!', 'success');
+        showNotification('Нових нестач немає.' + already, 'success');
         return;
     }
 

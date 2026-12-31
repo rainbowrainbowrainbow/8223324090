@@ -462,6 +462,7 @@ app.use('/api/guest-chat', require('./routes/guest-chat'));
 app.use('/api/guardian', require('./routes/guardian'));
 app.use('/api/graduation', require('./routes/graduation'));
 app.use('/api/agents', require('./routes/agents'));
+app.use('/api/agent-work/v1', require('./routes/agent-work'));
 app.use('/api/hermes', require('./routes/hermes'));
 app.use('/api/hermes-studio', require('./routes/hermes-studio'));
 app.use('/api/summary', require('./routes/summary'));
@@ -567,6 +568,9 @@ app.get('/maysternya-doli', (req, res) => {
 // v7.8: Standalone pages
 app.get('/tasks', (req, res) => {
     res.sendFile(path.join(__dirname, 'tasks.html'));
+});
+app.get('/agents', (req, res) => {
+    res.sendFile(path.join(__dirname, 'agents.html'));
 });
 app.get('/programs', (req, res) => {
     res.sendFile(path.join(__dirname, 'programs.html'));
@@ -975,6 +979,8 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkPersonalCards', checkPersonalCards, { dedup: null }), 60000));
         const { checkDailyCards } = require('./services/chatCards/daily');
         schedulerIntervals.push(setInterval(guardScheduler('checkDailyCards', checkDailyCards, { dedup: null }), 60000));
+        const { checkAgentWork } = require('./services/agentWork/dispatcher');
+        schedulerIntervals.push(setInterval(guardScheduler('checkAgentWork', checkAgentWork, { dedup: null }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkExpiredChatMessages', checkExpiredChatMessages, { dedup: null }), 60000));
         // v19.15: Telegram notification retry queue (every 30s)
         schedulerIntervals.push(setInterval(() => processRetryQueue().catch(err => log.error('Retry queue error', err)), 30000));

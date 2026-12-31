@@ -2225,76 +2225,10 @@ async function checkRecurringAnnouncements() {
     }
 }
 
-// v22.18: Auto-ordering — check stock levels and create order requests
+// Little is left of an item with an automatic rule: a need on the page «Закупівлі», never an order.
 async function checkAutoOrdering() {
     try {
-        const autoOrderParams = [];
-        const stockBusiness = pushBusinessContextCondition(autoOrderParams, DEFAULT_BUSINESS_CONTEXT, 'ws');
-        const result = await pool.query(`
-            SELECT aor.id AS rule_id, aor.stock_id, aor.contractor_id, aor.reorder_quantity,
-                   ws.name AS stock_name, ws.quantity, ws.min_quantity, ws.unit,
-                   c.name AS contractor_name, c.telegram_chat_id AS contractor_tg,
-                   COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}') AS business_context
-            FROM auto_order_rules aor
-            JOIN warehouse_stock ws ON ws.id = aor.stock_id
-             AND COALESCE(aor.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-            LEFT JOIN contractors c ON c.id = aor.contractor_id
-            WHERE aor.is_active = true
-              AND ws.is_active = true
-              AND ${stockBusiness}
-              AND ws.quantity <= ws.min_quantity
-              AND NOT EXISTS (
-                  SELECT 1 FROM auto_order_requests req
-                  WHERE req.stock_id = aor.stock_id
-                    AND COALESCE(req.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(ws.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
-                    AND req.status IN ('pending', 'approved')
-                    AND req.created_at > NOW() - INTERVAL '24 hours'
-              )
-        `, autoOrderParams);
-
-        if (result.rows.length === 0) return;
-
-        const chatId = await getConfiguredChatId();
-        if (!chatId) return;
-
-        for (const item of result.rows) {
-            const reqResult = await pool.query(
-                `INSERT INTO auto_order_requests (business_context, stock_id, contractor_id, quantity, current_stock, min_stock)
-                 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-                [item.business_context || DEFAULT_BUSINESS_CONTEXT, item.stock_id, item.contractor_id, item.reorder_quantity, item.quantity, item.min_quantity]
-            );
-            const requestId = reqResult.rows[0].id;
-
-            const text = `🛒 <b>Автозамовлення #${requestId}</b>\n\n`
-                + `📦 <b>${item.stock_name}</b>\n`
-                + `📊 Залишок: ${item.quantity} ${item.unit} (мін: ${item.min_quantity})\n`
-                + `📝 Замовити: ${item.reorder_quantity} ${item.unit}\n`
-                + (item.contractor_name ? `🏢 Підрядник: ${item.contractor_name}\n` : '')
-                + `\nПідтвердити замовлення?`;
-
-            const keyboard = {
-                inline_keyboard: [[
-                    { text: '✅ Підтвердити', callback_data: `order_approve:${requestId}` },
-                    { text: '❌ Відхилити', callback_data: `order_reject:${requestId}` }
-                ]]
-            };
-
-            const msgResult = await sendTelegramMessage(chatId, text, { company: DEFAULT_BUSINESS_CONTEXT,
-                reply_markup: JSON.stringify(keyboard)
-            });
-
-            if (msgResult && msgResult.ok) {
-                await pool.query(
-                    `UPDATE auto_order_requests
-                     SET telegram_message_id = $1
-                     WHERE id = $2
-                       AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3`,
-                    [msgResult.result.message_id, requestId, item.business_context || DEFAULT_BUSINESS_CONTEXT]
-                );
-            }
-
-            log.info(`Auto-order request #${requestId} created for ${item.stock_name} (${item.quantity}/${item.min_quantity})`);
-        }
+        await require('./suppliers/lowStock').openLowStockNeeds(pool);
     } catch (err) {
         if (!err.message.includes('does not exist')) {
             log.error('checkAutoOrdering error', err);

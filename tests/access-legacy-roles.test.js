@@ -27,7 +27,6 @@ const EXPECTED = {
     'chat.access': ROLE_HIERARCHY,
     'gamification.manage': ADMIN_LEVEL,
     'catalogs.manage': ADMIN_LEVEL,
-    'warehouse.procurement.manage': ADMIN_LEVEL,
     'demo.manage': ADMIN_LEVEL,
     'sound.access': [...MANAGER_UP, 'art_director', 'admin'],
     'sound.manage': ADMIN_LEVEL,

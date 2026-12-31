@@ -129,6 +129,7 @@ const Sidebar = (() => {
         { href: '/staff',        icon: '🗓️', label: 'Графік',        access: 'schedule_daily', group: 'today' },
         { href: '/',             icon: '📅', label: 'Таймлайн', access: 'timeline',       group: 'today' },
         { href: '/dashboard',    icon: '🏠', label: 'Дашборд',       access: 'all',            group: 'today' },
+        { href: '/agents',       icon: '🤖', label: 'Агенти',        access: '/agents',        group: 'today', visible: _isAgentsEntryVisible },
         { href: '/?educationSchedule=today', icon: '🎓', label: 'Заняття', access: 'timeline', group: 'today', educationWorkspace: true, pageAccess: '/' },
         { href: '/maysternya-doli', icon: '◇', label: 'Таймлайн МД', access: 'maysternya_doli', group: 'today' },
 
@@ -380,6 +381,48 @@ const Sidebar = (() => {
             });
         _state.taskEntryPromise = { key, promise };
         return promise;
+    }
+
+    // «Агенти» appears once the server says that agents are on for this person or that the person may turn them on.
+    // Until then the menu is the same as before. js/agent-delegate.js reads the same answer, so a tab asks once per five minutes.
+    const AGENTS_STATUS_STORAGE_KEY = 'eg_agent_work_status_v1';
+    const AGENTS_STATUS_MS = 5 * 60 * 1000;
+
+    function _agentsStatusOwner(user = _getCurrentSidebarUser()) {
+        return `${user?.id ?? ''}:${window.CrmBusinessContext?.current?.(user) || ''}`;
+    }
+
+    function _savedAgentsStatus() {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem(AGENTS_STATUS_STORAGE_KEY) || 'null');
+            return saved?.owner === _agentsStatusOwner() ? saved : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function _isAgentsEntryVisible() {
+        const status = _savedAgentsStatus()?.status;
+        return status?.enabled === true || status?.canSwitch === true;
+    }
+
+    async function _ensureAgentsEntry({ fresh = false } = {}) {
+        if (!_isAuthenticatedSidebarRuntimeReady() || !hasAccess({ href: '/agents' }, _getSidebarActiveRole())) return;
+        const saved = _savedAgentsStatus();
+        const owner = _agentsStatusOwner();
+        if (_state.agentsStatusOwner === owner || (!fresh && saved && Date.now() - saved.at < AGENTS_STATUS_MS)) return;
+        _state.agentsStatusOwner = owner;
+        const before = _isAgentsEntryVisible();
+        try {
+            const response = await fetch(_sidebarScopedApiUrl('/api/agent-work/v1/status'), { headers: _sidebarAuthHeaders() });
+            const status = response.ok ? await response.json() : null;
+            if (!status || owner !== _agentsStatusOwner()) return;
+            sessionStorage.setItem(AGENTS_STATUS_STORAGE_KEY, JSON.stringify({ owner, at: Date.now(),
+                status: { enabled: status.enabled === true, canSwitch: status.canSwitch === true, halted: status.halted === true, hasAgents: status.hasAgents === true } }));
+        } catch {} finally { _state.agentsStatusOwner = null; }
+        if (before === _isAgentsEntryVisible()) return;
+        const container = document.querySelector('#sidebarLinks') || document.querySelector('#sidebarNav .sidebar-links');
+        if (container?.id) render('#' + container.id, { refreshOperational: false, refreshTimelineSummary: false });
     }
 
     function _isNavItemVisible(item, user = _getCurrentSidebarUser(), role = _getSidebarActiveRole(user)) {
@@ -4202,6 +4245,7 @@ const Sidebar = (() => {
             const links = document.querySelector('#sidebarLinks') || document.querySelector('#sidebarNav .sidebar-links');
             if (links?.id) render('#' + links.id);
         }
+        void _ensureAgentsEntry();
         window.dispatchEvent(new CustomEvent('sidebar:user-ready'));
     }
 
@@ -4707,6 +4751,7 @@ const Sidebar = (() => {
     window.addEventListener('crm:tasks-updated', () => {
         _refreshTaskMiniWidget({ force: true });
     });
+    window.addEventListener('agent-work:status', () => { void _ensureAgentsEntry({ fresh: true }); });
     window.addEventListener('crm:authenticated-runtime-ready', () => {
         void _ensureSidebarBusinessProfile();
         _refreshSidebarOperationalWidgets();

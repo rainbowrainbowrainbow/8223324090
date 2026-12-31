@@ -2114,7 +2114,8 @@
                     sessionStorage.setItem('crm:resume-chat', /^[1-9]\d*$/.test(id) ? id : 'inbox');
                 } catch {}
             }
-            window.location.href = '/';
+            if (window.ChatSideFrame) window.ChatSideFrame.signedOut();
+            else window.location.href = '/';
             return;
         }
         _currentUserId = String(verified.id || verified.userId);
@@ -7283,7 +7284,10 @@
         }
 
         // Focus input. On a touch screen it would open the keyboard over the messages: the person taps the box.
-        if (inputEl && !_isTouchScreen()) inputEl.focus();
+        // Beside a working page it would take the keyboard from the form there.
+        if (!window.ChatSideFrame || window.ChatSideFrame.wantsFocus()) {
+            if (inputEl && !_isTouchScreen()) inputEl.focus();
+        }
 
         // Check if user has active mute in this channel (covers page reload)
         _checkAndShowMuteOverlay();
@@ -10216,6 +10220,8 @@
     var _lastNotice = { text: '', at: 0 };
     function _showIncomingNotice(channelId, messageId, mention, sender, forwarded) {
         if (document.visibilityState !== 'visible' || typeof showNotification !== 'function') return;
+        // Beside a working page the open conversation is in sight: its new message needs no banner.
+        if (window.ChatSideFrame && _isOpenChannel(channelId)) return;
         var channel = _findChannel(channelId);
         if (!mention && channel && channel.muted) return;
         var key = messageId == null ? null : 'chat:' + channelId + ':' + messageId;
@@ -12452,7 +12458,7 @@
         var mentionPopup = document.getElementById('chatMentionPopup');
         var moreMenu = document.getElementById('chatMoreMenu');
         return window.ChatLayers.create({
-            window: window,
+            window: window.ChatSideFrame ? window.ChatSideFrame.layersWindow() : window,
             layers: [
                 { name: 'search', isOpen: _searchIsOpen, close: function () { _closeSearchBar(true); } },
                 { name: 'selection', isOpen: _isSelecting, close: function () { _selection.stop(); } },

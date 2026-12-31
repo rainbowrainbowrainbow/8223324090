@@ -68,6 +68,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/empty-start.css` | dashboard-tasks | `feature-shared` | active | First-day shortcuts for confirmed empty views in `dashboard.html` and `tasks.html`. |
 | `css/dashboard-widgets-primitives.css` | dashboard | `feature-shared` | active | Widget design language (D-24): `.dw` tokens and primitives shared by `dashboard.html` and the «Мій день» drawer. |
 | `css/crm-day-panel.css` | dashboard | `shell` | active | «Мій день» drawer on every CRM page (D-37): edge tab, overlay drawer, phone bottom sheet; loaded by `js/crm-day-panel.js`. |
+| `css/crm-side-chat.css` | chat | `shell` | active | The chat beside a working page: tabs of the right column, its edge tab and the room the page makes for it; loaded by `js/crm-day-panel.js`. |
 | `css/decision-screen.css` | dashboard | `feature-shared` | active | Decision overlay styles mounted from the dashboard page. |
 | `css/designs.css` | designs | `page-scoped` | active | Design catalog workspace styles. |
 | `css/designer-guidebook.css` | designer | `page-scoped` | active | Design Board guidebook presentation, local theme states, tabs, examples, and downloadable template cards. |

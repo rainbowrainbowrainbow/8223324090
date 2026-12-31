@@ -351,6 +351,13 @@ const CSS_SURFACE = [
         reason: '«Мій день» drawer on every CRM page (D-37): edge tab, overlay drawer, phone bottom sheet; loaded by js/crm-day-panel.js.'
     },
     {
+        file: 'css/crm-side-chat.css',
+        owner: 'chat',
+        category: 'shell',
+        status: 'active',
+        reason: 'The chat beside a working page: tabs of the right column, its edge tab and the room the page makes for it; loaded by js/crm-day-panel.js.'
+    },
+    {
         file: 'css/entity-card.css',
         owner: 'leads-customers',
         category: 'feature-shared',

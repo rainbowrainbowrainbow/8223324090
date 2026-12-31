@@ -248,6 +248,7 @@ const MODES = {
     'chat-multi-actions': ['tests/integration/chat-multi-actions.integration.test.js'],
     'chat-quiet-automatic': ['tests/integration/chat-quiet-automatic.integration.test.js'],
     'chat-global-search': ['tests/integration/chat-global-search.integration.test.js'],
+    'chat-side-browser': ['tests/browser/chat-side-actual-app.js'],
     'chat-global-search-browser': ['tests/browser/chat-global-search-actual-app.js'],
     'chat-quiet-automatic-browser': ['tests/browser/chat-quiet-automatic-actual-app.js'],
     'chat-multi-actions-browser': ['tests/browser/chat-multi-actions-actual-app.js'],

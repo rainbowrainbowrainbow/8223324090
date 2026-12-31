@@ -1,0 +1,167 @@
+/* crm-side-chat.css - the right column with the tabs «Чат» and «Мої віджети» (js/crm-side-chat.js).
+   Loaded together with css/crm-day-panel.css, whose colors and drawer it uses, on computers and tablets only.
+   html.crm-side-open   - the column is open, beside the page or over it;
+   html.crm-side-docked - the page makes room for it (timeline, schedule, tasks from 1024 px). */
+
+.crm-day-panel.has-chat { --cdp-width: 370px; }
+:root { --crm-side-width: 370px; }
+@media (max-width: 1199px) {
+    .crm-day-panel.has-chat { --cdp-width: 340px; }
+    :root { --crm-side-width: 340px; }
+}
+
+/* ---- Edge tab «Чат», above «Мої віджети» ---- */
+.crm-side-tab {
+    position: fixed;
+    right: 0;
+    bottom: calc(50% + 68px);
+    z-index: 980;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    box-sizing: border-box;
+    width: 28px;
+    min-height: 96px;
+    padding: 8px 0;
+    border: 0;
+    border-radius: 8px 0 0 8px;
+    background: var(--cdp-accent-fill);
+    color: var(--cdp-on-accent);
+    box-shadow: -4px 6px 18px rgba(15, 23, 42, 0.18);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.crm-side-tab__label { writing-mode: vertical-rl; transform: rotate(180deg); }
+.crm-side-tab:hover { filter: brightness(0.92); }
+.crm-side-tab:focus-visible { outline: 2px solid var(--cdp-accent); outline-offset: 2px; }
+.crm-day-panel.has-chat .crm-side-tab { display: flex; }
+.crm-day-panel:is(.is-open, .is-suppressed) .crm-side-tab { display: none; }
+.crm-day-panel.is-tabless .crm-side-tab { bottom: calc(50% - 48px); }
+@media (pointer: coarse) {
+    .crm-side-tab { width: 36px; }
+}
+
+.crm-side-badge {
+    box-sizing: border-box;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: var(--cdp-accent-fill);
+    color: var(--cdp-on-accent);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 20px;
+    text-align: center;
+}
+
+.crm-side-badge[hidden] { display: none; }
+.crm-side-tab .crm-side-badge { background: var(--cdp-on-accent); color: var(--cdp-accent-fill); }
+
+/* ---- Beside the booking panel: the edge tabs stand on its left edge ---- */
+.crm-day-panel.is-beside-booking:not(.is-open) :is(.crm-side-tab, .crm-day-panel__tab) { right: var(--crm-side-tab-right, 0); }
+html.crm-side-docked #bookingPanel { right: var(--crm-side-width); }
+html.crm-side-docked #bookingPanel .booking-panel-edge-close { right: calc(var(--crm-side-width) + min(var(--booking-panel-width), 100vw) + 10px); }
+
+/* ---- The page beside the column ---- */
+html.crm-side-docked body { box-sizing: border-box; padding-right: var(--crm-side-width) !important; }
+html.crm-side-docked body .modal { right: var(--crm-side-width); }
+html.crm-side-open .toast-container { right: calc(var(--crm-side-width) + 24px); }
+html.crm-side-open .toast-container .toast { max-width: calc(100vw - var(--crm-side-width) - 40px); }
+html.crm-side-docked .crm-day-panel__drawer { box-shadow: none; }
+
+/* ---- Tabs of the column ---- */
+.crm-side-switch { display: none; }
+.crm-day-panel.has-chat .crm-side-switch {
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding: 0 4px;
+    border-bottom: 1px solid var(--cdp-border);
+}
+
+.crm-side-switch__tabs { flex: 1 1 auto; display: flex; min-width: 0; }
+.crm-side-switch__tabs button {
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 48px;
+    padding: 3px 4px 0;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: var(--cdp-muted);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.crm-side-switch__tabs button:hover { color: var(--cdp-text); }
+.crm-side-switch__tabs button[aria-pressed="true"] { border-bottom-color: var(--cdp-accent); color: var(--cdp-accent); }
+.crm-side-switch__icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--cdp-muted);
+    cursor: pointer;
+}
+
+.crm-side-switch__icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.crm-side-switch__icon:hover { background: var(--cdp-hover); color: var(--cdp-text); }
+.crm-side-switch button:focus-visible { outline: 2px solid var(--cdp-accent); outline-offset: -2px; }
+
+/* The tab already names the widgets and the bar already closes the column. */
+.crm-day-panel.has-chat :is(.crm-day-panel__title, .crm-day-panel__close) { display: none; }
+.crm-day-panel.has-chat .crm-day-panel__header { align-items: center; padding: 8px 16px; }
+.crm-day-panel.has-chat .crm-day-panel__edit { margin: 0; }
+.crm-day-panel.has-chat .crm-day-panel__date { margin: 0; }
+
+/* ---- The chat itself: css/chat.css draws it for its own narrow window ---- */
+.crm-side-chat { display: none; }
+.crm-day-panel.is-chat .crm-side-chat { position: relative; flex: 1 1 auto; display: flex; min-height: 0; }
+.crm-day-panel.is-chat :is(.crm-day-panel__header, .crm-day-panel__content, .crm-day-panel__footer) { display: none; }
+.crm-side-chat__frame { flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: var(--cdp-surface); }
+.crm-side-chat__state {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    align-content: center;
+    gap: 12px;
+    padding: 24px;
+    background: var(--cdp-surface);
+    color: var(--cdp-muted);
+    font-size: 14px;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.crm-side-chat__state[hidden] { display: none; }
+.crm-side-chat__state p { margin: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+    /* The page has already moved aside: a column that slides in would show an empty strip first. */
+    html.crm-side-docked .crm-day-panel__drawer:not([hidden]) { animation: none; }
+}
+
+@media print {
+    html.crm-side-docked body { padding-right: 0 !important; }
+}

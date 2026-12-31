@@ -3265,7 +3265,9 @@ function applyTimelineResponsiveDensity() {
     const boardWidth = boardScale ? Number(document.getElementById('timelineScroll')?.clientWidth) || 0 : 0;
     if (board && boardWidth > board.nameColumnWidth) {
         const cells = _timelineRangeCellCount(_timelineActiveTimeRange(), level);
-        const wholeDay = Math.floor((boardWidth - board.nameColumnWidth - 1) / cells * 100) / 100;
+        // Beside the chat (js/crm-side-chat.js) the day scrolls sideways instead of squeezing the cards.
+        const readable = document.documentElement.classList.contains('crm-side-docked') ? 76 * level / 60 : 0;
+        const wholeDay = Math.max(readable, Math.floor((boardWidth - board.nameColumnWidth - 1) / cells * 100) / 100);
         nextCellWidth = boardScale === 'large' ? Math.max(nextCellWidth, Math.round(wholeDay * 1.6)) : wholeDay;
     }
     const nextLineHeight = isTimelinePhoneOverview() ? 64

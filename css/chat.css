@@ -48,6 +48,9 @@ body.dark-mode {
     --chat-mention-color: #6EE7B7;
 }
 
+/* Beside a working page (js/chat-side-mode.js) the chat fills its narrow window. */
+html.chat-side body .main-content.main-content { margin: 0 !important; padding: 0 !important; }
+
 .chat-layout {
     position: relative;
     display: grid;

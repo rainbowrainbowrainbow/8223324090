@@ -27,6 +27,11 @@ var ParkWS = (function () {
         if (localStorage.getItem('pzp_debug') === 'true') console.log(...args);
     }
 
+    // The chat beside a working page (js/crm-side-chat.js). In its frame everything except the chat belongs to
+    // that page; on the page the open chat shows its messages itself.
+    var _inSideFrame = !!window.ChatSideFrame;
+    function _sideChat() { return window.CrmSideChat || null; }
+
     // Connection state
     var _ws = null;
     var _connected = false;
@@ -353,7 +358,7 @@ var ParkWS = (function () {
                 isDm: _chatState.dm.has(String(channelId)),
                 isOwn: false,
                 replyToMe: replyToMe,
-                viewing: false,
+                viewing: !!_sideChat()?.isViewing(channelId),
                 channelMuted: _chatState.muted.has(String(channelId))
             });
         });
@@ -362,7 +367,7 @@ var ParkWS = (function () {
     function _playMentionSound(payload) {
         payload = payload || {};
         _withSoundEngine(function (engine) {
-            engine.mentionEvent({ id: payload.messageId, channelId: payload.channelId, viewing: false });
+            engine.mentionEvent({ id: payload.messageId, channelId: payload.channelId, viewing: !!_sideChat()?.isViewing(payload.channelId) });
         });
     }
 
@@ -489,7 +494,7 @@ var ParkWS = (function () {
                     _playIncomingChatSound(message.payload);
                     var chatMsg = message.payload && message.payload.message;
                     var chatMsgMuted = chatMsgChannelId != null && _chatState.muted.has(String(chatMsgChannelId));
-                    if (chatMsg && !chatMsgMuted && typeof showNotification === 'function') {
+                    if (chatMsg && !chatMsgMuted && !_sideChat()?.isShown() && typeof showNotification === 'function') {
                         var sender = chatMsg.displayName || chatMsg.username || '';
                         var preview = (chatMsg.content || '').substring(0, 60);
                         showNotification(sender + ': ' + preview);
@@ -577,6 +582,7 @@ var ParkWS = (function () {
                 break;
 
             case 'task:assigned':
+                if (_inSideFrame) break;
                 window.dispatchEvent(new CustomEvent('ws:task', {
                     detail: { eventType: message.type, payload: message.payload }
                 }));
@@ -590,6 +596,7 @@ var ParkWS = (function () {
                 break;
 
             case 'task:reminder':
+                if (_inSideFrame) break;
                 window.dispatchEvent(new CustomEvent('ws:task', {
                     detail: { eventType: message.type, payload: message.payload }
                 }));
@@ -637,7 +644,7 @@ var ParkWS = (function () {
         }));
 
         // v40.2: Toast notification for booking events (non-current-page)
-        if (typeof showNotification === 'function' && window.location.pathname !== '/') {
+        if (typeof showNotification === 'function' && window.location.pathname !== '/' && !_inSideFrame) {
             var p = message.payload || {};
             var label = p.label || p.programName || '';
             if (message.type === 'booking:created') showNotification('📅 Нове бронювання: ' + label);
@@ -913,7 +920,7 @@ var ParkWS = (function () {
     // v21.14.0: UI toast helpers for connection status
     var _lastOfflineToastTime = 0;
     function _showConnectionToast(message, type) {
-        if (typeof showNotification === 'function') {
+        if (!_inSideFrame && typeof showNotification === 'function') {
             showNotification(message, type || '');
         }
     }
@@ -1121,6 +1128,11 @@ var ParkWS = (function () {
 
     function _incrementChatBadge(channelId) {
         if (!_chatBadgeAvailable()) return;
+        // Open beside the page: the chat may mark it read at once, so the server counts.
+        if (_sideChat()?.isOpenHere(channelId)) {
+            _scheduleChatBadgeRefresh();
+            return;
+        }
         if (_chatState.loadState !== 'ready') {
             _updateChatBadge(true);
             return;

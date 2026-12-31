@@ -1790,23 +1790,22 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
     opacity: 0.6;
 }
 
-.kanban-column-empty .kanban-column-header {
-    flex-direction: column;
-    justify-content: flex-start;
-    gap: 8px;
-    padding: 10px 6px;
+body[data-page-group="mgmt"] .kanban-column-empty {
+    min-width: 168px;
+    max-width: 168px;
 }
 
-.kanban-column-empty .kanban-stage-title {
-    flex-direction: column;
-    gap: 8px;
+.kanban-column-header .kanban-stage-title {
+    flex: 1 1 88px;
 }
 
-.kanban-column-empty .kanban-stage-name {
-    writing-mode: vertical-rl;
-    transform: rotate(180deg);
-    white-space: nowrap;
-    font-size: 12px;
+.kanban-column-header .kanban-stage-title .kanban-stage-name,
+.kanban-column-header .kanban-stage-name > span:last-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+    font-size: 13px;
+    line-height: 1.35;
 }
 
 .kanban-column-empty .kanban-column-sum,
@@ -2052,6 +2051,7 @@ body.dark-mode .lead-stage-dot--lost, body.dark-mode .lead-stage-edge--lost { --
 
     .leads-table td.lead-actions > :not(.btn-type, .btn-restore, .lead-archived-chip, .lead-row-more) { display: none; }
     #tableView .leads-table td.lead-actions .btn-more { min-width: 44px; min-height: 44px; }
+    #tableView .lead-row-more-list .btn-convert { display: none; }
     /* The menu opens from the left edge of the card, so it cannot leave the screen. */
     #tableView .leads-table-wrap { overflow: visible; }
     #tableView .leads-table td.lead-actions { position: relative; }
@@ -2531,7 +2531,7 @@ main.page-std .leads-table tbody td {
     }
 }
 
-/* Laptops: tighter cells and stacked action buttons keep the actions column on screen. */
+/* Laptops: tighter cells leave space for the primary action and overflow menu. */
 @media (min-width: 769px) and (max-width: 1439px) {
     main.page-std .leads-app .leads-table td {
         font-size: 13px;
@@ -2638,19 +2638,100 @@ main.page-std .leads-table tbody td {
     }
 }
 
-/* Below this the open sidebar leaves too little room even for two lines: scroll inside the card. */
-@media (min-width: 721px) and (max-width: 1023px) {
-    main.page-std .leads-app .leads-table-wrap {
-        overflow-x: auto;
-    }
+#tableView .lead-row-more-list {
+    overflow-y: auto;
+    text-align: left;
 }
 
-/* Wider screens fit two action buttons on one line, the widest also whole phone numbers. */
-@media (min-width: 1440px) {
-    main.page-std .leads-app .leads-table td.lead-actions {
-        width: 230px;
-        min-width: 230px;
+#tableView .lead-row-more-list button {
+    min-height: 44px;
+    text-align: left;
+    margin: 0;
+}
+
+#tableView .lead-actions button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+
+#tableView .lead-name-btn {
+    text-decoration: underline;
+    text-decoration-color: var(--std-muted);
+    text-underline-offset: 3px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@media (min-width: 721px) {
+    #tableView .leads-table-wrap { overflow: visible; }
+    #tableView .leads-table.std-table tbody td {
+        padding-block: 5px;
+        overflow-wrap: anywhere;
     }
+    #tableView .lead-col-event,
+    #tableView .lead-col-created { white-space: nowrap; }
+    #tableView .lead-program-name,
+    #tableView .lead-type-badge,
+    #tableView .lead-stage-btn {
+        max-width: 100%;
+        white-space: normal;
+    }
+    #tableView .lead-actions {
+        text-align: right;
+        white-space: nowrap;
+    }
+    #tableView td.lead-actions > button { padding-inline: 8px; margin: 0; }
+    #tableView .lead-actions .btn-more { min-width: 40px; min-height: 40px; }
+    #tableView .lead-archived-chip { display: block; width: fit-content; margin-left: auto; }
+}
+
+/* Keep both sort controls in the header, group related values below. */
+@media (min-width: 721px) and (max-width: 1120px) {
+    #tableView .leads-table thead tr {
+        display: flex;
+        align-items: center;
+    }
+    #tableView .leads-table thead th:nth-child(n+3):nth-child(-n+6) {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        overflow: hidden;
+    }
+    #tableView th[data-lead-sort-col="event"] { margin-left: auto; }
+    #tableView .leads-table tbody tr[data-lead-id] {
+        grid-template-columns: 30px minmax(0, 1fr) minmax(124px, .85fr) 97px 109px;
+        grid-template-areas:
+            "pick client stage event actions"
+            "pick phone stage created actions"
+            ". source type owner owner";
+        padding: 7px 0;
+    }
+    #tableView .leads-table.std-table tbody tr[data-lead-id] > td {
+        padding: 2px 5px;
+        font-size: 12px;
+        line-height: 1.35;
+    }
+    #tableView .lead-col-select { grid-area: pick; }
+    #tableView .lead-col-client { grid-area: client; }
+    #tableView .lead-col-phone { grid-area: phone; }
+    #tableView .lead-col-source { grid-area: source; }
+    #tableView .lead-col-stage { grid-area: stage; }
+    #tableView .lead-col-type { grid-area: type; }
+    #tableView .lead-col-event { grid-area: event; }
+    #tableView .lead-col-created { grid-area: created; }
+    #tableView .lead-col-assignee { grid-area: owner; }
+    #tableView .lead-actions { grid-area: actions; }
+    #tableView .lead-col-event::before,
+    #tableView .lead-col-created::before {
+        display: block;
+        font-size: 11px;
+        color: var(--std-muted);
+    }
+    #tableView .lead-col-event::before { content: "Свято"; }
+    #tableView .lead-col-created::before { content: "Створено"; }
+    #tableView .lead-stage-btn { padding-inline: 4px; gap: 3px; }
+    #tableView .lead-actions .btn-more { min-width: 44px; min-height: 44px; }
 }
 
 @media (min-width: 1600px) {
@@ -2724,3 +2805,21 @@ main.page-std .leads-table tbody td {
         border-bottom: 0;
     }
 }
+
+@media (min-width: 1280px) {
+    #tableView .leads-table td.lead-col-type { min-width: 92px; }
+    #tableView .leads-table td.lead-col-stage { min-width: 146px; }
+    #tableView .leads-table td.lead-col-source { min-width: 84px; }
+    #tableView .leads-table td.lead-col-client { width: 18%; }
+    #tableView .leads-table td.lead-actions { width: 124px; min-width: 124px; }
+}
+
+/* Reserve the entire first line for the empty stage label. */
+.kanban-column-empty .kanban-column-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding: 10px;
+}
+
+.kanban-column-empty .kanban-stage-title { display: contents; }
+.kanban-column-empty .kanban-stage-name { grid-column: 1 / -1; }

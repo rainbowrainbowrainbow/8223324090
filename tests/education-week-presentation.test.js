@@ -12,7 +12,10 @@ function fixture(mode) {
   timelineBookingBoundaryStatus:()=>({overrun:false}),bookingCostumeLabel:()=>'',timelineActivityPresentation:booking=>({fullTitle:booking.programName,code:booking.programCode,categoryCode:'other',productCode:'lesson'}),
   timelineBookingBlockDensity:()=> 'compact',timelineCompactLabelRenderModel:()=>({segments:['ІНШ','Заняття'],characterCount:11,tokenCount:2,maxTokenLength:7,layout:'stacked'}),
   setTimelineDateInUrl:date=>opened.push({date}),showBookingDetails:(id,options)=>opened.push({id,trigger:options.triggerEl})});
- vm.runInContext(source.slice(start,end),ctx);return {ctx,dom,opened};
+ // The weekly renderer shares the day view's tile limit, declared before this slice.
+ const tileLimit=source.slice(0,start).match(/^const TIMELINE_TILE_MAX_MINUTES\s*=\s*\d+;/m);
+ assert.ok(tileLimit,'weekly renderer requires the timeline tile limit');
+ vm.runInContext(tileLimit[0]+'\n'+source.slice(start,end),ctx);return {ctx,dom,opened};
 }
 function booking() {return {id:'lesson-owned',lineId:'room-owned',time:'11:30',duration:45,date:'2026-10-03',category:'other',status:'confirmed',programCode:'ІНШ',programName:'Заняття',room:'Кабінет 2',extraData:{educationLesson:{mode:'education_lesson',title:'Кольори <осені> & світло',teacherName:'Ірина Бондар',groupName:'Творча майстерня'}}};}
 function render(f,b) {f.dom.window.document.body.insertAdjacentHTML('beforeend','<div class="day-section" data-date="2026-10-03">'+f.ctx.renderMiniLineHtml({id:'room-owned',color:'#047857',name:'Кабінет 2'},[b],9,18,30)+'</div>');return f.dom.window.document.querySelector('.mini-booking-block');}
@@ -27,6 +30,14 @@ test('Park week retains generic activity labels and identity even with old educa
  const f=fixture('event'),b=booking(),before=JSON.stringify(b),el=render(f,b);
  assert.equal(el.querySelector('.mini-education-topic'),null);assert.deepEqual([...el.querySelectorAll('.timeline-code-token')].map(n=>n.textContent),['ІНШ','Заняття']);assert.equal(el.classList.contains('education-lesson'),false);assert.equal(el.hasAttribute('tabindex'),false);assert.equal(el.hasAttribute('role'),false);
  assert.equal(el.dataset.bookingId,b.id);assert.equal(el.dataset.resourceId,b.lineId);assert.ok(el.getAttribute('aria-label').includes('11:30'));assert.equal(JSON.stringify(b),before);f.dom.window.close();
+});
+
+test('week short tiles respect the Park duration boundary and exclude education lessons',()=>{
+ for(const [mode,duration,short] of [['event',20,true],['event',21,false],['education',20,false]]){
+  const f=fixture(mode),b={...booking(),duration};
+  try {assert.equal(render(f,b).dataset.shortTime,short?b.time:undefined,mode+' '+duration);}
+  finally {f.dom.window.close();}
+ }
 });
 
 test('week day reuses education loaded range and preserves Park hours', async()=>{

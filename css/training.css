@@ -717,3 +717,35 @@ body:not(.dark-mode) .leaderboard-table td {
         padding: 20px !important;
     }
 }
+
+#articlesGrid .empty-state,
+#trainingOnboardingList > .training-onboarding-empty:not(.is-error) {
+    color: var(--training-text) !important;
+}
+#articlesGrid [data-articles-retry] {
+    min-height: 48px;
+    margin-top: 12px;
+    padding: 8px 18px;
+    background: #086653 !important;
+    color: #fff !important;
+    cursor: pointer;
+}
+#articlesGrid [data-articles-retry]:focus-visible { outline: 3px solid var(--training-text); outline-offset: 3px; }
+
+@media (max-width: 768px) {
+    #trainingTabs {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px !important;
+        padding: 5px !important;
+    }
+    #trainingTabs .training-tab {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        padding: 6px 3px !important;
+        font-size: 13px !important;
+    }
+    #overviewStats .stat-card { min-height: 56px; padding: 7px !important; }
+    .training-onboarding-head h2 { font-size: 18px; }
+    .training-onboarding-empty { padding: 14px; text-align: left; font-weight: 500; }
+}

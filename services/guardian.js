@@ -498,6 +498,7 @@ async function sendGuardianMessage(channelId, content) {
             isBot: true,
             contentType: 'bot',
             createdAt: full.rows[0].created_at,
+            automatic: true,
             username: GUARDIAN_USERNAME,
             displayName: 'Guardian 🛡️'
         };

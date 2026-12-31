@@ -1,5 +1,7 @@
 'use strict';
 
+const { neverCallCustomerIdsSql } = require('./customerFamily');
+
 /**
  * Repeat sales lists for /customers ("Повторні продажі").
  *
@@ -44,7 +46,8 @@ function repeatSalesOrderSql(segment, agg = 'b_agg') {
  * Builds one statement for the requested page and per-group counts.
  * `params` already holds the parameters used by `bookingAggSql` and `contextSql`.
  */
-function buildRepeatSalesQueries({ segment, page, sort, bookingAggSql, contextSql, params, pageSize = REPEAT_SALES_PAGE_SIZE }) {
+function buildRepeatSalesQueries({ businessContext, segment, page, sort, bookingAggSql, contextSql, params, pageSize = REPEAT_SALES_PAGE_SIZE }) {
+    if (!businessContext) throw new TypeError('Repeat sales require a business context');
     const safeSegment = normalizeRepeatSalesSegment(segment);
     const order = repeatSalesOrderSql(sort === 'count' ? 'regular' : sort === 'last' ? 'lapsed' : safeSegment);
     const safePage = normalizeRepeatSalesPage(page);
@@ -64,19 +67,21 @@ function buildRepeatSalesQueries({ segment, page, sort, bookingAggSql, contextSq
         SELECT * FROM cohort b_agg
         WHERE ${repeatSalesSegmentConditionSql(safeSegment)}
         ORDER BY ${order}
-        LIMIT $${params.length + 1} OFFSET $${params.length + 2}
+        LIMIT $${params.length + 2} OFFSET $${params.length + 3}
     )
     SELECT totals.*, c.id, c.name, c.phone, c.instagram, c.business_context,
+           blocked.id IS NOT NULL AS never_call,
            COALESCE(b_agg.rfm_frequency, 0) AS past_parties,
            b_agg.rfm_last_visit::text AS last_party,
            b_agg.next_booking_date::text AS next_booking_date
     FROM totals
     LEFT JOIN page b_agg ON TRUE
     LEFT JOIN customers c ON c.id = b_agg.id
+    LEFT JOIN (${neverCallCustomerIdsSql('$' + (params.length + 1))}) blocked ON blocked.id = c.id
     ORDER BY ${order}`;
     return {
         segment: safeSegment, page: safePage, pageSize, sql,
-        params: [...params, pageSize, (safePage - 1) * pageSize]
+        params: [...params, businessContext, pageSize, (safePage - 1) * pageSize]
     };
 }
 
@@ -87,6 +92,7 @@ function mapRepeatSalesRow(row = {}) {
         phone: row.phone || null,
         instagram: row.instagram || null,
         businessContext: row.business_context || null,
+        neverCall: typeof row.never_call === 'boolean' ? row.never_call : null,
         pastBookings: Number(row.past_parties || 0),
         lastVisit: row.last_party ? String(row.last_party).slice(0, 10) : null,
         nextBookingDate: row.next_booking_date ? String(row.next_booking_date).slice(0, 10) : null

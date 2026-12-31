@@ -177,6 +177,8 @@ async function installFixtureRoutes(context, baseUrl, state) {
                     return json(route, { success: false, error: 'Fixture create failure' }, 503);
                 }
                 state.createdTask = { id: 990 + state.taskCreatePayloads.length, ...payload };
+                state.createdKeys.add(request.headers()['idempotency-key']);
+                if (state.createMode === 'answer lost') return; // The page leaves before the answer.
                 return json(route, { success: true, task: state.createdTask });
             }
             state.unexpectedMutations.push(mutation);
@@ -210,6 +212,10 @@ async function installFixtureRoutes(context, baseUrl, state) {
             }
             if (url.searchParams.get('focusDate')) await new Promise(resolve => setTimeout(resolve, 120));
             return json(route, cabinetProjection(state));
+        }
+        if (url.pathname === '/api/tasks/create-status') {
+            const created = state.createdKeys.has(url.searchParams.get('key'));
+            return json(route, { success: true, taskId: created ? state.createdTask.id : null });
         }
         if (url.pathname === '/api/tasks/owners') return json(route, { success: true, users: [] });
         if (url.pathname === '/api/tasks/permissions') return json(route, { success: true, permissions: {} });
@@ -548,6 +554,79 @@ async function assertFollowUpHandoffs(page, state) {
     }
 }
 
+// «+ Нова задача» on the tasks page opens the form through ?create=1. An older draft has to be there
+// before the person types: a later list refresh once put it over the typed title.
+async function assertStoredDraftNeverReplacesTyping(page, state, tasksUrl) {
+    const title = page.locator('#cabinetTaskTitle');
+    const typed = 'Typed while the lists are still loading';
+    await page.evaluate(() => {
+        const user = AppState.currentUser;
+        window.ProfileMyDay.writeSessionDraft(
+            window.ProfileMyDay.sessionDraftKey({ actor: user.id, business: user.activeBusinessContext }, 'composer'),
+            { fields: { cabinetTaskTitle: 'Older unfinished draft' } }
+        );
+    });
+    let releaseBucketPages;
+    state.waitForBucketPages = new Promise(resolve => { releaseBucketPages = resolve; });
+    try {
+        await page.goto(tasksUrl, { waitUntil: 'domcontentloaded' });
+        await page.getByRole('link', { name: '+ Нова задача', exact: true }).click();
+        await title.waitFor();
+        await page.waitForFunction(() => document.activeElement?.id === 'cabinetTaskTitle');
+        const offered = await title.inputValue();
+        await title.fill(typed);
+        releaseBucketPages();
+        await page.locator('[data-park-task-group="future"] .cabinet-section-head > span', { hasText: /^80$/ }).waitFor();
+        assert.equal(await title.inputValue(), typed, 'a list refresh keeps the title typed over an older draft');
+        assert.equal(offered, 'Older unfinished draft', 'the older draft is offered as soon as the form opens');
+        await page.locator('[data-my-day-draft-clear]').waitFor();
+    } finally {
+        releaseBucketPages();
+        state.waitForBucketPages = null;
+    }
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: '+ Нова задача', exact: true }).click();
+    assert.equal(await title.inputValue(), typed, 'the typed title is the draft now');
+}
+
+// Leaving right after «Додати задачу»: a saved task must not come back as a draft, an unsaved one must.
+async function assertSavedTaskIsNotOfferedAgain(page, state, origin) {
+    const title = page.locator('#cabinetTaskTitle');
+    const newTask = page.getByRole('button', { name: '+ Нова задача', exact: true });
+    const submitAndLeave = async (text, mode) => {
+        await page.goto(`${origin}/profile?tab=myday`, { waitUntil: 'domcontentloaded' });
+        await newTask.click();
+        await title.fill(text);
+        state.createMode = mode;
+        await Promise.all([
+            page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/tasks'),
+            page.getByRole('button', { name: 'Додати задачу', exact: true }).click()
+        ]);
+        await page.goto(`${origin}/tasks.html`, { waitUntil: 'domcontentloaded' });
+    };
+
+    await submitAndLeave('Saved, but the person has left', 'answer lost');
+    await page.goto(`${origin}/profile?tab=myday`, { waitUntil: 'networkidle' });
+    assert.equal(await newTask.evaluate(element => element === document.activeElement), false, 'the check does not move the focus');
+    await newTask.click();
+    assert.equal(await title.inputValue(), '', 'a saved task is not offered again');
+    assert.equal(await page.locator('[data-my-day-draft-clear]').count(), 0);
+
+    await submitAndLeave('Saved, then a new task from the tasks page', 'answer lost');
+    await page.getByRole('link', { name: '+ Нова задача', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('cabinetTaskTitle')?.value === ''
+        && document.activeElement?.id === 'cabinetTaskTitle');
+    await title.fill('Typed after the saved draft has gone');
+    await page.reload({ waitUntil: 'networkidle' });
+    await newTask.click();
+    assert.equal(await title.inputValue(), 'Typed after the saved draft has gone');
+
+    await submitAndLeave('Not saved: the server refused', 'fail');
+    await page.goto(`${origin}/profile?tab=myday`, { waitUntil: 'networkidle' });
+    await newTask.click();
+    assert.equal(await title.inputValue(), 'Not saved: the server refused', 'an unsaved task stays as a draft');
+}
+
 async function run() {
     const { chromium } = requirePlaywright();
     const fixture = await createStaticServer();
@@ -557,7 +636,7 @@ async function run() {
         locale: 'en-US',
         viewport: { width: 390, height: 844 }
     });
-    const state = { requests: [], mutations: [], unexpectedMutations: [], rootNavigations: [], cabinetRequests: 0, suggestionRequests: 0, taskCreatePayloads: [], createMode: 'fail', createdTask: null };
+    const state = { requests: [], mutations: [], unexpectedMutations: [], rootNavigations: [], cabinetRequests: 0, suggestionRequests: 0, taskCreatePayloads: [], createMode: 'fail', createdTask: null, createdKeys: new Set() };
     const pageErrors = [];
     await context.addInitScript(({ user, permissions }) => {
         localStorage.setItem('pzp_token', 'my-day-draft-read-only-fixture');
@@ -626,12 +705,15 @@ async function run() {
         await page.waitForFunction(() => document.activeElement?.id === 'cabinetTaskTitle');
         assert.equal(await newTask.getAttribute('aria-expanded'), 'true');
         assert.equal(new URL(page.url()).searchParams.has('create'), false);
+        await assertStoredDraftNeverReplacesTyping(page, state, `${fixture.baseUrl}/tasks.html`);
         assert.ok(state.requests.some(item => item.includes('/api/tasks/my-cabinet')), 'browser uses the My Day projection endpoint');
         assert.equal(state.taskCreatePayloads.length, 7, 'browser exercised single-day and multi-day creation, retry, and follow-up handoffs');
         assert.equal(state.suggestionRequests, 0, 'typing a task does not request decomposition suggestions');
         assert.deepEqual(state.unexpectedMutations, [], 'browser issues no unapproved fixture mutation');
         assert.deepEqual(state.rootNavigations, [], 'authenticated profile fixture did not redirect to root');
         assert.deepEqual(pageErrors, [], `browser runtime has no uncaught errors: ${pageErrors.join('; ')}`);
+        await assertSavedTaskIsNotOfferedAgain(page, state, fixture.baseUrl);
+        assert.deepEqual(pageErrors, [], `leaving a page raises no errors: ${pageErrors.join('; ')}`);
         console.log('My Day draft browser smoke passed');
     } catch (error) {
         const body = await page.locator('body').innerText().catch(() => 'body unavailable');

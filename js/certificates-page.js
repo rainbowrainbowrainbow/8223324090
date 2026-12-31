@@ -25,6 +25,7 @@
     const state = {
         mode: 'list',
         searchTimer: null,
+        listVersion: 0,
         items: [],
         stats: null,
         detailId: null,
@@ -105,11 +106,14 @@
         if ($('certBatchPageSubmitBtn')) $('certBatchPageSubmitBtn').disabled = !availability.available || state.batchSubmitting;
         if (!availability.available) {
             invalidateCertificateCheck();
+            invalidateList();
             state.items = [];
             state.stats = null;
             if ($('certPageStats')) $('certPageStats').textContent = '';
             if ($('certPageList')) $('certPageList').textContent = '';
             closeDetail();
+            $('certDraft')?.classList.add('hidden');
+            $('certBatchDraft')?.classList.add('hidden');
             $('certCreateResult')?.classList.add('hidden');
             $('certBatchResult')?.classList.add('hidden');
         }
@@ -118,7 +122,10 @@
 
     async function confirmCertificateAction(message, okText = 'Видалити', type = 'danger') {
         if (typeof confirmModal === 'function') {
-            return confirmModal(message, { type, okText, cancelText: 'Скасувати' });
+            return confirmModal(message, {
+                type, okText, cancelText: 'Скасувати',
+                safeDefault: true, initialFocus: '.confirm-cancel'
+            });
         }
         if (typeof customConfirm === 'function') {
             return customConfirm(message, 'Підтвердження');
@@ -131,7 +138,7 @@
         if (!value) return fallback;
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) return fallback;
-        return date.toLocaleDateString('uk-UA');
+        return date.toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' });
     }
 
     function formatDateTime(value, fallback = '—') {
@@ -166,30 +173,66 @@
         return 'autumn';
     }
 
-    function defaultValidUntil() {
-        const date = new Date();
-        date.setDate(date.getDate() + 45);
-        return date;
-    }
-
-    // Local calendar date: toISOString() is UTC and gives the previous day just after midnight in Kyiv.
-    function toDateInputValue(date) {
-        const pad = value => String(value).padStart(2, '0');
-        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-    }
-
-    function setDefaultDate(inputId, labelId) {
-        const date = defaultValidUntil();
+    function setDefaultDate(inputId) {
         const input = $(inputId);
-        const label = $(labelId);
-        if (input) input.value = toDateInputValue(date);
-        if (label) {
-            label.textContent = date.toLocaleDateString('uk-UA', {
-                day: 'numeric',
-                month: 'long',
-                year: 'numeric'
-            });
+        if (!input) return;
+        input.min = getKyivDateKey();
+        const date = new Date(input.min + 'T00:00:00Z');
+        date.setUTCDate(date.getUTCDate() + 45);
+        input.value = date.toISOString().slice(0, 10);
+        input.dataset.suggested = input.value;
+        syncDateHint(input);
+    }
+
+    function syncDateHint(input) {
+        if (!input) return;
+        const suggested = input.dataset.suggested;
+        const reset = document.querySelector('[data-date-reset="' + input.id + '"]');
+        if (reset) {
+            reset.hidden = !suggested || suggested === input.value;
+            reset.textContent = 'Повернути +45 днів · ' + formatDate(suggested);
         }
+        const hint = $(input.id + 'Display');
+        if (hint) hint.textContent = (input.value === suggested ? 'Автоматично +45 днів' : 'Власна дата') +
+            (input.id === 'certPageBatchValidUntil' ? ' для всього пакета' : ' для цього сертифіката') +
+            (input.value ? ' · ' + formatDate(input.value) : '');
+    }
+
+    function updateDraft(batch) {
+        const input = $(batch ? 'certPageBatchValidUntil' : 'certPageValidUntil');
+        syncDateHint(input);
+        const draft = $(batch ? 'certBatchDraft' : 'certDraft');
+        if (!draft || !input) return;
+        const expiry = input.value ? 'До ' + formatDate(input.value) + ' включно' : 'Виберіть дату';
+        if (batch) {
+            const quantity = document.querySelector('[name="certPageBatchQty"]:checked')?.value;
+            const count = quantity + (quantity === '4' ? ' коди' : ' кодів');
+            const print = !$('certBatchPrintOption')?.classList.contains('hidden') && $('certBatchPrintQr')?.checked;
+            $('certBatchSummary').textContent = count + ' на разовий вхід';
+            $('certBatchExpiry').textContent = expiry;
+            $('certBatchDelivery').textContent = 'Після підтвердження список буде надіслано в Telegram.' +
+                (print ? ' QR-коди також потраплять у чергу друку.' : '');
+            $('certBatchInline').textContent = count + ' · ' + expiry + (print ? ' · з друком' : '');
+            const delivery = document.createElement('small');
+            delivery.textContent = 'Після підтвердження список буде надіслано в Telegram.';
+            $('certBatchInline').append(delivery);
+            draft.classList.toggle('hidden', !$('certBatchResult').classList.contains('hidden'));
+        } else {
+            const preset = $('certPageTypePreset');
+            $('certSampleName').textContent = $('certPageDisplayValue').value.trim() || 'Отримувач';
+            $('certSampleType').textContent = preset.value === 'custom'
+                ? $('certPageTypeText').value.trim() || 'Власний тип' : preset.selectedOptions[0].textContent;
+            $('certSampleDate').textContent = expiry;
+            const result = $('certCreateResult');
+            const issued = Boolean(result.querySelector('[data-cert-download]'));
+            if (!issued) result.classList.add('hidden');
+            draft.classList.toggle('hidden', issued && !result.classList.contains('hidden'));
+        }
+    }
+
+    function validIssueDate(input) {
+        input.min = getKyivDateKey();
+        return input.reportValidity();
     }
 
     function statusBadge(status) {
@@ -314,8 +357,9 @@
         const details = cert ? `
             <dl class="cert-check-result-meta">
                 <dt>Код</dt><dd>${esc(cert.certCode || '')}</dd>
+                ${cert.displayValue ? '<dt>Отримувач</dt><dd>' + esc(cert.displayValue) + '</dd>' : ''}
                 <dt>Тип</dt><dd>${esc(cert.typeText || '—')}</dd>
-                <dt>Дійсний до</dt><dd>${esc(formatDate(cert.validUntil))}</dd>
+                <dt>До включно</dt><dd>${esc(formatDate(cert.validUntil))}</dd>
                 ${stateName === 'just_activated' && useTime ? `<dt>Використано</dt><dd>${esc(useTime)} · Київ</dd>` : ''}
             </dl>` : '';
         const redeem = stateName === 'redeemable' && cert?.canRedeem === true
@@ -323,6 +367,11 @@
         const icon = stateName === 'just_activated'
             ? '<span class="cert-check-success-icon" aria-hidden="true">✓</span>' : '';
         result.innerHTML = `<div class="cert-check-result-summary">${icon}<div><span class="cert-page-badge cert-page-badge-${esc(meta.tone)}">${esc(meta.badge || meta.title)}</span><h3>${esc(meta.title)}</h3>${usedTimeLine}<p>${esc(meta.message)}</p></div></div>${details}${redeem}`;
+        if (document.activeElement === $('certificateCheckCode') || document.activeElement === $('certificateCheckSubmit')) {
+            result.tabIndex = -1;
+            result.focus({ preventScroll: true });
+            result.scrollIntoView({ block: 'nearest' });
+        }
         if (stateName === 'used') requestAnimationFrame(() => {
             if (window.innerWidth <= 560 && result.dataset.certCheckState === 'used' && !result.classList.contains('hidden')) {
                 result.scrollIntoView({ block: 'start' });
@@ -345,7 +394,7 @@
         const button = $('certificateCheckResult')?.querySelector('[data-cert-redeem]');
         if (button) button.disabled = true;
         try {
-            const confirmed = await confirmCertificateAction(`Активувати вхід за сертифікатом ${cert.certCode}? Після підтвердження він одразу стане використаним. Повторний вхід за цим кодом буде неможливий.`, 'Активувати вхід');
+            const confirmed = await confirmCertificateAction(`Активувати вхід за сертифікатом ${cert.certCode}? Після підтвердження він одразу стане використаним. Повторний вхід за цим кодом буде неможливий.`, 'Активувати вхід', 'warning');
             if (!confirmed || version !== state.checkVersion || !syncCertificateAvailability()) return;
             if ($('certificateCheckStatus')) $('certificateCheckStatus').textContent = 'Активуємо вхід…';
             const result = await apiRedeemCertificate(cert.id);
@@ -401,9 +450,10 @@
     function initializeSingleForm() {
         const season = $('certPageSeason');
         if (season) season.value = currentSeason();
-        setDefaultDate('certPageValidUntil', 'certPageValidUntilDisplay');
+        setDefaultDate('certPageValidUntil');
         updateSingleTypeMode();
         updateDisplayModeLabel();
+        updateDraft(false);
     }
 
     async function certificatePrintRequest(path) {
@@ -580,7 +630,8 @@
         void loadBatchPrintOption();
         const season = $('certPageBatchSeason');
         if (season) season.value = currentSeason();
-        setDefaultDate('certPageBatchValidUntil', 'certPageBatchValidUntilDisplay');
+        setDefaultDate('certPageBatchValidUntil');
+        updateDraft(true);
     }
 
     function updateDisplayModeLabel() {
@@ -630,7 +681,20 @@
         if (input && isCustom && !input.value) input.focus();
     }
 
+    function invalidateList() {
+        clearTimeout(state.searchTimer);
+        state.listVersion++;
+        state.filters = null;
+        state.loadingMore = false;
+        state.items = [];
+        state.total = 0;
+        state.stats = null;
+        if ($('certPageStats')) $('certPageStats').textContent = '';
+    }
+
     async function loadCertificatesPage() {
+        invalidateList();
+        const version = state.listVersion;
         const container = $('certPageList');
         if (!container || !syncCertificateAvailability()) return;
         const context = getLegacyBusinessSurfaceContextKey('certificates');
@@ -642,6 +706,7 @@
 
         container.innerHTML = '<div class="empty-state">Завантаження...</div>';
         const result = await apiGetCertificates(filters);
+        if (version !== state.listVersion) return;
         if (context !== getLegacyBusinessSurfaceContextKey('certificates')) return;
         if (result.authTransient) {
             container.innerHTML = '<div class="page-fatal-error" role="alert"><h3>Сесію тимчасово не підтверджено</h3><p>Сертифікати не завантажені, але ваш вхід збережено.</p><button type="button" class="btn-page-primary" data-cert-load-retry>Повторити</button></div>';
@@ -667,8 +732,8 @@
             container.innerHTML = `
                 <div class="cert-page-empty">
                     <h3>Сертифікатів не знайдено</h3>
-                    <p>Спробуйте змінити фільтр або видати новий сертифікат чи абонемент.</p>
-                    <a class="btn-page-primary" href="/certificates/new">${SINGLE_ISSUE_LABEL}</a>
+                    <p>Спробуйте змінити статус або пошуковий запит.</p>
+                    ${state.batchFilter ? '<button type="button" class="btn-page-secondary" data-cert-batch-clear>Показати всі сертифікати</button>' : ''}
                 </div>`;
             return;
         }
@@ -682,33 +747,50 @@
         const batch = state.batchFilter
             ? '<div class="cert-page-more"><span>Показано один пакет</span><button type="button" class="btn-page-secondary" data-cert-batch-clear>Показати всі сертифікати</button></div>'
             : '';
-        const more = state.items.length < state.total
-            ? `<div class="cert-page-more"><span>Показано ${state.items.length} із ${state.total}</span><button type="button" class="btn-page-secondary" data-cert-more>Показати ще</button></div>`
+        const remaining = Math.min(LIST_PAGE_SIZE, state.total - state.items.length);
+        const more = remaining > 0
+            ? `<div class="cert-page-more"><span>Показано ${state.items.length} із ${state.total}</span><button type="button" class="btn-page-secondary" data-cert-more>Показати ще ${remaining}</button></div>`
             : '';
-        container.innerHTML = batch + state.items.map(renderCertCard).join('') + more;
+        const today = getKyivDateKey();
+        const heading = '<div class="cert-columns" aria-hidden="true"><span>Код</span><span>Отримувач / подія</span><span>Тип</span><span>Статус</span><span>Дійсний до</span></div>';
+        container.innerHTML = batch + heading + state.items.map(cert => renderCertCard(cert, today)).join('') + more;
     }
 
     async function loadMoreCertificates(button) {
         const filters = state.filters;
         if (!filters || state.loadingMore) return;
+        const version = state.listVersion;
         state.loadingMore = true;
         button.disabled = true;
         const context = getLegacyBusinessSurfaceContextKey('certificates');
         try {
             const result = await apiGetCertificates({ ...filters, offset: state.items.length });
             // The list was reloaded with other filters while this page was on the way.
-            if (context !== getLegacyBusinessSurfaceContextKey('certificates') || filters !== state.filters) return;
+            if (context !== getLegacyBusinessSurfaceContextKey('certificates') || version !== state.listVersion || filters !== state.filters) return;
             if (result.success === false || !Array.isArray(result.items)) {
                 notify(result.error || 'Не вдалося завантажити наступні сертифікати', 'error');
                 button.disabled = false;
                 return;
             }
             const known = new Set(state.items.map(item => String(item.id)));
-            state.items = state.items.concat(result.items.filter(item => !known.has(String(item.id))));
-            state.total = result.items.length ? Number(result.total) || state.items.length : state.items.length;
+            // A shifted offset cannot be repaired by silently dropping rows.
+            const total = Number(result.total);
+            const expected = Math.min(filters.limit, total - state.items.length);
+            for (const item of result.items) known.add(String(item.id));
+            if (total !== state.total || result.items.length !== expected ||
+                known.size !== state.items.length + result.items.length) {
+                notify('Список змінився. Оновлюємо з першої сторінки.', 'warning');
+                return loadCertificatesPage();
+            }
+            state.items = state.items.concat(result.items);
+            state.stats = result.stats || null;
+            renderStats(state.stats, total, state.items);
             renderCertList();
+            const firstAdded = $('certPageList')?.querySelectorAll('[data-cert-open]')[state.items.length - result.items.length];
+            firstAdded?.focus({ preventScroll: true });
+            firstAdded?.scrollIntoView({ block: 'nearest' });
         } finally {
-            state.loadingMore = false;
+            if (version === state.listVersion) state.loadingMore = false;
         }
     }
 
@@ -744,25 +826,21 @@
             <span><b>${Number(sourceCounts.batch || 0)}</b> пакетні</span>`;
     }
 
-    function renderCertCard(cert) {
-        const modeLabel = cert.displayMode === 'fio' ? 'ПІБ' : 'Номер';
+    function renderCertCard(cert, today) {
         const source = issueSourceMeta(cert);
-        const isAnonymousBatch = cert.issueSource === 'batch' && !cert.displayValue;
-        const typeLine = [isAnonymousBatch ? '' : modeLabel, cert.typeText || 'сертифікат'].filter(Boolean).join(' · ');
+        const until = String(cert.validUntil || '').slice(0, 10);
+        const due = cert.status === 'active' && until && until <= today;
+        const note = due ? (until === today ? 'Сьогодні' : 'Строк минув') : '';
         return `
             <article class="cert-page-card" data-cert-id="${esc(cert.id)}">
-                <button type="button" class="cert-page-card-main" data-cert-open="${esc(cert.id)}">
+                <button type="button" class="cert-page-card-main cert-row" data-cert-open="${esc(cert.id)}">
                     <span class="cert-page-code">${esc(cert.certCode)}</span>
+                    <span class="cert-person"><strong>${esc(batchEventName(cert) || displayValueForCert(cert))}</strong><small>${esc(source.label)}</small></span>
+                    <span class="cert-kind">${esc(cert.typeText || 'Сертифікат')}</span>
                     ${statusBadge(cert.status)}
-                    <strong>${esc(batchEventName(cert) || displayValueForCert(cert))}</strong>
-                    <span>${esc(typeLine)}</span>
+                    <span class="cert-until"><span class="cert-until-label">До </span>${formatDate(cert.validUntil)}${note ? '<small>' + note + '</small>' : ''}</span>
+                    <span aria-hidden="true" class="cert-chevron">›</span>
                 </button>
-                <div class="cert-page-card-meta">
-                    ${(cert.issueSource || 'single') === 'single' ? '' : `<span class="cert-source-chip cert-source-${esc(source.tone)}">${esc(source.label)}</span>`}
-                    <span>Дійсний до: ${formatDate(cert.validUntil)}</span>
-                    <span class="cert-meta-extra">Видано: ${formatDateTime(cert.issuedAt)}</span>
-                    <span class="cert-meta-extra">Видав: ${esc(issuerLabel(cert))}</span>
-                </div>
             </article>`;
     }
 
@@ -770,7 +848,7 @@
         event.preventDefault();
         if (state.singleSubmitting || !syncCertificateAvailability()) return;
         const displayValue = validateSingleIdentity({ focus: true });
-        if (!displayValue) return;
+        if (!displayValue || !validIssueDate($('certPageValidUntil'))) return;
         state.singleSubmitting = true;
         const context = getLegacyBusinessSurfaceContextKey('certificates');
 
@@ -832,6 +910,7 @@
                 <span>Видано: ${formatDateTime(cert.issuedAt)}</span>
                 <span>Видав: ${esc(issuerLabel(cert))}</span>
             </div>
+            <p>Дійсний до ${formatDate(cert.validUntil)} включно</p>
             <div id="certCreatePreview" class="cert-standalone-preview cert-standalone-preview-result"></div>
             <div class="cert-result-actions">
                 <button type="button" class="btn-page-primary" data-cert-download="${esc(cert.id)}">Відкрити зображення</button>
@@ -864,12 +943,16 @@
             notify('Оберіть кількість сертифікатів', 'error');
             return;
         }
+        const withPrint = !$('certBatchPrintOption')?.classList.contains('hidden') && $('certBatchPrintQr')?.checked;
+        const dateInput = $('certPageBatchValidUntil');
+        if (!validIssueDate(dateInput)) return;
+        const validUntil = dateInput.value;
         state.batchSubmitting = true;
         const context = getLegacyBusinessSurfaceContextKey('certificates');
         const confirmed = await confirmCertificateAction(
-            `Створити ${quantity} ${quantity === 4 ? 'коди' : 'кодів'} на одноразовий вхід${eventName ? ` («${eventName}»)` : ''}? Список буде надіслано в Telegram.`,
+            `Створити ${quantity} ${quantity === 4 ? 'коди' : 'кодів'} на одноразовий вхід${eventName ? ` («${eventName}»)` : ''}, дійсні до ${formatDate(validUntil)} включно? Список буде надіслано в Telegram.${withPrint ? ' QR-коди потраплять у чергу друку.' : ''}`,
             'Створити', 'warning');
-        if (!confirmed || context !== getLegacyBusinessSurfaceContextKey('certificates')) {
+        if (!confirmed || validUntil !== dateInput.value || !validIssueDate(dateInput) || context !== getLegacyBusinessSurfaceContextKey('certificates')) {
             state.batchSubmitting = false;
             return;
         }
@@ -883,10 +966,10 @@
                 quantity,
                 typeText: BATCH_CERTIFICATE_TYPE_TEXT,
                 eventName: eventName || undefined,
-                validUntil: $('certPageBatchValidUntil')?.value || undefined,
+                validUntil,
                 season: $('certPageBatchSeason')?.value || currentSeason()
             };
-            if (!$('certBatchPrintOption')?.classList.contains('hidden') && $('certBatchPrintQr')?.checked) {
+            if (withPrint && !$('certBatchPrintOption')?.classList.contains('hidden') && $('certBatchPrintQr')?.checked) {
                 const signature = JSON.stringify([context, data]);
                 let previous = state.printRequest;
                 try { previous = JSON.parse(sessionStorage.getItem('eventGenixCertificatePrintRequest')) || previous; } catch { /* in-memory fallback */ }
@@ -903,6 +986,8 @@
                 return;
             }
             renderBatchResult(result.certificates || []);
+            setDefaultDate('certPageBatchValidUntil');
+            updateDraft(true);
             followBatchPrint(result.printOrder, context);
             if (result.printOrder) void refreshPrintHistory();
             if (data.printRequest) {
@@ -930,7 +1015,7 @@
             <div class="cert-batch-code-row">
                 <span>${index + 1}.</span>
                 <strong>${esc(cert.certCode)}</strong>
-                <small>${esc(cert.typeText || '')}</small>
+                <small>${esc(cert.typeText || '')} · до ${formatDate(cert.validUntil)}</small>
             </div>`).join('');
         revealResult(box, $('certBatchResultTitle'));
     }
@@ -1050,7 +1135,7 @@
         if (cert.canManageRegistry !== false && typeof canAccess === 'function' && canAccess('certificates.manage') === true) {
             html += '<div class="cert-detail-danger">';
             if (cert.status === 'active') {
-                html += `<button type="button" class="btn-page-danger" data-cert-status="${esc(cert.id)}" data-next-status="revoked">Анульувати</button>`;
+                html += `<button type="button" class="btn-page-danger" data-cert-status="${esc(cert.id)}" data-next-status="revoked">Анулювати</button>`;
                 html += `<button type="button" class="btn-page-secondary" data-cert-status="${esc(cert.id)}" data-next-status="blocked">Заблокувати</button>`;
             }
             if (cert.status === 'blocked' || cert.status === 'revoked') {
@@ -1152,11 +1237,26 @@
             event.preventDefault();
             loadCertificateCheck($('certificateCheckCode')?.value);
         });
+        for (const batch of [false, true]) {
+            const form = $(batch ? 'certificateBatchPageForm' : 'certificatePageForm');
+            form?.addEventListener('input', () => {
+                if (!batch) $('certCreateResult')?.classList.add('hidden');
+                updateDraft(batch);
+            });
+            form?.addEventListener('change', () => updateDraft(batch));
+            form?.querySelector('[data-date-reset]')?.addEventListener('click', event => {
+                const id = event.currentTarget.dataset.dateReset;
+                setDefaultDate(id);
+                updateDraft(batch);
+                $(id).focus();
+            });
+        }
         $('certPageRefreshBtn')?.addEventListener('click', loadCertificatesPage);
         $('certPageStatus')?.addEventListener('change', loadCertificatesPage);
         $('certPageSearch')?.addEventListener('input', () => {
             state.batchFilter = '';
-            clearTimeout(state.searchTimer);
+            invalidateList();
+            $('certPageList').innerHTML = '<div class="empty-state" role="status">Завантаження...</div>';
             state.searchTimer = setTimeout(loadCertificatesPage, 350);
         });
         $('certPageDisplayMode')?.addEventListener('change', updateDisplayModeLabel);

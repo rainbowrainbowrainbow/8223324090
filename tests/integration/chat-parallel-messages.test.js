@@ -35,7 +35,7 @@ test('messages written to one chat at the same time', async t => {
             assertNumbered(rows, 40);
             assert.equal(new Set(rows.map(row => row.content)).size, 40);
             const listed = (await api(a, 'GET', '/api/chat/channels')).data.find(item => item.id === id);
-            assert.equal(listed.unreadCount, 40);
+            assert.equal(listed.unreadCount, 0, 'service messages of a shared chat are quiet');
         });
 
         await t.test('people, polls, files and rules write together with the service messages', async () => {

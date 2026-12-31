@@ -83,3 +83,21 @@ No new right. A schedule starts work for one person, with what this person may d
 The schedule stops by itself when its person has lost the section or the right to create tasks, or when the agent is disconnected, closed for this person, has lost rights or got another owner.
 Then its person sees it in «Потребує моєї уваги» and in a personal message; when they have no section any more, the managers of agents see it.
 Rollback without a release: «Спинити всіх» or «Вимкнено», nothing begins. The table 556 stays and is not read by the previous application.
+
+## 2026-12-31, fourth part: on in the park from the start
+
+- Decided: 2026-12-31, by the owner: the section is released turned on, no AI is connected yet, and the page of an agent gives its prompt.
+
+This replaces «Everything is off until a director turns it on» for the park only. Every other business stays off until its director turns it on. A saved choice always wins.
+No new right.
+
+| Who | What changes at once |
+|---|---|
+| every role of the staff in the park | the entry «Агенти» in the menu and the page; own agents, as in the table above |
+| creator, director | «Додати всіх»: four ready agents, owned by the one who presses. Until then there are no agents and nothing works |
+| holders of the right a role needs (purchases, warehouse, repairs, tasks) | give work to the shared agent of that role; the others see its card and cannot |
+| owner of an agent, managers of agents | the list of permitted actions and the prompt in the card |
+
+An agent may now send its own draft of a purchase for approval, when both people behind it may do the same. It cannot approve, order, pay or write to a supplier.
+Who approves purchases does not change here.
+Rollback without a release: «Налаштування» → «Вимкнено» or «Спинити всіх агентів».

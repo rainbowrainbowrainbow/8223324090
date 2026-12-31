@@ -418,7 +418,7 @@ const Sidebar = (() => {
             const status = response.ok ? await response.json() : null;
             if (!status || owner !== _agentsStatusOwner()) return;
             sessionStorage.setItem(AGENTS_STATUS_STORAGE_KEY, JSON.stringify({ owner, at: Date.now(),
-                status: { enabled: status.enabled === true, canSwitch: status.canSwitch === true, halted: status.halted === true } }));
+                status: { enabled: status.enabled === true, canSwitch: status.canSwitch === true, halted: status.halted === true, hasAgents: status.hasAgents === true } }));
         } catch {} finally { _state.agentsStatusOwner = null; }
         if (before === _isAgentsEntryVisible()) return;
         const container = document.querySelector('#sidebarLinks') || document.querySelector('#sidebarNav .sidebar-links');

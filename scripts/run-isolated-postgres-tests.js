@@ -206,6 +206,7 @@ const MODES = {
         'tests/integration/chat-quiet-automatic.integration.test.js',
         'tests/integration/chat-global-search.integration.test.js',
         'tests/integration/agent-work-gateway.integration.test.js',
+        'tests/integration/agent-work-purchases.integration.test.js',
         'tests/integration/agent-work-safety.integration.test.js',
         'tests/integration/agent-work-schedule.integration.test.js',
         'tests/integration/agent-work.integration.test.js',
@@ -257,7 +258,7 @@ const MODES = {
     'chat-quiet-automatic-browser': ['tests/browser/chat-quiet-automatic-actual-app.js'],
     'chat-multi-actions-browser': ['tests/browser/chat-multi-actions-actual-app.js'],
     'chat-albums-browser': ['tests/browser/chat-albums-actual-app.js'],
-    'agent-work': ['tests/integration/agent-work-gateway.integration.test.js', 'tests/integration/agent-work-safety.integration.test.js',
+    'agent-work': ['tests/integration/agent-work-gateway.integration.test.js', 'tests/integration/agent-work-purchases.integration.test.js', 'tests/integration/agent-work-safety.integration.test.js',
         'tests/integration/agent-work-schedule.integration.test.js', 'tests/integration/agent-work.integration.test.js'],
     'agent-work-browser': ['tests/browser/agent-work-actual-app.js'],
     'chat-parallel': ['tests/integration/chat-parallel-messages.test.js'],
@@ -768,7 +769,7 @@ function runsAgainstDatabaseOnly(testFile) {
         || testFile.includes('clean-install-postgres.test')
         || testFile.includes('legacy-upload-backfill.integration')
         // Beside a live app its minute job could take the work these tests put in the queue.
-        || /agent-work-(gateway|safety|schedule)\.integration/.test(testFile);
+        || /agent-work-(gateway|purchases|safety|schedule)\.integration/.test(testFile);
 }
 
 function assertLocalManualMoneyDatabase(testDb) {

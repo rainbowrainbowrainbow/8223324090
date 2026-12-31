@@ -51,6 +51,7 @@ test('work of agents by a schedule', { skip: !enabled }, async t => {
     const journal = async rule => (await db.query("SELECT code FROM ai_agent_audit WHERE kind = 'schedule' AND resource_id = $1 ORDER BY id", [String(rule.id)])).rows.map(line => line.code);
 
     await t.test('while agents are off there are no schedules', async () => {
+        await settings.saveSettings(db, { ...who(people.director), mode: 'off' });
         await refused(schedules.createSchedule(db, { ...who(people.director), input: { agentId: 1, ...RULE } }), 'agent_work_disabled');
         await refused(schedules.listSchedules(db, who(people.director)), 'agent_work_disabled');
         assert.deepEqual(await schedules.startDue(db), []);

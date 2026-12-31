@@ -8,10 +8,10 @@
 const { taskUrl } = require('../../js/task-links');
 const approvals = require('./approvals');
 const { placeOf } = require('./approvalPlaces');
-const { isManager, listAgents, loadAgent, requirePerson, whyUnavailable } = require('./agents');
+const { isManager, listAgents, loadAgent, readyAgents, requirePerson, whyUnavailable } = require('./agents');
 const { EVENT_LABELS } = require('./audit');
 const { readsSourceChat } = require('./closedChat');
-const { CLOSED_STATES, ROLES, STATE_LABELS, reasonText } = require('./constants');
+const { CLOSED_STATES, EXECUTORS, ROLES, STATE_LABELS, reasonText } = require('./constants');
 const { rolesOf } = require('./decisions');
 const { refuse } = require('./errors');
 const { can, loadPerson } = require('./people');
@@ -216,7 +216,8 @@ async function attention(db, { user, businessContext }) {
         const place = approval.delegationId ? null : placeOf(approval);
         if (place) {
             items.set(`section:${approval.id}`, { type: 'section', id: `section:${approval.id}`, task: null, title: approval.title, facts: factLines(approval.facts),
-                button: place.button, url: place.url, by: await nameOf(db, approval.requestedByUserId), waitingSince: approval.createdAt });
+                button: place.button, url: place.url, by: await nameOf(db, approval.requestedByUserId),
+                agentName: approval.agentId ? (await loadAgent(db, approval.agentId, businessContext))?.name || null : null, waitingSince: approval.createdAt });
             continue;
         }
         const work = approval.delegationId ? await loadWork(db, approval.delegationId, businessContext) : null;
@@ -266,7 +267,8 @@ async function overview(db, { user, businessContext }) {
     const [agents, waiting, work] = [await listAgents(db, { user, businessContext }), await attention(db, { user, businessContext }), await listWork(db, { user, businessContext })];
     const signals = can(await loadPerson(db, user.id, businessContext), MANAGE_RIGHT) ? await urgentToday(db, businessContext) : 0;
     const schedules = await require('./schedules').listSchedules(db, { user, businessContext });
-    return { agents, attention: waiting.items, halted: waiting.halted, work: work.items, next: work.next, signals, schedules };
+    const ready = await readyAgents(db, { user, businessContext });
+    return { agents, ready, ai: Object.values(EXECUTORS).some(executor => executor.ai && executor.connected), attention: waiting.items, halted: waiting.halted, work: work.items, next: work.next, signals, schedules };
 }
 
 module.exports = { APPROVAL_LABELS, approverOf, attention, factLines, line, listWork, loadSteps, loadUsedActions, loadWork, openWork, overview, readsWork, whoDecides, workUrl };

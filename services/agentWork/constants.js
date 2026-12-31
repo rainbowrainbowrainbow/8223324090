@@ -83,7 +83,8 @@ const DENIAL_LABELS = Object.freeze({
     stale_basis: 'Склад змінився, поки агент рахував.', stock_not_found: 'Такого товару на складі немає.', location_not_found: 'Такого місця на складі немає.', invalid_field: 'Агент дав неправильні дані.',
     need_not_found: 'Такої потреби немає.', need_closed: 'Цю потребу вже закрито.', need_changed: 'Потребу тим часом змінили.', need_has_purchase: 'За цією потребою вже є закупівля.', need_ordered: 'За цією потребою вже є закупівля.',
     draft_exists: 'Чернетку закупівлі вже підготовлено.', offer_changed: 'Ціну постачальника тим часом змінили.', purchase_not_ready: 'Цю пропозицію зараз не можна замовити.', purchase_not_found: 'Такої закупівлі немає.',
-    order_by_person: 'Замовляє лише людина.'
+    order_by_person: 'Замовляє лише людина.', purchase_changed: 'Закупівлю тим часом змінили.', purchase_not_own: 'Цю закупівлю підготувала інша людина або робота.', purchase_needs_person: 'Цю закупівлю має пояснити людина.', already_rejected: 'Такі умови вже відхилили.',
+    purchase_cancelled: 'Закупівлю скасовано.', purchase_ordered: 'Це вже замовлено.', approval_not_needed: 'Цій закупівлі погодження не потрібне.'
 });
 
 // What an agent may answer itself when it cannot go on.
@@ -105,27 +106,28 @@ const LIMITS = Object.freeze({
 
 const TEXT = Object.freeze({ goal: 600, criterion: 600, title: 200, question: 500, answer: 2000, summary: 1500, line: 400, comment: 2000, lines: 30 });
 
+// `needs`: without this action the role is of no use, so an agent of others is not offered to a person who has no right to it.
 const ROLES = Object.freeze({
     procurement: {
-        label: 'Закупівлі', purpose: 'Перевіряє запас і готує закупівлю.',
-        plan: 'Звірю залишок на складі та відкриті закупівлі, порахую, скільки бракує, і підготую чернетку на перевірку. Нічого не замовляю й не оплачую.',
-        criterion: 'Є розрахунок потреби з джерелами і пропозиція, яку можна перевірити.',
-        actions: ['tasks.read', 'chat.read_source', 'stock.snapshot', 'procurement.open_items', 'suppliers.match', 'suppliers.alternatives', 'procurement.prepare_draft', 'agents.delegate', 'tasks.create_for_person', 'tasks.move_due']
+        label: 'Закупівлі', avatar: 'cart', needs: 'procurement.open_items', purpose: 'Перевіряє запас, готує закупівлю й подає її на погодження.',
+        plan: 'Звірю залишок на складі та відкриті закупівлі, порахую, скільки бракує, підготую чернетку й надішлю її на погодження. Нічого не замовляю й не оплачую.',
+        criterion: 'Є розрахунок потреби з джерелами. Якщо бракує, закупівля чекає погодження.',
+        actions: ['tasks.read', 'chat.read_source', 'stock.snapshot', 'procurement.open_items', 'suppliers.match', 'suppliers.alternatives', 'procurement.prepare_draft', 'procurement.request_approval', 'agents.delegate', 'tasks.create_for_person', 'tasks.move_due']
     },
     stock: {
-        label: 'Склад', purpose: 'Звіряє залишки й очікувані надходження.',
+        label: 'Склад', avatar: 'boxes', needs: 'stock.snapshot', purpose: 'Звіряє залишки й очікувані надходження.',
         plan: 'Перевірю обліковий залишок і те, що вже їде до нас. Залишок не змінюю.',
         criterion: 'Є залишок і очікуване надходження з часом і джерелом.',
         actions: ['tasks.read', 'chat.read_source', 'stock.snapshot', 'procurement.open_items', 'tasks.create_for_person']
     },
     maintenance: {
-        label: 'Експлуатація', purpose: 'Оформлює поломки й стежить, щоб їх узяли в роботу.',
+        label: 'Експлуатація', avatar: 'wrench', needs: 'repairs.create', purpose: 'Оформлює поломки й стежить, щоб їх узяли в роботу.',
         plan: 'Перевірю, чи немає вже такої заявки, уточню місце, передам ремонт відповідальній людині. Порад щодо самостійного ремонту не даю.',
         criterion: 'Ремонт має відповідальну людину, місце й строк.',
         actions: ['tasks.read', 'chat.read_source', 'repairs.find_open', 'repairs.people', 'repairs.create', 'tasks.create_for_person', 'tasks.move_due']
     },
     general: {
-        label: 'Помічник', purpose: 'Готує короткий підсумок задачі.',
+        label: 'Помічник', avatar: 'note', needs: 'tasks.read', purpose: 'Готує короткий підсумок задачі.',
         plan: 'Прочитаю задачу, поставлю запитання, якщо чогось бракує, і складу підсумок.',
         criterion: 'Є підсумок і перелік того, чого бракує.',
         actions: ['tasks.read', 'chat.read_source', 'tasks.create_for_person', 'agents.delegate']
@@ -133,9 +135,9 @@ const ROLES = Object.freeze({
 });
 
 const EXECUTORS = Object.freeze({
-    script: { label: 'Тестовий виконавець', connected: true, note: 'Діє за готовим сценарієм, без штучного інтелекту й без оплати.' },
-    mcp_events: { label: 'Особистий агент', connected: false, note: 'Потрібне налаштування: фоновий запуск особистого агента ще не підключено.' },
-    api: { label: 'Виконавець через API', connected: false, note: 'Потрібне налаштування: платний виконавець вмикається лише після окремої згоди.' }
+    script: { label: 'Готовий сценарій', connected: true, ai: false, note: 'ШІ ще не під’єднано: агент діє за готовим сценарієм, безкоштовно.' },
+    mcp_events: { label: 'Особистий агент', connected: false, ai: true, note: 'Потрібне налаштування: фоновий запуск особистого агента ще не підключено.' },
+    api: { label: 'Виконавець через API', connected: false, ai: true, note: 'Потрібне налаштування: платний виконавець вмикається лише після окремої згоди.' }
 });
 
 const AVATARS = Object.freeze(['spark', 'cart', 'boxes', 'wrench', 'note', 'leaf', 'star', 'compass']);

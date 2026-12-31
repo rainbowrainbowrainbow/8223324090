@@ -1,7 +1,8 @@
 # AI agents in the CRM: section «Агенти» and «Доручити агенту»
 
 Owner's order: 2026-12-29, package «AI agents» (concept v1.2 and its decisions). Access record:
-`docs/access-decisions/ACCESS-2026-12-30-ai-agents.md`. Off until a director turns it on in one business.
+`docs/access-decisions/ACCESS-2026-12-30-ai-agents.md`. On in the park from the start, off in every other business until a director turns it on there
+(owner, 2026-12-31). No model is connected yet, and the page says so.
 
 ## What it does
 
@@ -62,7 +63,7 @@ A section adds a file with definitions and one line in `services/agentWork/actio
 An action that makes a record answers with its address inside the CRM in `data.url` and with one line for a person in `summary`: the page of the work shows both under
 «Записи в CRM», from the receipt of the CRM and not from the words of the agent (`views.madeBy`).
 
-A draft of a purchase (`procurement.prepare_draft`) is within the role «Закупівлі»: the agent prepares it itself. Asking for an approval and ordering is for people only
+A draft of a purchase (`procurement.prepare_draft`) is within the role «Закупівлі»: the agent prepares it itself and asks for its approval. Approving and ordering is for people only
 (`procurement.place_order` has `personOnly`). Decided on 2026-12-30 by the coordinator, the owner may change it.
 
 Now in the registry: `tasks.read`, `tasks.create_for_person`, `tasks.move_due`, `chat.read_source`, `stock.snapshot`, `procurement.open_items`, `repairs.find_open`,
@@ -153,7 +154,7 @@ Counted from the journal every time (`safety.js`), nothing is stored. Only numbe
 `/api/agent-work/v1`, signed-in people only, one business at a time. While off, everything answers 404 `agent_work_disabled` except `/status` and, for those who
 turn agents on, `/settings`, `/people`, `/audit` and `/safety`.
 
-`GET /status`, `GET|PUT /settings`, `GET /people`, `GET /audit`, `GET /safety`, `GET /overview`, `GET /attention`, `GET|POST /agents`, `GET /agents/eligible`, `GET /agents/options`, `PATCH /agents/:id`,
+`GET /status`, `GET|PUT /settings`, `GET /people`, `GET /audit`, `GET /safety`, `GET /overview`, `GET /attention`, `GET|POST /agents`, `POST /agents/ready` (201, managers), `GET /agents/:id` (the card), `GET /agents/eligible`, `GET /agents/options`, `PATCH /agents/:id`,
 `POST /agents/:id/status`, `POST /delegations/preview`, `GET|POST /delegations` (202), `GET /delegations/:id`, `POST /delegations/:id/decision|stop|retry`, `POST /questions/:id/answer`, `POST /approvals/:id/decision`,
 `POST /schedules` (201), `PATCH /schedules/:id` (needs `version`), `POST /schedules/:id/status` (`active`, `paused`, `removed`). The list of schedules is in `/overview`.
 
@@ -210,6 +211,21 @@ What is ready for it, and what is missing:
 Advice: begin with `api`, a paid executor inside our server. One key of the company, the same rights and stop, the budget in one place, and it works for people without a subscription of their own.
 A personal dot is the second step: the person pays, but its memory and limits are not ours, and it needs the public address first. Before either one: a real model rephrases, so a person reads
 what it writes for others; the key is a secret of production (Red).
+
+## The start, the ready team and the prompt
+
+- No row in `ai_agent_settings` means «on» in the park and «off» elsewhere (`settings.js`); a saved choice always wins. The dispatcher and the schedules ask the same rule in SQL (`workingSql`).
+- Nothing is created by itself. A manager of agents adds the ready team (one agent for each role) with one press and becomes its owner, so the agents can do no more than this person.
+  A second press or a lost answer adds nobody twice. While no agent takes work from a person, «Доручити агенту» is not offered to them.
+- A shared agent takes work only from those who have the right its role needs (`ROLES[role].needs`).
+- The card has the prompt of the agent (`prompt.js`), for its owner and the managers. It is built from the role and the permitted actions only: no words of people, names, numbers or keys.
+  The prompt alone connects nothing: an outside AI does not see the CRM until there is a paid executor or an address with a login (both Red).
+
+## A purchase sent by an agent
+
+`procurement.request_approval { listId, totalPrice, reason? }` sends for approval only a draft made by the same work, with the very sum the agent has reported (`purchase_not_own`, `purchase_changed`).
+`reason` may explain only a second order of the same goods, with the calculation; any other warning needs the words of a person (`purchase_needs_person`).
+Who approves is decided by the section of purchases. The card of the request names the agent and the person behind it. Ordering is marked by a person; nothing is paid and nothing is sent to a supplier.
 
 ## Not done
 

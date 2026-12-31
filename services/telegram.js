@@ -15,6 +15,8 @@ const {
 
 const { DEFAULT_BUSINESS_CONTEXT, companyGroup, groupsForMessage, moveCompanyGroup, ownNoticeGroup, refuseOtherCompany, sendsStandardNotices } = require('./outgoingCompany');
 
+const { isTelegramWorkOn, telegramWorkRefusal } = require('./telegramWork');
+
 const log = createLogger('Telegram');
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
@@ -85,6 +87,8 @@ let webhookSet = false;
 let cachedBotUsername = null;
 
 async function telegramRequest(method, body, options = {}) {
+    const off = /^send/.test(method) ? telegramWorkRefusal(options) : null;
+    if (off) return off;
     const runtime = (options.ownedToken || options.operationalOnly) ? {} : await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
     if (body?.chat_id !== undefined) {
         const groups = await groupsForMessage(body.chat_id, method);
@@ -245,6 +249,8 @@ async function getConfiguredThreadId(settingKeys = ['telegram_thread_id']) {
 }
 
 async function sendTelegramMessage(chatId, text, options = {}) {
+    const off = telegramWorkRefusal(options);
+    if (off) return off;
     // v43.7.0: Short-circuit when no token to avoid log spam
     const runtime = await resolveOmniRuntimeConfig('telegram', { businessContext: options.businessContext || options.business_context });
     if (!(runtime.botToken || TELEGRAM_BOT_TOKEN)) {
@@ -358,6 +364,8 @@ async function notifyCompanyGroup(chatId, text, bookingId, businessContext) {
 }
 
 async function notifyTelegram(type, booking, extra = {}) {
+    // Off: neither the digest nor the retry queue may collect notices that nobody will send.
+    if (!isTelegramWorkOn()) return;
     try {
         const businessContext = bookingTelegramBusinessContext(booking, extra);
         // The group and its digest belong to Park.
@@ -662,6 +670,8 @@ async function getTelegramChatId() {
  * Used for certificate image notifications.
  */
 async function sendTelegramPhoto(chatId, photoBuffer, caption, options = {}) {
+    const off = telegramWorkRefusal(options);
+    if (off) return off;
     const refused = await refuseOtherCompany({ company: options.company, recipientCompany: options.recipientCompany, chatId, method: 'sendPhoto' });
     if (refused) return refused;
     // Circuit breaker check
@@ -761,6 +771,8 @@ async function sendTelegramPhoto(chatId, photoBuffer, caption, options = {}) {
  * (reply_markup) are JSON-encoded. Resolves to the Bot API JSON answer.
  */
 async function sendTelegramAudio(fields, file, options = {}) {
+    const off = telegramWorkRefusal(options);
+    if (off) return off;
     const refused = await refuseOtherCompany({ company: options.company, chatId: fields?.chat_id, method: 'sendAudio' });
     if (refused) return refused;
     if (isCircuitOpen()) {

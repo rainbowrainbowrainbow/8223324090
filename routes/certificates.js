@@ -38,6 +38,7 @@ const QRCode = require('qrcode');
 const printOrders = require('../services/certificatePrintOrders');
 const printerStations = require('../services/certificatePrinterStations');
 
+const { isTelegramWorkOn, requireTelegramWork } = require('../services/telegramWork');
 const log = createLogger('Certificates');
 const BATCH_CERTIFICATE_TYPE_TEXT = ONE_TIME_TYPE_TEXT;
 const DUPLICATE_RECIPIENT_CODE = 'CERTIFICATE_RECIPIENT_NOT_UNIQUE';
@@ -507,7 +508,7 @@ router.post('/batch', async (req, res) => {
 
         // Telegram notification — fire-and-forget after commit
         const codes = created.map(c => c.certCode);
-        (async () => {
+        if (isTelegramWorkOn()) (async () => {
             try {
                 const text = formatBatchCertificateNotification(codes, {
                     username: req.user.name || req.user.username,
@@ -792,7 +793,7 @@ router.delete('/:id', requireCertificateManage, async (req, res) => {
 });
 
 // POST /api/certificates/:id/send-image — Send certificate image to Telegram
-router.post('/:id/send-image', requireCertificateManage, async (req, res) => {
+router.post('/:id/send-image', requireCertificateManage, requireTelegramWork, async (req, res) => {
     try {
         const { id } = req.params;
         const { imageBase64 } = req.body;

@@ -1,4 +1,6 @@
 'use strict';
+
+// Covers the bot switched on: the runner starts the server with TELEGRAM_WORK=on.
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { randomUUID, randomInt } = require('node:crypto');
@@ -1265,6 +1267,7 @@ test('actual profile browser reconnects Telegram with password and explicit acco
             localStorage.setItem('pzp_dark_mode','false');
         },session.data);
         await context.route('https://**/*',route=>route.abort());
+        await context.addInitScript(() => { window.TELEGRAM_WORK_ENABLED = true; });
         const page=await context.newPage();
         const errors=[];page.on('pageerror',error=>errors.push(error.message));
         await page.goto(BASE_URL+'/profile?tab=settings');

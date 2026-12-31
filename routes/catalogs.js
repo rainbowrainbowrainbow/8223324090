@@ -17,6 +17,7 @@ const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurf
 const { buildAutoCatalog, isAutoCatalogType } = require('../services/autoCatalog');
 const { companyCardSaved, saveCatalogCompany } = require('../services/companyCard');
 const { createLogger } = require('../utils/logger');
+const { requireTelegramWork } = require('../services/telegramWork');
 const log = createLogger('Catalogs');
 function getTaskEngine() { return require('../services/taskEngine'); }
 
@@ -509,7 +510,7 @@ router.post('/:catalogId/apply-cover', requireAction('catalogs.manage'), async (
 });
 
 // ─── Telegram share ──────────────────────────────────────────
-router.post('/items/:id/telegram', requireAction('catalogs.manage'), async (req, res) => {
+router.post('/items/:id/telegram', requireAction('catalogs.manage'), requireTelegramWork, async (req, res) => {
     try {
         const { targetChatId, caption: extraCaption } = req.body;
         const { sendTelegramPhoto, sendTelegramMessage, getConfiguredChatId } = require('../services/telegram');

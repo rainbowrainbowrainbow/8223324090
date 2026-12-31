@@ -39,6 +39,8 @@ async function verifySettings(page, origin, evidence) {
     const account = page.locator('.profile-settings-account');
     const preview = page.locator('#profileAvatarPreview');
     const headerAvatar = page.locator('.profile-work-avatar').first();
+    // The Telegram panel is covered switched on: the switch is off on the site (js/config.js).
+    await page.addInitScript(() => { window.TELEGRAM_WORK_ENABLED = true; });
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(origin + '/profile?tab=settings');
     await account.getByRole('heading', { name: 'Telegram' }).waitFor();

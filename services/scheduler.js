@@ -66,6 +66,7 @@ async function checkBirthdayCalls() {
     return result.created || result.archived ? result : skipSchedulerTracking();
 }
 
+const { isTelegramWorkOn } = require('./telegramWork');
 const log = createLogger('Scheduler');
 const CUSTOMER_BIRTHDAY_TAGS_BACKFILL_SETTING_KEY = 'customer_birthday_tags_backfill_done';
 const CUSTOMER_TELEGRAM_ID_SQL = `NULLIF(BTRIM(COALESCE(
@@ -146,11 +147,13 @@ const DIGEST_SEND_MESSAGES = {
     DIGEST_SENT: 'Дайджест дня відправлено',
     NO_CHAT_ID: 'Telegram Chat ID не налаштовано',
     NO_BOT_TOKEN: 'Telegram bot token не налаштовано на сервері',
+    TELEGRAM_OFF: 'Надсилання в Telegram вимкнено.',
     TELEGRAM_SEND_FAILED: 'Telegram не прийняв дайджест. Перевірте налаштування бота або chat id.',
     DIGEST_INTERNAL_ERROR: 'Не вдалося сформувати або відправити дайджест'
 };
 
 function classifyDigestSendFailure(result, err) {
+    if (result?.reason === 'telegram_off') return { code: 'TELEGRAM_OFF', reason: 'telegram_off', message: DIGEST_SEND_MESSAGES.TELEGRAM_OFF };
     const description = String(result?.description || result?.error || err?.message || '').toLowerCase();
     if (description.includes('no bot token') || description.includes('bot token') || description.includes('invalid token') || description.includes('unauthorized')) {
         return { code: 'NO_BOT_TOKEN', reason: 'no_bot_token', message: DIGEST_SEND_MESSAGES.NO_BOT_TOKEN };
@@ -564,7 +567,7 @@ async function checkAutoBackup() {
                     `📅 Дата: ${todayStr}\n` +
                     `⏰ Час: ${backupTime}\n` +
                     `❌ Причина: ${reason}\n\n` +
-                    `Перевірте: GET /api/backup/verify`, { company: DEFAULT_BUSINESS_CONTEXT }
+                    `Перевірте: GET /api/backup/verify`, { company: DEFAULT_BUSINESS_CONTEXT, purpose: 'backup' }
                 );
             }
             const failure = new Error('Scheduled backup failed');
@@ -583,7 +586,7 @@ async function checkAutoBackup() {
             const chatId = await getConfiguredChatId();
             if (chatId && !err?.backupAlertSent) {
                 await sendTelegramMessage(chatId,
-                    `🚨 <b>БЕКАП — КРИТИЧНА ПОМИЛКА</b>\n\n❌ Код: ${err?.code || 'BACKUP_SCHEDULER_FAILED'}`, { company: DEFAULT_BUSINESS_CONTEXT }
+                    `🚨 <b>БЕКАП — КРИТИЧНА ПОМИЛКА</b>\n\n❌ Код: ${err?.code || 'BACKUP_SCHEDULER_FAILED'}`, { company: DEFAULT_BUSINESS_CONTEXT, purpose: 'backup' }
                 );
             }
         } catch { /* prevent infinite loop */ }
@@ -1765,7 +1768,7 @@ async function checkAutoReviewRequests() {
             };
 
             try {
-                const sendResult = await sendTelegramMessage(tgChatId, text, { company: DEFAULT_BUSINESS_CONTEXT,
+                const sendResult = await sendTelegramMessage(tgChatId, text, { company: DEFAULT_BUSINESS_CONTEXT, purpose: 'customer',
                     reply_markup: JSON.stringify(keyboard)
                 });
                 if (!sendResult?.ok) {
@@ -2405,6 +2408,13 @@ async function checkCertExpiryReminders() {
         `, [todayStr, [DEFAULT_BUSINESS_CONTEXT, ...STANDARD_NOTICE_PAIRS.map(pair => pair.company)]]);
 
         if (result.rows.length === 0) return;
+
+        // Only the message is switched off: the day is closed, so the job does not come back every minute.
+        if (!isTelegramWorkOn()) {
+            certExpirySentToday = todayStr;
+            await setLastSent('cert_expiry_reminder', todayStr);
+            return;
+        }
 
         const chatId = await getConfiguredChatId();
         if (!chatId) return skipSchedulerTracking();

@@ -6,6 +6,7 @@
 const { sendTelegramMessage, getConfiguredChatId } = require('./telegram');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { createLogger } = require('../utils/logger');
+const { TELEGRAM_OFF_ERROR, isTelegramWorkOn } = require('./telegramWork');
 const log = createLogger('MusicDelivery');
 
 const DELIVERY_MODE = process.env.MUSIC_DELIVERY_MODE || 'telegram';
@@ -26,6 +27,7 @@ async function deliverAnnouncement(ann, opts = {}) {
 }
 
 async function _deliverViaTelegram(ann, zone, triggeredBy) {
+    if (!isTelegramWorkOn()) return { success: false, mode: 'telegram', detail: TELEGRAM_OFF_ERROR };
     try {
         const chatId = await getConfiguredChatId();
         if (!chatId) return { success: false, mode: 'telegram', detail: 'chatId not configured' };

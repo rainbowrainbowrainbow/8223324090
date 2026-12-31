@@ -503,7 +503,7 @@ app.use('/api', settingsRouter);
 
 // --- Daily digest endpoint (Task 6) ---
 // It writes to the group of Park, so it needs what its button in the control centre needs.
-app.get('/api/shifts/daily-digest', requirePageCapability('/center'), requireParkRecords(), async (req, res) => {
+app.get('/api/shifts/daily-digest', requirePageCapability('/center'), requireParkRecords(), require('./services/telegramWork').requireTelegramWork, async (req, res) => {
     try {
         const { getKyivDateStr } = require('./services/booking');
         const { buildAndSendDigest } = require('./services/scheduler');

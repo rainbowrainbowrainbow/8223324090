@@ -5,6 +5,7 @@ const { taskUrl, legacyDestination } = require('../js/task-links');
 const crypto = require('crypto');
 const { pool: defaultPool } = require('../db');
 const { isTrustedDisposableQaSource } = require('./disposableQa');
+const { isTelegramWorkOn } = require('./telegramWork');
 
 const NOTIFICATION_OUTBOX_STATUSES = Object.freeze([
     'pending',
@@ -680,6 +681,8 @@ async function claimNotificationOutboxEvent(eventId, input = {}, options = {}) {
     if (!normalizedEventId) {
         throw notificationOutboxHttpError(404, 'OUTBOX_EVENT_NOT_FOUND', 'notification_outbox event was not found');
     }
+    // The external worker takes a notice from here only to write it to Telegram.
+    if (!isTelegramWorkOn()) throw notificationOutboxHttpError(409, 'OUTBOX_DELIVERY_OFF', 'Telegram delivery is switched off');
     const workerId = requireWorkerId(input.workerId || input.worker_id);
     const lockSeconds = normalizeLockSeconds(input.lockSeconds || input.lock_seconds);
 

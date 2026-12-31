@@ -36,6 +36,7 @@ const {
     timelineBusinessContextJoinSql
 } = require('./timelineBusinessScope');
 
+const { isTelegramWorkOn } = require('./telegramWork');
 const log = createLogger('ClawdBot');
 
 /**
@@ -637,6 +638,8 @@ async function handleStart(chatId, threadId, fromUsername) {
 // v11.1: Register bot commands in Telegram menu
 async function registerBotCommands() {
     try {
+        // Off: the menu of commands must not stay in Telegram.
+        if (!isTelegramWorkOn()) return await telegramRequest('deleteMyCommands', {});
         const commands = [
             { command: 'today', description: 'Бронювання на сьогодні' },
             { command: 'tomorrow', description: 'Бронювання на завтра' },

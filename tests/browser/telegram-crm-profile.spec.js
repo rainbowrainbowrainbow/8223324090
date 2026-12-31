@@ -38,7 +38,7 @@ async function setup(page, { mobile=false, disabled=false, connected=false, botU
     });
     await page.goto('https://fixture.example/profile');
     await page.addStyleTag({content:css});
-    await page.evaluate(()=>{ window.AppState={currentUser:{id:1}}; window.getAuthHeaders=()=>({'Content-Type':'application/json',Authorization:'Bearer fixture'}); });
+    await page.evaluate(()=>{ window.TELEGRAM_WORK_ENABLED=true; window.AppState={currentUser:{id:1}}; window.getAuthHeaders=()=>({'Content-Type':'application/json',Authorization:'Bearer fixture'}); });
     await page.addScriptTag({content:script});
     await page.evaluate(()=>window.TelegramCrmProfile.mount(document.getElementById('panel')));
     return calls;

@@ -1214,7 +1214,7 @@
                     ${briefColumn([
                         briefItem('Клієнт', customer.name),
                         briefItem('Телефон', customer.phone),
-                        briefItem('Кімната', arrival.room || event.room),
+                        event.offsite ? '' : briefItem('Кімната', arrival.room || event.room),
                         briefItem('Дата банкету', formatDate(arrival.date || event.date)),
                         briefItem('Прихід гостей', arrival.time)
                     ])}
@@ -1324,7 +1324,7 @@
             `Телефон: ${formatValue(customer.phone)}`,
             `${celebrantsNameLabel}: ${formatValue(celebrantsNameDisplay)}`,
             `${celebrantsBirthdayLabel}: ${formatValue(celebrantsBirthdayDisplay)}`,
-            `Кімната: ${formatValue(arrival.room || event.room)}`,
+            ...(event.offsite ? [] : [`Кімната: ${formatValue(arrival.room || event.room)}`]),
             `Бронь створено: ${formatDateTime(event.createdAt)}`,
             `Менеджер: ${formatValue(event.manager)}`,
             `Дітей: ${formatValue(counts.children)}`,

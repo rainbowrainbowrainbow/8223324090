@@ -22,6 +22,20 @@ const agencyRows = (sections = []) => ({ installation_profile: 'clean', operatin
 
 afterEach(() => load({}));
 
+test('a printed banquet sheet of an agency says nothing about a room', async () => {
+    const { buildBanquetSummary } = require('../services/banquetSummary');
+    const mainBooking = { id: 'BK-2027-0001', date: '2027-02-06', time: '12:00', room: 'У клієнта', programName: 'Пірати', programId: 'p1', price: 3000 };
+    const sheet = () => buildBanquetSummary({ mainBooking, mode: 'staff', businessContext: 'event_genix' });
+    const venue = sheet();
+    assert.equal(venue.event.room, 'У клієнта');
+    assert.equal('offsite' in venue.event, false);
+    assert.ok(venue.responsible.rows.some(row => row.role === 'room'));
+    await load(agencyRows());
+    const agency = sheet();
+    assert.doesNotMatch(JSON.stringify([agency.arrival, agency.event, agency.schedule, agency.responsible]), /У клієнта|Кімната/);
+    assert.equal(agency.event.offsite, true);
+});
+
 test('the mode is on only in a prepared clean copy and only for its own company', async () => {
     for (const values of [{}, { installation_profile: 'clean' }, { ...agencyRows(), installation_profile: 'legacy' },
         { operating_profile: agencyRows().operating_profile }, { installation_profile: 'clean', operating_profile: 'not json' }]) {

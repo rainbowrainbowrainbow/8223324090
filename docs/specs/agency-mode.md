@@ -13,7 +13,7 @@ A company that buys the CRM may have no venue: its teams drive to the customer's
 - **Graduation.** When the section is brought back, a graduation made in an agency is preliminary until its address is saved in the booking.
 - **Settings keys.** `installation_profile`, `operating_profile` and `travel_zones` are refused by the generic `POST /api/settings`: they have their own writers.
 - **Views** (chosen by the owner on 2027-01-01): the timeline for a manager, with the road drawn next to the party; for a host, the own route of the day with address, contact and a map link. On the timeline a host sees the same roads and addresses, only under the own parties. The protected booking card itself shows no address.
-- **Invitations** for a guest name no room, no address of the company and do not ask to come earlier. The banquet summary still prints «Кімната: У клієнта».
+- **Invitations** for a guest name no room, no address of the company and do not ask to come earlier. The banquet summary has no line about a room either.
 - **Who sees an address.** People who may see customer contacts of a booking, and the hosts of that party until 7 days after it. Nobody else, by any request. The address lives in its own table `booking_visits` and never travels with a booking, event, chat card, history row or log.
 
 ## What we do not do

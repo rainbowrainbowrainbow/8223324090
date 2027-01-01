@@ -1347,7 +1347,7 @@ module.exports = {
     timeToMinutes, minutesToTime, MIN_PAUSE, VALID_BOOKING_STATUSES,
     parseAvailabilityWindows, isBookingWithinAvailabilityWindows, isMinuteWithinAvailabilityWindows, availabilityWindowsLabel,
     BANQUET_SERVICE_LINE_ID, TAKEAWAY_ROOM_ID, TAKEAWAY_ROOM_LABEL,
-    normalizeBookingStatus, isTakeawayRoomValue, isRoomConflictBlockingRoom, isLineConflictBlockingLine, lockBookingConflictResources,
+    normalizeBookingStatus, isTakeawayRoomValue, isOffsiteRoomValue, isRoomConflictBlockingRoom, isLineConflictBlockingLine, lockBookingConflictResources,
     checkRoomConflict, checkRoomConflictWithPolicy, checkServerConflicts, checkServerDuplicate, findRoomConflictAmongCandidates,
     mapBookingRow, mapBookingRowWithVersion, ensureDefaultLines, getScheduledAnimatorLines, getAnimatorTimelineLines,
     syncScheduledAnimatorLines, reconcileScheduledAnimatorLines, cleanupLegacyDefaultAnimatorLines, isLegacyDefaultAnimatorLineId,

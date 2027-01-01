@@ -9,6 +9,7 @@ const {
 const { buildBanquetPreorderStatus } = require('./banquetPreorderRules');
 const { depositMoneyState } = require('./depositMoneyState');
 const { companyTexts } = require('./companyCard');
+const { isOffsiteRoomValue } = require('./booking');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     businessContextCatalog,
@@ -483,7 +484,7 @@ function buildProgramRow(mainBooking = {}, programBasePrice) {
             programId: cleanText(valueOf(mainBooking, 'programId', 'program_id'), 120),
             programCode: cleanText(valueOf(mainBooking, 'programCode', 'program_code'), 80),
             category: cleanText(valueOf(mainBooking, 'category'), 80),
-            room: cleanText(valueOf(mainBooking, 'room'), 120),
+            room: roomOnSheet(mainBooking),
             time: cleanText(valueOf(mainBooking, 'time'), 20),
             duration: durationMinutesOfBooking(mainBooking)
         }
@@ -576,7 +577,7 @@ function buildLinkedActivityRows(linkedBookings = [], options = {}) {
                     relationLabel: cleanText(booking._banquetLink?.label, 200),
                     banquetGroupId: cleanText(booking._banquetGroupId, 100),
                     banquetRole: cleanText(booking._banquetRole, 80),
-                    room: cleanText(valueOf(booking, 'room'), 120),
+                    room: roomOnSheet(booking),
                     time: cleanText(valueOf(booking, 'time'), 20),
                     duration: nullableNumber(valueOf(booking, 'duration'))
                 }
@@ -709,6 +710,12 @@ function serviceEventScheduleModes(row = {}) {
     if (type === 'room_setup' || type === 'custom') return ['staff'];
     if (['cake', 'drinks', 'food_service'].includes(type)) return ['client', 'kitchen', 'staff'];
     return ['staff'];
+}
+
+/** «У клієнта» of an agency is a service place, not a room: a sheet has no line about a room, as the invitation. */
+function roomOnSheet(source) {
+    const room = cleanText(valueOf(source, 'room'), 120);
+    return isOffsiteRoomValue(room) ? null : room;
 }
 
 function buildBanquetSchedule({ event = {}, arrival = {}, orderRows = [], serviceEvents = [], warnings = [] } = {}) {
@@ -1297,9 +1304,9 @@ function normalizeBanquetArrivalProjection(candidate = null, fallbackBooking = {
             || cleanText(valueOf(source, 'date'), 40)
             || cleanText(valueOf(fallbackBooking, 'date'), 40),
         time: persistedArrivalTime,
-        room: cleanText(valueOf(group, 'room'), 120)
-            || cleanText(valueOf(source, 'room'), 120)
-            || cleanText(valueOf(fallbackBooking, 'room'), 120),
+        room: roomOnSheet(group)
+            || roomOnSheet(source)
+            || roomOnSheet(fallbackBooking),
         source: 'banquet_group',
         groupSource: cleanText(valueOf(source, 'groupSource', 'group_source'), 120)
             || cleanText(valueOf(group, 'source'), 120)
@@ -1870,7 +1877,7 @@ function buildBanquetSummary({ mainBooking, customer = null, linkedBookings = []
     const eventSummary = {
         date: cleanText(valueOf(primaryBooking, 'date'), 40) || arrival?.date,
         time: cleanText(valueOf(primaryBooking, 'time'), 20),
-        room: cleanText(valueOf(primaryBooking, 'room'), 120) || arrival?.room,
+        room: roomOnSheet(primaryBooking) || arrival?.room,
         programName: eventProgramName,
         hasRealProgram,
         programDisplayName: hasRealProgram ? eventProgramName : null,
@@ -1883,6 +1890,8 @@ function buildBanquetSummary({ mainBooking, customer = null, linkedBookings = []
         manager: cleanText(valueOf(primaryBooking, 'createdBy', 'created_by'), 160),
         status: cleanText(valueOf(primaryBooking, 'status'), 40)
     };
+    const offsite = isOffsiteRoomValue(valueOf(primaryBooking, 'room'));
+    if (offsite) eventSummary.offsite = true;
     const schedule = buildBanquetSchedule({
         event: eventSummary,
         arrival: arrival || {},
@@ -1899,6 +1908,7 @@ function buildBanquetSummary({ mainBooking, customer = null, linkedBookings = []
         generatedBy,
         hasRealProgram
     });
+    if (offsite) responsible.rows = responsible.rows.filter(row => row.role !== 'room' || row.name);
     const normalizedCustomer = normalizeCustomer(customer || {});
     const normalizedCelebrant = normalizeCelebrant(primaryBooking, normalizedCustomer);
 

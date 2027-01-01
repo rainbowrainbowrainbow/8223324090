@@ -42,6 +42,15 @@ function isClientOwnedPinataFiller(value) {
     return !!normalized && CLIENT_OWN_FILLER_VALUES.has(normalized);
 }
 
+// What the booking form calls a pinata: isPinataProgram in js/booking.js. It offers the choice «client's own» and a price by
+// hand for these programmes, also for a workshop that only has a pinata in its name.
+function isPinataInForm(product = {}) {
+    if (String(product.category || '').trim().toLowerCase() === 'pinata') return true;
+    if (String(product.id || '').toLowerCase().includes('pinata')) return true;
+    const text = [product.code, product.label, product.name].filter(Boolean).join(' ').toLocaleLowerCase('uk-UA');
+    return text.includes('pinata') || text.includes('пін');
+}
+
 // Match the operational model numbers used by PinataNumbers in js/ui.js.
 function normalizePinataNumber(value) {
     const number = String(value ?? '').replace(/\s+/g, ' ').trim()
@@ -142,6 +151,7 @@ function buildPinataServices(pinataFields) {
 }
 
 module.exports = {
+    isPinataInForm,
     CLIENT_PINATA_FILLER_NUMBER,
     CLIENT_PINATA_FILLER_LABEL,
     normalizePinataFields,

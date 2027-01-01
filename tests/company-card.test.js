@@ -286,4 +286,53 @@ test('the install code and the sales site follow the copy', async t => {
     const landing = await get('/landing/');
     assert.deepEqual([landing.status, landing.headers.get('location')], [302, '/']);
     assert.equal(await (await get('/landing-x')).text(), 'first company');
+    for (const path of ['/changelog', '/changelog/entries', '/changelog/markdown', '/maysternya-doli']) {
+        const page = await get(path);
+        assert.deepEqual([page.status, page.headers.get('location')], [302, '/'], path);
+    }
+    assert.equal(await (await get('/robots.txt')).text(), 'User-agent: *\nDisallow: /\n');
+    assert.equal((await get('/sitemap.xml')).status, 404);
+    setSeparateCopy(false);
+    for (const path of ['/changelog', '/changelog/markdown', '/maysternya-doli', '/robots.txt', '/sitemap.xml']) {
+        assert.equal(await (await get(path)).text(), 'first company', path);
+    }
+    const server_js = read('server.js');
+    assert.ok(server_js.indexOf('separateCopyPages)') < server_js.indexOf('createChangelogRouter()'), 'the copy answers before the changelog');
+});
+
+test('search, the access list and the assistant of a separate copy do not know the other business', t => {
+    t.after(() => setSeparateCopy(false));
+    const { buildAccessCatalog } = require('../services/accessExplain');
+    const ids = () => buildAccessCatalog().items.map(item => item.id);
+    const ordinary = ids();
+    assert.ok(ordinary.includes('page:/maysternya-doli'));
+    setSeparateCopy(true);
+    assert.deepEqual(ids(), ordinary.filter(id => id !== 'page:/maysternya-doli'));
+    assert.doesNotMatch(JSON.stringify(buildAccessCatalog()), /maysternya|МД/);
+
+    const registry = require('../js/crm-feature-registry');
+    const found = options => registry.searchCrmFeatures('майстерня долі', options).map(item => item.id);
+    assert.ok(found().includes('timeline.maysternya_doli'));
+    assert.ok(!found({ exclude: ['timeline.maysternya_doli'] }).includes('timeline.maysternya_doli'));
+
+    const index = company => {
+        const window = { CrmCompany: company, CrmFeatureRegistry: registry, addEventListener() {} };
+        const document = { addEventListener() {}, getElementById: () => null, querySelector: () => null, readyState: 'loading' };
+        const context = vm.createContext({ window, document, console, URL, setTimeout, clearTimeout, localStorage: { getItem: () => null }, location: { href: 'http://x/', origin: 'http://x', pathname: '/' } });
+        vm.runInContext(`${read('js/search.js')}
+            ;globalThis.canAccessSearchNavItem = () => true;
+            globalThis.result = getNavigationIndex().map(item => item.href).join(' ');`, context);
+        return context.result;
+    };
+    assert.match(index({}), /maysternya-doli/);
+    assert.doesNotMatch(index({ separateCopy: true }), /maysternya-doli/);
+
+    const markup = company => {
+        const window = { CrmCompany: company, escapeHtml: String, addEventListener() {} };
+        const context = vm.createContext({ window, document: { addEventListener() {} }, console });
+        vm.runInContext(read('js/task-inspection.js'), context);
+        return Object.values(window).find(value => value?.composerMarkup).composerMarkup();
+    };
+    assert.match(markup({}), /data-inspection-pilot-label/);
+    assert.doesNotMatch(markup({ separateCopy: true }), /pilot|Серг/);
 });

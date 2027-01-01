@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { createLogger } = require('../utils/logger');
 const featureRegistry = require('../js/crm-feature-registry');
+const { isSeparateCopy } = require('./separateCopy');
 const {
     normalizePageContext,
     buildPageKnowledgePrompt,
@@ -17,6 +18,14 @@ const {
     selectAIProductContext,
     buildAIProductContextPrompt
 } = require('./aiProductContext');
+
+// A buyer's separate copy has no timeline of the first owner's other business.
+function searchFeatures(message, options) {
+    return featureRegistry.searchCrmFeatures(message, {
+        ...options,
+        exclude: isSeparateCopy() ? ['timeline.maysternya_doli'] : []
+    });
+}
 
 const log = createLogger('DashboardAssistant');
 const OPENAI_API_BASE = process.env.OPENAI_API_BASE || 'https://api.openai.com/v1';
@@ -497,12 +506,12 @@ function isFeatureLocatorQuestion(message = '') {
     const text = featureRegistry.normalizeFeatureText(message);
     if (!text) return false;
     const hasLocatorIntent = /(де|куди|знайти|підкажи|покажи|відкрити|відкрий|можливість|функц|where|find|open)/i.test(text);
-    const matches = featureRegistry.searchCrmFeatures(message, { limit: 1, minScore: hasLocatorIntent ? 45 : 88 });
+    const matches = searchFeatures(message, { limit: 1, minScore: hasLocatorIntent ? 45 : 88 });
     return hasLocatorIntent && matches.length > 0;
 }
 
 function buildFeatureLocatorContext(message = '') {
-    const matches = featureRegistry.searchCrmFeatures(message, { limit: 4, minScore: 45 });
+    const matches = searchFeatures(message, { limit: 4, minScore: 45 });
     if (!matches.length) return null;
     return {
         source: 'crm-feature-registry',

@@ -229,6 +229,8 @@ app.use('/uploads/sounds', (req, res, next) => {
 mountParkGamificationPageBoundary(app);
 // Before express.static, so the guest page always gets its own strict headers.
 app.get(['/guest-chat', '/guest-chat.html'], require('./middleware/guestChatPage').guestChatPage('guest-chat.html'));
+// Before the changelog, which tells about the first company.
+app.use(require('./middleware/separateCopyPages').separateCopyPages);
 app.use(require('./services/changelog-page').createChangelogRouter());
 // Old messages/bookmarks must reach My Day before static tasks.html is served.
 app.use(require('./middleware/taskLinkRedirect'));
@@ -243,7 +245,6 @@ app.get([
 app.get('/images/kitchen-menu/fallback-burger.jpg', (_req, res) =>
     res.sendFile(path.join(__dirname, 'images', 'kitchen-menu', 'fallback-burger-square.jpg')));
 require('./services/guidebookTemplates').mountGuidebookTemplates(app);
-app.use(require('./middleware/separateCopyPages').separateCopyPages);
 app.use(versionedHtml.serveVersionedHtml(__dirname));
 app.use(express.static(path.join(__dirname)));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));

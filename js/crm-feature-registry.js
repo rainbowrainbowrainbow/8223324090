@@ -364,6 +364,7 @@
         const limit = Number(options.limit || 5);
         const minScore = Number(options.minScore || 45);
         return FEATURES
+            .filter(feature => !(options.exclude || []).includes(feature.id))
             .map(feature => ({ ...feature, score: scoreFeature(feature, query) }))
             .filter(feature => feature.score >= minScore)
             .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, 'uk'))

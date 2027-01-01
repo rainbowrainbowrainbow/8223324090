@@ -25,6 +25,7 @@ const { applyMembershipAccess, loadMembershipAccess } = require('./businessMembe
 const { ACCOUNT_ACCESS_COLUMNS, EFFECTIVE_ACCESS_REASON_LABELS, buildEffectiveAccess } = require('./effectiveAccess');
 const { DEFAULT_BUSINESS_CONTEXT, businessContextCatalog, normalizeBusinessContext } = require('./businessContext');
 const { loadStaffScheduleScope } = require('./staffScheduleScope');
+const { isSeparateCopy } = require('./separateCopy');
 const { combineParkScheduleResponsibilities } = require('./parkScheduleResponsibilities');
 
 // Groups follow the person's work, not registry modules (AC-35). First match wins.
@@ -181,6 +182,9 @@ function isConfigurable(entry) {
  * The single capability catalog for access editors (AC-32): configurable entries only,
  * human labels, task groups, risk, grant mode and relations.
  */
+// The page of the first owner's other business: a buyer's separate copy must not offer it.
+const FIRST_OWNER_PAGES = new Set(['/maysternya-doli']);
+
 function buildAccessCatalog() {
     const configurableActions = ACTION_PERMISSIONS.filter(isConfigurable);
     const configurableActionKeys = new Set(configurableActions.map(entry => entry.key));
@@ -190,7 +194,9 @@ function buildAccessCatalog() {
     }
     const hrTabsFor = key => HR_TABS.filter(tab => (tab.frontendActions || []).includes(key) || (tab.additionalActions || []).includes(key))
         .map(tab => tab.label);
-    const pages = PAGE_PERMISSIONS.filter(isConfigurable).map(entry => ({
+    const pagePermissions = PAGE_PERMISSIONS.filter(entry => isConfigurable(entry)
+        && !(isSeparateCopy() && FIRST_OWNER_PAGES.has(entry.key)));
+    const pages = pagePermissions.map(entry => ({
         id: `page:${entry.key}`,
         type: 'page',
         key: entry.key,

@@ -287,6 +287,8 @@ function getNavigationIndex() {
     const sidebar = getSearchSidebar();
     const add = (item, source, canOpen = canAccessSearchNavItem) => {
         if (!item || item.type === 'group' || !item.href) return;
+        // The timeline of the first owner's other business does not exist in a buyer's separate copy.
+        if (item.href === '/maysternya-doli' && window.CrmCompany?.separateCopy === true) return;
         if (!canOpen(item)) return;
         const descriptor = navigationDescriptorFromItem(item, source);
         if (!descriptor) return;

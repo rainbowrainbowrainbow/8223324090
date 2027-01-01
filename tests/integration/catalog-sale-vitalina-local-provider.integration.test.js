@@ -62,6 +62,7 @@ async function browserProof({ user, bindingId, pin, itemCode }) {
             await page.waitForSelector('#addCatalogLineBtn:not([disabled])');
             assert.equal(await page.locator('#paymentCashierBinding option').count(), 2);
             assert.equal(await page.locator('#actionPinForm').isVisible(), false);
+            await page.click('[data-cashier-tab="shift"]');
             await page.waitForSelector('#checkActionPinBtn:not([disabled])');
             await page.fill('#actionPinCheckValue', wrongPin(pin));
             await page.click('#checkActionPinBtn');
@@ -74,6 +75,7 @@ async function browserProof({ user, bindingId, pin, itemCode }) {
             await page.waitForFunction(() => document.querySelector('#actionPinCheckNotice').textContent.includes('підтверджено'));
             assert.equal(await page.inputValue('#actionPinCheckValue'), '');
             assert.equal(await page.locator('#cashierGlobalStatus').evaluate(el => el.classList.contains('cashier-alert-danger')), false);
+            await page.click('[data-cashier-tab="sale"]');
             if (await page.locator('#catalogPicker').isHidden()) await page.click('#addCatalogLineBtn');
             await page.locator(`[data-catalog-add="${itemCode}"]`).click();
             await page.waitForSelector('#createPaymentOrderBtn:not([disabled])');
@@ -88,6 +90,7 @@ async function browserProof({ user, bindingId, pin, itemCode }) {
             await page.evaluate(() => scrollTo(0, 0));
             await page.screenshot({ path: path.join(outDir, `viewport-${screenshot}`) });
             await page.screenshot({ path: path.join(outDir, screenshot), fullPage: true });
+            await page.click('[data-cashier-tab="shift"]');
             await page.locator('#actionPinPanel').screenshot({ path: path.join(outDir, `pin-${screenshot}`) });
             assert.deepEqual(pageErrors, []);
             proof.push({ theme, width: viewport.width, screenshot, ownBinding: bindingId, correctAndWrongPin: true, cart: true });

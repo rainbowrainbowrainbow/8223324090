@@ -4925,7 +4925,7 @@ test('booking workspace exposes adaptive event toggle, client, lead, kitchen, su
     assert.match(route, /booking_commit_not_verified/);
     assert.match(route, /function assertDurableCreatedBookings/);
     assert.match(route, /const banquetActivities = Array\.isArray\(req\.body\?\.banquetActivities\)/);
-    assert.match(route, /const activityPinataFields = applyPinataNormalization\(activity\)/);
+    assert.match(route, /const activityPinataFields = await settlePinataFields\(pool, activity, businessContext\)/);
     assert.match(route, /function hasBanquetGroupPayload/);
     assert.match(route, /function hasExplicitBanquetAddToExistingIntent/);
     assert.match(route, /function rejectExplicitBanquetAddToExistingGenericCreate/);

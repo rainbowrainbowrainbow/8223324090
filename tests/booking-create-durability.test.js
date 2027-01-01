@@ -312,6 +312,10 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
         if (/SELECT psr\.stock_id, psr\.quantity, ws\.name, ws\.quantity AS current_qty/i.test(sql)) {
             return { rows: [], rowCount: 0 };
         }
+        if (/^SELECT id, category, code, label, name FROM products WHERE id = \$1/i.test(sql)) {
+            const id = String(params[0]);
+            return { rows: [{ id, category: /pinata/i.test(id) ? 'pinata' : 'animation', code: id, label: id, name: id }], rowCount: 1 };
+        }
         if (/FROM products p/i.test(sql) && /FROM price_rules pr/i.test(sql) && /WHERE p\.id = \$1/i.test(sql)) {
             const productId = String(params[0] || '');
             const priceDate = params[1] || null;
@@ -1071,6 +1075,7 @@ async function withApp(dbOptions, fn) {
         normalizeMenuPosition: require('../services/bookingPackage').normalizeMenuPosition,
         applyBookingPackage: booking => booking,
         applyBookingPackageEntryCharge: async (_queryable, booking) => booking,
+        hasBookingPackageInput: () => false,
         bookingPackageAudit: () => ({})
     });
     installMock('../services/websocket', { broadcastBookingEvent: () => null });

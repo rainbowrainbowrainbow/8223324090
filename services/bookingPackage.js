@@ -7,7 +7,7 @@ const BANQUET_ENTRY_PRICE_RULE_CODES = Object.freeze({
     weekend: 'banquet_entry_weekend_child'
 });
 const { buildBanquetPreorderStatus, loadBanquetPreorderRuleContract } = require('./banquetPreorderRules');
-const { hasBanquetMenuWorkflowInput, normalizeBanquetMenuWorkflow } = require('./banquetMenuWorkflow');
+const { hasBanquetMenuWorkflow, hasBanquetMenuWorkflowInput, menuMinimumPlace, normalizeBanquetMenuWorkflow } = require('./banquetMenuWorkflow');
 const { buildMenuMinimumAdjustment, calculateBanquetMenuFinancials } = require('./banquetMenuFinalization');
 const { assertMenuPortions, assertWholeMenuTotal } = require('./menuPortions');
 const { agreedEntryPrice } = require('../js/booking-form-parts');
@@ -563,6 +563,24 @@ function savedEntry(charge, { previousBooking, sourceBooking, primaryBooking } =
     return null;
 }
 
+// How the menu is counted, its minimum and the creator's leave to go below it are read from the saved booking. A request only
+// chooses the mode. The leave was given for one sum of the menu: another menu needs it again.
+function savedMenuWorkflow(booking, positionsSubtotal, { previousBooking, sourceBooking, primaryBooking } = {}) {
+    for (const row of [previousBooking, sourceBooking, primaryBooking]) {
+        const extra = extraDataObjectOf(row || {});
+        const saved = extra.bookingPackage || extra.booking_package || {};
+        const workflow = saved.menuWorkflow || saved.menu_workflow;
+        if (!workflow?.mode) continue;
+        const { creatorException, minimumSnapshot, ...kept } = workflow;
+        const allowed = creatorException?.positionsSubtotal ?? saved.positionsSubtotal ?? saved.positions_subtotal;
+        if (creatorException && toMoney(allowed) === positionsSubtotal) kept.creatorException = creatorException;
+        const place = menuMinimumPlace(booking);
+        if (minimumSnapshot && (!minimumSnapshot.placeType || !place || place === minimumSnapshot.placeType)) kept.minimumSnapshot = minimumSnapshot;
+        return kept;
+    }
+    return null;
+}
+
 function requestedEntryCharge(booking) {
     const extra = extraDataObjectOf(booking);
     const requested = extra.bookingPackage || extra.booking_package || {};
@@ -669,7 +687,7 @@ function buildBookingPackage(booking = {}, options = {}) {
     const banquetPreorderRuleContract = options.banquetPreorderRuleContract || options.menuRuleContract || null;
     const menuWorkflow = normalizeBanquetMenuWorkflow({
         booking,
-        previousWorkflow: previousPackage.menuWorkflow || previousPackage.menu_workflow || null,
+        previousWorkflow: hasBanquetMenuWorkflow(booking) ? savedMenuWorkflow(booking, positionsSubtotal, options) : null,
         ruleContract: banquetPreorderRuleContract,
         actor: options.menuWorkflowActor || options.actor || null,
         now: options.now || null
@@ -930,5 +948,6 @@ module.exports = {
     buildBookingPackage,
     applyBookingPackage,
     applyBookingPackageEntryCharge,
-    bookingPackageAudit
+    bookingPackageAudit,
+    hasBookingPackageInput
 };

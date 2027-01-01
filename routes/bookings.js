@@ -69,8 +69,10 @@ const {
     reconcileBanquetGroupForBooking,
     createBanquetGroupInTransaction,
     bookingPackageHasBanquetData,
+    clearForeignPinataMarks,
     lockAndResolveGroupTicketOwner,
     persistDerivedBookingSetMetadata,
+    setProgrammePrice,
     validateSingleBookingActivitySetUpdate
 } = require('../services/banquetGroups');
 const { applyEffectiveBookingPrice, refreshMultiActivityPriceTotals, checkStoredChildCount } = require('../services/productPricing');
@@ -1424,6 +1426,14 @@ function applyPinataNormalization(booking) {
         booking.price = 0;
     }
 
+    return normalized;
+}
+
+// The marks of a pinata give a price by hand only where the form offers one; on another programme they change nothing.
+async function settlePinataFields(client, booking, businessContext, savedRow = null) {
+    const ownPrice = await clearForeignPinataMarks(client, booking, businessContext, { savedRow });
+    const normalized = applyPinataNormalization(booking);
+    if (!normalized.error) setProgrammePrice(booking, ownPrice);
     return normalized;
 }
 
@@ -3881,7 +3891,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
             }
         }
 
-        const pinataFields = applyPinataNormalization(b);
+        const pinataFields = await settlePinataFields(client, b, businessContext);
         if (pinataFields.error) {
             await client.query('ROLLBACK');
             return res.status(400).json({ success: false, error: pinataFields.error });
@@ -4504,7 +4514,7 @@ router.post('/education-series', requireAction('create_booking'), async (req, re
             occurrenceLesson.seriesRootBookingId = rootBookingId;
             setEducationLessonExtra(candidate, occurrenceLesson);
 
-            const pinataFields = applyPinataNormalization(candidate);
+            const pinataFields = await settlePinataFields(client, candidate, businessContext);
             if (pinataFields.error) {
                 await client.query('ROLLBACK');
                 return res.status(400).json({ success: false, error: pinataFields.error });
@@ -4741,7 +4751,7 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
         }
         main.duration = mainDuration;
         if (rejectBookingOutsideWorkingHours(res, main, { businessContext })) return;
-        const mainPinataFields = applyPinataNormalization(main);
+        const mainPinataFields = await settlePinataFields(pool, main, businessContext);
         if (mainPinataFields.error) return res.status(400).json({ success: false, error: mainPinataFields.error });
         normalizeBookingSecondAnimatorFields(main);
         if (applyBookingStatusForCreate(main) === 'invalid') {
@@ -4804,7 +4814,7 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             if (activityRoomError) return res.status(400).json({ error: activityRoomError });
             const activityCapacityError = await validateBookingTimelineResourceCapacity(pool, activity, businessContext);
             if (activityCapacityError) return res.status(409).json({ success: false, error: activityCapacityError.error, resource: activityCapacityError.resource });
-            const activityPinataFields = applyPinataNormalization(activity);
+            const activityPinataFields = await settlePinataFields(pool, activity, businessContext);
             if (activityPinataFields.error) return res.status(400).json({ success: false, error: activityPinataFields.error });
             applyBookingPackage(activity);
             normalizeBookingSecondAnimatorFields(activity);
@@ -6659,7 +6669,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         if (b.pinataFiller === undefined) b.pinataFiller = oldBooking.pinata_filler;
         if (b.clientPinataServicePrice === undefined) b.clientPinataServicePrice = oldBooking.client_pinata_service_price;
         if (b.clientPinataServiceNote === undefined) b.clientPinataServiceNote = oldBooking.client_pinata_service_note;
-        const pinataFields = applyPinataNormalization(b);
+        const pinataFields = await settlePinataFields(client, b, businessContext, oldBooking);
         if (pinataFields.error) {
             await client.query('ROLLBACK');
             return res.status(400).json({ success: false, error: pinataFields.error });

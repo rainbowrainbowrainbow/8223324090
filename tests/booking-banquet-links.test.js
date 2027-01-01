@@ -1311,6 +1311,10 @@ function makeDb(rows, links = [], options = {}) {
             row.updated_at = new Date('2099-01-01T00:04:00Z').toISOString();
             return { rows: [{ ...row }], rowCount: 1 };
         }
+        if (/^SELECT id, category, code, label, name FROM products WHERE id = \$1/i.test(sql)) {
+            const id = String(params[0]);
+            return { rows: [{ id, category: /pinata/i.test(id) ? 'pinata' : 'animation', code: id, label: id, name: id }], rowCount: 1 };
+        }
         if (/INSERT INTO banquet_deposits \(/i.test(sql) && /RETURNING \*/i.test(sql)) {
             if (options.failBanquetDepositInsert) {
                 throw new Error('simulated canonical deposit insert failure');

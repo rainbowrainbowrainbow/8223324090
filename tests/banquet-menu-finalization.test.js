@@ -246,6 +246,7 @@ test('package rebuild preserves server-owned finalization audit fields', () => {
             { code: BANQUET_MENU_PRICE_RULE_CODES.table, value: 3000 },
             { code: BANQUET_MENU_PRICE_RULE_CODES.recommendedDeposit, value: 2200 }
         ]),
+        previousBooking: { extra_data: { bookingPackage: first.bookingPackage } },
         actor: { id: 9, username: 'editor', role: 'manager' },
         now: '2026-07-22T14:00:00.000Z'
     });

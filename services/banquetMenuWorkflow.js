@@ -72,6 +72,18 @@ function hasBanquetMenuWorkflowInput(booking = {}) {
         || Object.prototype.hasOwnProperty.call(extraPackage, 'menu_workflow');
 }
 
+function hasBanquetMenuWorkflow(booking = {}) {
+    return Boolean(readNestedWorkflow(booking));
+}
+
+// The minimum depends on where the guests sit: the room of the booking decides, not a word in the request.
+function menuMinimumPlace(booking = {}) {
+    return resolveBanquetPreorderPlaceType({
+        roomResourceId: booking.roomResourceId ?? booking.room_resource_id,
+        room: booking.room
+    }) || resolveBanquetPreorderPlaceType({ booking });
+}
+
 function publicActor(actor = null) {
     if (!actor || typeof actor !== 'object') return null;
     const id = actor.id === undefined || actor.id === null ? null : String(actor.id);
@@ -90,7 +102,7 @@ function workflowError(message, code) {
 
 function buildMinimumSnapshot({ booking = {}, ruleContract = null, now = null } = {}) {
     const contract = ruleContract || buildBanquetPreorderRuleContract([]);
-    const placeType = resolveBanquetPreorderPlaceType({ booking });
+    const placeType = menuMinimumPlace(booking);
     const placeRule = placeType ? contract.menuMinimums?.[placeType] : null;
     return {
         schemaVersion: 1,
@@ -162,7 +174,9 @@ function normalizeBanquetMenuWorkflow({
 }
 
 module.exports = {
+    hasBanquetMenuWorkflow,
     hasBanquetMenuWorkflowInput,
+    menuMinimumPlace,
     normalizeBanquetMenuWorkflow,
     buildMinimumSnapshot
 };

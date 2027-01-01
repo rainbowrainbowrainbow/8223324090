@@ -25,7 +25,7 @@ const { DEFAULT_TIMELINE_CONTEXT } = require('./timelineContext');
 const { isCustomProgramCategory } = require('../js/timeline-interaction-model');
 const { canEditBooking } = require('./bookingVisibility');
 const { insertHistory } = require('./historyLog');
-const { applyBookingPackageEntryCharge } = require('./bookingPackage');
+const { applyBookingPackageEntryCharge, hasBookingPackageInput } = require('./bookingPackage');
 const { kitchenServingChanged } = require('./kitchenQueue');
 const {
     hasTicketQuoteInput,
@@ -2058,49 +2058,55 @@ const PINATA_MARKS = {
 
 // Only a pinata may be the client's own, be left out or have a price by hand. On another programme of the catalogue these
 // marks would put the price of the request in the place of its own. A saved booking of the same programme keeps the marks
-// and the price that it has.
-async function dropForeignPinataMarks(client, booking, businessContext, savedRow = null) {
+// and the price that it has. `asInForm` allows them as the form does: also for a programme with a pinata in its name.
+// Returns the price of the programme when it is not for the catalogue to say.
+async function clearForeignPinataMarks(client, booking, businessContext, { savedRow = null, asInForm = true } = {}) {
     for (const [mark, otherName] of Object.entries(PINATA_MARKS)) {
         booking[mark] = (booking[mark] === '' ? null : booking[mark]) ?? booking[otherName] ?? null;
         delete booking[otherName];
     }
     const programId = cleanId(booking.programId);
     const calledPinata = value => String(value || '').trim().toLowerCase() === 'pinata';
-    if (!programId || programId === 'custom') return;
-    if (!calledPinata(booking.category) && normalizePinataFields(booking).pinataMode === 'none') return;
+    if (!programId || programId === 'custom') return null;
+    if (!calledPinata(booking.category) && normalizePinataFields(booking).pinataMode === 'none') return null;
     const { rows: [product] } = await client.query(
         "SELECT id, category, code, label, name FROM products WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2",
         [programId, businessContext || DEFAULT_TIMELINE_CONTEXT]
     );
-    if (!product) return;
+    if (!product) return null;
     const sameProgramme = savedRow && cleanId(savedRow.program_id) === programId;
     if (calledPinata(product.category)) {
         // A pinata that is left out costs nothing, as in every other booking.
-        if (normalizePinataFields(booking).pinataMode === 'none' && !(sameProgramme && savedRow.pinata_mode === 'none')) {
-            booking.price = 0;
-            booking.programBasePrice = 0;
-        }
-        return;
+        return normalizePinataFields(booking).pinataMode === 'none' && !(sameProgramme && savedRow.pinata_mode === 'none') ? 0 : null;
     }
-    if (savedRow && isPinataInForm(product)) {
+    if (asInForm && isPinataInForm(product)) {
         if (calledPinata(booking.category)) booking.category = product.category;
-        return;
+        return null;
     }
     const kept = sameProgramme
         && (['client', 'park'].includes(savedRow.pinata_mode) || calledPinata(savedRow.category)) ? savedRow : null;
     for (const [mark, column] of Object.entries(PINATA_MARKS)) booking[mark] = kept?.[column] ?? null;
     booking.pinataMode = kept?.pinata_mode || 'none';
-    if (kept) {
-        booking.category = kept.category;
-        booking.programBasePrice = storedMoney(kept).programme;
-    } else if (calledPinata(booking.category)) booking.category = product.category;
+    if (kept) booking.category = kept.category;
+    else if (calledPinata(booking.category)) booking.category = product.category;
+    return kept ? storedMoney(kept).programme : null;
+}
+
+function setProgrammePrice(booking, price) {
+    if (price === null) return;
+    booking.price = price;
+    if (hasBookingPackageInput(booking)) booking.programBasePrice = price;
 }
 
 // A new member with a programme of the catalogue costs what the catalogue says, whatever sum came with the request.
 // Without such a programme («Інше» is not one) the sum is the one agreed by hand.
 async function priceMemberProgramme(client, booking, businessContext) {
+    const mode = booking.pinataMode || booking.pinata_mode;
+    if (mode && !['none', 'park', 'client'].includes(mode)) {
+        throw new BanquetGroupError('Невідомий тип піньяти.', { status: 400, code: 'INVALID_PINATA_FIELDS' });
+    }
     if (!booking.programId || cleanId(booking.programId) === 'custom') return null;
-    await dropForeignPinataMarks(client, booking, businessContext);
+    setProgrammePrice(booking, await clearForeignPinataMarks(client, booking, businessContext, { asInForm: false }));
     try {
         return await applyEffectiveBookingPrice(client, booking, { businessContext });
     } catch (err) {
@@ -2114,6 +2120,7 @@ async function insertActivityWithLinks(client, root, linkedBookings, { businessC
         normalizeLinkedActivityBooking(item, root, { businessContext, user }));
     for (const booking of [root, ...children]) sanitizeOffer(booking.extraData);
     let host;
+    setProgrammePrice(root, await clearForeignPinataMarks(client, root, businessContext));
     try {
         await applyEffectiveBookingPrice(client, root, { businessContext, keepPinataPrice: true });
         const hosts = await extraHostService.prepareHosts(client, [root], children, businessContext);
@@ -4472,8 +4479,10 @@ async function updateBanquetBookingSet({
             assertCreateActivityPayload(booking);
             assertBookingWithinWorkingHoursForBanquetWrite(booking, { existingRow });
             const hidden = existingRow ? hiddenParts(existingRow, entry.shown) : { programme: false, kitchen: false };
-            if (entry.isPackageOwner && !hidden.programme) await dropForeignPinataMarks(client, booking, context, existingRow);
+            const ownPrice = hidden.programme ? null
+                : await clearForeignPinataMarks(client, booking, context, { savedRow: existingRow });
             applyBookingSetPinataNormalization(booking);
+            setProgrammePrice(booking, ownPrice);
             const partlyShown = hidden.programme || hidden.kitchen;
             const resolveTickets = () => resolveAndApplyAdmissionTicketQuote({
                 queryable: client,
@@ -6159,5 +6168,7 @@ module.exports = {
     updateBanquetGuestArrival,
     validateSingleBookingActivitySetUpdate,
     bookingPackageHasBanquetData,
-    lockAndResolveGroupTicketOwner
+    clearForeignPinataMarks,
+    lockAndResolveGroupTicketOwner,
+    setProgrammePrice
 };

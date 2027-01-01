@@ -6,8 +6,9 @@ const express = require('express');
 const router = express.Router();
 const { pool } = require('../db');
 const { authenticateToken, canUseAction } = require('../middleware/auth');
-const { DEFAULT_WIDGETS, DEFAULT_PANEL_WIDGETS, getDefaultWidgets } = require('../config/roles');
+const { DEFAULT_PANEL_WIDGETS, getDefaultWidgets } = require('../config/roles');
 const { canAccessDashboardWidget, accessibleDashboardWidgets } = require('../services/dashboardWidgetAccess');
+const { dashboardWidgetCatalog } = require('../services/dashboardWidgetCatalog');
 const { canReadStaffSchedule } = require('../services/parkStaffScheduleAccess');
 const { createLogger } = require('../utils/logger');
 const { getKyivDateStr } = require('../services/booking');
@@ -15,6 +16,7 @@ const { buildTaskVisibilityScope, buildTaskCoAssigneeMatch, normalizeUserId, tas
 const { TASK_SUBSTITUTION_SELECT } = require('../services/taskSubstitutionReadModel');
 const { buildTaskOperationsSummary, deriveTaskIntelligence } = require('../services/taskIntelligence');
 const dashboardPeople = require('../services/dashboardPeople');
+const { loadMoneyOfDays, loadMoneyOfToday } = require('../services/dashboardMoney');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { businessBookingSql } = require('../services/financeQaReadScope');
 const { buildWorkQueue } = require('../services/workQueue');
@@ -38,6 +40,9 @@ const SALES_LEAD_TYPE_FILTER = "COALESCE(lead_type, 'quality') = 'quality'";
 
 // All routes require authentication
 router.use(authenticateToken);
+
+// The pages of «Пазл» have their own storage; the config below stays for the dashboard before it.
+router.use('/pages', require('./dashboard-pages'));
 
 function shapeDashboardRevenue(req, res, next) {
     return installRevenueResponseShaper(
@@ -889,15 +894,6 @@ function buildPersistedDashboardConfig(existingRaw, body, viewer) {
 }
 
 // GET /api/dashboard/config — user's dashboard configuration
-function dashboardWidgetCatalog(user) {
-    return dashboardSignals.buildDashboardWidgetCatalog({
-        role: user?.role,
-        defaultWidgetsByRole: DEFAULT_WIDGETS,
-        getDefaultWidgets,
-        canAccess: type => canAccessDashboardWidget(user, type)
-    });
-}
-
 router.get('/config', async (req, res) => {
     try {
         const result = await pool.query(
@@ -1015,7 +1011,9 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                            t.task_mode, t.task_kind, t.visibility, t.workflow_state, t.focus_rank,
                            ${dashboardTaskTimingSelect('t')},
                            u.name AS owner_name, u.username AS owner_username,
-                           ${TASK_SUBSTITUTION_SELECT}
+                           ${TASK_SUBSTITUTION_SELECT},
+                           COUNT(*) OVER()::int AS list_total,
+                           COUNT(*) FILTER (WHERE ${taskKpiCanonicalOverdueSql('t')}) OVER()::int AS list_overdue
                     FROM tasks t
                     LEFT JOIN users u ON u.id = t.owner_user_id
                     WHERE ${dashboardActionableTaskSql('t')}
@@ -1027,8 +1025,10 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                         ${taskKpiWorkloadDateSql('t')} ASC NULLS LAST
                     LIMIT 10
                 `, params);
-                const tasks = taskWidgetPayload(result.rows).map(row => dashboardFocusTask(row, getKyivDateStr()));
-                data = { tasks, intelligence: buildTaskOperationsSummary(tasks) };
+                const tasks = taskWidgetPayload(result.rows.map(({ list_total: _total, list_overdue: _overdue, ...row }) => row))
+                    .map(row => dashboardFocusTask(row, getKyivDateStr()));
+                // The list is capped at 10; the totals count the same tasks without the cap.
+                data = { tasks, total: result.rows[0]?.list_total ?? tasks.length, overdueCount: result.rows[0]?.list_overdue ?? 0, intelligence: buildTaskOperationsSummary(tasks) };
                 break;
             }
 
@@ -1215,14 +1215,15 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                 const bookingCountBusinessCondition = appendDashboardBusinessScope(bookingCountParams, businessScope, 'b');
                 const expenseParams = [finToday];
                 const expenseBusinessCondition = appendDashboardBusinessScope(expenseParams, businessScope, 'ft');
-                const [revenue, expenses, bookingCount] = await Promise.all([
+                const [revenue, expenses, bookingCount, day] = await Promise.all([
                     dashboardSource(meta, 'bookingValue', `SELECT COALESCE(SUM(b.price), 0) as total FROM bookings b WHERE ${businessBookingSql('b')} AND b.date = $1 AND b.status = 'confirmed' AND NULLIF(BTRIM(COALESCE(b.linked_to::text, '')), '') IS NULL ${revenueVisibility.sql} ${revenueBusinessCondition}`, revenueParams),
                     dashboardSource(meta, 'expenses', `SELECT COALESCE(SUM(ft.amount), 0) as total FROM finance_transactions ft WHERE ft.date = $1 AND ft.type = 'expense' ${expenseBusinessCondition}`, expenseParams),
-                    dashboardSource(meta, 'bookings', `SELECT COUNT(*) as count FROM bookings b WHERE b.date = $1 AND ${dashboardSignals.bookingsTodaySql('b')} ${bookingCountVisibility.sql} ${bookingCountBusinessCondition}`, bookingCountParams)
+                    dashboardSource(meta, 'bookings', `SELECT COUNT(*) as count FROM bookings b WHERE b.date = $1 AND ${dashboardSignals.bookingsTodaySql('b')} ${bookingCountVisibility.sql} ${bookingCountBusinessCondition}`, bookingCountParams),
+                    loadMoneyOfToday(pool, { user: req.user, scope: businessScope, today: finToday })
                 ]);
                 data = { bookingValue: dashboardNumber(revenue, 'total'), revenue: dashboardNumber(revenue, 'total'),
                     expenses: dashboardNumber(expenses, 'total'), bookings: dashboardNumber(bookingCount, 'count'),
-                    date: finToday, meta: { ...meta, notCalculated: ['profit'], metricContracts: { revenue: 'compatibility alias for bookingValue: SUM confirmed bookings.price, not payments or profit',
+                    day, date: finToday, meta: { ...meta, notCalculated: ['profit'], metricContracts: { revenue: 'compatibility alias for bookingValue: SUM confirmed bookings.price, not payments or profit',
                         expenses: 'SUM recorded expense transactions for selected date and business', profit: 'not calculated from booking prices; field omitted' } } };
                 break;
             }
@@ -1314,7 +1315,7 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                 const [absences, pendingLeaves, birthdays] = await Promise.all([
                     dashboardSource(meta, 'absent', `SELECT s.name, ss.status FROM staff_schedule ss JOIN staff s ON s.id = ss.staff_id
                         WHERE ss.date = $1 AND ss.status IN ('sick','vacation') AND s.is_active = true ${absenceScope} ORDER BY s.name`, absenceParams),
-                    staffAccess.available ? dashboardSource(meta, 'pendingLeaves', `SELECT lr.id, s.name, lr.type, lr.date_from, lr.date_to FROM leave_requests lr
+                    staffAccess.available ? dashboardSource(meta, 'pendingLeaves', `SELECT lr.id, s.name, lr.type, lr.date_from, lr.date_to, COUNT(*) OVER()::int AS total FROM leave_requests lr
                         JOIN staff s ON s.id = lr.staff_id WHERE lr.status = 'pending' ORDER BY lr.created_at DESC LIMIT 5`) : dashboardUnavailableSource(meta, 'pendingLeaves', staffAccess),
                     staffAccess.available ? dashboardSource(meta, 'birthdays', `SELECT name, birth_date FROM staff WHERE is_active = true AND birth_date IS NOT NULL
                         AND to_char(birth_date::date, 'MM-DD') IN (
@@ -1349,8 +1350,10 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                     return { from, to: today, bookingValue: dashboardNumber(bookings, 'total'), revenue: dashboardNumber(bookings, 'total'),
                         expenses: dashboardNumber(expenses, 'total') };
                 }
-                const [week, month] = await Promise.all([period(ws, 'week'), period(monthStart, 'month')]);
-                data = { week, month,
+                const dates = Array.from({ length: 7 }, (_, place) => addDays(today, place - 6));
+                const [week, month, daily] = await Promise.all([period(ws, 'week'), period(monthStart, 'month'),
+                    loadMoneyOfDays(pool, { user: req.user, scope: businessScope, dates })]);
+                data = { week, month, daily,
                     meta: { ...meta, notCalculated: ['profit', 'staffCount', 'dailyStaffCost'], metricContracts: { revenue: 'compatibility alias for confirmed parent booking prices; not payments',
                         expenses: 'recorded expense transactions', profit: 'not calculated; booking prices do not establish accounting profit' } } };
                 break;

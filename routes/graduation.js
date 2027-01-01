@@ -32,6 +32,8 @@ const {
     stableJsonStringify
 } = require('../services/hermesIdempotency');
 const { broadcastBookingEvent } = require('../services/websocket');
+const { publishInTransaction } = require('../services/eventBus');
+const { processBookingAutomation } = require('../services/bookingAutomation');
 const { createLogger } = require('../utils/logger');
 const {
     isFinancialFieldKey,
@@ -1718,6 +1720,12 @@ async function bookGraduationQuote(client, id, input, user, businessContext) {
     await insertHistory(client, {
         businessContext, action: 'create', username: user.username, data: { ...mapBookingRowWithVersion(booking), source: 'graduation_quote' }
     });
+    // The team hears about it like about any other new booking, once.
+    await publishInTransaction(client, 'booking.created', {
+        booking_id: booking.id, business_context: businessContext, date: booking.date, time: booking.time, room: booking.room,
+        program_code: booking.program_code, program_name: booking.program_name, status: booking.status,
+        price: booking.price || 0, kids_count: booking.kids_count, created_by: booking.created_by
+    }, 'booking', booking.id, `booking_created_${booking.id}`);
     return { quote: updated.rows[0], booking, replayed: false };
 }
 
@@ -1749,6 +1757,8 @@ router.post('/quotes/:id/booking', requireGraduationWork, requireAction('view_re
             log.info(`Booking ${booking.id} created from quote ${quote.quote_number} by ${req.user.username}`);
             broadcastBookingEvent('booking:created', mapBookingRowWithVersion(booking), req.user.id?.toString(), { businessContext })
                 ?.catch?.(err => log.warn(`Booking ${booking.id} was not announced to open pages: ${err.message}`));
+            processBookingAutomation(mapBookingRowWithVersion(booking))
+                .catch(err => log.error(`Automation failed (non-blocking): ${err.message}`));
             opsAutomation = await syncGraduationOpsSafe(quote.id, req.user, 'quote_booking', businessContext);
         }
         res.status(replayed ? 200 : 201).json({

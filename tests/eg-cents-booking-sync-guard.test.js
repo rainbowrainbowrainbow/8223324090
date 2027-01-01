@@ -171,6 +171,17 @@ test('optional savepoint, strict caller rollback and retry restore the intended 
     }
 });
 
+test('a price with a stored rounding rule is never saved without its income row',async () => {
+    const exact={...item,price:88.38,extra_data:{promotion:{source:'code',roundingPolicy:'net-half-up-v1'}}};
+    const {client,state}=ledger([{...manual,amount:91}]);
+    state.failUpdate=true;
+    await assert.rejects(sync(client,exact,{previousBooking:{...exact,price:91},optional:true,logger}),{code:'FIXTURE'});
+    const cancelled=ledger([manual,{...manual,id:8}]);
+    await assert.rejects(sync(cancelled.client,{...exact,status:'cancelled'},{optional:true,logger}),
+        {code:'BOOKING_FINANCE_DUPLICATE_ROWS'});
+    for(const {commands} of [state,cancelled.state]) assert.ok(!commands.some(([q])=>q.includes('SAVEPOINT')));
+});
+
 test('lost response retry, lock identity, independent booking and duplicate guard',async () => {
     const {client,state}=ledger([]);
     const input={...item,price:19};

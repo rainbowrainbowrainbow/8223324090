@@ -45,7 +45,7 @@ test('finance reporting executes scoped forecast, allocation and P&L SQL in disp
     try {
         await client.query(`CREATE TEMP TABLE bookings (
             id text PRIMARY KEY, date varchar(10), price integer, paid_amount integer,
-            payment_status text, status text, linked_to text, business_context text
+            payment_status text, status text, linked_to text, business_context text, extra_data jsonb
         );
         CREATE TEMP TABLE trusted_qa_run_entities (run_id bigint, entity_type text, entity_id text, cleanup_state text);
         CREATE TEMP TABLE finance_money_qa_runs (run_id bigint);
@@ -53,7 +53,7 @@ test('finance reporting executes scoped forecast, allocation and P&L SQL in disp
         CREATE TEMP TABLE finance_categories (id integer PRIMARY KEY, name text, icon text, color text,
             type text, is_active boolean, business_context text, finance_qa_run_id bigint);
         CREATE TEMP TABLE finance_transactions (id serial PRIMARY KEY, type text, amount integer,
-            date varchar(10), recognition_date date, category_id integer, business_context text);`);
+            date varchar(10), recognition_date date, category_id integer, business_context text, booking_id text);`);
         const route = fixture(client);
         const initial = await route.get('/forecast', { days: '7' });
         assert.equal(initial.status, 200, JSON.stringify(initial.body));

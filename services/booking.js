@@ -984,7 +984,7 @@ function mapBookingRow(row) {
         programName: row.program_name,
         category: row.category,
         duration: row.duration,
-        price: row.price,
+        price: row.price == null ? row.price : Number(row.price),
         hosts: row.hosts,
         secondAnimator: row.second_animator,
         pinataFiller: pinataFields.pinataFiller,

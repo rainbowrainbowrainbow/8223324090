@@ -64,6 +64,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/dark-mode.css` | shared-ui | `shared-large` | active-large | Shared dark-mode overrides across authenticated CRM pages. |
 | `css/dashboard-day.css` | dashboard | `page-scoped` | active | Dashboard «День» (day_timeline) and «Афіша сьогодні» (afisha_today) widgets loaded by `dashboard.html`; scoped under `.dw` so the «Мій день» drawer can load it. |
 | `css/dashboard-legacy.css` | dashboard | `page-scoped` | active | Dashboard alert and exceptions row styles loaded by `dashboard.html`. |
+| `css/dashboard-puzzle.css` | dashboard | `page-scoped` | active | Dashboard «Пазл» (screens of pieces, arranging, sheets) loaded by `dashboard.html`; everything is under `.puzzle` or `pz-*` classes. |
 | `css/dashboard-settings.css` | dashboard | `page-scoped-large` | active-large | Dashboard settings modal, widget manager, task widget rows, and dark-mode settings styles loaded by `dashboard.html`. |
 | `css/dashboard-shell.css` | dashboard | `page-scoped-large` | active-large | Dashboard page shell, role preview, action buttons, legacy rail styles, and event-risk cards loaded by `dashboard.html`. |
 | `css/dashboard-widgets.css` | dashboard | `page-scoped-large` | active-large | Dashboard widget grid, cards, task previews, booking, team, weather, currency, and widget dark-mode styles loaded by `dashboard.html`. |

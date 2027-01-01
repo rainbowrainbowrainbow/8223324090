@@ -378,8 +378,10 @@ const ReportsPage = (() => {
             ' ' + d.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
     }
 
+    // Whole hryvnias stay short, a sum with kopecks always shows both digits: 4 320 ₴, 90,90 ₴.
     function formatAmount(amount) {
-        return Number(amount).toLocaleString('uk-UA') + ' ₴';
+        const value = Math.round(Number(amount) * 100) / 100;
+        return value.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2 }) + ' ₴';
     }
 
     function esc(str) {

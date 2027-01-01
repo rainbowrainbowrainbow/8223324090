@@ -109,6 +109,41 @@ test('Dashboard Leads initial load, more, URL reload and reset preserve explicit
   } finally {initial.dom.window.close();}
 });
 
+test('«Показати всі» removes only what came from the dashboard and the strip names its share of the active leads',()=>{
+  const summary=(url,setup='')=>{
+    const dom=new JSDOM('<input id="leadsSearch"><div id="leadsExplainability"></div>',{url,runScripts:'outside-only'});
+    const context=dom.getInternalVMContext();const calls=[];
+    dom.window.Explainability={renderFilterSummary:(filters,options)=>{calls.push({filters:filters.map(item=>item.value),...options});return '';},setRegion(){}};
+    vm.runInContext(`
+      let currentView='kanban',currentFilter='',currentDateFilter='',currentPipelineStage='',currentLeadAttentionFilter='stale_contact_48h',currentLeadLifecycleFilter='active',currentLeadQueue='active';
+      let currentLeadReturnLater=false,currentLeadMineOnly=false,currentLeadShowTest=false,currentLeadArchived=false,currentLeadSort='name';
+      let leadStatsData={salesOpenTotal:4},leadPagination={total:0},leadKanbanPagination={new:{total:1},contacted:{total:1}};
+      const DEFAULT_LEAD_QUEUE='active',LEAD_FINISHED_GROUP_LABEL='Завершені',LEAD_RETURN_LATER_QUEUE='return_later';
+      function kanbanVisibleStageKeys(){return ['new','contacted'];}
+      function isMaysternyaLeadContext(){return false;}
+      function leadDateFilterLabel(value){return value;}
+      ${slice('function normalizeLeadCount(','function leadQueueCount(')}
+      ${slice('function isDashboardLeadSelection()','function applyLeadQueryParams()')}
+      ${slice('function getLeadFilterSummary()','function shouldLoadLeadCustomerFallback(')}
+      ${setup}
+      renderLeadExplainability();
+      clearDashboardLeadSelection();
+      this.left={currentLeadAttentionFilter,currentLeadLifecycleFilter,currentPipelineStage,currentLeadMineOnly,currentLeadSort,currentDateFilter};
+    `,context);
+    const result=JSON.parse(JSON.stringify({shown:calls[0],left:context.left}));dom.window.close();return result;
+  };
+  const url='https://crm.test/sales-funnel?attention=stale_contact_48h&lifecycle=active&dashboardFilter=stale_contact_48h';
+  const plain=summary(url);
+  assert.equal(plain.shown.label,'2 із 4 · Фільтр із дашборду');
+  assert.deepEqual(plain.shown.filters,['Без контакту понад 48 год']);
+  assert.deepEqual([plain.shown.clearAction,plain.shown.clearLabel],['leads-dashboard','Показати всі']);
+  assert.deepEqual([plain.left.currentLeadAttentionFilter,plain.left.currentLeadLifecycleFilter],['','']);
+  const own=summary(url,"currentLeadMineOnly=true;currentDateFilter='today';");
+  assert.equal(own.shown.label,'2 · Фільтр із дашборду','the share of a narrowed list is not known, so it is not invented');
+  assert.deepEqual([own.left.currentLeadMineOnly,own.left.currentDateFilter,own.left.currentLeadSort],[true,'today','name']);
+  assert.equal(summary(url,'leadStatsData=null;').shown.label,'2 · Фільтр із дашборду');
+});
+
 test('Dashboard global active drilldown carries no accidental stage or stale-only restriction',async()=>{
   const page=harness('https://crm.test/sales-funnel?lifecycle=active&lead_type=quality');
   try {page.hooks.applyLeadQueryParams();await page.hooks.loadLeads();

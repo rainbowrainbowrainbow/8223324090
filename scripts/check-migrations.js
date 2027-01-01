@@ -56,6 +56,7 @@ const RESERVED_MIGRATIONS = new Map([
     [537, '537_chat_event_finish_rules.sql'],
     [539, '539_schedule_day_wishes.sql'],
     [540, '540_schedule_wishes_rule.sql'],
+    [564, '564_dashboard_page_versions.sql'],
     // 518 was reserved by the depremium test mode, which will not be released.
     [518, '518_depremium_test_records.sql'],
     [519, '519_customer_child_removals.sql'],
@@ -87,7 +88,7 @@ const RESERVED_MIGRATIONS = new Map([
     [507, '507_depremium_source.sql']
 ]);
 // Numbers kept for the parallel packages of 30-31 December 2026 (graduation, fractional money, dashboard, suppliers and others).
-for (const number of [541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 557, 562, 563, 564, 565, 567]) PACKAGE2_RESERVED_GAPS.add(number);
+for (const number of [541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 557, 562, 563, 565, 567]) PACKAGE2_RESERVED_GAPS.add(number);
 const VERBOSE = process.argv.includes('--verbose');
 
 function rel(file) {

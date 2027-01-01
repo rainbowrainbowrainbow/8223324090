@@ -131,9 +131,10 @@ const SALARY_STATUS_LABELS = {
 // FORMATTING
 // ==========================================
 
+// Whole hryvnias stay short, a sum with kopecks always shows both digits: 4 320 ₴, 90,90 ₴.
 function formatMoney(amount) {
-    if (!amount && amount !== 0) return '0 ₴';
-    return (Number(amount) || 0).toLocaleString('uk-UA') + ' ₴';
+    const value = Number(amount) || 0;
+    return value.toLocaleString('uk-UA', { minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₴';
 }
 
 // '2026-12-30' → '30.12'
@@ -161,7 +162,7 @@ function formatCompactMoney(amount) {
     const abs = Math.abs(value);
     if (abs >= 1000000) return `${Math.round(value / 100000) / 10} млн ₴`;
     if (abs >= 1000) return `${Math.round(value / 100) / 10} тис ₴`;
-    return `${value.toLocaleString('uk-UA')} ₴`;
+    return formatMoney(value);
 }
 
 function renderFinanceChartReadout(chartEl, chartId, items = []) {
@@ -493,7 +494,10 @@ async function saveTransaction() {
     const paymentMethod = document.getElementById('editPayment')?.value;
     const description = document.getElementById('editDescription')?.value.trim();
 
-    if (!/^\d+$/.test(amountInput) || !Number.isSafeInteger(amount) || amount <= 0 || amount > 2147483647) {
+    // The income of a booking priced to the kopeck. Its sum is not typed here: left out, the server keeps it.
+    const stored = FinState.editingId ? FinState.transactions.find(t => t.id === FinState.editingId)?.amount : null;
+    const keepsKopecks = stored != null && !Number.isInteger(stored) && amount === stored;
+    if (!keepsKopecks && (!/^\d+$/.test(amountInput) || !Number.isSafeInteger(amount) || amount <= 0 || amount > 2147483647)) {
         showNotification('Вкажіть додатну цілу суму гривень (до 2 147 483 647)', 'error');
         return;
     }
@@ -502,7 +506,7 @@ async function saveTransaction() {
         return;
     }
 
-    const data = { type, categoryId: categoryId ? parseInt(categoryId) : null, amount, date, paymentMethod: paymentMethod || null, description: description || null };
+    const data = { type, categoryId: categoryId ? parseInt(categoryId) : null, ...(keepsKopecks ? {} : { amount }), date, paymentMethod: paymentMethod || null, description: description || null };
 
     if (btn) btn.disabled = true;
     try {
@@ -4261,6 +4265,24 @@ async function loadMoreDebts() {
 
 let debtPayment = null;
 
+// Names every sum of the booking. One amount with kopecks puts two digits on all of them, so the column adds up by eye.
+function renderDebtPaymentSums(debt) {
+    const rows = [
+        ...(debt.discountAmount > 0 ? [['Було', debt.originalPrice], ['Знижка', -debt.discountAmount]] : []),
+        ['До сплати', debt.price], ['Внесено', debt.paidAmount || 0], ['Залишок', debt.debtAmount]
+    ];
+    const digits = debt.amountScale === 2 || rows.some(([, value]) => !Number.isInteger(value)) ? 2 : 0;
+    document.getElementById('debtPaymentSums').replaceChildren(...rows.map(([name, value]) => {
+        const row = document.createElement('div');
+        const term = document.createElement('dt');
+        const sum = document.createElement('dd');
+        term.textContent = name;
+        sum.textContent = `${value < 0 ? '−' : ''}${Math.abs(value).toLocaleString('uk-UA', { minimumFractionDigits: digits, maximumFractionDigits: digits })} ₴`;
+        row.append(term, sum);
+        return row;
+    }));
+}
+
 function openDebtPayment(bookingId, trigger = null) {
     const debt = debtRows.find(d => String(d.bookingId) === String(bookingId));
     if (!debt || debtPayment?.busy) return;
@@ -4268,12 +4290,15 @@ function openDebtPayment(bookingId, trigger = null) {
         showNotification('Недостатньо прав для керування фінансовими транзакціями', 'error');
         return;
     }
-    debtPayment = { bookingId: debt.bookingId, debtAmount: Number(debt.debtAmount), scope: financeActorBusinessKey(), busy: false };
+    const exact = debt.amountScale === 2;
+    const field = document.getElementById('debtPaymentAmount');
+    field.inputMode = exact ? 'decimal' : 'numeric';
+    debtPayment = { bookingId: debt.bookingId, requestId: exact ? crypto.randomUUID() : undefined, debtAmount: Number(debt.debtAmount), scope: financeActorBusinessKey(), busy: false };
     const today = financeToday();
     document.getElementById('debtPaymentBooking').textContent =
-        `${debt.label || debt.programName || debt.bookingId} · ${formatDate(debt.date)} · борг ${formatMoney(debt.debtAmount)}`;
-    document.getElementById('debtPaymentAmount').value = debt.debtAmount;
-    document.getElementById('debtPaymentAmount').max = debt.debtAmount;
+        `${debt.label || debt.programName || debt.bookingId} · ${formatDate(debt.date)}`;
+    renderDebtPaymentSums(debt);
+    field.value = exact ? debt.debtAmount.toFixed(2).replace('.', ',') : debt.debtAmount;
     document.getElementById('debtPaymentMethod').value = '';
     document.getElementById('debtPaymentDate').value = today;
     document.getElementById('debtPaymentDate').max = today;
@@ -4296,10 +4321,12 @@ async function submitDebtPayment(event) {
     if (!payment || payment.busy) return;
     const showError = text => { document.getElementById('debtPaymentError').textContent = text; };
     const amountText = document.getElementById('debtPaymentAmount').value.trim();
-    const amount = /^\d{1,10}$/.test(amountText) ? Number(amountText) : 0;
+    const validAmount = payment.requestId ? /^\d{1,10}(?:[.,]\d{1,2})?$/ : /^\d{1,10}$/;
+    const amount = validAmount.test(amountText) ? Number(amountText.replace(',', '.')) : 0;
     const paymentMethod = document.getElementById('debtPaymentMethod').value;
     const date = document.getElementById('debtPaymentDate').value;
-    if (amount < 1) return showError('Вкажіть суму цілим числом гривень.');
+    if (amount <= 0) return showError(payment.requestId
+        ? 'Введіть додатну суму з точністю до копійок.' : 'Вкажіть суму цілим числом гривень.');
     if (amount > payment.debtAmount) return showError(`Сума більша за борг (${formatMoney(payment.debtAmount)}).`);
     if (!paymentMethod) return showError('Виберіть, як отримали гроші.');
     if (!date || date > financeToday()) return showError('Вкажіть день, коли отримали гроші. Він не може бути в майбутньому.');
@@ -4312,7 +4339,7 @@ async function submitDebtPayment(event) {
     let finished = false;
     try {
         const saved = await apiRequest('POST', `/api/finance/debts/${encodeURIComponent(payment.bookingId)}/mark-paid`,
-            { amount, paymentMethod, date, expectedDebt: payment.debtAmount });
+            { amount, paymentMethod, date, expectedDebt: payment.debtAmount, requestId: payment.requestId });
         if (!saved) return;
         showNotification(`Оплату ${formatMoney(amount)} записано`);
         finished = true;

@@ -89,6 +89,11 @@ const MODES = {
         'tests/finance-qa-report-scope.test.js',
         'tests/integration/costing-management-postgres.test.js'
     ],
+    'fractional-money': [
+        'tests/integration/fractional-money.integration.test.js',
+        'tests/integration/discount-boundaries.test.js',
+        'tests/integration/promotions.integration.test.js'
+    ],
     'finance-money': ['tests/integration/finance-money-movements.integration.test.js', 'tests/integration/finance-money-qa.integration.test.js', 'tests/finance-qa-report-scope.test.js'],
     'finance-money-browser': ['tests/browser/finance-money-actual-app-browser-smoke.js'],
     attendance: [
@@ -182,7 +187,11 @@ const MODES = {
         'tests/integration/admission-tickets.integration.test.js',
         // Cashier prices share this CI step: the catalog-sale mode is not run in CI.
         'tests/integration/catalog-price-dates.integration.test.js',
-        'tests/integration/product-card-price-schedule.integration.test.js'
+        'tests/integration/product-card-price-schedule.integration.test.js',
+        // Promo codes and kopeck payments share it for the same reason: the fractional-money mode is not run in CI.
+        'tests/integration/fractional-money.integration.test.js',
+        'tests/integration/discount-boundaries.test.js',
+        'tests/integration/promotions.integration.test.js'
     ],
     'education-series': [
         'tests/integration/education-series.integration.test.js',
@@ -222,6 +231,8 @@ const MODES = {
         'tests/integration/chat-daily-cards.integration.test.js',
         'tests/integration/repair-metric.integration.test.js',
         'tests/integration/schedule-wishes.integration.test.js',
+        'tests/integration/dashboard-pages.integration.test.js',
+        'tests/integration/dashboard-money.integration.test.js',
         'tests/integration/chat-albums.integration.test.js',
         'tests/integration/chat-multi-actions.integration.test.js',
         'tests/integration/chat-quiet-automatic.integration.test.js',
@@ -261,6 +272,9 @@ const MODES = {
     'location-rounds-browser': ['tests/browser/location-rounds-actual-app.js'],
     'chat-mention-ladder': ['tests/integration/chat-mention-ladder.integration.test.js'],
     'chat-personal': ['tests/integration/chat-personal-cards.integration.test.js'],
+    'dashboard-pages': ['tests/integration/dashboard-pages.integration.test.js', 'tests/integration/dashboard-money.integration.test.js'],
+    'dashboard-money': ['tests/integration/dashboard-money.integration.test.js'],
+    'dashboard-puzzle-browser': ['tests/browser/dashboard-puzzle-actual-app.js'],
     'schedule-wishes': ['tests/integration/schedule-wishes.integration.test.js'],
     'park-procurement-access': ['tests/integration/park-procurement-access.integration.test.js'],
     suppliers: ['tests/integration/suppliers.integration.test.js', 'tests/integration/supplier-offers.integration.test.js',
@@ -309,7 +323,7 @@ const MODES = {
     'task-reminder-sound': ['tests/integration/task-reminder-sound.integration.test.js'],
     'task-cleanup-replay': ['tests/integration/task-cleanup-replay.integration.test.js'],
     'my-day-task-center-browser': ['tests/browser/my-day-task-center-browser-smoke.js'],
-    'my-day-browser': ['tests/browser/my-day-park-actual-app-smoke.js'],
+    'my-day-browser': ['tests/browser/my-day-park-actual-app-smoke.js', 'tests/browser/dashboard-puzzle-actual-app.js'],
     'my-day-task-audit-browser': ['tests/browser/my-day-task-center-browser-smoke.js'],
     'my-day-task-kpi-browser': ['tests/browser/my-day-park-actual-app-smoke.js'],
     'my-day-full-edition-browser': ['tests/browser/my-day-actual-app-browser-smoke.js'],

@@ -8,6 +8,7 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { BUSINESS_CERTIFICATE_FILTER } = require('../services/certificateQa');
 const { createLogger } = require('../utils/logger');
+const { averageUahSql } = require('../utils/financeAmounts');
 const { exportLimiter } = require('../middleware/rateLimit');
 const { authenticateToken, canUseAction, requireAction, requirePageCapability } = require('../middleware/auth');
 const { getCustomerCommunicationContext, getCustomerOmniSummaries } = require('../services/customerCommunicationHub');
@@ -1577,7 +1578,7 @@ router.get('/stats', async (req, res) => {
         const metricsContextSql = activeCustomerContextCondition(metricsParams, businessContext, 'c');
         // No customer names here: the page shows only the total (C-06).
         const avgSpendProjection = canViewRevenue
-            ? ', ROUND(AVG(COALESCE(b_agg.booking_spent, 0)), 0) AS avg_spent'
+            ? `, ${averageUahSql('COALESCE(b_agg.booking_spent, 0)')}::text AS avg_spent`
             : '';
         const avgResult = await pool.query(
             `SELECT ROUND(AVG(COALESCE(b_agg.booking_count, 0)), 1) AS avg_bookings${avgSpendProjection}
@@ -2690,7 +2691,7 @@ router.get('/:id', async (req, res) => {
         const bookingParams = [numId, businessContext];
         const bookingVisibility = getVisibleBookingScope(req.user, bookingParams, 'b');
         const bookings = await pool.query(
-            `SELECT id, date::text AS date, time, program_name, program_code, label, category, price, status, room, duration,
+            `SELECT id, date::text AS date, time, program_name, program_code, label, category, price::float8 AS price, status, room, duration,
                     banquet_guests, banquet_adults, banquet_tables, banquet_menu
              FROM bookings b
              WHERE b.customer_id = $1

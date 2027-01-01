@@ -29,6 +29,7 @@ function fixture(programId, operation, template, daysBefore) {
                 assert.deepEqual(params, [previous.business_context, previous.id]);
                 return { rows: [task] };
             }
+            if (/FROM graduation_quotes/.test(sql)) return { rows: [] };
             if (/UPDATE tasks/.test(sql)) updates.push(params);
             else if (/UPDATE kitchen_ready_marks/.test(sql)) withdrawnMarks.push(...params);
             else if (/INSERT INTO task_action_history/.test(sql)) history.push(params);

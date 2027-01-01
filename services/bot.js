@@ -27,6 +27,7 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { businessRecipientSql } = require('./businessUserAccess');
 const { companyTexts } = require('./companyCard');
 const { createLogger } = require('../utils/logger');
+const { addUah, uahText } = require('../utils/financeAmounts');
 const { getVisibleBookingScope } = require('./bookingVisibility');
 const { buildCertificateCheckUrl, getCertificateEffectiveStatus } = require('./certificates');
 const { BUSINESS_CERTIFICATE_FILTER } = require('./certificateQa');
@@ -109,7 +110,7 @@ const CATEGORY_NAMES = {
 
 // Format price Ukrainian style
 function fmtPrice(amount) {
-    return Number(amount).toLocaleString('uk-UA') + ' ₴';
+    return uahText(amount, { grouped: true }) + ' ₴';
 }
 
 // /menu — show available commands
@@ -243,7 +244,7 @@ async function handleDaySummary(chatId, threadId, date, label, actor = null) {
         }
 
         // Total revenue
-        const total = bookings.rows.reduce((sum, b) => sum + (b.price || 0), 0);
+        const total = bookings.rows.reduce((sum, b) => addUah(sum, b.price), 0);
         if (total > 0) {
             text += `\n💰 Загалом: ${fmtPrice(total)}`;
         }

@@ -16,6 +16,7 @@ const {
     businessContextCatalog,
     normalizeBusinessContext
 } = require('./businessContext');
+const { uahText } = require('../utils/financeAmounts');
 
 const BANQUET_SUMMARY_SCHEMA_VERSION = 1;
 const CURRENCY = 'UAH';
@@ -138,7 +139,7 @@ function formatOrderMoneyLabel(value, currency = CURRENCY) {
     if (number === null) return '—';
     const normalizedCurrency = String(currency || CURRENCY).trim().toUpperCase();
     const suffix = normalizedCurrency === CURRENCY ? '₴' : normalizedCurrency;
-    return `${new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(number)} ${suffix}`;
+    return `${uahText(number, { grouped: true })} ${suffix}`;
 }
 
 function orderRowTitle(row = {}) {

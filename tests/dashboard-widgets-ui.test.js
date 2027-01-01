@@ -47,6 +47,7 @@ const SAMPLE_DATA = {
     my_schedule: { days: [{ date: '2026-12-14', weekday: 'Пн', isToday: true, mine: { status: 'working', segments: [{ start: '10:00', end: '14:00', professionLabel: 'Арт-директор', professionKey: 'art_director' }] }, department: [], href: '/staff?date=2026-12-14' }] },
     team_online: { users: [{ id: 3, name: 'Олена', isOnline: true }], meta: { onlineCount: 1, onlineSource: 'presence_interactions' } },
     staff_today: { groups: [{ department: 'animators', label: 'Аніматори', now: [{ id: 1, name: 'Іра', shift_start: '09:00', shift_end: '17:00', professionLabel: 'Аніматор', scheduleHref: '/staff?date=2026-12-14&staff=1' }], later: [] }], counts: { now: 1, later: 0 }, absent: [] },
+    attendance_today: { href: '/hr#today', people: [{ staffId: 1, name: 'Іра', state: 'absent', start: '10:00' }], counts: { arrived: 0, absent: 1, due: 1, expected: 0, excused: 0 } },
     hr_overview: { absent: [{ name: 'Петро', status: 'sick' }], pendingLeaves: [{ name: 'Оля', type: 'vacation', date_from: '2026-12-20', date_to: '2026-12-24' }], birthdays: [] },
     nearest_event: { event: { time: '12:00', program: 'Квест', date: '2026-12-14', canonicalHref: '/booking-summary?id=4' }, confirmation: { status: 'confirmed' }, preparation: { tasks: [] } },
     bookings_today: { bookings: [{ id: 4, client_name: 'Марія', start_time: '12:00', status: 'confirmed', href: '/?date=2026-12-14&highlight=4' }], count: 1, date: '2026-12-14' },

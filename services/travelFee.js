@@ -14,7 +14,7 @@ const { syncBookingFinanceInTransaction } = require('./bookingFinanceSync');
 const { sameText } = require('./visitRoad');
 
 const addTo = (part, key, change) => (part && typeof part === 'object' && Number.isFinite(Number(part[key])) && part[key] !== null
-    ? { ...part, [key]: Number(part[key]) + change } : part);
+    ? { ...part, [key]: Math.round((Number(part[key]) + change) * 100) / 100 } : part);
 
 async function setFee(client, row, amount, { user, businessContext }) {
     const change = amount - travelFee(row);

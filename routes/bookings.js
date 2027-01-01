@@ -4303,7 +4303,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
                     const c = cust.rows[0];
                     const tiers = await pool.query(
                         `SELECT * FROM loyalty_tiers
-                         WHERE min_bookings <= $1 AND min_spent <= $2
+                         WHERE min_bookings <= $1 AND min_spent <= $2::numeric
                          ORDER BY min_bookings DESC, min_spent DESC LIMIT 1`,
                         [c.total_bookings, c.total_spent]
                     );
@@ -5216,11 +5216,11 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
 
         if (banquetActivities.length && target.promoCode !== undefined) {
             const owners = [mainInsert.rows[0], ...activityRows];
-            const total = owners.reduce((sum, row) => sum + Number(row.price || 0), 0);
+            const total = Math.round(owners.reduce((sum, row) => sum + Number(row.price || 0) * 100, 0)) / 100;
             for (const row of owners) {
                 if (!row.extra_data?.multiActivity) continue;
                 row.extra_data.multiActivity.totalPrice = total;
-                await client.query("UPDATE bookings SET extra_data=jsonb_set(extra_data,'{multiActivity,totalPrice}',to_jsonb($1::integer)) WHERE id=$2 AND business_context=$3",
+                await client.query("UPDATE bookings SET extra_data=jsonb_set(extra_data,'{multiActivity,totalPrice}',to_jsonb($1::numeric)) WHERE id=$2 AND business_context=$3",
                     [total, row.id, businessContext]);
             }
         }

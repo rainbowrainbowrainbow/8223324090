@@ -11,7 +11,7 @@ const recordedPaymentsSql = `COALESCE((SELECT SUM(ft.amount) FROM finance_transa
 // Read exactly one accounting source, in kopecks. An enrolled manual booking
 // remains on the signed ledger even when a refund brings its balance to zero.
 // Recorded payments are added to the other source: they never replace a deposit.
-const collectedMinorSql = `COALESCE(
+const collectedSql = depositSql => `COALESCE(
     (SELECT COALESCE(SUM(leg.amount_minor), 0)
        FROM finance_manual_booking_scopes s
        LEFT JOIN finance_manual_operations op
@@ -35,12 +35,15 @@ const collectedMinorSql = `COALESCE(
               AND (${recordedPaymentsSql} = 0 OR b.paid_amount > ${recordedPaymentsSql})
          THEN CASE WHEN b.payment_status = 'refunded' THEN 0
                    ELSE (b.paid_amount - ${recordedPaymentsSql})::numeric * 100 END END,
-    (SELECT d.paid_amount::numeric * 100
+    ${depositSql},
+    0))`;
+const collectedMinorSql = collectedSql(`(SELECT d.paid_amount::numeric * 100
        FROM banquet_deposits d
       WHERE d.primary_booking_id = b.id AND d.business_context = COALESCE(b.business_context, 'event_genix')
         AND ${confirmedDepositSql('d')}
-      ORDER BY d.updated_at DESC, d.id DESC LIMIT 1),
-    0))`;
+      ORDER BY d.updated_at DESC, d.id DESC LIMIT 1)`);
+// The same money without a deposit: a deposit is whole hryvnias and never settles the terms of a booking.
+const paymentsMinorSql = collectedSql('NULL');
 
 function bookingPaymentState(row) {
     const balance = Number(row.collected_minor);
@@ -50,4 +53,4 @@ function bookingPaymentState(row) {
     return balance >= total ? 'paid' : 'partial';
 }
 
-module.exports = { collectedMinorSql, recordedPaymentsSql, bookingPaymentState };
+module.exports = { collectedMinorSql, paymentsMinorSql, recordedPaymentsSql, bookingPaymentState };

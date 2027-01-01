@@ -1049,10 +1049,13 @@ function renderProductSalesReport(data) {
     const activeKey = ProductSalesState.activeProgramKey || '';
     const summary = (data.summary || []).filter(row => !activeKey || row.programKey === activeKey);
     const count = summary.reduce((n, row) => n + Number(row.count), 0);
-    const revenue = summary.reduce((n, row) => n + Number(row.revenue), 0);
+    const kopecks = summary.reduce((n, row) => n + Math.round(Number(row.revenue) * 100), 0);
+    const revenue = kopecks / 100;
+    // As on the server: the average stays whole until one of the averaged prices has kopecks.
+    const exact = (data.details || []).some(row => (!activeKey || row.programKey === activeKey) && Number(row.price || 0) % 1 !== 0);
     const programIds = new Set(summary.map(productSalesIdentity));
     const totals = { count, revenue, programCount: programIds.has('') ? null : programIds.size,
-        avgPrice: count ? Math.round(revenue / count) : 0 };
+        avgPrice: count ? (exact ? Math.round(kopecks / count) / 100 : Math.round(revenue / count)) : 0 };
     const heading = document.getElementById('productSalesScope');
     if (heading) {
         const scope = data.businessScope || window.CrmBusinessContext?.scope?.() || {};

@@ -2522,7 +2522,7 @@ let dashboardData = {};
 
 // Kept for backward compat (old client-side fallback)
 function calcRevenue(bookings) {
-    return bookings.filter(b => b.status === 'confirmed').reduce((s, b) => s + (b.price || 0), 0);
+    return bookings.filter(b => b.status === 'confirmed').reduce((s, b) => s + Math.round(Number(b.price || 0) * 100), 0) / 100;
 }
 
 async function showDashboard() {

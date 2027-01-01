@@ -332,7 +332,7 @@
     function formatMoney(value, currency = 'UAH') {
         const n = summaryMoneyAmount(value);
         if (!Number.isFinite(n)) return '—';
-        return `${new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(n)} ${formatCurrencyLabel(currency)}`;
+        return `${new Intl.NumberFormat('uk-UA', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n)} ${formatCurrencyLabel(currency)}`;
     }
 
     function summaryMoneyAmount(value) {

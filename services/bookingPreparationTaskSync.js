@@ -23,7 +23,10 @@ async function syncBookingPreparationTasks(client, row, { businessContext, actor
     if (businessContext !== DEFAULT_BUSINESS_CONTEXT) return;
     const cancelled = row.status === 'cancelled';
     // Every way of cancelling an event with a menu comes through here, inside its transaction.
-    if (cancelled) await require('./chatCards/kitchenReady').withdrawReadyMarks(client, row.id);
+    if (cancelled) {
+        await require('./chatCards/kitchenReady').withdrawReadyMarks(client, row.id);
+        await require('./graduationOpsAutomation').stopGraduationOfBooking(client, row.id, businessContext);
+    }
     if (!preparationProgram(row) && !preparationProgram(previous)) return;
     const reopened = row.status === 'preliminary';
     if (!cancelled && !reopened && (!previous || (previous.date === row.date && previous.time === row.time

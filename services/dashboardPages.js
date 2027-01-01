@@ -31,12 +31,12 @@ const list = text => text.split(' ').map(item => item.split('|').map(card => {
 }));
 const START = Object.freeze({
     // For those who watch over the whole day…
-    leader: list('exceptions:l nearest_event:m leads_new:s tasks:s day_timeline:x finance_today:m|bookings_today:l director_pnl:m '
+    leader: list('exceptions:l nearest_event:m leads_new:s tasks:s day_timeline:x finance_today:l|bookings_today:l '
         + 'attendance_today:s team_tasks:s staff_today:s team_online:s my_schedule:m afisha_today:m weather:m hr_overview:m'),
     // …and for those who watch over their own work.
     worker: list('nearest_event:l my_schedule:m bookings_today:m day_timeline:x tasks:l afisha_today:m weather:m'),
     team: list('attendance_today:l staff_today:x team_tasks:l team_online:m hr_overview:m my_schedule:m bookings_today:s event_risk_summary:s'),
-    business: list('director_pnl:m finance_today:m reports_today:m funnel:l leads_new:l bookings_today:l currency:m event_risk_summary:m')
+    business: list('director_pnl:l finance_today:l funnel:l leads_new:l bookings_today:l reports_today:m currency:m event_risk_summary:m')
 });
 const BIG_SCREEN = Object.freeze({ columns: 6, rows: 4 });
 // A page of its own needs at least two cards about its subject.

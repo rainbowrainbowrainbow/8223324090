@@ -97,9 +97,14 @@
     /** A day of rooms or shifts drawn as lanes over the hours. */
     const lanes = (axis, now, rows) => ({ kind: 'lanes', axis, now, lanes: rows });
 
-    // --- Money: only what the old cards show, and only with the right to see it ---
+    // --- Money: only what the server says, and only with the right to see it. Kopecks are always two digits: 88,40 ₴ ---
 
-    const money = value => (value === null || value === undefined ? null : `${formatCurrency(value)} ₴`);
+    const kopecks = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const money = value => (value === null || value === undefined ? null : `${(Number.isInteger(Number(value)) ? formatCurrency(value) : kopecks.format(value)).replace('-', '−')} ₴`);
+    const thousands = value => (value / 1000).toLocaleString('uk-UA', { maximumFractionDigits: 1 });
+    /** Why a sum of its own source is absent: a part of the bookings must not pass for all of them, a failure is a failure. */
+    const absent = state => (state === 'not_applicable' ? 'недоступно' : 'не вдалося оновити');
+    const weekday = date => new Date(`${date}T12:00:00Z`).toLocaleDateString('uk-UA', { ...ZONE, weekday: 'short' });
 
     const CARDS = {
         exceptions: {
@@ -279,20 +284,39 @@
             }
         },
         finance_today: {
-            icon: 'cash', about: 'Вартість підтверджених бронювань на сьогодні',
+            icon: 'cash', about: 'Вартість свят за цінами бронювань, отримані гроші окремо',
             read(data) {
+                const { held, ahead, received, sourceStates = {} } = data.day || {};
+                const sum = (icon, title, part, source) => ({ icon, title, note: money(part?.total) || absent(sourceStates[source]), tone: part ? 'sum' : sourceStates[source] === 'not_applicable' ? '' : 'warning' });
+                const rows = !data.day ? [] : [
+                    ...(held ? [] : [sum('check', 'Вже проведено', held, 'held')]),
+                    sum('clock', 'Ще попереду', ahead, 'held'),
+                    sum('cash', 'Отримано грошей', received, 'received')
+                ];
+                rows.push({ icon: 'calendar', title: 'Бронювань сьогодні', note: String(data.bookings ?? '—') });
                 return {
-                    value: money(data.bookingValue ?? data.revenue), caption: 'за цінами підтверджених бронювань', brief: 'за цінами бронювань', href: '/finance', total: 1,
-                    rows: [{ icon: 'calendar', title: 'Бронювань сьогодні', note: String(data.bookings ?? '—') }]
+                    ...(held ? { value: money(held.total), caption: held.count ? `вже проведено, ${counted(held.count, 'свято', 'свята', 'свят')}` : 'вже проведено', brief: 'вже проведено' }
+                        : { value: money(data.bookingValue ?? data.revenue), caption: 'за цінами підтверджених бронювань', brief: 'за цінами бронювань' }),
+                    href: '/finance', total: rows.length, rows
                 };
             }
         },
         director_pnl: {
             icon: 'cash', about: 'Вартість підтверджених бронювань за тиждень і місяць',
             read(data) {
+                const { days, sourceStates } = data.daily || {};
+                const most = Math.max(...list(days).map(day => day.total));
+                const rows = [{ icon: 'calendar', title: 'Цей місяць', note: money(data.month?.bookingValue ?? data.month?.revenue) || '—', tone: 'sum' }];
+                if (sourceStates && !days) rows.push({ icon: 'info', title: 'По днях', note: absent(sourceStates.days) });
                 return {
-                    value: money(data.week?.bookingValue ?? data.week?.revenue), caption: 'цей тиждень, за цінами бронювань', brief: 'цей тиждень', href: '/finance', total: 1,
-                    rows: [{ icon: 'calendar', title: 'Цей місяць', note: money(data.month?.bookingValue ?? data.month?.revenue) || '—' }]
+                    value: money(data.week?.bookingValue ?? data.week?.revenue), caption: 'цей тиждень, за цінами бронювань', brief: 'цей тиждень', href: '/finance', total: rows.length, rows,
+                    chart: !list(days).length ? null : {
+                        kind: 'bars', unit: '7 днів, тис. ₴',
+                        bars: days.map(({ date, total }, place) => {
+                            const today = place === days.length - 1;
+                            return { label: weekday(date), part: most > 0 ? total / most : 0, mark: today || (total && total === most) ? thousands(total) : '', text: `${weekday(date)}, ${kyivDay(date)}: ${money(total)}`, today };
+                        })
+                    }
                 };
             }
         },

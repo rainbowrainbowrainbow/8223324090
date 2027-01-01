@@ -875,6 +875,15 @@ main.page-std .grad-tabs { margin-bottom: 16px; }
 }
 .grad-table-row:hover { background: var(--gray-50); }
 
+/* A buyer's separate copy fills its own catalogue */
+.grad-row-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.grad-row-actions .grad-btn, .grad-hidden-services .grad-btn { min-height: 44px; }
+.grad-catalogue-actions { margin-bottom: 12px; }
+.grad-hidden-title { margin: 24px 0 4px; font-size: 15px; font-weight: 700; }
+.grad-hidden-hint { margin: 0 0 8px; color: var(--gray-600); font-size: 14px; }
+.grad-hidden-services { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.grad-hidden-services li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid var(--gray-200); border-radius: 12px; overflow-wrap: anywhere; }
+
 /* === ANALYTICS (#46, #47, #48) === */
 .grad-analytics { padding: 4px 0; }
 

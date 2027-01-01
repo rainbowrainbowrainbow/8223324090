@@ -321,6 +321,37 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
             assert.match(await marks(ownerToken), /914771/);
             token = ownerToken;
 
+            // «Випускний» starts empty: its people fill the catalogue, and agreed quotes outlive every change of it.
+            assert.deepEqual((await call('GET', '/graduation/services?active=false')).data, []);
+            const typed = { name: ' Copy show ', description: 'Bubbles and light', durationMin: 30, pricePerChild: 250.5, category: 'show' };
+            token = adminToken;
+            assert.equal((await call('POST', '/graduation/services', typed)).status, 403);
+            token = ownerToken;
+            const added = await call('POST', '/graduation/services', typed);
+            assert.equal(added.status, 201, JSON.stringify(added.data));
+            assert.deepEqual([added.data.name, Number(added.data.pricePerChild), added.data.sortOrder, added.data.isActive], ['Copy show', 250.5, 1, true]);
+            const twin = await call('POST', '/graduation/services', { ...typed, name: 'Copy show' });
+            assert.deepEqual([twin.status, twin.data.code], [409, 'graduation_service_exists']);
+            const game = await call('POST', '/graduation/services', { name: 'Copy game', pricePerChild: 0, category: 'game' });
+            assert.deepEqual([game.status, game.data.sortOrder], [201, 2]);
+            const service = `/graduation/services/${added.data.id}`;
+            assert.equal((await call('PUT', `/graduation/services/${game.data.id}`, { name: 'Copy show' })).data.code, 'graduation_service_exists');
+            const quoted = await call('POST', '/graduation/quotes', {
+                kidsCount: 10, discountPercent: 0, selectedServices: [{ serviceId: added.data.id, name: 'Copy show', price: 250.5 }],
+                totalPerChild: 250.5, totalAll: 2505
+            });
+            assert.equal(quoted.status, 201, JSON.stringify(quoted.data));
+            const quoteNow = async () => (await clean.query('SELECT selected_services, total_all FROM graduation_quotes WHERE id = $1', [quoted.data.id])).rows[0];
+            const printed = async () => (await call('GET', `/graduation/quotes/${quoted.data.id}/proposal`)).data;
+            const agreed = await quoteNow();
+            assert.match(await printed(), /Copy show[\s\S]*Bubbles and light/);
+            assert.equal((await call('PUT', service, { name: 'Renamed show', pricePerChild: 900 })).status, 200);
+            assert.equal((await call('PUT', service, { isActive: false })).status, 200);
+            assert.deepEqual((await call('GET', '/graduation/services')).data.map(item => item.name), ['Copy game']);
+            assert.deepEqual(await quoteNow(), agreed);
+            assert.match(await printed(), /Copy show/);
+            assert.doesNotMatch(await printed(), /Renamed show|9[\s\u00a0]?000/);
+
             await clean.query("INSERT INTO organizations (slug, name) VALUES ('second', 'Second')");
             assert.equal((await call('GET', '/hr/kpi')).data.code, 'staff_not_migrated');
             assert.equal((await call('POST', '/hr/attendance/close-by-plan', {})).data.code, 'staff_not_migrated');

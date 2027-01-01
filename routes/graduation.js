@@ -1011,8 +1011,73 @@ router.get('/services', async (req, res) => {
     }
 });
 
+const GRADUATION_SERVICE_CATEGORIES = ['main', 'show', 'masterclass', 'neon', 'game', 'extra'];
+
+/** What is wrong with a typed service: [field, message]. Only the fields that came are checked; a new service needs a name and a price. */
+function serviceInputIssue(input, create = false) {
+    const has = key => input[key] !== undefined && input[key] !== null;
+    if ((create || has('name')) && (typeof input.name !== 'string' || !input.name.trim() || input.name.trim().length > 120)) {
+        return ['name', 'Вкажіть назву до 120 символів'];
+    }
+    if (has('description') && (typeof input.description !== 'string' || input.description.length > 1000)) {
+        return ['description', 'Опис має бути до 1000 символів'];
+    }
+    if ((create || has('pricePerChild')) && (typeof input.pricePerChild !== 'number' || !(input.pricePerChild >= 0 && input.pricePerChild <= 1000000))) {
+        return ['pricePerChild', 'Ціна за дитину має бути числом від 0 до 1 000 000'];
+    }
+    if (has('durationMin') && (!Number.isInteger(input.durationMin) || input.durationMin < 0 || input.durationMin > 1440)) {
+        return ['durationMin', 'Тривалість має бути цілим числом хвилин від 0 до 1440'];
+    }
+    if ((create || has('category')) && !GRADUATION_SERVICE_CATEGORIES.includes(input.category)) return ['category', 'Виберіть категорію зі списку'];
+    if (has('isActive') && typeof input.isActive !== 'boolean') return ['isActive', 'Перевірте, чи показувати послугу'];
+    return null;
+}
+
+/** A buyer's separate copy fills its catalogue on the screen, so what people type is checked there. */
+function checkServiceInput(create) {
+    return (req, res, next) => {
+        if (!isSeparateCopy()) return next();
+        const input = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+        const issue = serviceInputIssue(input, create);
+        if (issue) return sendGraduationFailure(res, new GraduationRefusal(400, 'graduation_service_invalid', issue[1], { field: issue[0] }));
+        for (const key of ['name', 'description']) if (typeof input[key] === 'string') input[key] = input[key].trim();
+        req.body = input;
+        return next();
+    };
+}
+
+/** Names are unique within a company, hidden services included. */
+function serviceFailure(err) {
+    return err.code === '23505'
+        ? new GraduationRefusal(409, 'graduation_service_exists', 'Послуга з такою назвою вже є. Якщо її сховано, поверніть її в каталог.', { field: 'name' })
+        : err;
+}
+
+// POST /api/graduation/services — a new service. The first business keeps its own fixed catalogue.
+router.post('/services', requireAction('manage_settings'), requireAction('view_revenue'), checkServiceInput(true), async (req, res) => {
+    try {
+        if (!isSeparateCopy()) {
+            throw new GraduationRefusal(403, 'graduation_service_create_closed', 'Додавати послуги можна лише в окремій копії CRM.');
+        }
+        const businessContext = graduationBusinessContext(req);
+        const { name, description = '', durationMin, pricePerChild, category } = req.body;
+        const { rows: [created] } = await pool.query(
+            `INSERT INTO graduation_services
+                (name, description, duration_min, price_per_child, price_type, cost_type, category, sort_order, is_active, business_context)
+             SELECT $1::text, $2::text, $3::int, $4::numeric, 'fixed', 'standard', $5::text, COALESCE(MAX(sort_order), 0) + 1, true, $6::text
+             FROM graduation_services WHERE business_context = $6::text
+             RETURNING *`,
+            [name, description || '', durationMin || 0, pricePerChild, category, businessContext]
+        );
+        log.info(`Service ${created.id} created by ${req.user.username}`);
+        res.status(201).json(mapServiceRow(created));
+    } catch (err) {
+        sendGraduationFailure(res, serviceFailure(err), 'Create service error');
+    }
+});
+
 // PUT /api/graduation/services/:id — оновити послугу (director/creator)
-router.put('/services/:id', requireAction('manage_settings'), requireRevenueForFinancialMutation, async (req, res) => {
+router.put('/services/:id', requireAction('manage_settings'), requireRevenueForFinancialMutation, checkServiceInput(false), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { id } = req.params;
@@ -1079,6 +1144,7 @@ router.put('/services/:id', requireAction('manage_settings'), requireRevenueForF
         const pricingSettings = canViewGraduationRevenue(req) ? null : await loadGraduationPricingSettings(businessContext);
         res.json(mapServiceRowForAccess(updated, req, pricingSettings));
     } catch (err) {
+        if (err.code === '23505') return sendGraduationFailure(res, serviceFailure(err), 'Update service error');
         log.error('Update service error', err);
         res.status(500).json({ error: 'Internal server error' });
     }

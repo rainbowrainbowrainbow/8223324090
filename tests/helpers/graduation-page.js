@@ -30,7 +30,7 @@ const agreedQuote = fields => ({
 });
 
 /** The page with a small server behind it. Every request is recorded; `answers` replaces the next ones. */
-async function openPage({ quotes = [], storage = {}, user = { id: 3, username: 'manager.one' }, url = 'http://localhost/graduation', beforeStart = null } = {}) {
+async function openPage({ quotes = [], storage = {}, user = { id: 3, username: 'manager.one' }, url = 'http://localhost/graduation', catalogue = null, beforeStart = null } = {}) {
     const dom = new JSDOM(`<button class="grad-tab" data-tab="constructor"></button><button class="grad-tab" data-tab="quotes"></button><button class="grad-tab" data-tab="diplomas"></button>
         <span id="gradMastDetail"></span><div id="gradContent"></div><div id="notification"></div>`, { url, runScripts: 'dangerously' });
     const w = dom.window;
@@ -40,6 +40,15 @@ async function openPage({ quotes = [], storage = {}, user = { id: 3, username: '
     let version = 1;
     const next = fields => ({ updatedAt: `2026-12-29T11:00:00.${String(version++).padStart(3, '0')}Z`, ...fields });
     const answer = (method, pathname, body) => {
+        // `catalogue` is an editable list: a page that fills its own services reads back what it has written.
+        if (catalogue && pathname.startsWith('/graduation/services')) {
+            if (method === 'GET') return catalogue.filter(svc => page.withRetired || svc.isActive);
+            if (method === 'POST') {
+                catalogue.push({ id: 200 + catalogue.length, priceType: 'fixed', isActive: true, ...body });
+                return catalogue.at(-1);
+            }
+            return Object.assign(catalogue.find(svc => svc.id === Number(pathname.split('/')[3])), body);
+        }
         if (pathname === '/graduation/services') return w.structuredClone(page.withRetired ? [...SERVICES, RETIRED] : SERVICES);
         if (pathname === '/graduation/packages') return PACKAGES;
         if (pathname === '/graduation/packages/super') return { ...PACKAGES[0], services: [SERVICES[0], { ...SERVICES[1], overridePrice: 450 }] };

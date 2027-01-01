@@ -13,6 +13,7 @@
     }
 
     let services = [];
+    let hiddenServices = [];
     let packages = [];
     let quotes = [];
     let settings = {};
@@ -216,6 +217,11 @@
 
     function canManageGraduationSettings() {
         return canViewGraduationRevenue() && canUseGraduationCapability('manage_settings');
+    }
+
+    /** A buyer's separate copy starts with an empty catalogue, so its people fill it here. The first business keeps its fixed one. */
+    function canFillCatalogue() {
+        return canManageGraduationSettings() && window.CrmCompany?.separateCopy === true;
     }
 
     function guardGraduationSettings() {
@@ -552,6 +558,8 @@
             if (version !== businessRevision) return;
             services = Array.isArray(svc) ? svc : [];
             packages = Array.isArray(pkg) ? pkg : [];
+            hiddenServices = canFillCatalogue() ? (await gradApi('GET', '/graduation/services?active=false')).filter(svc => svc.isActive === false) : [];
+            if (version !== businessRevision) return;
             settings = (sett && typeof sett === 'object' && !Array.isArray(sett)) ? sett : {};
 
             // The unsaved work of this tab, a shared link (#23) or an empty quote with the entry ticket (#40).
@@ -920,6 +928,9 @@
 
         <h2 class="grad-section-title">Програма <span>Обрано · ${selectedCount}</span></h2>
         <div class="grad-services-grid">
+        ${window.CrmCompany?.separateCopy === true && !services.length ? `
+        <div class="grad-empty"><p>Послуг ще немає. ${canFillCatalogue() ? 'Додайте першу, і вона з’явиться тут.' : 'Їх додає керівник у налаштуваннях випускного.'}</p>
+            ${canFillCatalogue() ? '<button type="button" class="grad-btn grad-btn-primary" onclick="GradPage.addService()">Додати послугу</button>' : ''}</div>` : ''}
         ${categoryOrder.map(cat => {
             const items = groups[cat];
             if (!items || items.length === 0) return '';
@@ -2536,7 +2547,17 @@
         </div>`;
     }
 
+    function serviceRowActions(svc) {
+        if (!canFillCatalogue()) return '';
+        return `<div class="grad-row-actions">
+                        <button type="button" class="grad-btn grad-btn-sm" onclick="GradPage.editService(${svc.id})" aria-label="Змінити: ${_esc(svc.name)}">Змінити</button>
+                        <button type="button" class="grad-btn grad-btn-sm" onclick="GradPage.hideService(${svc.id})" aria-label="Сховати: ${_esc(svc.name)}">Сховати</button>
+                    </div>`;
+    }
+
     function renderSettings(container) {
+        // A buyer types the price itself: the price of the first business and its standard prices do not exist there.
+        const buyerCopy = window.CrmCompany?.separateCopy === true;
         if (!canManageGraduationSettings()) {
             container.innerHTML = '<div class="grad-empty">Доступ лише для директора</div>';
             return;
@@ -2555,11 +2576,16 @@
             </div>
 
             <h3 style="margin-top:24px">Каталог послуг</h3>
-            <div class="grad-services-table">
+            ${canFillCatalogue() ? `
+            <div class="grad-actions grad-catalogue-actions">
+                <button type="button" class="grad-btn grad-btn-primary" onclick="GradPage.addService()">Додати послугу</button>
+            </div>
+            ${services.length ? '' : '<p class="grad-empty">Послуг ще немає. Додайте першу, і вона з’явиться в конструкторі.</p>'}` : ''}
+            <div class="grad-services-table"${buyerCopy && !services.length ? ' hidden' : ''}>
                 <div class="grad-table-header">
                     <span>Назва</span>
                     <span>Тип</span>
-                    <span>Ціна парку</span>
+                    <span>${buyerCopy ? 'Тривалість' : 'Ціна парку'}</span>
                     <span>Ціна/дит</span>
                     <span>Категорія</span>
                 </div>
@@ -2567,17 +2593,25 @@
                 <div class="grad-table-row">
                     <span data-caption="Назва">${_esc(svc.name)}</span>
                     <span data-caption="Тип">${svc.priceType === 'formula' ? 'За формулою' : svc.priceType === 'fixed' ? 'Фіксована' : _esc(svc.priceType)}</span>
-                    <span data-caption="Ціна парку">${_esc(String(svc.pricePark ?? '—'))}</span>
+                    ${buyerCopy ? `<span data-caption="Тривалість">${svc.durationMin ? `${Number(svc.durationMin)} хв` : '—'}</span>` : `<span data-caption="Ціна парку">${_esc(String(svc.pricePark ?? '—'))}</span>`}
                     <span data-caption="За дитину"><strong>${getEffectivePrice(svc)} ₴</strong></span>
                     <span data-caption="Категорія">${_esc(CATEGORY_LABELS[svc.category] || svc.category)}</span>
+                    ${serviceRowActions(svc)}
                 </div>`).join('')}
             </div>
+            ${hiddenServices.length ? `
+            <h4 class="grad-hidden-title">Сховані послуги</h4>
+            <p class="grad-hidden-hint">Їх не можна додати в новий кошик. У збережених кошиках вони лишаються.</p>
+            <ul class="grad-hidden-services">
+                ${hiddenServices.map(svc => `<li><span>${_esc(svc.name)}</span>
+                    <button type="button" class="grad-btn grad-btn-sm" onclick="GradPage.showService(${svc.id})" aria-label="Повернути: ${_esc(svc.name)}">Повернути</button></li>`).join('')}
+            </ul>` : ''}
 
-            <div class="grad-actions" style="margin-top:16px">
+            ${buyerCopy ? '' : `<div class="grad-actions" style="margin-top:16px">
                 <button class="grad-btn grad-btn-secondary" onclick="GradPage.resetPrices()">
                     Скинути до стандартних
                 </button>
-            </div>
+            </div>`}
         </div>`;
 
         container.innerHTML = html;
@@ -3540,7 +3574,8 @@
             </div>
             ${canManageGraduationSettings() ? `
             <div class="grad-modal-edit">
-                <button class="grad-btn grad-btn-sm" onclick="GradPage.editServicePrice(${svc.id})">Редагувати ціну</button>
+                ${canFillCatalogue() ? (svc.retired ? '' : `<button type="button" class="grad-btn grad-btn-sm" onclick="GradPage.editService(${svc.id})">Змінити послугу</button>`)
+                    : `<button class="grad-btn grad-btn-sm" onclick="GradPage.editServicePrice(${svc.id})">Редагувати ціну</button>`}
             </div>
             ` : ''}
         </div>`;
@@ -3598,6 +3633,87 @@
         } catch (err) {
             showNotification('Помилка оновлення ціни', 'error');
         }
+    }
+
+    // === CATALOGUE OF A SEPARATE COPY ===
+
+    function serviceFormFields(svc = {}) {
+        return [
+            { key: 'name', label: 'Назва', defaultValue: svc.name || '', required: true },
+            { key: 'category', label: 'Категорія', type: 'select', defaultValue: svc.category || 'main',
+                options: Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label })) },
+            { key: 'pricePerChild', label: 'Ціна за одну дитину, ₴', type: 'number', min: 0, step: 0.01, defaultValue: svc.id ? String(Number(svc.pricePerChild)) : '', required: true },
+            { key: 'durationMin', label: 'Тривалість, хвилин', type: 'number', min: 0, step: 1, defaultValue: svc.durationMin ? String(svc.durationMin) : '', hint: 'Порожньо: послуга не займає часу в програмі.' },
+            { key: 'description', label: 'Опис для клієнта', type: 'textarea', defaultValue: svc.description || '', hint: 'Друкується в пропозиції під назвою.' }
+        ];
+    }
+
+    function serviceFromForm(values) {
+        const price = String(values.pricePerChild).trim().replace(',', '.');
+        const minutes = String(values.durationMin).trim();
+        return {
+            name: values.name.trim(),
+            category: values.category,
+            pricePerChild: price === '' ? null : Number(price),
+            durationMin: minutes === '' ? 0 : Number(minutes),
+            description: values.description.trim()
+        };
+    }
+
+    /** Reads the catalogue again. A hidden service that is already in the quote on the screen stays there. */
+    async function reloadCatalogue() {
+        const version = businessRevision;
+        const all = await gradApi('GET', '/graduation/services?active=false');
+        if (version !== businessRevision) return;
+        services = all.filter(svc => svc.isActive !== false);
+        hiddenServices = all.filter(svc => svc.isActive === false);
+        const shown = new Set(services.map(svc => svc.id));
+        const kept = retiredServices.filter(svc => !shown.has(svc.id));
+        const added = hiddenServices.filter(svc => selectedServiceIds.has(svc.id) && !kept.some(item => item.id === svc.id));
+        retiredServices = kept.concat(added.map(svc => ({ ...svc, retired: true })));
+        keepQuoteDraft();
+        renderCurrentTab();
+    }
+
+    async function catalogueStep(send, doneText) {
+        try {
+            await send();
+            showNotification(doneText, 'success');
+        } catch (err) {
+            showNotification(err.unanswered ? 'Немає підтвердження від сервера. Перевірте каталог: зміна могла зберегтися.' : err.message, 'error');
+        }
+        await reloadCatalogue().catch(err => showNotification(err.message, 'error'));
+    }
+
+    async function serviceForm(title, svc, options, send) {
+        const saved = await savedForm(title, serviceFormFields(svc), options, values => send(serviceFromForm(values)));
+        if (saved) showNotification(svc ? 'Послугу змінено' : 'Послугу додано', 'success');
+        // A closed form may still have been saved: an answer can be lost on the way.
+        await reloadCatalogue().catch(err => showNotification(err.message, 'error'));
+    }
+
+    async function addService() {
+        if (!canFillCatalogue()) return;
+        await serviceForm('Нова послуга', undefined, { icon: '🎉', okText: 'Додати' }, body => gradApi('POST', '/graduation/services', body));
+    }
+
+    async function editService(id) {
+        const svc = services.find(item => item.id === id);
+        if (!canFillCatalogue() || !svc) return;
+        closeInfoModal();
+        await serviceForm('Змінити послугу', svc, { icon: '✏️' }, body => gradApi('PUT', `/graduation/services/${id}`, body));
+    }
+
+    async function hideService(id) {
+        const svc = services.find(item => item.id === id);
+        if (!canFillCatalogue() || !svc) return;
+        if (!await confirmModal(`Сховати послугу «${svc.name}»?\nУ збережених кошиках вона лишиться. Повернути її можна будь-коли.`, { okText: 'Сховати' })) return;
+        await catalogueStep(() => gradApi('PUT', `/graduation/services/${id}`, { isActive: false }), 'Послугу сховано');
+    }
+
+    async function showService(id) {
+        if (!canFillCatalogue()) return;
+        await catalogueStep(() => gradApi('PUT', `/graduation/services/${id}`, { isActive: true }), 'Послугу повернуто в каталог');
     }
 
     async function saveSetting(input) {
@@ -3710,6 +3826,7 @@
         document.getElementById('gradBookingDialog')?.close();
         document.getElementById('gradRosterDialog')?.close();
         services = [];
+        hiddenServices = [];
         packages = [];
         quotes = [];
         settings = {};
@@ -3823,6 +3940,10 @@
         viewProposal,
         showInfo,
         editServicePrice,
+        addService,
+        editService,
+        hideService,
+        showService,
         closeInfoModal,
         saveSetting,
         resetPrices,

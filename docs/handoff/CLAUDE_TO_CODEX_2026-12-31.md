@@ -85,12 +85,14 @@
 
 | Гілка | Що | Стан |
 |---|---|---|
-| `claude/ready/domain-links-20270101` (`60a60d941f`) | посилання на eventgenix.app поверх 0.86.75 (28 файлів, серед них скрипти релізу й `services/frontlinePilotTarget.js`) | запушено, CI запущено |
+| `claude/ready/domain-links-20270101` (`fbb0bc1c8c`) | посилання на eventgenix.app, уже з 0.86.76 (`0bac6b877b`) (28 файлів, серед них скрипти релізу й `services/frontlinePilotTarget.js`) | запушено, CI запущено |
 | `claude/ready/profession-schedule-group` | п.5 | у роботі |
 | `claude/ready/closing-checklists` | п.4 | у роботі |
 | `claude/ready/price-schedule-fixes` | п.6 | у роботі |
 | `claude/ready/catalog-style-print` | п.8-9 | у роботі |
 | `claude/ready/price-center-two-prices` | п.10 | у роботі |
+
+Номери міграцій, щоб не зіткнулись: 541 - дві ціни, 542 - друк каталогів, 543-544 - чек-листи, 545 - група графіка, 546-547 - баги цін.
 
 Стара Railway-адреса свідомо лишилась у касовій консолі та атестації Park/Dar (Red, `26d5d4946f`), у Secret Santa (приймає обидві) і в тестах цих модулів.
 Після релізу: увімкнути картку «передача зміни» спочатку на тестовому чаті (п.3).

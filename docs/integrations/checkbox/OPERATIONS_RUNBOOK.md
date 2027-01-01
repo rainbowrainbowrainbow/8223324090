@@ -135,7 +135,7 @@ Rollback procedure:
 3. If provider or code behavior is unsafe, use the full emergency kill switch: `CHECKBOX_INTEGRATION_ENABLED=false`.
 4. Keep `CHECKBOX_WEBHOOK_ENABLED=false` and `EVENTGENIX_CASHIER_PRO_ENABLED=false`.
 5. If the page or routes regress, deploy the previous verified Railway release commit.
-6. Run `npm run version:smoke -- https://8223324090-production.up.railway.app`.
+6. Run `npm run version:smoke -- https://eventgenix.app`.
 7. Confirm `/cashier-payments` is either unavailable or shows disabled state.
 8. Do not delete fiscal ledger data in rollback; this release is additive.
 

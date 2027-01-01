@@ -29,7 +29,7 @@ function productionEnv(overrides = {}) {
         RAILWAY_ENVIRONMENT_NAME: 'production',
         RAILWAY_SERVICE_ID: '3fb62d4c-2dc2-4701-8e2b-09ce16e188ee',
         RAILWAY_SERVICE_NAME: '8223324090',
-        RAILWAY_PUBLIC_DOMAIN: '8223324090-production.up.railway.app',
+        RAILWAY_PUBLIC_DOMAIN: 'eventgenix.app',
         ...Object.fromEntries(GLOBAL_GATE_NAMES.map(name => [name, 'false'])),
         ...overrides
     };
@@ -103,6 +103,19 @@ test('production attestation is exact-runtime, read-only, short-lived and saniti
     assert.doesNotMatch(JSON.stringify(result), /redacted_database/);
 });
 
+test('producer reports the new origin while Railway names either attached domain', async () => {
+    for (const domain of ['eventgenix.app', '8223324090-production.up.railway.app']) {
+        const result = await buildProductionAttestation({
+            challenge: CHALLENGE,
+            env: productionEnv({ RAILWAY_PUBLIC_DOMAIN: domain }),
+            dbPool: databasePool().pool,
+            release: release('manifest')
+        });
+        assert.equal(result.origin, 'https://eventgenix.app');
+        assert.equal(result.runtimeIdentitySha256, PRODUCTION_RUNTIME_IDENTITY_SHA256);
+    }
+});
+
 test('producer accepts only canonical Railway or clean release-manifest metadata', async () => {
     for (const status of ['railway', 'manifest']) {
         const db = databasePool();
@@ -133,6 +146,9 @@ test('producer fails closed before database access for runtime, mode or gate dri
     const cases = [
         productionEnv({ NODE_ENV: 'development' }),
         productionEnv({ RAILWAY_SERVICE_NAME: 'wrong-service' }),
+        productionEnv({ RAILWAY_PUBLIC_DOMAIN: '' }),
+        productionEnv({ RAILWAY_PUBLIC_DOMAIN: 'www.eventgenix.app' }),
+        productionEnv({ RAILWAY_PUBLIC_DOMAIN: 'other-production.up.railway.app' }),
         productionEnv({ TEST_MODE: 'TRUE' }),
         productionEnv({ CHECKBOX_ACCEPT_PAYMENTS_ENABLED: 'true' }),
         productionEnv({ CHECKBOX_TEST_ALLOW_UNREPORTED_PAYMENT_PERMISSIONS: '1' })

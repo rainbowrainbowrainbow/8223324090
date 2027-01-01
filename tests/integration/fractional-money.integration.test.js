@@ -456,7 +456,7 @@ test('a price with kopecks stays the same number in the booking, debt, payments,
     });
 
     // PostgreSQL returns numeric as text. One line of the protected booking block turns it into a number again.
-    await t.test('a booking price reaches the browser as a number', { todo: 'RED-EG-MAPPER-02 waits for the owner' }, async () => {
+    await t.test('a booking price reaches the browser as a number', async () => {
         const list = await call('GET', '/api/bookings/' + today);
         const detail = await call('GET', '/api/bookings/detail/' + made.main);
         for (const booking of [(list.bookings || list).find(row => row.id === made.main), detail.booking || detail]) {

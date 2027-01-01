@@ -64,6 +64,14 @@ Do not update the hash just to make CI green.
 
 ## Approval Log
 
+- 2027-01-01, `RED-EG-MAPPER-02`: owner explicitly approved one line in
+  `mapBookingRow(...)` (protected block `service-booking-row-map`): `price` is
+  read as a number. With the whole-hryvnia column nothing changes; a column with
+  kopecks would otherwise give text and prices would be glued together. Empty
+  stays empty, zero stays zero, a hidden price stays hidden. Only the price
+  field, the hash and the approval record of this block change. Rollback:
+  restore the line and the record.
+
 - 2026-12-31, `CHAT-NOTES-IN-BOOKING`: owner explicitly approved one line in
   `showBookingDetails(...)`, right after the comment: a place for the block
   «З чату» with messages and photos people have added to the booking from a

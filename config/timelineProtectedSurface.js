@@ -153,11 +153,11 @@ const PROTECTED_TIMELINE_BLOCKS = [
         file: 'services/booking.js',
         start: 'function mapBookingRow(row)',
         end: 'function lineColorForIndex(index, fallback)',
-        sha256: '0ffb4b37cbde15cd7ecbb4c627d9c5e168bf7d14f1d75153d229d994bd387c3b',
+        sha256: '30c286700b6f5634978661449f142b24421a739dca63c060ef58ee410f6e2364',
         approval: {
-            approvedBy: 'Product owner (explicit Codex delivery approval)',
-            approvedOn: '2026-07-24',
-            reason: 'Booking row mapper must preserve explicit zero banquet ticket counts in detail and timeline projections.'
+            approvedBy: 'Product owner (explicit RED-EG-MAPPER-02 approval)',
+            approvedOn: '2027-01-01',
+            reason: 'The price is read as a number, also when the column keeps kopecks; empty stays empty, zero stays zero, a hidden price stays hidden. The mapper still preserves explicit zero banquet ticket counts.'
         },
         requiredNeedles: [
             'function mapBookingRow(row)',

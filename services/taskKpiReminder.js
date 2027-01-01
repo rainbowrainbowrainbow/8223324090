@@ -178,9 +178,9 @@ function defaultDeliverers() {
             } catch (_) { /* stored; visible on next load */ }
             return message?.id ?? null;
         },
-        async telegram({ chatId, text, plainText = false, company }) {
+        async telegram({ chatId, text, company }) {
             const { sendTelegramMessage } = require('./telegram');
-            const result = await sendTelegramMessage(chatId, text, { company, ...(plainText ? { plainText } : {}) });
+            const result = await sendTelegramMessage(chatId, text, { company, plainText: true });
             if (result && result.ok === false) throw new Error(result.description || 'telegram send failed');
             return null;
         }

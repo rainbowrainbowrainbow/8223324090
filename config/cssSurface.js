@@ -204,6 +204,13 @@ const CSS_SURFACE = [
         reason: 'Poll card and new-poll window styles, linked directly by chat.html.'
     },
     {
+        file: 'css/chat-repairs.css',
+        owner: 'chat',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Repair card under a chat message and its form, linked directly by chat.html.'
+    },
+    {
         file: 'css/chat-selection.css',
         owner: 'chat',
         category: 'page-scoped',

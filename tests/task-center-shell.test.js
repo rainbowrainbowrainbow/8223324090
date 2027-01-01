@@ -162,7 +162,7 @@ test('MD-REG-01 an author sees the assignee and completion without receiving con
     task.actionPermissions = { canChangeStatus: canChangeTaskStatus(viewer, task), canMutate: canMutateTask(viewer, task) };
     const sandbox = {
         pageCurrentUser: viewer, escapeHtml: String, getTodayStr: () => '2026-12-23',
-        window: { TaskUiShared: { daysBetweenTaskDates: () => 0, taskExplicitTime: () => '' } },
+        window: { TaskUiShared: { daysBetweenTaskDates: () => 0, taskExplicitTime: () => '', repairFacts: () => '' } },
         STATUS_LABELS: { todo: 'До виконання', done: 'Виконано' }, WORKFLOW_LABELS: {},
         taskDueDate: () => '', taskWorkflow: t => t.status, taskCompletedAt: t => t.completed_at,
         isActiveTask: t => t.status !== 'done', taskCenterQueryState: fromUrl('view=my'),

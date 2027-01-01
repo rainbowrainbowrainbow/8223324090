@@ -49,7 +49,7 @@ focused route tests in the same pack.
 | `/api/certificate-printer` | `routes/certificatePrinter.js` | Dedicated device credential for certificate job claims and acknowledgements |
 | `/api/checkbox/webhook` | `routes/checkbox-webhook.js` | Checkbox provider webhook |
 | `/api/v1/checkbox/webhook` | `routes/checkbox-webhook.js` | Checkbox provider webhook v1 raw-body alias |
-| `/api/chat` | `routes/chat.js` | chat |
+| `/api/chat` | `routes/chat.js` | chat; repair cards and the shared repair of a message live in `routes/chat-repairs.js` |
 | `/api/chat-cards` | `routes/chat-event-cards.js` | Event cards of the chat, cut per viewer: header, change card, «Бачив», kitchen «Готово», switches, the question after an event and its answers |
 | `/api/chat-personal` | `routes/chat-personal.js` | Cards of the personal «CRM» conversation, answered to their owner only: announcement, start of shift, deposit, wishes for the schedule; «Ознайомився», the answer to a question |
 | `/api/chat-daily` | `routes/chat-daily.js` | Shared cards of the day in one chosen chat, cut per viewer: morning summary, handover of the shift, «Передав», «Прийняв», switches |
@@ -100,7 +100,7 @@ focused route tests in the same pack.
 | `/api/products` | `routes/products.js` | products |
 | `/api/quests` | `routes/quests.js` | quests |
 | `/api/quiz` | `routes/quiz.js` | quiz |
-| `/api/location-rounds` | `routes/location-rounds.js` | Authenticated daily location rounds: QR scan, item closing, repairs from an item, the journal, and `manage_settings` rules, codes, presence, reminders and repair reports. While `TEAM_ACCESS` in `config/locationRounds.js` is false, every route except `/access` (a yes/no answer) refuses everybody but the tester stored in `location_round_settings.test_user_id`. |
+| `/api/location-rounds` | `routes/location-rounds.js` | Authenticated daily location rounds: QR scan, item closing, repairs from an item, the journal, and `manage_settings` rules, codes, presence, reminders, the repair channel and repair reports. While `TEAM_ACCESS` in `config/locationRounds.js` is false, every route except `/access` (a yes/no answer) refuses everybody but the tester stored in `location_round_settings.test_user_id`. |
 | `/api/recurring` | `routes/recurring.js` | recurring |
 | `/api/report-bot` | `routes/report-bot.js` | report-bot |
 | `/api/reports` | `routes/reports.js` | reports |

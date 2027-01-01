@@ -36,7 +36,7 @@
     const DASHBOARD_HREF = '/dashboard';
     const MY_DAY_HREF = '/profile#myday';
     const TASK_COMPLETE_SURFACE = 'manager_queue_task_execution_v2';
-    const TASK_RELATED_TYPES = Object.freeze(['tasks', 'my_focus', 'team_tasks', 'nearest_event', 'quick_stats']);
+    const TASK_RELATED_TYPES = Object.freeze(['tasks', 'my_focus', 'team_tasks', 'repairs_open', 'nearest_event', 'quick_stats']);
 
     // Panel-only names: here «Мої задачі» is the list with «Виконати», so the plain list gets its own name.
     const SAVE_ERROR = 'Не вдалося зберегти віджети. Спробуйте ще раз.';

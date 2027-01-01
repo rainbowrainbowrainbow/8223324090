@@ -517,6 +517,7 @@ var ParkWS = (function () {
             case 'chat:joined':
             case 'chat:left':
             case 'chat:note':
+            case 'chat:repair':
             case 'chat:channel-archived':
             case 'chat:channel-restored':
             case 'chat:card-changed':

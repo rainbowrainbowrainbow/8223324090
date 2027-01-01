@@ -29,6 +29,7 @@ const SOURCE_LABELS = Object.freeze({
     finance: 'Фінанси',
     birthday_calls: 'Дзвінки до дня народження',
     automation: 'Автоматизація',
+    chat_message: 'Повідомлення в чаті',
     manual: 'Створено вручну'
 });
 
@@ -58,7 +59,9 @@ function taskSourceSummary(task = {}) {
     const surface = String(task.sourceSurface || task.source_surface || '').trim() || null;
     if (!type && !id && !module && !surface) return null;
     const context = task.businessContext || task.business_context || task.taskContext?.businessContext;
-    const href = ['booking_task_rules', 'booking_day_task_rules'].includes(module) && type === 'booking' && id
+    const href = type === 'chat_message' && Number(task.chatChannelId) > 0
+        ? `/chat?channelId=${Number(task.chatChannelId)}`
+        : ['booking_task_rules', 'booking_day_task_rules'].includes(module) && type === 'booking' && id
         ? '/booking-summary.html?' + new URLSearchParams({ id, mode: 'staff', businessContext: context || 'event_genix' })
         : safeSourceHref(type, id, context);
     return {

@@ -47,6 +47,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/chat-media.css` | chat | `page-scoped` | active | Built-in sticker/GIF picker panel and catalog sticker/GIF message styles, linked directly by `chat.html`. |
 | `css/chat-notes.css` | chat | `page-scoped` | active | Channel notes tab and channel archive panel styles, linked directly by `chat.html`. |
 | `css/chat-polls.css` | chat | `page-scoped` | active | Poll cards in messages and the poll creation dialog, linked directly by `chat.html`. |
+| `css/chat-repairs.css` | chat | `page-scoped` | active | Repair card under a chat message and the «Створити ремонт» form, linked directly by `chat.html`. |
 | `css/chat-selection.css` | chat | `page-scoped` | active | Choosing several messages and the window «Прохання», linked directly by `chat.html`. |
 | `css/chat-event-cards.css` | chat | `page-scoped` | active | Event header, sheet «Свято» and change cards, linked directly by `chat.html`. |
 | `css/chat-share-target.css` | chat | `page-scoped` | active | Window that picks a chat for photos, files and text shared from the phone, linked directly by `chat.html`. |

@@ -588,12 +588,13 @@ async function createRoundRepair(db, createTask, { taskId, itemId, body = {}, us
             source_module: 'task_checklist_repair',
             source_id: sourceId,
             task_mode: 'work',
-            category: 'admin',
+            category: body.kind === 'repair' ? 'repair' : 'admin',
             ...audience.fields,
             businessContext: round.business_context,
             forceDuplicate: true
         }, { pool: client, afterCommit, ...audience.options });
         await attachChecklistRepair(client, item.id, repair.id, note);
+        if (item.zone_id) await client.query('UPDATE tasks SET repair_zone_id = $2 WHERE id = $1', [repair.id, item.zone_id]);
         if (!isTestMode() && body.kind === 'repair') await addRepairObservers(client, repair, user, scope, false);
         return repair.id;
     });

@@ -5,12 +5,13 @@ const { CLOSED_STATUSES, inTransaction, kyivNow } = require('./locationRounds');
 const { audit } = require('./locationRoundRules');
 const { businessRecipientSql } = require('./businessUserAccess');
 const { findTester, isTestMode, notRoundTestSql } = require('./locationRoundTestMode');
-const { listRepairs, repairTaskSql } = require('./repairs');
+const { listRepairs } = require('./repairs');
 const { checklistError, checklistId } = require('./taskChecklists');
 const { CHANNEL_MODES, defaultDeliverers } = require('./taskKpiReminder');
 const { normalizeUserId } = require('./taskPolicy');
 const { pushTaskBusinessScopeCondition } = require('./taskBusinessScope');
 const { kyivWallTimeToUtc } = require('./taskScheduling');
+const { taskIsRepairSql } = require('./taskTaxonomy');
 
 const DEFAULTS = Object.freeze({ daily: 30, weekly: 750 });
 const LIMITS = Object.freeze({ daily: [0, 600], weekly: [0, 1439] });
@@ -69,6 +70,12 @@ async function saveReport(db, { kind, body: input = {}, user, businessContext })
     });
 }
 
+function repairsUrl() {
+    const base = process.env.PUBLIC_BASE_URL || process.env.CRM_PUBLIC_URL || process.env.APP_URL
+        || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
+    return URL.canParse(base) ? new URL('/tasks?category=repair', base).href : null;
+}
+
 function days(count) {
     if (count === 0) return 'сьогодні';
     const [tens, units] = [count % 100, count % 10];
@@ -90,9 +97,14 @@ const openSections = ({ open, summary }) => [
     ...section('Ще не полагоджено', open.filter(item => !item.overdue), openLine, summary.open - summary.overdue)
 ];
 
+function footer() {
+    const url = repairsUrl();
+    return ['', url ? `Увесь перелік: ${url}` : 'Увесь перелік: Центр задач, тип «Ремонт».'];
+}
+
 function dailyText({ repairs, roundOpen }) {
     return ['Ремонт: що чекає сьогодні', ...(roundOpen ? ['Ранковий обхід ще не завершено, тому перелік може бути неповним.'] : []),
-        ...openSections(repairs)].join('\n');
+        ...openSections(repairs), ...footer()].join('\n');
 }
 
 function weeklyText({ repairs, fixed }) {
@@ -101,7 +113,7 @@ function weeklyText({ repairs, fixed }) {
         ...(fixed.length ? section('Полагоджено', fixed, item => `• ${short(item.title)} — ${item.owner || 'виконавця не вказано'}`)
             : ['', 'Полагоджено: нічого']),
         ...(open ? openSections(repairs) : ['', 'Відкритих ремонтів немає.']),
-        ...(held ? ['', `Відкладено або скасовано: ${held}`] : [])].join('\n');
+        ...(held ? ['', `Відкладено або скасовано: ${held}`] : []), ...footer()].join('\n');
 }
 
 // Private tasks never reach a report, except the tester's own ones, and those only while the report goes to the tester alone.
@@ -113,7 +125,7 @@ async function fixedRepairs(db, businessContext, from, to) {
     const params = [from, to];
     return (await db.query(
         `SELECT t.title, COALESCE(owner.name, owner.username) AS owner FROM tasks t LEFT JOIN users owner ON owner.id = t.owner_user_id
-         WHERE ${repairTaskSql('t')} AND t.status = 'done'
+         WHERE ${taskIsRepairSql('t')} AND t.status = 'done'
            AND t.completed_at AT TIME ZONE 'UTC' > $1 AND t.completed_at AT TIME ZONE 'UTC' <= $2 ${teamScope(businessContext)(params)}
          ORDER BY t.completed_at DESC, t.id DESC`, params)).rows;
 }
@@ -177,7 +189,7 @@ async function runRepairReports(db, { now = new Date(), deliverers = {}, log = n
             try {
                 const metadata = { repairReport: { kind, date } };
                 if (test) await deliver.general({ slug: person.chat_slug, text, metadata });
-                else if (channel === 'telegram') await deliver.telegram({ chatId: person.telegram_chat_id, text, plainText: true, company: businessContext });
+                else if (channel === 'telegram') await deliver.telegram({ chatId: person.telegram_chat_id, text, company: businessContext });
                 else await deliver.crm({ userId: person.id, text, metadata });
                 await finish(claim, 'sent');
                 stats.sent += 1;

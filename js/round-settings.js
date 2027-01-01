@@ -12,7 +12,7 @@
         presence_saved: 'змінено перевірку місця', network_saved: 'запам’ятано мережу Wi-Fi', code_rotated: 'замінено QR-код',
         zone_saved: 'змінено зону', zone_archived: 'прибрано зону',
         daily_report_saved: 'змінено щоденне зведення про ремонт', weekly_report_saved: 'змінено понеділковий звіт про ремонт',
-        reminders_saved: 'змінено нагадування', round_explained: 'додано пояснення до обходу'
+        reminders_saved: 'змінено нагадування', repair_channel_saved: 'змінено канал для поломок', repair_channel_created: 'створено канал для поломок', round_explained: 'додано пояснення до обходу'
     };
     let state = null;
     let rule = null;
@@ -167,6 +167,16 @@
             read: value => value.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
         }
     };
+    function repairChannelRow() {
+        const channel = state.reminders.channels.find(item => item.id === state.repairChannelId);
+        return row('repairChannel', 'Канал для поломок', channel ? channel.name : 'Не вибрано', `<form data-form="repairChannel">
+            <p>У цьому каналі кожне повідомлення без задачі має помітну кнопку «Створити ремонт». На одне повідомлення припадає одна задача для всіх.</p>
+            ${select('channelId', 'Канал', state.repairChannelId, 'Не вибрано', state.reminders.channels)}
+            <button type="submit" class="lr-primary">Зберегти</button></form>
+            ${channel ? '' : `<p class="lr-hint">Або створи новий канал «Щось зламалося». До нього одразу додадуться всі працівники, які мають чат. Канал «#технічний» лишиться без змін.</p>
+            <button type="button" data-repair-channel>Створити канал «Щось зламалося»</button>`}`);
+    }
+
     function reportRow(kind) {
         const r = state.repairReports[kind];
         const { title, when, about, time } = reports[kind];
@@ -191,6 +201,7 @@
             <p>Обхід отримують усі адміністратори, які сьогодні в графіку. Резервна людина отримує його, коли на зміні нікого немає або ні в кого немає акаунта CRM.</p>
             ${select('reserveUserId', 'Резервна людина', p.reserveUserId, fallback)}
             ${select('qrOwnerUserId', 'Хто відновлює пошкоджені QR', p.qrOwnerUserId, fallback)}
+            ${select('observerUserId', 'Хто спостерігає за поломками', p.observerUserId, 'Не вибрано')}
             <button type="submit" class="lr-primary">Зберегти</button></form>`);
     }
 
@@ -203,7 +214,7 @@
                 ${rule.id ? '' : option('', rule.title, true)}</select></label>
                 <span class="lr-actions"><button type="button" data-journal>Журнал обходів</button><button type="button" data-new-rule>Додати чек-лист</button>
                 ${rule.id && state.rules.length > 1 ? '<button type="button" class="lr-danger" data-archive>Прибрати чек-лист</button>' : ''}</span></div>
-            ${whenRow()}${itemsRow()}${state.testMode ? '' : zonesRow()}${qrRow()}${presenceRow()}${state.testMode ? '' : peopleRow()}${remindersRow()}${reportRow('daily')}${reportRow('weekly')}
+            ${whenRow()}${itemsRow()}${state.testMode ? '' : zonesRow()}${qrRow()}${presenceRow()}${state.testMode ? '' : peopleRow()}${remindersRow()}${state.testMode ? '' : repairChannelRow()}${reportRow('daily')}${reportRow('weekly')}
             ${row('history', 'Хто й коли змінював', state.history[0] ? `Останнє: ${stamp(state.history[0].at)}` : 'Змін ще не було',
                 `<ul>${state.history.map(item => `<li>${stamp(item.at)} · ${esc(item.by || 'CRM')} · ${esc(history[item.action] || item.action)}</li>`).join('')}</ul>`)}`;
     }
@@ -271,7 +282,8 @@
             return void saveRule('Збережено.');
         }
         if (form.dataset.form === 'people') {
-            return void save('/settings/people', 'PUT', { reserveUserId: number('reserveUserId'), qrOwnerUserId: number('qrOwnerUserId') }, 'Збережено.');
+            return void save('/settings/people', 'PUT', { reserveUserId: number('reserveUserId'), qrOwnerUserId: number('qrOwnerUserId'),
+                observerUserId: number('observerUserId') }, 'Збережено.');
         }
         if (form.dataset.form === 'report') {
             const { kind } = form.dataset;
@@ -281,6 +293,9 @@
         if (form.dataset.form === 'reminders') {
             const names = ['seniorUserId', 'seniorAfterMinutes', 'directorUserId', 'directorAfterMinutes', 'copyUserId', 'chatChannelId'];
             return void save('/settings/reminders', 'PUT', Object.fromEntries(names.filter(on).map(name => [name, number(name)])), 'Нагадування збережено.');
+        }
+        if (form.dataset.form === 'repairChannel') {
+            return void save('/settings/repair-channel', 'PUT', { channelId: number('channelId') }, 'Канал збережено.');
         }
         if (form.dataset.form === 'zone') {
             const id = form.dataset.zone;
@@ -318,6 +333,9 @@
         }
         if ('zoneRemove' in data && confirm(`Прибрати зону «${data.name}»?`)) {
             return void save(`/zones/${data.zoneRemove}`, 'DELETE', undefined, 'Зону прибрано.');
+        }
+        if ('repairChannel' in data && confirm('Створити канал «Щось зламалося» і додати до нього всіх працівників? Вони одразу побачать його в чаті.')) {
+            return void save('/settings/repair-channel', 'POST', {}, 'Канал створено.');
         }
         if ('network' in data) return void save('/settings/network', 'POST', {}, 'Мережу запам’ятано.');
         if ('here' in data) {

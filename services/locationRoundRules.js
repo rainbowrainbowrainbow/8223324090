@@ -9,6 +9,7 @@ const { normalizeUserId } = require('./taskPolicy');
 const { taskPersonLabel } = require('./taskExecution');
 const { ZONE_GROUPS, assertZones, loadZones } = require('./workZones');
 const { findTester, isTestMode } = require('./locationRoundTestMode');
+const { loadParkWorkParticipantIds } = require('./parkWorkModuleAccess');
 
 const SECTIONS = ['manual', 'scan', 'final'];
 const MAX_ITEMS = 60;
@@ -210,12 +211,16 @@ async function savePeople(db, { body = {}, user, businessContext }) {
     const read = await personReader(db, businessContext);
     const reserve = read(body.reserveUserId ?? null);
     const qrOwner = read(body.qrOwnerUserId ?? null);
+    // A page opened before this field existed does not send it, and that must not clear the saved choice.
+    const keepObserver = body.observerUserId === undefined;
+    const observer = keepObserver ? null : read(body.observerUserId);
     await inTransaction(db, async client => {
         await client.query(
             `UPDATE location_round_settings SET reserve_user_id = $2, qr_owner_user_id = $3, updated_by_user_id = $4,
+                    observer_user_id = CASE WHEN $6 THEN observer_user_id ELSE $5 END,
                     updated_at = NOW()
-             WHERE business_context = $1`, [businessContext, reserve, qrOwner, normalizeUserId(user)]);
-        await audit(client, businessContext, user, 'people_saved', { reserveUserId: reserve, qrOwnerUserId: qrOwner });
+             WHERE business_context = $1`, [businessContext, reserve, qrOwner, normalizeUserId(user), observer, keepObserver]);
+        await audit(client, businessContext, user, 'people_saved', { reserveUserId: reserve, qrOwnerUserId: qrOwner, ...(keepObserver ? {} : { observerUserId: observer }) });
     });
 }
 
@@ -294,6 +299,37 @@ function assertTeamSetting() {
     if (isTestMode()) throw checklistError('У тестовому режимі людей не вибирають: усе бачить лише власник.', 409, 'ROUND_TEST_MODE');
 }
 
+async function saveRepairChannel(db, { body = {}, user, businessContext }) {
+    assertTeamSetting();
+    const channelId = body.channelId == null ? null : checklistId(body.channelId);
+    if (channelId && !(await listChatChannels(db)).some(channel => channel.id === channelId)) throw checklistError('Вибери чат зі списку.');
+    await inTransaction(db, client => storeRepairChannel(client, { channelId, user, businessContext, action: 'repair_channel_saved' }));
+}
+
+async function storeRepairChannel(client, { channelId, user, businessContext, action }) {
+    await client.query(
+        `UPDATE location_round_settings SET repair_channel_id = $2, updated_by_user_id = $3, updated_at = NOW() WHERE business_context = $1`,
+        [businessContext, channelId, normalizeUserId(user)]);
+    await audit(client, businessContext, user, action, { repairChannelId: channelId });
+}
+
+// is_default makes everyone who is hired later join the channel by themselves.
+async function createRepairChannel(db, { user, businessContext }) {
+    assertTeamSetting();
+    if (businessContext !== 'event_genix') throw checklistError('Чат є лише в просторі парку.');
+    await inTransaction(db, async client => {
+        const { rows: [channel] } = await client.query(
+            `INSERT INTO chat_channels (slug, name, description, is_default, type, created_by)
+             VALUES ('repairs', 'Щось зламалося', 'Напиши, що зламалося і де. З повідомлення можна створити ремонт.', true, 'general', $1)
+             ON CONFLICT (slug) DO NOTHING RETURNING id`, [normalizeUserId(user)]);
+        if (!channel) throw checklistError('Такий канал уже є. Вибери його у списку.', 409, 'REPAIR_CHANNEL_EXISTS');
+        const people = [...await loadParkWorkParticipantIds(client, 'chat')];
+        await client.query(
+            'INSERT INTO chat_channel_members (channel_id, user_id) SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING', [channel.id, people]);
+        await storeRepairChannel(client, { channelId: channel.id, user, businessContext, action: 'repair_channel_created' });
+    });
+}
+
 async function saveReminders(db, { body = {}, user, businessContext }) {
     const read = await personReader(db, businessContext);
     // The test saves only the minutes; people and the chat stay as they are.
@@ -356,6 +392,7 @@ async function settingsView(db, { businessContext, ip }) {
         people: {
             reserveUserId: settings.reserve_user_id,
             qrOwnerUserId: settings.qr_owner_user_id,
+            observerUserId: settings.observer_user_id,
             fallbackName: fallbackOwner ? taskPersonLabel(fallbackOwner) : null,
             options: await listPeople(db, businessContext)
         },
@@ -375,6 +412,7 @@ async function settingsView(db, { businessContext, ip }) {
             directorUserId: settings.director_user_id, directorAfterMinutes: settings.director_after_minutes,
             copyUserId: settings.copy_user_id, chatChannelId: settings.chat_channel_id, channels: await listChatChannels(db)
         },
+        repairChannelId: settings.repair_channel_id,
         history: history.map(row => ({
             action: row.action, details: row.details, at: row.created_at,
             by: row.user_id ? taskPersonLabel({ id: row.user_id, name: row.name, username: row.username }) : null
@@ -408,6 +446,6 @@ async function roundMarks(db, { taskId, user, scope }) {
 }
 
 module.exports = {
-    archiveRule, archiveZone, audit, normalizeRule, qrSheets, rememberNetwork, rotateCode, roundMarks, savePeople, savePresence,
-    saveReminders, saveRule, saveZone, settingsView
+    archiveRule, archiveZone, audit, createRepairChannel, normalizeRule, qrSheets, rememberNetwork, rotateCode, roundMarks, savePeople, savePresence,
+    saveReminders, saveRepairChannel, saveRule, saveZone, settingsView
 };

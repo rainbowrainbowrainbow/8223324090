@@ -211,7 +211,7 @@ test('channel IDs and archived channels fail closed for messages, mentions and i
 test('note and archive events reach current members only', async t => {
     const f = fixture(t);
     const can = event => f.canReceiveEvent(f.user, event, { channelId: 4 });
-    const all = async () => [await can('chat:note'), await can('chat:channel-restored'), await can('chat:channel-archived'), await can('chat:message')];
+    const all = async () => [await can('chat:note') && await can('chat:repair'), await can('chat:channel-restored'), await can('chat:channel-archived'), await can('chat:message')];
     assert.deepEqual(await all(), [true, true, false, true]);
     f.state.channels[0].is_archived = true;
     assert.deepEqual(await all(), [false, false, true, false], 'an archived channel announces only its own archiving');

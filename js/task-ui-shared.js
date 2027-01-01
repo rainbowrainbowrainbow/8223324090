@@ -477,6 +477,55 @@
         return [...new Set(task.viewerRoles || task.viewer_roles || [])].map(role => labels[role]).filter(Boolean).join(' · ');
     }
 
+    const isRepairTask = task => task?.category === 'repair' || task?.source_type === 'checklist_repair';
+    const REPAIR_ORIGINS = { checklist: 'з чек-листа', chat: 'з чату', manual: 'вручну' };
+
+    // «Кухня · відкрита 3 дн. · з чек-листа»; empty for tasks that are not repairs.
+    function repairFacts(task) {
+        if (!isRepairTask(task)) return '';
+        const source = String(task.source_type || '');
+        const origin = task.origin || (source === 'checklist_repair' ? 'checklist' : source.startsWith('chat') ? 'chat' : 'manual');
+        const days = Number(task.days ?? task.open_days);
+        const closed = ['done', 'archived', 'cancelled'].includes(task.status);
+        return [task.zone || task.repairZoneName || task.repair_zone_name || 'Зону не вказано',
+            Number.isFinite(days) && !closed ? (days ? `відкрита ${days} дн.` : 'відкрита сьогодні') : '',
+            REPAIR_ORIGINS[origin]].filter(Boolean).join(' · ');
+    }
+
+    // A postponed or cancelled repair stays visible with its reason, so the reason is asked first.
+    // Returns '' for other tasks, null when the person changed their mind.
+    async function askRepairHoldReason(task, message, container) {
+        if (!isRepairTask(task) || typeof global.promptModal !== 'function') return '';
+        for (;;) {
+            const reason = await global.promptModal(message, { container, placeholder: 'Причина', okText: 'Продовжити', cancelText: 'Назад' });
+            if (reason === null || reason === undefined) return null;
+            if (String(reason).trim()) return String(reason).trim();
+            global.showNotification?.('Напишіть причину: її буде видно в переліку ремонтів.', 'error');
+        }
+    }
+
+    // Shows the zone list only for the repair category; loads zones once, on first need.
+    function bindRepairZoneField({ category, zone, loadZones }) {
+        let loading = null;
+        const wrapper = zone.closest('[data-repair-zone]') || zone;
+        const sync = () => {
+            const active = category.value === 'repair';
+            wrapper.hidden = !active;
+            zone.disabled = !active;
+            if (!active || loading) return;
+            loading = loadZones().then(result => {
+                const known = new Set([...zone.options].map(option => option.value));
+                (result?.zones || []).filter(item => !known.has(String(item.id)))
+                    .forEach(item => zone.add(new Option(item.name, item.id)));
+            }).catch(() => {
+                loading = null;
+                global.showNotification?.('Не вдалося завантажити зони. Задачу можна зберегти без зони.', 'error');
+            });
+        };
+        category.addEventListener('change', sync);
+        sync();
+    }
+
     const SUBCATEGORY_RAILS = {
         orders: [
             { id: 'all', label: 'Всі замовлення' },
@@ -588,6 +637,10 @@
         privateTaskHandoffFromResult,
         executePrivateTaskHandoff,
         applyPriorityClasses,
-        TaskMutationSync
+        TaskMutationSync,
+        isRepairTask,
+        repairFacts,
+        askRepairHoldReason,
+        bindRepairZoneField
     });
 })(window);

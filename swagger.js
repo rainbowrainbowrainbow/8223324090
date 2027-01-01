@@ -321,7 +321,7 @@ const swaggerSpec = {
           type: { type: 'string', enum: ['manual', 'recurring', 'afisha', 'auto_complete'] },
           template_id: { type: 'integer', nullable: true },
           afisha_id: { type: 'integer', nullable: true },
-          category: { type: 'string', enum: ['event', 'purchase', 'admin', 'trampoline', 'personal', 'improvement'] },
+          category: { type: 'string', enum: ['event', 'purchase', 'admin', 'trampoline', 'personal', 'improvement', 'repair'] },
           completed_at: { type: 'string', format: 'date-time', nullable: true },
           created_at: { type: 'string', format: 'date-time' },
           updated_at: { type: 'string', format: 'date-time', nullable: true }
@@ -1505,7 +1505,7 @@ const swaggerSpec = {
           { name: 'assigned_to', in: 'query', schema: { type: 'string' } },
           { name: 'afisha_id', in: 'query', schema: { type: 'integer' } },
           { name: 'type', in: 'query', schema: { type: 'string' } },
-          { name: 'category', in: 'query', description: 'Task category. The legacy personal value applies the personal task class filter.', schema: { type: 'string', enum: ['event', 'purchase', 'orders', 'admin', 'trampoline', 'improvement', 'checklist', 'operational', 'maintenance', 'personal'] } },
+          { name: 'category', in: 'query', description: 'Task category. The legacy personal value applies the personal task class filter.', schema: { type: 'string', enum: ['event', 'purchase', 'orders', 'admin', 'trampoline', 'improvement', 'repair', 'checklist', 'operational', 'maintenance', 'personal'] } },
           { name: 'task_class', in: 'query', description: 'Task class based on the saved mode.', schema: { type: 'string', enum: ['work', 'personal'] } }
         ],
         responses: {

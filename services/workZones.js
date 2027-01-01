@@ -3,7 +3,7 @@
 const { businessRecipientSql } = require('./businessUserAccess');
 const { listOnShift } = require('./locationRoundShift');
 const { STAFF_SCHEDULE_SUBGROUPS, staffProfessionCategoryRule } = require('./staffDisplayGroups');
-const { checklistError } = require('./taskChecklists');
+const { checklistError, isGameArea, parkRepairOwner } = require('./taskChecklists');
 const { taskPersonLabel } = require('./taskExecution');
 
 const ZONE_GROUPS = Object.values(STAFF_SCHEDULE_SUBGROUPS).flat().map(({ key, label }) => ({ key, name: label }));
@@ -14,6 +14,17 @@ async function loadZones(db, businessContext) {
     return (await db.query(
         `SELECT * FROM work_zones WHERE business_context = $1 AND archived_at IS NULL ORDER BY sort_order, id`, [businessContext]
     )).rows;
+}
+
+// The item's own zone decides. The title is only read for old checklists that were created before zones existed.
+async function zoneOfItem(db, item, businessContext) {
+    const { rows } = await db.query(
+        `SELECT zone.* FROM work_zones zone
+         WHERE zone.business_context = $1
+           AND CASE WHEN $2::int IS NULL THEN $3::boolean AND zone.code = 'games' ELSE zone.id = $2 END`,
+        [businessContext, item.zone_id || null, isGameArea(item.title)]
+    );
+    return rows[0] || null;
 }
 
 async function listAccounts(db, businessContext, ids) {
@@ -42,10 +53,15 @@ async function listGroupMembers(db, businessContext, groupKeys) {
 
 // Who may get a task about this item: the responsible person, the deputy or any member of the zone's groups.
 // A group never has a default person, the reporter picks one.
-async function zoneResponsible(db, { item, businessContext, now = new Date() }) {
-    const { rows: [zone] } = await db.query(
-        'SELECT * FROM work_zones WHERE business_context = $1 AND id = $2', [businessContext, item.zone_id || null]);
-    if (!zone) return { zone: null, people: [], defaultOwnerId: null };
+async function zoneResponsible(db, { task, item, user, businessScope, businessContext, now = new Date() }) {
+    const none = { zone: null, people: [], defaultOwnerId: null };
+    // A round passes only the item: it has already checked its own task.
+    if (task && (task.task_mode !== 'work' || task.visibility !== 'team')) return none;
+    const zone = await zoneOfItem(db, item, businessContext);
+    if (!zone) {
+        const owner = user && isGameArea(item.title) ? await parkRepairOwner(db, user, businessScope) : null;
+        return owner ? { ...none, people: [{ ...owner, zone: true }], defaultOwnerId: owner.id } : none;
+    }
     const groups = zone.group_keys || [];
     const shift = await listOnShift(db, businessContext, kyivDate(now), groups.length ? groups : null);
     const onShift = new Set(shift.users.map(person => person.id));
@@ -66,9 +82,15 @@ async function zoneResponsible(db, { item, businessContext, now = new Date() }) 
     return { zone: { id: zone.id, name: zone.name, group: groups.length > 0, assigned: list.length > 0 }, people: list, defaultOwnerId };
 }
 
+// Returns the person only when this item's zone allows the assignment.
+async function zoneAssignee(db, context, userId) {
+    const { people } = await zoneResponsible(db, context);
+    return people.find(person => person.id === Number(userId)) || null;
+}
+
 async function assertZones(db, businessContext, ids) {
     const known = new Set((await loadZones(db, businessContext)).map(zone => zone.id));
     if (ids.some(id => id !== null && !known.has(id))) throw checklistError('Зону не знайдено. Онови сторінку.', 404, 'WORK_ZONE_NOT_FOUND');
 }
 
-module.exports = { ZONE_GROUPS, assertZones, loadZones, zoneResponsible };
+module.exports = { ZONE_GROUPS, assertZones, loadZones, zoneAssignee, zoneResponsible };

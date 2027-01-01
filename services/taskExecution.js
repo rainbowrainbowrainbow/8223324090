@@ -456,10 +456,10 @@ async function cancelTask(taskId, actor, options = {}) {
             throw Object.assign(new Error('Скасувати можна лише відкриту задачу'), { code: 'TASK_NOT_ACTIVE', statusCode: 409 });
         }
         const { rows: [updated] } = await query.query(`UPDATE tasks SET status = 'cancelled',
-            workflow_state = 'archived', schedule_status = 'cancelled', updated_at = NOW(),
+            workflow_state = 'archived', schedule_status = 'cancelled', hold_reason = $3, updated_at = NOW(),
             version = COALESCE(version, 1) + 1
             WHERE id = $1 AND ($2::timestamptz IS NULL OR clock_timestamp() < $2::timestamptz)
-            RETURNING id, status, version`, [task.id, undo?.until ?? null]);
+            RETURNING id, status, version`, [task.id, undo?.until ?? null, options.reason || null]);
         if (!updated) {
             throw Object.assign(new Error('30 секунд на швидке скасування минули'), { code: 'TELEGRAM_UNDO_EXPIRED', statusCode: 410 });
         }
@@ -468,7 +468,8 @@ async function cancelTask(taskId, actor, options = {}) {
             WHERE task_id = $1 AND ended_at IS NULL`, [task.id]);
         const historyEvent = await logTaskActionEvent({ taskId: task.id, actor,
             actionType: TASK_ACTION_TYPES.CANCELLED, sourceSurface: sourceSurface(options.sourceSurface),
-            oldValue: { status: task.status }, newValue: { status: updated.status } }, { pool: query });
+            oldValue: { status: task.status }, newValue: { status: updated.status },
+            ...(options.reason && { meta: { reason: options.reason } }) }, { pool: query });
         return { ...updated, historyEvent };
     });
 }

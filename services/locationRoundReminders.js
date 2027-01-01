@@ -110,7 +110,7 @@ async function runLocationRoundReminders(db, { now = new Date(), deliverers = {}
             });
         }
         if (now < day.opensAt) continue;
-        // Nobody is pushed about a postponed repair.
+        // Nobody is pushed about a repair while it is postponed.
         const openSql = `repair.status <> ALL($2::text[]) AND (repair.snoozed_until IS NULL OR repair.snoozed_until <= NOW() AT TIME ZONE 'UTC')`;
         const { rows: repairs } = await db.query(
             `SELECT DISTINCT repair.id, repair.title, repair.owner_user_id

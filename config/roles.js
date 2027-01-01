@@ -11,11 +11,11 @@
 // day_timeline (D-38) and afisha_today (D-39): admin, animator, marketer, leaders and managers (П-6, П-7).
 const DEFAULT_WIDGETS = {
     // Executive — full overview
-    creator:        ['personal_tasker', 'quick_stats', 'my_focus', 'funnel', 'director_pnl', 'staff_today', 'event_risk_summary', 'team_tasks', 'task_health', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'leads_new', 'catalogs', 'weather', 'currency'],
-    director:       ['director_pnl', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'leads_new', 'weather', 'currency'],
-    vice_director:  ['operations', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'weather'],
+    creator:        ['personal_tasker', 'quick_stats', 'my_focus', 'funnel', 'director_pnl', 'staff_today', 'event_risk_summary', 'team_tasks', 'repairs_open', 'task_health', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'leads_new', 'catalogs', 'weather', 'currency'],
+    director:       ['director_pnl', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'repairs_open', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'leads_new', 'weather', 'currency'],
+    vice_director:  ['operations', 'my_focus', 'funnel', 'quick_stats', 'staff_today', 'event_risk_summary', 'team_tasks', 'repairs_open', 'exceptions', 'team_online', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'weather'],
     // Management
-    senior_manager: ['quick_stats', 'my_focus', 'funnel', 'staff_today', 'event_risk_summary', 'team_tasks', 'exceptions', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'team_online', 'leads_new', 'weather'],
+    senior_manager: ['quick_stats', 'my_focus', 'funnel', 'staff_today', 'event_risk_summary', 'team_tasks', 'repairs_open', 'exceptions', 'nearest_event', 'day_timeline', 'afisha_today', 'bookings_today', 'team_online', 'leads_new', 'weather'],
     manager:        ['staff_today', 'event_risk_summary', 'exceptions', 'my_focus', 'funnel', 'tasks', 'nearest_event', 'day_timeline', 'bookings_today', 'my_schedule', 'leads_new', 'weather'],
     // Specialists
     accountant:     ['finance_today', 'tasks', 'quick_stats', 'currency', 'weather'],

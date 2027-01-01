@@ -88,6 +88,8 @@ router.use((req, res, next) => {
     next();
 });
 
+router.use(require('./chat-repairs'));
+
 // Browser fetches use the existing API bearer/refresh path; no token in URLs or new cookie/session.
 const privateUploads = require('express').Router();
 privateUploads.use(requireParkChatUpload(require('../db').pool, log));

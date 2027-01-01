@@ -22,6 +22,13 @@ const NESTED_API_ROUTE_MOUNTS = [
         reason: 'The birthday call queue inherits sign-in and the customers page capability; the switch also needs settings.advanced.manage.'
     },
     {
+        mount: '/api/chat',
+        routeFile: 'routes/chat-repairs.js',
+        parentRouteFile: 'routes/chat.js',
+        owner: 'chat-repairs',
+        reason: 'The repair of a chat message inherits the authenticated chat access and checks channel membership and the task capability.'
+    },
+    {
         mount: '/api/afisha/announcements',
         routeFile: 'routes/afisha-announcements.js',
         parentRouteFile: 'routes/afisha.js',

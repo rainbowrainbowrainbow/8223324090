@@ -5,7 +5,10 @@ const { randomBytes } = require('node:crypto');
 const { createTask } = require('../../services/taskEngine');
 const { closeRoundItem, followRepair, roundView, runLocationRounds, scanLocation } = require('../../services/locationRounds');
 const rules = require('../../services/locationRoundRules');
-const { loadZones, zoneResponsible } = require('../../services/workZones');
+const chatRepairs = require('../../services/chatRepairs');
+const { REPAIR_COLUMNS } = require('../../services/repairs');
+const { loadParkWorkParticipants } = require('../../services/parkWorkModuleAccess');
+const { loadZones, zoneAssignee, zoneResponsible } = require('../../services/workZones');
 const { runLocationRoundReminders } = require('../../services/locationRoundReminders');
 const { explainRound, roundJournal } = require('../../services/locationRoundJournal');
 const { companyDay, loadCompanyWorkingHours } = require('../../services/companyWorkingHours');
@@ -62,6 +65,87 @@ async function runLocationRoundScenario(pool) {
         [ruleId, date])).rows[0];
     const rejects = (promise, code) => assert.rejects(promise, error => error.code === code || assert.fail(`${error.code}: ${error.message}`));
 
+    // One message, two people at the same moment, one repair that the whole channel sees.
+    const chatRepairsScenario = async () => {
+        // The chat works only inside a business with memberships; an empty test database gets one for this part.
+        const { rows: [found] } = await pool.query('SELECT 1 FROM businesses WHERE context_key = $1', [businessContext]);
+        if (found) return oneRepairPerMessage();
+        const { rows: [organization] } = await pool.query("INSERT INTO organizations (slug, name) VALUES ($1, 'QA') RETURNING id", [`qa-${suffix}`]);
+        try {
+            await pool.query(
+                `INSERT INTO businesses (organization_id, context_key, label, short_label, access_mode, modules)
+                 VALUES ($1, $2, 'QA', 'QA', 'membership', '["dashboard","tasks","chat","settings"]'::jsonb)`, [organization.id, businessContext]);
+            await oneRepairPerMessage();
+        } finally {
+            for (const table of ['business_memberships', 'organization_memberships', 'businesses']) {
+                await pool.query(`DELETE FROM ${table} WHERE organization_id = $1`, [organization.id]);
+            }
+            await pool.query('DELETE FROM organizations WHERE id = $1', [organization.id]);
+        }
+    };
+    const oneRepairPerMessage = async () => {
+        await join(master);
+        // The chat needs the person as the request sees them, with their memberships.
+        const chatter = async label => {
+            const made = await person(label);
+            return { ...made, ...(await loadParkWorkParticipants(pool, 'chat', [made.id])).get(made.id) };
+        };
+        const [first, second, reader] = [await chatter('chat-a'), await chatter('chat-b'), await chatter('chat-c')];
+        const channel = (await pool.query(
+            "INSERT INTO chat_channels (slug, name, description, is_default, type) VALUES ($1, $1, '', false, 'general') RETURNING id", [`qa-repairs-${suffix}`])).rows[0];
+        for (const member of [first, second, reader]) {
+            await pool.query('INSERT INTO chat_channel_members (channel_id, user_id) VALUES ($1, $2)', [channel.id, member.id]);
+        }
+        const say = async text => (await pool.query(
+            `INSERT INTO chat_messages (channel_id, user_id, content, seq)
+             VALUES ($1, $2, $3, (SELECT COALESCE(MAX(seq), 0) + 1 FROM chat_messages WHERE channel_id = $1)) RETURNING id`, [channel.id, first.id, text])).rows[0].id;
+        const messageId = await say('Не працює кавомашина');
+        const cards = user => chatRepairs.channelRepairs(pool, { channelId: channel.id, messageIds: String(messageId), user });
+        const message = await chatRepairs.readableMessage(pool, first, messageId);
+        const create = (user, body) => chatRepairs.createMessageRepair(pool, createTask, { message, user, body });
+        assert.equal((await cards(reader)).isRepairChannel, false);
+        // The whole team sees the task, so a message of an ordinary chat never becomes one.
+        const aside = await chatRepairs.readableMessage(pool, first, await say('Приватні слова зі звичайного чату'));
+        await rejects(chatRepairs.createMessageRepair(pool, createTask, { message: aside, user: first, body: { title: 'Лампа' } }), 'REPAIR_CHANNEL_REQUIRED');
+        await rejects(chatRepairs.repairDraft(pool, { message: aside, user: first }), 'REPAIR_CHANNEL_REQUIRED');
+        const descriptionOf = async id => (await pool.query('SELECT description FROM tasks WHERE id = $1', [id])).rows[0].description;
+        await rules.saveRepairChannel(pool, { body: { channelId: channel.id }, user: first, businessContext });
+        assert.deepEqual(await cards(reader), { isRepairChannel: true, canCreate: true, repairs: [] });
+        // A person may be chosen freely only within the usual task rules; the zone adds its own people.
+        await rejects(create(first, { title: 'Кавомашина', ownerUserId: master.id }), 'REPAIR_OWNER_INVALID');
+        await pool.query('INSERT INTO chat_mentions (message_id, user_id) VALUES ($1, $2)', [messageId, master.id]);
+        const { draft } = await chatRepairs.repairDraft(pool, { message, user: first });
+        assert.deepEqual([draft.title, draft.ownerUserId, draft.repairZoneId, draft.unavailable], ['Не працює кавомашина', master.id, tech.id, []]);
+        const made = await Promise.all([
+            create(first, { title: 'Кавомашина', ownerUserId: master.id, repairZoneId: tech.id, deadline: `${year}-03-02T15:00` }), create(second, { title: 'Кавомашина в барі', ownerUserId: master.id, repairZoneId: tech.id })]);
+        assert.deepEqual(made.map(result => result.created).sort(), [false, true]);
+        assert.equal(made[0].repair.taskId, made[1].repair.taskId);
+        const saved = (await pool.query("SELECT id, category, visibility FROM tasks WHERE source_type = 'chat_message' AND source_id::text = $1", [String(messageId)])).rows;
+        assert.deepEqual(saved, [{ id: made[0].repair.taskId, category: 'repair', visibility: 'team' }]);
+        assert.match(await descriptionOf(saved[0].id), /Не працює кавомашина/);
+        const [shared] = (await cards(reader)).repairs;
+        assert.deepEqual([shared.state, shared.owner, shared.canOpen], ['new', master.name, false]);
+        await pool.query("UPDATE tasks SET status = 'done' WHERE id = $1", [saved[0].id]);
+        assert.equal((await cards(reader)).repairs[0].state, 'done');
+        const linked = async () => (await pool.query(`SELECT ${REPAIR_COLUMNS} FROM tasks t WHERE t.id = $1`, [saved[0].id])).rows[0];
+        assert.equal((await linked()).chat_channel_id, channel.id);
+        for (const [until, onHold] of [["'1 day'", true], ["'-1 day'", false]]) {
+            await pool.query(`UPDATE tasks SET snoozed_until = NOW() AT TIME ZONE 'UTC' + INTERVAL ${until} WHERE id = $1`, [saved[0].id]);
+            assert.equal((await linked()).repair_on_hold, onHold);
+        }
+        assert.equal((await create(reader, { title: 'Ще раз' })).created, false);
+        await pool.query("UPDATE tasks SET status = 'cancelled' WHERE id = $1", [saved[0].id]);
+        const again = await create(second, { title: 'Кавомашина знову', ownerUserId: second.id, deadline: `${year}-03-02T15:00` });
+        assert.equal(again.created, true);
+        assert.equal(new Date(again.repair.deadline).toISOString(), `${year}-03-02T13:00:00.000Z`);
+        // An outsider gets nothing, and a deleted message can no longer become a repair.
+        assert.equal(await chatRepairs.readableMessage(pool, await chatter('chat-d'), messageId), null);
+        await pool.query('UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1', [messageId]);
+        assert.equal(await chatRepairs.readableMessage(pool, first, messageId), null);
+        assert.deepEqual((await cards(reader)).repairs, []);
+        await rejects(rules.saveRepairChannel(pool, { body: { channelId: 2147483000 }, user: first, businessContext }), 'TASK_CHECKLIST_INVALID');
+    };
+
     // 9 March is a Monday and 10 March a Tuesday. Reports go to a fake inbox, never to real people.
     const repairReportsScenario = async () => {
         const [first, second] = [await person('report-a'), await person('report-b')];
@@ -87,8 +171,8 @@ async function runLocationRoundScenario(pool) {
 
         const mark = `Звітний ремонт ${suffix}`;
         const repair = async (title, extra = {}) => (await pool.query(
-            `INSERT INTO tasks (title, source_type, task_type, status, business_context, owner_user_id, created_by, completed_at, deadline)
-             VALUES ($1, 'checklist_repair', 'human', $2, $3, $4, 'qa', $5, $6) RETURNING id`,
+            `INSERT INTO tasks (title, category, task_type, status, business_context, owner_user_id, created_by, completed_at, deadline)
+             VALUES ($1, 'repair', 'human', $2, $3, $4, 'qa', $5, $6) RETURNING id`,
             [title, extra.status || 'todo', businessContext, olia.id, extra.completedAt || null, extra.dueAt || null])).rows[0].id;
         const utc = date => date.toISOString().slice(0, 19);
         await repair(`${mark} відкритий`);
@@ -229,7 +313,7 @@ async function runLocationRoundScenario(pool) {
 
         // The zone of the item decides who may get the task; the title "Батутна зона" does not.
         const subtasks = (await pool.query('SELECT id, title, zone_id FROM task_subtasks WHERE task_id = $1 ORDER BY sort_order', [first.task_id])).rows;
-        const about = (item, now = at(day(2), '09:10')) => ({ item, businessContext, now });
+        const about = (item, now = at(day(2), '09:10')) => ({ task, item, user: ira, businessScope: scope, businessContext, now });
         const responsible = async (item, now) => {
             const found = await zoneResponsible(pool, about(item, now));
             return { ...found, ids: found.people.map(one => one.id) };
@@ -249,8 +333,12 @@ async function runLocationRoundScenario(pool) {
         assert.equal(byGroup.defaultOwnerId, null);
         assert.deepEqual([byGroup.ids[0], byGroup.people[0].onShift], [cleaner.id, true]);
         assert.ok(byGroup.ids.includes(resting.id));
+        assert.ok(await zoneAssignee(pool, about(subtasks[1]), resting.id));
+        assert.equal(await zoneAssignee(pool, about(subtasks[1]), master.id), null);
+        assert.equal(await zoneAssignee(pool, about(subtasks[0]), cleaner.id), null);
         const unassigned = await responsible(subtasks[2]);
         assert.deepEqual([unassigned.ids, unassigned.zone.assigned], [[], false]);
+        assert.deepEqual((await zoneResponsible(pool, { ...about(subtasks[1]), task: { ...task, visibility: 'private' } })).people, []);
         await rejects(rules.archiveZone(pool, { zoneId: clean.id, user: reserve, businessContext }), 'WORK_ZONE_IN_USE');
 
         // The administrators of the round see the reported task, remind its executor and confirm the result.
@@ -406,6 +494,7 @@ async function runLocationRoundScenario(pool) {
         await explainRound(pool, { taskId: late.task_id, body: { explanation: 'Не було світла' }, user: director, businessContext });
         assert.equal((await journal(ira)).find(round => round.date === nightly).explanation, 'Не було світла');
         await repairReportsScenario();
+        await chatRepairsScenario();
         assert.deepEqual(errors, []);
     } finally {
         await pool.query('DELETE FROM repair_report_settings WHERE business_context = $1', [businessContext]);

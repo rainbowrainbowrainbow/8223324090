@@ -133,6 +133,14 @@ router.put('/settings/reminders', manage, write(async (req, context) => {
     await rules.saveReminders(pool, { ...context, body: req.body });
     return savedSettings(context);
 }));
+router.put('/settings/repair-channel', manage, write(async (req, context) => {
+    await rules.saveRepairChannel(pool, { ...context, body: req.body });
+    return savedSettings(context);
+}));
+router.post('/settings/repair-channel', manage, write(async (req, context) => {
+    await rules.createRepairChannel(pool, context);
+    return savedSettings(context);
+}));
 router.put('/settings/repair-reports/:kind', manage, write(async (req, context) => {
     await saveReport(pool, { ...context, kind: req.params.kind, body: req.body });
     return savedSettings(context);

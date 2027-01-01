@@ -156,7 +156,8 @@ function loadScheduler() {
         canViewBooking: () => true
     });
     installMock('../services/taskTaxonomy', {
-        createChecklistSubtasks: async (pool, taskId, key) => state.checklistSubtasks.push({ taskId, key })
+        createChecklistSubtasks: async (pool, taskId, key) => state.checklistSubtasks.push({ taskId, key }),
+        taskIsRepairSql: () => 'FALSE'
     });
     installMock('../services/taskScheduling', {
         processMissedSlots: async () => ({ processedCount: 0 })

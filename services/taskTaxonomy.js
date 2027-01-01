@@ -19,6 +19,7 @@ const TASK_CATEGORY_TREE = {
     trampoline: { label: 'Батути', color: '#7B1FA2' },
     personal: { label: 'Особисті', color: '#455A64' },
     improvement: { label: 'Покращення', color: '#0891B2' },
+    repair: { label: 'Ремонт', color: '#B45309' },
     checklist: {
         label: 'Чек-листи',
         color: '#C026D3',
@@ -34,7 +35,7 @@ const TASK_CATEGORY_TREE = {
     maintenance: { label: 'Технічні', color: '#64748B' }
 };
 
-const TOP_LEVEL_ORDER = ['event', 'purchase', 'orders', 'admin', 'trampoline', 'improvement', 'checklist'];
+const TOP_LEVEL_ORDER = ['event', 'purchase', 'orders', 'admin', 'trampoline', 'improvement', 'repair', 'checklist'];
 const LEGACY_TASK_CATEGORIES = ['personal', 'operational', 'maintenance'];
 const VALID_TASK_CATEGORIES = [...TOP_LEVEL_ORDER, ...LEGACY_TASK_CATEGORIES];
 
@@ -163,7 +164,30 @@ function getOperationTaskTemplate(key) {
     return Object.hasOwn(OPERATION_TASK_TEMPLATES, key) ? OPERATION_TASK_TEMPLATES[key] : null;
 }
 
+// Faults reported from a checklist before the «Ремонт» type existed keep their stored
+// category, so a repair is recognised by the category or by its source.
+function isRepairTask(row = {}) {
+    return row.category === 'repair' || row.source_type === 'checklist_repair';
+}
+
+function taskIsRepairSql(alias = 't') {
+    return `(COALESCE(${alias}.category, '') = 'repair' OR COALESCE(${alias}.source_type, '') = 'checklist_repair')`;
+}
+
+function pushTaskCategoryFilter(conditions, params, category, alias = 't') {
+    if (category === 'repair') {
+        conditions.push(taskIsRepairSql(alias));
+        return;
+    }
+    params.push(category);
+    conditions.push(`${alias}.category = $${params.length}`);
+    if (category === 'admin') conditions.push(`NOT ${taskIsRepairSql(alias)}`);
+}
+
 module.exports = {
+    isRepairTask,
+    taskIsRepairSql,
+    pushTaskCategoryFilter,
     TASK_CATEGORY_TREE,
     TOP_LEVEL_ORDER,
     VALID_TASK_CATEGORIES,

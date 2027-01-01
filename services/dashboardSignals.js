@@ -69,6 +69,7 @@ const DASHBOARD_WIDGET_REGISTRY = Object.freeze([
     { type: 'my_focus', icon: '🎯', title: 'Мій фокус', defaultSize: 'wide' },
     { type: 'tasks', icon: '📋', title: 'Мої задачі', defaultSize: 'standard' },
     { type: 'team_tasks', icon: '📝', title: 'Задачі команди', defaultSize: 'standard' },
+    { type: 'repairs_open', icon: '🔧', title: 'Відкриті ремонти', defaultSize: 'standard' },
     { type: 'nearest_event', icon: '🎬', title: 'Найближча подія', defaultSize: 'standard' },
     { type: 'bookings_today', icon: '📅', title: 'Бронювання сьогодні', defaultSize: 'standard' },
     // D-38 / D-39: read existing APIs as is (js/dashboard-widgets/day.js, afisha.js).

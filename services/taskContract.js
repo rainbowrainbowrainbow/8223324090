@@ -24,6 +24,7 @@ const {
 } = require('./taskExecution');
 const { deriveTaskIntelligence } = require('./taskIntelligence');
 const { bookingTaskDeadline } = require('./taskDetailContract');
+const { isRepairTask } = require('./taskTaxonomy');
 const {
     buildPostponementExplanation,
     normalizePostponementCount,
@@ -127,6 +128,14 @@ function normalizeTaskPayload(row = {}, options = {}) {
         creatorLabel: row.created_by || row.creator_name || row.creator_username || null,
         expectedResult: row.expected_result || row.expectedResult || null,
         effortMinutes: row.effort_minutes || null,
+        ...(isRepairTask(row) && {
+            category: 'repair',
+            repairZoneId: row.repair_zone_id || null,
+            repairZoneName: row.repair_zone_name || null,
+            chatChannelId: row.chat_channel_id || null,
+            // A reason outlives its postponement in the row; it is shown only while it still applies.
+            holdReason: row.repair_on_hold === false ? null : row.hold_reason || null
+        }),
         subcategory: row.subcategory || null,
         checklistTemplateKey: row.checklist_template_key || null,
         sourceEntityType: row.source_entity_type || null,

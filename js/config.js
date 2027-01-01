@@ -271,8 +271,17 @@ function normalizePriceAmount(amount) {
     return Number.isFinite(value) ? Math.round(value * 100) / 100 : 0;
 }
 
+// The server leaves a sum out for a person without the right to see it. That is not a zero, so the screen says it in a word.
+function hiddenSumLabel(amount) {
+    if (amount !== undefined || typeof canAccess !== 'function') return '';
+    if (typeof getPermissionLifecycle === 'function' && getPermissionLifecycle()?.status !== 'ready') return '';
+    return canAccess('view_revenue') ? '' : 'приховано';
+}
+
 // Whole hryvnias stay short, a sum with kopecks always shows both digits: 4 320 ₴, 90,90 ₴.
 function formatPrice(amount) {
+    const hidden = hiddenSumLabel(amount);
+    if (hidden) return hidden;
     const value = normalizePriceAmount(amount);
     const digits = Number.isInteger(value) ? 0 : 2;
     return `${new Intl.NumberFormat('uk-UA', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)} ₴`;

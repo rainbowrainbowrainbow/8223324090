@@ -126,6 +126,11 @@ function bookingPinataField(booking = {}, camelKey, snakeKey) {
     return null;
 }
 
+function pinataServiceSumHidden(booking = {}) {
+    return bookingPinataField(booking, 'pinataMode', 'pinata_mode') === 'client' && booking.price === undefined
+        && booking.clientPinataServicePrice === undefined && booking.client_pinata_service_price === undefined;
+}
+
 function bookingPinataNumberValue(booking = {}) {
     return bookingPinataNumbersHelper()?.valueFromBooking?.(booking) || '';
 }
@@ -506,7 +511,7 @@ function syncPinataModeFields(mode = getPinataModeValue()) {
         if (pinataNumber) pinataNumber.value = '';
         if (pinataFillerNumber) pinataFillerNumber.value = '';
     }
-    if (mode === 'client' && servicePrice && !servicePrice.value) {
+    if (mode === 'client' && servicePrice && !servicePrice.value && !servicePrice.disabled) {
         servicePrice.value = String(getClientPinataDefaultPrice());
     }
     if (mode !== 'client') {
@@ -536,6 +541,7 @@ function resetPinataModeFields() {
     }
     const servicePrice = document.getElementById('clientPinataServicePrice');
     if (servicePrice) servicePrice.value = '';
+    closeHiddenSumField(servicePrice, false);
     const serviceNote = document.getElementById('clientPinataServiceNote');
     if (serviceNote) serviceNote.value = '';
     document.getElementById('pinataModeSection')?.classList.add('hidden');
@@ -1941,6 +1947,11 @@ function roomReservationDraft() {
     };
 }
 
+/** A saved rental whose price the server left out for this person, until somebody types one. */
+function bookingRentalHiddenSum() {
+    return BookingDrawerState.rentalPriceHidden && roomReservationDraft()?.price === null ? hiddenSumLabel(undefined) : '';
+}
+
 function renderBookingRoomMode() {
     const mode = bookingRoomMode();
     const options = document.getElementById('bookingRoomOptions');
@@ -1959,7 +1970,8 @@ function renderBookingRoomMode() {
         reserve: document.getElementById('bookingRoomMode').disabled
             ? 'На цю дату немає доступних ведучих у графіку. Можна зарезервувати кімнату. За 7 днів нагадаємо призначити ведучого. Резерв буде в «Кімнатах».'
             : 'Кімната буде зайнята. За 7 днів нагадаємо автору призначити ведучого. Для підтвердження виберіть «Свято», програму й ведучого.',
-        rental: 'Укажіть ціну за весь час оренди. Для безоплатної оренди потрібні підтвердження й причина.',
+        rental: BookingDrawerState.rentalPriceHidden ? 'Ціна оренди збережена й не зміниться.'
+            : 'Укажіть ціну за весь час оренди. Для безоплатної оренди потрібні підтвердження й причина.',
         event: 'Оберіть програму й ведучого. Якщо графіка ще немає, зарезервуйте кімнату попередньо.',
         kitchen: 'Оформіть меню та квитки для гостей.'
     })[mode] || '';
@@ -1971,6 +1983,14 @@ function renderBookingRoomMode() {
         schedule.textContent = 'Відкрити графік';
         hint.append(' ', schedule);
     }
+}
+
+// The server did not send a saved sum to this person. Its field waits empty and closed, and a save keeps the sum.
+function closeHiddenSumField(input, hidden) {
+    if (!input) return;
+    input.disabled = hidden;
+    input.placeholder = hidden ? 'приховано' : '';
+    if (hidden) input.value = '';
 }
 
 function initializeBookingRoomMode(options) {
@@ -1988,6 +2008,8 @@ function initializeBookingRoomMode(options) {
     BookingDrawerState.roomMode = enabled ? mode.value : '';
     document.getElementById('bookingRoomDuration').value = saved?.duration || 60;
     document.getElementById('bookingRentalPrice').value = saved?.price ?? '';
+    BookingDrawerState.rentalPriceHidden = saved?.kind === 'rental' && saved.price === undefined && options.sumsHidden === true;
+    closeHiddenSumField(document.getElementById('bookingRentalPrice'), BookingDrawerState.rentalPriceHidden);
     document.getElementById('bookingRentalReason').value = saved?.zeroReason || '';
     document.getElementById('bookingRentalFree').checked = saved?.zeroConfirmed === true;
     document.getElementById('bookingPrimaryAnimatorSelect').value = '';
@@ -2814,7 +2836,7 @@ function getSmartBookingValidationState() {
             addBookingValidationIssue(state, 'room_duration', 'Тривалість має бути кратною 15 хвилинам.', ['bookingRoomDuration']);
         }
         if (reservation.kind === 'rental') {
-            if (!Number.isSafeInteger(reservation.price) || reservation.price < 0 || reservation.price > 9999999) {
+            if (!BookingDrawerState.rentalPriceHidden && (!Number.isSafeInteger(reservation.price) || reservation.price < 0 || reservation.price > 9999999)) {
                 addBookingValidationIssue(state, 'rental_price', 'Вкажіть ціну оренди в гривнях.', ['bookingRentalPrice']);
             }
             if (reservation.price === 0 && (!reservation.zeroConfirmed || !reservation.zeroReason)) {
@@ -2888,6 +2910,11 @@ function getSmartBookingValidationState() {
         selectedActivitySecondAnimatorValidationBlockers(formData).forEach(issue => {
             addBookingValidationIssue(state, issue.key, issue.message, issue.fields);
         });
+    }
+    const depositInput = formData?.kitchenEnabled ? document.getElementById('bookingDepositExpectedAmount') : null;
+    if (depositInput && !depositInput.disabled && formData.deposit?.operation !== 'clear') {
+        const { error } = readBookingDepositAmount(depositInput.value);
+        if (error) addBookingValidationIssue(state, 'deposit_amount', error, ['bookingDepositExpectedAmount']);
     }
     const ticketIssue = window.BookingTickets?.validationIssue?.();
     if (ticketIssue) {
@@ -3979,7 +4006,9 @@ function normalizeBookingMenuPosition(raw, index = 0) {
     const title = String(raw.title || raw.label || raw.name || '').trim();
     if (!title) return null;
     const quantity = Math.max(Number(raw.quantity || raw.qty || 1), 0.1);
-    const unitPrice = toBookingMoney(raw.unitPrice ?? raw.unit_price ?? raw.price);
+    const rawPrice = raw.unitPrice ?? raw.unit_price ?? raw.price;
+    const unitPrice = toBookingMoney(rawPrice);
+    const priceHidden = raw.priceHidden === true || Boolean(typeof hiddenSumLabel === 'function' && hiddenSumLabel(rawPrice));
     const servingTime = normalizeBookingServingTime(raw.servingTime || raw.serving_time);
     const servingGroupId = String(raw.servingGroupId || raw.serving_group_id || raw.servingBatchId || raw.serving_batch_id || '').trim() || null;
     return {
@@ -3990,6 +4019,7 @@ function normalizeBookingMenuPosition(raw, index = 0) {
         quantity: Math.round(quantity * 100) / 100,
         unitPrice,
         subtotal: toBookingMoney(raw.subtotal ?? quantity * unitPrice),
+        ...(priceHidden ? { priceHidden } : {}),
         note: String(raw.note || raw.notes || '').trim() || null,
         menuSection: raw.menuSection || raw.menu_section || null,
         servingUnit: raw.servingUnit || raw.serving_unit || raw.priceUnit || null,
@@ -4153,6 +4183,11 @@ function getBookingMenuPositions() {
 
 function bookingMenuPositionsSubtotal(positions = getBookingMenuPositions()) {
     return toBookingMoney(positions.reduce((sum, item) => sum + toBookingMoney(item.subtotal), 0));
+}
+
+/** «приховано» while a dish of the menu has no price for this person: a sum of the others would mislead. */
+function bookingMenuHiddenSum(positions = getBookingMenuPositions()) {
+    return positions.some(item => item.priceHidden) ? hiddenSumLabel(undefined) : '';
 }
 
 function bookingEntryNormalizeDate(value) {
@@ -5267,6 +5302,7 @@ function bookingMenuCatalogPositionFromProduct(product = {}, quantity = 1, overr
         quantity: safeQuantity,
         unitPrice,
         subtotal: safeQuantity * unitPrice,
+        priceHidden: overrides.priceHidden === true,
         note: overrides.note || '',
         menuSection: product.menuSection || null,
         servingUnit: product.servingUnit || product.priceUnit || null,
@@ -5317,6 +5353,7 @@ function upsertBookingMenuCatalogProduct(productId, delta) {
         const position = bookingMenuCatalogPositionFromProduct(product, nextQty, {
             id: current.id,
             unitPrice: current.unitPrice,
+            priceHidden: current.priceHidden,
             note: current.note || '',
             servingTime: current.servingTime || null,
             servingNote: current.servingNote || null,
@@ -5354,6 +5391,7 @@ function updateBookingMenuCatalogProduct(productId, updates = {}) {
     const nextPosition = bookingMenuCatalogPositionFromProduct(product, quantity, {
         id: current.id,
         unitPrice,
+        priceHidden: current.priceHidden && updates.unitPrice === undefined,
         note,
         servingTime: current.servingTime || null,
         servingNote: current.servingNote || null,
@@ -5540,7 +5578,8 @@ function bookingMenuCatalogSummaryText() {
     const count = positions.length;
     const subtotal = bookingMenuPositionsSubtotal(positions);
     const countText = `${count} ${count === 1 ? 'позиція' : count > 1 && count < 5 ? 'позиції' : 'позицій'}`;
-    return { countText, subtotalText: formatPrice(subtotal), combined: `${countText} · ${formatPrice(subtotal)}` };
+    const subtotalText = bookingMenuHiddenSum(positions) || formatPrice(subtotal);
+    return { countText, subtotalText, combined: `${countText} · ${subtotalText}` };
 }
 
 function updateBookingMenuCatalogSummary() {
@@ -5728,8 +5767,8 @@ function renderBookingMenuCatalogList(products = getBookingMenuProducts()) {
             ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-qty-input" type="text" inputmode="decimal" value="${escapeHtml(bookingMenuCatalogQuantityLabel(qty || 1))}" data-menu-catalog-quantity-input="${escapeHtml(product.id)}" aria-label="Кількість ${escapeHtml(title)}">`
             : `<button type="button" class="booking-menu-catalog-qty" data-menu-catalog-edit-quantity="${escapeHtml(product.id)}" aria-label="Змінити кількість ${escapeHtml(title)}">${escapeHtml(bookingMenuCatalogQuantityLabel(qty))}</button>`;
         const priceControl = isBookingMenuCatalogEditing(product.id, 'price')
-            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-price-input" type="number" min="0" step="1" value="${escapeHtml(String(unitPrice))}" data-menu-catalog-price-input="${escapeHtml(product.id)}" aria-label="Ціна ${escapeHtml(title)}">`
-            : `<button type="button" class="booking-menu-catalog-price" data-menu-catalog-edit-price="${escapeHtml(product.id)}" aria-label="Змінити ціну ${escapeHtml(title)}">${escapeHtml(formatPrice(unitPrice))}</button>`;
+            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-price-input" type="number" min="0" step="1" value="${selectedPosition?.priceHidden ? '' : escapeHtml(String(unitPrice))}" data-menu-catalog-price-input="${escapeHtml(product.id)}" aria-label="Ціна ${escapeHtml(title)}">`
+            : `<button type="button" class="booking-menu-catalog-price" data-menu-catalog-edit-price="${escapeHtml(product.id)}" aria-label="Змінити ціну ${escapeHtml(title)}">${escapeHtml(selectedPosition ? formatBookingMenuPositionMoney(selectedPosition, 'unitPrice') : formatPrice(unitPrice))}</button>`;
         const noteEditor = selected && isBookingMenuCatalogEditing(product.id, 'note')
             ? `<div class="booking-menu-catalog-note-editor"><input type="text" maxlength="500" value="${escapeHtml(note)}" data-menu-catalog-note-input="${escapeHtml(product.id)}" placeholder="Напр: без горіхів, подати о 16:30"></div>`
             : '';
@@ -5801,10 +5840,10 @@ function renderBookingMenuCatalogCart() {
                 ? `<button type="button" class="booking-menu-catalog-qty" data-menu-catalog-edit-quantity="${escapeHtml(productId)}" aria-label="Змінити кількість ${escapeHtml(title)}">${escapeHtml(bookingMenuCatalogQuantityLabel(quantity))}</button>`
                 : `<span class="booking-menu-catalog-cart-static">${escapeHtml(bookingMenuCatalogQuantityLabel(quantity))}</span>`;
         const priceControl = productId && isBookingMenuCatalogEditing(productId, 'price')
-            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-price-input" type="number" min="0" step="1" value="${escapeHtml(String(unitPrice))}" data-menu-catalog-price-input="${escapeHtml(productId)}" aria-label="Ціна ${escapeHtml(title)}">`
+            ? `<input class="booking-menu-catalog-inline-input booking-menu-catalog-price-input" type="number" min="0" step="1" value="${item.priceHidden ? '' : escapeHtml(String(unitPrice))}" data-menu-catalog-price-input="${escapeHtml(productId)}" aria-label="Ціна ${escapeHtml(title)}">`
             : productId
-                ? `<button type="button" class="booking-menu-catalog-price" data-menu-catalog-edit-price="${escapeHtml(productId)}" aria-label="Змінити ціну ${escapeHtml(title)}">${escapeHtml(formatPrice(unitPrice))}</button>`
-                : `<span>${escapeHtml(formatPrice(unitPrice))}</span>`;
+                ? `<button type="button" class="booking-menu-catalog-price" data-menu-catalog-edit-price="${escapeHtml(productId)}" aria-label="Змінити ціну ${escapeHtml(title)}">${escapeHtml(formatBookingMenuPositionMoney(item, 'unitPrice'))}</button>`
+                : `<span>${escapeHtml(formatBookingMenuPositionMoney(item, 'unitPrice'))}</span>`;
         const noteEditor = productId && isBookingMenuCatalogEditing(productId, 'note')
             ? `<div class="booking-menu-catalog-note-editor"><input type="text" maxlength="500" value="${escapeHtml(note)}" data-menu-catalog-note-input="${escapeHtml(productId)}" placeholder="Напр: без горіхів, подати о 16:30"></div>`
             : '';
@@ -5827,7 +5866,7 @@ function renderBookingMenuCatalogCart() {
                 </div>
                 ${note ? `<div class="booking-menu-catalog-note-preview">${escapeHtml(note)}</div>` : ''}
                 ${noteEditor}
-                <div class="booking-menu-catalog-cart-subtotal">${escapeHtml(formatPrice(item.subtotal || 0))}</div>
+                <div class="booking-menu-catalog-cart-subtotal">${escapeHtml(formatBookingMenuPositionMoney(item))}</div>
                 ${customCakeDecorationWarning ? `<div class="booking-menu-catalog-price-warning">${escapeHtml(customCakeDecorationWarning)}</div>` : ''}
                 ${bookingMenuCatalogWarningsHtml(product, item, positions)}
             </div>
@@ -5959,7 +5998,7 @@ function renderBookingMenuPositions(options = {}) {
                 <div class="booking-menu-position-row" data-menu-index="${index}">
                     <div>
                         <div class="booking-menu-position-title"><span class="booking-menu-position-kind">${escapeHtml(bookingKitchenTypeLabel(item.kitchenType))}</span>${escapeHtml(item.title)}</div>
-                        <div class="booking-menu-position-meta">${escapeHtml(formatBookingMenuPositionQuantity(item))} × ${escapeHtml(formatPrice(item.unitPrice))} = ${escapeHtml(formatPrice(item.subtotal))}${item.note ? ` · ${escapeHtml(item.note)}` : ''}</div>
+                        <div class="booking-menu-position-meta">${escapeHtml(formatBookingMenuPositionQuantity(item))} × ${escapeHtml(formatBookingMenuPositionMoney(item, 'unitPrice'))} = ${escapeHtml(formatBookingMenuPositionMoney(item))}${item.note ? ` · ${escapeHtml(item.note)}` : ''}</div>
                     </div>
                     <label class="booking-menu-serving-picker">
                         <input type="checkbox" data-menu-serving-selected="${index}" aria-label="Вибрати позицію для групового часу">
@@ -5994,7 +6033,7 @@ function renderBookingMenuPositions(options = {}) {
                 const addBtn = document.getElementById('bookingMenuAddBtn');
                 if (select) select.value = item.productId || '';
                 if (quantity) quantity.value = String(item.quantity || 1);
-                if (price) price.value = String(item.unitPrice || 0);
+                if (price) price.value = item.priceHidden ? '' : String(item.unitPrice || 0);
                 if (note) note.value = item.note || '';
                 if (addBtn) addBtn.textContent = 'Зберегти позицію';
                 select?.focus();
@@ -6123,6 +6162,7 @@ function addBookingMenuPositionFromForm() {
     const existingPosition = BookingPackageState.editIndex !== null
         ? BookingPackageState.menuPositions[BookingPackageState.editIndex]
         : null;
+    const typedPrice = document.getElementById('bookingMenuUnitPrice')?.value;
     const servingTime = existingPosition
         ? (existingPosition.servingTime || null)
         : getBookingDefaultServingTime();
@@ -6137,6 +6177,7 @@ function addBookingMenuPositionFromForm() {
         quantity,
         unitPrice,
         subtotal: quantity * unitPrice,
+        priceHidden: Boolean(existingPosition?.priceHidden && !typedPrice),
         note: document.getElementById('bookingMenuNote')?.value || '',
         menuSection: product?.menuSection || null,
         servingUnit: product?.servingUnit || product?.priceUnit || null,
@@ -6211,10 +6252,17 @@ function resetBookingPackageWorkspace() {
 }
 
 function normalizeBookingDepositAmount(value) {
-    if (value === undefined || value === null || String(value).trim() === '') return null;
-    const normalized = Number(String(value).replace(/\s+/g, '').replace(',', '.'));
-    if (!Number.isFinite(normalized) || normalized < 0) return null;
-    return Math.round(normalized);
+    return readBookingDepositAmount(value).amount;
+}
+
+/** Whole hryvnias only: a deposit has no kopecks in the database, so they are refused and never rounded. */
+function readBookingDepositAmount(value) {
+    const text = String(value ?? '').replace(/\s+/g, '').replace(',', '.');
+    if (!text) return { amount: null, error: '' };
+    if (!/^\d+(\.\d+)?$/.test(text)) return { amount: null, error: 'Сума завдатку має бути числом, наприклад 2000.' };
+    const amount = Number(text);
+    if (!Number.isInteger(amount)) return { amount: null, error: 'Завдаток лише цілими гривнями. Введіть суму без копійок.' };
+    return { amount, error: '' };
 }
 
 const BOOKING_DEPOSIT_FIELD_IDS = [
@@ -6837,7 +6885,10 @@ function bookingPreorderStatusFromFormData(formData = {}) {
     let menuStatus = rule ? 'sufficient' : 'rules_unavailable';
     let missingMenuAmount = null;
 
-    if (rule) {
+    // Without the prices of the dishes nobody can say what the menu lacks.
+    if (rule && bookingMenuHiddenSum(formData.menuPositions || [])) {
+        menuStatus = 'sum_hidden';
+    } else if (rule) {
         missingMenuAmount = bookingPreorderMoney(Math.max(0, rule.requiredMenuMinimum - currentMenuSubtotal));
         menuStatus = missingMenuAmount > 0 ? 'below_minimum' : 'sufficient';
         if (missingMenuAmount > 0) {
@@ -6873,7 +6924,17 @@ function bookingPreorderStatusFromFormData(formData = {}) {
             missingDepositAmount = bookingPreorderMoney(Math.max(0, depositRule.amount - currentDepositAmount));
             depositStatus = missingDepositAmount > 0 ? 'below_recommended' : 'sufficient';
         }
-        if (depositStatus === 'missing') {
+        // A saved deposit is not shown to this person, so the form cannot say that there is none.
+        if (depositStatus === 'missing' && BookingDrawerState.depositHydration?.status === 'restricted' && AppState.editingBookingId) {
+            depositStatus = 'sum_hidden';
+            missingDepositAmount = null;
+        }
+        if (depositStatus === 'sum_hidden') {
+            depositWarnings.push({
+                code: 'banquet_deposit_hidden',
+                message: 'Завдаток приховано. Чи його внесено, уточніть у менеджера.'
+            });
+        } else if (depositStatus === 'missing') {
             depositWarnings.push({
                 code: 'banquet_deposit_missing',
                 message: `Завдаток не вказано. Рекомендований завдаток — ${bookingPreorderFormatMoney(depositRule.amount)}. Збереження не блокується.`
@@ -6966,6 +7027,7 @@ function renderBookingMenuWorkflowCard(status = null) {
     const current = status?.currentMenuSubtotal ?? bookingMenuPositionsSubtotal();
     const missing = minimum === null ? null : bookingPreorderMoney(Math.max(0, minimum - current));
     const loading = BookingPackageState.menuRuleLoadStatus === 'loading';
+    const hidden = bookingMenuHiddenSum();
     card.hidden = false;
     card.classList.remove('hidden');
     const canFinalize = Boolean(AppState.editingBookingId);
@@ -6978,13 +7040,13 @@ function renderBookingMenuWorkflowCard(status = null) {
         </div>
         <div class="booking-menu-workflow-card__grid">
             <div><span>Minimum snapshot</span><strong>${escapeHtml(minimum === null ? (loading ? 'Завантаження...' : '—') : bookingPreorderFormatMoney(minimum))}</strong></div>
-            <div><span>Поточне орієнтовне меню</span><strong>${escapeHtml(bookingPreorderFormatMoney(current))}</strong></div>
-            <div><span>Різниця до мінімуму</span><strong>${escapeHtml(missing === null ? '—' : bookingPreorderFormatMoney(missing))}</strong></div>
+            <div><span>Поточне орієнтовне меню</span><strong>${escapeHtml(hidden || bookingPreorderFormatMoney(current))}</strong></div>
+            <div><span>Різниця до мінімуму</span><strong>${escapeHtml(hidden || (missing === null ? '—' : bookingPreorderFormatMoney(missing)))}</strong></div>
         </div>
         <p>Меню нижче мінімуму не блокує збереження в цьому режимі. Закриття фінальної суми буде окремим кроком.</p>
         <div class="booking-menu-workflow-finalize" ${canFinalize ? '' : 'hidden'}>
             <div class="booking-menu-workflow-finalize__preview">
-                <span>Фіналізація: ${escapeHtml(bookingPreorderFormatMoney(current))} фактичне меню · ${escapeHtml(bookingPreorderFormatMoney(projectedFinal))} до нарахування</span>
+                <span>Фіналізація: ${escapeHtml(hidden || bookingPreorderFormatMoney(current))} фактичне меню · ${escapeHtml(hidden || bookingPreorderFormatMoney(projectedFinal))} до нарахування</span>
             </div>
             ${canException ? `
                 <label class="booking-menu-workflow-exception">
@@ -7059,14 +7121,15 @@ async function handleBookingMenuWorkflowFinalizeClick() {
         return;
     }
     const charged = allowBelowMinimumException ? current : Math.max(current, minimum || 0);
+    const hidden = bookingMenuHiddenSum(formData.menuPositions || []);
     const confirmed = typeof confirmModal === 'function'
         ? await confirmModal([
             'Закрити меню по факту?',
-            `Фактичне меню: ${bookingPreorderFormatMoney(current)}`,
+            `Фактичне меню: ${hidden || bookingPreorderFormatMoney(current)}`,
             minimum ? `Мінімум: ${bookingPreorderFormatMoney(minimum)}` : null,
-            missing > 0 && !allowBelowMinimumException ? `Finance-only adjustment: ${bookingPreorderFormatMoney(missing)}` : null,
+            !hidden && missing > 0 && !allowBelowMinimumException ? `Finance-only adjustment: ${bookingPreorderFormatMoney(missing)}` : null,
             allowBelowMinimumException ? 'Creator exception: без adjustment, причина буде записана в audit.' : null,
-            `Фінальна сума меню до нарахування: ${bookingPreorderFormatMoney(charged)}`
+            `Фінальна сума меню до нарахування: ${hidden || bookingPreorderFormatMoney(charged)}`
         ].filter(Boolean).join('\n'), {
             type: 'warning',
             okText: 'Закрити меню по факту',
@@ -7273,7 +7336,8 @@ function bookingSummaryPinataDetails(program = {}) {
         rows.push('Клієнтська піньята');
         const design = bookingSummaryPinataDesignLabel(draft.pinataNumber);
         if (design) rows.push(design);
-        if (draft.clientPinataServicePrice) rows.push(`Послуга: ${formatPrice(draft.clientPinataServicePrice)}`);
+        if (bookingPinataPriceHidden(program)) rows.push(`Послуга: ${hiddenSumLabel(undefined)}`);
+        else if (draft.clientPinataServicePrice) rows.push(`Послуга: ${formatPrice(draft.clientPinataServicePrice)}`);
         if (draft.clientPinataServiceNote) rows.push(draft.clientPinataServiceNote);
         return rows;
     }
@@ -7309,7 +7373,7 @@ function bookingMenuCustomCakeDecorationPriceHint(productId) {
 
 function bookingMenuCustomCakeDecorationZeroPriceWarning(positions = []) {
     const hasZeroPriceCustomDecoration = (Array.isArray(positions) ? positions : [])
-        .some(item => bookingMenuIsCustomCakeDecoration(item) && toBookingMoney(item.unitPrice ?? item.unit_price ?? item.price ?? 0) === 0);
+        .some(item => bookingMenuIsCustomCakeDecoration(item) && !item.priceHidden && toBookingMoney(item.unitPrice ?? item.unit_price ?? item.price ?? 0) === 0);
     return hasZeroPriceCustomDecoration
         ? BOOKING_MENU_CUSTOM_CAKE_DECORATION_ZERO_PRICE_WARNING
         : '';
@@ -7363,7 +7427,7 @@ function renderBookingSummaryMenuRows(menuPositions = []) {
                         ${meta.length ? `<small>${escapeHtml(meta.join(' · '))}</small>` : ''}
                     </span>
                     <span class="booking-summary-row-side">
-                        <strong>${escapeHtml(formatPrice(item.subtotal || 0))}</strong>
+                        <strong>${escapeHtml(formatBookingMenuPositionMoney(item))}</strong>
                     </span>
                 </div>
             `;
@@ -7440,6 +7504,7 @@ function renderBookingPackageSummary() {
         room: roomLabel || roomValue,
         roomResourceId: roomSelect?.selectedOptions?.[0]?.dataset?.resourceId || '',
         positionsSubtotal: menuSubtotal,
+        menuPositions: totals.menuPositions,
         deposit,
         menuWorkflow: kitchenEnabled ? bookingMenuWorkflowDraftForFormData({ kitchenEnabled }) : null
     });
@@ -7472,6 +7537,12 @@ function renderBookingPackageSummary() {
         ? toBookingMoney(Math.max(0, finalTotal - Number(depositAmount || 0)))
         : null;
     const menuCount = Array.isArray(totals.menuPositions) ? totals.menuPositions.length : 0;
+    const hiddenMenu = kitchenEnabled ? bookingMenuHiddenSum(totals.menuPositions || []) : '';
+    const agreedSumHidden = typeof bookingAgreedSumHidden === 'function' && bookingAgreedSumHidden();
+    const hiddenProgramme = bookingRentalHiddenSum()
+        || (activityPrograms.some(bookingPinataPriceHidden) ? hiddenSumLabel(undefined) : '');
+    const hiddenTickets = (kitchenEnabled && window.BookingTickets?.getHiddenSubtotal?.()) || '';
+    const hiddenTotal = hiddenMenu || hiddenProgramme || hiddenTickets || (agreedSumHidden && finalTotal === 0 ? hiddenSumLabel(undefined) : '');
     const activityRows = hasEvent ? renderBookingSummaryActivityRows(activityPrograms) : '';
     const activityDuration = bookingSummaryActivitiesDuration(activityPrograms);
     const menuRows = kitchenEnabled ? renderBookingSummaryMenuRows(totals.menuPositions || []) : '';
@@ -7490,7 +7561,7 @@ function renderBookingPackageSummary() {
         : '';
     renderBookingMenuWorkflowCard(banquetPreorderStatus);
     const bookingSummaryTotalLabel = banquetPreorderStatus.actualAwaiting ? 'Попередня сума'
-        : typeof bookingAgreedSumHidden === 'function' && bookingAgreedSumHidden() ? 'Разом за каталогом' : 'Разом';
+        : agreedSumHidden && !hiddenTotal ? 'Разом за каталогом' : 'Разом';
     const banquetPreorderWarning = renderBookingPreorderSummaryWarning(banquetPreorderStatus);
     const validationWarningClass = validation.boundaryWarnings?.length
         ? 'booking-summary-note--danger'
@@ -7514,19 +7585,19 @@ function renderBookingPackageSummary() {
         ${activityRows}
         ${hostPlan.amount ? `<div class="booking-summary-row"><span>Додатковий ведучий · ${hostPlan.minutes} хв</span><strong>${escapeHtml(formatPrice(hostPlan.amount))}</strong></div>` : ''}
         ${activityPrograms.length > 1 && activityDuration > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Сума тривалостей активностей</span><strong>${escapeHtml(`${activityDuration} хв`)}</strong></div>` : ''}
-        ${!needsChildCount && programSubtotal > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>${escapeHtml(reservation ? 'Ціна оренди' : (activityPrograms.length > 1 ? 'Активності' : 'Програма / активність'))}</span><strong>${escapeHtml(formatPrice(programSubtotal))}</strong></div>` : ''}
+        ${!needsChildCount && (programSubtotal > 0 || hiddenProgramme) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>${escapeHtml(reservation ? 'Ціна оренди' : (activityPrograms.length > 1 ? 'Активності' : 'Програма / активність'))}</span><strong>${escapeHtml(hiddenProgramme || formatPrice(programSubtotal))}</strong></div>` : ''}
         ${menuRows}
-        ${kitchenEnabled && (menuSubtotal > 0 || menuCount > 0) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Меню</span><strong>${escapeHtml(formatPrice(menuSubtotal))}</strong></div>` : ''}
-        ${chargedMenu > menuSubtotal ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Донарахування до мінімуму меню</span><strong>${escapeHtml(formatPrice(chargedMenu - menuSubtotal))}</strong></div>` : ''}
-        ${kitchenEnabled && entrySubtotal > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Квитки</span><strong>${escapeHtml(formatBookingPackageEntryAmount(entryCharge))}</strong></div>` : ''}
+        ${kitchenEnabled && (menuSubtotal > 0 || menuCount > 0) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Меню</span><strong>${escapeHtml(hiddenMenu || formatPrice(menuSubtotal))}</strong></div>` : ''}
+        ${!hiddenMenu && chargedMenu > menuSubtotal ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Донарахування до мінімуму меню</span><strong>${escapeHtml(formatPrice(chargedMenu - menuSubtotal))}</strong></div>` : ''}
+        ${hiddenTickets || (kitchenEnabled && entrySubtotal > 0) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Квитки</span><strong>${escapeHtml(hiddenTickets || formatBookingPackageEntryAmount(entryCharge))}</strong></div>` : ''}
         ${kitchenEnabled && deposit?.expectedAmount > 0 && deposit.expectedAmount !== depositAmount ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Очікуваний завдаток</span><strong>${escapeHtml(formatPrice(deposit.expectedAmount))}</strong></div>` : ''}
         ${depositAmount > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Підтверджений завдаток</span><strong>${escapeHtml(formatPrice(depositAmount))}</strong></div>` : ''}
-        ${!needsChildCount && remainingAfterDeposit !== null ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>${depositAmount > 0 ? 'Залишок після завдатку' : 'До оплати'}</span><strong>${escapeHtml(formatPrice(remainingAfterDeposit))}</strong></div>` : ''}
-        ${ticketComparison ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Попередня загальна сума</span><strong>${escapeHtml(formatPrice(previousFinalTotal))}</strong></div>` : ''}
+        ${!needsChildCount && !hiddenTotal && remainingAfterDeposit !== null ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>${depositAmount > 0 ? 'Залишок після завдатку' : 'До оплати'}</span><strong>${escapeHtml(formatPrice(remainingAfterDeposit))}</strong></div>` : ''}
+        ${ticketComparison && !hiddenTotal ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Попередня загальна сума</span><strong>${escapeHtml(formatPrice(previousFinalTotal))}</strong></div>` : ''}
         ${ticketComparison ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Зміна загальної суми</span><strong>${escapeHtml(totalDeltaLabel)}</strong></div>` : ''}
         ${discount ? `<div class="booking-summary-row"><span>Знижка</span><strong>−${escapeHtml(formatPrice(discount))}</strong></div>` : ''}
         ${savedAdjustments?.discount ? '<div class="booking-summary-note">Враховано збережену знижку. Під час збереження перевіримо її для оновленої програми.</div>' : ''}
-        ${!needsChildCount && (!education || finalTotal !== 0) ? `<div class="booking-summary-row booking-summary-total"><span>${escapeHtml(bookingSummaryTotalLabel)}</span><strong>${escapeHtml(formatPrice(finalTotal))}</strong></div>` : ''}
+        ${!needsChildCount && (!education || finalTotal !== 0) ? `<div class="booking-summary-row booking-summary-total"><span>${escapeHtml(bookingSummaryTotalLabel)}</span><strong>${escapeHtml(hiddenTotal || formatPrice(finalTotal))}</strong></div>` : ''}
         ${shouldShowValidationChecklist ? renderBookingValidationIssues(validation) : ''}
         ${preflightWarning}
         ${customCakeDecorationWarning ? `<div class="booking-summary-note booking-summary-note--warning">${escapeHtml(customCakeDecorationWarning)}</div>` : ''}
@@ -7573,7 +7644,7 @@ function getBookingPackageFromBooking(booking) {
             schemaVersion: 1,
             programBasePrice: toBookingMoney((booking?.price || 0) - positionsSubtotal),
             positionsSubtotal,
-            finalTotal: toBookingMoney(booking?.price || positionsSubtotal),
+            finalTotal: bookingMenuHiddenSum(positions) ? undefined : toBookingMoney(booking?.price || positionsSubtotal),
             menuPositions: positions,
             serviceEvents: [],
             source: 'booking_workspace_compat'
@@ -7675,6 +7746,14 @@ function bookingPackageMoneyValue(value) {
 
 function bookingPackageEntryChargeFromPackage(bookingPackage = {}) {
     return bookingPackageRendererCall('bookingPackageEntryChargeFromPackage', arguments);
+}
+
+function bookingPackageHiddenSum(amount) {
+    return bookingPackageRendererCall('bookingPackageHiddenSum', arguments);
+}
+
+function formatBookingMenuPositionMoney(item = {}, key = 'subtotal') {
+    return bookingPackageRendererCall('formatBookingMenuPositionMoney', arguments);
 }
 
 function formatBookingPackageEntryAmount(entryCharge = {}) {
@@ -10575,6 +10654,7 @@ async function closeBookingPanel(force = false) {
     BookingDrawerState.legacyReplacementMode = false;
     BookingDrawerState.legacyNotesFallback = false;
     BookingDrawerState.legacyGroupNameFallback = false;
+    BookingDrawerState.sumsFromBookingId = null;
     resetSelectedActivityScheduleState();
     resetBookingRoomSelectionContext();
     resetBookingBanquetGroupSelector();
@@ -10591,6 +10671,7 @@ function resetBookingEditStateForCreate() {
     BookingDrawerState.legacyReplacementMode = false;
     BookingDrawerState.legacyNotesFallback = false;
     BookingDrawerState.legacyGroupNameFallback = false;
+    BookingDrawerState.sumsFromBookingId = null;
     resetSelectedActivityScheduleState();
     resetBookingRoomSelectionContext();
     resetBookingBanquetGroupSelector();
@@ -10889,8 +10970,19 @@ function bookingActivityPriceValue(program) {
     return bookingActivityBasePriceValue(program);
 }
 
+/** The client's own pinata whose saved price the server left out for this person. */
+function bookingPinataPriceHidden(program) {
+    if (!program || !isPinataProgram(program)) return false;
+    if (useSelectedActivityPinataSubflow()) {
+        const state = selectedActivityPinataState(program);
+        return state.pinataMode === 'client' && state.servicePriceHidden === true;
+    }
+    return getPinataModeValue() === 'client' && document.getElementById('clientPinataServicePrice')?.disabled === true;
+}
+
 function bookingActivityPriceLabel(program) {
     if (!program) return '—';
+    if (bookingPinataPriceHidden(program)) return hiddenSumLabel(undefined);
     const price = bookingActivityPriceValue(program);
     if (program.perChild && !price) {
         return `${formatPrice(program.price || 0)}/дит`;
@@ -12730,7 +12822,7 @@ function renderSelectedActivityPinataSubflow(row = {}) {
                 ` : `
                     <label>
                         <span>Послуга, ₴</span>
-                        <input type="number" min="0" step="50" data-activity-pinata-field="clientPinataServicePrice" data-activity-pinata-id="${escapeHtml(programId)}" value="${escapeHtml(String(state.clientPinataServicePrice || getClientPinataDefaultPrice()))}">
+                        <input type="number" min="0" step="50" data-activity-pinata-field="clientPinataServicePrice" data-activity-pinata-id="${escapeHtml(programId)}" ${state.servicePriceHidden ? 'disabled placeholder="приховано"' : `value="${escapeHtml(String(state.clientPinataServicePrice || getClientPinataDefaultPrice()))}"`}>
                     </label>
                     <label class="selected-activity-pinata-note">
                         <span>Нотатка</span>
@@ -14538,6 +14630,9 @@ function buildBookingObject(formData, program) {
         if (!shouldPersistLegacyNotes) delete obj.notes;
         if (!shouldPersistLegacyGroupName) delete obj.groupName;
         if (!document.getElementById('bookingPaymentMethod')) delete obj.paymentMethod;
+    } else if (BookingDrawerState.sumsFromBookingId) {
+        // The server takes the prices that this person does not see from the booking that is being copied.
+        obj.sumsFromBookingId = BookingDrawerState.sumsFromBookingId;
     }
 
     if (formData.roomReservation) {
@@ -16825,6 +16920,8 @@ function bookingDetailEntertainmentRowsFromMembers(entertainmentMembers = [], pa
             const subtotal = samePackageBooking && packageProgramBasePrice > 0
                 ? packageProgramBasePrice
                 : bookingPackageMoneyValue(booking.price ?? booking.amount ?? 0);
+            // The catalogue price is not the price of this party, so it does not stand in for a hidden one.
+            const hidden = subtotal === 0 ? bookingPackageHiddenSum(booking.price ?? booking.amount) : '';
             const product = bookingDetailActivityProduct(booking);
             const kidsCount = bookingDetailActivityPositiveNumber(booking.kidsCount, booking.kids_count);
             const unitPrice = bookingDetailActivityUnitPrice(booking, product, subtotal, kidsCount);
@@ -16832,9 +16929,9 @@ function bookingDetailEntertainmentRowsFromMembers(entertainmentMembers = [], pa
             const quantityLabel = perChild && kidsCount > 0
                 ? `${formatBookingMenuQuantityNumber(kidsCount)} дітей`
                 : '1 програма';
-            const unitPriceLabel = perChild && unitPrice > 0
+            const unitPriceLabel = hidden || (perChild && unitPrice > 0
                 ? `${formatPrice(unitPrice)}/дит`
-                : formatPrice(subtotal);
+                : formatPrice(subtotal));
             return {
                 id: bookingId || bookingDetailTitle(booking),
                 bookingId,
@@ -16846,7 +16943,7 @@ function bookingDetailEntertainmentRowsFromMembers(entertainmentMembers = [], pa
                 unitPrice,
                 unitPriceLabel,
                 subtotal,
-                subtotalLabel: formatPrice(subtotal),
+                subtotalLabel: hidden || formatPrice(subtotal),
                 includedInPackage: samePackageBooking
             };
         })
@@ -17535,6 +17632,9 @@ function bookingDetailPackageWithTicketOwner(packageBooking = null, ticketBookin
     combinedPackage.finalTotal = moneyValue(
         programBasePrice + normalizedPositionsSubtotal + normalizedTicketSubtotal
     );
+    if (typeof hiddenSumLabel === 'function' && hiddenSumLabel(ticketSubtotal)) {
+        for (const key of ['positionsSubtotal', 'entrySubtotal', 'ticketSubtotal', 'finalTotal']) combinedPackage[key] = undefined;
+    }
     return {
         ...packageBooking,
         bookingPackage: combinedPackage,
@@ -19243,6 +19343,7 @@ function hydrateBanquetEditActivityState(context = null) {
             pinataFiller: String(banquetEditBookingValue(booking, 'pinataFiller', 'pinata_filler') || ''),
             pinataFillerNumber: String(banquetEditBookingValue(booking, 'pinataFillerNumber', 'pinata_filler_number') || ''),
             clientPinataServicePrice: String(banquetEditBookingValue(booking, 'clientPinataServicePrice', 'client_pinata_service_price') ?? ''),
+            servicePriceHidden: pinataServiceSumHidden(booking),
             clientPinataServiceNote: String(banquetEditBookingValue(booking, 'clientPinataServiceNote', 'client_pinata_service_note') || '')
         };
         secondAnimatorFields[programId] = {
@@ -19581,7 +19682,9 @@ async function editBooking(bookingId, options = {}) {
     const panelLineId = isRoomFirstTimelineView()
         ? (panelLineSource.roomResourceId || panelLineSource.room_resource_id || panelLineSource.resourceId || panelLineSource.room || panelLineSource.lineId)
         : panelLineSource.lineId;
-    const opened = await openBookingPanel(booking.time, panelLineId, { roomReservation: booking.extraData?.roomReservation });
+    const opened = await openBookingPanel(booking.time, panelLineId, {
+        roomReservation: booking.extraData?.roomReservation, sumsHidden: booking.price === undefined
+    });
     if (opened === false) return false;
     const educationHydrationOwner = beginEducationEditHydration();
     try {
@@ -19669,7 +19772,9 @@ async function editBooking(bookingId, options = {}) {
             if (mode === 'client') {
                 const priceInput = document.getElementById('clientPinataServicePrice');
                 const noteInput = document.getElementById('clientPinataServiceNote');
-                if (priceInput) priceInput.value = bookingPinataField(booking, 'clientPinataServicePrice', 'client_pinata_service_price') ?? getClientPinataDefaultPrice();
+                const servicePrice = bookingPinataField(booking, 'clientPinataServicePrice', 'client_pinata_service_price');
+                if (priceInput) priceInput.value = servicePrice ?? getClientPinataDefaultPrice();
+                closeHiddenSumField(priceInput, pinataServiceSumHidden(booking));
                 if (noteInput) noteInput.value = bookingPinataField(booking, 'clientPinataServiceNote', 'client_pinata_service_note') || '';
             }
         }
@@ -19800,7 +19905,9 @@ async function duplicateBooking(bookingId) {
     const panelLineId = isRoomFirstTimelineView()
         ? (booking.roomResourceId || booking.room_resource_id || booking.resourceId || booking.room || booking.lineId)
         : booking.lineId;
-    await openBookingPanel(booking.time, panelLineId, { roomReservation: booking.extraData?.roomReservation });
+    await openBookingPanel(booking.time, panelLineId, {
+        roomReservation: booking.extraData?.roomReservation, sumsHidden: booking.price === undefined
+    });
 
     // Заголовок для дублювання
     const dupH3 = document.querySelector('#bookingPanel .panel-header h3');
@@ -19811,6 +19918,7 @@ async function duplicateBooking(bookingId) {
         duplicateSubmit.dataset.readyText = duplicateSubmit.textContent;
     }
     hydrateBookingWorkspace(booking);
+    BookingDrawerState.sumsFromBookingId = booking.id;
 
     // Pre-fill форму (ідентично editBooking)
     await loadBookingRoomResourcesForSelect({
@@ -20930,7 +21038,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 kidsCount: booking.kidsCount || null,
                 groupName: recurringLegacyGroupNameForBooking(booking),
                 notes: recurringLegacyNotesForBooking(booking),
-                extraData: recurringExtraDataForBooking(booking)
+                extraData: recurringExtraDataForBooking(booking),
+                sumsFromBookingId: booking.id
             };
 
             try {

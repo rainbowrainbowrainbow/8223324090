@@ -34,7 +34,7 @@ const {
 const { buildScopedBookingAggregateSql: scopedBookingAggregateSql, customerMetricsProjectionSql,
     mapCustomerBookingMetrics, loadCustomerBookingMetricRows, calculateRFMScores, customerMetricsDate } = require('../services/customerBookingMetrics');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
-const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
+const { installRevenueResponseShaper, redactRevenueFields } = require('../services/revenueAccessPolicy');
 const { syncBirthdayTagsForCustomer } = require('../services/customerBirthdayTags');
 const multer = require('multer');
 const {
@@ -2706,7 +2706,7 @@ router.get('/:id', async (req, res) => {
             programCode: b.program_code, label: b.label, category: b.category, price: b.price,
             status: b.status, room: b.room, duration: b.duration,
             banquetGuests: b.banquet_guests, banquetAdults: b.banquet_adults,
-            banquetTables: b.banquet_tables, banquetMenu: b.banquet_menu
+            banquetTables: b.banquet_tables, banquetMenu: canUseAction(req.user, 'view_revenue') ? b.banquet_menu : redactRevenueFields(b.banquet_menu)
         }));
 
         try {

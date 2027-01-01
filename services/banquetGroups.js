@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { pool: defaultPool, generateBookingNumber } = require('../db');
+const { keepHiddenSums } = require('./hiddenSums');
 const {
     checkRoomConflict,
     checkServerConflicts,
@@ -4262,6 +4263,12 @@ async function updateBanquetBookingSet({
             membershipRows.map(row => row.booking_id),
             context
         );
+        const keepSums = (patch, row, others) => keepHiddenSums(client, patch, row, { user, businessContext: context, others });
+        primaryPatch = await keepSums(primaryPatch, primaryRow, [...existingActivityRows.values()]);
+        packageOwnerPatch = await keepSums(packageOwnerPatch, packageOwner.row);
+        const keptActivities = [];
+        for (const item of activities) keptActivities.push(await keepSums(item, existingActivityRows.get(cleanId(item?.bookingId || item?.booking_id))));
+        activities = keptActivities;
         const primaryIsAgreed = isAgreedGraduation(primaryRow);
         const agreedGraduations = new Map([...existingActivityRows].filter(([, row]) => isAgreedGraduation(row)));
         const listedGraduationStatuses = new Map();

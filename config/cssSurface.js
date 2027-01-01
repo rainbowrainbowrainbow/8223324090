@@ -316,6 +316,13 @@ const CSS_SURFACE = [
         reason: 'Dashboard alert and exceptions row styles loaded by dashboard.html.'
     },
     {
+        file: 'css/dashboard-puzzle.css',
+        owner: 'dashboard',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Dashboard «Пазл» (screens of pieces, arranging, sheets) loaded by dashboard.html; everything is under .puzzle or pz-* classes.'
+    },
+    {
         file: 'css/dashboard-settings.css',
         owner: 'dashboard',
         category: 'page-scoped-large',

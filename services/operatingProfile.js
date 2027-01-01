@@ -15,6 +15,8 @@ const PROFILE_KEY = 'operating_profile';
 const INSTALLATION_KEY = 'installation_profile';
 const HOURS_KEY = 'company_working_hours';
 const COMPANY_CONTEXT = 'event_genix';
+// The service place of every event of an agency: like «На виніс», it is never busy.
+const OFFSITE_ROOM = Object.freeze({ id: 'room-offsite', label: 'У клієнта' });
 const PROFILES = Object.freeze(['venue', 'agency']);
 // Sections of a venue that an agency does not need until somebody brings them back.
 const SECTIONS = Object.freeze({ afisha: 'Афіша', tickets: 'Квитки', kitchen: 'Кухня й торти', graduation: 'Випускний' });
@@ -111,6 +113,7 @@ function operatingProfileForPage() {
 }
 
 module.exports = {
+    OFFSITE_ROOM,
     AGENCY_SECTIONS: SECTIONS,
     PROFILES,
     PROFILE_KEY,

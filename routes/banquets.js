@@ -51,6 +51,7 @@ const { isAfishaSubstitutionConflict } = require('../services/afishaBirthdaySlot
 const log = createLogger('Banquets');
 
 router.use(authenticateToken);
+router.use(require('../services/bookingVisits').detachVisit);
 
 function parsePositiveInteger(value) {
     const text = String(value || '').trim();
@@ -325,6 +326,7 @@ router.post('/from-source/member-booking', async (req, res) => {
         });
         if (!banquetContext) return;
         const result = await createMemberBookingFromSourceBooking({
+            visit: req.bookingVisit,
             sourceBookingId,
             memberBooking: req.body?.booking || req.body?.memberBooking || req.body?.member_booking,
             role: req.body?.role,
@@ -358,6 +360,7 @@ router.post('/from-source/activity-booking', async (req, res) => {
             ? req.body.linkedBookings
             : (Array.isArray(req.body?.linked) ? req.body.linked : []);
         const result = await createActivityBookingFromSourceBooking({
+            visit: req.bookingVisit,
             sourceBookingId,
             activityBooking,
             linkedBookings,
@@ -384,6 +387,7 @@ router.put('/:groupId/booking-set', requireAction('edit_booking'), async (req, r
         const packageOwnerAliases = bookingSetPackageOwnerAliases(req, res);
         if (!packageOwnerAliases) return;
         const result = await updateBanquetBookingSet({
+            visit: req.bookingVisit,
             groupId,
             primaryBookingId: req.body?.primaryBookingId || req.body?.primary_booking_id,
             primaryPatch: req.body?.primaryPatch || req.body?.primary_patch || {},
@@ -497,6 +501,7 @@ router.post('/:groupId/activity-booking', async (req, res) => {
             ? req.body.linkedBookings
             : (Array.isArray(req.body?.linked) ? req.body.linked : []);
         const result = await createActivityBookingInBanquetGroup({
+            visit: req.bookingVisit,
             groupId,
             sourceBookingId,
             activityBooking,
@@ -521,6 +526,7 @@ router.post('/:groupId/member-booking', async (req, res) => {
         if (!requireTimelineContext(req, res, businessContext)) return;
         if (!requireTimelineAction(req, res, businessContext, 'create')) return;
         const result = await createMemberBookingInBanquetGroup({
+            visit: req.bookingVisit,
             groupId,
             sourceBookingId: req.body?.sourceBookingId || req.body?.source_booking_id,
             memberBooking: req.body?.booking || req.body?.memberBooking || req.body?.member_booking,

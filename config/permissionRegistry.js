@@ -628,10 +628,11 @@ const ACTION_PERMISSIONS = Object.freeze([
     action({
         key: 'bookings.contacts.view', label: 'Перегляд контактів клієнта події', group: 'bookings',
         defaultRoles: BOOKING_OPERATORS, risk: 'critical',
-        backendConsumers: [source('services/bookingFieldAccess.js', 'shapeBookingFields', { enforces: true }), source('services/bookingChatNotes.js', "'bookings.contacts.view'", { enforces: true })],
+        backendConsumers: [source('services/bookingFieldAccess.js', 'shapeBookingFields', { enforces: true }), source('services/bookingChatNotes.js', "'bookings.contacts.view'", { enforces: true }), source('services/bookingVisits.js', "'bookings.contacts.view'", { enforces: true })],
         apiConsumers: [api('routes/bookings.js', 'GET /api/bookings', null, 'Response field policy; does not grant booking visibility or mutations.'),
             api('routes/booking-chat-notes.js', 'GET /api/booking-chat-notes, /photos/:id', null, 'Without the right only the own notes are in the answer.'),
-            api('routes/bookings.js', 'GET /api/bookings/:id/banquet-summary.pdf', 'bookings.contacts.view')]
+            api('routes/bookings.js', 'GET /api/bookings/:id/banquet-summary.pdf', 'bookings.contacts.view'),
+            api('routes/visits.js', 'GET /api/visits/day, /booking/:id, /zones', 'bookings.contacts.view', 'Agency mode only. The fee is added only with view_revenue.')]
     }),
     action({
         key: 'hr.today.view', label: 'Перегляд HR: Сьогодні', group: 'hr', defaultRoles: HR_READ_ACCESS, risk: 'high',
@@ -1016,6 +1017,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/reports.js', '/api/reports financial reports', 'view_revenue'),
             api('routes/settings.js', '/api/settings/stats/:dateFrom/:dateTo', 'view_revenue'),
             api('routes/stats.js', '/api/stats revenue endpoints', 'view_revenue'),
+            api('routes/visits.js', 'PUT /api/visits/zones: travel zones with fees, agency mode only', 'view_revenue'),
             api('routes/subscription.js', '/api/subscription/status amount and amount mutation', null, 'Mixed response is shaped with canUseAction before serialization; amount writes use a dedicated pre-service guard.')
         ],
         notes: 'Server guards block financial-only endpoints; mixed booking and dashboard payloads redact financial fields.'
@@ -1066,6 +1068,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/status.js', '/api/status internal administration', 'manage_settings'),
             api('routes/support.js', '/api/support SLA and retention policies', 'manage_settings'),
             api('routes/packages.js', '/api/packages mutations and feature flag administration', 'manage_settings'),
+            api('routes/visits.js', 'PUT /api/visits/zones: travel zones, agency mode only', 'manage_settings'),
             api('routes/subscription.js', '/api/subscription PATCH and internal notes', 'manage_settings'),
             api('routes/catalogs.js', '/api/catalogs/settings/:catalogId mutation', 'manage_settings'),
             api('routes/omnichannel.js', '/api/omni/lead-assistant/settings mutation', 'manage_settings'),

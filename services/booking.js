@@ -4,7 +4,7 @@
 const { pool } = require('../db');
 const { normalizePinataFields, buildPinataServices } = require('./pinataMode');
 const { normalizeTimelineContext, DEFAULT_TIMELINE_CONTEXT } = require('./timelineContext');
-const { agencyHours, isAgency } = require('./operatingProfile');
+const { OFFSITE_ROOM, agencyHours, isAgency } = require('./operatingProfile');
 const { scheduleableStaffWhere } = require('./staffOperationalFilters');
 const { isActivityCategory } = require('../js/timeline-interaction-model');
 
@@ -264,9 +264,15 @@ function isTakeawayRoomValue(value) {
     return room === TAKEAWAY_ROOM_ID || room === bookingConflictLockPart(TAKEAWAY_ROOM_LABEL);
 }
 
+/** «У клієнта» of an agency. A venue may have a room with that name, so elsewhere it is an ordinary one. */
+function isOffsiteRoomValue(value) {
+    const room = bookingConflictLockPart(value);
+    return isAgency() && (room === OFFSITE_ROOM.id || room === bookingConflictLockPart(OFFSITE_ROOM.label));
+}
+
 function isRoomConflictBlockingRoom(value) {
     const room = bookingConflictLockPart(value);
-    return Boolean(room && room !== bookingConflictLockPart('Інше') && room !== 'other' && !isTakeawayRoomValue(room));
+    return Boolean(room && room !== bookingConflictLockPart('Інше') && room !== 'other' && !isTakeawayRoomValue(room) && !isOffsiteRoomValue(room));
 }
 
 function isLineConflictBlockingLine(value) {
@@ -300,7 +306,7 @@ function addBookingConflictLockKeys(keys, booking = {}, businessContext = DEFAUL
     if (isLineConflictBlockingLine(lineId)) keys.add(`line:${context}:${date}:${lineId}`);
 
     const roomResourceId = bookingConflictLockPart(bookingRoomResourceId(booking));
-    if (roomResourceId && roomResourceId !== TAKEAWAY_ROOM_ID) {
+    if (roomResourceId && roomResourceId !== TAKEAWAY_ROOM_ID && !isOffsiteRoomValue(roomResourceId)) {
         keys.add(`room-resource:${context}:${date}:${roomResourceId}`);
     }
 

@@ -5,6 +5,7 @@ const { canUseTimelineAction } = require('./timelineContext');
 const { canUseAction } = require('../middleware/auth');
 const { canEditBooking } = require('./bookingVisibility');
 const { getAnimatorTimelineLines, checkServerConflicts, lockBookingConflictResources } = require('./booking');
+const { settleVisits } = require('./bookingVisits');
 const { insertHistory } = require('./historyLog');
 const { localInstant } = require('./staffSubstitutionContext');
 const log = require('../utils/logger').createLogger('BookingSubstitution');
@@ -259,6 +260,7 @@ async function changeBookingAssignment(db, actor, row, restore = false) {
         await db.query('UPDATE banquet_groups SET updated_at=NOW(),updated_by=$3 WHERE id=$1 AND business_context=$2',
             [banquet.id,PARK,actor.username]);
     }
+    await settleVisits(db, { bookingIds: [root.id], user: actor, businessContext: PARK });
     await insertHistory(db, { businessContext: PARK, action: restore ? 'booking_substitution_restored' : 'booking_substitution_assigned',
         username: actor.username, data: { bookingId: root.id, slotBookingId: target.id, slot: input.slotKey, substitutionId: String(row.id),
             fromLineId: target.line_id, toLineId: line.id, ...(banquet && { groupId: banquet.id }) } });

@@ -39,6 +39,7 @@ const { assertBookingLinkedParent } = require('../services/bookingLinkOwnership'
 const party = require('../services/bookingParty');
 const { syncOffer, sanitizeOffer } = require('../services/bookingPromotion');
 const bookingNotifications = require('../services/bookingNotifications');
+const { detachVisit, settleVisits, shareVisitBeforeLeaving } = require('../services/bookingVisits');
 const { notifyTelegram } = require('../services/telegram');
 const { processBookingAutomation } = require('../services/bookingAutomation');
 const { insertHistory } = require('../services/historyLog');
@@ -170,6 +171,7 @@ const { readLesson, overlapsBookingTime, findTeacherConflict } = require('../ser
 
 // v39.8: Security — require authentication for all booking endpoints
 router.use(authenticateToken);
+router.use(detachVisit);
 router.use(require('../services/gameZoneAccess').loadGameZoneAccess);
 router.use(require('../services/bookingFieldAccess').installBookingFieldAccess);
 
@@ -485,6 +487,7 @@ async function detachBanquetMembershipOnSoftDelete(queryable, bookingId, busines
         return { detached: false, membership, groupCancelled: Boolean(cancelledGroup.rows.length) };
     }
 
+    await shareVisitBeforeLeaving(queryable, membership.group_id, bookingId, businessContext);
     await queryable.query(
         `DELETE FROM banquet_group_bookings
           WHERE group_id = $1
@@ -2788,6 +2791,7 @@ async function changeEntireParty(client, req, res, anchor, scope, context, move 
         if (cancelled) await bookingNotifications.queueCancellation(client, primary, actor);
         else changes = await bookingNotifications.queueChange(client, primary, current, actor, ['Усе свято · програм ' + owners.length]);
     }
+    if (move) await settleVisits(client, { bookingIds: saved.map(row => row.id), user: actor, businessContext: context });
     await client.query('COMMIT');
     if (primary) bookingNotifications.notifyBanquet(cancelled ? primary : current, actor, cancelled ? 'delete' : 'edit', changes);
     for (const [index, row] of saved.entries()) {
@@ -4161,6 +4165,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         if (parkBookingCreateSideEffectsAllowed() && isStandaloneRoomBooking(b)) {
             await syncRoomReminder(client, b, null, req.user);
         }
+        await settleVisits(client, { bookingIds: [b.id, ...linkedInsertedRows.map(row => row.id)], visit: req.bookingVisit, user: req.user, businessContext });
         await commitBookingTransaction(client, 'booking create');
 
         const durableRows = await assertDurableCreatedBookings(
@@ -5360,6 +5365,9 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             });
         }
 
+        await settleVisits(client, {
+            bookingIds: [main.id, ...[...activityRows, ...linkedRows].map(row => row.id)], visit: req.bookingVisit, user: req.user, businessContext
+        });
         await commitBookingTransaction(client, 'booking create/full');
 
         const durableRows = await assertDurableCreatedBookings(
@@ -6161,6 +6169,7 @@ router.post('/:id/linked-atomic', requireAction('edit_booking'), async (req, res
                 await syncBookingFinanceInTransaction(client, savedMainRow, { businessContext, previousBooking: oldMain, createdBy: req.user.username, optional: false });
             }
         }
+        await settleVisits(client, { bookingIds: [id, ...savedLinkedRows.map(row => row.id)], visit: req.bookingVisit, user: req.user, businessContext });
         const changeSummary = await bookingNotifications.queueChange(client, oldMain, savedMainRow, req.user);
         await client.query('COMMIT');
 
@@ -6323,6 +6332,7 @@ router.post('/:id/confirm', requireAction('edit_booking'), async (req, res) => {
         if (!confirmedRow.linked_to) {
             await syncBookingLeadStagesAfterChange(client, confirmedRow.id, businessContext, actor, 'booking_confirm');
         }
+        await settleVisits(client, { bookingIds: confirmedRows.map(row => row.id), user: actor, businessContext });
 
         await client.query('COMMIT');
     } catch (err) {
@@ -7135,6 +7145,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             await syncBookingLeadStagesAfterChange(client, id, businessContext, req.user, 'booking_update');
         }
 
+        if (newStatus !== 'cancelled') await settleVisits(client, { bookingIds: [id], visit: req.bookingVisit, user: req.user, businessContext });
         await commitBookingTransaction(client, 'booking update');
         await reconcileBookingBanquetGroupsSafely([id], businessContext, req.user);
 

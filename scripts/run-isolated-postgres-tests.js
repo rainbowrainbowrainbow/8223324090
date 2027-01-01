@@ -115,6 +115,7 @@ const MODES = {
     'job-instructions': ['tests/integration/job-instructions.test.js'],
     'data-visibility': ['tests/integration/private-data-visibility.integration.test.js'],
     'clean-install': ['tests/integration/clean-install-postgres.test.js'],
+    'agency-mode': ['tests/integration/agency-mode.integration.test.js'],
     'company-isolation': [
         'tests/integration/company-data-isolation.integration.test.js',
         'tests/integration/company-records-isolation.integration.test.js',
@@ -150,7 +151,8 @@ const MODES = {
         'tests/integration/baseline-access-qa-lifecycle.test.js',
         'tests/integration/game-zone-classification.test.js',
         // A new seeded table must be classified for clean copies: the clean-install mode is not run in CI.
-        'tests/integration/clean-install-postgres.test.js'
+        'tests/integration/clean-install-postgres.test.js',
+        'tests/integration/agency-mode.integration.test.js'
     ],
     payroll: [
         'tests/integration/payroll-profiles.integration.test.js',

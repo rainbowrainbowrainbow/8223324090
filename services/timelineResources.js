@@ -10,7 +10,7 @@ const { getVisibleBookingScope, buildTimelineBookingVisibilityScope, usesParkIns
 const { resolveCapability } = require('./accountAccessPolicy');
 const { filterGameZoneResources, hasGameZoneTimelineScope, usesGameZoneResourceView } = require('./gameZoneAccess');
 const { canAccessBusinessContext } = require('./businessContext');
-const { agencyTimelineDisplay } = require('./operatingProfile');
+const { OFFSITE_ROOM, agencyTimelineDisplay, isAgency } = require('./operatingProfile');
 
 const TIMELINE_DISPLAY_MODES = new Set(['disabled', 'simple', 'specialist', 'park', 'education']);
 const TIMELINE_PARK_KITCHEN_MODES = new Set(['with_kitchen', 'without_kitchen']);
@@ -513,6 +513,15 @@ async function canonicalizeBookingRoomResource(db = defaultPool, context = DEFAU
     const required = options.required === true;
     const allowInactiveResourceId = String(options.allowInactiveResourceId || '').trim();
 
+    // An agency has no rooms: every event is at the customer's place, whatever the request names.
+    if (isAgency(businessContext)) {
+        booking.roomResourceId = OFFSITE_ROOM.id;
+        booking.room_resource_id = OFFSITE_ROOM.id;
+        booking.roomResourceType = 'room';
+        booking.room = OFFSITE_ROOM.label;
+        return { resourceId: OFFSITE_ROOM.id, type: 'room', name: OFFSITE_ROOM.label, isActive: true, virtual: true };
+    }
+
     if (isTakeawayRoomIdentity(requestedResourceId, requestedRoom)) {
         booking.roomResourceId = 'room-takeaway';
         booking.room_resource_id = 'room-takeaway';
@@ -615,6 +624,13 @@ function resolveRoomTimelineResourceIdentity(resources = [], booking = {}, optio
             status: 'takeaway',
             diagnosticReason: null,
             assignmentAllowed: true
+        };
+    }
+
+    if (isAgency() && normalizedRoomIdentityValue(durableResourceId) === OFFSITE_ROOM.id) {
+        return {
+            resourceId: OFFSITE_ROOM.id, resourceName: OFFSITE_ROOM.label, legacyRoomName,
+            status: 'offsite', diagnosticReason: null, assignmentAllowed: true
         };
     }
 

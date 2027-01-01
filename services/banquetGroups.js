@@ -21,6 +21,7 @@ const {
     validateBanquetCreationContext,
     validateBookingWithinWorkingHours
 } = require('./booking');
+const { settleVisits, shareVisitBeforeLeaving } = require('./bookingVisits');
 const { DEFAULT_TIMELINE_CONTEXT } = require('./timelineContext');
 const { isCustomProgramCategory } = require('../js/timeline-interaction-model');
 const { canEditBooking } = require('./bookingVisibility');
@@ -2714,6 +2715,7 @@ async function cancelBookingSetActivity(db, groupId, primaryBookingId, bookingId
           RETURNING *`,
         [bookingId, businessContext || DEFAULT_TIMELINE_CONTEXT]
     );
+    await shareVisitBeforeLeaving(db, groupId, bookingId, businessContext);
     await db.query(
         `DELETE FROM banquet_group_bookings
           WHERE group_id=$1
@@ -4080,7 +4082,8 @@ async function updateBanquetBookingSet({
     shownParts = null,
     expectedGroupUpdatedAt,
     businessContext = DEFAULT_TIMELINE_CONTEXT,
-    user = null
+    user = null,
+    visit = null
 } = {}) {
     const cleanGroupId = cleanId(groupId);
     const cleanPrimaryBookingId = cleanId(primaryBookingId);
@@ -4825,6 +4828,7 @@ async function updateBanquetBookingSet({
                 });
             }
         }
+        await settleVisits(client, { bookingIds: [cleanPrimaryBookingId], visit, user, businessContext: context });
         await client.query('COMMIT');
         if (confirmed) notifications.sendNotice(updatedPrimaryRow, user, 'create');
         else notifications.notifyBanquet(updatedPrimaryRow, user, 'edit', changes);
@@ -5001,6 +5005,7 @@ async function updateBanquetGraduation({
         const changes = await notifications.queueChange(client, row, updated, user);
         const snapshot = await loadBanquetGroupById({ db: client, groupId: cleanGroupId, businessContext: context });
         const saveResult = mapBookingRowWithVersion(await getScopedBooking(client, cleanBookingId, context));
+        await settleVisits(client, { bookingIds: [cleanBookingId], user, businessContext: context });
         await client.query('COMMIT');
 
         notifications.notifyBanquet(updated, user, 'edit', changes);
@@ -5211,6 +5216,7 @@ async function attachBookingToBanquetGroup({
             role: normalizedRole,
             compatibility_link_id: link?.id || null
         });
+        await settleVisits(client, { bookingIds: [cleanBookingId], user, businessContext });
         await client.query('COMMIT');
         return {
             success: true,
@@ -5271,6 +5277,7 @@ async function detachBookingFromBanquetGroup({
             });
         }
 
+        await shareVisitBeforeLeaving(client, cleanGroupId, cleanBookingId, businessContext);
         await client.query(
             `DELETE FROM banquet_group_bookings
               WHERE group_id = $1
@@ -5318,6 +5325,7 @@ async function createMemberBookingFromSourceBooking({
     role = 'kitchen',
     businessContext = DEFAULT_TIMELINE_CONTEXT,
     user = null,
+    visit = null,
     banquetContext = null
 } = {}) {
     const cleanSourceId = cleanId(sourceBookingId);
@@ -5506,6 +5514,7 @@ async function createMemberBookingFromSourceBooking({
             label: 'Banquet member finance creation'
         });
         const snapshot = await loadBanquetGroupById({ db: client, groupId: cleanGroupId, businessContext: context });
+        await settleVisits(client, { bookingIds: [memberRow.id], visit, user, businessContext: context });
         await client.query('COMMIT');
 
         const mappedBooking = mapBookingRow(memberRow);
@@ -5543,6 +5552,7 @@ async function createActivityBookingFromSourceBooking({
     linkedBookings = [],
     businessContext = DEFAULT_TIMELINE_CONTEXT,
     user = null,
+    visit = null,
     banquetContext = null
 } = {}) {
     const cleanSourceId = cleanId(sourceBookingId);
@@ -5696,6 +5706,7 @@ async function createActivityBookingFromSourceBooking({
             label: 'Banquet activity finance creation'
         });
         const snapshot = await loadBanquetGroupById({ db: client, groupId: cleanGroupId, businessContext: context });
+        await settleVisits(client, { bookingIds: [activityRow.id, ...linkedRows.map(row => row.id)], visit, user, businessContext: context });
         await client.query('COMMIT');
 
         const mappedBooking = mapBookingRow(activityRow);
@@ -5738,7 +5749,8 @@ async function createMemberBookingInBanquetGroup({
     booking,
     role = 'kitchen',
     businessContext = DEFAULT_TIMELINE_CONTEXT,
-    user = null
+    user = null,
+    visit = null
 } = {}) {
     const cleanGroupId = cleanId(groupId);
     const normalizedRole = normalizeAtomicMemberBookingRole(role);
@@ -5890,6 +5902,7 @@ async function createMemberBookingInBanquetGroup({
             label: 'Banquet member finance creation'
         });
         const snapshot = await loadBanquetGroupById({ db: client, groupId: cleanGroupId, businessContext });
+        await settleVisits(client, { bookingIds: [memberRow.id], visit, user, businessContext });
         await client.query('COMMIT');
 
         const mappedBooking = mapBookingRow(memberRow);
@@ -5925,7 +5938,8 @@ async function createActivityBookingInBanquetGroup({
     activityBooking,
     linkedBookings = [],
     businessContext = DEFAULT_TIMELINE_CONTEXT,
-    user = null
+    user = null,
+    visit = null
 } = {}) {
     const cleanGroupId = cleanId(groupId);
     const cleanSourceId = cleanId(sourceBookingId);
@@ -6039,6 +6053,7 @@ async function createActivityBookingInBanquetGroup({
             label: 'Banquet activity finance creation'
         });
         const snapshot = await loadBanquetGroupById({ db: client, groupId: cleanGroupId, businessContext });
+        await settleVisits(client, { bookingIds: [activityRow.id, ...linkedRows.map(row => row.id)], visit, user, businessContext });
         await client.query('COMMIT');
 
         const booking = mapBookingRow(activityRow);

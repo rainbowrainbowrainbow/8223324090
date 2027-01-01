@@ -9,6 +9,7 @@ const {
 const { syncBookingFinanceInTransaction } = require('./bookingFinanceSync');
 const { syncBanquetActualMenuTask } = require('./banquetMenuTaskSync');
 const { syncBookingPreparationTasks } = require('./bookingPreparationTaskSync');
+const { shareVisitBeforeLeaving } = require('./bookingVisits');
 const { insertHistory } = require('./historyLog');
 const {
     broadcastBanquetEvent,
@@ -473,6 +474,7 @@ async function softCancelBookings(client, bookingIds, businessContext) {
 }
 
 async function detachActivityMembership(client, groupId, bookingId, primaryBookingId, businessContext, user) {
+    await shareVisitBeforeLeaving(client, groupId, bookingId, businessContext);
     await client.query(
         `DELETE FROM banquet_group_bookings
           WHERE group_id = $1

@@ -21,6 +21,8 @@ const {
     checkRoomConflict,
     mapBookingRowWithVersion
 } = require('../services/booking');
+const { settleVisits } = require('../services/bookingVisits');
+const { isAgency } = require('../services/operatingProfile');
 const { canonicalizeBookingRoomResource, timelineResourceAvailability } = require('../services/timelineResources');
 const { insertHistory } = require('../services/historyLog');
 const {
@@ -315,6 +317,7 @@ class GraduationRefusal extends Error {
 
 function sendGraduationFailure(res, err, title) {
     if (err instanceof GraduationRefusal) return res.status(err.status).json(err.body);
+    if (String(err.code).startsWith('VISIT_')) return res.status(err.statusCode).json({ success: false, code: err.code, error: err.publicMessage });
     log.error(title, err);
     return res.status(500).json({ success: false, error: 'Не вдалося завершити дію, зміни не збережено. Спробуйте ще раз.' });
 }
@@ -1650,7 +1653,7 @@ async function bookGraduationQuote(client, id, input, user, businessContext) {
     const inserted = await client.query(
         `INSERT INTO bookings (id, business_context, date, time, line_id, room, room_resource_id, program_name, label, kids_count,
             customer_id, notes, price, category, duration, status, extra_data, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'graduation', $14, 'confirmed', $15, $16)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'graduation', $14, $17, $15, $16)
          RETURNING *`,
         [bookingId, businessContext, event.date, event.time, lineId, room.name, room.resourceId,
          programName.slice(0, 100), (q.package_id ? programName : 'Випускний').slice(0, 100), q.kids_count,
@@ -1676,7 +1679,8 @@ async function bookGraduationQuote(client, id, input, user, businessContext) {
                  businessContext, resourceId: host.lineId, lineId: host.lineId, resourceType: 'animator',
                  resourceName: host.name, lineName: host.name, source: 'graduation_quote'
              } } : {})
-         }), user.username]
+         // An agency confirms it in the booking form, where the address is asked.
+         }), user.username, isAgency(businessContext) ? 'preliminary' : 'confirmed']
     );
     const booking = inserted.rows[0];
 
@@ -1710,6 +1714,7 @@ async function bookGraduationQuote(client, id, input, user, businessContext) {
          RETURNING *`,
         [bookingId, event.date, event.time, event.endTime, JSON.stringify(serviceTiming), q.id, businessContext]
     );
+    await settleVisits(client, { bookingIds: [bookingId], user, businessContext });
     await insertHistory(client, {
         businessContext, action: 'create', username: user.username, data: { ...mapBookingRowWithVersion(booking), source: 'graduation_quote' }
     });

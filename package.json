@@ -331,6 +331,7 @@
     "operating-profile:set": "node scripts/set-operating-profile.js",
     "test:integration:graduation": "node scripts/run-isolated-postgres-tests.js graduation",
     "test:browser:graduation:isolated": "npx --yes --package playwright node scripts/run-isolated-postgres-tests.js graduation-browser",
+    "test:integration:agency-mode:isolated": "node scripts/run-isolated-postgres-tests.js agency-mode",
     "test:integration:clean-install:isolated": "node scripts/run-isolated-postgres-tests.js clean-install",
     "test:integration:chat-multi-actions": "node scripts/run-isolated-postgres-tests.js chat-multi-actions",
     "test:browser:chat-multi-actions": "node scripts/run-isolated-postgres-tests.js chat-multi-actions-browser",

@@ -314,6 +314,7 @@ const { KEY: PRODUCT_ROADMAP_KEY } = require('../services/productRoadmap');
 mobileNavigation.register(router, pool, logAdminAction);
 
 const requireSettingsManagement = requireAction('manage_settings');
+const COPY_KEYS = Object.freeze(['installation_profile', PROFILE_KEY, 'travel_zones']);
 // Settings without a business in their key are the ones of Park. The timeline, the cabinet
 // and the booking task rules keep their own settings per business below.
 const requireParkSettings = requireParkRecords();
@@ -988,6 +989,8 @@ router.post('/settings', requireAction('settings.advanced.manage'), requireSetti
         if (typeof value !== 'string' || value.length > 1000) {
             return res.status(400).json({ error: 'Invalid setting value' });
         }
+        // What this copy is and how its company works is set by its own commands and forms, never as a plain value.
+        if (COPY_KEYS.includes(key)) return res.status(403).json({ error: 'Це налаштування змінюється не тут.' });
         if (PARK_GROUP_SETTINGS.includes(key)) await refuseCompanyGroup(pool, parseTelegramAddress(value)?.chatId || value.trim());
         await pool.query(
             `INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2`,

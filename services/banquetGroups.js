@@ -4263,8 +4263,8 @@ async function updateBanquetBookingSet({
             membershipRows.map(row => row.booking_id),
             context
         );
-        const keepSums = (patch, row) => keepHiddenSums(client, patch, row, { user, businessContext: context });
-        primaryPatch = await keepSums(primaryPatch, primaryRow);
+        const keepSums = (patch, row, others) => keepHiddenSums(client, patch, row, { user, businessContext: context, others });
+        primaryPatch = await keepSums(primaryPatch, primaryRow, [...existingActivityRows.values()]);
         packageOwnerPatch = await keepSums(packageOwnerPatch, packageOwner.row);
         const keptActivities = [];
         for (const item of activities) keptActivities.push(await keepSums(item, existingActivityRows.get(cleanId(item?.bookingId || item?.booking_id))));

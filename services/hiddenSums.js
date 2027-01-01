@@ -7,7 +7,7 @@
  */
 
 const { isDeepStrictEqual } = require('node:util');
-const { clean, extraOf, hasProgramme, mentions, money, packageOf, plain, read, snake, storedMoney } = require('../js/booking-form-parts');
+const { clean, extraOf, hasProgramme, mentions, money, packageOf, plain, read, snake, storedMoney, workspaceOf } = require('../js/booking-form-parts');
 const { resolveCapability } = require('./accountAccessPolicy');
 const { isPinataInForm } = require('./pinataMode');
 const { resolveProductEffectivePrice } = require('./productPricing');
@@ -61,6 +61,28 @@ function restoreTexts(sent, saved) {
     }
     if (!isObject(sent)) return sent;
     return Object.fromEntries(Object.entries(sent).map(([key, value]) => [key, restoreTexts(value, saved?.[key] ?? saved?.[snake(key)])]));
+}
+
+const commentsOf = row => plain(workspaceOf(row).comments);
+
+/**
+ * The saved texts of a booking under the names that a request gives them. The form sends the dishes and the events beside
+ * the package. It shows `notes` where a comment is empty and the other way round, and a programme that moves into the main
+ * booking brings its comment from one of the `others`. So a comment is looked for first by its own words.
+ */
+function savedTexts(sent, row, others = []) {
+    const extra = extraOf(row);
+    const bookingPackage = packageOf(row);
+    const own = commentsOf(row);
+    const textFor = (text, texts) => texts.find(saved => typeof saved === 'string' && redactMoneyText(saved).trim() === clean(text))
+        ?? texts.find(saved => typeof saved === 'string' && sumsInText(saved).length);
+    const all = [row, ...others].flatMap(item => [...Object.values(commentsOf(item)), item.notes]);
+    const comments = Object.fromEntries(Object.entries(commentsOf(sent)).map(([type, text]) => [type, textFor(text, [own[type], row.notes, ...all])]));
+    const beside = { menuPositions: dishesOf(row), serviceEvents: read(bookingPackage, 'serviceEvents') || extra.serviceEvents, bookingPackage };
+    const columns = Object.fromEntries(['label', 'groupName', 'programName', 'banquetMenu', 'costume', 'clientPinataServiceNote']
+        .map(key => [key, row[snake(key)]]));
+    const extraData = { ...beside, ...extra, bookingWorkspace: { ...workspaceOf(row), comments } };
+    return { ...columns, ...extraData, ...beside, notes: textFor(sent.notes, [row.notes, ...Object.values(own)]), extraData };
 }
 
 /** A part that came back exactly as it was shown is the saved part. */
@@ -182,16 +204,15 @@ function keepMenuWorkflow(next, holders, saved) {
 /**
  * Returns the request with the sums of the saved booking `row`.
  *
+ * `others`: the other programmes of the banquet.
  * `copy`: the request makes a new booking out of `row`. It takes the prices of its dishes and of its rented room, as the
  * form of a person who sees them does, while a programme of a new booking is priced by the catalogue.
  */
-async function keepHiddenSums(queryable, patch, row, { user, businessContext, copy = false } = {}) {
+async function keepHiddenSums(queryable, patch, row, { user, businessContext, copy = false, others } = {}) {
     if (!isObject(patch) || !row || seesSums(user)) return patch;
     const savedExtra = extraOf(row);
     const savedPackage = packageOf(row);
-    const columns = Object.fromEntries(['notes', 'label', 'groupName', 'programName', 'banquetMenu', 'costume', 'clientPinataServiceNote']
-        .map(key => [key, row[snake(key)]]));
-    const next = restoreTexts(patch, { ...columns, ...savedExtra, extraData: savedExtra, bookingPackage: savedPackage });
+    const next = restoreTexts(patch, savedTexts(patch, row, others));
     const priceDate = next.date || row.date;
     const sameProgramme = copy || await keepProgramme(queryable, next, row, { businessContext, priceDate });
     const catalogPrice = catalogPrices(queryable, { businessContext, priceDate });
@@ -274,8 +295,11 @@ async function keepRepeatedSums(queryable, template, saved, { user, businessCont
     if (saved && price === null) next.productId = saved.productId;
     const same = row && clean(row.program_id) === clean(next.productId);
     await keepPinataMarks(queryable, next, same ? row : null, clean(next.productId), businessContext);
+    if (row) {
+        const texts = savedTexts(next, row);
+        for (const key of ['notes', 'extraData']) if (next[key]) next[key] = restoreTexts(next[key], texts[key]);
+    }
     if (same) {
-        for (const [key, text] of [['notes', row.notes], ['extraData', extraOf(row)]]) if (next[key]) next[key] = restoreTexts(next[key], text);
         next.price = row.price;
         if (clean(next.pinataMode) === 'client' && clean(row.pinata_mode) === 'client') next.clientPinataServicePrice = row.client_pinata_service_price;
         return next;

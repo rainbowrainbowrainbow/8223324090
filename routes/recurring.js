@@ -41,6 +41,7 @@ const {
     isBookingCancellationConcurrencyError,
     lockBookingCancellationSet
 } = require('../services/bookingCancellationGuard');
+const { keepRepeatedSums } = require('../services/hiddenSums');
 const {
     hasTicketQuoteInput,
     hasTicketSnapshotFields,
@@ -184,7 +185,7 @@ router.get('/', async (req, res) => {
  */
 router.post('/', async (req, res) => {
     try {
-        const b = req.body;
+        let b = req.body;
         if (rejectRecurringTicketPayload(res, b)) return;
 
         // Validate required fields
@@ -209,6 +210,7 @@ router.post('/', async (req, res) => {
 
         // Parse days_of_week to Postgres array format
         const daysOfWeek = Array.isArray(b.daysOfWeek) ? b.daysOfWeek : null;
+        b = await keepRepeatedSums(pool, b, null, { user: req.user, businessContext: DEFAULT_TIMELINE_CONTEXT });
         const pinataFields = normalizeRecurringPinataFields(b);
         if (pinataFields.error) return res.status(400).json({ error: pinataFields.error });
         const roomIdentity = {
@@ -328,7 +330,7 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const b = req.body;
+        let b = req.body;
         if (rejectRecurringTicketPayload(res, b)) return;
 
         // Verify template exists
@@ -362,6 +364,7 @@ router.put('/:id', async (req, res) => {
         b.clientPinataServiceNote = b.clientPinataServiceNote !== undefined
             ? b.clientPinataServiceNote
             : existingRow.client_pinata_service_note;
+        b = await keepRepeatedSums(pool, b, mapTemplateRow(existingRow), { user: req.user, businessContext: DEFAULT_TIMELINE_CONTEXT });
         const pinataFields = normalizeRecurringPinataFields(b);
         if (pinataFields.error) return res.status(400).json({ error: pinataFields.error });
         const roomIdentity = {

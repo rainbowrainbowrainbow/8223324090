@@ -3,6 +3,7 @@
 const { isDeepStrictEqual } = require('node:util');
 const { toPostgresDateOnly } = require('./postgresDateOnly');
 const { pool: defaultPool } = require('../db');
+const { seesSums } = require('./hiddenSums');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     normalizeBusinessContext
@@ -46,6 +47,9 @@ class BanquetDepositError extends Error {
         super(message);
         this.name = 'BanquetDepositError';
         this.status = status;
+        // Booking routes read these two: without them a refusal reaches the person as a server failure.
+        this.statusCode = status;
+        this.publicMessage = message;
         this.code = code;
         this.details = details;
     }
@@ -972,6 +976,19 @@ async function upsertManagerBookingDeposit(input = {}, options = {}) {
         const meta = managerMeta(input, context, payload);
         const legacyStatus = context.needsBookingLink ? 'needs_booking_link' : 'manager_reported';
         const existing = await findDepositForContext(db, context, { forUpdate: true, includeCancelled: false });
+
+        // A person who does not see the saved deposit cannot mean to change it. A sum that they typed is refused aloud.
+        const hidden = existing && !seesSums(input.actor || input.user) ? mapDepositRow(existing) : null;
+        const hiddenAmount = hidden && (hidden.expectedAmount ?? hidden.amount);
+        if (hidden && hiddenAmount !== null) {
+            if (payload.expectedAmount && payload.expectedAmount !== Number(hiddenAmount)) {
+                throw new BanquetDepositError('Завдаток уже вказано. Його суму може змінити лише той, хто її бачить.', {
+                    status: 403,
+                    code: 'DEPOSIT_SUM_HIDDEN'
+                });
+            }
+            return { skipped: true, reason: 'deposit_hidden', deposit: hidden, projection: depositProjection(existing, context), context };
+        }
 
         if (payload.operation === MANAGER_DEPOSIT_OPERATION_CLEAR) {
             if (!existing) {

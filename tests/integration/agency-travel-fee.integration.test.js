@@ -270,6 +270,30 @@ test('the travel fee is a part of the sum of a party', { skip: !enabled && 'Run 
         const copy = await created({ sumsFromBookingId: first.id, time: '17:00', price: 0, visit: visit({ travelFee: undefined }) }, reception);
         await money(copy.id, 3000, 0);
     });
+
+    await t.test('a party that has paid more than its sum says so, and nothing is written', async () => {
+        await clear();
+        const overpaid = async (id, person = manager) => api(person, 'GET', `/api/visits/booking/${id}/overpaid`);
+        const party = done(await api(manager, 'POST', '/api/bookings/full', {
+            main: body({ customerId, visit: undefined }), visit: visit(), linked: [], banquetActivities: [body({ customerId, time: '13:30', visit: undefined })]
+        })).data;
+        const [first, second] = [party.mainBooking.id, party.activityBookings[0].id];
+        await db.query("UPDATE bookings SET paid_amount = 3400, payment_status = 'paid' WHERE id = $1", [first]);
+        assert.equal(done(await overpaid(first)).data.overpaid, 0, 'the second programme is not paid');
+        await db.query("UPDATE bookings SET paid_amount = 3000, payment_status = 'paid' WHERE id = $1", [second]);
+        assert.equal(done(await overpaid(first)).data.overpaid, 0);
+        done(await put(first, { visit: visit({ travelFee: 100 }) }));
+        const state = async () => (await db.query(`SELECT b.id, b.price, b.paid_amount, b.payment_status, b.updated_at, f.amount FROM bookings b
+            LEFT JOIN finance_transactions f ON f.booking_id = b.id ORDER BY b.id, f.id`)).rows;
+        const before = await state();
+        assert.deepEqual([(await overpaid(first)).data.overpaid, (await overpaid(second)).data.overpaid], [300, 300], 'every card of the party');
+        assert.deepEqual(await state(), before);
+        assert.deepEqual([(await overpaid(first, reception)).status, (await overpaid(first, sonia)).status], [403, 403]);
+        done(await put(first, { visit: visit({ travelFee: 400 }) }));
+        assert.equal((await overpaid(first)).data.overpaid, 0);
+        await db.query("UPDATE bookings SET paid_amount = 0, payment_status = 'pending' WHERE id = $1", [first]);
+        assert.equal((await overpaid(first)).data.overpaid, 0, 'a debt is not an overpayment');
+    });
 });
 
 test('a company with its own venue has no travel fee', { skip: !enabled && 'Run through scripts/run-isolated-postgres-tests.js' }, async t => {

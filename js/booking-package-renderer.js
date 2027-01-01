@@ -428,7 +428,10 @@ function renderBookingPackageDetail(booking, options = {}) {
     const positions = Array.isArray(bookingPackage?.menuPositions) ? bookingPackage.menuPositions : [];
     const serviceEvents = Array.isArray(bookingPackage?.serviceEvents) ? bookingPackage.serviceEvents : [];
     const entertainmentRows = normalizeBookingPackageEntertainmentRows(options.entertainmentRows || options.entertainment_rows || []);
-    if (!bookingPackage && !booking?.banquetMenu && !entertainmentRows.length) return '';
+    // The card of one booking. In a banquet the overpayment stands once, under its programmes.
+    const overpaidRow = typeof AgencyVisits === 'undefined' || options.compact ? '' : AgencyVisits.overpaidHtml(booking);
+    const travelFee = typeof BookingFormParts === 'undefined' ? 0 : BookingFormParts.travelFee(booking);
+    if (!bookingPackage && !booking?.banquetMenu && !entertainmentRows.length && !travelFee) return overpaidRow;
     const title = options.title || 'Меню / сервісні позиції';
     const modifier = options.compact ? ' booking-detail-package--compact' : '';
     const includeServiceEvents = options.includeServiceEvents !== false;
@@ -463,7 +466,6 @@ function renderBookingPackageDetail(booking, options = {}) {
     const entertainmentSubtotal = entertainmentRows.reduce((total, row) => (
         row.includedInPackage ? total : total + bookingPackageMoneyValue(row.subtotal)
     ), 0);
-    const travelFee = typeof BookingFormParts === 'undefined' ? 0 : BookingFormParts.travelFee(booking);
     const travelRow = travelFee ? `<div class="booking-detail-package-row"><div>Виїзд</div><strong class="booking-detail-package-money">${escapeHtml(formatPrice(travelFee))}</strong></div>` : '';
     const packageTotal = bookingPackage?.finalTotal ?? booking?.price;
     const displayTotal = bookingPackageMoneyValue(packageTotal) + bookingPackageMoneyValue(entertainmentSubtotal);
@@ -505,6 +507,7 @@ function renderBookingPackageDetail(booking, options = {}) {
                 <strong class="booking-detail-package-money booking-detail-package-money--total">${escapeHtml(bookingPackageHiddenSum(packageTotal) || formatPrice(displayTotal))}</strong>
             </div>
         </div>
+        ${overpaidRow}
     `;
 }
 

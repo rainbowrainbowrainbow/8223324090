@@ -159,6 +159,7 @@ test('the client code of an agency does nothing in a venue', () => {
     assert.equal(visits.value(), null);
     assert.equal(visits.routeHtml(), '');
     assert.equal(visits.addressHtml({ id: 'BK-2027-0001' }), '');
+    assert.equal(visits.overpaidHtml({ id: 'BK-2027-0001', price: 3000 }), '');
     assert.equal(visits.missingAddress({ joined: false }), false);
 });
 
@@ -199,4 +200,44 @@ test('the line «Адреса» of a booking card: an address as text, a host on
     const stops = id => ({ stops: [{ visit: { address: 'вул. Своя, 2' }, programs: [{ id, rootId: id }] }] });
     assert.match((await draw([['/mine', stops('BK-1')]])).html, /Своя/);
     assert.deepEqual([(await draw([['/mine', stops('BK-2')]])).hidden, (await draw([])).hidden, (await draw([['/booking/BK-1', { visit: null }]])).hidden], [true, true, true]);
+});
+
+test('«Переплата» is shown only when the server names an amount and the person sees sums', async () => {
+    const draw = async (booking, overpaid) => {
+        const value = { textContent: '' };
+        const row = { dataset: { partyOverpaid: 'BK-1' }, hidden: true, querySelector: () => value };
+        const self = { CrmOperatingProfile: { kind: 'agency' } };
+        const asked = [];
+        const context = vm.createContext({
+            self, setTimeout, encodeURIComponent, formatPrice: amount => `${amount} ₴`, document: { querySelectorAll: () => [row] }, getAuthHeaders: () => ({}),
+            fetch: async url => { asked.push(url); return { ok: overpaid !== null, status: overpaid === null ? 403 : 200, json: async () => ({ overpaid }) }; }
+        });
+        vm.runInContext(read('js/agency-visits.js'), context);
+        const html = self.AgencyVisits.overpaidHtml(booking);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        return { html, shown: !row.hidden && value.textContent, asked: asked.length };
+    };
+    assert.equal((await draw({ id: 'BK-1', price: 3100 }, 300)).shown, '300 ₴');
+    assert.equal((await draw({ id: 'BK-1', price: 3100 }, 0)).shown, false);
+    assert.equal((await draw({ id: 'BK-1', price: 3100 }, null)).shown, false);
+    assert.deepEqual(await draw({ id: 'BK-1' }, 300), { html: '', shown: false, asked: 0 }, 'a hidden sum asks nothing');
+});
+
+test('the card of a party with several programmes shows «Виїзд» apart from their prices, once', () => {
+    const window = { BookingPackageRenderer: { renderBookingPackageDetail: () => 'МЕНЮ' } };
+    const context = vm.createContext({
+        window, BookingFormParts: require('../js/booking-form-parts'), escapeHtml: String, formatPrice: amount => `${amount} ₴`, bookingDetailId: item => item?.id || '',
+        bookingDetailTitle: item => item.programName, bookingDetailStatusLabel: () => '', bookingDetailRoleLabel: () => '',
+        bookingDetailIsKitchenCandidate: () => false, bookingDetailHasMenuOverview: item => Boolean(item.menu)
+    });
+    vm.runInContext(read('js/booking-banquet-detail.js'), context);
+    const { renderBanquetMemberCard, renderTravelFeeRow } = window.BookingBanquetDetail;
+    const pirates = { id: 'BK-1', programName: 'Пірати', price: 3650, extraData: { travelFee: { amount: 650 } } };
+    const show = { id: 'BK-2', programName: 'Шоу', price: 5000, extraData: {} };
+    assert.match(renderBanquetMemberCard(pirates), />3000 ₴</);
+    assert.match(renderBanquetMemberCard(show), />5000 ₴</);
+    assert.match(renderBanquetMemberCard(pirates, 'kitchen', { showPackage: true }), />3650 ₴</, 'the package below lists the fee');
+    assert.match(renderTravelFeeRow([{ booking: pirates }, { booking: show }], null), /Виїзд:.*650 ₴/);
+    assert.equal(renderTravelFeeRow([{ booking: show }], null), '');
+    assert.equal(renderTravelFeeRow([{ booking: { ...pirates, menu: true } }, { booking: show }], { ...pirates, menu: true }), '');
 });

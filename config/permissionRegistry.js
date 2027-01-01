@@ -1018,6 +1018,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/settings.js', '/api/settings/stats/:dateFrom/:dateTo', 'view_revenue'),
             api('routes/stats.js', '/api/stats revenue endpoints', 'view_revenue'),
             api('routes/visits.js', 'PUT /api/visits/zones: travel zones with fees, agency mode only', 'view_revenue'),
+            api('routes/visits.js', 'GET /api/visits/booking/:id/overpaid: what a party has paid over its sum, agency mode only', 'view_revenue'),
             api('routes/subscription.js', '/api/subscription/status amount and amount mutation', null, 'Mixed response is shaped with canUseAction before serialization; amount writes use a dedicated pre-service guard.')
         ],
         notes: 'Server guards block financial-only endpoints; mixed booking and dashboard payloads redact financial fields.'

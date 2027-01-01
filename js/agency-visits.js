@@ -262,6 +262,20 @@
         return `<div class="booking-detail-row" data-visit-address="${esc(id)}" hidden><span class="label">Адреса:</span><span class="value"></span></div>`;
     }
 
+    /** «Переплата», for who sees sums. Hidden until the server says that the party has paid more than its sum. */
+    function overpaidHtml(booking) {
+        if (!active() || !booking?.id || booking.price === null || booking.price === undefined) return '';
+        const id = String(booking.id);
+        setTimeout(async () => {
+            const row = [...document.querySelectorAll('[data-party-overpaid]')].find(item => item.dataset.partyOverpaid === id);
+            const amount = row && (await request(`/booking/${encodeURIComponent(id)}/overpaid`).catch(() => null))?.overpaid;
+            if (!amount) return;
+            row.querySelector('.value').textContent = formatPrice(amount);
+            row.hidden = false;
+        }, 0);
+        return `<div class="booking-detail-row" data-party-overpaid="${esc(id)}" hidden><span class="label">Переплата:</span><span class="value"></span></div>`;
+    }
+
     // ---- Timeline: all roads for a manager, the own ones for a host ----
 
     let dayTurn = 0;
@@ -462,5 +476,5 @@
         });
     }
 
-    return { PLACE, active, addressHtml, fee, keepPlace, load, missingAddress, mountZones, open, routeBodyHtml, routeHtml, stopHtml, value };
+    return { PLACE, active, addressHtml, fee, keepPlace, load, missingAddress, mountZones, open, overpaidHtml, routeBodyHtml, routeHtml, stopHtml, value };
 }));

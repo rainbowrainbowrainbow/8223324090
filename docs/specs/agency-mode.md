@@ -16,7 +16,7 @@ A company that buys the CRM may have no venue: its teams drive to the customer's
 - **Invitations** for a guest name no room, no address of the company and do not ask to come earlier. The banquet summary has no line about a room either.
 - **Who sees an address.** People who may see customer contacts of a booking, and the hosts of that party until 7 days after it. Nobody else, by any request. The address lives in its own table `booking_visits` and never travels with a booking, event, chat card, history row or log.
 
-- **Travel fee** (`AGENCY-TRAVEL-FEE-1`, approved by the owner on 2027-01-01). The sum of a party has a line «Виїзд»: debt, deposit, receipt and reports count from the whole sum. One rule: `bookings.price` holds the fee exactly when `extra_data.travelFee` is there. Whoever counts a price counts it without the fee (`withoutTravelFee` in js/booking-form-parts.js) and the last step of the transaction puts it back (services/travelFee.js). So a request cannot lose it, double it or discount it. One party pays once: the booking that holds the address carries the fee. When that booking is cancelled, a part that is left takes it; a part that leaves the party does not take it along. Whole hryvnias. A person without `view_revenue` neither sees the fee nor erases it, and the zone decides it for them. Two bookings made apart for one customer and never joined pay a fee each.
+- **Travel fee** (`AGENCY-TRAVEL-FEE-1`, approved by the owner on 2027-01-01). The sum of a party has a line «Виїзд»: debt, deposit, receipt and reports count from the whole sum. One rule: `bookings.price` holds the fee exactly when `extra_data.travelFee` is there. Whoever counts a price counts it without the fee (`withoutTravelFee` in js/booking-form-parts.js) and the last step of the transaction puts it back (services/travelFee.js). So a request cannot lose it, double it or discount it. One party pays once: the booking that holds the address carries the fee. When that booking is cancelled, a part that is left takes it; a part that leaves the party does not take it along. Whole hryvnias. A person without `view_revenue` neither sees the fee nor erases it, and the zone decides it for them. Two bookings made apart for one customer and never joined pay a fee each. The card of a party with several programmes shows «Виїзд» apart from their prices. When a party has paid more than its sum, people with `view_revenue` see «Переплата» in its card; the CRM returns and writes nothing.
 
 ## What we do not do
 
@@ -33,7 +33,7 @@ A company that buys the CRM may have no venue: its teams drive to the customer's
 
 ## Who can now see or do what
 
-Only in agency mode. Hosts of a party see its address, contact on site, note, road and times, without prices. Holders of `bookings.contacts.view` see all visits of their company, the fee only with `view_revenue`. Holders of `manage_settings` change zones and hidden sections. In other databases nobody gains or loses anything.
+Only in agency mode. Hosts of a party see its address, contact on site, note, road and times, without prices. Holders of `bookings.contacts.view` see all visits of their company, the fee and an overpayment only with `view_revenue`. Holders of `manage_settings` change zones and hidden sections. In other databases nobody gains or loses anything.
 
 ## How to check
 

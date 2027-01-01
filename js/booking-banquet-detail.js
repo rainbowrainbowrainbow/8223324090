@@ -142,6 +142,8 @@ function renderBanquetMemberCard(member = {}, roleOverride = null, options = {})
     const packageHtml = showPackage
         ? renderBookingPackageDetailSafe(booking, { title: 'Меню цієї броні', compact: true })
         : '';
+    // «Виїзд» has a line of its own: in the package of this card or under the programmes.
+    const price = packageHtml || typeof BookingFormParts === 'undefined' ? booking.price : BookingFormParts.withoutTravelFee(booking).price;
     const childrenHtml = showTechnicalChildren && technicalChildren.length ? `
         <div class="booking-banquet-children">
             <div class="booking-banquet-subtitle">Технічні записи</div>
@@ -170,7 +172,7 @@ function renderBanquetMemberCard(member = {}, roleOverride = null, options = {})
                 <div class="booking-banquet-member-badges">
                     ${showRoleBadge ? `<span class="booking-banquet-role">${escapeHtml(bookingDetailRoleLabel(role))}</span>` : ''}
                     <span class="booking-banquet-status">${escapeHtml(bookingDetailStatusLabel(booking))}</span>
-                    ${booking.price ? `<span class="booking-banquet-price">${escapeHtml(formatPrice(booking.price))}</span>` : ''}
+                    ${price ? `<span class="booking-banquet-price">${escapeHtml(formatPrice(price))}</span>` : ''}
                 </div>
             </div>
             ${packageHtml}
@@ -247,6 +249,15 @@ function renderBanquetServiceSection(packageBooking, serviceManualMembers = []) 
         `${eventRows}${manualRows}`,
         'service'
     );
+}
+
+// The travel fee of an agency, when the menu above does not list it already.
+function renderTravelFeeRow(members, packageBooking) {
+    if (typeof BookingFormParts === 'undefined') return '';
+    const listed = packageBooking && bookingDetailHasMenuOverview(packageBooking) ? bookingDetailId(packageBooking) : null;
+    const fee = members.map(member => member.booking || member).filter(booking => !listed || bookingDetailId(booking) !== listed)
+        .reduce((sum, booking) => sum + BookingFormParts.travelFee(booking), 0);
+    return fee ? `<div class="booking-detail-row" data-travel-fee><span class="label">Виїзд:</span><span class="value">${escapeHtml(formatPrice(fee))}</span></div>` : '';
 }
 
 function renderBanquetActivitiesSection(activityMembers = []) {
@@ -492,6 +503,8 @@ function renderFullBanquetDetail(anchorBooking = {}, allBookings = [], snapshot 
             ${renderBanquetMenuSection(packageBooking)}
             ${renderBanquetServiceSection(packageBooking, serviceManualMembers)}
             ${renderBanquetActivitiesSection(visibleActivityMembers)}
+            ${renderTravelFeeRow(members, packageBooking)}
+            ${typeof AgencyVisits === 'undefined' ? '' : AgencyVisits.overpaidHtml(anchorBooking)}
             ${renderBanquetWarningsSection(warnings)}
             ${renderBanquetTechnicalSection({
                 snapshot,
@@ -513,6 +526,7 @@ function renderFullBanquetDetail(anchorBooking = {}, allBookings = [], snapshot 
         renderBanquetMenuSection,
         renderBanquetServiceSection,
         renderBanquetActivitiesSection,
+        renderTravelFeeRow,
         renderFullBanquetCommentsSection,
         renderBanquetWarningsSection,
         renderBanquetTechnicalSection,

@@ -7,6 +7,7 @@
  */
 const { resolveCapability } = require('./accountAccessPolicy');
 const { getKyivDateStr, isLineConflictBlockingLine, lockBookingConflictResources } = require('./booking');
+const { collectedMinorSql } = require('./leadBookingPayment');
 const { isAgency } = require('./operatingProfile');
 const { DEFAULT_TIMELINE_CONTEXT, normalizeTimelineContext } = require('./timelineContext');
 const { settleTravelFee } = require('./travelFee');
@@ -300,6 +301,19 @@ async function bookingVisit(db, user, bookingId) {
     return found ? { visit: forReader(found.visit, { fee: seesFee(user) }) } : null;
 }
 
+/** How much more than its sum the party of this booking has paid, in hryvnias. Only says it: nothing is returned or written. */
+async function partyOverpaid(db, bookingId) {
+    const context = DEFAULT_TIMELINE_CONTEXT;
+    const [own] = await loadEntries(db, context, { ids: [String(bookingId)] });
+    if (!own) return 0;
+    const parts = await loadEntries(db, context, { roots: [own.rootId], groups: [own.groupId].filter(Boolean), parties: [own.partyId].filter(Boolean) });
+    const { rows: [sums] } = await db.query(
+        `SELECT COALESCE(SUM(${collectedMinorSql} - ROUND(COALESCE(b.price, 0)::numeric * 100)), 0) AS balance
+           FROM bookings b WHERE b.business_context = $1 AND b.id = ANY($2::text[])`,
+        [context, [...new Set(parts.map(part => part.rootId))]]);
+    return Math.max(0, Number(sums.balance)) / 100;
+}
+
 const dayBefore = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
 /** The own day of a host. Who the host is follows the staff card linked to the account, never a name. */
@@ -316,5 +330,5 @@ async function ownRoute(db, user, date) {
 
 module.exports = {
     DEFAULT_PACK, DEFAULT_SETUP, HOST_ADDRESS_DAYS, PLACE_KINDS, ZONES_KEY,
-    assertVisits, bookingVisit, dayVisits, detachVisit, loadZones, ownRoute, saveZones, seesFee, settleFees, settleVisits, shareVisitBeforeLeaving
+    assertVisits, bookingVisit, dayVisits, detachVisit, loadZones, ownRoute, partyOverpaid, saveZones, seesFee, settleFees, settleVisits, shareVisitBeforeLeaving
 };

@@ -50,6 +50,10 @@ router.get('/booking/:id', contacts, timeline, wrap(async (req, res) => {
     return found ? res.json(found) : res.status(404).json({ error: 'Бронювання не знайдено.' });
 }));
 
+router.get('/booking/:id/overpaid', requireAction('view_revenue'), timeline, wrap(async (req, res) => {
+    res.json({ overpaid: await visits.partyOverpaid(pool, req.params.id) });
+}));
+
 router.get('/zones', contacts, wrap(async (req, res) => {
     const zones = await visits.loadZones(pool);
     res.json({ zones: visits.seesFee(req.user) ? zones : zones.map(({ name, minutes }) => ({ name, minutes })) });

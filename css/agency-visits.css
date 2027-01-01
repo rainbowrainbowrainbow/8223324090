@@ -198,6 +198,7 @@ body.agency-mode.timeline-board-day #mainApp .time-mark.end-mark {
     font-size: 12px;
 }
 
+.booking-detail-row[data-party-overpaid][hidden],
 .booking-detail-row[data-visit-address][hidden] {
     display: none;
 }

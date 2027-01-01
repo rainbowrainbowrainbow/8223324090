@@ -181,7 +181,7 @@ test('Windows wrapper forces UTF-8 for Ukrainian controller arguments', () => {
 test('controller produces a stable bounded blueprint for the same matrix', () => {
     const template = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'trusted-qa-timeline-showcase-2026-09-02.json'), 'utf8'));
     const options = {
-        liveUrl: 'https://8223324090-production.up.railway.app',
+        liveUrl: 'https://eventgenix.app',
         runId: 'timeline-showcase-stable-1',
         date: '2026-09-02',
         ttlMinutes: 60,
@@ -197,7 +197,7 @@ test('controller produces a stable bounded blueprint for the same matrix', () =>
 test('one-fixture canary deterministically selects one unlinked booking entity', () => {
     const template = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'trusted-qa-timeline-showcase-2026-09-02.json'), 'utf8'));
     const options = {
-        liveUrl: 'https://8223324090-production.up.railway.app',
+        liveUrl: 'https://eventgenix.app',
         runId: 'timeline-canary-stable-1',
         date: '2026-09-03',
         ttlMinutes: 15,
@@ -215,7 +215,7 @@ test('one-fixture canary deterministically selects one unlinked booking entity',
 test('preflight is read-only and validates one available canary fixture', async () => {
     let applyCalls = 0;
     const options = {
-        liveUrl: 'https://8223324090-production.up.railway.app',
+        liveUrl: 'https://eventgenix.app',
         runId: 'timeline-canary-preflight-1',
         date: '2026-09-02',
         ttlMinutes: 15,

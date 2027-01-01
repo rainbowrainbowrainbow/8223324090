@@ -1,9 +1,8 @@
 # Event Genix: only the public landing page is meant for search engines.
-# When the own domain is connected, update the Sitemap line below.
 User-agent: *
 Allow: /landing/
 Allow: /images/
 Allow: /privacy-policy.html
 Disallow: /
 
-Sitemap: https://8223324090-production.up.railway.app/sitemap.xml
+Sitemap: https://eventgenix.app/sitemap.xml

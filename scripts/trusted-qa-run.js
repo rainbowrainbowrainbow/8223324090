@@ -115,7 +115,7 @@ function readPlan(filePath) {
             && JSON.stringify(manifest.expectedEntityTypes) === JSON.stringify(['booking', bookingDayQa.TASK_ENTITY, bookingDayQa.RULE_ENTITY])
             && /^[a-f0-9]{40}$/.test(manifest.sourceCommit)
             && manifest.sourceBranch === 'codex/eventgenix-production'
-            && manifest.liveUrl === 'https://8223324090-production.up.railway.app',
+            && manifest.liveUrl === 'https://eventgenix.app',
         'Booking-day QA requires one production-bound booking, registered rule and task');
     }
     return manifest;

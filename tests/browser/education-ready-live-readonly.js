@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { LEGACY_STAFF_PROBE_QUERY, isExplicitLegacyStaffProbe, classifyLiveFailure } = require('../helpers/education-live-readonly-diagnostics');
 const { chromium } = require(process.env.EDU_QA_PLAYWRIGHT);
-const base = 'https://8223324090-production.up.railway.app';
+const base = 'https://eventgenix.app';
 const requestedDate = process.env.EDU_READY_LIVE_DATE || '';
 if (requestedDate && (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
     || !Number.isFinite(Date.parse(requestedDate + 'T12:00:00Z'))

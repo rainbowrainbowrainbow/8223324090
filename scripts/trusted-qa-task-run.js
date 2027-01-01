@@ -11,7 +11,7 @@ const { assertSafeIsolatedTestUrl, assertSafeTestDatabaseUrl } = require('./test
 const { ACCEPTANCE_SCENARIO, describePlan, preflightTaskFixtureQa, createTaskFixtureQa,
     finishTaskFixtureQa } = require('../services/taskFixtureQa');
 
-const LIVE_ORIGIN = 'https://8223324090-production.up.railway.app';
+const LIVE_ORIGIN = 'https://eventgenix.app';
 const DB_TARGET_HASH = '6fb86cf6959f026d7c55b6c65edffc3499e5bb581d51840a730f915fef0e9cfd';
 
 function targetFor(local, mode, env) {

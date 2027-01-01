@@ -95,7 +95,7 @@ test('isolated runtime limits four roles and retires a run after the operator pr
             'FRONTLINE_QA_' + role.toUpperCase() + '_PASSWORD', passwords[role]
         ])) };
         await t.test('plan is read-only and refuses a different instance or host', async () => {
-            await assert.rejects(main(flags, { ...env, FRONTLINE_PILOT_ORIGIN: 'https://8223324090-production.up.railway.app' }),
+            await assert.rejects(main(flags, { ...env, FRONTLINE_PILOT_ORIGIN: 'https://eventgenix.app' }),
                 { code: 'FRONTLINE_PILOT_TARGET_MISMATCH' });
             const wrong = join(dir, 'wrong.json');
             writeFileSync(wrong, JSON.stringify({ ...plan, targetInstance: randomUUID() }), { flag: 'wx' });

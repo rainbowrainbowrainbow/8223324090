@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { buildHrPayReadiness, validateDate } = require('../services/hrPayReadiness');
-const LIVE_ORIGIN = 'https://8223324090-production.up.railway.app';
+const LIVE_ORIGIN = 'https://eventgenix.app';
 const ALLOWED_GET = /^\/api\/(?:version$|hr\/(?:staff\?|professions\?|payroll-profiles\?|staff\/\d+\/payroll-profile-assignments\?))/;
 
 function options(argv) {

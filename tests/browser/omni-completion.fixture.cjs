@@ -57,7 +57,7 @@ function playwright() {
   const engines = playwright();
   const {chromium, request} = engines;
   const engine = composerOnly ? engines[process.env.OMNI_COMPOSER_BROWSER || 'chromium'] : chromium;
-  const base = 'https://8223324090-production.up.railway.app';
+  const base = 'https://eventgenix.app';
   let api = null;
   let session;
   if (layoutOnly) {

@@ -348,7 +348,7 @@ async function openRouterImageRequest(prompt, runtime = resolveProgramIconRuntim
             headers: {
                 Authorization: `Bearer ${key}`,
                 'Content-Type': 'application/json',
-                'HTTP-Referer': 'https://8223324090-production.up.railway.app',
+                'HTTP-Referer': 'https://eventgenix.app',
                 'X-OpenRouter-Title': 'Event Genix CRM — Program Icons'
             },
             body: JSON.stringify({

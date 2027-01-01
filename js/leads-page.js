@@ -1075,7 +1075,7 @@ async function loadLeads({ preservePosition = false, finishedToggle = null } = {
     if (tbody && !preservePosition) tbody.innerHTML = `<tr><td colspan="${LEAD_TABLE_COLUMN_COUNT}" class="empty-state">Завантаження...</td></tr>`;
     syncLeadPresentationUi();
     syncLeadBoardControlsUi();
-    if (!preservePosition) renderLeadExplainability();
+    if (!preservePosition) renderLeadExplainability({ loading: true });
     currentTypeFilter = leadTypeForCurrentQueue();
     leadCustomerSearchMatches = [];
     leadCustomerSearchQuery = '';
@@ -1732,7 +1732,7 @@ function applyLeadQueryParams() {
     currentLeadAttentionFilter = requestedAttention === 'stale_contact_48h' ? requestedAttention : '';
     const requestedLifecycle = params.get('lifecycle') || '';
     currentLeadLifecycleFilter = ['active', 'finished'].includes(requestedLifecycle) ? requestedLifecycle : '';
-    currentFilter = params.get('status') || currentFilter;
+    currentFilter = params.get('status') || '';
     const requestedQueue = params.get('lead_queue') || params.get('queue');
     if (LEAD_QUEUE_FILTERS[requestedQueue]) {
         currentLeadQueue = requestedQueue;
@@ -1749,9 +1749,10 @@ function applyLeadQueryParams() {
     const requestedSort = params.get('sort') || '';
     currentLeadSort = LEAD_SORT_LABELS[requestedSort] ? requestedSort : DEFAULT_LEAD_SORT;
     currentTypeFilter = leadTypeForCurrentQueue();
-    currentDateFilter = params.get('event_date') || currentDateFilter;
+    currentDateFilter = params.get('event_date') || '';
+    // The address names the whole selection: what it does not name must not stay from the previous step.
     const search = document.getElementById('leadsSearch');
-    if (search && params.get('search')) search.value = params.get('search');
+    if (search) search.value = params.get('search') || '';
     syncLeadQueueUi();
     syncLeadBoardControlsUi();
 }
@@ -1823,13 +1824,26 @@ function getLeadFilterSummary() {
     ].filter(Boolean);
 }
 
-function renderLeadExplainability() {
+// «2 із 4 · »: how many of the active leads the number on the dashboard was about. Other filters of the person make
+// the second number unknown, so only the first one is left.
+function dashboardLeadSelectionCount() {
+    const shown = currentView === 'kanban'
+        ? kanbanVisibleStageKeys().reduce((sum, stage) => sum + normalizeLeadCount(leadKanbanPagination[stage]?.total), 0)
+        : normalizeLeadCount(leadPagination.total);
+    const narrowed = currentLeadQueue !== DEFAULT_LEAD_QUEUE || currentLeadMineOnly || currentDateFilter || currentFilter
+        || currentLeadReturnLater || document.getElementById('leadsSearch')?.value?.trim();
+    const active = narrowed || !leadStatsData ? 0 : leadQueueCountsFromStats().active;
+    return active >= shown && active > 0 ? `${shown} із ${active} · ` : `${shown} · `;
+}
+
+function renderLeadExplainability({ loading = false } = {}) {
     if (!window.Explainability) return;
     const filters = getLeadFilterSummary();
     const fromDashboard = isDashboardLeadSelection();
-    const html = Explainability.renderFilterSummary(filters, {
-        label: fromDashboard ? 'Вибірка з дашборду' : 'Фільтри лідів',
-        clearAction: filters.length ? 'leads' : '',
+    // «Незавершені» is a part of the number itself, so it is not named once more.
+    const html = Explainability.renderFilterSummary(fromDashboard ? filters.filter(filter => filter.value !== 'Незавершені') : filters, {
+        label: fromDashboard ? `${loading ? '' : dashboardLeadSelectionCount()}Фільтр із дашборду` : 'Фільтри лідів',
+        clearAction: filters.length ? (fromDashboard ? 'leads-dashboard' : 'leads') : '',
         clearLabel: fromDashboard ? 'Показати всі' : 'Скинути фільтри'
     });
     Explainability.setRegion('leadsExplainability', html);
@@ -2225,9 +2239,9 @@ function setLeadsFilterPanelOpen(open) {
     if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
-function applyLeadBoardFilterChange() {
+function applyLeadBoardFilterChange({ keepStep = false } = {}) {
     syncLeadBoardControlsUi();
-    syncLeadUrlState();
+    syncLeadUrlState({ replace: !keepStep });
     loadLeads();
 }
 
@@ -2930,7 +2944,12 @@ function bindWorkspaceEvents() {
         }
         const leadId = getWorkspaceLeadIdFromUrl();
         if (leadId) await openLeadWorkspace(leadId, { tab: getWorkspaceTabFromUrl(), pushState: false });
-        else if (!(await closeLeadWorkspace({ pushState: false }))) setWorkspaceUrl(workspaceLeadId, true);
+        else if (!(await closeLeadWorkspace({ pushState: false }))) return setWorkspaceUrl(workspaceLeadId, true);
+        // The list of the dashboard number and the full one are two steps of the history, see «Показати всі».
+        if ((new URLSearchParams(window.location.search).get('attention') || '') !== currentLeadAttentionFilter) {
+            applyLeadQueryParams();
+            loadLeads();
+        }
     });
 }
 
@@ -6410,10 +6429,14 @@ function setupEvents() {
         });
     }
     document.addEventListener('click', (e) => {
-        const clear = e.target.closest('[data-explain-clear="leads"]');
+        const clear = e.target.closest('[data-explain-clear^="leads"]');
         if (!clear) return;
         e.preventDefault();
-        resetLeadFilters();
+        if (clear.dataset.explainClear === 'leads-dashboard') {
+            // Only what came with the number goes away: the queue, search, date, «Мої» and the order stay. «Назад» returns it.
+            clearDashboardLeadSelection();
+            applyLeadBoardFilterChange({ keepStep: true });
+        } else resetLeadFilters();
     });
     document.addEventListener('click', (e) => {
         const createFromCustomer = e.target.closest('[data-lead-customer-create-lead]');

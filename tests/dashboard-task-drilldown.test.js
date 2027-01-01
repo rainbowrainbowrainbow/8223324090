@@ -126,13 +126,42 @@ test('Dashboard personal overdue drilldown keeps the exact owner scope and canon
     } finally { pool.query = originalQuery; }
 });
 
+test('Dashboard team overdue drilldown counts the rows of the team card: every visible overdue task, whoever owns it', async () => {
+    const { pool } = require('../db');
+    const { taskKpiCanonicalOverdueSql } = require('../services/taskPerformancePolicy');
+    const { buildTaskOwnerMatch, buildTaskVisibilityScope } = require('../services/taskPolicy');
+    const { taskBusinessScopeFromRequest, pushTaskBusinessScopeCondition } = require('../services/taskBusinessScope');
+    const handler = routeHandler(require('../routes/tasks'));
+    const originalQuery = pool.query;
+    const req = request({ pagination: '1', view: 'board', dashboardFilter: 'team-overdue', include_duplicates: '1', businessContext: 'event_genix' });
+    const expectedParams = [];
+    const business = pushTaskBusinessScopeCondition(expectedParams, taskBusinessScopeFromRequest(req), 't');
+    const visibility = buildTaskVisibilityScope(req.user, expectedParams, 't').trim().replace(/^AND\s+/, '');
+    const owner = buildTaskOwnerMatch(req.user, [...expectedParams], 't');
+    try {
+        const sqlCalls = [];
+        pool.query = async sql => {
+            sqlCalls.push(String(sql));
+            return { rows: /SELECT COUNT\(\*\)::int/.test(sql) ? [{ total: 4 }] : [] };
+        };
+        const res = responseCapture();
+        await handler(req, res);
+        assert.equal(res.statusCode, 200);
+        assert.equal(res.body.pagination.total, 4);
+        const [count] = sqlCalls;
+        for (const predicate of [business, visibility, taskKpiCanonicalOverdueSql('t')]) assert.ok(count.includes(predicate), predicate.slice(0, 60));
+        assert.ok(!count.replace(visibility, '').includes(owner), 'the owner does not narrow the list of the team');
+    } finally { pool.query = originalQuery; }
+});
+
 function taskPage(tasks, { page = 1, limit = 100, total = tasks.length, hasMore = false } = {}) {
     return { success: true, tasks, pagination: { page, limit, total, nextPage: page + 1, hasMore } };
 }
 
 for (const scenario of [
     { name: 'booking preparation', query: 'source_type=booking&overdue=1', flag: 'bookingOverdue', filter: { source_type: 'booking', overdue: '1' } },
-    { name: 'personal overdue', query: 'dashboardFilter=my-overdue', flag: 'personalOverdue', filter: { dashboardFilter: 'my-overdue' } }
+    { name: 'personal overdue', query: 'dashboardFilter=my-overdue', flag: 'personalOverdue', filter: { dashboardFilter: 'my-overdue' } },
+    { name: 'team overdue', query: 'dashboardFilter=team-overdue', flag: 'teamOverdue', filter: { dashboardFilter: 'team-overdue' } }
 ]) test(`Dashboard ${scenario.name} URL loads the exact paginated list, preserves reload state and clears the filter`, async () => {
     const dom = new JSDOM('<section id="taskCenterShell"></section><main id="boardContent"></main>', {
         runScripts: 'outside-only',

@@ -184,7 +184,8 @@ async function loadTeamOnline({ db, actor, businessScope, scope = 'online', limi
     const params = [onlineIds, boundedLimit, includeHistory];
     const membership = presence.businessMemberFilterSql(actor, params, 'u', businessScope);
     const result = await db.query(`
-        SELECT u.id, u.username, u.name, u.role, u.last_seen_at AS user_last_seen_at
+        SELECT u.id, u.username, u.name, u.role, u.last_seen_at AS user_last_seen_at,
+               COUNT(*) FILTER (WHERE u.id = ANY($1::int[])) OVER ()::int AS online_total
         FROM users u
         WHERE COALESCE(u.is_active, true) = true
           AND u.role NOT IN ('bot', 'viewer')
@@ -231,7 +232,8 @@ async function loadTeamOnline({ db, actor, businessScope, scope = 'online', limi
         users,
         meta: {
             ...meta,
-            onlineCount: users.filter(user => user.isOnline).length,
+            // Everybody online, also those beyond the limit of the list.
+            onlineCount: result.rows[0]?.online_total || 0,
             recentlyActiveCount: 0,
             returned: users.length
         }

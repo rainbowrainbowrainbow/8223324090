@@ -18,8 +18,7 @@ const {
     ACTION_PERMISSION_BY_KEY,
     PAGE_PERMISSION_BY_KEY,
     PAGE_PERMISSION_GROUP_LABELS,
-    HR_TABS,
-    getPublicPagePermissionMetadata
+    HR_TABS
 } = require('../config/permissionRegistry');
 const { NON_DELEGABLE_ACTIONS } = require('./accountAccessPolicy');
 const { applyMembershipAccess, loadMembershipAccess } = require('./businessMembership');
@@ -195,9 +194,9 @@ function isConfigurable(entry) {
 // The page of the first owner's other business: a buyer's separate copy must not offer it.
 const FIRST_OWNER_PAGES = new Set(['/maysternya-doli']);
 
-/** Page list for the account screens, without the pages this installation does not have. */
-function publicPagePermissions() {
-    return getPublicPagePermissionMetadata().filter(entry => !(isSeparateCopy() && FIRST_OWNER_PAGES.has(entry.key)));
+/** The public page list without the pages this installation does not have. */
+function installedPages(pages) {
+    return pages.filter(entry => !(isSeparateCopy() && FIRST_OWNER_PAGES.has(entry.key)));
 }
 
 function buildAccessCatalog() {
@@ -581,7 +580,7 @@ module.exports = {
     explainEffectiveAccess,
     explainItem,
     historyChanges,
+    installedPages,
     listAccessHistory,
-    publicActionLabel,
-    publicPagePermissions
+    publicActionLabel
 };

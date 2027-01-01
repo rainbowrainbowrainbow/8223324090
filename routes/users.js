@@ -20,7 +20,8 @@ const {
     canUseAction
 } = require('../middleware/auth');
 const {
-    ACTION_PERMISSION_BY_KEY
+    ACTION_PERMISSION_BY_KEY,
+    getPublicPagePermissionMetadata
 } = require('../config/permissionRegistry');
 const {
     CAPABILITY_TYPES,
@@ -31,7 +32,7 @@ const {
 } = require('../services/accountAccessPolicy');
 const { createLogger } = require('../utils/logger');
 const { recordAccountSecurityEvent, listAccountSecurityEvents } = require('../services/accountSecurity');
-const { buildAccessCatalog, explainEffectiveAccess, listAccessHistory, publicActionLabel, publicPagePermissions } = require('../services/accessExplain');
+const { buildAccessCatalog, explainEffectiveAccess, installedPages, listAccessHistory, publicActionLabel } = require('../services/accessExplain');
 const { lockOrganizationOwnership, assertCanDeactivateOrganizationOwners } = require('../services/organizationOwnership');
 const { isValidInitialPassword, normalizeManualPassword } = require('../services/credentialInput');
 const {
@@ -452,7 +453,7 @@ router.get('/', requireAction('manage_accounts'), async (req, res) => {
 router.get('/roles', requireAction('manage_accounts'), async (req, res) => {
     const configurableActions = Object.values(ACTION_PERMISSION_BY_KEY).filter(action => action.deprecated !== true);
     const configurableActionPermissions = Object.fromEntries(configurableActions.map(action => [action.key, action.defaultRoles]));
-    const pages = publicPagePermissions();
+    const pages = installedPages(getPublicPagePermissionMetadata());
     res.json({
         hierarchy: ROLE_HIERARCHY,
         rolePresets: {
@@ -710,7 +711,7 @@ router.get('/onboarding/options', requireParkAccountOnboarding, requireParkStaff
             parkMembershipRequired: membershipRegistry.some(business => business.businessContext === DEFAULT_BUSINESS_CONTEXT),
             allowedAccountRoles: parkWorkerOnboarding ? PARK_WORKER_ROLES : null,
             roleHierarchy: ROLE_HIERARCHY,
-            rolePages: publicPagePermissions().map(({ label, roles }) => ({ label, roles })),
+            rolePages: installedPages(getPublicPagePermissionMetadata()).map(({ label, roles }) => ({ label, roles })),
             rolePresets: {
                 management: ['senior_manager', 'manager'],
                 operations: ['admin', 'reception', 'security'],

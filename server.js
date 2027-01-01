@@ -48,6 +48,7 @@ const { checkBookingTaskRules } = require('./services/bookingTaskRuleWorker');
 const { checkBookingPreparationTasks } = require('./services/bookingPreparationSync');
 const { checkAutoDigest, checkAutoReminder, checkAutoBackup, checkRecurringTasks, checkScheduledDeletions, checkRecurringAfisha, checkCertificateExpiry, checkReplyAutoEscalations, checkWorkDayTriggers, checkStreakUpdates, checkBirthdayGreetings, checkBirthdayReminders, checkDormantCustomers, checkUpcomingBookings, checkEventQueue, checkSLABreach, checkScheduledAnnouncements, checkTaskOverdue, checkCustomerRetention, checkAutoReport, checkHotLeads, checkScheduledChatMessages, checkExpiredChatMessages, checkAutoReviewRequests, checkTeamPulseReminder, checkAutoOrdering, checkBookingPushReminders, checkCertExpiryReminders, checkChatDailyDigest, checkRecurringAnnouncements, checkEventPipeline, checkNpsFollowUp, checkCleaningTasks, checkGraduationOpsAutomation, checkAttendanceReviewTasks, checkBirthdayCalls, checkBirthdayTagSync } = require('./services/scheduler');
 const { checkHrAutoClose, checkHrNoShow } = require('./services/hr');
+const { checkCatalogPrints } = require('./services/catalogPrint');
 const { sendWeeklyTrainingPrompts, sendWeeklySummaryToDirector } = require('./services/training');
 const { createLogger } = require('./utils/logger');
 const { validateEnv } = require('./utils/validateEnv');
@@ -939,6 +940,7 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkWorkDayTriggers', checkWorkDayTriggers, { dedup: 'daily' }), 60000));
         // v15.0: HR cron jobs
         schedulerIntervals.push(setInterval(guardScheduler('checkHrAutoClose', checkHrAutoClose, { dedup: null }), 60000));
+        schedulerIntervals.push(setInterval(guardScheduler('checkCatalogPrints', checkCatalogPrints, { dedup: null }), 10 * 60 * 1000));
         schedulerIntervals.push(setInterval(guardScheduler('checkHrNoShow', checkHrNoShow, { dedup: null }), 60000));
         if (PARK_PROFILE_MODULES.gamification === 'active') {
             schedulerIntervals.push(setInterval(guardScheduler('checkStreakUpdates', checkStreakUpdates, { dedup: 'daily' }), 60000));

@@ -105,10 +105,10 @@ function taskPlanningAudienceSql(personalQuery, options) {
 }
 
 // Automatic tasks stay out of My Day unless the owner must act on them:
-// booking day rules and the Park "set the schedule" deadline task.
+// booking day rules, the Park "set the schedule" deadline task and the catalog reprint.
 function taskMyDayWorkSql(personalQuery) {
     return `(NOT ${taskAutomaticOriginSql('t')}
-        OR (t.source_module IN ('booking_day_task_rules', '${PARK_SCHEDULE_DEADLINE_SOURCE}') AND ${personalQuery.owner}))`;
+        OR (t.source_module IN ('booking_day_task_rules', '${PARK_SCHEDULE_DEADLINE_SOURCE}', 'catalogs') AND ${personalQuery.owner}))`;
 }
 
 // The cabinet computes "today" once per request; every workload date in it uses that day.

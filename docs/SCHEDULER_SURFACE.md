@@ -41,6 +41,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkWorkDayTriggers` | `checkWorkDayTriggers` | `services/scheduler.js` | staff | `60000` | `daily` |
 | `checkBookingTaskRules` | `checkBookingTaskRules` | `services/bookingTaskRuleWorker.js` | tasks | `60000` | none |
 | `checkHrAutoClose` | `checkHrAutoClose` | `services/hr.js` | hr | `60000` | none |
+| `checkCatalogPrints` | `checkCatalogPrints` | `services/catalogPrint.js` | catalogs | `10 * 60 * 1000` | none |
 | `checkHrNoShow` | `checkHrNoShow` | `services/hr.js` | hr | `60000` | none |
 | `checkStreakUpdates` | `checkStreakUpdates` | `services/scheduler.js` | gamification | `60000` | `daily` |
 | `checkBirthdayGreetings` | `checkBirthdayGreetings` | `services/scheduler.js` | customers | `60000` | `daily` |
@@ -144,6 +145,8 @@ through another path (banquet set, lesson series) returns a booked lead to
 `checkDailyCards` posts the shared cards of the day into the one chat chosen in its settings: the morning summary from 9:00 Kyiv time and the handover of the shift from 30 minutes before the park closes. One row of `chat_daily_cards` per kind and day keeps a restart, a second instance or another chat from getting a second one. A rule switched on after today's hour starts with the next one. Both rules, `chat_daily_summary` and `chat_daily_handover`, are off after the migration. Tests: `tests/chat-daily-cards.test.js`, `tests/integration/chat-daily-cards.integration.test.js`.
 
 `checkChatMentionLadder` follows up unread chat mentions: it claims due rows of `chat_mentions` by moving `ladder_step` on with `FOR UPDATE SKIP LOCKED`, then repeats the push (0 to 1) or writes to Telegram (1 to 2). The claim comes before the send, so a restart or a second instance never doubles a step. Both intervals are the `chat_mention_ladder` setting; a step found more than 24 hours late is closed silently.
+
+`checkCatalogPrints` compares the auto catalogs with the pages that a person confirmed as printed and keeps at most one print task per catalog. It writes nothing for a catalog that was never printed, waits for 30 minutes without new edits (two hours at most) and creates tasks only between 10:00 and one hour before closing. Each catalog is checked in its own transaction under `pg_advisory_xact_lock`, so a second instance cannot create a second task and no guard-level dedup is needed. Rules: `docs/specs/auto-catalogs-print.md`. Coverage: `tests/catalog-print.test.js`, `tests/integration/catalog-print-postgres.integration.test.js`.
 
 `checkTaskOverdueSignals` tells the assignee 60, 30 and 10 minutes before a task deadline, and the person on shift once the task is late: at the deadline for work before an event, after 120 working minutes for the rest. A late task of the administrator goes to the manager. Each (task, deadline, person, kind, channel) is claimed in `task_overdue_signals` before sending and the task is re-checked as open. `MODE` in `config/taskOverdueSignals.js` is `off`, `log` (the shipped value: the journal is written and nobody is messaged) or `send`. Coverage: `tests/task-overdue-signals.test.js` and, against real PostgreSQL, `tests/integration/task-outcomes-postgres.integration.test.js`.
 

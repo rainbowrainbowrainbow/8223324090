@@ -14,7 +14,7 @@ const { callUnifiedChatCompletion } = require('../services/ai-config');
 const { requireAction, authenticateToken } = require('../middleware/auth');
 const { resolveCapability } = require('../services/accountAccessPolicy');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
-const { buildAutoCatalog, isAutoCatalogType } = require('../services/autoCatalog');
+const { CatalogPrintError, confirmPrint, describeCatalog, describeShelf, prepareSheets, setHidden } = require('../services/catalogPrint');
 const { companyCardSaved, saveCatalogCompany } = require('../services/companyCard');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Catalogs');
@@ -73,7 +73,7 @@ function getKieJobRecord(taskId) {
     return kieRequest('GET', `/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(normalizedTaskId)}`);
 }
 
-// ─── Auto catalogs (live prices, nothing stored) ─────────────
+// ─── Auto catalogs (live prices; only the print memory is stored) ─────────────
 // Once the whole company card is saved, these three fields change every page and print of the CRM,
 // so they need the right that manages the card (docs/access-decisions/ACCESS-2026-12-29-company-card.md).
 function canEditCatalogCompany(user) {
@@ -81,21 +81,67 @@ function canEditCatalogCompany(user) {
         && (!companyCardSaved() || resolveCapability(user, 'manage_settings', { type: 'action' }).allowed);
 }
 
-router.get('/auto/:type', async (req, res) => {
-    if (!isAutoCatalogType(req.params.type)) {
-        return res.status(404).json({ success: false, error: 'Такого каталогу немає' });
+function sendAutoCatalogError(res, label, err) {
+    if (err instanceof CatalogPrintError) {
+        return res.status(err.status).json({ success: false, code: err.code, error: err.message, ...(err.pages && { pages: err.pages }) });
     }
-    try {
-        const catalog = await buildAutoCatalog(pool, req.params.type);
-        res.set('Cache-Control', 'no-store');
-        // The browser does not receive this action with the session, so the answer carries it.
-        const canEditCompany = canEditCatalogCompany(req.user);
+    log.error(label, err);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
+}
+
+async function autoCatalogAnswer(req) {
+    // The browser does not receive these actions with the session, so the answer carries them.
+    const canManage = resolveCapability(req.user, 'catalogs.manage', { type: 'action' }).allowed;
+    const canEditCompany = canEditCatalogCompany(req.user);
+    return {
+        success: true, ...await describeCatalog(req.params.type, { db: pool }), canManage, canEditCompany,
         // A catalog editor who lost the panel to the saved card is told where the details changed to.
-        const companyInSettings = !canEditCompany && resolveCapability(req.user, 'catalogs.manage', { type: 'action' }).allowed;
-        res.json({ success: true, catalog, canEditCompany, companyInSettings });
+        companyInSettings: canManage && !canEditCompany
+    };
+}
+
+router.get('/auto', async (req, res) => {
+    try {
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, catalogs: await describeShelf({ db: pool }) });
     } catch (err) {
-        log.error('GET /auto/:type error', err);
-        res.status(500).json({ success: false, error: 'Internal server error' });
+        sendAutoCatalogError(res, 'GET /auto error', err);
+    }
+});
+
+router.get('/auto/:type', async (req, res) => {
+    try {
+        res.set('Cache-Control', 'no-store');
+        res.json(await autoCatalogAnswer(req));
+    } catch (err) {
+        sendAutoCatalogError(res, 'GET /auto/:type error', err);
+    }
+});
+
+router.put('/auto/:type/hidden', requireAction('catalogs.manage'), async (req, res) => {
+    try {
+        await setHidden(req.params.type, req.body?.ids, { db: pool });
+        res.json(await autoCatalogAnswer(req));
+    } catch (err) {
+        sendAutoCatalogError(res, 'PUT /auto/:type/hidden error', err);
+    }
+});
+
+// Fixes the pages as numbered versions. The answer is what the browser prints.
+router.post('/auto/:type/print', requireAction('catalogs.manage'), async (req, res) => {
+    try {
+        res.json({ success: true, sheets: await prepareSheets(req.params.type, req.body?.pages, { user: req.user }) });
+    } catch (err) {
+        sendAutoCatalogError(res, 'POST /auto/:type/print error', err);
+    }
+});
+
+router.post('/auto/:type/print/confirm', requireAction('catalogs.manage'), async (req, res) => {
+    try {
+        await confirmPrint(req.params.type, { places: req.body?.places, sheetIds: req.body?.sheetIds }, { user: req.user });
+        res.json(await autoCatalogAnswer(req));
+    } catch (err) {
+        sendAutoCatalogError(res, 'POST /auto/:type/print/confirm error', err);
     }
 });
 

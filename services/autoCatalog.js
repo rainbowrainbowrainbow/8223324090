@@ -2,6 +2,9 @@
 
 // Auto catalogs are assembled from live CRM data on every request. No price is
 // ever copied into a catalog, so a changed price reaches the next view or print.
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const { buildProductPriceJoin, mapProductPriceFields } = require('./productPricing');
 const { listProductCategories } = require('./productCategories');
 const { loadPinataServicePages } = require('./bookingPinataCatalog');
@@ -11,12 +14,17 @@ const BUSINESS_CONTEXT = 'event_genix';
 const PUBLIC_AVAILABILITY = ['active', 'seasonal'];
 const SAFE_IMAGE_URL = /^(?:https:\/\/[^\s/]|\/(?!\/|\\))[^\s\\]*$/iu;
 const OTHER_GROUP = 'Інше';
+const PRODUCT_CONDITIONS = Object.freeze({
+    programs: "COALESCE(p.domain, 'program') = 'program'",
+    cakes: "p.domain = 'kitchen' AND p.kitchen_type = 'cake'",
+    menu: "p.domain = 'kitchen' AND p.kitchen_type = 'menu'"
+});
 
 const AUTO_CATALOGS = Object.freeze({
     programs: { title: 'Розважальні програми', subtitle: 'Усі програми для вашого свята', load: loadPrograms },
     pinata: { title: 'Піньяти', subtitle: 'Оберіть героя свого свята', load: loadPinatas },
     costumes: { title: 'Костюми', subtitle: 'Герої, які прийдуть на свято', load: loadCostumes },
-    cakes: { title: 'Торти', subtitle: 'Солодкий фінал свята', load: db => loadKitchen(db, 'cake') },
+    cakes: { title: 'Торти', subtitle: 'Солодкий фінал свята', load: db => loadKitchen(db, 'cakes') },
     menu: { title: 'Меню', subtitle: 'Страви та напої для вашого свята', load: db => loadKitchen(db, 'menu') }
 });
 
@@ -51,6 +59,18 @@ function descriptionText(value) {
 function safeImage(value) {
     const url = String(value || '').trim();
     return SAFE_IMAGE_URL.test(url) ? url : null;
+}
+
+let stockImages;
+
+// The browser file is the single list of stock dish photos, so the server reads it instead of keeping a copy.
+function stockKitchenImage(id) {
+    if (!stockImages) {
+        const window = {};
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../js/kitchen-menu-images.js'), 'utf8'), { window });
+        stockImages = window.KITCHEN_MENU_IMAGES;
+    }
+    return Object.hasOwn(stockImages.byId, id) ? stockImages.basePath + stockImages.byId[id] : null;
 }
 
 function formatPrice(value, unit = '') {
@@ -92,23 +112,38 @@ function productItem(row, unit, meta) {
     };
 }
 
-async function loadProducts(db, condition, params) {
+async function loadProducts(db, type) {
     const { rows } = await db.query(
         `${buildProductPriceJoin()}
          WHERE COALESCE(p.business_context, 'event_genix') = $1
            AND p.is_active = true
            AND COALESCE(p.is_custom, false) = false
            AND COALESCE(p.availability_status, 'active') = ANY($2::text[])
-           AND ${condition}
+           AND ${PRODUCT_CONDITIONS[type]}
          ORDER BY p.menu_section NULLS LAST, p.sort_order, p.name`,
-        [BUSINESS_CONTEXT, PUBLIC_AVAILABILITY, ...params]
+        [BUSINESS_CONTEXT, PUBLIC_AVAILABILITY]
     );
     return rows;
 }
 
+const YEARS = { one: 'рік', few: 'роки', many: 'років', from: 'року' };
+const KIDS = { one: 'дитина', few: 'дитини', many: 'дітей', from: 'дитини' };
+
+// The CRM keeps «5-10р» and «4-10»; a parent at the desk needs «5–10 років» and «4–10 дітей».
+function rangeText(value, words) {
+    const text = String(value || '').trim();
+    const [, prefix, first, last] = text.match(/^(від|до)?\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*(?:р\.?)?$/i) || [];
+    if (!first || (prefix && last)) return text;
+    const count = Number(last || first);
+    const one = count % 10 === 1 && count % 100 !== 11;
+    if (prefix) return `${prefix.toLowerCase()} ${count} ${one ? words.from : words.many}`;
+    const few = [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100);
+    return `${last ? `${first}–${last}` : first} ${one ? words.one : few ? words.few : words.many}`;
+}
+
 async function loadPrograms(db) {
     const categories = (await listProductCategories(db, BUSINESS_CONTEXT)).filter(category => category.isActive);
-    const rows = await loadProducts(db, "COALESCE(p.domain, 'program') = 'program'", []);
+    const rows = await loadProducts(db, 'programs');
     return categories
         .map(category => ({
             title: category.name,
@@ -118,25 +153,28 @@ async function loadPrograms(db) {
                 mapProductPriceFields(row).priceUnit?.includes('/')
                     ? mapProductPriceFields(row).priceUnit
                     : (row.is_per_child ? 'дитина' : ''),
-                [Number(row.duration) > 0 ? `${row.duration} хв` : '', row.age_range, row.kids_capacity]
+                [Number(row.duration) > 0 ? `${row.duration} хв` : '', rangeText(row.age_range, YEARS), rangeText(row.kids_capacity, KIDS)]
             ))
         }))
         .filter(group => group.items.length);
 }
 
-async function loadKitchen(db, kitchenType) {
-    const rows = await loadProducts(db, "p.domain = 'kitchen' AND p.kitchen_type = $3", [kitchenType]);
+async function loadKitchen(db, type) {
+    const rows = await loadProducts(db, type);
     const groups = groupItems(
         rows,
-        row => (kitchenType === 'cake' ? 'Торти' : text(row.menu_section)),
+        row => (type === 'cakes' ? 'Торти' : text(row.menu_section)),
         // A dish is priced per portion; repeating "/порція" on every line is noise.
-        row => productItem(row, row.serving_unit === 'порція' ? '' : row.serving_unit, [row.weight_value])
+        row => {
+            const item = productItem(row, row.serving_unit === 'порція' ? '' : row.serving_unit, [row.weight_value]);
+            return { ...item, image: item.image || stockKitchenImage(item.id) };
+        }
     );
     // Sections follow the menu's own order, not the alphabet the query returned.
     const firstOrder = title => Math.min(...rows
         .filter(row => (text(row.menu_section) || OTHER_GROUP) === title)
         .map(row => Number(row.sort_order) || 0));
-    return kitchenType === 'cake' ? groups : groups.sort((a, b) => firstOrder(a.title) - firstOrder(b.title));
+    return type === 'cakes' ? groups : groups.sort((a, b) => firstOrder(a.title) - firstOrder(b.title));
 }
 
 async function loadCatalogItems(db, catalogId) {
@@ -172,6 +210,7 @@ async function loadPinatas(db) {
     });
     groups.push({
         title: 'Наповнення та послуги',
+        layout: 'prices',
         items: [
             service('filler-m', 'Наповнення до піньяти, розмір M', fillerPrices['1M']),
             service('filler-l', 'Наповнення до піньяти, розмір L', fillerPrices['1L']),
@@ -181,18 +220,45 @@ async function loadPinatas(db) {
     return groups;
 }
 
-async function loadCostumes(db) {
-    const rows = await loadCatalogItems(db, 'costume');
-    if (rows.length) return groupItems(rows, row => text(row.subcategory) || 'Костюми', catalogItem);
-    // The wardrobe holds one row per physical suit, so sizes collapse into one hero.
-    const wardrobe = await db.query(
-        `SELECT MIN(id) AS id, TRIM(name) AS name, MAX(NULLIF(photo_url, '')) AS photo_url
+// The wardrobe holds one row per physical suit, so sizes collapse into one hero. The hero keeps
+// its id while any suit exists: a printed sheet must recognise it after one suit is damaged.
+async function loadWardrobe(db) {
+    const { rows } = await db.query(
+        `SELECT MIN(id) AS id, TRIM(name) AS name,
+                MAX(NULLIF(photo_url, '')) FILTER (WHERE COALESCE(condition, 'good') NOT IN ('damaged', 'retired')) AS photo_url,
+                BOOL_OR(COALESCE(condition, 'good') NOT IN ('damaged', 'retired')) AS available,
+                BOOL_OR(condition = 'damaged') AS damaged
          FROM costumes
-         WHERE COALESCE(condition, 'good') NOT IN ('damaged', 'retired')
          GROUP BY TRIM(name)
          ORDER BY TRIM(name)`
     );
-    return groupItems(wardrobe.rows, () => 'Костюми', row => catalogItem({ ...row, image_url: row.photo_url }));
+    return rows;
+}
+
+async function loadCostumes(db) {
+    const rows = await loadCatalogItems(db, 'costume');
+    if (rows.length) return groupItems(rows, row => text(row.subcategory) || 'Костюми', catalogItem);
+    const wardrobe = (await loadWardrobe(db)).filter(row => row.available !== false);
+    return groupItems(wardrobe, () => 'Костюми', row => catalogItem({ ...row, image_url: row.photo_url }));
+}
+
+// Positions that are out for now but not withdrawn. A printed sheet keeps them for a few days.
+async function loadAbsentIds(db, type) {
+    if (type === 'costumes') {
+        if ((await loadCatalogItems(db, 'costume')).length) return [];
+        return (await loadWardrobe(db)).filter(row => row.available === false && row.damaged).map(row => String(row.id));
+    }
+    if (!PRODUCT_CONDITIONS[type]) return [];
+    const { rows } = await db.query(
+        `SELECT p.id FROM products p
+         WHERE COALESCE(p.business_context, 'event_genix') = $1
+           AND p.is_active = true
+           AND COALESCE(p.is_custom, false) = false
+           AND p.availability_status = 'sold_out'
+           AND ${PRODUCT_CONDITIONS[type]}`,
+        [BUSINESS_CONTEXT]
+    );
+    return rows.map(row => String(row.id));
 }
 
 function isAutoCatalogType(type) {
@@ -207,4 +273,4 @@ async function buildAutoCatalog(db, type) {
     return { id: type, title, subtitle, company, groups, generatedAt: new Date().toISOString() };
 }
 
-module.exports = { AUTO_CATALOGS, buildAutoCatalog, formatPrice, isAutoCatalogType };
+module.exports = { AUTO_CATALOGS, buildAutoCatalog, formatPrice, isAutoCatalogType, loadAbsentIds };

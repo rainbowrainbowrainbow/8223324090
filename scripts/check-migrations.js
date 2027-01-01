@@ -56,6 +56,7 @@ const RESERVED_MIGRATIONS = new Map([
     [537, '537_chat_event_finish_rules.sql'],
     [539, '539_schedule_day_wishes.sql'],
     [540, '540_schedule_wishes_rule.sql'],
+    [541, '541_pinata_service_price_rules.sql'],
     // 518 was reserved by the depremium test mode, which will not be released.
     [518, '518_depremium_test_records.sql'],
     [519, '519_customer_child_removals.sql'],

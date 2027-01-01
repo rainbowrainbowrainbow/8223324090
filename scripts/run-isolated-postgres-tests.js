@@ -206,7 +206,8 @@ const MODES = {
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js',
         'tests/integration/automatic-task-repairs-postgres.integration.test.js',
-        'tests/integration/recurring-task-recovery.integration.test.js'
+        'tests/integration/recurring-task-recovery.integration.test.js',
+        'tests/integration/catalog-print-postgres.integration.test.js'
     ],
     'location-rounds': [
         'tests/integration/location-rounds.integration.test.js',

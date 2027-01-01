@@ -11,6 +11,32 @@
     const bookingOutcomes = { completed_in_fact: 'Виконано фактично', missed: 'Пропущено', cancelled: 'Скасовано' };
     const taskOutcomes = { missed: 'Не виконано', excused: 'Причину прийнято, на показники не впливає', created_by_mistake: 'Створено помилково' };
 
+    // The print task opens the catalog right here: the admin of the shift has no access to «Дизайн-борд».
+    let catalogLoading = null;
+    function loadCatalogAssets() {
+        if (global.AutoCatalog) return Promise.resolve();
+        const doc = global.document;
+        const version = doc.querySelector('script[src*="js/auth.js"]')?.getAttribute('src').split('?')[1];
+        const url = path => `/${path}${version ? `?${version}` : ''}`;
+        const load = (tag, attributes) => new Promise((resolve, reject) => {
+            const element = Object.assign(doc.createElement(tag), attributes);
+            if (tag === 'script') element.dataset.printCss = url('css/auto-catalog.css');
+            element.addEventListener('load', resolve, { once: true });
+            element.addEventListener('error', () => {
+                element.remove();
+                reject(new Error('Не вдалося відкрити каталог. Перевірте інтернет і спробуйте ще раз.'));
+            }, { once: true });
+            doc.head.appendChild(element);
+        });
+        // The pages stay readable without the web font, so it does not hold the catalog back.
+        void load('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Geologica:wght,SHRP@100..900,0..100&display=swap' }).catch(() => {});
+        catalogLoading ||= load('link', { rel: 'stylesheet', href: url('css/auto-catalog.css') })
+            .then(() => load('script', { src: url('js/catalog-sheet-style.js') }))
+            .then(() => load('script', { src: url('js/auto-catalog.js') }))
+            .finally(() => { catalogLoading = null; });
+        return catalogLoading;
+    }
+
     // «Не виконано», «Є причина» and the decision about it. The server decides which buttons exist.
     function taskOutcomeBlock(task, actions, detailActions) {
         const button = (allowed, value, label) => allowed ? `<button type="submit" value="${value}">${label}</button>` : '';
@@ -897,6 +923,7 @@
             ${scheduleTitle?.[2] ? renderSchedulePeriod(scheduleTitle[2], scheduleTitle[3]) : ''}
             ${showDescription ? `<p class="park-task-dialog-description">${escape(description)}</p>` : ''}
             ${task.sourceModule === 'birthday_calls' && task.status !== 'archived' ? '<div class="park-task-dialog-buttons"><a class="park-dialog-primary park-dialog-open" href="/customers?businessContext=event_genix&tab=calls">Відкрити дзвінки</a></div>' : ''}
+            ${task.sourceType === 'catalog_print' && !['done', 'cancelled', 'archived'].includes(task.status) ? '<div class="park-task-dialog-buttons"><button type="button" class="park-dialog-primary park-dialog-open" data-open-catalog>Відкрити каталог</button></div>' : ''}
             ${renderScheduleTaskProgress(task.scheduleProgress)}
             ${task.scheduleWishes ? global.ScheduleWishes?.listHtml(task.scheduleWishes.failed ? task.scheduleWishes : { periods: [task.scheduleWishes] }, [task.scheduleWishes.from]) || '' : ''}
             <dl class="park-task-dialog-facts">
@@ -1047,6 +1074,25 @@
                     }
                     return complete(previous, id);
                 });
+            });
+            content.querySelector('[data-open-catalog]')?.addEventListener('click', async event => {
+                const button = event.currentTarget;
+                button.disabled = true;
+                try {
+                    await loadCatalogAssets();
+                    if (!dialog.open) return;
+                    void global.AutoCatalog.open(task.sourceId);
+                    // Confirming the print closes this task on the server.
+                    global.document.getElementById('autoCatalogDialog').addEventListener('close', async () => {
+                        if (!dialog.open || isDirty()) return;
+                        await run();
+                        if (task.status === 'done') onReconciled?.('complete');
+                    }, { once: true });
+                } catch (error) {
+                    showError(error, true);
+                } finally {
+                    button.disabled = false;
+                }
             });
             content.querySelector('[data-dialog-pinata-ordered]')?.addEventListener('click', () => {
                 if (isDirty()) { preventLoss({ preventDefault() {} }); return; }

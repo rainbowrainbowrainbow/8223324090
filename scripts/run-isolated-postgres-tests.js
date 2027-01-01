@@ -97,6 +97,7 @@ const MODES = {
     hr: ['tests/integration/hr-disposable.integration.test.js', 'tests/integration/staff-substitution-actual-db.integration.test.js'],
     'staff-deletion': ['tests/integration/park-hr-staff-deletion-migrated.test.js'],
     'job-instructions': ['tests/integration/job-instructions.test.js'],
+    'shift-closing': ['tests/integration/shift-closing.test.js'],
     'data-visibility': ['tests/integration/private-data-visibility.integration.test.js'],
     'clean-install': ['tests/integration/clean-install-postgres.test.js'],
     'company-isolation': [
@@ -113,6 +114,7 @@ const MODES = {
         'tests/integration/timeline-membership-postgres.test.js',
         'tests/integration/park-training-workflow.test.js',
         'tests/integration/job-instructions.test.js',
+        'tests/integration/shift-closing.test.js',
         'tests/integration/park-chat-workflow.test.js',
         'tests/integration/chat-foreign-ids.test.js',
         'tests/integration/chat-comfort.test.js',

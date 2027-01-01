@@ -10,7 +10,7 @@
 .ji-muted, .ji-people small { color: var(--gray-500); font-size: 14px; }
 .ji-tabs, .ji-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ji-tabs { margin-bottom: 16px; }
-.ji-tabs[hidden] { display: none; }
+.ji-tabs[hidden], .ji-tabs button[hidden] { display: none; }
 .ji-stack { display: grid; gap: 16px; }
 .ji-card { min-width: 0; padding: 20px; border: 1px solid var(--gray-200); border-radius: 16px; background: var(--white); overflow-wrap: anywhere; }
 
@@ -43,6 +43,16 @@
 .ji-people { margin: 0; padding: 0; list-style: none; }
 .ji-people li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-top: 1px solid var(--gray-200); }
 .ji-people small { display: block; }
+.ji-checklist li > span:first-child { flex: 1 1 60%; }
+.ji-item-actions { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; }
+.ji-item-actions summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
+.ji-item-actions input {
+    display: block; width: 100%; min-height: 44px; margin: 6px 0 8px; padding: 10px 12px; border: 1px solid var(--gray-300);
+    border-radius: 10px; background: var(--white); color: var(--gray-900); font: inherit; font-size: 16px;
+}
+.ji-topics { margin: 0; }
+.ji-topics dt { font-weight: 600; }
+.ji-topics dd { margin: 4px 0 0; }
 
 .ji-form > label, .ji-form fieldset label { display: block; margin-bottom: 14px; font-weight: 600; }
 .ji-form :is(input:not([type="radio"], [type="file"]), textarea) {

@@ -1,9 +1,9 @@
-/* Job instructions: own positions for every worker, versions and signatures for managers. */
+/* Job instructions: own positions for every worker, closing list with shift handover, versions and signatures for managers. */
 (function () {
     'use strict';
 
     const API = '/api/job-instructions';
-    const state = { mine: null, key: '', detail: null, form: null, dirty: false, hash: '', request: 0 };
+    const state = { mine: null, key: '', detail: null, closing: null, form: null, dirty: false, hash: '', request: 0 };
     let started = false;
     const content = () => document.getElementById('jobInstructionsContent');
     const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => (
@@ -44,10 +44,11 @@
             <summary>${escapeHtml(section.heading)}</summary><div class="ji-text">${escapeHtml(section.body)}</div></details>`).join('');
     }
 
+    // Ticks go through the ordinary task routes, so the task and this page always show the same list.
     async function request(path, { method = 'GET', body } = {}) {
         let response;
         try {
-            response = await apiFetchWithAuthRetry(API + path, {
+            response = await apiFetchWithAuthRetry(path.startsWith('/api/') ? path : API + path, {
                 method, headers: getAuthHeaders(), cache: 'no-store',
                 ...(body ? { body: JSON.stringify(body) } : {})
             });
@@ -236,6 +237,136 @@
         return true;
     }
 
+    // ── Closing list and shift handover ─────────────────────
+    const ITEM_STATUS = { pending: 'Не відмічено', ok: 'Зроблено', issue: 'Є проблема', skipped: 'Не зроблено' };
+    const CLOSING_REASON = {
+        not_yet: () => `Список з’явиться о ${state.closing.startsAt} в адміністраторів, які на зміні.`,
+        nobody: () => 'За графіком зараз немає адміністратора на зміні, тому списку немає. Перевірте графік.',
+        no_account: ({ names }) => `У працівника на зміні немає акаунта в CRM, тому списку немає: ${names.join(', ')}.`,
+        not_created: () => 'Список ось-ось з’явиться. Оновіть сторінку за хвилину.',
+        closed: () => 'Списку за цей день немає: компанія вже зачинена, нові списки після закриття не створюються.'
+    };
+    const dayText = day => day.split('-').reverse().join('.');
+
+    function renderTopics(handover) {
+        const filled = state.closing.topics.filter(({ key }) => handover.topics[key]);
+        return `<dl class="ji-topics">${filled.map(({ key, title }) => `<dt>${escapeHtml(title)}</dt><dd class="ji-text">${escapeHtml(handover.topics[key])}</dd>`).join('')}</dl>
+            <p class="ji-muted">Записав(-ла): ${escapeHtml(handover.author)}, ${formatDate(handover.savedAt, true)}</p>`;
+    }
+
+    function renderPrevious(previous) {
+        if (!previous) return '';
+        return `<section class="ji-card"><h2>З минулої зміни, ${dayText(previous.day)}</h2>
+            <h3>Що лишилося незробленим</h3>
+            ${previous.unfinished.length ? `<ul class="ji-people">${previous.unfinished.map(item => `<li><span>${escapeHtml(item.title)}
+                ${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}</span><span class="ji-tag is-wait">${ITEM_STATUS[item.status]}</span></li>`).join('')}</ul>`
+            : `<p>${previous.items.length ? 'Усі пункти зроблено.' : 'Список того дня видалили, тому пунктів не видно.'}</p>`}
+            <h3>Передача зміни</h3>${previous.handover ? renderTopics(previous.handover) : '<p>Її не записали.</p>'}</section>`;
+    }
+
+    function renderClosingItem(item, editable) {
+        return `<li data-item="${item.id}"><span>${escapeHtml(item.title)}
+                ${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}
+                ${item.status !== 'pending' && item.at ? `<small>${escapeHtml(item.by ? `${item.by}, ` : '')}${formatDate(item.at, true)}</small>` : ''}</span>
+            <span class="ji-tag ${item.status === 'ok' ? 'is-done' : 'is-wait'}">${ITEM_STATUS[item.status]}</span>
+            ${editable ? `<div class="ji-item-actions">
+                ${item.status === 'ok' ? '' : '<button type="button" class="ji-btn is-primary" data-ji-action="tick">Зроблено</button>'}
+                <details><summary>Не вдалося зробити</summary><label>Чому<input maxlength="1000" value="${escapeHtml(item.status === 'skipped' ? item.note : '')}"></label>
+                    <button type="button" class="ji-btn" data-ji-action="skip">Зберегти причину</button></details></div>` : ''}</li>`;
+    }
+
+    const isChanged = field => field.value !== field.defaultValue;
+    const updateClosingDirty = () => {
+        state.dirty = [...document.querySelectorAll('#jiForm textarea, #jiClosingList input')].some(isChanged);
+    };
+
+    // Redraws the list and puts back reasons that are typed but not saved yet.
+    function refreshClosingRows() {
+        const reasons = [...document.querySelectorAll('#jiClosingList input')].filter(isChanged)
+            .map(input => [input.closest('[data-item]').dataset.item, input.value]);
+        renderClosingList();
+        for (const [id, value] of reasons) {
+            const input = document.querySelector(`[data-item="${id}"] input`);
+            if (!input) continue;
+            input.value = value;
+            input.closest('details').open = true;
+        }
+        updateClosingDirty();
+    }
+
+    function renderClosingList() {
+        const { current, day, enabled, reason } = state.closing;
+        const box = document.getElementById('jiClosingList');
+        const title = `<h2>Закриття, ${dayText(day)}</h2>`;
+        if (!current?.taskId) {
+            const text = current ? 'Список цього дня видалили із задач.' : enabled ? CLOSING_REASON[reason.code](reason) : 'Список закриття вимкнено.';
+            box.innerHTML = `${title}<p>${escapeHtml(text)}</p>`;
+            return;
+        }
+        const open = !['done', 'archived', 'cancelled'].includes(current.status);
+        const marked = current.items.filter(item => item.status !== 'pending').length;
+        box.innerHTML = `${title}
+            <p><span class="ji-tag ${open ? 'is-wait' : 'is-done'}">${open ? `Відмічено ${marked} з ${current.items.length}` : 'Завершено'}</span></p>
+            <p class="ji-muted">Список спільний для всіх адміністраторів на зміні. Незроблене побачить наступна зміна. Пункт про каси лише нагадує: зміни закривають у касі.</p>
+            <ol class="ji-people ji-checklist">${current.items.map(item => renderClosingItem(item, open && current.canWrite)).join('')}</ol>
+            ${open && current.canWrite ? `<button type="button" class="ji-btn is-primary is-wide" data-ji-action="finishClosing" ${marked < current.items.length ? 'disabled' : ''}>Завершити закриття</button>
+                ${marked < current.items.length ? '<p class="ji-muted">Завершити можна, коли біля кожного пункту є відповідь.</p>' : ''}` : ''}`;
+    }
+
+    function renderHandover(current) {
+        if (!current?.taskId) return '';
+        const { handover } = current;
+        if (!current.canWrite) {
+            return `<section class="ji-card"><h2>Передача зміни</h2>${handover ? renderTopics(handover) : '<p>Її ще не записали.</p>'}</section>`;
+        }
+        return `<form class="ji-card ji-form" id="jiForm" data-day="${current.day}" data-base="${handover?.id || ''}" novalidate>
+            <h2>Передача зміни</h2>
+            <p class="ji-muted">Прочитає наступна зміна. Заповніть лише те, що треба передати. Ім’я, дату й час CRM запише сама.</p>
+            ${state.closing.topics.map(({ key, title }, index) => `<label>${index + 1}. ${escapeHtml(title)}<textarea name="${key}" rows="2" maxlength="4000">\n${escapeHtml(handover?.topics[key] || '')}</textarea></label>`).join('')}
+            ${handover ? `<p class="ji-signed">Збережено: ${escapeHtml(handover.author)}, ${formatDate(handover.savedAt, true)}</p>` : ''}
+            <p class="ji-form-error" role="alert" id="jiFormError" hidden></p>
+            <button type="button" class="ji-btn is-primary is-wide" data-ji-action="saveHandover">Зберегти передачу зміни</button></form>`;
+    }
+
+    function renderClosing() {
+        const { current, previous, enabled, canSwitch } = state.closing;
+        // The last shift comes first until this evening's list appears.
+        content().innerHTML = `<div class="ji-stack">${current ? '' : renderPrevious(previous)}
+            <section class="ji-card" id="jiClosingList"></section>${renderHandover(current)}${current ? renderPrevious(previous) : ''}
+            ${canSwitch ? `<section class="ji-card"><h3>Список закриття ${enabled ? 'увімкнено' : 'вимкнено'}</h3>
+                <p class="ji-muted">Коли він увімкнений, щодня о ${state.closing.startsAt} адміністратори на зміні отримують задачу з пунктами закриття.</p>
+                <button type="button" class="ji-btn" data-ji-action="switchClosing">${enabled ? 'Вимкнути' : 'Увімкнути'}</button></section>` : ''}</div>`;
+        renderClosingList();
+    }
+
+    // Only the list is drawn again, so text typed into the handover stays in place.
+    async function refreshClosingList(itemId) {
+        state.closing = await request('/closing');
+        if (!document.getElementById('jiClosingList')) return;
+        refreshClosingRows();
+        document.querySelector(`[data-item="${itemId}"] :is(button, summary)`)?.focus();
+    }
+
+    async function markItem(button, status) {
+        const row = button.closest('[data-item]');
+        const input = row.querySelector('input');
+        const note = status === 'skipped' ? input.value.trim() : '';
+        if (status === 'skipped' && !note) {
+            input.focus();
+            throw new Error('Напишіть, чому не вдалося');
+        }
+        const { current } = state.closing;
+        const expectedStatus = current.items.find(item => String(item.id) === row.dataset.item).status;
+        try {
+            await request(`/api/tasks/${current.taskId}/inspection/${row.dataset.item}`, { method: 'PATCH', body: { status, note, expectedStatus } });
+            input.value = input.defaultValue;
+        } catch (error) {
+            if (error.code === 'TASK_CHECKLIST_ITEM_CHANGED') await refreshClosingList(row.dataset.item);
+            throw error;
+        }
+        await refreshClosingList(row.dataset.item);
+    }
+
     async function loadFile(input) {
         const file = input.files[0];
         if (!file) return;
@@ -288,6 +419,40 @@
         },
         save: async () => { await saveDraft(); state.form = null; renderDetail(); notify('Чернетку збережено', 'success'); },
         publish: async () => { if (await publish()) { state.form = null; renderDetail(); notify('Нову версію опубліковано', 'success'); } },
+        tick: button => markItem(button, 'ok'),
+        skip: button => markItem(button, 'skipped'),
+        finishClosing: async () => {
+            await request(`/api/tasks/${state.closing.current.taskId}/status`, { method: 'PATCH', body: { status: 'done' } });
+            await refreshClosingList();
+            notify('Закриття завершено', 'success');
+        },
+        saveHandover: async button => {
+            const form = button.closest('form');
+            const topics = Object.fromEntries([...form.querySelectorAll('textarea')].map(field => [field.name, field.value]));
+            const fields = [...form.querySelectorAll('textarea')];
+            fields.forEach(field => { field.readOnly = true; });
+            try {
+                state.closing = await request('/closing/handover', {
+                    method: 'POST', body: { day: form.dataset.day, baseId: Number(form.dataset.base) || null, topics }
+                });
+            } finally {
+                fields.forEach(field => { field.readOnly = false; });
+            }
+            form.outerHTML = renderHandover(state.closing.current);
+            refreshClosingRows();
+            notify('Передачу зміни збережено', 'success');
+        },
+        switchClosing: async () => {
+            const enabled = !state.closing.enabled;
+            if (!await customConfirm(
+                enabled ? `Щодня о ${state.closing.startsAt} адміністратори на зміні отримуватимуть задачу з пунктами закриття.`
+                    : 'Нові списки більше не з’являтимуться. Уже створений список залишиться в задачах.',
+                enabled ? 'Увімкнути список закриття?' : 'Вимкнути список закриття?', enabled ? 'Увімкнути' : 'Вимкнути'
+            )) return;
+            if (state.dirty) throw new Error('Спочатку збережіть введений текст');
+            state.closing = await request('/closing/settings', { method: 'PUT', body: { enabled } });
+            renderClosing();
+        },
         acknowledge: async button => {
             const key = button.closest('[data-ji-position]').dataset.jiPosition;
             try {
@@ -313,7 +478,7 @@
         try {
             await actions[jiAction](button);
         } catch (error) {
-            if (state.form) showFormError(error.message);
+            if (state.form || button.closest('#jiForm')) showFormError(error.message);
             else notify(error.message, 'error');
         } finally {
             button.disabled = false;
@@ -332,9 +497,20 @@
             if (current !== state.request) return;
             state.mine = mine;
             const manage = mine.canManage && (view === 'manage' || (!view && !mine.positions.length));
+            const closing = mine.canViewClosing && view === 'closing';
+            const active = manage ? 'manage' : closing ? 'closing' : 'mine';
             const tabs = document.getElementById('jobInstructionsTabs');
-            tabs.hidden = !mine.canManage;
-            tabs.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String((button.dataset.jiView === 'manage') === manage)));
+            tabs.hidden = !mine.canManage && !mine.canViewClosing;
+            tabs.querySelectorAll('button').forEach(button => {
+                button.setAttribute('aria-pressed', String(button.dataset.jiView === active));
+                button.hidden = (button.dataset.jiView === 'manage' && !mine.canManage) || (button.dataset.jiView === 'closing' && !mine.canViewClosing);
+            });
+            if (closing) {
+                const data = await request('/closing');
+                if (current !== state.request) return;
+                state.closing = data;
+                return renderClosing();
+            }
             if (!manage) return renderMine();
             if (!rawKey) {
                 const rows = await request('/manage');
@@ -357,7 +533,7 @@
         if (state.dirty) {
             const next = window.location.hash;
             window.history.replaceState(null, '', state.hash || window.location.pathname);
-            if (!await customConfirm('Незбережені зміни зникнуть.', 'Закрити чернетку?', 'Закрити', 'Лишитися')) return;
+            if (!await customConfirm('Незбережені зміни зникнуть.', state.form ? 'Закрити чернетку?' : 'Вийти без збереження?', 'Закрити', 'Лишитися')) return;
             state.dirty = false;
             window.history.replaceState(null, '', next || window.location.pathname);
         }
@@ -397,7 +573,10 @@
         started = true;
         content().addEventListener('click', onClick);
         content().addEventListener('submit', event => event.preventDefault());
-        content().addEventListener('input', event => { if (event.target.closest('#jiForm') && event.target.type !== 'file') state.dirty = true; });
+        content().addEventListener('input', event => {
+            if (document.getElementById('jiClosingList')) updateClosingDirty();
+            else if (event.target.closest('#jiForm') && event.target.type !== 'file') state.dirty = true;
+        });
         content().addEventListener('change', event => { if (event.target.matches('[data-ji-file]')) loadFile(event.target); });
         document.getElementById('jobInstructionsTabs').addEventListener('click', event => {
             const view = event.target.closest('[data-ji-view]')?.dataset.jiView;

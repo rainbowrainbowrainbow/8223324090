@@ -3383,7 +3383,13 @@ router.patch('/:id/inspection/:itemId', async (req, res) => {
         if (!businessScope) return;
         await withDependencyTransaction(async client => {
             const { item } = await lockChecklistItem(client, req.params.id, req.params.itemId, req.user, businessScope);
-            await saveChecklistResult(client, item, req.body?.status, req.body?.note);
+            // Several people share a list, so a page may say which answer it showed.
+            if (req.body?.expectedStatus !== undefined && req.body.expectedStatus !== item.inspection_status) {
+                throw checklistError('Цей пункт щойно відмітив хтось інший. Перевірте його', 409, 'TASK_CHECKLIST_ITEM_CHANGED');
+            }
+            await saveChecklistResult(client, item, req.body?.status, req.body?.note, {
+                actorId: normalizeUserId(req.user), method: 'manual'
+            });
         });
         res.json({ success: true });
         _alertPush();

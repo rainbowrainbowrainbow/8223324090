@@ -5,6 +5,7 @@ const { createLogger } = require('../utils/logger');
 const { createTask } = require('./taskEngine');
 const { runLocationRoundReminders } = require('./locationRoundReminders');
 const { runLocationRounds } = require('./locationRounds');
+const { runShiftClosing } = require('./shiftClosing');
 const { createParkScheduleDeadlineTasks } = require('./parkScheduleDeadlineTasks');
 const { runRepairReports } = require('./repairReports');
 const { buildMachineTaskControlMetaPatch } = require('./taskAutomationPolicy');
@@ -144,6 +145,8 @@ async function checkRecurringTasks({ db = pool, now = Date.now() } = {}) {
         now: new Date(now), onError: (error, rule) => log.error('Location round failed', { ruleId: rule.id, code: error.code, message: error.message })
     }));
     if (rounds) log.info('Location rounds created', { date, count: rounds });
+    const closings = await step('Shift closing', () => runShiftClosing(db, createTask, { now: new Date(now) }));
+    if (closings) log.info('Shift closing list created', { date });
     await step('Location round reminders', () => runLocationRoundReminders(db, { now: new Date(now), log }));
     await step('Repair reports', () => runRepairReports(db, { now: new Date(now), log }));
 }

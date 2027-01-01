@@ -354,6 +354,13 @@ No periodic catalog image job, provider catch-up, or regeneration on image age
 is registered. Existing images and historical settings/scheduler records are
 retained. See `docs/CATALOG_IMAGE_GENERATION.md`.
 
+## Shift closing inside checkRecurringTasks
+
+`checkRecurringTasks` creates one «Закриття» task a day (`services/shiftClosing.js`) for the administrators on shift, from
+19:00 Kyiv time until the company closes. It is off until a manager turns it on at `/job-instructions#closing`.
+`shift_closings` has one row per business and day, so a restart or a second worker never repeats the task. Nobody on shift means
+no task and a visible reason on the page. Coverage: `tests/integration/shift-closing.test.js`.
+
 ## Location rounds inside checkRecurringTasks
 
 `checkRecurringTasks` also creates the daily location round (`services/locationRounds.js`), sends its reminders

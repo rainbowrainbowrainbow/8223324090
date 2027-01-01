@@ -365,6 +365,10 @@ async function publishDraft(pool, req, requestedKey, revision) {
 }
 
 module.exports = {
+    cleanText,
+    inTransaction,
+    instructionError,
+    loadOwnEmployee,
     canManageJobInstructions,
     normalizeDraft,
     activeProfessionKeys,

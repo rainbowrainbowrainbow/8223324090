@@ -3,12 +3,14 @@
 /**
  * routes/job-instructions.js — job instructions per profession.
  * /mine is personal: rows come only from the caller's own staff card.
- * /manage needs hr.staff.manage inside the Park business.
+ * /closing is the evening list and shift handover: administrators, people on that list and staff managers.
+ * /manage and the closing switch need hr.staff.manage inside the Park business.
  */
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const instructions = require('../services/jobInstructions');
+const closing = require('../services/shiftClosing');
 
 const log = createLogger('JobInstructions');
 
@@ -34,10 +36,25 @@ function requireManage(req, res, next) {
     return next();
 }
 
-router.get('/mine', handle(req => instructions.getOwnInstructions(pool, req)));
+const ownInstructions = async req => {
+    const mine = await instructions.getOwnInstructions(pool, req);
+    return { ...mine, canViewClosing: await closing.showsShiftClosing(pool, req) };
+};
+
+router.get('/mine', handle(ownInstructions));
 router.post('/mine/:key/acknowledge', handle(async req => {
     await instructions.acknowledgeInstruction(pool, req, req.params.key, req.body?.versionId);
-    return instructions.getOwnInstructions(pool, req);
+    return ownInstructions(req);
+}));
+
+router.get('/closing', handle(req => closing.getShiftClosing(pool, req)));
+router.post('/closing/handover', handle(async req => {
+    await closing.saveShiftHandover(pool, req, req.body);
+    return closing.getShiftClosing(pool, req);
+}));
+router.put('/closing/settings', requireManage, handle(async req => {
+    await closing.setShiftClosingEnabled(pool, req, req.body?.enabled);
+    return closing.getShiftClosing(pool, req);
 }));
 
 router.use('/manage', requireManage);

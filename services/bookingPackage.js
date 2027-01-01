@@ -5,6 +5,7 @@ const BANQUET_ENTRY_PRICE_RULE_CODES = Object.freeze({
     weekday: 'banquet_entry_weekday_child',
     weekend: 'banquet_entry_weekend_child'
 });
+const { priceDay, priceRuleValueSql } = require('./priceRuleDates');
 const { buildBanquetPreorderStatus, loadBanquetPreorderRuleContract } = require('./banquetPreorderRules');
 const { hasBanquetMenuWorkflowInput, normalizeBanquetMenuWorkflow } = require('./banquetMenuWorkflow');
 const { buildMenuMinimumAdjustment, calculateBanquetMenuFinancials } = require('./banquetMenuFinalization');
@@ -786,13 +787,13 @@ function applyBookingPackage(booking = {}, options = {}) {
     return booking;
 }
 
-async function loadBanquetEntryPriceRules(queryable) {
+async function loadBanquetEntryPriceRules(queryable, date = null) {
     if (!queryable || typeof queryable.query !== 'function') return [];
     const result = await queryable.query(
-        `SELECT code, name, value, unit, category, description
+        `SELECT code, name, ${priceRuleValueSql('$2')}, unit, category, description
            FROM price_rules
           WHERE code = ANY($1::text[])`,
-        [BANQUET_ENTRY_PRICE_RULE_CODE_LIST]
+        [BANQUET_ENTRY_PRICE_RULE_CODE_LIST, priceDay(date)]
     );
     return result.rows || [];
 }
@@ -802,9 +803,10 @@ async function applyBookingPackageEntryCharge(queryable, booking = {}, options =
     if (options.preserveNoTicketPackage === true) {
         return applyBookingPackage(booking, options);
     }
+    const eventDate = booking.date || booking.bookingDate || booking.date_at || options.date;
     const banquetPreorderRuleContract = options.banquetPreorderRuleContract
         || options.menuRuleContract
-        || await loadBanquetPreorderRuleContract(queryable);
+        || await loadBanquetPreorderRuleContract(queryable, eventDate);
     if (hasExplicitTicketPackageInput(booking, options)) {
         return applyBookingPackage(booking, {
             ...options,
@@ -813,7 +815,7 @@ async function applyBookingPackageEntryCharge(queryable, booking = {}, options =
     }
     const priceRules = Array.isArray(options.priceRules)
         ? options.priceRules
-        : await loadBanquetEntryPriceRules(queryable);
+        : await loadBanquetEntryPriceRules(queryable, eventDate);
     return applyBookingPackage(booking, {
         ...options,
         priceRules,

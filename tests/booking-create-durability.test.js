@@ -387,7 +387,7 @@ function makeDb({ commitCommand = 'COMMIT', failBanquetGroupInsert = false, fail
         if (/^UPDATE customers SET first_visit = LEAST/i.test(sql)) {
             return { rows: [], rowCount: 1 };
         }
-        if (sql === "SELECT value FROM price_rules WHERE code='second_host'") {
+        if (sql.endsWith("FROM price_rules WHERE code='second_host'")) {
             return { rows: [{ value: 700 }], rowCount: 1 };
         }
         if (/^INSERT INTO bookings\(id,business_context,linked_to,/i.test(sql) && sql.includes("'anim_extra'")

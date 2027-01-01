@@ -2818,7 +2818,7 @@ router.get('/extra-host-rate', async (req, res) => {
     const context = timelineContextFromRequest(req);
     if (!requireTimelineContext(req, res, context) || !requireTimelineAction(req, res, context, 'view')) return;
     try {
-        res.json({ hourlyRate: await extraHostService.hourlyRate(pool) });
+        res.json({ hourlyRate: await extraHostService.hourlyRate(pool, req.query.date) });
     } catch (error) {
         res.status(error.statusCode || 500).json({ error: error.publicMessage || 'Не вдалося отримати тариф ведучого.' });
     }
@@ -2829,7 +2829,7 @@ router.get('/banquet-menu-rules', async (req, res) => {
         const businessContext = timelineContextFromRequest(req);
         if (!requireTimelineContext(req, res, businessContext)) return;
         if (!requireTimelineAction(req, res, businessContext, 'view')) return;
-        const contract = await loadBanquetPreorderRuleContract(pool);
+        const contract = await loadBanquetPreorderRuleContract(pool, req.query.date);
         res.json({
             success: true,
             businessContext,
@@ -3440,7 +3440,7 @@ async function resolveBanquetSummaryForRequest(req, res) {
         }
     }
 
-    const banquetTermsDefaults = await loadBanquetTermsDefaults(pool);
+    const banquetTermsDefaults = await loadBanquetTermsDefaults(pool, summaryPrimaryBooking.date);
     const summaryGroupId = resolvedGroup?.groupId || resolvedGroup?.group?.id || null;
     const canonicalDepositProjection = await loadBanquetSummaryDepositProjection({
         businessContext,

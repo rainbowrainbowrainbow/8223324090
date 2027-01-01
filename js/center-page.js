@@ -688,8 +688,9 @@ function renderPrices(prices) {
             ? `<span class="price-linked-badge" title="Ціна змінюється разом із програмою в каталозі">🔗 Прив'язано</span>`
             : (isAdminUser ? `<button class="price-link-btn" onclick="linkPriceToProduct('${escapeHtml(p.code)}')" title="Прив'язати до програми">🔗 Прив'язати</button>` : `<span class="price-unlinked-badge">—</span>`);
         const effectiveDate = p.effective_from
-            ? new Date(p.effective_from).toLocaleDateString('uk-UA')
+            ? new Date(p.effective_from).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' })
             : 'зараз';
+        const pendingPrice = pendingPriceNote(p);
 
         html += `<tr data-code="${escapeHtml(p.code)}">
             <td>
@@ -708,7 +709,7 @@ function renderPrices(prices) {
                     : `<span class="price-value-cell">${p.value}</span><span class="price-unit">${escapeHtml(p.unit) || ''}</span>`
                 }
             </td>
-            <td><span class="price-effective">${effectiveDate}</span></td>
+            <td><span class="price-effective">${effectiveDate}${pendingPrice ? `<br>${pendingPrice}` : ''}</span></td>
             <td>${linkedBadge}</td>
             <td><span class="price-updated">${updatedInfo}</span></td>
             ${isAdminUser ? `<td class="price-actions">
@@ -732,6 +733,21 @@ function centerPriceUpdatedInfo(rule) {
     const technical = /migration|seed|system|^\d+_/i.test(author);
     const date = rule.updated_at ? new Date(rule.updated_at).toLocaleDateString('uk-UA') : '';
     return [technical ? 'початкове значення' : escapeHtml(author), date].filter(Boolean).join(', ');
+}
+
+// A planned price of a rule without a product: say what is charged until the chosen day.
+// A linked rule takes the earlier price from the product card, so no amount is shown here.
+function pendingPriceNote(rule) {
+    if (!rule?.effective_from || rule.product_id || rule.previous_value === null || rule.previous_value === undefined) return '';
+    const day = new Date(rule.effective_from).toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
+    return day > centerKyivDay() ? `до цього дня — ${Number(rule.previous_value).toLocaleString('uk-UA')}` : '';
+}
+
+function centerKyivDay(offsetDays = 0) {
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
+    const date = new Date(`${today}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + offsetDays);
+    return date.toISOString().slice(0, 10);
 }
 
 function priceRuleByCode(prices = []) {
@@ -773,6 +789,7 @@ function renderBanquetTermsPriceBlock(prices = []) {
         const rule = byCode.get(config.code);
         if (!rule) missing.push(config.label);
         const updatedInfo = centerPriceUpdatedInfo(rule);
+        const pendingPrice = pendingPriceNote(rule);
         return `
             <div class="banquet-terms-price-row ${rule ? '' : 'is-missing'}">
                 <div class="banquet-terms-price-main">
@@ -781,6 +798,7 @@ function renderBanquetTermsPriceBlock(prices = []) {
                 </div>
                 <div class="banquet-terms-price-control">
                     ${renderBanquetTermsPriceInput(rule, config)}
+                    ${pendingPrice ? `<small>Діє з ${new Date(rule.effective_from).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' })}, ${pendingPrice}</small>` : ''}
                     ${updatedInfo ? `<small>${updatedInfo}</small>` : ''}
                 </div>
             </div>
@@ -896,10 +914,14 @@ function confirmPriceChange(input) {
 
     const diff = newValue - original;
     const diffText = diff > 0 ? `+${diff}` : `${diff}`;
-    const linkedText = productId ? `\n\nЦіна автоматично оновиться в каталозі програм (${productId}).` : '\n\n⚠ Ціна НЕ прив\'язана до програми — бронювання не зміниться.';
+    const isBookingRule = code === 'second_host' || code.startsWith('banquet_') || code.startsWith('pinata_');
+    const unlinkedText = isBookingRule
+        ? '\n\nЦіна діє для бронювань із датою події від обраного дня.'
+        : '\n\n⚠ Ціна НЕ прив\'язана до програми — бронювання не зміниться.';
+    const linkedText = productId ? `\n\nЦіна автоматично оновиться в каталозі програм (${productId}).` : unlinkedText;
 
     // Build confirmation dialog
-    const todayStr = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
+    const firstDay = centerKyivDay(1);
     const overlay = document.createElement('div');
     overlay.className = 'price-confirm-overlay';
     overlay.innerHTML = `
@@ -915,10 +937,9 @@ function confirmPriceChange(input) {
                 </div>
                 <div class="price-date-custom" style="display:none">
                     <div class="price-date-fields">
-                        <input type="date" class="price-date-input" value="${todayStr}" min="${todayStr}">
-                        <input type="time" class="price-time-input" value="08:00">
+                        <input type="date" class="price-date-input" value="${firstDay}" min="${firstDay}" aria-label="Дата, з якої діє ціна">
                     </div>
-                    <span class="price-date-hint">Мінімум — сьогодні. Заднім числом не можна.</span>
+                    <span class="price-date-hint">Нова ціна діє з початку обраного дня. Найраніше — завтра.</span>
                 </div>
             </div>
             <div class="price-confirm-actions">
@@ -931,7 +952,6 @@ function confirmPriceChange(input) {
     openCenterPriceDialog(overlay, () => { input.value = original; overlay.remove(); });
 
     const dateInput = overlay.querySelector('.price-date-input');
-    const timeInput = overlay.querySelector('.price-time-input');
     const customBlock = overlay.querySelector('.price-date-custom');
     const dateBtns = overlay.querySelectorAll('.price-date-btn');
     let useCustomDate = false;
@@ -953,18 +973,15 @@ function confirmPriceChange(input) {
         let effectiveFrom = undefined;
         if (useCustomDate) {
             const dateVal = dateInput.value;
-            const timeVal = timeInput.value || '08:00';
             if (!dateVal) {
                 showNotification('Оберіть дату введення в дію', 'error');
                 return;
             }
-            // Validate not in the past
-            const chosen = new Date(`${dateVal}T${timeVal}`);
-            if (chosen < new Date()) {
-                showNotification('Дата не може бути в минулому', 'error');
+            if (dateVal < centerKyivDay(1)) {
+                showNotification('Оберіть дату від завтра. Щоб змінити ціну сьогодні, натисніть «Прямо зараз»', 'error');
                 return;
             }
-            effectiveFrom = `${dateVal}T${timeVal}`;
+            effectiveFrom = dateVal;
         }
 
         overlay.querySelector('.btn-confirm-save').disabled = true;
@@ -976,11 +993,12 @@ function confirmPriceChange(input) {
             input.style.borderColor = '#2E7D32';
             setTimeout(() => { input.style.borderColor = ''; }, 1500);
             const syncMsg = result.productSynced ? ' (ціна в каталозі оновлена!)' : '';
-            const dateMsg = effectiveFrom ? ` з ${new Date(effectiveFrom).toLocaleString('uk-UA')}` : '';
+            const dateMsg = effectiveFrom ? ` з ${effectiveFrom.split('-').reverse().join('.')}` : '';
             showNotification(`Ціну ${code} оновлено: ${newValue} ₴${dateMsg}${syncMsg}`, 'success');
             if (result.productSynced && typeof loadCatalog === 'function') {
                 loadCatalog();
             }
+            loadPrices();
         } else {
             input.value = original;
             showNotification(result.error || 'Помилка оновлення', 'error');

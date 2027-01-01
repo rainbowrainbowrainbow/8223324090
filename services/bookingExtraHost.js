@@ -3,13 +3,17 @@
 const { hostParticipation } = require('../js/booking-activity-schedule');
 const { checkServerConflicts, lockBookingConflictResources } = require('./booking');
 const { generateBookingNumber } = require('../db');
+const { priceDay, priceRuleValueSql } = require('./priceRuleDates');
 
 function fail(message, statusCode = 422) {
     throw Object.assign(new Error(message), { statusCode, publicMessage: message, code: 'EXTRA_HOST_INVALID' });
 }
 
-async function hourlyRate(client) {
-    const { rows } = await client.query("SELECT value FROM price_rules WHERE code='second_host'");
+async function hourlyRate(client, date = null) {
+    const { rows } = await client.query(
+        `SELECT ${priceRuleValueSql('$1')} FROM price_rules WHERE code='second_host'`,
+        [priceDay(date)]
+    );
     const rate = Number(rows[0]?.value ?? 700);
     if (!Number.isSafeInteger(rate) || rate < 1) fail('Перевірте погодинний тариф ведучого в Центрі керування.');
     return rate;
@@ -62,7 +66,7 @@ async function prepareHosts(client, owners, links, context) {
     if (!requested.length && owners[0]?.extraHost) fail('Додатковий ведучий не вибраний. Перевірте програму й ведучого.');
     if (!requested.length) return byOwner;
     if (context !== 'event_genix') fail('Додатковий ведучий недоступний для цього бізнесу.');
-    const rate = await hourlyRate(client);
+    const rate = await hourlyRate(client, owners[0].date);
     const selected = requested.map(host => {
         const index = host.activityIndex ?? 0;
         const owner = owners[index];
@@ -147,7 +151,7 @@ async function editHost(client, booking, old, context, ensureLine) {
     if (!line?.lineId || !booking.programId || !booking.duration) fail('Оберіть додаткового ведучого й програму.');
     const host = { lineId: line.lineId, lineName: line.name };
     const same = previous && String(previous.line_id) === String(line.lineId) && old.duration === booking.duration;
-    const rate = same && saved?.hourlyRate ? saved.hourlyRate : await hourlyRate(client);
+    const rate = same && saved?.hourlyRate ? saved.hourlyRate : await hourlyRate(client, booking.date);
     const part = hostParticipation([booking], rate).parts[0];
     if (!part) fail('Перевірте час програми.');
     if (unchanged && saved.minutes < old.duration) {

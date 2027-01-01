@@ -53,6 +53,7 @@ const {
     listAdmissionTicketCatalog
 } = require('../services/admissionTickets');
 const { logAdminAction } = require('../services/adminAudit');
+const { parsePriceStart } = require('../services/priceRuleDates');
 const {
     parseAvailabilityWindows
 } = require('../services/booking');
@@ -691,15 +692,9 @@ router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, requirePr
             return res.status(400).json({ success: false, error: 'Вкажіть поле для оновлення' });
         }
 
-        // v20.9.25: Block past effective dates
-        if (effectiveFrom) {
-            const effectiveDate = new Date(effectiveFrom);
-            const now = new Date();
-            // Allow a 5-minute grace period for slight clock differences
-            now.setMinutes(now.getMinutes() - 5);
-            if (effectiveDate < now) {
-                return res.status(400).json({ success: false, error: 'Дата введення в дію не може бути в минулому' });
-            }
+        const priceStart = parsePriceStart(effectiveFrom);
+        if (priceStart.error) {
+            return res.status(400).json({ success: false, field: 'effectiveFrom', error: priceStart.error });
         }
 
         await client.query('BEGIN');
@@ -716,12 +711,21 @@ router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, requirePr
 
         // v33.3: Fetch old price for history tracking
         const oldPriceResult = await client.query(
-            `SELECT value, name, product_id,
+            `SELECT value, previous_value, name, product_id,
                     (effective_from IS NULL OR effective_from <= (NOW() AT TIME ZONE 'Europe/Kyiv')::date) AS is_current
                FROM price_rules WHERE code = $1 FOR UPDATE`,
             [req.params.code]
         );
         const oldPrice = oldPriceResult.rows[0] || null;
+        // A new price without a future date applies now, so it also cancels a pending date.
+        const cancelsSchedule = value !== undefined && !priceStart.scheduled && oldPrice?.is_current === false;
+        const updatesStart = hasEffectiveFromUpdate || cancelsSchedule;
+        // Rules without a product keep the price in force here until the new date.
+        const updatesPrevious = updatesStart || value !== undefined;
+        let previousValue = null;
+        if (priceStart.scheduled && oldPrice) {
+            previousValue = oldPrice.is_current ? oldPrice.value : oldPrice.previous_value;
+        }
 
         // Update product_id if provided (one-time link)
         if (productId !== undefined) {
@@ -736,6 +740,7 @@ router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, requirePr
                 category = COALESCE($4, category),
                 description = COALESCE($5, description),
                 effective_from = CASE WHEN $6::boolean THEN $7 ELSE effective_from END,
+                previous_value = CASE WHEN $10::boolean THEN $11::int ELSE previous_value END,
                 updated_at = NOW(),
                 updated_by = $8
              WHERE code = $9 RETURNING *`,
@@ -745,10 +750,12 @@ router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, requirePr
                 unit !== undefined ? unit || null : null,
                 category !== undefined ? category || null : null,
                 description !== undefined ? description || null : null,
-                hasEffectiveFromUpdate,
-                effectiveFrom || null,
+                updatesStart,
+                priceStart.day,
                 req.user.username,
-                req.params.code
+                req.params.code,
+                updatesPrevious,
+                previousValue
             ]
         );
         if (result.rows.length === 0) {
@@ -771,8 +778,7 @@ router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, requirePr
 
         // v20.9.25: Sync price to products table if linked and effective now
         if (value !== undefined && priceRule.product_id) {
-            const isEffectiveNow = !effectiveFrom || new Date(effectiveFrom) <= new Date();
-            if (isEffectiveNow) {
+            if (!priceStart.scheduled) {
                 const syncResult = await client.query(
                     'UPDATE products SET price = $1, updated_by = $2 WHERE id = $3 RETURNING id',
                     [value, req.user.username, priceRule.product_id]
@@ -783,8 +789,7 @@ router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, requirePr
 
         // A scheduled change replaces the rule value, so keep the price in force on the
         // product until the new date. A rule that is still pending never took effect.
-        const isScheduled = Boolean(effectiveFrom) && new Date(effectiveFrom) > new Date();
-        if (isScheduled && oldPrice?.is_current && oldPrice.value !== null
+        if (priceStart.scheduled && oldPrice?.is_current && oldPrice.value !== null
             && priceRule.product_id && oldPrice.product_id === priceRule.product_id) {
             await client.query(
                 'UPDATE products SET price = $1, updated_by = $2 WHERE id = $3',

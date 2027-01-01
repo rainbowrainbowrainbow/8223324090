@@ -1,5 +1,7 @@
 'use strict';
 
+const { priceDay, priceRuleValueSql } = require('./priceRuleDates');
+
 const BANQUET_MENU_PRICE_RULE_CODES = Object.freeze({
     room: 'banquet_menu_minimum_room',
     table: 'banquet_menu_minimum_table',
@@ -112,15 +114,15 @@ function buildBanquetPreorderRuleContract(priceRules = []) {
     });
 }
 
-async function loadBanquetPreorderRuleContract(queryable) {
+async function loadBanquetPreorderRuleContract(queryable, date = null) {
     if (!queryable || typeof queryable.query !== 'function') {
         return buildBanquetPreorderRuleContract([]);
     }
     const result = await queryable.query(
-        `SELECT code, name, value, unit, category, description
+        `SELECT code, name, ${priceRuleValueSql('$2')}, unit, category, description
            FROM price_rules
           WHERE code = ANY($1::text[])`,
-        [BANQUET_MENU_PRICE_RULE_CODE_LIST]
+        [BANQUET_MENU_PRICE_RULE_CODE_LIST, priceDay(date)]
     );
     return buildBanquetPreorderRuleContract(result.rows || []);
 }

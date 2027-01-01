@@ -30,7 +30,7 @@ window.BookingPriceControls = (() => {
     async function loadRate() {
         const current = generation;
         try {
-            const response = await fetch(API_BASE + '/bookings/extra-host-rate', { headers: getTimelineAuthHeaders(false) });
+            const response = await fetch(API_BASE + '/bookings/extra-host-rate?date=' + (bookingEntryNormalizeDate(AppState.selectedDate) || ''), { headers: getTimelineAuthHeaders(false) });
             if (!response.ok) return;
             const result = await response.json();
             if (generation !== current || !(result.hourlyRate > 0)) return;
@@ -169,6 +169,7 @@ window.BookingPriceControls = (() => {
         if (host?.lineId && el('extraHostToggle')) {
             previousHost = host;
             el('extraHostToggle').checked = true;
+            loadRate();
             el('extraHostAnimatorSection').classList.remove('hidden');
             await populateExtraHostAnimatorSelect({ selectedName: host.name, selectedLineId: host.lineId,
                 selectedCandidate: { id: host.lineId, name: host.name }, excludeBookingIds: bookingEditConflictExcludeIds() });

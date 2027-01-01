@@ -74,6 +74,7 @@ function loadWorkflowApi(extraSandbox = {}) {
     const source = read(bookingJsPath);
     const start = source.indexOf('const BOOKING_MENU_WORKFLOW_MODES');
     const end = source.indexOf('const BOOKING_SUBMIT_INCOMPLETE_TEXT');
+    const dateHelper = source.slice(source.indexOf('function bookingEntryNormalizeDate('), source.indexOf('function bookingEntryDateType('));
     assert.notEqual(start, -1, 'menu workflow block should exist');
     assert.notEqual(end, -1, 'submit text marker should exist after workflow block');
     const harness = createWorkflowHarness();
@@ -124,7 +125,7 @@ function loadWorkflowApi(extraSandbox = {}) {
         ...extraSandbox
     };
     vm.createContext(sandbox);
-    vm.runInContext(`${source.slice(start, end)}\nthis.__api = { normalizeBookingMenuRuleContract, loadBookingMenuRuleContract, setBookingMenuWorkflowMode, collectBookingMenuWorkflowForSubmit, bookingPreorderStatusFromFormData, renderBookingPreorderSummaryWarning, renderBookingMenuWorkflowCard, hydrateBookingMenuWorkflowFromPackage, bookingMenuWorkflowCurrentUserIsCreator, bookingMenuWorkflowFinalizeEndpointUrl };`, sandbox);
+    vm.runInContext(`${dateHelper}\n${source.slice(start, end)}\nthis.__api = { normalizeBookingMenuRuleContract, loadBookingMenuRuleContract, requestBookingMenuRuleContract, setBookingMenuWorkflowMode, collectBookingMenuWorkflowForSubmit, bookingPreorderStatusFromFormData, renderBookingPreorderSummaryWarning, renderBookingMenuWorkflowCard, hydrateBookingMenuWorkflowFromPackage, bookingMenuWorkflowCurrentUserIsCreator, bookingMenuWorkflowFinalizeEndpointUrl };`, sandbox);
     return { ...harness, sandbox, api: sandbox.__api };
 }
 
@@ -183,6 +184,31 @@ test('preorder below minimum keeps menu and deposit warnings separate', async ()
     assert.match(warningHtml, /booking-preorder-warning--deposit/);
     assert.match(warningHtml, /2\s?500|2&nbsp;500/);
     assert.equal(sandbox.BookingPackageState.menuRuleContract.menuMinimums.table.requiredMenuMinimum, 2500);
+});
+
+test('menu rules are loaded again for another event date and a late answer is ignored', async () => {
+    const pending = new Map();
+    const answer = (date, amount) => pending.get(date)({
+        ok: true,
+        json: async () => ({ success: true, rules: { menuMinimums: {}, recommendedDeposit: { amount } } })
+    });
+    const { api, sandbox } = loadWorkflowApi({
+        AppState: { editingBookingId: null, selectedDate: '2099-03-01' },
+        timelineApiUrl: url => url,
+        apiFetchWithAuthRetry: url => new Promise(resolve => pending.set(url.split('?date=')[1], resolve))
+    });
+    const first = api.requestBookingMenuRuleContract();
+    sandbox.AppState.selectedDate = '2099-03-09';
+    const second = api.requestBookingMenuRuleContract();
+    answer('2099-03-09', 2500);
+    assert.equal((await second).recommendedDeposit.amount, 2500);
+    answer('2099-03-01', 2000);
+    await first;
+    assert.equal(sandbox.BookingPackageState.menuRuleContract.recommendedDeposit.amount, 2500);
+    assert.equal(sandbox.BookingPackageState.menuRuleLoadStatus, 'loaded');
+
+    await api.requestBookingMenuRuleContract();
+    assert.equal(pending.size, 2, 'the same date is not requested twice');
 });
 
 test('actual awaiting mode suppresses menu save modal warning but keeps deposit warning and status card', async () => {

@@ -558,6 +558,7 @@ const BookingPackageState = {
     menuWorkflow: null,
     menuWorkflowTouched: false,
     menuRuleContract: null,
+    menuRuleDate: null,
     menuRuleLoadStatus: 'idle',
     menuRuleLoadPromise: null,
     menuRuleError: null
@@ -4131,12 +4132,19 @@ function requestBookingEntryPriceRulesPreview() {
     });
 }
 
+// Mirrors services/priceRuleDates.js: until effective_from the previous price is in force.
+function bookingPriceRuleValueOn(rule, dateValue) {
+    const startsOn = rule?.effective_from ? new Date(rule.effective_from).toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' }) : '';
+    const pending = startsOn && startsOn > bookingEntryNormalizeDate(dateValue);
+    return pending ? rule.previous_value ?? rule.value : rule?.value;
+}
+
 function bookingEntryPriceRuleForDate(dateValue = AppState.selectedDate) {
     const dateType = bookingEntryDateType(dateValue);
     if (!dateType) return null;
     const code = BOOKING_ENTRY_PRICE_RULE_CODES[dateType];
     const rule = bookingEntryPriceRuleRows().find(item => String(item?.code || '').trim() === code);
-    const value = Number(rule?.value);
+    const value = Number(bookingPriceRuleValueOn(rule, dateValue));
     if (!rule || !Number.isFinite(value) || value < 0) return null;
     return {
         code,
@@ -6540,19 +6548,29 @@ function normalizeBookingMenuRuleContract(payload = null) {
     return hasMenuRule || hasDepositRule ? normalized : null;
 }
 
-function bookingMenuRulesEndpointUrl() {
+function bookingMenuRulesDate() {
+    return (typeof AppState !== 'undefined' && bookingEntryNormalizeDate(AppState.selectedDate)) || '';
+}
+
+function bookingMenuRulesEndpointUrl(date = '') {
     const base = typeof API_BASE !== 'undefined' ? API_BASE : '/api';
-    const path = `${base}/bookings/banquet-menu-rules`;
+    const path = `${base}/bookings/banquet-menu-rules${date ? `?date=${date}` : ''}`;
     return typeof timelineApiUrl === 'function' ? timelineApiUrl(path) : path;
 }
 
 async function loadBookingMenuRuleContract(options = {}) {
-    if (!options.force && BookingPackageState.menuRuleContract) return BookingPackageState.menuRuleContract;
-    if (!options.force && BookingPackageState.menuRuleLoadPromise) return BookingPackageState.menuRuleLoadPromise;
+    const date = bookingMenuRulesDate();
+    const sameDate = BookingPackageState.menuRuleDate === date;
+    if (!options.force && sameDate && BookingPackageState.menuRuleContract) return BookingPackageState.menuRuleContract;
+    if (!options.force && sameDate && BookingPackageState.menuRuleLoadPromise) return BookingPackageState.menuRuleLoadPromise;
+    // Prices depend on the event date: rules of another day must not be shown.
+    if (!sameDate) BookingPackageState.menuRuleContract = null;
+    BookingPackageState.menuRuleDate = date;
     BookingPackageState.menuRuleLoadStatus = 'loading';
+    const isLatest = () => BookingPackageState.menuRuleDate === date;
     const loader = (async () => {
         try {
-            const url = bookingMenuRulesEndpointUrl();
+            const url = bookingMenuRulesEndpointUrl(date);
             const requestOptions = { headers: typeof getAuthHeaders === 'function' ? getAuthHeaders(false) : {} };
             const response = typeof apiFetchWithAuthRetry === 'function'
                 ? await apiFetchWithAuthRetry(url, requestOptions)
@@ -6563,17 +6581,21 @@ async function loadBookingMenuRuleContract(options = {}) {
             if (payload?.success === false) throw new Error(payload.error || 'Menu rules unavailable');
             const contract = normalizeBookingMenuRuleContract(payload.rules || payload);
             if (!contract) throw new Error('Menu rules response is empty');
+            if (!isLatest()) return BookingPackageState.menuRuleLoadPromise;
             BookingPackageState.menuRuleContract = contract;
             BookingPackageState.menuRuleLoadStatus = 'loaded';
             return contract;
         } catch (err) {
+            if (!isLatest()) return BookingPackageState.menuRuleLoadPromise;
             BookingPackageState.menuRuleLoadStatus = 'failed';
             BookingPackageState.menuRuleError = err?.message || String(err || 'Menu rules unavailable');
             console.warn('[BookingMenuWorkflow] canonical menu rules unavailable', err);
             return null;
         } finally {
-            BookingPackageState.menuRuleLoadPromise = null;
-            renderBookingPackageSummary();
+            if (isLatest()) {
+                BookingPackageState.menuRuleLoadPromise = null;
+                renderBookingPackageSummary();
+            }
         }
     })();
     BookingPackageState.menuRuleLoadPromise = loader;
@@ -6581,7 +6603,8 @@ async function loadBookingMenuRuleContract(options = {}) {
 }
 
 function requestBookingMenuRuleContract(options = {}) {
-    if (!options.force && (BookingPackageState.menuRuleContract || BookingPackageState.menuRuleLoadStatus === 'loading')) {
+    const sameDate = BookingPackageState.menuRuleDate === bookingMenuRulesDate();
+    if (!options.force && sameDate && (BookingPackageState.menuRuleContract || BookingPackageState.menuRuleLoadStatus === 'loading')) {
         return BookingPackageState.menuRuleLoadPromise || Promise.resolve(BookingPackageState.menuRuleContract);
     }
     return loadBookingMenuRuleContract(options);

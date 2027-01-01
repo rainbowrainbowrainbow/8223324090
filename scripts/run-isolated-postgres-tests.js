@@ -154,7 +154,8 @@ const MODES = {
         'tests/integration/admission-tickets.integration.test.js',
         // Cashier prices share this CI step: the catalog-sale mode is not run in CI.
         'tests/integration/catalog-price-dates.integration.test.js',
-        'tests/integration/product-card-price-schedule.integration.test.js'
+        'tests/integration/product-card-price-schedule.integration.test.js',
+        'tests/integration/banquet-price-dates.integration.test.js'
     ],
     'education-series': [
         'tests/integration/education-series.integration.test.js',

@@ -52,7 +52,7 @@ test('banquet preorder rule contract resolves room, table, and deposit from pric
                 BANQUET_MENU_PRICE_RULE_CODES.room,
                 BANQUET_MENU_PRICE_RULE_CODES.table,
                 BANQUET_MENU_PRICE_RULE_CODES.recommendedDeposit
-            ]]);
+            ], null]);
             return {
                 rows: [
                     { code: BANQUET_MENU_PRICE_RULE_CODES.room, value: 4100 },
@@ -188,6 +188,7 @@ test('applyBookingPackage bills actual awaiting menu against the minimum commitm
 test('applyBookingPackageEntryCharge loads canonical menu rule contract for package rebuilds', async () => {
     const booking = {
         category: 'kitchen',
+        date: '2026-07-25',
         room: 'столик 8',
         price: 1900,
         menuPositions: [
@@ -202,7 +203,7 @@ test('applyBookingPackageEntryCharge loads canonical menu rule contract for pack
                 BANQUET_MENU_PRICE_RULE_CODES.room,
                 BANQUET_MENU_PRICE_RULE_CODES.table,
                 BANQUET_MENU_PRICE_RULE_CODES.recommendedDeposit
-            ]]);
+            ], '2026-07-25']);
             return {
                 rows: [
                     { code: BANQUET_MENU_PRICE_RULE_CODES.table, value: 2800 },
@@ -232,7 +233,7 @@ test('banquet menu rules route is authenticated canonical read endpoint before d
     assert.ok(endpointIndex < source.indexOf("router.get('/detail/:id'"));
     assert.match(source.slice(endpointIndex, endpointIndex + 900), /requireTimelineContext\(req, res, businessContext\)/);
     assert.match(source.slice(endpointIndex, endpointIndex + 900), /requireTimelineAction\(req, res, businessContext, 'view'\)/);
-    assert.match(source.slice(endpointIndex, endpointIndex + 900), /loadBanquetPreorderRuleContract\(pool\)/);
+    assert.match(source.slice(endpointIndex, endpointIndex + 900), /loadBanquetPreorderRuleContract\(pool, req\.query\.date\)/);
     assert.match(source.slice(endpointIndex, endpointIndex + 900), /sanitizeBanquetPreorderRuleContract\(contract\)/);
 });
 

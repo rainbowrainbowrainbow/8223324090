@@ -1,5 +1,7 @@
 'use strict';
 
+const { priceDay, priceRuleValueSql } = require('./priceRuleDates');
+
 const BANQUET_TERMS_PRICE_RULE_CODES = Object.freeze({
     ownCakeFee: 'banquet_own_cake_fee',
     corkFee: 'banquet_cork_fee',
@@ -132,15 +134,15 @@ function bookingNeedsBanquetTermsSnapshot(booking = {}) {
         || booking.banquet_tables != null;
 }
 
-async function loadBanquetTermsDefaults(queryable) {
+async function loadBanquetTermsDefaults(queryable, date = null) {
     if (!queryable || typeof queryable.query !== 'function') {
         return renderBanquetTermsFromPriceRules([]);
     }
     const result = await queryable.query(
-        `SELECT code, name, value, unit, category, description
+        `SELECT code, name, ${priceRuleValueSql('$2')}, unit, category, description
            FROM price_rules
           WHERE code = ANY($1::text[])`,
-        [BANQUET_TERMS_PRICE_RULE_CODE_LIST]
+        [BANQUET_TERMS_PRICE_RULE_CODE_LIST, priceDay(date)]
     );
     return renderBanquetTermsFromPriceRules(result.rows);
 }
@@ -149,7 +151,7 @@ async function snapshotBanquetTermsForBooking(queryable, booking = {}) {
     if (!bookingNeedsBanquetTermsSnapshot(booking)) {
         return { applied: false, reason: 'not_banquet_or_existing_terms' };
     }
-    const defaults = await loadBanquetTermsDefaults(queryable);
+    const defaults = await loadBanquetTermsDefaults(queryable, booking.date);
     if (!Array.isArray(defaults.items) || !defaults.items.length) {
         return {
             applied: false,

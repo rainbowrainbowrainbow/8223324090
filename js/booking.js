@@ -2895,6 +2895,11 @@ function getSmartBookingValidationState() {
             addBookingValidationIssue(state, issue.key, issue.message, issue.fields);
         });
     }
+    const depositInput = formData?.kitchenEnabled ? document.getElementById('bookingDepositExpectedAmount') : null;
+    if (depositInput && !depositInput.disabled && formData.deposit?.operation !== 'clear') {
+        const { error } = readBookingDepositAmount(depositInput.value);
+        if (error) addBookingValidationIssue(state, 'deposit_amount', error, ['bookingDepositExpectedAmount']);
+    }
     const ticketIssue = window.BookingTickets?.validationIssue?.();
     if (ticketIssue) {
         addBookingValidationIssue(state, ticketIssue.key, ticketIssue.message, ticketIssue.fields);
@@ -6231,10 +6236,17 @@ function resetBookingPackageWorkspace() {
 }
 
 function normalizeBookingDepositAmount(value) {
-    if (value === undefined || value === null || String(value).trim() === '') return null;
-    const normalized = Number(String(value).replace(/\s+/g, '').replace(',', '.'));
-    if (!Number.isFinite(normalized) || normalized < 0) return null;
-    return Math.round(normalized);
+    return readBookingDepositAmount(value).amount;
+}
+
+/** Whole hryvnias only: a deposit has no kopecks in the database, so they are refused and never rounded. */
+function readBookingDepositAmount(value) {
+    const text = String(value ?? '').replace(/\s+/g, '').replace(',', '.');
+    if (!text) return { amount: null, error: '' };
+    if (!/^\d+(\.\d+)?$/.test(text)) return { amount: null, error: 'Сума завдатку має бути числом, наприклад 2000.' };
+    const amount = Number(text);
+    if (!Number.isInteger(amount)) return { amount: null, error: 'Завдаток лише цілими гривнями. Введіть суму без копійок.' };
+    return { amount, error: '' };
 }
 
 const BOOKING_DEPOSIT_FIELD_IDS = [

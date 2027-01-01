@@ -68,6 +68,18 @@ test('a person who may not see sums gets none from any answer about a booking', 
             assert.ok(quote);
         });
     }
+    await t.test('a deposit with kopecks is refused and the saved one stays', async () => {
+        const { ids } = await party({ first: 'only kitchen' }, { kitchenFields: { banquetContext: undefined, deposit: { expectedAmount: 2000, managerStatus: 'Очікуємо оплату' } } });
+        const saved = async () => (await app.db.query('SELECT expected_amount FROM banquet_deposits WHERE primary_booking_id = $1', [ids.kitchen])).rows.map(row => Number(row.expected_amount));
+        for (const expectedAmount of [1999.5, '1999,50']) {
+            const answer = await app.api(manager, 'PUT', `/api/bookings/${ids.kitchen}`, { deposit: { expectedAmount, managerStatus: 'Очікуємо оплату' } }, CONTEXT);
+            assert.deepEqual([answer.status, answer.data.code], [400, 'VALIDATION_AMOUNT_WHOLE']);
+            assert.match(answer.data.error, /цілих гривнях/);
+            assert.deepEqual(await saved(), [2000]);
+        }
+        ok(await app.api(manager, 'PUT', `/api/bookings/${ids.kitchen}`, { deposit: { expectedAmount: 2500, managerStatus: 'Очікуємо оплату' } }, CONTEXT));
+        assert.deepEqual(await saved(), [2500]);
+    });
     await t.test('a manager gets the sums as before', async () => {
         const day = await freshDay();
         const made = ok(await app.api(manager, 'POST', '/api/bookings', programme(day, animation, day.hosts[0], '12:00'), CONTEXT)).booking;

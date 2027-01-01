@@ -1214,7 +1214,8 @@
                         <div class="booking-menu-banquet-meta">
                             <div class="form-section">
                                 <label for="bookingDepositExpectedAmount">Сума завдатку</label>
-                                <input type="number" id="bookingDepositExpectedAmount" min="0" step="1" placeholder="0">
+                                <input type="text" inputmode="numeric" autocomplete="off" id="bookingDepositExpectedAmount" placeholder="0" aria-describedby="bookingDepositExpectedAmountHint">
+                                <small id="bookingDepositExpectedAmountHint" class="form-hint">Лише цілі гривні, без копійок.</small>
                             </div>
                             <div class="form-section">
                                 <label for="bookingDepositManagerStatus">Статус менеджера</label>

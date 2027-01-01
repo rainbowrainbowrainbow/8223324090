@@ -46,6 +46,9 @@ class BanquetDepositError extends Error {
         super(message);
         this.name = 'BanquetDepositError';
         this.status = status;
+        // Booking routes read these two: without them a refusal reaches the person as a server failure.
+        this.statusCode = status;
+        this.publicMessage = message;
         this.code = code;
         this.details = details;
     }
@@ -868,7 +871,7 @@ function normalizeManagerDepositPayload(input = {}) {
         : null);
     const expectedAmount = normalizeAmount(
         firstProvided(payload, 'expectedAmount', 'expected_amount', 'amount', 'depositAmount', 'deposit_amount'),
-        { required: false, allowZero: true }
+        { required: false, allowZero: true, whole: true }
     );
     const dueDate = normalizeDateOnly(firstProvided(payload, 'dueDate', 'due_date'), 'dueDate');
     const managerNote = cleanText(firstProvided(payload, 'managerNote', 'manager_note', 'note', 'comment'), 1000);
@@ -1182,7 +1185,7 @@ async function createOrLoadDepositHandoff(input = {}, options = {}) {
             };
         }
 
-        const amount = normalizeAmount(input.amount, { required: false });
+        const amount = normalizeAmount(input.amount, { required: false, whole: true });
         const paymentMethod = normalizePaymentMethod(input.paymentMethod || input.payment_method, { required: false });
         const managerReportedBy = actorUserId(input.managerReportedBy || input.manager_reported_by || input.actor || input.user);
         const managerReportedAt = normalizeTimestamp(input.managerReportedAt || input.manager_reported_at) || new Date().toISOString();

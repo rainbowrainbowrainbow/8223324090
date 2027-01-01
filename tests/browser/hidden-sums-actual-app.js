@@ -130,10 +130,43 @@ async function run() {
         console.log(`ok - ${size.name}, a director sees the sums and a real zero`);
     }
 
+    /** A deposit has no kopecks: the form names the mistake, saves nothing, and then saves exactly what was typed. */
+    async function wholeDeposit(size) {
+        const own = await kitchen();
+        const saved = async () => (await db.query('SELECT expected_amount FROM banquet_deposits d JOIN banquet_group_bookings m ON m.group_id = d.banquet_group_id WHERE m.booking_id = $1',
+            [own.id])).rows.map(row => Number(row.expected_amount));
+        const page = await open(director, size);
+        await edit(page, await openCard(page, own));
+        await summary(page).getByText('Компот').waitFor();
+        const field = page.locator('#bookingDepositExpectedAmount');
+        const type = async value => { await field.scrollIntoViewIfNeeded(); await page.press(field); await field.selectText(); await page.keyboard.type(value); };
+        await page.getByText('Лише цілі гривні, без копійок.').waitFor();
+        await type('1999,50');
+        await summary(page).getByText('Завдаток лише цілими гривнями. Введіть суму без копійок.').waitFor();
+        assert.equal(await field.inputValue(), '1999,50', 'the typed sum is not rounded');
+        await page.shot('director-deposit-kopecks', field);
+        await page.press(page.locator('#bookingForm .btn-submit'));
+        await page.waitForTimeout(500);
+        assert.equal(await page.locator('#bookingPanel').isVisible(), true);
+        assert.deepEqual(await saved(), []);
+        await type('2000');
+        await summary(page).getByText('Завдаток лише цілими гривнями').waitFor({ state: 'detached' });
+        await page.shot('director-deposit-whole', field);
+        await page.press(page.locator('#bookingForm .btn-submit'));
+        const confirm = page.getByRole('button', { name: 'Зберегти бронювання', exact: true });
+        const panel = page.locator('#bookingPanel');
+        if (await Promise.race([confirm.waitFor().then(() => true), panel.waitFor({ state: 'hidden' }).then(() => false)])) await page.press(confirm);
+        await panel.waitFor({ state: 'hidden' });
+        assert.deepEqual(await saved(), [2000]);
+        assert.deepEqual(page.unexpectedErrors(), []);
+        await page.context().close();
+        console.log(`ok - ${size.name}, a deposit in whole hryvnias`);
+    }
+
     try {
         await db.query("UPDATE businesses SET access_mode = 'compatibility' WHERE id = $1", [app.park.id]);
         for (const size of SIZES) {
-            await Promise.all([hiddenSums(reception, 'reception', size), hiddenSums(admin, 'admin', size), shownSums(size)]);
+            await Promise.all([hiddenSums(reception, 'reception', size), hiddenSums(admin, 'admin', size), shownSums(size), wholeDeposit(size)]);
         }
     } finally {
         await browser.close();

@@ -86,6 +86,8 @@ const RESERVED_MIGRATIONS = new Map([
     [506, '506_repair_tasks.sql'],
     [507, '507_depremium_source.sql']
 ]);
+// 541-545 belong to parallel January branches; the release coordinator assigned 546 to planned prices.
+for (const number of [541, 542, 543, 544, 545]) PACKAGE2_RESERVED_GAPS.add(number);
 const VERBOSE = process.argv.includes('--verbose');
 
 function rel(file) {

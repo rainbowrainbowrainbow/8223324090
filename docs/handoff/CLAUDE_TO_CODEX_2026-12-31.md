@@ -85,10 +85,10 @@
 
 | Гілка | Що | Стан |
 |---|---|---|
-| `claude/ready/domain-links-20270101` (`fbb0bc1c8c`) | посилання на eventgenix.app, уже з 0.86.76 (`0bac6b877b`) (28 файлів, серед них скрипти релізу й `services/frontlinePilotTarget.js`) | запушено, CI запущено |
-| `claude/ready/profession-schedule-group` | п.5 | у роботі |
-| `claude/ready/closing-checklists` | п.4 | у роботі |
-| `claude/ready/price-schedule-fixes` | п.6 | у роботі |
+| `claude/ready/domain-links-20270101` (`fbb0bc1c8c`) | посилання на eventgenix.app, уже з 0.86.76 (`0bac6b877b`) (28 файлів, серед них скрипти релізу й `services/frontlinePilotTarget.js`) | **готова**, повний CI зелений |
+| `claude/ready/profession-schedule-group` (`3c644db194`) | п.5, міграція 545 (додає порожню колонку) | **готова**, повний CI зелений |
+| `claude/ready/closing-checklists` | п.4 | запушено, CI ще йде |
+| `claude/ready/price-schedule-fixes` | п.6 | запушено, CI ще йде |
 | `claude/ready/catalog-style-print` | п.8-9 | у роботі |
 | `claude/ready/price-center-two-prices` | п.10 | у роботі |
 

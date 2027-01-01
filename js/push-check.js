@@ -8,7 +8,8 @@
 }(typeof window === 'undefined' ? globalThis : window, function (global) {
     'use strict';
 
-    const MAIN_HOST = 'eventgenix.app';
+    // A buyer's separate copy has its own address; whatever is open now is the right one.
+    const MAIN_HOST = global.CrmCompany?.separateCopy === true ? global.location.host : 'eventgenix.app';
     const SOUND_TEXT = 'Звук і гучність сповіщення задає сам телефон, CRM змінити їх не може. '
         + 'Власні звуки CRM грають, лише поки вона відкрита на екрані.';
     const LIMITS_TEXT = 'Сторінка бачить лише дозвіл сайту, підписку й те, що сервіс сповіщень прийняв тест. '

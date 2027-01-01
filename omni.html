@@ -2982,7 +2982,7 @@
             if (activeViewFilter === 'mine') params.set('mine', 'true');
             if (activeViewFilter === 'reply') params.set('needsReply', 'true');
             if (searchQuery) params.set('search', searchQuery);
-            $('omniBusinessLabel').textContent = 'Бізнес: ' + ({ event_genix: window.CrmCompany?.shortName || 'Компанія', dar: 'Дар', maysternya_doli: 'Майстерня долі', crm: 'CRM продажі' }[context] || context);
+            $('omniBusinessLabel').textContent = 'Бізнес: ' + ({ event_genix: window.CrmCompany?.shortName || 'Компанія', ...(window.CrmCompany?.separateCopy === true ? {} : { dar: 'Дар', maysternya_doli: 'Майстерня долі' }), crm: 'CRM продажі' }[context] || context);
             if (!conversations.length) renderConversations();
             const res = await api('/conversations?' + params);
             if (requestSeq !== conversationsRequestSeq || epoch !== workspaceEpoch || context !== getOmniBusinessContext()) return;

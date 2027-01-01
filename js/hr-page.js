@@ -6148,7 +6148,8 @@ const ACCOUNT_ROLE_PRESET_LABELS = {
     maysternyaDoli: 'Майстерня долі',
     support: 'Сервіс / підтримка'
 };
-const ACCOUNT_ROLE_PRESET_ORDER = ['management', 'operations', 'programs', 'creative', 'finance', 'support', 'maysternyaDoli', 'executive'];
+const ACCOUNT_ROLE_PRESET_ORDER = ['management', 'operations', 'programs', 'creative', 'finance', 'support', 'maysternyaDoli', 'executive']
+    .filter(key => key !== 'maysternyaDoli' || window.CrmCompany?.separateCopy !== true);
 const ACCOUNT_ACTION_LABELS = {
     create_booking: 'Створювати бронювання',
     edit_booking: 'Редагувати бронювання',
@@ -6230,7 +6231,7 @@ function getAccountBusinessCatalog() {
         { key: 'dar', label: 'Дар', shortLabel: 'Дар' },
         { key: 'maysternya_doli', label: 'Майстерня долі', shortLabel: 'МД' },
         { key: 'crm', label: 'CRM продажі', shortLabel: 'CRM' }
-    ];
+    ].slice(0, window.CrmCompany?.separateCopy === true ? 1 : undefined);
 }
 
 function normalizeAccountBusinessSelection(value, fallback = ['event_genix']) {

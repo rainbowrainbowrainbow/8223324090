@@ -165,6 +165,8 @@ async function showProgramsCatalog() {
         html += `</div></div>`;
     });
 
+    const emptyText = emptyCatalogText(allProducts);
+    if (emptyText) html += `<p class="empty-state" role="status">${emptyText}</p>`;
     container.innerHTML = html;
 }
 
@@ -506,6 +508,7 @@ function getSavedAnimators() {
     if (saved) {
         return JSON.parse(saved);
     }
+    if (window.CrmCompany?.separateCopy === true) return [];
     return ['Женя', 'Анлі', 'Маша', 'Діма', 'Оля', 'Катя', 'Настя', 'Саша'];
 }
 

@@ -5,6 +5,7 @@ const https = require('https');
 const crypto = require('crypto');
 const { uploadFromUrl, makeFilename } = require('./imageStorage');
 const { callUnifiedChatCompletion } = require('./ai-config');
+const { isSeparateCopy } = require('./separateCopy');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('ProgramIconGeneration');
@@ -348,7 +349,7 @@ async function openRouterImageRequest(prompt, runtime = resolveProgramIconRuntim
             headers: {
                 Authorization: `Bearer ${key}`,
                 'Content-Type': 'application/json',
-                'HTTP-Referer': 'https://8223324090-production.up.railway.app',
+                ...(isSeparateCopy() ? {} : { 'HTTP-Referer': 'https://8223324090-production.up.railway.app' }),
                 'X-OpenRouter-Title': 'Event Genix CRM — Program Icons'
             },
             body: JSON.stringify({

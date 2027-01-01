@@ -633,7 +633,7 @@
                     <small id="bookingGuestArrivalError" class="form-hint form-hint--error hidden" role="alert"></small>
                 </div>
 
-                <div id="maysternyaQuickBookingTools" class="maysternya-quick-booking-tools" aria-label="Швидкі дії Майстерні Долі">
+                <!-- company:first-only --><div id="maysternyaQuickBookingTools" class="maysternya-quick-booking-tools" aria-label="Швидкі дії Майстерні Долі">
                     <div>
                         <strong>Онлайн прийом</strong>
                         <small>Мінімальний запис для лінії Олександра</small>
@@ -648,7 +648,7 @@
                         </select>
                     </label>
                     <button type="button" id="maysternyaCloseSlotBtn" class="maysternya-close-slot-btn">Закрити слот</button>
-                </div>
+                </div><!-- company:first-only-end -->
 
                 <div id="educationLessonSection" class="education-lesson-section hidden" aria-live="polite">
                     <div class="education-lesson-heading">
@@ -1387,7 +1387,7 @@
                 </div>
                 <div class="form-group">
                     <label for="editLineName">Назва в таймлайні</label>
-                    <input type="text" id="editLineName" placeholder="Наприклад: Женя">
+                    <input type="text" id="editLineName" placeholder="Наприклад: <!-- company:animator-example -->">
                 </div>
                 <div class="form-buttons timeline-line-editor-actions">
                     <button type="submit" class="btn-submit">Зберегти</button>
@@ -1397,7 +1397,7 @@
         </div>
     </div>
 
-    <!-- Модальне вікно управління аніматорами (тільки для Сергія) -->
+    <!-- Модальне вікно управління аніматорами (creator only) -->
     <div id="animatorsModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Список аніматорів">
         <div class="modal-content modal-large action-history-modal">
             <span class="modal-close">&times;</span>
@@ -1405,7 +1405,7 @@
             <div class="animators-management">
                 <div class="form-group">
                     <label>Список аніматорів (по одному на рядок)</label>
-                    <textarea id="animatorsList" rows="10" placeholder="Женя&#10;Анлі&#10;Маша&#10;..."></textarea>
+                    <textarea id="animatorsList" rows="10" placeholder="<!-- company:animators-example -->"></textarea>
                 </div>
                 <button type="button" id="saveAnimatorsBtn" class="btn-submit">Зберегти список</button>
             </div>
@@ -1488,8 +1488,8 @@
                                 <button type="button" class="timeline-preset-button" data-timeline-preset="disabled" data-mode="disabled">Без таймлайну<small>Для бізнесів без розкладу</small></button>
                                 <button type="button" class="timeline-preset-button" data-timeline-preset="simple" data-mode="simple">Простий<small>Мінімальний запис без афіші</small></button>
                                 <button type="button" class="timeline-preset-button" data-timeline-preset="specialist" data-mode="specialist">Спеціаліст<small>Один нейтральний робочий графік</small></button>
-                                <button type="button" class="timeline-preset-button" data-timeline-preset="dar" data-business-context="dar" data-mode="simple" data-resource-model="specialist">Dar / простий запис<small>Один спеціаліст, без park-модулів</small></button>
-                                <button type="button" class="timeline-preset-button" data-timeline-preset="maysternya" data-mode="simple" data-resource-model="online">Майстерня / онлайн<small>Консультації й приватні записи</small></button>
+                                <!-- company:first-only --><button type="button" class="timeline-preset-button" data-timeline-preset="dar" data-business-context="dar" data-mode="simple" data-resource-model="specialist">Dar / простий запис<small>Один спеціаліст, без park-модулів</small></button><!-- company:first-only-end -->
+                                <!-- company:first-only --><button type="button" class="timeline-preset-button" data-timeline-preset="maysternya" data-mode="simple" data-resource-model="online">Майстерня / онлайн<small>Консультації й приватні записи</small></button><!-- company:first-only-end -->
                                 <button type="button" class="timeline-preset-button" data-timeline-preset="park" data-mode="park">Парк<small>Афіша, квести, продажі, кухня</small></button>
                                 <button type="button" class="timeline-preset-button" data-timeline-preset="education" data-mode="education" data-resource-model="cabinet">Навчальний заклад<small>Кабінети, викладачі, серії занять</small></button>
                             </div>
@@ -1599,7 +1599,7 @@
                     <div class="animators-management">
                         <div class="form-group">
                             <label>Список аніматорів (по одному на рядок)</label>
-                            <textarea id="settingsAnimatorsList" rows="8" placeholder="Женя&#10;Анлі&#10;Маша&#10;..."></textarea>
+                            <textarea id="settingsAnimatorsList" rows="8" placeholder="<!-- company:animators-example -->"></textarea>
                         </div>
                         <button type="button" id="settingsSaveAnimatorsBtn" class="btn-submit">Зберегти список</button>
                     </div>

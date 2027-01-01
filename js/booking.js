@@ -13059,7 +13059,8 @@ async function renderProgramIcons() {
     const { added: customCategories, hidden: hiddenCategories } = await resolveBookingProgramCategories(allProducts);
 
     // Cache: skip rebuild if products haven't changed
-    const hash = JSON.stringify([customCategories, hiddenCategories]) + ':' + allProducts.length + ':' + allProducts
+    const emptyText = emptyCatalogText(allProducts);
+    const hash = JSON.stringify([customCategories, hiddenCategories, emptyText]) + ':' + allProducts.length + ':' + allProducts
         .map(p => [p.id, p.category, p.label, p.name, p.duration, p.price, p.nextPrice, p.nextPriceFrom, p.effectivePriceDate, p.hosts, p.isActive, p.description || '', p.shortDescription || '', p.promoDescription || '', p.imageUrl || p.image_url || '', p.iconUrl || p.icon_url || '', p.catalogUrl || '', p.catalogId || '', p.updatedAt || ''].join('|'))
         .join(',');
     if (hash === _programIconsHash && container.children.length > 0) return;
@@ -13067,7 +13068,7 @@ async function renderProgramIcons() {
     bookingCustomProgramCategories = customCategories;
     bookingHiddenProgramCategories = new Set(hiddenCategories);
 
-    container.innerHTML = '';
+    container.innerHTML = emptyText ? `<p class="empty-state" role="status">${emptyText}</p>` : '';
     renderProgramCategoryChips();
 
     // Added categories go before the catch-all "Інше".

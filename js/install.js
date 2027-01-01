@@ -22,10 +22,16 @@
         return 'desktop';
     }
 
-    const pure = { detectDevice, INSTALL_URL };
+    /** A buyer's separate copy is installed from its own address, whatever that is. */
+    function installUrl(body, location) {
+        return body.hasAttribute('data-separate-copy') ? `${location.origin}/install` : INSTALL_URL;
+    }
+
+    const pure = { detectDevice, installUrl, INSTALL_URL };
     if (typeof document === 'undefined' || typeof navigator === 'undefined') return pure;
 
     const byId = (id) => document.getElementById(id);
+    const pageUrl = installUrl(document.body, global.location);
     const device = detectDevice(navigator);
     let deferredPrompt = null;
 
@@ -74,7 +80,7 @@
     async function copyLink() {
         const status = byId('installCopyStatus');
         try {
-            await navigator.clipboard.writeText(INSTALL_URL);
+            await navigator.clipboard.writeText(pageUrl);
             status.textContent = 'Посилання скопійовано.';
         } catch (e) {
             const range = document.createRange();
@@ -96,6 +102,7 @@
         renderInstallButton();
     });
 
+    byId('installUrl').textContent = pageUrl;
     byId('installDevices').hidden = false;
     byId('installDevices').addEventListener('click', (event) => {
         const button = event.target.closest('[data-install-device]');

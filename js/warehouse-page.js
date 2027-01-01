@@ -24,7 +24,7 @@ CATEGORIES.forEach(c => { CAT_MAP[c.id] = c; });
 
 const OWNER_LABELS = {
     park: window.CrmCompany?.name || 'Компанія',
-    dar: 'Дар',
+    ...(window.CrmCompany?.separateCopy === true ? {} : { dar: 'Дар' }),
     shared: 'Спільне'
 };
 

@@ -8,6 +8,7 @@
 
 const { pool } = require('../db');
 const { settingsCache } = require('./cache');
+const { isSeparateCopy } = require('./separateCopy');
 const { createLogger } = require('../utils/logger');
 const { myDayClassificationDiagnostics } = require('./myDayClassificationAi');
 const { MY_DAY_TASK_AI_MODEL } = require('./myDayTaskOpenAIClient');
@@ -490,7 +491,8 @@ async function callOpenRouter(config, systemPrompt, userMessage, maxTokens, titl
         headers: {
             'Authorization': 'Bearer ' + getProviderKey('openrouter'),
             'Content-Type': 'application/json',
-            'HTTP-Referer': process.env.PUBLIC_BASE_URL || 'https://park-zp.railway.app',
+            ...(process.env.PUBLIC_BASE_URL || !isSeparateCopy()
+                ? { 'HTTP-Referer': process.env.PUBLIC_BASE_URL || 'https://park-zp.railway.app' } : {}),
             'X-Title': title || 'Event Genix AI'
         },
         body: JSON.stringify({

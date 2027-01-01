@@ -1,5 +1,7 @@
 // Static guidebook material shared by the Art workspace and read-only Designer.
 const GuidebookMaterials = (() => {
+    // A buyer's separate copy has no examples of the first owner's brands.
+    const separateCopy = window.CrmCompany?.separateCopy === true;
     const content = {
         brand: `
             <div class="designer-section">
@@ -20,7 +22,7 @@ const GuidebookMaterials = (() => {
                     </div>
                     <div class="designer-card">
                         <h3>Для клієнтських брендів</h3>
-                        <p>ДАР, Майстерня долі й Парк мають окремий голос і палітри. У CRM вони мають бути позначені як матеріали конкретної компанії.</p>
+                        <p>${separateCopy ? 'Кожна компанія має свій голос і палітру.' : 'ДАР, Майстерня долі й Парк мають окремий голос і палітри.'} У CRM вони мають бути позначені як матеріали конкретної компанії.</p>
                     </div>
                 </div>
             </div>
@@ -32,7 +34,7 @@ const GuidebookMaterials = (() => {
                         <p>Готовий макет для афіші збережено в Design Board. Перевірте текст, дату й компанію перед публікацією.</p>
                         <button type="button" class="guide-copy-btn" data-guide-copy="Готовий макет для афіші збережено в Design Board. Перевірте текст, дату й компанію перед публікацією.">Копіювати текст</button>
                     </div>
-                    <div class="brand-example">
+                    ${separateCopy ? '' : `<div class="brand-example">
                         <h3>Дитячий Активний Розвиток</h3>
                         <p>Теплий освітній тон: прості формулювання, багато повітря, біле тло, зелений як основний акцент.</p>
                         <button type="button" class="guide-copy-btn" data-guide-copy="Теплий освітній тон: прості формулювання, багато повітря, біле тло, зелений як основний акцент.">Копіювати текст</button>
@@ -41,7 +43,7 @@ const GuidebookMaterials = (() => {
                         <h3>Майстерня долі</h3>
                         <p>Спокійний рефлексивний тон: без гарантій результату, без тиску, з м'яким запрошенням до діалогу.</p>
                         <button type="button" class="guide-copy-btn" data-guide-copy="Спокійний рефлексивний тон: без гарантій результату, без тиску, з м'яким запрошенням до діалогу.">Копіювати текст</button>
-                    </div>
+                    </div>`}
                 </div>
             </div>
         `,

@@ -12,6 +12,8 @@
         { id: 'event_genix:animators', key: 'event_genix', view: 'animators', label: `${COMPANY_NAME} \u00b7 \u0421\u0432\u044f\u0442\u0430`, route: '/?timelineView=animators', productName: TIMELINE_NAME },
         { id: 'event_genix:rooms', key: 'event_genix', view: 'rooms', label: `${COMPANY_NAME} \u00b7 \u041a\u0456\u043c\u043d\u0430\u0442\u0438`, route: '/?timelineView=rooms', productName: TIMELINE_NAME }
     );
+    // A buyer's separate copy knows only its own business.
+    if (window.CrmCompany?.separateCopy === true) FALLBACK_CONTEXTS.splice(2);
 
     const TIMELINE_VIEW_LABELS = {
         animators: '\u0421\u0432\u044f\u0442\u0430',

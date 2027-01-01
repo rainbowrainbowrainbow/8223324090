@@ -1,6 +1,7 @@
 'use strict';
 
 const { companyTexts } = require('./companyCard');
+const { isSeparateCopy } = require('./separateCopy');
 
 const DEFAULT_BUSINESS_CONTEXT = 'event_genix';
 const BUSINESS_CONTEXTS = Object.freeze({
@@ -510,7 +511,9 @@ function withBusinessContext(payload, context) {
 }
 
 function businessContextCatalog() {
-  return Object.values(BUSINESS_CONTEXTS).map(ctx => ({
+  // The other built-in businesses belong to the first company: a buyer's separate copy does not list them.
+  const contexts = isSeparateCopy() ? [BUSINESS_CONTEXTS[DEFAULT_BUSINESS_CONTEXT]] : Object.values(BUSINESS_CONTEXTS);
+  return contexts.map(ctx => ({
     key: ctx.key,
     label: ctx.label,
     shortLabel: ctx.shortLabel || ctx.label,

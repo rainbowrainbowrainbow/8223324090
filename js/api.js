@@ -653,7 +653,7 @@ const CRM_BUSINESS_SCOPE_SINGLE = 'single';
 const CRM_BUSINESS_SCOPE_MULTI = 'multi';
 const CRM_BUSINESS_SCOPE_ALL = 'all';
 const CRM_BUSINESS_SCOPE_READ_ONLY = new Set([CRM_BUSINESS_SCOPE_MULTI, CRM_BUSINESS_SCOPE_ALL]);
-const CRM_BUSINESS_CONTEXTS = Object.freeze({
+const CRM_BUILT_IN_BUSINESS_CONTEXTS = Object.freeze({
     event_genix: {
         key: 'event_genix',
         label: window.CrmCompany?.name || 'Компанія',
@@ -700,6 +700,10 @@ const CRM_BUSINESS_CONTEXTS = Object.freeze({
         ]
     }
 });
+// The other built-in businesses belong to the first company. A buyer's separate copy knows only its own.
+const CRM_BUSINESS_CONTEXTS = window.CrmCompany?.separateCopy === true
+    ? Object.freeze({ event_genix: CRM_BUILT_IN_BUSINESS_CONTEXTS.event_genix })
+    : CRM_BUILT_IN_BUSINESS_CONTEXTS;
 const CRM_BUSINESS_CONTEXT_ALIASES = Object.freeze({
     park_zakrevsky: CRM_BUSINESS_DEFAULT_CONTEXT,
     park: CRM_BUSINESS_DEFAULT_CONTEXT,

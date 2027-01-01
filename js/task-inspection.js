@@ -60,7 +60,7 @@
             add.disabled = list.children.length >= 100;
             template.disabled = list.children.length > 0;
             const pilot = form.querySelector('[data-inspection-pilot-label]');
-            pilot.hidden = !list.children.length;
+            pilot.hidden = !list.children.length || global.CrmCompany?.separateCopy === true;
             if (pilot.hidden) pilot.querySelector('input').checked = false;
         }
         function append(title = '') {

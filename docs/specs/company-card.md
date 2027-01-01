@@ -34,11 +34,17 @@ Holders of `manage_settings` in Park's own settings, as with the company working
 
 **Step 2, chat** (another task edits these files now): company wording in `js/chat-page.js`, `routes/chat.js`.
 
-**Step 3, not about the card but still visible in a copy**
+**Step 3, a buyer's separate copy** (`services/separateCopy.js`). `window.CrmCompany.separateCopy` is true only there, and
+`<!-- company:first-only -->…<!-- company:first-only-end -->` in a page is cut out only there. Done:
 
-- the list of other businesses (`services/businessContext.js`, `js/api.js`, `js/timeline-context.js`);
-- the application address `eventgenix.app` in the install page, its QR code, the push check and secret Santa links; the notice that catalogs belong to Park in `services/businessModuleRegistry.js`;
-- animator names in `js/settings.js` and `index.html`; fallback programs and costumes in browser code;
+- the other built-in businesses in lists, presets, sources, warehouse owners, report categories and hashtags, style guide examples;
+- the install page: address and QR code (`middleware/separateCopyPages.js`), the push check; `/landing` leads to `/`;
+- animator names; built-in programmes, prices and costumes: an empty state instead;
+- the pilot label with the owner's name in the round composer; the first company's address in requests to OpenRouter.
+
+**Not about the card, still to decide**
+
+- the notice that catalogs belong to Park in `services/businessModuleRegistry.js`;
 - the internal word «ПАРК» in the cash desk (red) and in refusal messages such as `middleware/businessScopeGuard.js`;
 - the word «Парк» as a kind of business or an internal label: timeline modes (`index.html`, `js/timeline-context.js`, `js/timeline-settings-page.js`, `js/settings.js`), the report template and the stored hashtag «СШ-Парк» (`reports.html`, `js/reports-page.js`), task context «Робота: Парк» (`js/my-day-impact-icons.js`, `services/myDayImpactCatalog.js`), the lead note (`routes/leads.js`), the `park` key in `js/dashboard-widgets/registry.js` and `js/global-task-timer.js`, location rounds (`js/location-round.js`, `js/round-settings.js`, `services/locationRoundReminders.js`), sound and search hints, the pinata source in a booking (`js/booking.js`), the brand guide (`js/guidebook-materials.js`), access names and refusals about staff accounts;
 - artwork: own certificate backgrounds and catalog covers (another company gets plain ones, because the present pictures carry the first business's sign), seasonal mascots;

@@ -12,6 +12,7 @@ const card = require('../services/companyCard');
 const FIRST = require('../config/firstCompanyTexts');
 const { businessContextCatalog } = require('../services/businessContext');
 const { buildBanquetSummary } = require('../services/banquetSummary');
+const { setSeparateCopy } = require('../services/separateCopy');
 const { companyPageData } = require('../services/companyPage');
 const { renderPublicCatalogPages } = require('../services/publicCatalogPage');
 const { createVersionedHtml, renderVersionedHtml } = require('../middleware/versionedHtml');
@@ -214,4 +215,75 @@ test('a saved card moves the catalog panel to holders of the settings right (doc
     assert.deepEqual([await view('admin'), await view('director'), await view('viewer')], [[false, true], [true, false], [false, false]]);
     assert.equal((await call('director', 'Третя')).status, 200);
     assert.equal(card.companyTexts().name, 'Третя');
+});
+
+// A buyer's separate copy (services/separateCopy.js) also loses what the first owner's other businesses need.
+const FIRST_OWNER = /Майстерн|(?<!\p{L})дар(?!\p{L})|СШ-|Женя|Анлі|Олександра|eventgenix\.app/iu;
+const visible = html => html.replace(/<!--[\s\S]*?-->|<script\b[\s\S]*?<\/script>/g, '');
+
+test('pages of a separate copy carry nothing of the first owner, ordinary pages keep everything', t => {
+    const ordinary = PAGES.map(name => renderVersionedHtml(read(name)));
+    assert.match(ordinary[PAGES.indexOf('reports.html')], /<option value="СШ-Парк">СШ-Парк<\/option>/);
+    assert.match(ordinary[PAGES.indexOf('index.html')], /data-timeline-preset="dar"/);
+    assert.match(ordinary[PAGES.indexOf('index.html')], /placeholder="Женя&#10;Анлі&#10;Маша&#10;\.\.\."/);
+    assert.match(ordinary[PAGES.indexOf('install.html')], /<body class="install-body">[\s\S]*>https:\/\/eventgenix\.app\/install</);
+    assert.equal(companyPageData().separateCopy, undefined);
+
+    t.after(() => setSeparateCopy(false));
+    setSeparateCopy(true);
+    assert.equal(companyPageData().separateCopy, true);
+    // The cash desk changes only after the owner's own approval (money).
+    for (const name of PAGES.filter(page => page !== 'cashier-payments.html')) {
+        const html = renderVersionedHtml(read(name));
+        assert.doesNotMatch(html, /<!-- company:/, name);
+        assert.equal(FIRST_OWNER.exec(visible(html))?.[0], undefined, name);
+    }
+    assert.match(renderVersionedHtml(read('install.html')), /<body class="install-body" data-separate-copy>/);
+    assert.deepEqual(businessContextCatalog().map(item => item.key), ['event_genix']);
+    setSeparateCopy(false);
+    assert.equal(businessContextCatalog().length, 4);
+});
+
+test('a separate copy never falls back to the first company\'s programmes, people or address', () => {
+    const load = company => {
+        const document = { body: { classList: { toggle() {} } }, documentElement: { setAttribute() {}, classList: { add() {}, toggle() {} }, style: {} }, addEventListener() {}, querySelector: () => null, getElementById: () => null };
+        const window = { CrmCompany: company, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
+        const context = vm.createContext({ window, document, localStorage: { getItem: () => null, setItem() {} }, console, setTimeout, clearTimeout });
+        vm.runInContext(`${read('js/config.js')}
+            ;globalThis.result = { programs: PROGRAMS.length, costumes: BOOKING_COSTUME_FALLBACK_OPTIONS.length,
+                failed: emptyCatalogText(PROGRAMS), empty: emptyCatalogText([]), some: emptyCatalogText([{}]) };`, context);
+        return JSON.parse(JSON.stringify(context.result));
+    };
+    const first = load({});
+    assert.ok(first.programs > 30 && first.costumes > 20);
+    assert.deepEqual([first.failed, first.empty, first.some], ['', '', '']);
+    const copy = load({ separateCopy: true });
+    assert.deepEqual([copy.programs, copy.costumes, copy.some], [0, 0, '']);
+    assert.match(copy.failed, /не завантажилися/);
+    assert.match(copy.empty, /Програм ще немає/);
+
+    const install = require('../js/install');
+    const location = { origin: 'https://crm.example' };
+    assert.equal(install.installUrl({ hasAttribute: () => true }, location), 'https://crm.example/install');
+    assert.equal(install.installUrl({ hasAttribute: () => false }, location), 'https://eventgenix.app/install');
+});
+
+test('the install code and the sales site follow the copy', async t => {
+    const { separateCopyPages } = require('../middleware/separateCopyPages');
+    const app = express();
+    app.use(separateCopyPages, (_req, res) => res.send('first company'));
+    const server = app.listen(0, '127.0.0.1');
+    t.after(() => { setSeparateCopy(false); server.close(); });
+    await new Promise(resolve => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const get = path => fetch(base + path, { redirect: 'manual' });
+    assert.equal(await (await get('/images/install-qr.svg')).text(), 'first company');
+    assert.equal(await (await get('/landing/')).text(), 'first company');
+    setSeparateCopy(true);
+    const code = await get('/images/install-qr.svg');
+    assert.equal(code.headers.get('cache-control'), 'no-store');
+    assert.equal(await code.text(), await require('qrcode').toString(`${base}/install`, { type: 'svg', margin: 4, errorCorrectionLevel: 'M' }));
+    const landing = await get('/landing/');
+    assert.deepEqual([landing.status, landing.headers.get('location')], [302, '/']);
+    assert.equal(await (await get('/landing-x')).text(), 'first company');
 });

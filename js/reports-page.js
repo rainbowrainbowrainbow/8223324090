@@ -52,8 +52,11 @@ const ReportsPage = (() => {
 
     const ATTENDANCE_GRACE_MINUTES = Object.freeze({ late: 5, overtime: 15 });
 
-    const EXPENSE_CATEGORIES = ['Афіша', 'ЗП', 'Майстер-класи', 'ДАР', 'Костюми', 'Квести', 'Реквізит', 'Аквагрим', 'Декорації', 'Офіс', 'Інше'];
-    const DEFAULT_HASHTAGS = ['СШ-Парк', 'СШ-Особистий', 'ДАР'];
+    // A buyer's separate copy has none of the first business's own categories and hashtags.
+    const SEPARATE_COPY = window.CrmCompany?.separateCopy === true;
+    const EXPENSE_CATEGORIES = ['Афіша', 'ЗП', 'Майстер-класи', 'ДАР', 'Костюми', 'Квести', 'Реквізит', 'Аквагрим', 'Декорації', 'Офіс', 'Інше']
+        .filter(name => name !== 'ДАР' || !SEPARATE_COPY);
+    const DEFAULT_HASHTAGS = SEPARATE_COPY ? [] : ['СШ-Парк', 'СШ-Особистий', 'ДАР'];
     const CUSTOM_TEMPLATE_STORAGE_KEY = 'eventgenix_report_table_templates_v1';
     const PARK_STANDARD_CATEGORIES = ['афіша', 'костюми', 'анімації', 'розходники', 'дар', 'квест', 'шоу', 'мафія', 'акція'];
     const PARK_STANDARD_DOCUMENTS = ['чек', 'без чека', 'тов чек', 'виписка', 'інше'];

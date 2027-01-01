@@ -5,7 +5,10 @@
  * when the page is served (middleware/versionedHtml.js), so browser code holds no company data.
  */
 const { companyCard, companyTexts, LOGO_CUSTOM } = require('./companyCard');
+const { isSeparateCopy } = require('./separateCopy');
 
+// Options and examples that only the first business needs. A buyer's separate copy leaves them out.
+const FIRST_ONLY = /<!-- company:first-only -->([\s\S]*?)<!-- company:first-only-end -->/g;
 const PLACE = /<!-- company:([a-z-]+) -->/g;
 
 function escapeHtml(value) {
@@ -22,6 +25,7 @@ function analytics(id) {
 function companyPageData(withLogo) {
     const card = companyCard();
     const company = { ...companyTexts(), logo: card.logo };
+    if (isSeparateCopy()) company.separateCopy = true;
     // Only pages that print the sign carry it.
     if (withLogo && card.logo === LOGO_CUSTOM) company.logoSrc = card.logoData;
     return company;
@@ -61,6 +65,10 @@ const PLACES = {
         if (email) return `Надішліть лист на ${contact} із темою «Запит на видалення даних EventGenix».`;
         return `Надішліть запит «Видалення даних EventGenix» компанії ${escapeHtml(legalName)}${contact ? `: ${contact}` : ''}.`;
     },
+    // The install page is public and has no company data, so it gets only this mark.
+    'copy-mark': () => (isSeparateCopy() ? ' data-separate-copy' : ''),
+    'animator-example': () => (isSeparateCopy() ? 'Ім’я' : 'Женя'),
+    'animators-example': () => (isSeparateCopy() ? 'Ім’я&#10;Ім’я&#10;...' : 'Женя&#10;Анлі&#10;Маша&#10;...'),
     'receipt-bot': () => {
         const { receiptBot } = companyTexts();
         return receiptBot ? `<a class="rpt-bot-link" href="https://t.me/${receiptBot}" target="_blank">@${receiptBot} — надсилай чеки боту!</a>` : '';
@@ -68,7 +76,7 @@ const PLACES = {
 };
 
 function renderCompanyPlaces(html) {
-    return String(html).replace(PLACE, (_marker, place) => {
+    return String(html).replace(FIRST_ONLY, (_block, content) => (isSeparateCopy() ? '' : content)).replace(PLACE, (_marker, place) => {
         if (!Object.hasOwn(PLACES, place)) throw new Error(`Unknown company place: ${place}`);
         return PLACES[place]();
     });

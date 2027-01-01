@@ -27,7 +27,8 @@ function debounce(fn, ms) {
 // ПРОГРАМИ (з тривалістю в назві)
 // ==========================================
 
-const EVENT_GENIX_PROGRAMS = [
+// Shown while the catalog has not loaded. Another company's separate copy must never offer these programmes and prices.
+const FIRST_COMPANY_PROGRAMS = [
     // Квести
     { id: 'kv1', code: 'КВ1', label: 'КВ1(60)', name: 'Легендарний тренд', icon: '🎭', category: 'quest', duration: 60, price: 2200, hosts: 1, age: '5-10р', kids: '4-10', description: 'Сучасна блогерська пригода на 60 хвилин: діти проходять серію веселих челенджів, знімають короткі відео «як у TikTok/YouTube», навчаються простим зйомкам і працюють у команді з ведучим-блогером. Наприкінці отримуєте змонтований ролик до 1 хв для пам\'яті, ролік робить до 2 тижнів.' },
     { id: 'kv4', code: 'КВ4', label: 'КВ4(60)', name: 'Шпигунська історія', icon: '🕵️', category: 'quest', duration: 60, price: 2800, hosts: 2, age: '5-12р', kids: '4-10', description: 'Детективна історія про викрадену картину: за 60 хвилин діти вчаться помічати деталі, працюють із простими шифрами, збирають «докази» та організовують спостереження за підозрюваним. Кульмінація — командне розкриття справи та короткий брифінг від ведучого.' },
@@ -79,6 +80,8 @@ const EVENT_GENIX_PROGRAMS = [
     // Кастомна позиція
     { id: 'custom', code: 'Інше', label: 'Інше', name: 'Інше (вкажіть)', icon: '✏️', category: 'custom', duration: 30, price: 0, hosts: 1, isCustom: true }
 ];
+
+const EVENT_GENIX_PROGRAMS = window.CrmCompany?.separateCopy === true ? [] : FIRST_COMPANY_PROGRAMS;
 
 const MAYSTERNYA_DOLI_PROGRAMS = [
     { id: 'md_demo_consult_15', code: 'Демо', label: 'Демо консультація(15)', name: 'Демо консультація', icon: '◇', category: 'custom', duration: 15, price: 0, hosts: 1, description: 'Коротка демо консультація на 15 хвилин.' },
@@ -155,7 +158,7 @@ function normalizeTimelineModeState(state = AppState) {
 // ==========================================
 
 // Offline-only fallback for the booking costume select. Warehouse inventory is the primary source.
-const BOOKING_COSTUME_FALLBACK_OPTIONS = [
+const BOOKING_COSTUME_FALLBACK_OPTIONS = window.CrmCompany?.separateCopy === true ? [] : [
     'Супер Кіт', 'Леді Баг', 'Тік-ток ведучий чорн', 'Тік-ток ведучий син',
     'Майнкрафт Кріпер', 'Піратка 2', 'Пірат 1', 'Ельза', 'Студент Ґоґвортса',
     'Ліло', 'Стіч', 'Єдиноріжка', 'Поняшка', 'Ютуб', 'Людина-павук',
@@ -185,8 +188,7 @@ const CONFIG = {
         CELL_WIDTH: 80,
         CELL_MINUTES: TIMELINE_DEFAULT_ZOOM_MINUTES
     },
-    MIN_PAUSE: 15,
-    GOOGLE_SHEETS_CSV: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRF9EgIT8-T_3vMO8L8dPRnXGZx3B-jrhsroSsEl0xYWlQgK1BFrcxi1awavvLSOxY9vPqcONRYpPk0/pub?gid=0&single=true&output=csv'
+    MIN_PAUSE: 15
 };
 
 const DAYS = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота'];
@@ -543,6 +545,14 @@ function getProductsSync() {
         return AppState.products;
     }
     return PROGRAMS;
+}
+
+/** What a separate copy says instead of an empty catalog; the first company keeps its built-in list. */
+function emptyCatalogText(products) {
+    if (products.length || window.CrmCompany?.separateCopy !== true) return '';
+    return products === PROGRAMS
+        ? 'Програми не завантажилися. Перевірте зв’язок і спробуйте ще раз.'
+        : 'Програм ще немає. Додайте їх у розділі «Продукти».';
 }
 
 // v21.14.0: Auto-init dark mode on all pages that load config.js

@@ -175,20 +175,22 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     assert.equal(preservesOtherScheduleSegments(zonesScope, multiProfession, before, ownChange), true);
     assert.equal(preservesOtherScheduleSegments(zonesScope, multiProfession, before, otherChange), false);
 
+    // These periods lie far ahead: a task whose deadline has already passed gets no evidence of a schedule filled in time,
+    // so dates close to today would fail once the day comes.
     const writeTask = (task, options) => createTask(task, { ...options, skipNotifications: true, skipHermesOutbox: true });
     const generate = date => createParkScheduleDeadlineTasks(db, writeTask, date);
-    assert.equal(await generate('2027-01-03'), 0);
-    const counts = await Promise.all([generate('2027-01-04'), generate('2027-01-04')]);
+    assert.equal(await generate('2099-01-03'), 0);
+    const counts = await Promise.all([generate('2099-01-04'), generate('2099-01-04')]);
     assert.deepEqual(counts.sort((a, b) => a - b), [0, 5]);
-    assert.equal(await generate('2027-01-10'), 0, 'a later day of the same window reuses the period source');
-    assert.equal(await generate('2027-01-16'), 0);
+    assert.equal(await generate('2099-01-10'), 0, 'a later day of the same window reuses the period source');
+    assert.equal(await generate('2099-01-16'), 0);
     const { rows: tasks } = await db.query(`
         SELECT owner_user_id, source_id, date, active_until::text AS active_until, deadline::text AS deadline, status FROM tasks
         WHERE source_module = 'park_schedule_deadline' ORDER BY owner_user_id`);
     assert.deepEqual(tasks.map(task => task.owner_user_id), expectedScope.map(([actor]) => actor.id).filter(id => id !== secondAdmin.id).sort((a, b) => a - b));
     // The task is visible in My Day from the day it is created through the due day.
-    assert.ok(tasks.every(task => task.date === '2027-01-04' && task.active_until === '2027-01-15'
-        && task.deadline === '2027-01-15 21:59:59'));
+    assert.ok(tasks.every(task => task.date === '2099-01-04' && task.active_until === '2099-01-15'
+        && task.deadline === '2099-01-15 21:59:59'));
     assert.equal(new Set(tasks.map(task => task.source_id)).size, 5);
 
     const participants = await db.query(`SELECT t.owner_user_id, ca.user_id FROM tasks t
@@ -222,7 +224,7 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     assert.deepEqual(await adminKpi(), [firstAdmin, secondAdmin].map(user => ({ id: user.id, assigned: 1, done: 0 })));
 
     const manualInput = {
-        from: '2027-01-01', ownerUserId: chef.id,
+        from: '2099-01-01', ownerUserId: chef.id,
         actor: { ...firstAdmin, username: 'qa_schedule_deadline_admin1' }
     };
     const manual = await createManualScheduleTask(db, writeTask, manualInput);
@@ -231,16 +233,16 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     assert.equal(manual.owner_user_id, chef.id);
     await assert.rejects(createManualScheduleTask(db, writeTask, manualInput),
         { code: 'TASK_SCHEDULE_OWNER_OR_OCCURRENCE_UNAVAILABLE' });
-    assert.equal(await generate('2026-12-21'), 4, 'manual occurrence prevents a duplicate automatic task');
+    assert.equal(await generate('2098-12-21'), 4, 'manual occurrence prevents a duplicate automatic task');
 
     const sharedManual = await createManualScheduleTask(db, writeTask, {
-        ...manualInput, from: '2027-02-01', ownerUserId: secondAdmin.id
+        ...manualInput, from: '2099-02-01', ownerUserId: secondAdmin.id
     });
     assert.equal(sharedManual.owner_user_id, firstAdmin.id);
     assert.deepEqual(sharedManual.co_assignee_user_ids, [secondAdmin.id]);
-    assert.equal(await generate('2027-01-21'), 4);
+    assert.equal(await generate('2099-01-21'), 4);
     await assert.rejects(createManualScheduleTask(db, writeTask, {
-        ...manualInput, from: '2027-02-01', ownerUserId: firstAdmin.id
+        ...manualInput, from: '2099-02-01', ownerUserId: firstAdmin.id
     }), { code: 'TASK_SCHEDULE_OWNER_OR_OCCURRENCE_UNAVAILABLE' });
 
     const chefUser = applyMembershipAccess(chef, await loadMembershipAccess(db, chef, 'event_genix'));
@@ -264,14 +266,14 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     await db.query(
         "INSERT INTO staff_schedule (staff_id, date, status) "
         + "SELECT s.id, day::date::text, 'day_off' FROM staff s "
-        + "CROSS JOIN generate_series(date '2027-01-01', date '2027-01-15', interval '1 day') day "
+        + "CROSS JOIN generate_series(date '2099-01-01', date '2099-01-15', interval '1 day') day "
         + "WHERE s.role_type IN ('cook','head_chef','head_cook','pizzaiolo') "
-        + "AND (s.id <> $1 OR day::date <> date '2027-01-15')",
+        + "AND (s.id <> $1 OR day::date <> date '2099-01-15')",
         [kitchen]
     );
-    assert.deepEqual((await progress()).missingDays, [{ date: '2027-01-15', missing: 1 }]);
+    assert.deepEqual((await progress()).missingDays, [{ date: '2099-01-15', missing: 1 }]);
     await assert.rejects(complete(), { code: 'TASK_SCHEDULE_INCOMPLETE' });
-    await db.query("INSERT INTO hr_shifts (staff_id, shift_date, planned_start, planned_end) VALUES ($1, '2027-01-15', '09:00', '18:00')", [kitchen]);
+    await db.query("INSERT INTO hr_shifts (staff_id, shift_date, planned_start, planned_end) VALUES ($1, '2099-01-15', '09:00', '18:00')", [kitchen]);
     assert.equal((await progress()).complete, true);
     const past = '2020-12-27T21:59:59Z';
     await db.query("UPDATE tasks SET deadline=$2::timestamptz AT TIME ZONE 'UTC' WHERE id=$1", [manual.id, past]);
@@ -279,7 +281,7 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     const credited = async () => (await db.query(`SELECT ${taskKpiCreditInPeriodSql('t', "'2020-12-01'::date", "'2020-12-31'::date")} AS value
         FROM tasks t WHERE id=$1`, [manual.id])).rows[0].value;
     assert.equal(await credited(), true, 'filled before the deadline while the card remains open');
-    await db.query("UPDATE hr_shifts SET planned_end='19:00' WHERE staff_id=$1 AND shift_date='2027-01-15'", [kitchen]);
+    await db.query("UPDATE hr_shifts SET planned_end='19:00' WHERE staff_id=$1 AND shift_date='2099-01-15'", [kitchen]);
     assert.equal((await db.query('SELECT complete_at_deadline FROM park_schedule_deadline_evidence WHERE task_id=$1',
         [manual.id])).rows[0].complete_at_deadline, true);
     assert.equal((await complete()).task.status, 'done');
@@ -289,7 +291,7 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     await db.query("UPDATE park_schedule_deadline_evidence SET due_at=$2 WHERE task_id=$1", [sharedManual.id, past]);
     await db.query(`INSERT INTO staff_schedule (staff_id,date,status)
         SELECT s.id, day::date::text, 'day_off' FROM staff s
-        CROSS JOIN generate_series(date '2027-02-01',date '2027-02-15',interval '1 day') day
+        CROSS JOIN generate_series(date '2099-02-01',date '2099-02-15',interval '1 day') day
         JOIN park_schedule_deadline_evidence e ON e.task_id=$1
         WHERE s.is_active AND (s.role_type=ANY(e.professions) OR s.secondary_professions ?| e.professions
             OR (s.role_type='reception' AND lower(s.position)='середня каса'))
@@ -315,7 +317,7 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     const { loadParkScheduleRule, saveParkScheduleRule } = require('../../services/parkScheduleRule');
     const filled = async id => (await db.query(
         'SELECT park_schedule_filled(e) AS value FROM park_schedule_deadline_evidence e WHERE task_id=$1', [id])).rows[0].value;
-    await db.query("DELETE FROM staff_schedule WHERE staff_id=$1 AND date='2027-02-03'", [waiter]);
+    await db.query("DELETE FROM staff_schedule WHERE staff_id=$1 AND date='2099-02-03'", [waiter]);
     const sharedProgress = () => loadParkScheduleTaskProgress(db, sharedManual);
     assert.equal((await sharedProgress()).complete, false);
     assert.equal(await filled(sharedManual.id), false);
@@ -339,13 +341,13 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     // A disabled rule creates nothing; the stored creation day decides the window.
     const disabled = await saveParkScheduleRule(db, { ...withWaiters(optional, { waitersRequired: true }), enabled: false },
         { actor: firstAdmin });
-    assert.equal(await generate('2027-02-21'), 0);
+    assert.equal(await generate('2099-02-21'), 0);
     const restored = await saveParkScheduleRule(db, { ...disabled, enabled: true,
         firstHalf: { createDay: 23, dueDay: null } }, { actor: firstAdmin });
-    assert.equal(await generate('2027-02-22'), 0);
-    assert.equal(await generate('2027-02-23'), 5);
+    assert.equal(await generate('2099-02-22'), 0);
+    assert.equal(await generate('2099-02-23'), 5);
     const { rows: [march] } = await db.query("SELECT active_until::text AS active_until FROM tasks "
-        + "WHERE source_module='park_schedule_deadline' AND source_id LIKE '2027-03-01:%' LIMIT 1");
-    assert.equal(march.active_until, '2027-02-28');
+        + "WHERE source_module='park_schedule_deadline' AND source_id LIKE '2099-03-01:%' LIMIT 1");
+    assert.equal(march.active_until, '2099-02-28');
     await saveParkScheduleRule(db, { ...restored, firstHalf: { createDay: 21, dueDay: null } }, { actor: firstAdmin });
 });

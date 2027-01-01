@@ -751,6 +751,56 @@ test('v3 quote retry replaces the display fallback with a fresh quote and expose
     }
 });
 
+test('a person who may not see sums reads «приховано», never a zero or a difference from it', async () => {
+    const line = (quantity, sums = {}) => ({ ticketTypeCode: 'regular_child', ticketTypeName: 'Дитячий', audience: 'child', quantity, ...sums });
+    const harness = createBookingTicketsHarness({
+        quoteHandler: async () => ({ success: true, quote: { dayType: 'weekend', pricingDate: '2026-07-18',
+            ticketLines: [line(3, { unitPriceUah: 300, subtotalUah: 900 })], ticketSubtotal: 900 } })
+    });
+    const shown = id => harness.document.getElementById(id).textContent.replace(/\s+/g, ' ').trim();
+    try {
+        harness.window.hiddenSumLabel = amount => (amount === undefined ? 'приховано' : '');
+        harness.tickets.setActive(true);
+        harness.tickets.hydrate({ id: 'ticket-owner', bookingPackage: { schemaVersion: 3, ticketLines: [line(2)] } }, { bookingId: 'ticket-owner' });
+        assert.match(shown('bookingTicketQuoteLines'), /2 дітей × приховано приховано$/);
+        assert.equal(shown('bookingTicketQuoteTotal'), 'Квитки приховано');
+        assert.equal(harness.tickets.getHiddenSubtotal(), 'приховано');
+
+        harness.document.getElementById('banquetGuests').value = '3';
+        await harness.tickets.quoteNow();
+        assert.equal(shown('bookingTicketQuoteTotal'), 'Квитки 900 грн');
+        assert.equal(harness.tickets.getHiddenSubtotal(), '');
+        assert.equal(harness.tickets.getComparison(), null);
+
+        harness.tickets.hydrate({ id: 'old', bookingPackage: { schemaVersion: 2, entryCharge: { title: 'Вхід', quantity: 20 } } }, { bookingId: 'old' });
+        assert.equal(shown('bookingTicketsLegacyAmount'), 'Стара сума: приховано.');
+        assert.equal(harness.tickets.getHiddenSubtotal(), 'приховано');
+    } finally {
+        harness.close();
+    }
+});
+
+test('the card of a party whose tickets belong to another booking has no total when the sums are hidden', () => {
+    const source = read('js/booking.js');
+    const start = source.indexOf('function bookingDetailPackageWithTicketOwner(');
+    const body = source.slice(start, source.indexOf('\nfunction ', start + 1));
+    const combine = label => Function('hiddenSumLabel', `
+        const bookingDetailId = booking => booking.id;
+        const getBookingPackageFromBooking = booking => booking.bookingPackage;
+        const bookingDetailHasTicketOverview = () => true;
+        const bookingDetailExtraDataObject = () => ({});
+        ${body}
+        return bookingDetailPackageWithTicketOwner;`)(label);
+    const party = sums => [
+        { id: 'kitchen', bookingPackage: { menuPositions: [{ title: 'Піца', ...(sums && { subtotal: 900 }) }] } },
+        { id: 'tickets', bookingPackage: { schemaVersion: 3, ticketLines: [{ ticketTypeCode: 'adult_game', quantity: 2, ...(sums && { subtotalUah: 100 }) }] } }
+    ];
+    const totals = ({ bookingPackage: { positionsSubtotal, ticketSubtotal, finalTotal } }) => [positionsSubtotal, ticketSubtotal, finalTotal];
+    const hidden = amount => (amount === undefined ? 'приховано' : '');
+    assert.deepEqual(totals(combine(hidden)(...party(false))), [undefined, undefined, undefined]);
+    assert.deepEqual(totals(combine(() => '')(...party(true))), [900, 100, 1000]);
+});
+
 test('allocation and availability quote errors are localized and target the relevant controls', async () => {
     const scenarios = [{
         name: 'child allocation',

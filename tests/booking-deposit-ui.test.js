@@ -227,3 +227,25 @@ test('deposit form maps Not required status to explicit clear operation', () => 
     assert.equal(payload.managerStatus, null);
     assert.equal(payload.managerNote, null);
 });
+
+test('a typed deposit is whole hryvnias: kopecks are named as a mistake and never rounded', () => {
+    const booking = read('js/booking.js');
+    const api = vm.runInNewContext(`${functionBlock(booking, 'normalizeBookingDepositAmount')}
+        ${functionBlock(booking, 'readBookingDepositAmount')}
+        ({ normalizeBookingDepositAmount, readBookingDepositAmount })`);
+    for (const [text, amount] of [['', null], ['2000', 2000], [' 2 000 ', 2000], ['2000,00', 2000], [0, 0]]) {
+        assert.deepEqual({ ...api.readBookingDepositAmount(text) }, { amount, error: '' }, String(text));
+    }
+    for (const text of ['1999,50', '1999.5', '0,01']) {
+        assert.match(api.readBookingDepositAmount(text).error, /цілими гривнями/);
+        assert.equal(api.normalizeBookingDepositAmount(text), null, text);
+    }
+    for (const text of ['-5', 'дві тисячі', '1e3', '20,0,0']) assert.match(api.readBookingDepositAmount(text).error, /має бути числом/, text);
+});
+
+test('the deposit field explains itself before anything is typed', () => {
+    const field = new JSDOM(read('index.html')).window.document.getElementById('bookingDepositExpectedAmount');
+    assert.equal(field.type, 'text');
+    assert.equal(field.inputMode || field.getAttribute('inputmode'), 'numeric');
+    assert.match(field.ownerDocument.getElementById(field.getAttribute('aria-describedby')).textContent, /Лише цілі гривні/);
+});

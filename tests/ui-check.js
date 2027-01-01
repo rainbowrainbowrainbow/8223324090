@@ -6320,7 +6320,7 @@ check('Booking menu quantity wording separates portion count from packed serving
     && bookingCode.includes('function formatBookingMenuQuantityWithServingUnit')
     && bookingCode.includes('function formatBookingMenuPositionQuantity')
     && bookingCode.includes('по ${unit}')
-    && bookingCode.includes('formatBookingMenuPositionQuantity(item))} × ${escapeHtml(formatPrice(item.unitPrice))}')
+    && bookingCode.includes('formatBookingMenuPositionQuantity(item))} × ${escapeHtml(formatBookingMenuPositionMoney(item, \'unitPrice\'))}')
     && bookingPackageRendererCode.includes('<span role="cell">${escapeHtml(formatBookingMenuPositionQuantity(item))}</span>')
     && bookingCode.includes('const price = item.unitPrice ? ` × ${item.unitPrice} грн` :')
     && bookingCode.includes("const unit = normalizeBookingMenuServingUnitDisplay(product.servingUnit || product.priceUnit || '')")

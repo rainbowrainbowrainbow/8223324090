@@ -4979,7 +4979,7 @@ function renderProfessionWorkspacePeople(people = []) {
     const professionKey = professionWorkspaceState.data?.profession?.key || '';
     const filtered = people.filter(professionPersonMatchesWorkspaceFilter);
     if (summary) summary.textContent = people.length
-        ? `Показано ${filtered.length} із ${people.length}. Ставка діє лише для зв’язку працівник ↔ професія. Типовий час / побажання не змінює фактичний графік.`
+        ? `Показано ${filtered.length} із ${people.length}. ${canViewPayrollWorkspace() ? 'Ставка діє лише для зв’язку працівник ↔ професія. ' : ''}Типовий час / побажання не змінює фактичний графік.`
         : 'До професії ще не привʼязано працівників.';
     if (!root) return;
     if (!people.length) {

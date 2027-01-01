@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { pool: defaultPool, generateBookingNumber } = require('../db');
+const { keepHiddenSums } = require('./hiddenSums');
 const {
     checkRoomConflict,
     checkServerConflicts,
@@ -33,7 +34,7 @@ const {
     readAdmissionTicketSnapshot,
     resolveAndApplyAdmissionTicketQuote
 } = require('./admissionTickets');
-const { normalizePinataFields } = require('./pinataMode');
+const { isPinataInForm, normalizePinataFields } = require('./pinataMode');
 const { sanitizeOffer, syncOffer } = require('./bookingPromotion');
 const { applyEffectiveBookingPrice } = require('./productPricing');
 const {
@@ -48,7 +49,8 @@ const {
     readShownParts,
     sameRoom,
     shownInOldForm,
-    withoutHiddenParts
+    withoutHiddenParts,
+    storedMoney
 } = require('./banquetFormParts');
 const { hostParticipation } = require('../js/booking-activity-schedule');
 const extraHostService = require('./bookingExtraHost');
@@ -2047,6 +2049,64 @@ async function assertMemberRoomSlotAvailable(db, booking, businessContext, { gro
                 time: roomConflict.time || null
             }
         });
+    }
+}
+
+const PINATA_MARKS = {
+    pinataMode: 'pinata_mode', pinataNumber: 'pinata_number', pinataFiller: 'pinata_filler', pinataFillerNumber: 'pinata_filler_number',
+    clientPinataServicePrice: 'client_pinata_service_price', clientPinataServiceNote: 'client_pinata_service_note'
+};
+
+// Only a pinata may be the client's own, be left out or have a price by hand. On another programme of the catalogue these
+// marks would put the price of the request in the place of its own. A saved booking of the same programme keeps the marks
+// and the price that it has.
+async function dropForeignPinataMarks(client, booking, businessContext, savedRow = null) {
+    for (const [mark, otherName] of Object.entries(PINATA_MARKS)) {
+        booking[mark] = (booking[mark] === '' ? null : booking[mark]) ?? booking[otherName] ?? null;
+        delete booking[otherName];
+    }
+    const programId = cleanId(booking.programId);
+    const calledPinata = value => String(value || '').trim().toLowerCase() === 'pinata';
+    if (!programId || programId === 'custom') return;
+    if (!calledPinata(booking.category) && normalizePinataFields(booking).pinataMode === 'none') return;
+    const { rows: [product] } = await client.query(
+        "SELECT id, category, code, label, name FROM products WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2",
+        [programId, businessContext || DEFAULT_TIMELINE_CONTEXT]
+    );
+    if (!product) return;
+    const sameProgramme = savedRow && cleanId(savedRow.program_id) === programId;
+    if (calledPinata(product.category)) {
+        // A pinata that is left out costs nothing, as in every other booking.
+        if (normalizePinataFields(booking).pinataMode === 'none' && !(sameProgramme && savedRow.pinata_mode === 'none')) {
+            booking.price = 0;
+            booking.programBasePrice = 0;
+        }
+        return;
+    }
+    if (savedRow && isPinataInForm(product)) {
+        if (calledPinata(booking.category)) booking.category = product.category;
+        return;
+    }
+    const kept = sameProgramme
+        && (['client', 'park'].includes(savedRow.pinata_mode) || calledPinata(savedRow.category)) ? savedRow : null;
+    for (const [mark, column] of Object.entries(PINATA_MARKS)) booking[mark] = kept?.[column] ?? null;
+    booking.pinataMode = kept?.pinata_mode || 'none';
+    if (kept) {
+        booking.category = kept.category;
+        booking.programBasePrice = storedMoney(kept).programme;
+    } else if (calledPinata(booking.category)) booking.category = product.category;
+}
+
+// A new member with a programme of the catalogue costs what the catalogue says, whatever sum came with the request.
+// Without such a programme («Інше» is not one) the sum is the one agreed by hand.
+async function priceMemberProgramme(client, booking, businessContext) {
+    if (!booking.programId || cleanId(booking.programId) === 'custom') return null;
+    await dropForeignPinataMarks(client, booking, businessContext);
+    try {
+        return await applyEffectiveBookingPrice(client, booking, { businessContext });
+    } catch (err) {
+        if (!err.publicMessage) throw err;
+        throw new BanquetGroupError(err.publicMessage, { status: err.statusCode, code: err.code });
     }
 }
 
@@ -4203,6 +4263,12 @@ async function updateBanquetBookingSet({
             membershipRows.map(row => row.booking_id),
             context
         );
+        const keepSums = (patch, row, others) => keepHiddenSums(client, patch, row, { user, businessContext: context, others });
+        primaryPatch = await keepSums(primaryPatch, primaryRow, [...existingActivityRows.values()]);
+        packageOwnerPatch = await keepSums(packageOwnerPatch, packageOwner.row);
+        const keptActivities = [];
+        for (const item of activities) keptActivities.push(await keepSums(item, existingActivityRows.get(cleanId(item?.bookingId || item?.booking_id))));
+        activities = keptActivities;
         const primaryIsAgreed = isAgreedGraduation(primaryRow);
         const agreedGraduations = new Map([...existingActivityRows].filter(([, row]) => isAgreedGraduation(row)));
         const listedGraduationStatuses = new Map();
@@ -4412,8 +4478,9 @@ async function updateBanquetBookingSet({
             });
             assertCreateActivityPayload(booking);
             assertBookingWithinWorkingHoursForBanquetWrite(booking, { existingRow });
-            applyBookingSetPinataNormalization(booking);
             const hidden = existingRow ? hiddenParts(existingRow, entry.shown) : { programme: false, kitchen: false };
+            if (entry.isPackageOwner && !hidden.programme) await dropForeignPinataMarks(client, booking, context, existingRow);
+            applyBookingSetPinataNormalization(booking);
             const partlyShown = hidden.programme || hidden.kitchen;
             const resolveTickets = () => resolveAndApplyAdmissionTicketQuote({
                 queryable: client,
@@ -5436,11 +5503,13 @@ async function createMemberBookingFromSourceBooking({
             booking: rootMember,
             newBanquetFlow: true
         });
+        const priceSnapshot = await priceMemberProgramme(client, rootMember, context);
         await applyBookingPackageEntryCharge(client, rootMember, {
             businessContext: context,
             sourceBooking: source,
             primaryBooking: primary
         });
+        if (priceSnapshot) priceSnapshot.finalPrice = rootMember.price;
         await assertMemberRoomSlotAvailable(client, rootMember, context, {
             groupId: cleanGroupId,
             sourceBookingId: cleanSourceId
@@ -5821,11 +5890,13 @@ async function createMemberBookingInBanquetGroup({
             booking: rootMember,
             newBanquetFlow: true
         });
+        const priceSnapshot = await priceMemberProgramme(client, rootMember, businessContext);
         await applyBookingPackageEntryCharge(client, rootMember, {
             businessContext,
             sourceBooking: source,
             primaryBooking: primary
         });
+        if (priceSnapshot) priceSnapshot.finalPrice = rootMember.price;
         await assertMemberRoomSlotAvailable(client, rootMember, businessContext, {
             groupId: cleanGroupId,
             sourceBookingId: cleanSourceId

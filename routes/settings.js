@@ -7,6 +7,7 @@ const { validateDate, validateTime, validateSettingKey, mapBookingRow, timeToMin
 const { createLogger } = require('../utils/logger');
 const { logAdminAction } = require('../services/adminAudit');
 const { settingsCache } = require('../services/cache');
+const { SETTING_KEY: INSTALLATION_PROFILE_KEY } = require('../db/cleanInstall');
 const {
     SCHEDULE_DAY_LOCK_SETTINGS_KEY, loadScheduleDayLockSettings, saveScheduleDayLockSettings
 } = require('../services/scheduleDayLock');
@@ -958,6 +959,8 @@ router.post('/settings', requireAction('settings.advanced.manage'), requireSetti
         if (!key || !validateSettingKey(key)) {
             return res.status(400).json({ error: 'Invalid setting key' });
         }
+        // Only scripts/prepare-clean-install.js decides that a database is a separate copy.
+        if (key === INSTALLATION_PROFILE_KEY) return res.status(403).json({ error: 'This setting is read-only' });
         if (typeof value !== 'string' || value.length > 1000) {
             return res.status(400).json({ error: 'Invalid setting value' });
         }

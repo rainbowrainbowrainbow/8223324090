@@ -2,6 +2,7 @@
 
 const { DEFAULT_BUSINESS_CONTEXT, normalizeBusinessContext, normalizeBusinessContextList, normalizeKnownBusinessContext } = require('./businessContext');
 const { normalizeRoleList } = require('./accountAccessPolicy');
+const { hasOnlyCompany, isSeparateCopy } = require('./separateCopy');
 
 const MEMBERSHIP_SCHEMA_MISSING = new Set(['42P01', '42703']);
 
@@ -124,7 +125,8 @@ async function loadMembershipAccess(db, user, requestedContext = null) {
              WHERE b.context_key = ANY($1::text[])`,
             [contexts]
         );
-        return buildMembershipAccess(user, result.rows, requestedContext, registry.rows);
+        const access = buildMembershipAccess(user, result.rows, requestedContext, registry.rows);
+        return isSeparateCopy() ? { ...access, onlyCompany: await hasOnlyCompany(db) } : access;
     } catch (error) {
         // Explicit Node test doubles may omit this schema. Runtime SQL failures,
         // including a missing table, must never restore permissions from a JWT.

@@ -6,7 +6,8 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const net = require('node:net');
+const { spawn, spawnSync } = require('node:child_process');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { CLEAR } = require('../../config/cleanInstallTables');
@@ -219,6 +220,86 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
             assert.ok(!(await tableNames(pool)).includes('staff'));
         } finally {
             await pool.end();
+        }
+    });
+
+    it('opens the closed sections to its only company, never salary, and closes them with a second company', async () => {
+        const port = await new Promise((resolve, reject) => {
+            const probe = net.createServer().once('error', reject).listen(0, '127.0.0.1', () => {
+                const free = probe.address().port;
+                probe.close(() => resolve(free));
+            });
+        });
+        const server = spawn(process.execPath, ['server.js'], {
+            cwd: ROOT, stdio: 'ignore',
+            env: {
+                ...process.env, LOG_LEVEL: 'error', PORT: String(port), BACKGROUND_SCHEDULERS: '0',
+                ...(process.env.DATABASE_URL ? { DATABASE_URL: urlFor(cleanName) } : { PGDATABASE: cleanName })
+            }
+        });
+        let token = '';
+        const call = async (method, route, body) => {
+            const response = await fetch(`http://127.0.0.1:${port}/api${route}`, {
+                method, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+                body: body === undefined ? undefined : JSON.stringify(body)
+            });
+            const text = await response.text();
+            let data = text;
+            try { data = JSON.parse(text); } catch { /* the export is a CSV file */ }
+            return { status: response.status, data };
+        };
+        try {
+            for (let attempt = 0; ; attempt++) {
+                if (await call('GET', '/version').then(answer => answer.status === 200, () => false)) break;
+                assert.ok(attempt < 120 && server.exitCode === null, 'the application did not start');
+                await new Promise(resolve => setTimeout(resolve, 500));
+            }
+            token = (await call('POST', '/auth/login', {
+                username: OWNER.BOOTSTRAP_CREATOR_USERNAME, password: OWNER.BOOTSTRAP_CREATOR_PASSWORD
+            })).data.token;
+            assert.ok(token);
+            const { rows: [person] } = await clean.query(
+                "INSERT INTO staff (name, department, position, role_type) VALUES ('Copy Person', 'animators', 'Animator', 'animator') RETURNING id");
+
+            const profession = await call('POST', '/hr/professions', { key: 'copy_guide', title: 'Copy guide', department: 'quests' });
+            assert.equal(profession.status, 200, JSON.stringify(profession.data));
+            const renamed = await call('PUT', `/hr/professions/${profession.data.data.id}`, { key: 'copy_guide', title: 'Guide', department: 'tours' });
+            assert.equal(renamed.data.data.title, 'Guide');
+            const card = await call('GET', '/hr/professions/workspace/copy_guide');
+            assert.equal(card.data.data.profession.department, 'tours');
+            assert.notEqual(card.data.data.profession.isReadonly, true);
+            assert.equal(card.data.data.parkDepartmentEditable, undefined);
+            assert.equal((await call('POST', '/hr/professions/copy_guide/checklist/items', { title: 'Check props' })).data.success, true);
+            assert.equal((await call('POST', '/hr/professions/copy_guide/shift-templates',
+                { name: 'Morning', start: '10:00', end: '15:00', weekdays: [1] })).data.success, true);
+
+            const arrived = await call('POST', '/staff/checkin', { staffId: person.id });
+            assert.equal(arrived.data.success, true, JSON.stringify(arrived.data));
+            const left = await call('POST', '/staff/checkout', { staffId: person.id });
+            assert.equal(left.data.success, true, JSON.stringify(left.data));
+            assert.equal((await call('GET', '/hr/kpi')).data.success, true);
+            const exported = await call('GET', `/hr/report/export?from=${arrived.data.checkin.date.slice(0, 7)}-01&to=${arrived.data.checkin.date.slice(0, 7)}-28`);
+            assert.equal(exported.status, 200);
+
+            for (const [method, route, code] of [
+                ['GET', '/finance/report/salary', 'finance_salary_not_migrated'], ['POST', '/payroll/generate', 'payroll_not_migrated'],
+                ['POST', '/hr/salary/commit', 'staff_not_migrated'], ['POST', '/hr/salary/adjustment', 'staff_not_migrated'],
+                ['GET', '/staff/payroll', 'staff_not_migrated'], ['GET', '/recurring', 'recurring_not_migrated'],
+                ['GET', '/booking-templates', 'booking_templates_not_migrated'],
+                ['GET', '/warehouse/photo-intake', 'warehouse_photo_intake_not_migrated']
+            ]) {
+                const answer = await call(method, route, method === 'GET' ? undefined : {});
+                assert.equal(answer.status, 403, route);
+                assert.equal(answer.data.code, code, route);
+            }
+            assert.equal((await call('POST', '/settings', { key: 'installation_profile', value: 'x' })).status, 403);
+
+            await clean.query("INSERT INTO organizations (slug, name) VALUES ('second', 'Second')");
+            assert.equal((await call('GET', '/hr/kpi')).data.code, 'staff_not_migrated');
+            assert.equal((await call('POST', '/staff/checkin', { staffId: person.id })).data.code, 'staff_not_migrated');
+        } finally {
+            const stopped = new Promise(resolve => server.once('exit', resolve));
+            if (server.exitCode === null) { server.kill('SIGKILL'); await stopped; }
         }
     });
 });

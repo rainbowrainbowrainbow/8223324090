@@ -23,30 +23,32 @@ Each business that buys the CRM gets its own copy: the same code, its own databa
 - Payments, invoices, company legal details, keys, bots and hosting settings. They are set by hand for each copy.
 - Cleaning a database that already works. The script never does that.
 
-## Closed in a prepared copy
+## Sections of a prepared copy
 
-The copy registers its company, because chat, HR and training open only for a member of a registered company. In that mode older code keeps closed the sections whose records have no company owner, so that one company cannot read another's. They answer 403 with a `*_not_migrated` code. Preparation does not cause or change this: the same happens in any database after its company is registered. Checked by calling every route of these routers as the owner.
+The copy registers its company, because chat, HR and training open only for a member of a registered company. In that mode older code keeps closed the sections whose records have no company owner (403 with a `*_not_migrated` code), so that one company cannot read another's. A prepared copy has nobody to separate, so it opens them, except salary: `docs/access-decisions/ACCESS-2027-01-01-separate-copy-sections.md`.
 
-| Section | Closed | Still open | Guard |
-| --- | --- | --- | --- |
-| Recurring bookings | everything | - | `routes/recurring.js` |
-| Booking templates | everything | - | `routes/booking-templates.js` |
-| Contractors, procurement | everything | - | `routes/contractors.js`, `routes/procurement.js` |
-| Warehouse photo intake | everything | the rest of the warehouse | `routes/warehouse.js` |
-| Salary report in finance | `GET /finance/report/salary` | other finance reports | `routes/finance.js` |
-| Payroll | generating, settlement, installments, payments and reversals, closing a period, editing schemes | preview, schemes list, export, freelance pay | `routes/payroll.js` |
-| HR salary | commit, reverse, period lock, installments, adjustments (bonuses, deductions), depremium templates and summary, bulk profile changes | salary view and reconciliation, pay profiles | `routes/hr.js` |
-| HR shifts | shift list and templates, bulk and copy-week through `/hr/shifts`, replacement, auto-assign, availability | the schedule page and its own shift editing | `routes/hr.js` |
-| HR attendance | unclosed shifts, close by plan, cancel absence, confirm after shift | clock in and out, mark absent, correction, OCR | `routes/hr.js` |
-| HR people | leave requests, reserve pool, certifications, ratings, KPI, discipline log, costumes, daily report and its export, editing professions and their checklists | staff cards, documents, medical book, onboarding, structure | `routes/hr.js` |
-| Staff | editing or deleting through `/staff/:id`, face check-in and check-out, unlinking an account, bulk PDF, account statistics, `/staff/payroll`, schedule OCR | list, adding, schedule, check-in journal | `routes/staff.js` |
+How it works:
 
-To open a section, one of these is needed:
+- Startup reads `installation_profile` once (`db/index.js`) and sets the flag in `services/separateCopy.js`. An ordinary database has no such row, so nothing changes there. The setting cannot be written through `POST /api/settings`.
+- Every request counts organizations and businesses. With a second one the sections close again at once.
+- `services/separateCopySections.js` lists every open route with the rights it needs. A route that is not listed stays closed.
 
-1. Give its tables a company owner (`business_context`), filter every query by it, then replace the guard. This is safe for any number of companies.
-2. Decide that a database with exactly one registered company may open these sections, because there is nobody to separate. One rule in `services/legacyBusinessSurface.js`; it must close again when a second company appears. It also affects the first business's own database, so it needs the owner's decision and an access review.
-
-Payroll, salary and their permissions are Red in `AGENTS.md` and need separate approval either way.
+| Section | In a prepared copy | Why it stays closed |
+| --- | --- | --- |
+| Professions: create, edit, checklist, shift templates | open | |
+| «Today»: close by plan, cancel absence, confirm after shift | open | |
+| KPI, hours report export | open | |
+| Check-in terminal: faces, arrival, departure | open | |
+| Free animators of a day in the booking form | open | |
+| Contractors, procurement | open for every registered Park company already | |
+| Salary: finance report, generate, settlement, installments, commit, reverse, period lock, adjustments, depremium summary, bulk profiles, `/staff/payroll` | closed | Owner decision; Red in `AGENTS.md` |
+| Recurring bookings | closed | The form is missing from `index.html`, a series cannot be stopped from a screen, and a cancelled booking of a series is created again at night |
+| Booking templates | closed | The list and the save button are missing from `index.html` |
+| Warehouse photo intake | closed | Photos came only from the Telegram bot, which is switched off |
+| Schedule from a photo | closed | Needs an outside recognition service and its key; not checked |
+| Unlinking an account from a staff card | closed | Changes who can sign in; Red in `AGENTS.md` |
+| `/hr/shifts`, leave requests, pool, certifications, ratings, discipline log, costumes, availability, auto-assign, daily report, `/staff/account-stats`, editing through `/staff/:id` | closed | No screen calls them. The schedule page, the staff card and the warehouse do this work |
+| `/hr/qa/*` | closed | Test tools |
 
 ## Run
 

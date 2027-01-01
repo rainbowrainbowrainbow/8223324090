@@ -11,7 +11,8 @@ const {
     legacyPasswordResetAllowed,
     openclawBootstrapUser
 } = require('./userSeedPolicy');
-const { PREPARING, isPreparingHere, readInstallationProfile } = require('./cleanInstall');
+const { PREPARING, READY, isPreparingHere, readInstallationProfile } = require('./cleanInstall');
+const { setSeparateCopy } = require('../services/separateCopy');
 
 const log = createLogger('DB');
 
@@ -144,6 +145,7 @@ async function initDatabase() {
             throw new Error('Clean copy preparation did not finish. Create a new empty database and run it again.');
         }
         const cleanInstall = installationProfile !== null && !preparingCleanInstall;
+        setSeparateCopy(installationProfile === READY);
 
         await safeQuery(`
             CREATE TABLE IF NOT EXISTS users (

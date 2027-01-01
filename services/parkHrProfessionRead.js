@@ -7,6 +7,7 @@ const { resolveCapability } = require('./accountAccessPolicy');
 const { resolveBusinessScope } = require('./businessContext');
 const { hasCurrentParkScheduleMembership } = require('./parkStaffScheduleAccess');
 const { classifyChecklistProgress, normalizeDashboardFilters } = require('./professionChecklists');
+const { opensFullProfessions } = require('./separateCopySections');
 const { onboardingSubstitutionColumn } = require('./onboardingSubstitutionReadModel');
 
 function matchParkProfessionRead(req) {
@@ -156,6 +157,7 @@ function requireParkProfessionReads(db) {
         let route;
         try { route = matchParkProfessionRead(req); } catch { return res.status(400).json({ success: false, error: 'Некоректний шлях' }); }
         if (!route || req.user?.businessMembershipAccess?.membershipEnabled !== true) return next();
+        if (opensFullProfessions(req)) return next();
         if (!hasCurrentParkScheduleMembership(req) || !resolveCapability(req.user, 'hr.staff.view', { type: 'action' }).allowed) {
             return res.status(403).json({ success: false, code: 'PARK_HR_PROFESSION_ACCESS_DENIED', error: 'Перегляд недоступний для цього бізнесу або ролі.' });
         }

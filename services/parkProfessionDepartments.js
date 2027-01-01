@@ -3,6 +3,7 @@
 const { resolveCapability } = require('./accountAccessPolicy');
 const { resolveBusinessScope } = require('./businessContext');
 const { hasCurrentParkScheduleMembership } = require('./parkStaffScheduleAccess');
+const { onlyCompanyOfSeparateCopy } = require('./separateCopySections');
 const { professionSchedulePlacement } = require('./staffDisplayGroups');
 
 async function loadParkProfessionDepartmentOverrides(db, organizationId, professionId = null) {
@@ -25,6 +26,8 @@ function parkProfessionDepartments(db) {
         const catalog = req.method === 'GET' && req.path === '/professions';
         const workspace = req.method === 'GET' && /^\/professions\/workspace\/[^/]+$/.test(req.path);
         if (!edit && !catalog && !workspace) return next();
+        // A separate copy edits the profession itself, so a second place for its department is not needed.
+        if (onlyCompanyOfSeparateCopy(req.user)) return next();
         if (!hasCurrentParkScheduleMembership(req)) {
             return edit ? res.status(403).json({ success: false, error: 'Редагування доступне лише в Парк.' }) : next();
         }

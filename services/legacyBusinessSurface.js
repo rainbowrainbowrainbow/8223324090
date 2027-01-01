@@ -16,6 +16,7 @@ const { canUseParkLegacySurface } = require('./parkLegacyModuleAccess');
 const { resolveCapability } = require('./accountAccessPolicy');
 const { canDeleteParkHrStaff } = require('./parkHrStaffDeletionAccess');
 const { canUseParkHrStaffWorkflow, staffWorkflowAvailability } = require('./parkHrStaffWorkflowAccess');
+const { opensFullProfessions, separateCopySectionAccess } = require('./separateCopySections');
 
 const SURFACES = Object.freeze({
     catalogs: { code: 'catalogs_not_migrated', label: 'Спільні каталоги' },
@@ -191,6 +192,7 @@ function requireLegacyBusinessSurface(surface, { parkScheduleRouter = null, park
             }
             return next();
         }
+        if (access.code === 'staff_not_migrated' && parkScheduleRouter === 'hr' && opensFullProfessions(req)) return next();
         // Both import endpoints apply the same creator/director guard in the staff router.
         if (access.code === 'staff_not_migrated' && parkScheduleRouter === 'staff'
             && ((req.method === 'GET' && parkStaffScheduleRoutePath(req) === '/import-excel/access')
@@ -258,6 +260,12 @@ function requireLegacyBusinessSurface(surface, { parkScheduleRouter = null, park
                 return sendJson(projected);
             };
             return next();
+        }
+        // Last, so that the narrower Park lanes above keep their own projections.
+        const copyAccess = access.code === 'staff_not_migrated' ? separateCopySectionAccess(req, parkScheduleRouter) : null;
+        if (copyAccess === 'open') return next();
+        if (copyAccess === 'no_right') {
+            return res.status(403).json({ success: false, code: 'STAFF_RIGHT_REQUIRED', error: 'Немає права на цю дію.' });
         }
         return res.status(access.status).json({ success: false, code: access.code, error: access.message });
     };

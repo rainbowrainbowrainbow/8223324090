@@ -402,7 +402,7 @@ const FORMATTERS = [
     ['js/center-page.js', 'opsMoney', [], 'грн'],
     ['js/leads-page.js', 'workspaceMoney', [], '₴'],
     ['js/booking-summary-page.js', 'formatMoney', ['formatCurrencyLabel', 'summaryMoneyAmount'], '₴'],
-    ['js/booking-tickets.js', 'money', [], 'грн'],
+    ['js/booking-tickets.js', 'money', ['hiddenSum'], 'грн'],
     ['js/assistant-foundation.js', 'formatMoney', ['numberValue'], 'грн'],
     ['js/dashboard-widgets/registry.js', 'formatCurrency', [], ''],
     ['services/banquetSummaryPdf.js', 'formatMoney', ['nullableNumber'], 'грн'],

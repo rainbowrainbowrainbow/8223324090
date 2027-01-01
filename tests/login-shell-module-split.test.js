@@ -74,7 +74,7 @@ function runBodyWriter(crmDeferred) {
 test('module list keeps every script in its original order with one version marker', () => {
     const scripts = templateScripts();
     const sources = scripts.map(script => script.src || 'inline');
-    assert.equal(sources.length, 61);
+    assert.equal(sources.length, 62);
     assert.equal(sources[sources.indexOf('js/booking.js') - 1], 'js/booking-price-controls.js');
     assert.ok(sources.indexOf('js/afisha-month-workspace.js') < sources.indexOf('js/timeline-promotions.js'));
     assert.ok(sources.indexOf('js/kitchen-menu-images.js') < sources.indexOf('js/config.js'));
@@ -82,6 +82,7 @@ test('module list keeps every script in its original order with one version mark
     assert.ok(sources.indexOf('js/booking-banquet-detail.js') < sources.indexOf('js/booking.js'));
     assert.ok(sources.indexOf('js/booking-form-parts.js') < sources.indexOf('js/booking-price-controls.js'));
     assert.ok(sources.indexOf('js/components/sidebar.js') < sources.indexOf('inline'));
+    assert.ok(sources.includes('js/agency-visits.js'));
     assert.ok(sources.indexOf('js/timeline.js') < sources.indexOf('js/timeline-board.js'));
     assert.ok(sources.indexOf('js/category-look.js') < sources.indexOf('js/timeline.js'));
     assert.ok(sources.indexOf('inline') < sources.indexOf('js/alerts.js'));
@@ -108,7 +109,7 @@ test('head boot defers CRM modules only when no stored session exists', () => {
     for (const key of ['pzp_token', 'pzp_access_token', 'pzp_refresh_token']) {
         const stored = runHeadBoot({ [key]: 'x' });
         assert.equal(stored.boot.crmDeferred, false, `${key} loads the full CRM`);
-        assert.equal(stored.preloads.length, 60);
+        assert.equal(stored.preloads.length, 61);
     }
 });
 

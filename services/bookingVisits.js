@@ -242,7 +242,7 @@ function stopForReader(stop, options) {
         start: stop.start, end: stop.end, arriveAt: stop.arriveAt ?? null, leaveAt: stop.leaveAt ?? null, readyAt: stop.readyAt ?? null,
         road: stop.road ?? null, setup: stop.setup ?? null, pack: stop.pack ?? null, missing: stop.missing || 0,
         visit: forReader(stop.visit, options),
-        programs: stop.entries.map(({ id, rootId, time, duration, title, kidsCount, status }) => ({ id, rootId, time, duration, title, kidsCount, status }))
+        programs: stop.entries.map(({ id, rootId, lineId, time, duration, title, kidsCount, status }) => ({ id, rootId, lineId, time, duration, title, kidsCount, status }))
     };
 }
 

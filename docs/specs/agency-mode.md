@@ -9,10 +9,11 @@ A company that buys the CRM may have no venue: its teams drive to the customer's
 - **Hours.** Bookings follow «Робочий час компанії», not the fixed hours of the first business.
 - **A party at an address.** The service place «У клієнта» (`room-offsite`) works like «На виніс»: it is never busy and satisfies the mandatory room. The form asks for the kind of place, the address and what to know on arrival. A preliminary party may be saved without an address; a confirmed one may not. One show may run in two places at once with different teams.
 - **Road.** Zones are typed by hand: name, minutes, fee. The party keeps its own copy of minutes and fee, so a later change of a zone does not rewrite it. Setup 30 min and packing 20 min by default, both editable.
-- **Clashes.** Between two parties of one host there must be enough time to pack, drive and set up. The drive between two parties is the longer of their two roads. The same address, or one party of several programmes, needs no drive. Saving is refused and says how many minutes are missing. Checked in the transaction of every write that changes time, host or place, before commit.
+- **Clashes.** Between two parties of one host there must be enough time to pack, drive and set up. The drive between two parties is the longer of their two roads. A party without an address in between does not hide the road: the last known address counts. The same address, or one party of several programmes, needs no drive. Saving is refused and says how many minutes are missing. Checked in the transaction of every write that changes time, host or place, before commit.
 - **Graduation.** When the section is brought back, a graduation made in an agency is preliminary until its address is saved in the booking.
 - **Settings keys.** `installation_profile`, `operating_profile` and `travel_zones` are refused by the generic `POST /api/settings`: they have their own writers.
-- **Views** (chosen by the owner on 2027-01-01): the timeline for a manager, with the road drawn next to the party; for a host, the own route of the day with address, contact and a map link.
+- **Views** (chosen by the owner on 2027-01-01): the timeline for a manager, with the road drawn next to the party; for a host, the own route of the day with address, contact and a map link. On the timeline a host sees the same roads and addresses, only under the own parties. The protected booking card itself shows no address.
+- **Invitations** for a guest name no room, no address of the company and do not ask to come earlier. The banquet summary still prints «Кімната: У клієнта».
 - **Who sees an address.** People who may see customer contacts of a booking, and the hosts of that party until 7 days after it. Nobody else, by any request. The address lives in its own table `booking_visits` and never travels with a booking, event, chat card, history row or log.
 
 ## What we do not do
@@ -21,7 +22,7 @@ A company that buys the CRM may have no venue: its teams drive to the customer's
 - The fee is shown with «не входить у суму» and is not added to a total, debt or receipt. The owner wants it as a separate line in the total (2027-01-01); the code waits for the approval of AGENCY-TRAVEL-FEE-1.
 - Opening the sections that are closed in a copy (all but payroll, decided on 2027-01-01) is separate work, not a part of this mode.
 - The mode is never assumed: a prepared copy is a venue unless `--profile=agency` is given. Parks are buyers too.
-- Not checked for roads: recurring bookings, education series and a manual change of an absent host.
+- Not checked for roads: two parties on both sides of midnight, recurring bookings, education series and a manual change of an absent host.
 - No paid maps, tracking, cars, route optimisation, pay for the road, or a mix of own rooms and visits.
 - Later steps: equipment list for the car; «Виїхали», «Ми на місці», «Завершено» buttons.
 

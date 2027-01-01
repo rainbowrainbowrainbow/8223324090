@@ -16,7 +16,7 @@ Only in a copy with the agency mode. In every other database `/api/visits` answe
 |---|---|
 | Holder of `bookings.contacts.view` and the timeline | addresses and roads of the company's bookings; changes them through a booking he may edit |
 | The same with `view_revenue` | also the travel fee; others keep the fee of the zone and cannot set another |
-| Host linked by staff card | own route: address, contact on site, note, times, programmes, without prices, until 7 days after the event |
+| Host linked by staff card | own route in «Мій день» and under the own parties on the timeline: address, contact on site, note, times, programmes, without prices, until 7 days after the event |
 | Holder of `manage_settings` and `view_revenue` | changes the travel zones |
 | Everybody else, another company | nothing |
 

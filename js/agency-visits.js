@@ -216,7 +216,7 @@
         const programs = stop.programs.map(item => `<li><b>${esc(item.time)}</b> ${esc(item.title)}, ${item.duration} хв${item.kidsCount ? `, дітей: ${item.kidsCount}` : ''}${
             item.status === 'preliminary' ? ' <span class="agency-tag">попереднє</span>' : ''}</li>`).join('');
         if (!visit?.address) return `<ul class="agency-programs">${programs}</ul><p class="agency-warn">Адреси ще немає.</p>`;
-        const phone = visit.contactPhone ? `<a href="tel:${esc(visit.contactPhone.replace(/[^+\d]/g, ''))}">${esc(visit.contactPhone)}</a>` : '';
+        const phone = visit.contactPhone ? `<a class="agency-phone" href="tel:${esc(visit.contactPhone.replace(/[^+\d]/g, ''))}">${esc(visit.contactPhone)}</a>` : '';
         const contact = [esc(visit.contactName), phone].filter(Boolean).join(', ');
         return `<p class="agency-address"><b>${esc(visit.address)}</b><br><small>${esc([KINDS[visit.placeKind], visit.accessNote].filter(Boolean).join('. '))}</small></p>
             <ul class="agency-programs">${programs}</ul>
@@ -226,17 +226,31 @@
             <a class="agency-map" href="${esc(mapUrl(visit.address))}" target="_blank" rel="noopener">Відкрити на карті</a>`;
     }
 
-    // ---- Timeline of a manager ----
+    // ---- Timeline: all roads for a manager, the own ones for a host ----
 
     let dayTurn = 0;
+    let ownOnly = false;
+
+    async function dayLines(date) {
+        if (!ownOnly) {
+            try {
+                return (await request(`/day?date=${encodeURIComponent(date)}`)).lines;
+            } catch (error) {
+                if (error.status !== 403) throw error;
+                ownOnly = true;
+            }
+        }
+        const lines = {};
+        for (const stop of (await request(`/mine?date=${encodeURIComponent(date)}`)).stops) (lines[stop.programs[0].lineId] ||= []).push(stop);
+        return lines;
+    }
 
     async function drawDay(date) {
         const turn = ++dayTurn;
         let lines;
         try {
-            ({ lines } = await request(`/day?date=${encodeURIComponent(date)}`));
+            lines = await dayLines(date);
         } catch (error) {
-            // Who may not see addresses sees the timeline without them. Others are told that the roads are missing.
             if (turn === dayTurn && error.status !== 403) note('Дорога на лінійці не завантажилась. Оновіть сторінку.');
             return;
         }

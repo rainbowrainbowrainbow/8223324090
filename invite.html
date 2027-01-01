@@ -485,7 +485,7 @@ body { padding: 12px; }
             const end = params.get('end');
             const arrival = params.get('arrival') || params.get('guestTime') || params.get('guest_time');
             const program = params.get('program');
-            const room = params.get('room');
+            const room = window.InviteConfig?.guestRoom ? window.InviteConfig.guestRoom(params.get('room')) : params.get('room');
             const eventType = params.get('type');
             const category = params.get('category');
             const hero = document.getElementById('inviteHeroImage');

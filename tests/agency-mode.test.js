@@ -113,6 +113,11 @@ test('the road between two parties of one host', () => {
     assert.deepEqual(missing(trip('12:00', 60, 'А'), trip('14:30', 60, 'Б', { roadMinutes: 90 })), [50], 'the longer road counts');
     assert.deepEqual(missing(trip('12:00', 60, 'вул. Тиха, 3'), trip('13:00', 60, 'Вул Тиха 3 ')), [], 'the same address needs no road');
     assert.deepEqual(missing(trip('12:00', 60, 'А'), trip('13:00', 60, null)), [], 'an unknown address is not checked');
+    const unknownBetween = time => missing(trip('12:00', 60, 'А'), trip('13:00', 30, null), trip(time, 60, 'Б'));
+    assert.deepEqual(unknownBetween('13:30'), [60], 'an unknown address in between does not hide the road from the last known one');
+    assert.deepEqual(unknownBetween('14:30'), []);
+    assert.equal(roadClashes([trip('12:00', 60, 'А'), trip('13:00', 30, null), trip('13:30', 60, 'Б')])[0].from.place, 'а');
+    assert.deepEqual(missing(trip('12:00', 60, 'А'), trip('13:00', 30, null), trip('13:30', 60, 'А')), [], 'back at the same address');
     const [stop] = dayStops([trip('12:00', 60, 'А'), trip('13:30', 30, 'А', { packMinutes: 50 })]);
     assert.deepEqual([stop.leaveAt, stop.arriveAt, stop.readyAt, stop.entries.length], [650, 690, 890, 2]);
 });
@@ -140,4 +145,20 @@ test('the client code of an agency does nothing in a venue', () => {
     assert.equal(visits.value(), null);
     assert.equal(visits.routeHtml(), '');
     assert.equal(visits.missingAddress({ joined: false }), false);
+});
+
+test('an invitation of an agency names no room, no own address and does not ask to come earlier', () => {
+    const load = window => { for (const file of ['js/invite-config.js', 'js/invite-share.js']) vm.runInNewContext(read(file), { window, URLSearchParams }); return window; };
+    const CrmCompany = { brand: 'Свято', guestAddress: 'вул. Вигадана, 1', landmark: 'біля парку', mapUrl: 'https://maps.example/1' };
+    const share = (window, room) => window.InviteShare.buildInviteSharePayload({ date: '2031-06-14', time: '12:00', program: 'Шоу', room }, window.InviteConfig, 'https://crm.example');
+    const agency = load({ CrmCompany, CrmOperatingProfile: { kind: 'agency' } });
+    const sent = JSON.stringify(share(agency, 'У клієнта'));
+    assert.doesNotMatch(decodeURIComponent(sent), /Кімната|У клієнта|У\+клієнта|Вигадана/);
+    assert.match(sent, /Запрошуємо на Шоу/);
+    assert.match(share(agency, 'Зал 1').shortText, /Кімната: Зал 1/, 'a real room of another business stays');
+    assert.doesNotMatch(JSON.stringify(agency.InviteConfig), /Приходьте|приїздом|Вигадана|maps\.example/);
+    for (const tips of Object.values(agency.InviteConfig.visit.tips)) assert.equal(tips.length, 2);
+    const venue = load({ CrmCompany });
+    assert.match(share(venue, 'У клієнта').shortText, /Кімната: У клієнта\. Адреса: вул\. Вигадана, 1\./);
+    assert.match(JSON.stringify(venue.InviteConfig), /Приходьте за 5-10 хвилин/);
 });

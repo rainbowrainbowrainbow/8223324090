@@ -154,6 +154,14 @@ test('a mobile party agency', { skip: !enabled && 'Run through scripts/run-isola
         assert.equal((await create({ time: '14:00', lineId: lev.lineId, visit: visit({ address: 'вул. Інша, 2' }) })).data.code, 'VISIT_ROAD_CONFLICT');
     });
 
+    await t.test('a preliminary party without an address does not hide the road', async () => {
+        await clear();
+        await created({ time: '12:00', visit: visit({ address: 'вул. Перша, 1' }) });
+        await created({ time: '13:00', duration: 30, status: 'preliminary', visit: undefined });
+        const refused = await create({ time: '13:30', visit: visit({ address: 'вул. Друга, 2' }) });
+        assert.deepEqual([refused.status, refused.data.code], [409, 'VISIT_ROAD_CONFLICT'], refused.text);
+    });
+
     await t.test('who sees an address', async () => {
         await clear();
         const booking = await created({ visit: visit({ address: SECRET, contactPhone: '+380000000777', travelFee: 400 }) });
@@ -171,6 +179,7 @@ test('a mobile party agency', { skip: !enabled && 'Run through scripts/run-isola
         const own = await api(sonia, 'GET', `/api/visits/mine?date=${DAY}`);
         assert.equal(own.data.stops[0].visit.address, SECRET);
         assert.ok(!/travelFee|price/.test(own.text));
+        assert.equal(own.data.stops[0].programs[0].lineId, String(sonia.lineId), 'the timeline of the host draws it on the own line');
         for (const person of [lev, ...others]) {
             assert.ok(!(await api(person, 'GET', `/api/visits/mine?date=${DAY}`)).text.includes('Вигадана'), person.role);
         }

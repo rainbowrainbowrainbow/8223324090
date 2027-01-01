@@ -4,7 +4,11 @@
     // The server puts the company card into the page (services/companyPage.js).
     const company = root.CrmCompany || {};
 
-    const visitTips = Object.freeze({
+    // A mobile agency comes to the guests: no room, no own address, nobody has to come earlier. docs/specs/agency-mode.md
+    const agency = root.CrmOperatingProfile?.kind === 'agency';
+    const offsiteRoom = 'у клієнта';
+
+    const venueTips = Object.freeze({
         'holiday-party': Object.freeze([
             Object.freeze({ icon: '⏱', label: 'Коли приходити', value: 'Приходьте за 5-10 хвилин до початку події.' }),
             Object.freeze({ icon: '👟', label: 'Підготовка', value: 'Оберіть зручний одяг для активної програми.' }),
@@ -37,22 +41,31 @@
         ])
     });
 
+    const visitTips = agency
+        ? Object.freeze(Object.fromEntries(Object.entries(venueTips).map(([card, tips]) => [card, Object.freeze(tips.filter(tip => tip.icon !== '⏱'))])))
+        : venueTips;
+
     const config = Object.freeze({
         brandName: 'Event Genix',
         shareTitle: company.brand || 'Event Genix',
         shareFallbackText: 'Запрошуємо на подію!',
+        /** The room as a guest may read it: the service place of an agency is not a room. */
+        guestRoom(room) {
+            const text = String(room || '').trim();
+            return agency && text.toLowerCase() === offsiteRoom ? '' : text;
+        },
         location: Object.freeze({
             title: 'Як нас знайти',
-            rows: Object.freeze([
+            rows: Object.freeze(agency ? [] : [
                 Object.freeze({ icon: '📍', label: 'Адреса', value: company.guestAddress }),
                 Object.freeze({ icon: '🚇', label: 'Орієнтир', value: company.landmark })
             ].filter(row => row.value)),
             mapIcon: '🗺',
             mapLabel: 'Відкрити на карті',
-            mapUrl: company.mapUrl || ''
+            mapUrl: agency ? '' : company.mapUrl || ''
         }),
         visit: Object.freeze({
-            title: 'Перед візитом',
+            title: agency ? 'Перед святом' : 'Перед візитом',
             tips: visitTips
         }),
         contact: Object.freeze({

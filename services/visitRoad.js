@@ -22,25 +22,26 @@ function dayStops(entries) {
             stops.push({ place, start, end, visit: entry.visit, leaving: entry.visit, entries: [entry] });
         }
     }
-    stops.forEach((stop, index) => {
-        const previous = stops[index - 1];
-        // An address that is not known yet has no road to count.
-        if (!stop.place) return;
+    let previous = null;
+    for (const stop of stops) {
+        // An address that is not known yet has no road to count and does not hide the road from the last known one.
+        if (!stop.place) continue;
         stop.setup = stop.visit.setupMinutes;
         stop.pack = stop.leaving.packMinutes;
-        stop.road = previous?.place ? Math.max(previous.leaving.roadMinutes, stop.visit.roadMinutes) : stop.visit.roadMinutes;
+        stop.road = previous ? Math.max(previous.leaving.roadMinutes, stop.visit.roadMinutes) : stop.visit.roadMinutes;
         stop.arriveAt = stop.start - stop.setup;
         stop.leaveAt = stop.arriveAt - stop.road;
         stop.readyAt = stop.end + stop.pack;
-        stop.missing = previous?.place ? Math.max(0, previous.readyAt - stop.leaveAt) : 0;
-    });
+        stop.from = previous;
+        stop.missing = previous && previous.place !== stop.place ? Math.max(0, previous.readyAt - stop.leaveAt) : 0;
+        previous = stop;
+    }
     return stops;
 }
 
-/** Pairs of neighbouring stops between which the host does not make it. */
+/** Pairs of stops with known addresses between which the host does not make it. */
 function roadClashes(entries) {
-    const stops = dayStops(entries);
-    return stops.flatMap((stop, index) => (stop.missing ? [{ from: stops[index - 1], to: stop, missing: stop.missing }] : []));
+    return dayStops(entries).flatMap(stop => (stop.missing ? [{ from: stop.from, to: stop, missing: stop.missing }] : []));
 }
 
 module.exports = { dayStops, roadClashes, sameText, toMinutes };

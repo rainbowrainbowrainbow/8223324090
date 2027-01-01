@@ -20350,7 +20350,7 @@ function buildBookingInviteSharePayloadFallback(data) {
         end: clean(data?.end),
         arrival: bookingInviteFallbackTime(data?.arrival),
         program: clean(data?.program),
-        room: clean(data?.room),
+        room: clean(window.InviteConfig?.guestRoom ? window.InviteConfig.guestRoom(data?.room) : data?.room),
         card: clean(data?.card)
     };
     const params = new URLSearchParams();

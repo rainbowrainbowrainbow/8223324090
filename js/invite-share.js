@@ -75,6 +75,8 @@
             safeData[key] = cleanText(data && data[key]);
         });
 
+        if (config?.guestRoom) safeData.room = config.guestRoom(safeData.room);
+
         const inviteUrl = buildInviteUrl(safeData);
         const fullInviteUrl = buildInviteUrl(
             safeData,

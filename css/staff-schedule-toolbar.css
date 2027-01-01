@@ -1870,6 +1870,31 @@ body.staff-schedule-brush #scheduleMarkerSlot {
 }
 
 body.staff-schedule-brush #scheduleMarkerBar { display: none; }
+/* Share the marker inputs with the phone strip, including their validation and values. */
+body.staff-schedule-brush #scheduleMarkerBar:has([data-marker-custom]:not([hidden])) {
+    display: flex;
+    padding: 0;
+    border: 0;
+    min-inline-size: 0;
+}
+body.staff-schedule-brush #scheduleMarkerBar > :not([data-marker-custom]) { display: none; }
+body.staff-schedule-brush #scheduleMarkerBar [data-marker-custom] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+}
+body.staff-schedule-brush #scheduleMarkerBar [data-marker-custom] label {
+    display: grid;
+    gap: 2px;
+    font-size: 12px;
+}
+body.staff-schedule-brush #scheduleMarkerBar [data-marker-custom] input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    background: var(--surface, #fff);
+    color: var(--gray-900);
+}
 body.staff-schedule-brush #scheduleWrapper { padding-bottom: calc(var(--schedule-brush-h, 120px) + 8px); }
 body.staff-schedule-brush .schedule-marker-status { order: -1; margin: 0; padding: 4px 8px; }
 body.staff-schedule-brush .schedule-marker-status [data-marker-message] { flex-basis: 10rem; font-size: 13px; }

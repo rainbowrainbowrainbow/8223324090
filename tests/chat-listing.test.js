@@ -28,6 +28,7 @@ describe('chat listing rule', () => {
                 const text = flat(sql);
                 queries.push({ text, params });
                 if (text.startsWith('UPDATE chat_channel_members SET pinned_at')) return { rows: [{ pinned_at: params[2] ? '2026-12-18T10:00:00Z' : null }] };
+                if (text.startsWith('UPDATE chat_channels SET')) return { rows: [{ ...ROWS[0], avatar_url: params[0] }] };
                 if (text.includes('AS unread_count')) return { rows: ROWS.map((row) => ({ ...row })) };
                 return { rows: [] };
             }
@@ -59,6 +60,18 @@ describe('chat listing rule', () => {
         assert.equal(await chat.setChannelPinned(2, 5, false), false);
         assert.match(queries[0].text, /WHERE channel_id = \$1 AND user_id = \$2/);
         assert.deepEqual(queries[0].params, [2, 5, true]);
+    });
+
+    it('updates only requested channel fields, returns a photo and never exposes a foreign URL', async () => {
+        const url = 'data:image/webp;base64,YQ==';
+        const photo = await chat.updateChannel(1, { avatarUrl: url });
+        assert.deepEqual(queries[0].params, [url, 1]);
+        assert.match(queries[0].text, /SET avatar_url = \$1, updated_at = NOW\(\) WHERE id = \$2/);
+        assert.equal(photo.avatarUrl, url);
+        assert.equal((await chat.updateChannel(1, { avatarUrl: 'https://example.invalid/' })).avatarUrl, null);
+        assert.equal((await chat.updateChannel(1, { avatarUrl: null })).avatarUrl, null);
+        await chat.updateChannel(1, { name: '#Test' });
+        assert.ok(!queries.at(-1).text.includes('avatar_url'));
     });
 
     it('adds the pin column without touching existing rows', () => {

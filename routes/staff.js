@@ -68,6 +68,7 @@ const {
     loadAssignedStaffProfessionKeys,
     loadPrimaryStaffShiftPreferencesBulk
 } = require('../services/professions');
+const { loadScheduleOvernightEnds } = require('../services/staffScheduleOvernight');
 const { loadActiveShiftTemplatesByProfession } = require('../services/professionShiftTemplates');
 const { hasCurrentParkScheduleMembership } = require('../services/parkStaffScheduleAccess');
 const { loadParkProfessionDepartmentOverrides, applyParkProfessionDepartment } = require('../services/parkProfessionDepartments');
@@ -971,10 +972,13 @@ router.get('/schedule', requireStaffScheduleRead, async (req, res) => {
         } catch (err) {
             log.warn('GET /staff/schedule shift templates unavailable', { error: err.message });
         }
+        const overnightEnds = req.query.include_overnight === 'true'
+            ? await loadScheduleOvernightEnds(pool, from) : null;
         res.json({
             success: true,
             data: rows,
             typicalPlans,
+            ...(overnightEnds && { overnightEnds }),
             shiftTemplates,
             shiftSubstitutions: shiftSubstitutions.rows,
             displayGroups: listStaffDisplayGroups(),

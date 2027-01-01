@@ -8,8 +8,8 @@
  * Registration is owned by the authenticated runtime in js/auth.js.
  */
 
-const CACHE_NAME = 'event-genix-v0.86.75';
-const API_CACHE_NAME = 'event-genix-api-v0.86.75';
+const CACHE_NAME = 'event-genix-v0.86.76';
+const API_CACHE_NAME = 'event-genix-api-v0.86.76';
 
 // Minimal offline shell. Large CRM modules and images use runtime cache only
 // after a client actually requests them.
@@ -1040,26 +1040,271 @@ self.addEventListener('push', (event) => {
     })());
 });
 
+// Clicks can finish out of order while a sleeping window comes to the foreground.
+let latestChatTap = null;
+// Identity and sequence determine precedence. Wall time only bounds delivery.
+const CHAT_TAP_TTL = 15000;
+let lastChatOrder = 0;
+let pendingChatTap = null;
+const chatReceivers = new Map();
+
+// A browser may stop the worker while the chat windows stay open. Keep only
+// their opaque receiver ids and a sequence number in the existing window cache.
+// Never persist a target, notification payload, user or session credential.
+const CHAT_ROUTING_PATH = '/__chat-app/routing';
+let chatRoutingQueue = Promise.resolve();
+let routingLoaded = false;
+const restoredChatClients = new Set();
+
+// Cache contents can lag behind the live document after a worker stop. Ask
+// only that exact document, once per restored binding. An opaque id rotated
+// during this worker's lifetime is never eligible to take over an older tap.
+async function reconcileChatWindow(client, tap, order, expires) {
+    if (!client || !restoredChatClients.has(client.id) || !chatReceivers.has(client.id) ||
+        windowPagePath(client, self.location.origin) !== '/chat' ||
+        typeof MessageChannel !== 'function' || typeof performance === 'undefined' ||
+        !Number.isFinite(performance.timeOrigin)) return;
+    const expected = tap.receivers.get(client.id);
+    if (!expected || expected !== chatReceivers.get(client.id)) return;
+    // Focus wakes a background window. Wait outside the storage queue and
+    // spend only the remaining original lifetime, with no shorter retry timer.
+    const live = await new Promise(resolve => {
+        const { port1, port2 } = new MessageChannel();
+        const finish = value => {
+            tap.check = null;
+            clearTimeout(timer);
+            port1.close();
+            resolve(value);
+        };
+        const timer = setTimeout(() => finish(null), Math.max(0, expires - Date.now()));
+        tap.check = { id: client.id, expected, cancel: () => finish(null) };
+        port1.onmessage = event => finish(event.data);
+        port1.onmessageerror = () => finish(null);
+        try {
+            client.postMessage({ type: 'crm:verify-chat-window', started: performance.timeOrigin }, [port2]);
+        } catch (_) { port2.close(); finish(null); }
+    });
+    if (!live || typeof live.receiver !== 'string' || !/^[0-9a-f-]{36}$/.test(live.receiver) ||
+        !Number.isSafeInteger(live.consumed) || live.consumed < 0 || live.consumed >= order) return;
+    // Compare-and-set after any intervening receipts. The reserved order and
+    // original expiry never change, including when a later tap wins this race.
+    await queueChatRouting(() => {
+        if (tap !== latestChatTap || Date.now() >= expires || !restoredChatClients.has(client.id) ||
+            chatReceivers.get(client.id) !== expected ||
+            [...chatReceivers].some(([id, receiver]) => id !== client.id && receiver === live.receiver)) return;
+        chatReceivers.set(client.id, live.receiver);
+        tap.receivers.set(client.id, live.receiver);
+        restoredChatClients.delete(client.id);
+    }, true);
+}
+
+function queueChatRouting(operation, write) {
+    // Reserve a place synchronously in event order, even on a cold worker.
+    // Do not wait for focus, rendering or an acknowledgment inside this queue.
+    const result = chatRoutingQueue.then(async () => {
+        const cache = await caches.open(CHAT_APP_CACHE_NAME);
+        if (!routingLoaded) {
+            const entry = await cache.match(CHAT_ROUTING_PATH);
+            if (entry) {
+                const state = await entry.json();
+                if (!Number.isSafeInteger(state.order) || state.order < 0 ||
+                    !Array.isArray(state.windows) || state.windows.length > 64 ||
+                    !state.windows.every(pair => Array.isArray(pair) && pair.length === 2 &&
+                        typeof pair[0] === 'string' && typeof pair[1] === 'string' &&
+                        /^[0-9a-f-]{36}$/.test(pair[1]))) throw new Error('Invalid chat window state');
+                lastChatOrder = state.order;
+                for (const [id, receiver] of state.windows) {
+                    chatReceivers.set(id, receiver);
+                    restoredChatClients.add(id);
+                }
+            }
+            routingLoaded = true;
+        }
+        const value = operation();
+        if (write) {
+            const state = { order: lastChatOrder, windows: [...chatReceivers] };
+            await cache.put(CHAT_ROUTING_PATH, new Response(JSON.stringify(state)));
+        }
+        return value;
+    });
+    chatRoutingQueue = result.catch(() => {
+        console.warn('[SW] Chat window state unavailable');
+    });
+    return result;
+}
+
+// Keep one in-flight click alive across a document reload, never write conversation
+// data to a cache. Only the same verified tab can take over an unacknowledged click.
+function finishChatTap() {
+    const pending = pendingChatTap;
+    pendingChatTap = null;
+    if (pending) pending.finish();
+}
+
+function deliverChatTap(client, target, order, receiver, expires) {
+    if (!receiver) return client.postMessage({ type: 'crm:push-open', target });
+    const delivery = { receiver, order, expires };
+    const message = { type: 'crm:push-open', target, delivery };
+    let finish;
+    const handled = new Promise(resolve => { finish = resolve; });
+    const timer = setTimeout(() => {
+        if (pendingChatTap?.message === message) finishChatTap();
+    }, Math.max(0, expires - Date.now()));
+    pendingChatTap = { clientId: client.id, message, finish() { clearTimeout(timer); finish(); } };
+    try { client.postMessage(message); }
+    catch (err) { finishChatTap(); throw err; }
+    return handled;
+}
+
+function receiveChatReceipt(client, data) {
+    if (!client?.id || windowPagePath(client, self.location.origin) !== '/chat') return;
+    const { receiver, order, type } = data;
+    if (typeof receiver !== 'string' || !/^[0-9a-f-]{36}$/.test(receiver)) return;
+    const pending = pendingChatTap;
+    const check = latestChatTap?.check;
+    if (type === 'crm:chat-push-ready') {
+        if (check && (check.id === client.id || check.expected === receiver)) check.cancel();
+        restoredChatClients.delete(client.id);
+        // Only the first verified enrollment of this document can fill a gap
+        // in the click snapshot. Freeze it before focus returns, even if a
+        // subsequent manual choice or session change rotates the receiver.
+        const reserved = latestChatTap?.receivers;
+        // This per-click snapshot is transient. Never evict a reservation to
+        // make room for a newly opened window when the durable cache is full.
+        if (reserved && !reserved.has(client.id)) {
+            reserved.set(client.id, data.initial === true && !chatReceivers.has(client.id) ? receiver : null);
+        }
+        // A manual choice rotates the tab receiver even if the click has not
+        // reached the page. Never retarget an outstanding click to that new id.
+        if (pending?.clientId === client.id && pending.message.delivery.receiver !== receiver) finishChatTap();
+        if (Number.isSafeInteger(data.consumed) && data.consumed > lastChatOrder && data.consumed < Number.MAX_SAFE_INTEGER) {
+            lastChatOrder = data.consumed;
+        }
+        const previous = [...chatReceivers].find(([, value]) => value === receiver);
+        if (previous) chatReceivers.delete(previous[0]);
+        chatReceivers.set(client.id, receiver);
+        if (chatReceivers.size > 64) chatReceivers.delete(chatReceivers.keys().next().value);
+        if (!pending || pending.clientId === client.id || pending.message.delivery.receiver !== receiver) return;
+        if (pending.message.delivery.expires <= Date.now()) return finishChatTap();
+        pending.clientId = client.id;
+        client.postMessage(pending.message);
+        return;
+    }
+    if (chatReceivers.get(client.id) !== receiver) return;
+    if (type === 'crm:chat-push-leave') {
+        if (check?.id === client.id) check.cancel();
+        restoredChatClients.delete(client.id);
+        chatReceivers.delete(client.id);
+    }
+    if (!pending || pending.clientId !== client.id || pending.message.delivery.receiver !== receiver) return;
+    if (type === 'crm:chat-push-leave' || (order === pending.message.delivery.order &&
+        (type === 'crm:chat-push-cancel' || (type === 'crm:chat-push-opened' &&
+        data.channelId === pending.message.target.channelId)))) finishChatTap();
+}
+
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
 
     const target = pushClickTarget(event.notification.data);
-    event.waitUntil((async () => {
+    const chatTap = target.kind === 'chat' && target.channelId !== null;
+    const expires = Date.now() + CHAT_TAP_TTL;
+    const tap = chatTap ? { receivers: null } : null;
+    const reservation = chatTap && queueChatRouting(() => {
+        if (lastChatOrder >= Number.MAX_SAFE_INTEGER) throw new Error('Chat order exhausted');
+        tap.receivers = new Map(chatReceivers);
+        return ++lastChatOrder;
+    }, true);
+    let order;
+    if (chatTap) {
+        finishChatTap();
+        latestChatTap?.check?.cancel();
+        latestChatTap = tap;
+    }
+    const superseded = () => chatTap && (latestChatTap !== tap || Date.now() >= expires);
+    // A WindowClient returned by an earlier enumeration can already be
+    // gone when focus resolves. Never post to a retired document or treat
+    // that as permission to open an unscoped copy of its target.
+    async function stillOpen(client) {
+        if (!chatTap) return true;
+        if (self.clients.get) return Boolean(await self.clients.get(client.id));
+        const live = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        return live.some(c => c.id === client.id);
+    }
+    // If focus outlives the document, only its registered successor can take over.
+    // A manual choice or a new session has a different id, even on the same tab.
+    async function handoff(receiver) {
+        if (!receiver || superseded()) return;
         const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const next = windows.find(client => chatReceivers.get(client.id) === receiver);
+        if (!next || superseded()) return;
+        try { await next.focus(); } catch (_) { return; }
+        if (!await stillOpen(next)) return;
+        await chatRoutingQueue;
+        if (superseded() || chatReceivers.get(next.id) !== receiver) return;
+        return deliverChatTap(next, target, order, receiver, expires);
+    }
+    // Capture the destination document in the click turn, before waiting for
+    // routing storage. A later document may announce an initial receiver of
+    // its own, but it must never become the origin of this click.
+    const destination = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async clients => {
+        const windows = [...clients];
         const chatApp = await readChatAppState(windows);
         const plan = planPushClick({ target, windows, chatApp, origin: self.location.origin });
+        return { ...plan, installed: chatApp.installed };
+    });
+    event.waitUntil((async () => {
+        let plan;
+        if (chatTap) {
+            // Do not hold the serial queue across focus or an acknowledgment.
+            try { [order, plan] = await Promise.all([reservation, destination]); } catch (_) { return; }
+            if (superseded()) return;
+        } else {
+            plan = await destination;
+        }
         if (plan.client) {
+            const receiver = () => tap?.receivers.get(plan.client.id);
+            const replaced = () => chatTap && receiver() !== chatReceivers.get(plan.client.id);
+            if (chatTap) {
+                // Include rotations and leaves queued while the reservation was
+                // being written. A reload may inherit only that same receiver.
+                const live = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+                await chatRoutingQueue;
+                if (superseded()) return;
+                if (replaced() || !live.some(c => c.id === plan.client.id)) return handoff(receiver());
+            }
             try {
                 // Focus first: a window that cannot come forward must not switch conversation unseen.
                 await plan.client.focus();
+                if (!await stillOpen(plan.client)) return handoff(receiver());
+                if (chatTap) await chatRoutingQueue;
+                if (superseded()) return;
+                if (replaced()) return handoff(receiver());
+                if (chatTap && restoredChatClients.has(plan.client.id)) {
+                    try { await reconcileChatWindow(plan.client, tap, order, expires); }
+                    catch (_) { return; }
+                    if (superseded()) return;
+                    const live = await stillOpen(plan.client);
+                    await chatRoutingQueue;
+                    if (superseded()) return;
+                    if (!live || replaced()) return handoff(receiver());
+                }
+                if (chatTap) return deliverChatTap(plan.client, target, order, receiver(), expires);
                 plan.client.postMessage({ type: 'crm:push-open', target });
                 return undefined;
             } catch (e) {
-                return self.clients.openWindow(pushOpenUrl(target, chatApp.installed));
+                if (chatTap) await chatRoutingQueue;
+                if (superseded()) return;
+                if (replaced()) return handoff(receiver());
+                if (!await stillOpen(plan.client)) return handoff(receiver());
+                if (superseded()) return;
+                if (replaced()) return handoff(receiver());
+                return self.clients.openWindow(pushOpenUrl(target, plan.installed));
             }
         }
         return self.clients.openWindow(plan.url);
-    })());
+    })().finally(() => {
+        if (latestChatTap === tap) latestChatTap = null;
+    }));
 });
 
 // ==========================================
@@ -1075,8 +1320,25 @@ self.addEventListener('message', (event) => {
         event.waitUntil(rememberChatAppWindow(event.source.id).catch(() => {}));
     }
 
+    if (typeof event.data?.type === 'string' && event.data.type.startsWith('crm:chat-push-')) {
+        const { source, data } = event;
+        const changesWindow = data.type === 'crm:chat-push-ready' || data.type === 'crm:chat-push-leave';
+        event.waitUntil(queueChatRouting(() => receiveChatReceipt(source, data), changesWindow));
+    }
+
     if (event.data && event.data.type === 'CLEAR_PRIVATE_CACHES') {
-        const clearPromise = clearPrivateCaches();
+        latestChatTap?.check?.cancel();
+        latestChatTap = null;
+        finishChatTap();
+        const clearRouting = chatRoutingQueue.then(async () => {
+            chatReceivers.clear();
+            restoredChatClients.clear();
+            routingLoaded = true;
+            const cache = await caches.open(CHAT_APP_CACHE_NAME);
+            await cache.delete(CHAT_ROUTING_PATH);
+        });
+        chatRoutingQueue = clearRouting.catch(() => console.warn('[SW] Chat window cleanup failed'));
+        const clearPromise = Promise.all([clearRouting, clearPrivateCaches()]);
         if (event.waitUntil) event.waitUntil(clearPromise);
     }
 

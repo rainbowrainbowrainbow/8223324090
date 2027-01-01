@@ -230,6 +230,46 @@ describe('Escape and Back', () => {
 });
 
 describe('status', () => {
+    it('recovers a missed clear and own change after reconnect without writing anything', async () => {
+        const chat = await loadChat();
+        chat.route('GET', /\/chat\/users$/, () => [200, [
+            { id: ME, chatStatus: 'На святі' }, { id: OTHER, chatStatus: null }
+        ]]);
+        chat.requests.length = 0;
+        chat.window.dispatchEvent(new chat.window.CustomEvent('wsStatusChange', { detail: { connected: true } }));
+        await wait();
+        assert.equal(chat.$('#chatHeaderStatus').textContent, '');
+        assert.equal(chat.$('#chatMyStatus').textContent, 'На святі');
+        assert.equal(chat.requests.filter(r => r.url.endsWith('/users')).length, 1);
+        assert.ok(!chat.requests.some(r => r.url.endsWith('/status')));
+    });
+
+    it('keeps a newer event and a local save over a delayed snapshot', async () => {
+        const chat = await loadChat();
+        let finish;
+        chat.route('GET', /\/chat\/users$/, () => new Promise(resolve => { finish = resolve; }));
+        chat.window.dispatchEvent(new chat.window.Event('online'));
+        await wait();
+        chat.event('user:status', { userId: OTHER, status: 'На дзвінку' });
+        await chat.window._setUserStatus('', 'На святі');
+        finish([200, USERS]);
+        await wait();
+        assert.equal(chat.$('#chatHeaderStatus').textContent, 'На дзвінку');
+        assert.equal(chat.$('#chatMyStatus').textContent, 'На святі');
+    });
+
+    it('keeps the current status on a failed read and accepts the next snapshot', async () => {
+        const chat = await loadChat();
+        chat.route('GET', /\/chat\/users$/, () => [503, {}]);
+        chat.window.dispatchEvent(new chat.window.Event('online'));
+        await wait();
+        assert.equal(chat.$('#chatHeaderStatus').textContent, 'Перерва');
+        chat.route('GET', /\/chat\/users$/, () => [200, [{ id: OTHER, chatStatus: 'На святі' }]]);
+        chat.window.dispatchEvent(new chat.window.Event('online'));
+        await wait();
+        assert.equal(chat.$('#chatHeaderStatus').textContent, 'На святі');
+    });
+
     it('is chosen from the own avatar and told to screen readers', async () => {
         const chat = await loadChat();
         const button = chat.$('#chatStatusBtn');

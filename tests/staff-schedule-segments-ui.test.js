@@ -430,3 +430,18 @@ test('typing a time keeps the form still and only follows Save (staff-time-field
     assert.match(page, /event\.target\.hasAttribute\('data-plan-time'\)\) \{[\s\S]{0,400}updateSchedulePlanSaveButton\(scope, false, false\);\s*return;/);
     assert.match(css, /label:has\(\[data-start-date\], \[data-end-date\]\)[\s\S]{0,120}white-space: nowrap/);
 });
+
+test('only the custom marker accepts bare hours and preserves valid minutes', () => {
+    const scope = {};
+    vm.runInNewContext(page.slice(page.indexOf('function scheduleTimeToMinutes('),
+        page.indexOf('function schedulePlanDefaultDate(')), scope);
+    const parse = (value, marker = true) => scope.normalizeSchedulePlanTimeInput({
+        value, hasAttribute: key => key === 'data-plan-time',
+        matches: selector => marker && selector === '[data-marker-start], [data-marker-end]'
+    });
+    for (const [raw, time] of [['16','16:00'], [' 20 ','20:00'], ['0','00:00'], ['9','09:00'],
+        ['915','09:15'], ['16:48','16:48'], ['2359','23:59']]) assert.equal(parse(raw), time);
+    for (const invalid of ['', '24', '25:00', '-1', '1:90', '16000', '12:', '16–20']) assert.equal(parse(invalid), '');
+    assert.equal(parse('16', false), '');
+    assert.equal(parse('1637', false), '16:37');
+});

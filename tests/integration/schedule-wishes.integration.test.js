@@ -197,4 +197,88 @@ test('wishes for the schedule', { skip: !enabled }, async t => {
         assert.deepEqual(await cardsOf(animator, '2031-06-16'), []);
         assert.equal((await answer(second, cards[second.id], [])).status, 200, 'an old question still takes the answer');
     });
+
+    await t.test('B-R3 boundary projection', async t => {
+        // The application reads through another pool. Publish only these synthetic
+        // rows, after the wishes cases, and remove their parent cards in finally.
+        const { loadScheduleOvernightEnds } = require('../../services/staffScheduleOvernight');
+        const ids = [20990001, 20990002, 20990003, 20990004, 20990005, 20990006];
+        const [segment, legacy, midnight, outside, hidden, noSegment] = ids;
+        const from = '2099-01-01';
+        const through = '2099-01-15';
+        const url = `/api/staff/schedule?from=${from}&to=${through}`;
+        const withCarry = url + '&include_overnight=true';
+        const version = (await db.query('SHOW server_version')).rows[0].server_version;
+        t.diagnostic('PostgreSQL ' + version);
+        assert.match(version, /^16\./);
+        const client = await db.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query(`INSERT INTO staff (id, name, department, position, role_type, show_in_schedule)
+                SELECT id, 'QA_BR3_BOUNDARY_' || id, 'cafe', 'QA', 'waiter', id <> $2
+                FROM unnest($1::int[]) AS fixture(id)`, [ids, hidden]);
+            await client.query(`INSERT INTO staff_schedule (staff_id, date, status, shift_start, shift_end, note)
+                SELECT id, '2098-12-31', 'working', '22:00', CASE WHEN id = $2 THEN '00:00' ELSE '06:00' END,
+                       'BR3_PREVIOUS_ONLY' FROM unnest($1::int[]) AS fixture(id)`, [ids, midnight]);
+            for (const [id, end] of [[segment, '06:00'], [midnight, '00:00'], [noSegment, '06:00']]) {
+                const { rows: [shift] } = await client.query(`INSERT INTO hr_shifts
+                    (staff_id, shift_date, profession_key, planned_start, planned_end, notes)
+                    VALUES ($1, '2098-12-31', 'waiter', '22:00', $2, 'BR3_PREVIOUS_ONLY') RETURNING id`, [id, end]);
+                if (id === noSegment) continue;
+                await client.query(`INSERT INTO hr_shift_segments
+                    (hr_shift_id, profession_key, planned_start, planned_end, start_day_offset, end_day_offset, notes)
+                    VALUES ($1, 'waiter', '22:00', $2, 0, 1, 'BR3_PREVIOUS_ONLY')`, [shift.id, end]);
+            }
+            // Only the typical plan identifies the segmented shift. Only an in-range
+            // row identifies the legacy shift, which has no HR parent or segment.
+            await client.query(`INSERT INTO staff_shift_preferences (staff_id, profession_key, day_type, start_time, end_time)
+                VALUES ($1, 'waiter', 'weekday', '11:00', '17:30')`, [segment]);
+            await client.query(`INSERT INTO staff_schedule (staff_id, date, status)
+                VALUES ($1, '2099-01-02', 'dayoff'), ($2, '2099-01-02', 'dayoff'),
+                       ($3, '2099-01-02', 'dayoff'), ($4, '2099-01-02', 'dayoff')`, [legacy, midnight, hidden, noSegment]);
+            await client.query('COMMIT');
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+
+        try {
+            const raw = await loadScheduleOvernightEnds(db, from);
+            assert.deepEqual(raw, { [segment]: '06:00', [legacy]: '06:00', [outside]: '06:00', [noSegment]: '06:00' });
+            const plain = await api(root, 'GET', url);
+            assert.equal(plain.status, 200);
+            assert.equal(Object.hasOwn(plain.data, 'overnightEnds'), false);
+            const response = await api(root, 'GET', withCarry);
+            assert.equal(response.status, 200);
+            const body = response.data;
+            assert.equal(body.success, true);
+            assert.deepEqual(Object.keys(body).sort(), [...Object.keys(plain.data), 'overnightEnds'].sort());
+            assert.deepEqual(body.scheduleAccess, plain.data.scheduleAccess);
+            assert.equal(body.scheduleAccess.businessContext, 'event_genix');
+            assert.equal(body.scheduleAccess.owner, 'park');
+            assert.equal(body.scheduleAccess.source, 'park_staff_schedule_ownership');
+            assert.deepEqual(body.data, plain.data.data);
+            assert.deepEqual(body.typicalPlans, plain.data.typicalPlans);
+            assert.ok(body.data.every(row => row.date >= from && row.date <= through));
+            assert.deepEqual(body.data.map(row => row.staff_id).sort((a, b) => a - b), [legacy, midnight, noSegment]);
+            assert.deepEqual(body.typicalPlans[segment].weekday, { startTime: '11:00', endTime: '17:30' });
+            for (const id of [legacy, outside, hidden, noSegment]) assert.equal(Object.hasOwn(body.typicalPlans, id), false);
+            assert.deepEqual(body.overnightEnds, { [segment]: '06:00', [legacy]: '06:00', [noSegment]: '06:00' });
+            assert.doesNotMatch(JSON.stringify(body), /BR3_PREVIOUS_ONLY|2098-12-31|20990004|20990005/);
+            for (const [actor, context] of [[foreigner, 'event_genix'], [root, 'dar']]) {
+                const denied = await api(actor, 'GET', withCarry, undefined, context);
+                assert.equal(denied.status, 403);
+                assert.equal(denied.data?.overnightEnds, undefined);
+                assert.doesNotMatch(JSON.stringify(denied.data), /2099000[1-6]|BR3_PREVIOUS_ONLY/);
+            }
+            t.diagnostic('GET 200, segment and both legacy formats 06:00, midnight and unknown IDs omitted, 403/403');
+        } finally {
+            // The four dependent tables use ON DELETE CASCADE.
+            const removed = await db.query(`DELETE FROM staff WHERE id = ANY($1::int[])
+                AND name = 'QA_BR3_BOUNDARY_' || id`, [ids]);
+            assert.equal(removed.rowCount, ids.length);
+        }
+    });
 });

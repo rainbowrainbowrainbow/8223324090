@@ -118,6 +118,17 @@ describe('chat list order and pinning', () => {
         assert.equal(chat.row(2).querySelector('.chat-channel-pin').getAttribute('aria-pressed'), 'true');
     });
 
+    it('shows a stored channel photo only for a shared chat and restores initials on removal', async () => {
+        const chat = await loadChat();
+        const avatarUrl = 'data:image/webp;base64,YQ==';
+        await chat.list([channel(1, { avatarUrl }), channel(2, { avatarUrl, isDm: true }), channel(3, { avatarUrl: 'https://example.invalid/' })]);
+        assert.equal(chat.row(1).querySelector('.chat-channel-photo').src, avatarUrl);
+        assert.ok(!chat.row(2).querySelector('.chat-channel-photo'));
+        assert.ok(!chat.row(3).querySelector('.chat-channel-photo'));
+        await chat.list([channel(1, { avatarUrl: null })]);
+        assert.equal(chat.row(1).querySelector('.chat-channel-icon').textContent.trim(), 'К');
+    });
+
     it('a failed pin leaves the order as it was and says so', async () => {
         const chat = await loadChat();
         await chat.list([channel(1, { lastMessageAt: at(5) }), channel(2, { lastMessageAt: at(1) })]);

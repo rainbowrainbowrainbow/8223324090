@@ -7114,8 +7114,19 @@ body.dark-mode #scheduleWrapper .schedule-table tbody tr.is-schedule-focus td.to
 .schedule-quick-template small { color: var(--gray-600); font-size: .8125rem; }
 .schedule-quick-template.is-dayoff { border-style: dashed; }
 .schedule-quick-off { position: relative; display: grid; }
-.schedule-quick-off > .schedule-quick-template { padding-inline-end: 2.25rem; }
-.schedule-quick-off-type { position: absolute; inset-block-start: .25rem; inset-inline-end: .25rem; inline-size: 2rem; min-block-size: 44px; opacity: .001; cursor: pointer; }
+.schedule-quick-off > .schedule-quick-template { padding-inline-end: 48px; }
+/* Keep the native type picker over the arrow only, even with full-width form controls. */
+#scheduleFreelanceStaffDialog .schedule-quick-off > select.schedule-quick-off-type {
+    position: absolute;
+    inset-block-start: .25rem;
+    inset-inline-end: 0;
+    inline-size: 44px;
+    max-inline-size: 44px;
+    block-size: 44px;
+    box-sizing: border-box;
+    opacity: .001;
+    cursor: pointer;
+}
 .schedule-quick-off::after { content: "\25BE"; position: absolute; inset-block-start: .6rem; inset-inline-end: .75rem; color: var(--gray-600); pointer-events: none; }
 .schedule-quick-off:has(.schedule-quick-off-type:focus-visible)::after { color: var(--primary); outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
 .schedule-quick-template.is-typical { border-color: var(--primary); }

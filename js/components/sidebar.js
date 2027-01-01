@@ -1580,6 +1580,10 @@ const Sidebar = (() => {
         foot.setAttribute('aria-label', dark ? 'Увімкнути світлу тему' : 'Увімкнути темну тему');
     }
 
+    // The chat app detaches the whole sidebar when it returns to its own header.
+    // The existing button keeps its auth binding as it moves between the two.
+    let moveSignOut = null;
+
     function _ensureProfileMenu() {
         let menu = document.getElementById('sidebarProfileMenu');
         if (menu) return menu;
@@ -1599,12 +1603,30 @@ const Sidebar = (() => {
             logout = document.createElement('button');
             logout.id = 'logoutBtn';
         }
-        logout.type = 'button';
-        logout.className = 'sbn-menu-item';
-        logout.removeAttribute('style');
-        logout.setAttribute('role', 'menuitem');
-        logout.innerHTML = `${_glyph('exit')}<span>Вийти</span>`;
-        menu.append(logout);
+        const placeInMenu = () => {
+            logout.type = 'button';
+            logout.className = 'sbn-menu-item';
+            logout.removeAttribute('style');
+            logout.setAttribute('role', 'menuitem');
+            logout.innerHTML = `${_glyph('exit')}<span>Вийти</span>`;
+            menu.append(logout);
+        };
+        if (globalThis.CrmChatApp?.active && logout.closest('.header')) {
+            const anchor = document.createComment('chat header sign-out');
+            logout.before(anchor);
+            const children = [...logout.childNodes];
+            const attributes = ['class', 'role', 'style', 'type'].map(name => [name, logout.getAttribute(name)]);
+            moveSignOut = (enabled) => {
+                if (enabled) return placeInMenu();
+                for (const [name, value] of attributes) {
+                    if (value === null) logout.removeAttribute(name);
+                    else logout.setAttribute(name, value);
+                }
+                logout.replaceChildren(...children);
+                anchor.after(logout);
+            };
+        }
+        placeInMenu();
         if (typeof bindLogoutButton === 'function') bindLogoutButton();
         menu.addEventListener('click', event => {
             const key = event.target.closest('[data-sidebar-menu]')?.dataset.sidebarMenu;
@@ -4789,6 +4811,7 @@ const Sidebar = (() => {
         },
         refreshTaskMiniWidget: _refreshTaskMiniWidget,
         initUserCard,
+        setProfileMenuActive(enabled) { moveSignOut?.(enabled); },
         pendingBusinessProfile: () => _state.businessProfileHydrationPromise,
         markShellReady: _markShellReady,
         clearShellReady: _clearShellReady,

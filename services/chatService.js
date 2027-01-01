@@ -128,6 +128,8 @@ function mapChannelRow(row) {
         slug: row.slug,
         name: row.name,
         description: row.description,
+        avatarUrl: !row.is_dm && typeof row.avatar_url === 'string' && row.avatar_url.length <= 22000 &&
+            /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(row.avatar_url) ? row.avatar_url : null,
         type: row.type || null,
         linkedEntityType: row.linked_entity_type || null,
         linkedEntityId: row.linked_entity_id || null,
@@ -1456,12 +1458,13 @@ async function getUserProfile(userId) {
 /**
  * Update channel name/description.
  */
-async function updateChannel(channelId, { name, description, taskOutcomesEnabled }) {
+async function updateChannel(channelId, { name, description, avatarUrl, taskOutcomesEnabled }) {
     const fields = [];
     const params = [];
     let idx = 1;
     if (name !== undefined) { fields.push(`name = $${idx++}`); params.push(name); }
     if (description !== undefined) { fields.push(`description = $${idx++}`); params.push(description); }
+    if (avatarUrl !== undefined) { fields.push(`avatar_url = $${idx++}`); params.push(avatarUrl); }
     if (taskOutcomesEnabled !== undefined) { fields.push(`task_outcomes_enabled = $${idx++}`); params.push(taskOutcomesEnabled); }
     if (fields.length === 0) return null;
     fields.push(`updated_at = NOW()`);

@@ -133,7 +133,44 @@ async function run() {
         await panel(page).waitFor({ state: 'hidden' });
     }
 
+    async function copyOfClosedMenu(page, role) {
+        const booking = await make.kitchenAlone();
+        const { menuPositions } = ok(await app.api(manager, 'GET', `/api/bookings/detail/${booking.id}`, undefined, CONTEXT)).booking.extraData.bookingPackage;
+        ok(await app.api(app.root, 'POST', `/api/bookings/${booking.id}/menu-workflow/finalize`, { actualMenuPositions: menuPositions,
+            allowBelowMinimumException: true, exceptionReason: 'Домовились із клієнтом' }, CONTEXT));
+        const workflow = async id => (await db.query("SELECT extra_data->'bookingPackage'->'menuWorkflow' AS saved FROM bookings WHERE id = $1", [id])).rows[0].saved;
+        assert.equal((await workflow(booking.id)).status, 'finalized');
+        const before = await sums(booking.id);
+        await openCard(page, booking);
+        await more(page, 'Повторити');
+        await panel(page).getByText('Повторити бронювання').first().waitFor();
+        await page.getByText('Форму заповнено').first().waitFor();
+        // The same room on the same day would join the banquet of the source.
+        const room = page.locator('#roomSelect');
+        const source = await room.inputValue();
+        await room.selectOption((await room.locator('option').evaluateAll(all => all.map(option => option.value))).find(name => name.startsWith('Зала') && name !== source));
+        // The client and the children came with the room, so another room asks for them again.
+        await page.locator('#customerSearch').fill(customer.name);
+        await page.press(page.locator('#customerSearchResults .customer-search-item', { hasText: customer.name }));
+        await type(page, '#banquetGuests', '20');
+        const summary = page.locator('#bookingPackageSummary');
+        await summary.getByText('Квитки', { exact: true }).waitFor();
+        await page.shot(`copy-of-closed-menu-${role}`, summary);
+        const shown = role === 'manager' && Number((await summary.innerText()).match(/(?:Разом|Попередня сума)\s+([\d\s]+)₴/)[1].replace(/\s/g, ''));
+        await save(page);
+        const { rows } = await db.query('SELECT id FROM bookings WHERE date = $1 AND id <> $2', [booking.date, booking.id]);
+        assert.equal(rows.length, 1);
+        assert.deepEqual((await sums(rows[0].id)).dishes, before.dishes);
+        const copied = await workflow(rows[0].id);
+        assert.deepEqual([copied.mode, copied.status, 'creatorException' in copied], ['actual', 'awaiting_actual', false]);
+        const after = await sums(rows[0].id);
+        assert.deepEqual([before.price - before.entry, after.price - after.entry], [1380, copied.minimumSnapshot.minimumAmount]);
+        if (shown) assert.equal(shown, after.price, 'the form shows the sum that is saved');
+        assert.deepEqual([await sums(booking.id), (await workflow(booking.id)).status], [before, 'finalized']);
+    }
+
     const steps = {
+        'a copy of a party whose menu is closed': copyOfClosedMenu,
         async 'a comment in a kitchen'(page, role) {
             const booking = await make.kitchen();
             const before = await sums(booking.id);
@@ -218,6 +255,7 @@ async function run() {
         }
     };
     const managerSteps = {
+        'a manager copies a party whose menu is closed': copyOfClosedMenu,
         async 'a manager still changes the price of a rented room'(page) {
             const booking = await make.rental();
             await openForm(page, booking);

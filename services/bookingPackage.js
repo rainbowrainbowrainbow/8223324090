@@ -566,23 +566,22 @@ function savedEntry(charge, { previousBooking, sourceBooking, primaryBooking } =
 // How the menu is counted, its minimum and the creator's leave to go below it are read from the saved booking. A request only
 // chooses the mode. The minimum changes with the kind of place, when this save moves the party. The leave was given for a sum
 // of the menu: a cheaper menu needs it again, so the menu is open once more. The form counts the same in js/booking.js.
-function savedMenuWorkflow(booking, positionsSubtotal, { previousBooking, sourceBooking, primaryBooking } = {}) {
-    for (const row of [previousBooking, sourceBooking, primaryBooking]) {
-        const extra = extraDataObjectOf(row || {});
-        const saved = extra.bookingPackage || extra.booking_package || {};
-        const workflow = saved.menuWorkflow || saved.menu_workflow;
-        if (!workflow?.mode) continue;
-        const { creatorException, minimumSnapshot, ...kept } = workflow;
-        const allowed = creatorException?.positionsSubtotal ?? saved.positionsSubtotal ?? saved.positions_subtotal;
-        const reopen = Boolean(creatorException) && positionsSubtotal < toMoney(allowed);
-        if (creatorException && !reopen) kept.creatorException = creatorException;
-        const place = menuMinimumPlace(booking);
-        if (minimumSnapshot && (!place || [menuMinimumPlace(row), minimumSnapshot.placeType || place].includes(place))) {
-            kept.minimumSnapshot = minimumSnapshot;
-        }
-        return { previousWorkflow: kept, reopen };
+function savedMenuWorkflow(booking, positionsSubtotal, { previousBooking } = {}) {
+    // A new booking, also a copy of a party whose menu is closed, has an open menu of its own.
+    if (!previousBooking) return { reopen: true };
+    const extra = extraDataObjectOf(previousBooking);
+    const saved = extra.bookingPackage || extra.booking_package || {};
+    const workflow = saved.menuWorkflow || saved.menu_workflow;
+    if (!workflow?.mode) return {};
+    const { creatorException, minimumSnapshot, ...kept } = workflow;
+    const allowed = creatorException?.positionsSubtotal ?? saved.positionsSubtotal ?? saved.positions_subtotal;
+    const reopen = Boolean(creatorException) && positionsSubtotal < toMoney(allowed);
+    if (creatorException && !reopen) kept.creatorException = creatorException;
+    const place = menuMinimumPlace(booking);
+    if (minimumSnapshot && (!place || [menuMinimumPlace(previousBooking), minimumSnapshot.placeType || place].includes(place))) {
+        kept.minimumSnapshot = minimumSnapshot;
     }
-    return {};
+    return { previousWorkflow: kept, reopen };
 }
 
 function requestedEntryCharge(booking) {

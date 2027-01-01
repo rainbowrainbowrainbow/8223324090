@@ -378,6 +378,33 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
         }
     });
 
+    await t.test('a copy of a party whose menu is closed has an open menu with its minimum', async () => {
+        const source = await actual();
+        const { rows: [{ role }] } = await db.query('SELECT role FROM users WHERE id = $1', [manager.user.id]);
+        await db.query("UPDATE users SET role = 'creator' WHERE id = $1", [manager.user.id]);
+        const { menuPositions } = (await detail(source)).extraData.bookingPackage;
+        const closed = await as(manager, 'POST', `/api/bookings/${source}/menu-workflow/finalize`, { actualMenuPositions: menuPositions,
+            allowBelowMinimumException: true, exceptionReason: 'Домовились із клієнтом' });
+        await db.query('UPDATE users SET role = $2 WHERE id = $1', [manager.user.id, role]);
+        ok(closed);
+        const workflowOf = async id => (await one('SELECT extra_data FROM bookings WHERE id = $1', [id])).extra_data.bookingPackage;
+        const before = await workflowOf(source);
+        assert.equal(before.menuWorkflow.status, 'finalized');
+        assert.ok(before.menuWorkflow.creatorException);
+        for (const actor of [manager, reception]) {
+            const { id, updatedAt, updatedAtVersion, ...booking } = await (actor === manager ? detail(source) : read(source));
+            const { date, room } = await freshDay();
+            const copied = ok(await as(actor, 'POST', '/api/bookings', { ...booking, date, room: room.name, roomResourceId: room.id, sumsFromBookingId: source })).booking.id;
+            const { menuWorkflow, menuChargedSubtotal, positionsSubtotal } = await workflowOf(copied);
+            assert.deepEqual([menuWorkflow.mode, menuWorkflow.status, menuWorkflow.creatorException, menuWorkflow.finalizedAt].map(value => value || null),
+                ['actual', 'awaiting_actual', null, null]);
+            assert.equal(positionsSubtotal, before.positionsSubtotal);
+            assert.equal(menuChargedSubtotal, menuWorkflow.minimumSnapshot.minimumAmount);
+            assert.ok(menuChargedSubtotal > positionsSubtotal);
+        }
+        assert.deepEqual(await workflowOf(source), before, 'the party that was copied stays as it was');
+    });
+
     await t.test('a person who sees the sums still agrees a price of a dish by hand', async () => {
         const id = await kitchen();
         const booking = await detail(id);

@@ -6718,6 +6718,12 @@ function hydrateBookingMenuWorkflowFromPackage(booking = {}) {
     return workflow;
 }
 
+// A copy of a party whose menu is closed has an open menu of its own, with the minimum of today and no leave to go below it.
+function openBookingMenuWorkflowForCopy() {
+    const mode = BookingPackageState.menuWorkflow?.mode;
+    if (mode) BookingPackageState.menuWorkflow = { schemaVersion: 1, mode, ...(mode === 'actual' ? { status: 'awaiting_actual' } : {}) };
+}
+
 function collectBookingMenuWorkflowForSubmit(formData = {}) {
     if (!formData.kitchenEnabled) return null;
     const mode = bookingMenuWorkflowCurrentMode();
@@ -20018,6 +20024,7 @@ async function duplicateBooking(bookingId) {
 
     await hydrateBookingCustomerSelection(booking, { renderSummary: false });
     hydrateBookingPackageWorkspace(booking);
+    openBookingMenuWorkflowForCopy();
 
     const statusRadio = document.querySelector(`input[name="bookingStatus"][value="${booking.status || 'confirmed'}"]`);
     if (statusRadio) statusRadio.checked = true;

@@ -47,7 +47,7 @@ function createGraduationOpsOutboxQuery() {
                     rows: [{
                         id: params[0],
                         business_context: businessContext,
-                        status: 'draft',
+                        status: 'approved',
                         selected_services: [{ name: 'Diploma ceremony' }],
                         package_id: null,
                         child_pack_id: null,

@@ -14,6 +14,7 @@ const { createLogger } = require('../utils/logger');
 const { logAdminAction, logAdminActionStrict } = require('../services/adminAudit');
 const { requireAction } = require('../middleware/auth');
 const { loadBackupCatalog } = require('../services/backupCatalog');
+const { requireTelegramWork } = require('../services/telegramWork');
 const { isValidRecoveryPassphrase } = require('../services/backupArtifact');
 const {
     assertRestoreConfirmation,
@@ -179,7 +180,7 @@ async function runRestoreRequest(req, res, artifact) {
     }
 }
 
-router.post('/create', requireDataExport, requireRevenueView, async (req, res) => {
+router.post('/create', requireDataExport, requireRevenueView, requireTelegramWork, async (req, res) => {
     try {
         const result = await sendBackupToTelegram({
             passphrase: getEncryptionPassphrase(req)

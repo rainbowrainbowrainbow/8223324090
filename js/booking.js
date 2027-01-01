@@ -126,6 +126,11 @@ function bookingPinataField(booking = {}, camelKey, snakeKey) {
     return null;
 }
 
+function pinataServiceSumHidden(booking = {}) {
+    return bookingPinataField(booking, 'pinataMode', 'pinata_mode') === 'client' && booking.price === undefined
+        && booking.clientPinataServicePrice === undefined && booking.client_pinata_service_price === undefined;
+}
+
 function bookingPinataNumberValue(booking = {}) {
     return bookingPinataNumbersHelper()?.valueFromBooking?.(booking) || '';
 }
@@ -506,7 +511,7 @@ function syncPinataModeFields(mode = getPinataModeValue()) {
         if (pinataNumber) pinataNumber.value = '';
         if (pinataFillerNumber) pinataFillerNumber.value = '';
     }
-    if (mode === 'client' && servicePrice && !servicePrice.value) {
+    if (mode === 'client' && servicePrice && !servicePrice.value && !servicePrice.disabled) {
         servicePrice.value = String(getClientPinataDefaultPrice());
     }
     if (mode !== 'client') {
@@ -536,6 +541,7 @@ function resetPinataModeFields() {
     }
     const servicePrice = document.getElementById('clientPinataServicePrice');
     if (servicePrice) servicePrice.value = '';
+    closeHiddenSumField(servicePrice, false);
     const serviceNote = document.getElementById('clientPinataServiceNote');
     if (serviceNote) serviceNote.value = '';
     document.getElementById('pinataModeSection')?.classList.add('hidden');
@@ -1964,7 +1970,8 @@ function renderBookingRoomMode() {
         reserve: document.getElementById('bookingRoomMode').disabled
             ? 'На цю дату немає доступних ведучих у графіку. Можна зарезервувати кімнату. За 7 днів нагадаємо призначити ведучого. Резерв буде в «Кімнатах».'
             : 'Кімната буде зайнята. За 7 днів нагадаємо автору призначити ведучого. Для підтвердження виберіть «Свято», програму й ведучого.',
-        rental: 'Укажіть ціну за весь час оренди. Для безоплатної оренди потрібні підтвердження й причина.',
+        rental: BookingDrawerState.rentalPriceHidden ? 'Ціна оренди збережена й не зміниться.'
+            : 'Укажіть ціну за весь час оренди. Для безоплатної оренди потрібні підтвердження й причина.',
         event: 'Оберіть програму й ведучого. Якщо графіка ще немає, зарезервуйте кімнату попередньо.',
         kitchen: 'Оформіть меню та квитки для гостей.'
     })[mode] || '';
@@ -1976,6 +1983,14 @@ function renderBookingRoomMode() {
         schedule.textContent = 'Відкрити графік';
         hint.append(' ', schedule);
     }
+}
+
+// The server did not send a saved sum to this person. Its field waits empty and closed, and a save keeps the sum.
+function closeHiddenSumField(input, hidden) {
+    if (!input) return;
+    input.disabled = hidden;
+    input.placeholder = hidden ? 'приховано' : '';
+    if (hidden) input.value = '';
 }
 
 function initializeBookingRoomMode(options) {
@@ -1993,7 +2008,8 @@ function initializeBookingRoomMode(options) {
     BookingDrawerState.roomMode = enabled ? mode.value : '';
     document.getElementById('bookingRoomDuration').value = saved?.duration || 60;
     document.getElementById('bookingRentalPrice').value = saved?.price ?? '';
-    BookingDrawerState.rentalPriceHidden = saved?.kind === 'rental' && saved.price === undefined;
+    BookingDrawerState.rentalPriceHidden = saved?.kind === 'rental' && saved.price === undefined && options.sumsHidden === true;
+    closeHiddenSumField(document.getElementById('bookingRentalPrice'), BookingDrawerState.rentalPriceHidden);
     document.getElementById('bookingRentalReason').value = saved?.zeroReason || '';
     document.getElementById('bookingRentalFree').checked = saved?.zeroConfirmed === true;
     document.getElementById('bookingPrimaryAnimatorSelect').value = '';
@@ -2820,7 +2836,7 @@ function getSmartBookingValidationState() {
             addBookingValidationIssue(state, 'room_duration', 'Тривалість має бути кратною 15 хвилинам.', ['bookingRoomDuration']);
         }
         if (reservation.kind === 'rental') {
-            if (!Number.isSafeInteger(reservation.price) || reservation.price < 0 || reservation.price > 9999999) {
+            if (!BookingDrawerState.rentalPriceHidden && (!Number.isSafeInteger(reservation.price) || reservation.price < 0 || reservation.price > 9999999)) {
                 addBookingValidationIssue(state, 'rental_price', 'Вкажіть ціну оренди в гривнях.', ['bookingRentalPrice']);
             }
             if (reservation.price === 0 && (!reservation.zeroConfirmed || !reservation.zeroReason)) {
@@ -7512,7 +7528,9 @@ function renderBookingPackageSummary() {
     const menuCount = Array.isArray(totals.menuPositions) ? totals.menuPositions.length : 0;
     const hiddenMenu = kitchenEnabled ? bookingMenuHiddenSum(totals.menuPositions || []) : '';
     const agreedSumHidden = typeof bookingAgreedSumHidden === 'function' && bookingAgreedSumHidden();
-    const hiddenTotal = hiddenMenu || bookingRentalHiddenSum() || (agreedSumHidden && finalTotal === 0 ? hiddenSumLabel(undefined) : '');
+    const hiddenProgramme = bookingRentalHiddenSum()
+        || (activityPrograms.some(bookingPinataPriceHidden) ? hiddenSumLabel(undefined) : '');
+    const hiddenTotal = hiddenMenu || hiddenProgramme || (agreedSumHidden && finalTotal === 0 ? hiddenSumLabel(undefined) : '');
     const activityRows = hasEvent ? renderBookingSummaryActivityRows(activityPrograms) : '';
     const activityDuration = bookingSummaryActivitiesDuration(activityPrograms);
     const menuRows = kitchenEnabled ? renderBookingSummaryMenuRows(totals.menuPositions || []) : '';
@@ -7555,7 +7573,7 @@ function renderBookingPackageSummary() {
         ${activityRows}
         ${hostPlan.amount ? `<div class="booking-summary-row"><span>Додатковий ведучий · ${hostPlan.minutes} хв</span><strong>${escapeHtml(formatPrice(hostPlan.amount))}</strong></div>` : ''}
         ${activityPrograms.length > 1 && activityDuration > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Сума тривалостей активностей</span><strong>${escapeHtml(`${activityDuration} хв`)}</strong></div>` : ''}
-        ${!needsChildCount && programSubtotal > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>${escapeHtml(reservation ? 'Ціна оренди' : (activityPrograms.length > 1 ? 'Активності' : 'Програма / активність'))}</span><strong>${escapeHtml(formatPrice(programSubtotal))}</strong></div>` : ''}
+        ${!needsChildCount && (programSubtotal > 0 || hiddenProgramme) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>${escapeHtml(reservation ? 'Ціна оренди' : (activityPrograms.length > 1 ? 'Активності' : 'Програма / активність'))}</span><strong>${escapeHtml(hiddenProgramme || formatPrice(programSubtotal))}</strong></div>` : ''}
         ${menuRows}
         ${kitchenEnabled && (menuSubtotal > 0 || menuCount > 0) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Меню</span><strong>${escapeHtml(hiddenMenu || formatPrice(menuSubtotal))}</strong></div>` : ''}
         ${!hiddenMenu && chargedMenu > menuSubtotal ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Донарахування до мінімуму меню</span><strong>${escapeHtml(formatPrice(chargedMenu - menuSubtotal))}</strong></div>` : ''}
@@ -10624,6 +10642,7 @@ async function closeBookingPanel(force = false) {
     BookingDrawerState.legacyReplacementMode = false;
     BookingDrawerState.legacyNotesFallback = false;
     BookingDrawerState.legacyGroupNameFallback = false;
+    BookingDrawerState.sumsFromBookingId = null;
     resetSelectedActivityScheduleState();
     resetBookingRoomSelectionContext();
     resetBookingBanquetGroupSelector();
@@ -10640,6 +10659,7 @@ function resetBookingEditStateForCreate() {
     BookingDrawerState.legacyReplacementMode = false;
     BookingDrawerState.legacyNotesFallback = false;
     BookingDrawerState.legacyGroupNameFallback = false;
+    BookingDrawerState.sumsFromBookingId = null;
     resetSelectedActivityScheduleState();
     resetBookingRoomSelectionContext();
     resetBookingBanquetGroupSelector();
@@ -10938,8 +10958,19 @@ function bookingActivityPriceValue(program) {
     return bookingActivityBasePriceValue(program);
 }
 
+/** The client's own pinata whose saved price the server left out for this person. */
+function bookingPinataPriceHidden(program) {
+    if (!program || !isPinataProgram(program)) return false;
+    if (useSelectedActivityPinataSubflow()) {
+        const state = selectedActivityPinataState(program);
+        return state.pinataMode === 'client' && state.servicePriceHidden === true;
+    }
+    return getPinataModeValue() === 'client' && document.getElementById('clientPinataServicePrice')?.disabled === true;
+}
+
 function bookingActivityPriceLabel(program) {
     if (!program) return '—';
+    if (typeof bookingPinataPriceHidden === 'function' && bookingPinataPriceHidden(program)) return hiddenSumLabel(undefined);
     const price = bookingActivityPriceValue(program);
     if (program.perChild && !price) {
         return `${formatPrice(program.price || 0)}/дит`;
@@ -12779,7 +12810,7 @@ function renderSelectedActivityPinataSubflow(row = {}) {
                 ` : `
                     <label>
                         <span>Послуга, ₴</span>
-                        <input type="number" min="0" step="50" data-activity-pinata-field="clientPinataServicePrice" data-activity-pinata-id="${escapeHtml(programId)}" value="${escapeHtml(String(state.clientPinataServicePrice || getClientPinataDefaultPrice()))}">
+                        <input type="number" min="0" step="50" data-activity-pinata-field="clientPinataServicePrice" data-activity-pinata-id="${escapeHtml(programId)}" ${state.servicePriceHidden ? 'disabled placeholder="приховано"' : `value="${escapeHtml(String(state.clientPinataServicePrice || getClientPinataDefaultPrice()))}"`}>
                     </label>
                     <label class="selected-activity-pinata-note">
                         <span>Нотатка</span>
@@ -14587,6 +14618,9 @@ function buildBookingObject(formData, program) {
         if (!shouldPersistLegacyNotes) delete obj.notes;
         if (!shouldPersistLegacyGroupName) delete obj.groupName;
         if (!document.getElementById('bookingPaymentMethod')) delete obj.paymentMethod;
+    } else if (BookingDrawerState.sumsFromBookingId) {
+        // The server takes the prices that this person does not see from the booking that is being copied.
+        obj.sumsFromBookingId = BookingDrawerState.sumsFromBookingId;
     }
 
     if (formData.roomReservation) {
@@ -19294,6 +19328,7 @@ function hydrateBanquetEditActivityState(context = null) {
             pinataFiller: String(banquetEditBookingValue(booking, 'pinataFiller', 'pinata_filler') || ''),
             pinataFillerNumber: String(banquetEditBookingValue(booking, 'pinataFillerNumber', 'pinata_filler_number') || ''),
             clientPinataServicePrice: String(banquetEditBookingValue(booking, 'clientPinataServicePrice', 'client_pinata_service_price') ?? ''),
+            servicePriceHidden: pinataServiceSumHidden(booking),
             clientPinataServiceNote: String(banquetEditBookingValue(booking, 'clientPinataServiceNote', 'client_pinata_service_note') || '')
         };
         secondAnimatorFields[programId] = {
@@ -19632,7 +19667,9 @@ async function editBooking(bookingId, options = {}) {
     const panelLineId = isRoomFirstTimelineView()
         ? (panelLineSource.roomResourceId || panelLineSource.room_resource_id || panelLineSource.resourceId || panelLineSource.room || panelLineSource.lineId)
         : panelLineSource.lineId;
-    const opened = await openBookingPanel(booking.time, panelLineId, { roomReservation: booking.extraData?.roomReservation });
+    const opened = await openBookingPanel(booking.time, panelLineId, {
+        roomReservation: booking.extraData?.roomReservation, sumsHidden: booking.price === undefined
+    });
     if (opened === false) return false;
     const educationHydrationOwner = beginEducationEditHydration();
     try {
@@ -19720,7 +19757,9 @@ async function editBooking(bookingId, options = {}) {
             if (mode === 'client') {
                 const priceInput = document.getElementById('clientPinataServicePrice');
                 const noteInput = document.getElementById('clientPinataServiceNote');
-                if (priceInput) priceInput.value = bookingPinataField(booking, 'clientPinataServicePrice', 'client_pinata_service_price') ?? getClientPinataDefaultPrice();
+                const servicePrice = bookingPinataField(booking, 'clientPinataServicePrice', 'client_pinata_service_price');
+                if (priceInput) priceInput.value = servicePrice ?? getClientPinataDefaultPrice();
+                closeHiddenSumField(priceInput, pinataServiceSumHidden(booking));
                 if (noteInput) noteInput.value = bookingPinataField(booking, 'clientPinataServiceNote', 'client_pinata_service_note') || '';
             }
         }
@@ -19851,7 +19890,9 @@ async function duplicateBooking(bookingId) {
     const panelLineId = isRoomFirstTimelineView()
         ? (booking.roomResourceId || booking.room_resource_id || booking.resourceId || booking.room || booking.lineId)
         : booking.lineId;
-    await openBookingPanel(booking.time, panelLineId, { roomReservation: booking.extraData?.roomReservation });
+    await openBookingPanel(booking.time, panelLineId, {
+        roomReservation: booking.extraData?.roomReservation, sumsHidden: booking.price === undefined
+    });
 
     // Заголовок для дублювання
     const dupH3 = document.querySelector('#bookingPanel .panel-header h3');
@@ -19862,6 +19903,7 @@ async function duplicateBooking(bookingId) {
         duplicateSubmit.dataset.readyText = duplicateSubmit.textContent;
     }
     hydrateBookingWorkspace(booking);
+    BookingDrawerState.sumsFromBookingId = booking.id;
 
     // Pre-fill форму (ідентично editBooking)
     await loadBookingRoomResourcesForSelect({
@@ -20981,7 +21023,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 kidsCount: booking.kidsCount || null,
                 groupName: recurringLegacyGroupNameForBooking(booking),
                 notes: recurringLegacyNotesForBooking(booking),
-                extraData: recurringExtraDataForBooking(booking)
+                extraData: recurringExtraDataForBooking(booking),
+                sumsFromBookingId: booking.id
             };
 
             try {

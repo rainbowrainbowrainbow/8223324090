@@ -628,6 +628,29 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
         }
         assert.deepEqual(sums.filter(([, , , before, ...after]) => after.some(sum => sum !== before)), []);
     });
+    await t.test('the second programme of a banquet keeps its price whatever pinata marks a save brings', async () => {
+        const sums = [];
+        for (const marks of CHEAP) {
+            const { ids } = await party({ first: 'programme', second: true });
+            const before = await price(ids.second);
+            const { group } = await banquetOf(ids.programme);
+            const [primary, kitchen, second] = [await detail(ids.programme), await detail(ids.kitchen), await detail(ids.second)];
+            ok(await api('PUT', `/api/banquets/${group.id}/booking-set`, {
+                primaryBookingId: group.primaryBookingId, expectedGroupUpdatedAt: group.updatedAt, businessContext: CONTEXT,
+                shownParts: { programme: true, kitchen: true, comment: 'kitchen' }, removedActivityIds: [],
+                activities: [{ bookingId: ids.second, date: second.date, time: second.time, lineId: second.lineId, room: second.room,
+                    roomResourceId: second.roomResourceId, programId: second.programId, kidsCount: second.kidsCount, status: second.status,
+                    extraData: {}, programBasePrice: 1, ...marks }],
+                primaryPatch: { date: primary.date, time: primary.time, programId: primary.programId, lineId: primary.lineId, room: primary.room,
+                    roomResourceId: primary.roomResourceId, status: primary.status, extraData: {} },
+                packageOwnerBookingId: ids.kitchen,
+                packageOwnerPatch: { date: kitchen.date, roomResourceId: kitchen.roomResourceId, room: kitchen.room, time: kitchen.time, programBasePrice: 0,
+                    ...KITCHEN, extraData: { bookingPackage: kitchen.extraData.bookingPackage } }
+            }));
+            sums.push([before, await price(ids.second)]);
+        }
+        assert.deepEqual(sums.map(([, after]) => after), sums.map(([before]) => before));
+    });
     await t.test('the price by hand of a real pinata of the client stays', async () => {
         const pinata = await one(`INSERT INTO products (id, code, timeline_code, label, name, category, duration, price)
             VALUES ('AGRC', 'AGRC', 'AGRC', 'Піньята(15)', 'Тестова піньята', 'pinata', 15, 700) RETURNING *`);

@@ -94,12 +94,32 @@ test('work notices do not leave, every way of sending included', async () => {
     assert.equal(telegramCalls.length, 0);
 });
 
-test('correspondence with a customer and the backup alert still leave', async () => {
-    for (const purpose of ['customer', 'backup', 'credentials', 'santa']) {
+test('correspondence with a customer still leaves', async () => {
+    for (const purpose of ['customer', 'credentials', 'santa']) {
         const result = await telegram.sendTelegramMessage('4242', 'hello', { company: 'event_genix', purpose });
         assert.equal(result.ok, true, purpose);
     }
-    assert.deepEqual(telegramCalls.map(call => call.method), Array(4).fill('sendMessage'));
+    assert.deepEqual(telegramCalls.map(call => call.method), Array(3).fill('sendMessage'));
+});
+
+test('the database copy stays home: no schedule, no button, no mark of a saved day', async () => {
+    const env = { key: process.env.BACKUP_ENCRYPTION_KEY };
+    process.env.BACKUP_ENCRYPTION_KEY = 'synthetic-passphrase-32-characters';
+    try {
+        const { sendBackupToTelegram } = require('../services/backup');
+        assert.deepEqual(await sendBackupToTelegram(), { success: false, reason: 'telegram_off' });
+        const { skipSchedulerTracking } = require('../services/schedulerGuard');
+        assert.equal(await require('../services/scheduler').checkAutoBackup(), skipSchedulerTracking());
+        assert.equal((await telegram.sendTelegramMessage('-100500', 'copy failed', { company: 'event_genix', purpose: 'backup' })).reason, 'telegram_off');
+    } finally {
+        if (env.key === undefined) delete process.env.BACKUP_ENCRYPTION_KEY;
+        else process.env.BACKUP_ENCRYPTION_KEY = env.key;
+    }
+    assert.equal(sql.length, 0);
+    assert.equal(telegramCalls.length, 0);
+    const routes = read('routes/backup.js');
+    assert.ok(routes.includes("'/create', requireDataExport, requireRevenueView, requireTelegramWork"));
+    for (const kept of ['/download', '/download-encrypted']) assert.ok(routes.includes(`router.get('${kept}', requireDataExport, requireRevenueView, async`), kept);
 });
 
 test('a booking notice reaches neither the retry queue nor the digest queue', async () => {

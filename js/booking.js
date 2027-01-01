@@ -7541,7 +7541,8 @@ function renderBookingPackageSummary() {
     const agreedSumHidden = typeof bookingAgreedSumHidden === 'function' && bookingAgreedSumHidden();
     const hiddenProgramme = bookingRentalHiddenSum()
         || (activityPrograms.some(bookingPinataPriceHidden) ? hiddenSumLabel(undefined) : '');
-    const hiddenTotal = hiddenMenu || hiddenProgramme || (agreedSumHidden && finalTotal === 0 ? hiddenSumLabel(undefined) : '');
+    const hiddenTickets = (kitchenEnabled && window.BookingTickets?.getHiddenSubtotal?.()) || '';
+    const hiddenTotal = hiddenMenu || hiddenProgramme || hiddenTickets || (agreedSumHidden && finalTotal === 0 ? hiddenSumLabel(undefined) : '');
     const activityRows = hasEvent ? renderBookingSummaryActivityRows(activityPrograms) : '';
     const activityDuration = bookingSummaryActivitiesDuration(activityPrograms);
     const menuRows = kitchenEnabled ? renderBookingSummaryMenuRows(totals.menuPositions || []) : '';
@@ -7588,7 +7589,7 @@ function renderBookingPackageSummary() {
         ${menuRows}
         ${kitchenEnabled && (menuSubtotal > 0 || menuCount > 0) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Меню</span><strong>${escapeHtml(hiddenMenu || formatPrice(menuSubtotal))}</strong></div>` : ''}
         ${!hiddenMenu && chargedMenu > menuSubtotal ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Донарахування до мінімуму меню</span><strong>${escapeHtml(formatPrice(chargedMenu - menuSubtotal))}</strong></div>` : ''}
-        ${kitchenEnabled && entrySubtotal > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Квитки</span><strong>${escapeHtml(formatBookingPackageEntryAmount(entryCharge))}</strong></div>` : ''}
+        ${hiddenTickets || (kitchenEnabled && entrySubtotal > 0) ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Квитки</span><strong>${escapeHtml(hiddenTickets || formatBookingPackageEntryAmount(entryCharge))}</strong></div>` : ''}
         ${kitchenEnabled && deposit?.expectedAmount > 0 && deposit.expectedAmount !== depositAmount ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Очікуваний завдаток</span><strong>${escapeHtml(formatPrice(deposit.expectedAmount))}</strong></div>` : ''}
         ${depositAmount > 0 ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Підтверджений завдаток</span><strong>${escapeHtml(formatPrice(depositAmount))}</strong></div>` : ''}
         ${!needsChildCount && !hiddenTotal && remainingAfterDeposit !== null ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>${depositAmount > 0 ? 'Залишок після завдатку' : 'До оплати'}</span><strong>${escapeHtml(formatPrice(remainingAfterDeposit))}</strong></div>` : ''}
@@ -17631,6 +17632,9 @@ function bookingDetailPackageWithTicketOwner(packageBooking = null, ticketBookin
     combinedPackage.finalTotal = moneyValue(
         programBasePrice + normalizedPositionsSubtotal + normalizedTicketSubtotal
     );
+    if (typeof hiddenSumLabel === 'function' && hiddenSumLabel(ticketSubtotal)) {
+        for (const key of ['positionsSubtotal', 'entrySubtotal', 'ticketSubtotal', 'finalTotal']) combinedPackage[key] = undefined;
+    }
     return {
         ...packageBooking,
         bookingPackage: combinedPackage,

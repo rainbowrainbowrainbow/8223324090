@@ -312,12 +312,14 @@ function bookingPackageEntryChargeFromPackage(bookingPackage = {}) {
     );
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
         const subtotal = bookingPackageMoneyValue(raw.subtotal ?? raw.entrySubtotal ?? raw.entry_subtotal ?? entrySubtotal);
-        if (subtotal <= 0) return null;
+        const sumHidden = Boolean(bookingPackageHiddenSum(raw.subtotal ?? raw.entrySubtotal ?? raw.entry_subtotal
+            ?? bookingPackage.entrySubtotal ?? bookingPackage.entry_subtotal));
+        if (subtotal <= 0 && !sumHidden) return null;
         return {
             title: raw.title || 'Вхід',
             quantity: raw.quantity ?? raw.qty ?? null,
             unitPrice: raw.unitPrice ?? raw.unit_price ?? null,
-            subtotal,
+            subtotal: sumHidden ? undefined : subtotal,
             ruleCode: raw.ruleCode || raw.rule_code || null,
             dateType: raw.dateType || raw.date_type || null,
             fallback: false
@@ -351,7 +353,7 @@ function renderBookingPackageEntryRow(bookingPackage = {}) {
     const label = formatBookingPackageEntryAmount(entryCharge);
     const details = entryCharge.fallback
         ? 'Деталі кількості та ціни не збережені у пакеті.'
-        : label;
+        : (bookingPackageHiddenSum(entryCharge.subtotal) ? formatBookingEntryQuantityLabel(entryCharge.quantity) : label);
     return `
         <div class="booking-detail-package-row booking-detail-package-entry-row">
             <div><span class="booking-detail-package-entry-title">${escapeHtml(entryCharge.title || 'Вхід')}</span><small>${escapeHtml(details)}</small></div>
@@ -363,14 +365,15 @@ function renderBookingPackageEntryRow(bookingPackage = {}) {
 function bookingPackageTicketLines(bookingPackage = {}) {
     if (!bookingPackage || typeof bookingPackage !== 'object') return [];
     const rawLines = bookingPackage.ticketLines || bookingPackage.ticket_lines;
+    const shownMoney = amount => (bookingPackageHiddenSum(amount) ? undefined : bookingPackageMoneyValue(amount));
     return (Array.isArray(rawLines) ? rawLines : [])
         .map(line => ({
             code: String(line?.ticketTypeCode || line?.ticket_type_code || '').trim(),
             name: String(line?.ticketTypeName || line?.ticket_type_name || line?.ticketTypeCode || '').trim(),
             audience: String(line?.audience || '').trim(),
             quantity: Number(line?.quantity || 0),
-            unitPrice: bookingPackageMoneyValue(line?.unitPriceUah ?? line?.unit_price_uah),
-            subtotal: bookingPackageMoneyValue(line?.subtotalUah ?? line?.subtotal_uah)
+            unitPrice: shownMoney(line?.unitPriceUah ?? line?.unit_price_uah),
+            subtotal: shownMoney(line?.subtotalUah ?? line?.subtotal_uah)
         }))
         .filter(line => line.code && Number.isInteger(line.quantity) && line.quantity >= 0);
 }

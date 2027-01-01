@@ -17,7 +17,7 @@ const OUTPUT = process.env.HIDDEN_SUMS_SHOT_DIR || path.resolve(__dirname, '../.
 const SCALE = Number(process.env.HIDDEN_SUMS_SHOT_SCALE) || 1;
 const ENGINE = process.env.MY_DAY_BROWSER || 'chromium';
 const SIZES = [{ name: '1440', width: 1440, height: 900 }, { name: '390', width: 390, height: 844, touch: true }];
-const ZERO = /(^|[^\d\s,])\s*0 ₴/;
+const ZERO = /(^|[^\d\s,])\s*0 (₴|грн)/;
 const HIDDEN = 'приховано';
 
 async function run() {
@@ -71,9 +71,11 @@ async function run() {
         const event = await party({ first: 'programme' }, { kitchenFields: fields });
         return { date: event.date, id: event.ids.kitchen };
     };
+    // The form saves a kitchen with tickets by their kinds, not with one sum for the entry.
+    const WITH_TICKETS = { ticketQuantities: [{ code: 'birthday_child', quantity: 1 }] };
     const parties = {
         ordinary: await kitchen(), actual: await kitchen({ menuWorkflow: { mode: 'actual' } }),
-        gift: await kitchen({ menuPositions: free.menuPositions })
+        gift: await kitchen({ menuPositions: free.menuPositions }), tickets: await kitchen(WITH_TICKETS)
     };
     const place = await freshDay();
     parties.rental = { date: place.date, id: ok(await app.api(manager, 'POST', '/api/bookings', { date: place.date, time: '12:00', ...SERVICE_LINE, room: place.room.name,
@@ -82,7 +84,28 @@ async function run() {
 
     const day = await freshDay();
     parties.programme = { date: day.date, id: ok(await app.api(manager, 'POST', '/api/bookings', programme(day, animation, day.hosts[0], '12:00'), CONTEXT)).booking.id };
-    const WITH_MENU = ['ordinary', 'actual', 'gift'];
+    const WITH_MENU = ['ordinary', 'actual', 'gift', 'tickets'];
+
+    const tickets = page => page.locator('#bookingTicketsSection');
+    const fewerChildren = async page => {
+        await page.locator('#banquetGuests').fill('18');
+        await page.waitForFunction(() => BookingTickets.getQuote()?.ticketLines?.some(line => line.ticketTypeCode === 'regular_child' && line.quantity === 17));
+    };
+
+    /** The saved sum is hidden, so a new count of the server is not compared with it. */
+    async function ticketsWithoutSums(page, role) {
+        const before = await text(tickets(page));
+        assert.match(before, /19 дітей × приховано приховано/, `${role}, the form: ${before}`);
+        assert.match(before, /Квитки приховано/);
+        assert.match(await text(summary(page)), /Квитки приховано/);
+        assert.doesNotMatch(before, ZERO);
+        await page.shot(`${role}-tickets-section`, page.locator('#bookingTicketQuoteTotal'));
+        await fewerChildren(page);
+        const after = await text(tickets(page));
+        assert.doesNotMatch(after, /Було|різниця|NaN/, `${role}: ${after}`);
+        assert.doesNotMatch(await text(summary(page)), /Зміна загальної суми|Попередня загальна сума|NaN/, role);
+        await page.shot(`${role}-tickets-fewer-children`, page.locator('#bookingTicketQuoteTotal'));
+    }
 
     async function hiddenSums(actor, role, size) {
         const page = await open(actor, size);
@@ -104,9 +127,18 @@ async function run() {
                 assert.doesNotMatch(await text(page.locator('#bookingMenuPositionsList')), ZERO);
                 assert.match(await text(page.locator('#bookingMenuCatalogEntrySummary')), /приховано/);
             }
+            if (name === 'tickets') {
+                assert.match(shown, /Звичайний дитячий.{0,40} 19 дітей приховано приховано/i, `${role}, the card: tickets`);
+                await ticketsWithoutSums(page, role);
+            }
             if (name === 'actual') assert.doesNotMatch(await text(page.locator('#bookingMenuWorkflowCard')), ZERO);
             await page.shot(`${role}-${name}-form`, summary(page).locator('.booking-summary-total'));
             console.log(`ok - ${size.name}, ${role}: ${name}`);
+        }
+        for (const name of ['actual', 'tickets']) {
+            await page.goto(`${app.origin}/booking-summary.html?id=${parties[name].id}&businessContext=${CONTEXT}`, { waitUntil: 'load' });
+            await page.getByText('Піца').first().waitFor();
+            assert.doesNotMatch(await text(page.locator('body')), ZERO, `${role}, the sheet for print: ${name}`);
         }
         assert.deepEqual(page.unexpectedErrors(), []);
         await page.context().close();
@@ -125,6 +157,12 @@ async function run() {
         assert.match(await text(summary(page)), /Компот .{0,120}? 0 ₴ /);
         assert.match(await text(summary(page)), /Меню 900 ₴/);
         await page.shot('director-gift-form', summary(page).locator('.booking-summary-total'));
+        await edit(page, await openCard(page, parties.tickets));
+        assert.match(await text(tickets(page)), /19 дітей × \d+ грн/);
+        await fewerChildren(page);
+        assert.match(await text(tickets(page)), /Було 6 720 грн; різниця [-−]700 грн/);
+        assert.match(await text(summary(page)), /Зміна загальної суми [-−]700 ₴/);
+        await page.shot('director-tickets-fewer-children', page.locator('#bookingTicketQuoteTotal'));
         assert.deepEqual(page.unexpectedErrors(), []);
         await page.context().close();
         console.log(`ok - ${size.name}, a director sees the sums and a real zero`);

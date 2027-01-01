@@ -42,7 +42,7 @@
 
 ### C. Недороблене (коду ще немає або функція вимкнена)
 
-1. **QR-обходи для команди.** `TEAM_ACCESS` у `config/locationRounds.js`; потрібне нове рішення власника
+1. **QR-обходи для команди.** `TEAM_ACCESS` у `config/locationRounds.js`; потрібне нове рішення власника **Оновлення 2027-01-01: рішення прийнято, доступ відкрито в гілці `claude/ready/qr-rounds-rest` (див. кінець документа).**
    у `docs/access-decisions/ACCESS-2026-12-28-location-rounds-test.md`, отримувачі нагадувань і звітів.
    Міграцій `506_repair_tasks.sql` і `512_repair_chat_channel.sql` у production немає
    (вони є в `claude/location-rounds` `2f21696aeb`). Гілку цілком не мержити - спочатку звірити з тестовою версією.

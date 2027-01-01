@@ -136,6 +136,7 @@ async function chatActionsSetup() {
     w._getInitialDialogEmptyState = () => ({});
     w.fetch = async (url, options) => { calls.push({ url, ...options }); return response(200, options.method === 'GET' ? [] : { id: 1 }); };
     w.eval("var API_BASE = '/api/chat'; var _chatActionError = null; var _channels = []; var _chatUsers = []; var _chatContextEpoch = 0;");
+    w.eval('var _currentChannel = null; var _pendingPushLookup = null; var _pushDelivery = null;');
     w.eval(fragment('js/chat-page.js', '    function _chatScopeKey()', '    var _chatBoundScope'));
     w.eval(fragment('js/chat-page.js', '    async function _api(', '    function _clampNumber('));
     w.eval(fragment('js/chat-page.js', '    function _setChatActionError(', '    function _handleChatInitError('));

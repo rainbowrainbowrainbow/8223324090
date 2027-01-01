@@ -294,6 +294,13 @@ test('the sum of the form follows the saved minimum and the leave of the creator
     const snapshot = { placeType: 'table', minimumAmount: 2400 };
     saved({ mode: 'actual', status: 'finalized', minimumSnapshot: snapshot, creatorException: { positionsSubtotal: 1380 } });
     assert.deepEqual([1080, 1380, 1680].map(sum => due(sum)), [2400, 0, 0]);
+    api.setBookingMenuWorkflowMode('preorder', { touched: true });
+    assert.equal(due(1380), 0);
+    api.setBookingMenuWorkflowMode('actual', { touched: true });
+    assert.equal(due(1380), 2400, 'opened again: the saved minimum without the leave');
+    saved({ mode: 'preorder', minimumSnapshot: snapshot });
+    api.setBookingMenuWorkflowMode('actual', { touched: true });
+    assert.equal(due(1380), 2500, 'a mode chosen anew takes the minimum of today');
     saved({ mode: 'actual', status: 'awaiting_actual', minimumSnapshot: snapshot });
     assert.equal(due(1380), 2400, 'the saved minimum, not the one of today');
     assert.equal(due(1380, 'Кімната 2'), api.bookingPreorderStatusFromFormData({ kitchenEnabled: true, room: 'Кімната 2', positionsSubtotal: 1380 }).requiredMenuMinimum);

@@ -6623,7 +6623,13 @@ function setBookingMenuWorkflowMode(mode, options = {}) {
         requestBookingMenuRuleContract();
     } else {
         delete BookingPackageState.menuWorkflow.status;
+    }
+    // As on the server: a mode chosen anew takes the minimum of today and has no leave to go below it.
+    if (previous && previous.mode !== nextMode) {
+        delete BookingPackageState.menuWorkflow.creatorException;
         delete BookingPackageState.menuWorkflow.minimumSnapshot;
+        const { saved } = previous;
+        if (saved?.mode === nextMode && saved.minimumSnapshot) BookingPackageState.menuWorkflow.minimumSnapshot = saved.minimumSnapshot;
     }
     document.querySelectorAll('input[name="bookingMenuWorkflowMode"]').forEach(input => {
         input.checked = input.value === nextMode;
@@ -6650,6 +6656,7 @@ function resetBookingMenuWorkflowState() {
 function hydrateBookingMenuWorkflowFromPackage(booking = {}) {
     const workflow = bookingMenuWorkflowFromBooking(booking);
     if (workflow) {
+        workflow.saved = { mode: workflow.mode, minimumSnapshot: workflow.minimumSnapshot };
         workflow.savedPlaceType = resolveBookingPreorderPlaceType({
             room: booking.room, roomResourceId: booking.roomResourceId || booking.room_resource_id
         });

@@ -168,9 +168,8 @@ function normalizeBanquetMenuWorkflow({
         if (previous.finalizedAt) normalized.finalizedAt = previous.finalizedAt;
         if (previous.finalizedBy && typeof previous.finalizedBy === 'object') normalized.finalizedBy = previous.finalizedBy;
         if (previous.finalization && typeof previous.finalization === 'object') normalized.finalization = previous.finalization;
-    }
-    if (previous.creatorException && typeof previous.creatorException === 'object') {
-        normalized.creatorException = previous.creatorException;
+        // The leave belongs to the closed menu. Once the menu is open again, the creator decides anew.
+        if (previous.creatorException && typeof previous.creatorException === 'object') normalized.creatorException = previous.creatorException;
     }
     return normalized;
 }

@@ -103,7 +103,7 @@ test('menuWorkflow captures rule snapshot and ignores client audit fields', () =
 test('existing menuWorkflow snapshot remains stable when rules change', () => {
     const previousWorkflow = {
         mode: 'actual',
-        status: 'awaiting_actual',
+        status: 'finalized',
         selectedAt: '2026-07-20T09:00:00.000Z',
         selectedBy: { id: '5', username: 'old-manager' },
         minimumSnapshot: {
@@ -136,6 +136,10 @@ test('existing menuWorkflow snapshot remains stable when rules change', () => {
     assert.deepEqual(workflow.selectedBy, previousWorkflow.selectedBy);
     assert.equal(workflow.minimumSnapshot.minimumAmount, 2500);
     assert.deepEqual(workflow.creatorException, previousWorkflow.creatorException);
+    for (const menuWorkflow of [{ mode: 'preorder' }, { mode: 'actual', status: 'awaiting_actual' }]) {
+        const open = normalizeBanquetMenuWorkflow({ booking: { category: 'kitchen', room: 'столик біля бару', menuWorkflow }, previousWorkflow, ruleContract: contract });
+        assert.equal(open.creatorException, undefined, 'a menu that is open again needs a new decision');
+    }
 });
 
 test('menuWorkflow validates modes and keeps finalization for a dedicated endpoint', () => {

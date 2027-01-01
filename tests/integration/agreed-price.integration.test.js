@@ -786,6 +786,12 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
         assert.deepEqual([cheaper.menuChargedSubtotal, cheaper.menuWorkflow.status], [minimum, 'awaiting_actual'], 'a cheaper menu is open again');
         await asCreator(async () => ok(await close({ ...waive, actualMenuPositions: pizzas(2).menuPositions })));
         assert.equal((await packageOfRow(id)).menuChargedSubtotal, 1080, 'and the creator can waive the minimum once more');
+        const sums = [];
+        for (const workflow of [{ mode: 'preorder' }, { mode: 'actual', status: 'awaiting_actual' }]) {
+            const saved = await saveKitchen(party, () => workflow, pizzas(2));
+            sums.push(saved.menuChargedSubtotal ?? saved.positionsSubtotal);
+        }
+        assert.deepEqual(sums, [1080, minimum], 'a menu that was opened again has no waived minimum');
     });
     await t.test('a note keeps the minimum of the place where the party was booked, another place brings its own', async () => {
         const party = await actualMenu();

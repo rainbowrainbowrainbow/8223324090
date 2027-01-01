@@ -2051,15 +2051,38 @@ async function assertMemberRoomSlotAvailable(db, booking, businessContext, { gro
     }
 }
 
+const PINATA_MARKS = {
+    pinataMode: 'pinata_mode', pinataNumber: 'pinata_number', pinataFiller: 'pinata_filler', pinataFillerNumber: 'pinata_filler_number',
+    clientPinataServicePrice: 'client_pinata_service_price', clientPinataServiceNote: 'client_pinata_service_note'
+};
+
+// Only a pinata may be the client's own, be left out or have a price by hand. On another programme of the catalogue these
+// marks would put the price of the request in the place of its own.
+async function dropForeignPinataMarks(client, booking, businessContext) {
+    for (const [mark, otherName] of Object.entries(PINATA_MARKS)) {
+        booking[mark] = (booking[mark] === '' ? null : booking[mark]) ?? booking[otherName] ?? null;
+        delete booking[otherName];
+    }
+    const programId = cleanId(booking.programId);
+    const calledPinata = String(booking.category || '').trim().toLowerCase() === 'pinata';
+    if (!programId || programId === 'custom' || programId.startsWith('pinata')) return;
+    if (!calledPinata && normalizePinataFields(booking).pinataMode === 'none') return;
+    const product = await resolveProductEffectivePrice(client, programId, { priceDate: booking.date, businessContext });
+    if (!product || product.category === 'pinata') return;
+    for (const mark of Object.keys(PINATA_MARKS)) booking[mark] = null;
+    booking.pinataMode = 'none';
+    if (calledPinata) booking.category = product.category;
+}
+
 // A new member with a programme of the catalogue costs what the catalogue says, whatever sum came with the request.
 // Without such a programme («Інше» is not one) the sum is the one agreed by hand.
 async function priceMemberProgramme(client, booking, businessContext) {
     if (!booking.programId || cleanId(booking.programId) === 'custom') return null;
-    const product = await resolveProductEffectivePrice(client, booking.programId, { priceDate: booking.date, businessContext });
-    if (product && product.category !== 'pinata') {
-        // Only a pinata may be the client's own and have a price by hand.
-        booking.pinataMode = null;
-        if (String(booking.category).trim().toLowerCase() === 'pinata') booking.category = product.category;
+    await dropForeignPinataMarks(client, booking, businessContext);
+    if (String(booking.category || '').trim().toLowerCase() === 'pinata' && normalizePinataFields(booking).pinataMode === 'none') {
+        // A pinata that is left out costs nothing, as in every other booking.
+        booking.price = 0;
+        booking.programBasePrice = 0;
     }
     try {
         return await applyEffectiveBookingPrice(client, booking, { businessContext });
@@ -4437,8 +4460,9 @@ async function updateBanquetBookingSet({
             });
             assertCreateActivityPayload(booking);
             assertBookingWithinWorkingHoursForBanquetWrite(booking, { existingRow });
-            applyBookingSetPinataNormalization(booking);
             const hidden = existingRow ? hiddenParts(existingRow, entry.shown) : { programme: false, kitchen: false };
+            if (entry.isPackageOwner && !hidden.programme) await dropForeignPinataMarks(client, booking, context);
+            applyBookingSetPinataNormalization(booking);
             const partlyShown = hidden.programme || hidden.kitchen;
             const resolveTickets = () => resolveAndApplyAdmissionTicketQuote({
                 queryable: client,

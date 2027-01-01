@@ -118,6 +118,36 @@ test('a saved quote keeps its minutes when the catalogue gets new ones, in the s
     assert.ok(again.button('Усе збережено'));
 });
 
+test('a service hidden or returned by another person while the quote is open changes neither its services nor its sum', async t => {
+    const service = (id, name, pricePerChild) => ({ id, name, category: 'show', priceType: 'fixed', pricePerChild, durationMin: 30, isActive: true });
+    const catalogue = [service(1, 'Шоу', 300), service(2, 'Анімація', 100)];
+    const first = closing(t, await copyPage(catalogue));
+    first.w.GradPage.toggleService(1);
+    first.w.GradPage.toggleService(2);
+    await first.w.GradPage.saveQuote();
+    const [id] = first.saved.keys();
+    const sum = first.sum();
+    // The same tab after a visit to another page; the manager has no right to manage the catalogue.
+    const again = async (page, options = {}) => closing(t, await openPage({
+        catalogue, quotes: [...page.saved.values()], storage: page.storage(), ...options,
+        beforeStart: next => { next.w.CrmCompany = { separateCopy: true }; }
+    }));
+    Object.assign(catalogue[0], { isActive: false, pricePerChild: 999 });
+    const hidden = await again(first);
+    assert.equal(hidden.sum(), sum);
+    assert.match(hidden.$('.grad-services-grid').textContent, /Шоу[\s\S]*Уже немає в каталозі/);
+    assert.ok(hidden.button('Усе збережено'), 'reading the catalogue changes nothing');
+    hidden.type('#gradKidsCount', '20');
+    await hidden.press('Зберегти зміни');
+    assert.deepEqual(hidden.last('PUT', /quotes/).body.selectedServices.map(item => [item.serviceId, item.price]).sort(), [[1, 300], [2, 100]]);
+    assert.equal(hidden.saved.get(id).totalAll, 8000);
+    catalogue[0].isActive = true;
+    const returned = await again(hidden);
+    assert.match(returned.sum(), /8 000 ₴/, 'a returned service is counted once');
+    const linked = await again(closing(t, await copyPage(catalogue)), { url: 'http://localhost/graduation?svc=2,777&kids=10' });
+    assert.match(linked.sum(), /1 000 ₴/);
+});
+
 test('the first business sends its quotes as before', async t => {
     const page = closing(t, await openPage());
     page.w.GradPage.toggleService(3);

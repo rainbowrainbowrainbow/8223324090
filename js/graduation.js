@@ -342,12 +342,18 @@
     }
 
     function quotedServices() {
-        return chosenServices().map(svc => {
+        const buyerCopy = window.CrmCompany?.separateCopy === true;
+        const items = chosenServices().map(svc => {
             const agreed = agreedItems.get(svc.id);
             const item = { ...agreed, serviceId: svc.id, name: agreed?.name || svc.name, price: quotePrice(svc) };
-            // A separate copy changes its catalogue on the screen, so a quote keeps the length it was agreed with.
-            return window.CrmCompany?.separateCopy === true ? { ...item, savedMinutes: serviceMinutes(svc) } : item;
+            return buyerCopy ? { ...item, savedMinutes: serviceMinutes(svc) } : item;
         });
+        if (!buyerCopy) return items;
+        // A separate copy changes its catalogue on the screen: a quote keeps the length it was agreed with, and the saved order,
+        // so hiding a service does not look like a change of the quote.
+        const saved = (openedQuote?.content?.selectedServices || []).map(item => item.serviceId);
+        const place = item => (saved.includes(item.serviceId) ? saved.indexOf(item.serviceId) : saved.length);
+        return items.sort((first, second) => place(first) - place(second));
     }
 
     function quoteComposition() {
@@ -568,9 +574,12 @@
             autoAddEntry();
             const shared = takeSharedSelection();
             const hasDraft = restoreQuoteDraft();
-            if (shared && (!hasDraft || await confirmLeavingQuote('Відкрити замість них набір із посилання?'))) showSharedSelection(shared);
-            else if (hasDraft) checkOpenedQuote();
+            const showsShared = Boolean(shared) && (!hasDraft || await confirmLeavingQuote('Відкрити замість них набір із посилання?'));
             if (version !== businessRevision) return;
+            if (showsShared) showSharedSelection(shared);
+            await keepHiddenSelection();
+            if (version !== businessRevision) return;
+            if (hasDraft && !showsShared) checkOpenedQuote();
 
             // Restore collapsed state
             try {
@@ -2982,6 +2991,24 @@
             const known = all.find(svc => svc.id === id);
             return { ...(known || { id, name: item.name || 'Послуга', priceType: 'fixed', pricePerChild: item.price, category: 'extra' }), retired: true };
         });
+    }
+
+    /**
+     * The catalogue of a separate copy may have changed since the work of this tab was kept. A chosen service that is hidden now
+     * stays with its agreed price, and one that came back is not counted twice.
+     */
+    async function keepHiddenSelection() {
+        if (window.CrmCompany?.separateCopy !== true) return;
+        const version = businessRevision;
+        const shown = new Set(services.map(svc => svc.id));
+        const missing = [...selectedServiceIds].filter(id => !shown.has(id)).map(id => agreedItems.get(id) || { serviceId: id });
+        const found = await findRetiredServices({ selectedServices: missing });
+        if (version !== businessRevision) return;
+        // A number from a link that means no service here is dropped, not shown as a nameless position.
+        retiredServices = found.filter(svc => svc.pricePerChild !== undefined);
+        const known = new Set([...shown, ...retiredServices.map(svc => svc.id)]);
+        selectedServiceIds = new Set([...selectedServiceIds].filter(id => known.has(id)));
+        keepQuoteDraft();
     }
 
     function showSavedQuote(quote, retired) {

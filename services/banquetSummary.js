@@ -10,6 +10,7 @@ const { buildBanquetPreorderStatus } = require('./banquetPreorderRules');
 const { depositMoneyState } = require('./depositMoneyState');
 const { companyTexts } = require('./companyCard');
 const { isOffsiteRoomValue } = require('./booking');
+const { travelFee, withoutTravelFee } = require('../js/booking-form-parts');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     businessContextCatalog,
@@ -464,6 +465,23 @@ function normalizeCelebrant(mainBooking = {}, customer = {}) {
             40
         )
     };
+}
+
+function takeOutTravelFees(groupState, mainBooking) {
+    const paying = new Map();
+    const net = booking => {
+        if (booking && travelFee(booking) && isActiveBooking(booking)) paying.set(bookingIdOf(booking), travelFee(booking));
+        return booking && withoutTravelFee(booking);
+    };
+    if (!groupState.primaryBooking) net(mainBooking);
+    for (const [key, value] of Object.entries(groupState)) {
+        if (/Booking$/.test(key)) groupState[key] = net(value);
+        else if (/Bookings$/.test(key) && Array.isArray(value)) groupState[key] = value.map(net);
+    }
+    return [...paying].map(([bookingId, amount]) => ({
+        id: `travel:${bookingId}`, type: 'entry', source: 'travel_fee', bookingId, title: 'Виїзд',
+        quantity: null, unitPrice: null, subtotal: amount, comment: null, meta: {}
+    }));
 }
 
 function buildProgramRow(mainBooking = {}, programBasePrice) {
@@ -1738,6 +1756,8 @@ function buildBanquetSummary({ mainBooking, customer = null, linkedBookings = []
     const modeContract = banquetSummaryModeContract(normalizedMode);
     const warnings = [];
     const groupState = normalizeResolvedGroup(resolvedGroup, mainBooking, linkedBookings);
+    // The travel fee of an agency is a line of its own, not a part of the price of a programme.
+    const travelRows = takeOutTravelFees(groupState, mainBooking);
     for (const warning of groupState.warnings) {
         if (!warning?.code && !warning?.message) continue;
         warnings.push({
@@ -1745,7 +1765,7 @@ function buildBanquetSummary({ mainBooking, customer = null, linkedBookings = []
             message: cleanText(warning.message, 1000) || cleanText(warning.code, 120) || 'Banquet group warning'
         });
     }
-    const primaryBooking = groupState.primaryBooking || mainBooking;
+    const primaryBooking = groupState.primaryBooking || withoutTravelFee(mainBooking);
     const kitchenBooking = groupState.kitchenBooking || primaryBooking;
     const ticketBooking = groupState.ticketBooking || null;
     const context = normalizeBusinessContext(
@@ -1810,7 +1830,7 @@ function buildBanquetSummary({ mainBooking, customer = null, linkedBookings = []
         : null;
     const activityRows = buildLinkedActivityRows(groupState.activityBookings, { source: groupState.groupId ? 'banquet_group' : 'linked_booking' });
     const activitySubtotal = sumKnown(activityRows);
-    const orderRows = [programRow, ...activityRows, ...ticketRows, entryRow, ...menuRows, ...serviceEventRows].filter(Boolean);
+    const orderRows = [programRow, ...activityRows, ...ticketRows, entryRow, ...menuRows, ...travelRows, ...serviceEventRows].filter(Boolean);
     const summaryComments = buildSummaryComments({
         primaryBooking,
         kitchenBooking,
@@ -1821,7 +1841,7 @@ function buildBanquetSummary({ mainBooking, customer = null, linkedBookings = []
     });
     const rowsTotal = sumKnown(orderRows);
     const packageTotal = samePrimaryAndKitchen ? money(valueOf(bookingPackage, 'finalTotal', 'final_total')) : null;
-    const computedTotal = addMoney(programBasePrice, activitySubtotal, menuFinancialSubtotal, entrySubtotal);
+    const computedTotal = addMoney(programBasePrice, activitySubtotal, menuFinancialSubtotal, entrySubtotal, sumKnown(travelRows));
     const orderTotal = menuWorkflow?.mode === 'actual'
         ? (computedTotal ?? rowsTotal ?? packageTotal ?? bookingPrice)
         : (rowsTotal ?? computedTotal ?? packageTotal ?? bookingPrice);

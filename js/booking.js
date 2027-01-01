@@ -7468,7 +7468,8 @@ function renderBookingPackageSummary() {
     const grossTotal = toBookingMoney(programSubtotal + chargedMenu + entrySubtotal + hostPlan.amount);
     const quotedDiscount = controls?.updateOffer(activityPrograms, grossTotal, hostPlan, customerId, entrySubtotal + chargedMenu) || 0;
     const discount = savedAdjustments ? Math.min(programSubtotal, savedAdjustments.discount) : quotedDiscount;
-    const finalTotal = toBookingMoney(grossTotal - discount);
+    const travelFee = globalThis.AgencyVisits?.fee?.() || 0;
+    const finalTotal = toBookingMoney(grossTotal - discount + travelFee);
     const ticketComparison = kitchenEnabled && !needsChildCount
         ? window.BookingTickets?.getComparison?.()
         : null;
@@ -7539,6 +7540,7 @@ function renderBookingPackageSummary() {
         ${ticketComparison ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Попередня загальна сума</span><strong>${escapeHtml(formatPrice(previousFinalTotal))}</strong></div>` : ''}
         ${ticketComparison ? `<div class="booking-summary-row booking-summary-row--subtotal"><span>Зміна загальної суми</span><strong>${escapeHtml(totalDeltaLabel)}</strong></div>` : ''}
         ${discount ? `<div class="booking-summary-row"><span>Знижка</span><strong>−${escapeHtml(formatPrice(discount))}</strong></div>` : ''}
+        ${travelFee ? `<div class="booking-summary-row"><span>Виїзд</span><strong>${escapeHtml(formatPrice(travelFee))}</strong></div>` : ''}
         ${savedAdjustments?.discount ? '<div class="booking-summary-note">Враховано збережену знижку. Під час збереження перевіримо її для оновленої програми.</div>' : ''}
         ${!needsChildCount && (!education || finalTotal !== 0) ? `<div class="booking-summary-row booking-summary-total"><span>${escapeHtml(bookingSummaryTotalLabel)}</span><strong>${escapeHtml(formatPrice(finalTotal))}</strong></div>` : ''}
         ${shouldShowValidationChecklist ? renderBookingValidationIssues(validation) : ''}
@@ -19119,8 +19121,9 @@ function banquetEditSnapshotUpdatedAt(snapshot = {}) {
     ).trim();
 }
 
-function createBanquetEditContext(snapshot = {}, anchorBookingId = '') {
-    if (!banquetSnapshotHasGroup(snapshot)) return null;
+function createBanquetEditContext(savedSnapshot = {}, anchorBookingId = '') {
+    if (!banquetSnapshotHasGroup(savedSnapshot)) return null;
+    const snapshot = BookingFormParts.snapshotWithoutTravelFee(savedSnapshot);
     const primaryBooking = banquetSnapshotPrimaryBooking(snapshot, null);
     const primaryBookingId = banquetEditBookingId(primaryBooking);
     const groupId = String(banquetGroupIdFromSnapshot(snapshot) || '').trim();
@@ -19545,8 +19548,10 @@ async function resolveBanquetEditSnapshotForOpen(anchorBooking = {}, options = {
 }
 async function editBooking(bookingId, options = {}) {
     const bookings = await getBookingsForDate(AppState.selectedDate);
-    const anchorBooking = bookings.find(b => b.id === bookingId);
-    if (!anchorBooking) return;
+    const savedAnchor = bookings.find(b => b.id === bookingId);
+    if (!savedAnchor) return;
+    // The form counts without the travel fee: the server adds it at the save.
+    const anchorBooking = BookingFormParts.withoutTravelFee(savedAnchor);
     const banquetSnapshotResolution = await resolveBanquetEditSnapshotForOpen(anchorBooking, options);
     if (banquetSnapshotResolution.issue) {
         showNotification(banquetSnapshotResolution.issue.message, 'error');
@@ -19802,8 +19807,9 @@ async function editBooking(bookingId, options = {}) {
 
 async function duplicateBooking(bookingId) {
     const bookings = await getBookingsForDate(AppState.selectedDate);
-    const booking = bookings.find(b => b.id === bookingId);
-    if (!booking) return;
+    const savedBooking = bookings.find(b => b.id === bookingId);
+    if (!savedBooking) return;
+    const booking = BookingFormParts.withoutTravelFee(savedBooking);
     if (shouldEditBookingInAnimatorView(booking)) {
         return openAnimationBookingInAnimatorView(booking.id, 'duplicate');
     }
@@ -19939,13 +19945,15 @@ function confirmGraduationProgramReplacement(saved, booking, formData) {
     // The form counts the programme. The server also adds a paid extra host, a discount and the kitchen that is not on the screen.
     const unseenKitchen = bookingFormShownParts(formData).kitchen ? 0 : BookingFormParts.storedKitchenTotal(saved);
     const extraHost = booking.extraHost ? BookingPriceControls.participation(getSelectedActivityPrograms()).amount : 0;
-    const newPrice = booking.promoExpectedPrice ?? toBookingMoney(Number(booking.price) + extraHost + unseenKitchen);
+    const fee = globalThis.AgencyVisits?.fee?.() || 0;
+    const savedPrice = toBookingMoney(Number(BookingFormParts.withoutTravelFee(saved).price) + (BookingFormParts.travelFee(saved) || fee));
+    const newPrice = toBookingMoney((booking.promoExpectedPrice ?? Number(booking.price) + extraHost + unseenKitchen) + fee);
     const change = (before, after) => (before === after ? after : `${before} → ${after}`);
     const times = item => `${item.time}–${addMinutesToTime(item.time, Number(item.duration || 0))}`;
     const quoteNumber = saved.extraData?.quoteNumber;
     return confirmModal([
         'Замінити погоджений випускний?',
-        `Сума: ${change(formatPrice(saved.price), formatPrice(newPrice))}${unseenKitchen ? `, з них кухня ${formatPrice(unseenKitchen)}` : ''}`,
+        `Сума: ${change(formatPrice(savedPrice), formatPrice(newPrice))}${unseenKitchen ? `, з них кухня ${formatPrice(unseenKitchen)}` : ''}`,
         `Час: ${change(times(saved), times(booking))}`,
         `Програма: ${change(saved.programName || saved.label || 'Випускний', booking.programName)}`,
         ...(booking.kidsCount ? [`Дітей: ${change(String(saved.kidsCount || 0), String(booking.kidsCount))}`] : []),

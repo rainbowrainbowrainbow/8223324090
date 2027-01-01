@@ -2,7 +2,7 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { loadPinataServicePages } = require('./bookingPinataCatalog');
 const { extractIncomingPositions, normalizeMenuPositions } = require('./bookingPackage');
 const { loadAddedChildrenPrice } = require('./addedChildrenPrice');
-const { agreedAmount, agreedProgramme, clean } = require('../js/booking-form-parts');
+const { agreedAmount, agreedProgramme, clean, withoutTravelFee } = require('../js/booking-form-parts');
 const {
     CLIENT_PINATA_FILLER_NUMBER,
     normalizePinataFields,
@@ -219,7 +219,8 @@ function pinataQuoteFiller(pinata) {
     return pinata.fillerNumber === CLIENT_PINATA_FILLER_NUMBER ? CLIENT_PINATA_FILLER_NUMBER : pinata.filler;
 }
 
-function savedPinataPrice(booking, next, existingBooking) {
+function savedPinataPrice(booking, next, savedBooking) {
+    const existingBooking = withoutTravelFee(savedBooking);
     const previousExtra = ensureExtraDataObject({ ...existingBooking });
     const previous = pinataComposition(existingBooking, previousExtra);
     if (!previous || previous.programId !== next.programId || previous.number !== next.number

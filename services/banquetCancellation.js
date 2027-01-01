@@ -9,7 +9,7 @@ const {
 const { syncBookingFinanceInTransaction } = require('./bookingFinanceSync');
 const { syncBanquetActualMenuTask } = require('./banquetMenuTaskSync');
 const { syncBookingPreparationTasks } = require('./bookingPreparationTaskSync');
-const { shareVisitBeforeLeaving } = require('./bookingVisits');
+const { settleFees, shareVisitBeforeLeaving } = require('./bookingVisits');
 const { insertHistory } = require('./historyLog');
 const {
     broadcastBanquetEvent,
@@ -500,6 +500,7 @@ async function detachActivityMembership(client, groupId, bookingId, primaryBooki
             AND ${contextSql('', '$2')}`,
         [groupId, businessContext, user?.username || 'system']
     );
+    await settleFees(client, [bookingId, primaryBookingId], { user, businessContext });
 }
 
 function assertAllowed(readiness) {

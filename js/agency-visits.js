@@ -93,7 +93,7 @@
                 ${fieldHtml('setupMinutes', 'Підготовка, хв', minutesHtml('setupMinutes'))}
                 ${fieldHtml('packMinutes', 'Збирання, хв', minutesHtml('packMinutes'))}
             </div>
-            ${seesFee() ? fieldHtml('travelFee', 'Плата за виїзд, ₴', inputHtml('travelFee', 'type="number" inputmode="decimal" min="0" step="1" aria-describedby="visitFeeHint"'), 'Для довідки. Не входить у суму бронювання.') : ''}
+            ${seesFee() ? fieldHtml('travelFee', 'Плата за виїзд, ₴', inputHtml('travelFee', 'type="number" inputmode="numeric" min="0" step="1" aria-describedby="visitFeeHint"'), 'Додається до суми свята один раз. Знижки на неї не діють.') : ''}
             <p class="agency-visit-plan" id="visitPlan" role="status"></p>
         </fieldset>`);
         const box = $('bookingVisitFields');
@@ -149,6 +149,7 @@
     }
 
     function renderPlan() {
+        if ($(FIELDS.travelFee) && typeof renderBookingPackageSummary === 'function') renderBookingPackageSummary();
         const [hours, minutes] = String($('bookingTime')?.value || '').split(':').map(Number);
         const start = hours * 60 + minutes;
         const [road, setup] = ['roadMinutes', 'setupMinutes'].map(key => Number($(FIELDS[key]).value) || 0);
@@ -201,6 +202,12 @@
         return visit;
     }
 
+    /** The fee that the server adds to the sum of this party. 0 for a person who does not see sums. */
+    function fee() {
+        const field = active() && $(FIELDS.travelFee);
+        return field ? Math.max(0, Number(field.value) || 0) : 0;
+    }
+
     /** A confirmed party has an address. `joined`: the booking goes into a party that has one already. */
     function missingAddress({ joined }) {
         return active() && Boolean($('bookingVisitFields')) && !document.querySelector('input[name="bookingStatus"][value="preliminary"]')?.checked && !joined && !(failed && !touched)
@@ -222,7 +229,7 @@
             <ul class="agency-programs">${programs}</ul>
             <p class="agency-times">Бути на місці о <b>${clock(stop.arriveAt)}</b>, вільні о <b>${clock(stop.readyAt)}</b></p>
             ${contact ? `<p>Зустрічає: ${contact}</p>` : ''}
-            ${visit.travelFee ? `<p><small>Плата за виїзд ${visit.travelFee.toLocaleString('uk-UA')} ₴, не входить у суму.</small></p>` : ''}
+            ${visit.travelFee ? `<p><small>Плата за виїзд ${visit.travelFee.toLocaleString('uk-UA')} ₴, входить у суму свята.</small></p>` : ''}
             <a class="agency-map" href="${esc(mapUrl(visit.address))}" target="_blank" rel="noopener">Відкрити на карті</a>`;
     }
 
@@ -426,5 +433,5 @@
         });
     }
 
-    return { PLACE, active, keepPlace, load, missingAddress, mountZones, open, routeBodyHtml, routeHtml, stopHtml, value };
+    return { PLACE, active, fee, keepPlace, load, missingAddress, mountZones, open, routeBodyHtml, routeHtml, stopHtml, value };
 }));

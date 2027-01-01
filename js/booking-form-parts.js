@@ -67,6 +67,22 @@
         return Number.isFinite(amount) ? Math.round(amount * 100) / 100 : null;
     }
 
+    // The travel fee of an agency is the last layer of a saved price: `extra_data.travelFee` says that the price holds it.
+    // services/travelFee.js puts it there. Whoever counts a price counts it without the fee.
+    const travelFee = booking => money(plain(extraOf(booking).travelFee).amount) ?? 0;
+
+    function withoutTravelFee(booking) {
+        const fee = travelFee(booking);
+        if (!fee) return booking;
+        const { travelFee: _fee, ...extra } = extraOf(booking);
+        for (const [part, total] of [['bookingPackage', 'finalTotal'], ['priceSnapshot', 'finalPrice']]) {
+            if (money(plain(extra[part])[total]) !== null) extra[part] = { ...extra[part], [total]: money(extra[part][total] - fee) };
+        }
+        const net = { ...booking, [own(booking, 'extraData') ? 'extraData' : 'extra_data']: extra };
+        if (money(booking.price) !== null) net.price = money(booking.price - fee);
+        return net;
+    }
+
     // The saved money of the menu and the tickets.
     function storedKitchenTotal(booking) {
         const saved = packageOf(booking);
@@ -76,8 +92,24 @@
         return money(menu + entry);
     }
 
-    // The stored money of a booking without its extra host and before its discount.
-    function storedMoney(booking) {
+    // A saved banquet for the form: the sums of its bookings without the travel fee.
+    function snapshotWithoutTravelFee(snapshot) {
+        const net = value => {
+            if (Array.isArray(value)) return value.map(net);
+            if (!value || typeof value !== 'object') return value;
+            const booking = withoutTravelFee(value);
+            return booking.booking ? { ...booking, booking: net(booking.booking) } : booking;
+        };
+        return {
+            ...snapshot,
+            ...(snapshot.bookings && { bookings: Object.fromEntries(Object.entries(snapshot.bookings).map(([key, value]) => [key, net(value)])) }),
+            ...(snapshot.members && { members: net(snapshot.members) })
+        };
+    }
+
+    // The stored money of a booking without its travel fee and extra host, and before its discount.
+    function storedMoney(saved) {
+        const booking = withoutTravelFee(saved);
         const extra = extraOf(booking);
         const host = money(plain(extra.extraHost).amount) ?? 0;
         const total = read(booking, 'originalPrice') ?? plain(extra.promotion).originalPrice ?? booking.price;
@@ -285,8 +317,11 @@
         rentsRoom,
         snake,
         storedKitchenTotal,
+        snapshotWithoutTravelFee,
         storedMoney,
+        travelFee,
         withoutHiddenParts,
+        withoutTravelFee,
         workspaceOf
     };
 });

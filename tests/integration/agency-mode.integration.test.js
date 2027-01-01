@@ -42,7 +42,7 @@ test('a mobile party agency', { skip: !enabled && 'Run through scripts/run-isola
         assert.equal(first.room, 'У клієнта');
         await created({ programId: 'show-1', lineId: lev.lineId, visit: visit({ address: 'вул. Інша, 2' }) });
         const { rows } = await db.query('SELECT room_resource_id, price, extra_data::text AS extra FROM bookings ORDER BY created_at');
-        assert.deepEqual(rows.map(row => [row.room_resource_id, Number(row.price)]), [['room-offsite', 3000], ['room-offsite', 3000]], 'the fee is not in the sum');
+        assert.deepEqual(rows.map(row => [row.room_resource_id, Number(row.price)]), [['room-offsite', 3400], ['room-offsite', 3000]], 'the fee is in the sum');
         assert.ok(rows.every(row => !String(row.extra).includes('Вигадана')));
         const day = (await api(manager, 'GET', `/api/visits/day?date=${DAY}`)).data.lines;
         assert.deepEqual([day[sonia.lineId][0].leaveAt, day[sonia.lineId][0].arriveAt, day[sonia.lineId][0].readyAt], [650, 690, 800]);

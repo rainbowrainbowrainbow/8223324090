@@ -9,6 +9,8 @@ const { resolveCapability } = require('./accountAccessPolicy');
 const { getKyivDateStr, isLineConflictBlockingLine, lockBookingConflictResources } = require('./booking');
 const { isAgency } = require('./operatingProfile');
 const { DEFAULT_TIMELINE_CONTEXT, normalizeTimelineContext } = require('./timelineContext');
+const { settleTravelFee } = require('./travelFee');
+const { withoutTravelFee } = require('../js/booking-form-parts');
 const { dayStops, roadClashes } = require('./visitRoad');
 
 const ZONES_KEY = 'travel_zones';
@@ -43,8 +45,8 @@ function wholeMinutes(value, fallback, label) {
 function money(value) {
     if (value === undefined || value === null || value === '') return 0;
     const amount = Number(value);
-    if (!Number.isFinite(amount) || amount < 0 || amount > MAX_FEE) throw refuse(422, 'VISIT_FEE_INVALID', 'Плата за виїзд: вкажіть суму від 0.');
-    return Math.round(amount * 100) / 100;
+    if (!Number.isInteger(amount) || amount < 0 || amount > MAX_FEE) throw refuse(422, 'VISIT_FEE_INVALID', 'Плата за виїзд: вкажіть цілі гривні, від 0.');
+    return amount;
 }
 
 /**
@@ -55,7 +57,10 @@ function detachVisit(req, _res, next) {
     if (!isAgency() || !req.body || typeof req.body !== 'object') return next();
     // The request itself and the bookings inside it: main, booking, linked, activities and others.
     for (const part of [req.body, ...Object.values(req.body).flat()]) {
-        if (!part || typeof part !== 'object' || !Object.hasOwn(part, 'visit')) continue;
+        if (!part || typeof part !== 'object') continue;
+        // A saved booking that is sent back (a move on the timeline, an undo) has the fee in its price.
+        Object.assign(part, withoutTravelFee(part));
+        if (!Object.hasOwn(part, 'visit')) continue;
         if (!req.bookingVisit && part.visit && typeof part.visit === 'object' && !Array.isArray(part.visit)) req.bookingVisit = part.visit;
         delete part.visit;
     }
@@ -123,7 +128,7 @@ async function saveVisit(client, bookingId, visit, user, businessContext) {
  * Bookings that are not cancelled, each with the address of its event: its own, else that of the banquet or of the
  * party it was created in. `by` is a date, ids, or the parts of the same events.
  */
-async function loadEntries(db, context, by) {
+async function loadEntries(db, context, by, { cancelled = false } = {}) {
     const where = by.date ? ['b.date = $2', [by.date]] : by.ids ? ['b.id = ANY($2::text[])', [by.ids]]
         : ["(r.id = ANY($2::text[]) OR g.group_id = ANY($3::text[]) OR r.extra_data->>'partyId' = ANY($4::text[]))", [by.roots, by.groups, by.parties]];
     const { rows } = await db.query(
@@ -132,7 +137,7 @@ async function loadEntries(db, context, by) {
            FROM bookings b
            JOIN bookings r ON r.id = COALESCE(NULLIF(b.linked_to, ''), b.id)
            LEFT JOIN banquet_group_bookings g ON g.booking_id = r.id
-          WHERE b.business_context = $1 AND LOWER(COALESCE(NULLIF(BTRIM(b.status), ''), 'confirmed')) <> 'cancelled' AND ${where[0]}
+          WHERE b.business_context = $1 ${cancelled ? '' : "AND LOWER(COALESCE(NULLIF(BTRIM(b.status), ''), 'confirmed')) <> 'cancelled' "}AND ${where[0]}
           ORDER BY b.time, b.id`, [context, ...where[1]]);
     if (!rows.length) return [];
     const all = key => [...new Set(rows.map(row => row[key]).filter(Boolean))];
@@ -207,27 +212,47 @@ async function assertVisits(client, bookingIds, businessContext = DEFAULT_TIMELI
     }
 }
 
-/** What a booking write does last, before its commit: keeps the address from the request and checks the roads. */
+/**
+ * What a booking write does last, before its commit: keeps the address from the request, checks the roads and puts the
+ * travel fee into the sum. Returns the bookings whose sum has changed here.
+ */
 async function settleVisits(client, { bookingIds, visit = null, user, businessContext }) {
-    if (!isAgency(businessContext)) return;
+    if (!isAgency(businessContext)) return [];
     await saveVisit(client, [bookingIds].flat()[0], visit, user, businessContext);
     await assertVisits(client, bookingIds, businessContext);
+    return settleFees(client, bookingIds, { user, businessContext });
 }
 
-/** Before a part leaves its banquet: both sides keep the address, whichever of them held it. */
+/** The fee of the parties of these bookings. Also after a cancellation: then it moves to a part that is left. */
+async function settleFees(client, bookingIds, { user, businessContext }) {
+    const context = normalizeTimelineContext(businessContext);
+    if (!isAgency(context)) return [];
+    const ids = [...new Set([bookingIds].flat().filter(Boolean).map(String))];
+    const touched = await loadEntries(client, context, { ids }, { cancelled: true });
+    const all = key => [...new Set(touched.map(item => item[key]).filter(Boolean))];
+    const parts = await loadEntries(client, context, { roots: all('rootId'), groups: all('groupId'), parties: all('partyId') });
+    return settleTravelFee(client, parts, { user, businessContext: context });
+}
+
+/**
+ * Before a part leaves its banquet: both sides keep the address, whichever of them held it. The fee stays one: with the
+ * booking that had it in its sum. Only when that booking is cancelled already, the fee goes to the part that is left;
+ * settleFees puts it there after the part has left.
+ */
 async function shareVisitBeforeLeaving(client, groupId, bookingId, businessContext) {
     const context = normalizeTimelineContext(businessContext);
     if (!isAgency(context)) return;
-    const members = await loadEntries(client, context, { roots: [], groups: [groupId], parties: [] });
+    const members = await loadEntries(client, context, { roots: [], groups: [groupId], parties: [] }, { cancelled: true });
     const leaving = members.find(item => item.id === bookingId);
-    const orphan = members.find(item => item.rootId !== bookingId && item.visit?.bookingId === bookingId);
+    const orphan = members.find(item => item.rootId !== bookingId && item.status !== 'cancelled' && item.visit?.bookingId === bookingId);
     const copies = [[leaving, leaving?.visit?.bookingId], [orphan, bookingId]].filter(([to, from]) => to && from && to.rootId !== from);
     const columns = ['business_context', 'place_kind', 'address', 'access_note', 'contact_name', 'contact_phone', 'zone_name',
-        'road_minutes', 'travel_fee', 'setup_minutes', 'pack_minutes', 'updated_by_user_id'];
+        'road_minutes', 'setup_minutes', 'pack_minutes', 'updated_by_user_id'];
     for (const [to, from] of copies) {
+        const fee = to === orphan && leaving?.status === 'cancelled' ? 'travel_fee' : '0';
         await client.query(
-            `INSERT INTO booking_visits (booking_id, ${columns.join(', ')}) SELECT $1, ${columns.join(', ')} FROM booking_visits WHERE booking_id = $2
-             ON CONFLICT (booking_id) DO UPDATE SET ${columns.map(name => `${name} = EXCLUDED.${name}`).join(', ')}`, [to.rootId, from]);
+            `INSERT INTO booking_visits (booking_id, travel_fee, ${columns.join(', ')}) SELECT $1, ${fee}, ${columns.join(', ')} FROM booking_visits WHERE booking_id = $2
+             ON CONFLICT (booking_id) DO UPDATE SET travel_fee = EXCLUDED.travel_fee, ${columns.map(name => `${name} = EXCLUDED.${name}`).join(', ')}`, [to.rootId, from]);
     }
 }
 
@@ -279,5 +304,5 @@ async function ownRoute(db, user, date) {
 
 module.exports = {
     DEFAULT_PACK, DEFAULT_SETUP, HOST_ADDRESS_DAYS, PLACE_KINDS, ZONES_KEY,
-    assertVisits, bookingVisit, dayVisits, detachVisit, loadZones, ownRoute, saveZones, seesFee, settleVisits, shareVisitBeforeLeaving
+    assertVisits, bookingVisit, dayVisits, detachVisit, loadZones, ownRoute, saveZones, seesFee, settleFees, settleVisits, shareVisitBeforeLeaving
 };

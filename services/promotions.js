@@ -2,6 +2,7 @@
 
 const { normalizeBusinessContext } = require('./businessContext');
 const { canUseAction } = require('../middleware/auth');
+const { travelFee, withoutTravelFee } = require('../js/booking-form-parts');
 
 function fail(code, message, status = 422) {
     throw Object.assign(new Error(message), { code: 'promo_' + code, status });
@@ -182,17 +183,19 @@ async function saveBookingQuote(client, row, context, quote) {
     const { sourceName, applicable, ...publicQuote } = quote;
     const patch = quote.discountAmount ? { promotion: publicQuote } : {};
     const { bookingPackage, priceSnapshot } = row.extra_data || {};
+    // A discount never touches the travel fee of an agency that the price already holds.
+    const finalPrice = quote.finalPrice + travelFee(row);
     if (bookingPackage && typeof bookingPackage === 'object' && !Array.isArray(bookingPackage)) {
-        patch.bookingPackage = { ...bookingPackage, finalTotal: quote.finalPrice };
+        patch.bookingPackage = { ...bookingPackage, finalTotal: finalPrice };
     }
     if (priceSnapshot && typeof priceSnapshot === 'object' && !Array.isArray(priceSnapshot)) {
-        patch.priceSnapshot = { ...priceSnapshot, finalPrice: quote.finalPrice };
+        patch.priceSnapshot = { ...priceSnapshot, finalPrice };
     }
     const { rows: [updated] } = await client.query(
         `UPDATE bookings SET price=$1, original_price=$2, discount_amount=$3, discount_code_id=$4,
             extra_data=(COALESCE(extra_data,'{}'::jsonb)-'promotion') || $5::jsonb
         WHERE id=$6 AND COALESCE(business_context,'event_genix')=$7 RETURNING *`,
-        [quote.finalPrice, quote.discountAmount ? quote.originalPrice : null, quote.discountAmount,
+        [finalPrice, quote.discountAmount ? quote.originalPrice : null, quote.discountAmount,
             quote.ruleId, JSON.stringify(patch), row.id, context]
     );
     if (!updated) fail('missing', 'Бронювання не знайдено.', 409);
@@ -204,7 +207,7 @@ async function syncBookingPromo(client, {row,user,code,businessContext,originalP
     if (code===undefined && !previous && !row?.discount_code_id) return row;
     if (!row?.id || row.linked_to) fail('linked','Знижка доступна лише для основної броні.');
     const context=normalizeBusinessContext(businessContext || row.business_context);
-    const gross=originalPrice ?? previous?.originalPrice ?? row.original_price ?? row.price;
+    const gross=originalPrice ?? previous?.originalPrice ?? row.original_price ?? withoutTravelFee(row).price;
     const requested=cleanCode(code ?? previous?.code);
     if (!requested && !customerId && !row.customer_id && !previous && !row.discount_code_id) return row;
     if (['paid','partial'].includes(row.payment_status) || Number(row.paid_amount)>0) {

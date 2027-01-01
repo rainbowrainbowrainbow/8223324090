@@ -16,10 +16,11 @@ A company that buys the CRM may have no venue: its teams drive to the customer's
 - **Invitations** for a guest name no room, no address of the company and do not ask to come earlier. The banquet summary has no line about a room either.
 - **Who sees an address.** People who may see customer contacts of a booking, and the hosts of that party until 7 days after it. Nobody else, by any request. The address lives in its own table `booking_visits` and never travels with a booking, event, chat card, history row or log.
 
+- **Travel fee** (`AGENCY-TRAVEL-FEE-1`, approved by the owner on 2027-01-01). The sum of a party has a line «Виїзд»: debt, deposit, receipt and reports count from the whole sum. One rule: `bookings.price` holds the fee exactly when `extra_data.travelFee` is there. Whoever counts a price counts it without the fee (`withoutTravelFee` in js/booking-form-parts.js) and the last step of the transaction puts it back (services/travelFee.js). So a request cannot lose it, double it or discount it. One party pays once: the booking that holds the address carries the fee. When that booking is cancelled, a part that is left takes it; a part that leaves the party does not take it along. Whole hryvnias. A person without `view_revenue` neither sees the fee nor erases it, and the zone decides it for them. Two bookings made apart for one customer and never joined pay a fee each.
+
 ## What we do not do
 
 - No change to the protected booking contract (docs/TIMELINE_PROTECTED_SURFACE.md). The road is calculated next to `checkServerConflicts`, never inside.
-- The fee is shown with «не входить у суму» and is not added to a total, debt or receipt. The owner wants it as a separate line in the total (2027-01-01); the code waits for the approval of AGENCY-TRAVEL-FEE-1.
 - Opening the sections that are closed in a copy (all but payroll, decided on 2027-01-01) is separate work, not a part of this mode.
 - The mode is never assumed: a prepared copy is a venue unless `--profile=agency` is given. Parks are buyers too.
 - Not checked for roads: two parties on both sides of midnight, recurring bookings, education series and a manual change of an absent host.

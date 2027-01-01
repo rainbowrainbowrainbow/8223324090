@@ -8,6 +8,8 @@ function sanitizeOffer(extra, existing, programId) {
     if (existing?.extra_data?.partyId) extra.partyId = existing.extra_data.partyId;
     delete extra.promotion;
     delete extra.extraHost;
+    // The price is counted again, the fee returns at the end of the save: services/travelFee.js.
+    delete extra.travelFee;
     if (existing?.extra_data?.promotion) extra.promotion = existing.extra_data.promotion;
     // The agreed price of a programme is read from the saved snapshot, so a request cannot bring its own.
     // The snapshot leaves together with its programme.

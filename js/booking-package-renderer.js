@@ -449,6 +449,8 @@ function renderBookingPackageDetail(booking, options = {}) {
     const entertainmentSubtotal = entertainmentRows.reduce((total, row) => (
         row.includedInPackage ? total : total + bookingPackageMoneyValue(row.subtotal)
     ), 0);
+    const travelFee = typeof BookingFormParts === 'undefined' ? 0 : BookingFormParts.travelFee(booking);
+    const travelRow = travelFee ? `<div class="booking-detail-package-row"><div>Виїзд</div><strong class="booking-detail-package-money">${escapeHtml(formatPrice(travelFee))}</strong></div>` : '';
     const packageTotal = bookingPackage?.finalTotal ?? booking.price ?? 0;
     const displayTotal = bookingPackageMoneyValue(packageTotal) + bookingPackageMoneyValue(entertainmentSubtotal);
     const eventRows = includeServiceEvents && serviceEvents.length
@@ -483,6 +485,7 @@ function renderBookingPackageDetail(booking, options = {}) {
             ${ticketRows}
             ${entryRow}
             ${eventRows}
+            ${travelRow}
             <div class="booking-detail-package-row booking-detail-package-total">
                 <div>Загальна сума</div>
                 <strong class="booking-detail-package-money booking-detail-package-money--total">${escapeHtml(formatPrice(displayTotal))}</strong>

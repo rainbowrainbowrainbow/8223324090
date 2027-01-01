@@ -538,6 +538,8 @@ async function checkAutoReminder() {
 }
 
 async function checkAutoBackup() {
+    // No copy leaves while Telegram is off, so no day is marked as saved and no failure is raised.
+    if (!isTelegramWorkOn()) return skipSchedulerTracking();
     try {
         const result = await pool.query("SELECT value FROM settings WHERE key = 'backup_time'");
         const backupTime = result.rows[0]?.value || '03:00';

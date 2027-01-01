@@ -6569,7 +6569,9 @@ function normalizeBookingMenuWorkflow(source = null) {
     if (status) normalized.status = status;
     const snapshot = normalizeBookingMenuWorkflowSnapshot(workflow.minimumSnapshot || workflow.minimum_snapshot);
     if (snapshot) normalized.minimumSnapshot = snapshot;
-    if (status === 'finalized' && workflow.creatorException) normalized.creatorException = true;
+    if (status === 'finalized' && workflow.creatorException) {
+        normalized.creatorException = { positionsSubtotal: bookingPreorderMoney(workflow.creatorException.positionsSubtotal, null) };
+    }
     return normalized;
 }
 
@@ -6647,6 +6649,11 @@ function resetBookingMenuWorkflowState() {
 
 function hydrateBookingMenuWorkflowFromPackage(booking = {}) {
     const workflow = bookingMenuWorkflowFromBooking(booking);
+    if (workflow) {
+        workflow.savedPlaceType = resolveBookingPreorderPlaceType({
+            room: booking.room, roomResourceId: booking.roomResourceId || booking.room_resource_id
+        });
+    }
     BookingPackageState.menuWorkflow = workflow;
     BookingPackageState.menuWorkflowTouched = false;
     document.querySelectorAll('input[name="bookingMenuWorkflowMode"]').forEach(input => {
@@ -6935,7 +6942,9 @@ function renderBookingPreorderSummaryWarning(status = null) {
 
 function bookingMenuWorkflowSnapshotForStatus(status = null) {
     const workflowSnapshot = normalizeBookingMenuWorkflowSnapshot(status?.menuWorkflow?.minimumSnapshot || status?.menuWorkflow?.minimum_snapshot);
-    if (workflowSnapshot) return workflowSnapshot;
+    // The saved minimum stays until the party moves to another kind of place: savedMenuWorkflow in services/bookingPackage.js.
+    const place = status?.placeType;
+    if (workflowSnapshot && (!place || [status.menuWorkflow.savedPlaceType || place, workflowSnapshot.placeType || place].includes(place))) return workflowSnapshot;
     return {
         schemaVersion: 1,
         source: BookingPackageState.menuRuleContract?.source || 'price_rules',
@@ -6948,6 +6957,14 @@ function bookingMenuWorkflowSnapshotForStatus(status = null) {
         recommendedDepositAmount: status?.recommendedDepositAmount ?? null,
         currency: BookingPackageState.menuRuleContract?.currency || 'UAH'
     };
+}
+
+// The creator's leave to go below the minimum holds while the menu is not cheaper than the one it was given for.
+function bookingMenuMinimumDue(status = null, menuSubtotal = 0) {
+    const workflow = status?.menuWorkflow;
+    const exception = workflow?.creatorException;
+    if (workflow?.mode !== 'actual' || (exception && menuSubtotal >= (exception.positionsSubtotal ?? 0))) return 0;
+    return bookingMenuWorkflowSnapshotForStatus(status).minimumAmount || 0;
 }
 
 function renderBookingMenuWorkflowCard(status = null) {
@@ -7443,10 +7460,7 @@ function renderBookingPackageSummary() {
         deposit,
         menuWorkflow: kitchenEnabled ? bookingMenuWorkflowDraftForFormData({ kitchenEnabled }) : null
     });
-    const workflow = banquetPreorderStatus.menuWorkflow;
-    const menuMinimum = workflow?.mode === 'actual' && !workflow.creatorException
-        ? bookingMenuWorkflowSnapshotForStatus(banquetPreorderStatus).minimumAmount || 0 : 0;
-    const chargedMenu = Math.max(menuSubtotal, menuMinimum);
+    const chargedMenu = Math.max(menuSubtotal, bookingMenuMinimumDue(banquetPreorderStatus, menuSubtotal));
     const controls = window.BookingPriceControls;
     const activityPrograms = hasEvent && Array.isArray(totals.activityPrograms) ? totals.activityPrograms : [];
     const savedAdjustments = savedBanquetSummaryAdjustments(BookingDrawerState.banquetEditContext, activityPrograms);

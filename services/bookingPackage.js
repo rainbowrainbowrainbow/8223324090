@@ -564,7 +564,8 @@ function savedEntry(charge, { previousBooking, sourceBooking, primaryBooking } =
 }
 
 // How the menu is counted, its minimum and the creator's leave to go below it are read from the saved booking. A request only
-// chooses the mode. The leave was given for one sum of the menu: another menu needs it again.
+// chooses the mode. The minimum changes with the kind of place, when this save moves the party. The leave was given for a sum
+// of the menu: a cheaper menu needs it again, so the menu is open once more. The form counts the same in js/booking.js.
 function savedMenuWorkflow(booking, positionsSubtotal, { previousBooking, sourceBooking, primaryBooking } = {}) {
     for (const row of [previousBooking, sourceBooking, primaryBooking]) {
         const extra = extraDataObjectOf(row || {});
@@ -573,12 +574,15 @@ function savedMenuWorkflow(booking, positionsSubtotal, { previousBooking, source
         if (!workflow?.mode) continue;
         const { creatorException, minimumSnapshot, ...kept } = workflow;
         const allowed = creatorException?.positionsSubtotal ?? saved.positionsSubtotal ?? saved.positions_subtotal;
-        if (creatorException && toMoney(allowed) === positionsSubtotal) kept.creatorException = creatorException;
+        const reopen = Boolean(creatorException) && positionsSubtotal < toMoney(allowed);
+        if (creatorException && !reopen) kept.creatorException = creatorException;
         const place = menuMinimumPlace(booking);
-        if (minimumSnapshot && (!minimumSnapshot.placeType || !place || place === minimumSnapshot.placeType)) kept.minimumSnapshot = minimumSnapshot;
-        return kept;
+        if (minimumSnapshot && (!place || [menuMinimumPlace(row), minimumSnapshot.placeType || place].includes(place))) {
+            kept.minimumSnapshot = minimumSnapshot;
+        }
+        return { previousWorkflow: kept, reopen };
     }
-    return null;
+    return {};
 }
 
 function requestedEntryCharge(booking) {
@@ -687,7 +691,7 @@ function buildBookingPackage(booking = {}, options = {}) {
     const banquetPreorderRuleContract = options.banquetPreorderRuleContract || options.menuRuleContract || null;
     const menuWorkflow = normalizeBanquetMenuWorkflow({
         booking,
-        previousWorkflow: hasBanquetMenuWorkflow(booking) ? savedMenuWorkflow(booking, positionsSubtotal, options) : null,
+        ...(hasBanquetMenuWorkflow(booking) ? savedMenuWorkflow(booking, positionsSubtotal, options) : {}),
         ruleContract: banquetPreorderRuleContract,
         actor: options.menuWorkflowActor || options.actor || null,
         now: options.now || null

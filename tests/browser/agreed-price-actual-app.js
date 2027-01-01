@@ -85,6 +85,18 @@ async function run() {
                 if (attempt === 4) throw error;
             }
         }
+        await editShown(page, edit);
+    }
+    /** The card of a kitchen, opened by its address. */
+    async function openKitchen(page, { date, ids }) {
+        await page.goto(`${app.origin}/?date=${date}`, { waitUntil: 'load' });
+        await page.goto(`${app.origin}/?date=${date}&timelineView=rooms&open=booking-details&booking=${ids.kitchen}`, { waitUntil: 'load' });
+        const edit = page.locator('#bookingModal').getByRole('button', { name: 'Редагувати', exact: true });
+        await edit.first().waitFor();
+        await waitForQuietTimeline(page);
+        await editShown(page, edit);
+    }
+    async function editShown(page, edit) {
         await page.press(edit.first());
         await page.waitForFunction(() => ['loaded', 'restricted', 'unavailable', 'failed'].includes(BookingDrawerState.depositHydration?.status));
         await page.locator('#bookingForm .btn-submit', { hasText: 'Зберегти зміни' }).waitFor();
@@ -192,6 +204,48 @@ async function run() {
             await type(page, '#bookingNotes', NOTE);
             await saveShown(page, [event.ids.programme, event.ids.second], before[0] + before[1]);
             assert.deepEqual([await stored(event.ids.programme), await stored(event.ids.second), await stored(event.ids.kitchen)], before);
+        });
+        await step('the creator waives the menu minimum, and the form shows what is saved after every change of the menu', async () => {
+            const event = await party({ first: 'only kitchen' }, { kitchenFields: { menuWorkflow: { mode: 'actual' } } });
+            const { kitchen: id } = event.ids;
+            const { rows: [{ charged, menu }] } = await db.query(`SELECT (extra_data->'bookingPackage'->>'menuChargedSubtotal')::int AS charged,
+                (extra_data->'bookingPackage'->>'positionsSubtotal')::int AS menu FROM bookings WHERE id = $1`, [id]);
+            const rest = await stored(id) - charged;
+            const boss = await open(app.root, size);
+            const waive = async () => {
+                await boss.locator('#bookingMenuWorkflowExceptionToggle').check();
+                await boss.locator('#bookingMenuWorkflowExceptionReason').fill('Домовились із клієнтом');
+                await boss.press(boss.locator('#bookingMenuWorkflowFinalizeBtn'));
+                await boss.press(boss.getByRole('button', { name: 'Закрити меню по факту', exact: true }).last());
+                await boss.locator('#bookingMenuWorkflowFinalizeBtn').waitFor({ state: 'hidden' });
+            };
+            await openKitchen(boss, event);
+            await waive();
+            assert.equal(await stored(id), rest + menu);
+            await openKitchen(page, event);
+            await type(page, '#bookingNotes', NOTE);
+            await saveShown(page, id, rest + menu);
+            await openKitchen(page, event);
+            await page.press(page.locator('[data-menu-remove="1"]'));
+            await page.shot('cheaper-menu', total(page));
+            await saveShown(page, id, rest + charged);
+            await openKitchen(boss, event);
+            await waive();
+            await boss.shot('waived-again', total(boss));
+            assert.equal(await stored(id), rest + menu - 480);
+            assert.deepEqual(boss.unexpectedErrors(), []);
+            await boss.context().close();
+        });
+        await step('a kitchen moved to a table takes the minimum that the form shows', async () => {
+            const event = await party({ first: 'only kitchen' }, { kitchenFields: { menuWorkflow: { mode: 'actual' } } });
+            const before = await stored(event.ids.kitchen);
+            const table = { id: `agreed-table-${size.name}`, name: `Стіл ${size.name}` };
+            await db.query("INSERT INTO timeline_resources (business_context, resource_id, type, name, is_active) VALUES ($1, $2, 'room', $3, true)",
+                [CONTEXT, table.id, table.name]);
+            await openKitchen(page, event);
+            await page.locator('#roomSelect').selectOption(table.name);
+            await page.waitForFunction(sum => Number(document.querySelector('#bookingPackageSummary .booking-summary-total strong')?.textContent.replace(/\D/g, '')) < sum, before);
+            await saveShown(page, event.ids.kitchen, digits(await total(page).innerText()));
         });
         assert.deepEqual(page.unexpectedErrors(), []);
         await page.context().close();

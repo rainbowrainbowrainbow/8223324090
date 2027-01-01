@@ -124,7 +124,7 @@ function loadWorkflowApi(extraSandbox = {}) {
         ...extraSandbox
     };
     vm.createContext(sandbox);
-    vm.runInContext(`${source.slice(start, end)}\nthis.__api = { normalizeBookingMenuRuleContract, loadBookingMenuRuleContract, setBookingMenuWorkflowMode, collectBookingMenuWorkflowForSubmit, bookingPreorderStatusFromFormData, renderBookingPreorderSummaryWarning, renderBookingMenuWorkflowCard, hydrateBookingMenuWorkflowFromPackage, bookingMenuWorkflowCurrentUserIsCreator, bookingMenuWorkflowFinalizeEndpointUrl };`, sandbox);
+    vm.runInContext(`${source.slice(start, end)}\nthis.__api = { normalizeBookingMenuRuleContract, loadBookingMenuRuleContract, setBookingMenuWorkflowMode, collectBookingMenuWorkflowForSubmit, bookingPreorderStatusFromFormData, renderBookingPreorderSummaryWarning, renderBookingMenuWorkflowCard, bookingMenuMinimumDue, hydrateBookingMenuWorkflowFromPackage, bookingMenuWorkflowCurrentUserIsCreator, bookingMenuWorkflowFinalizeEndpointUrl };`, sandbox);
     return { ...harness, sandbox, api: sandbox.__api };
 }
 
@@ -282,4 +282,21 @@ test('booking payload serializes menuWorkflow without server-owned audit fields'
     assert.match(source, /actualMenuPositions: formData\.menuPositions/);
     assert.match(source, /allowBelowMinimumException/);
     assert.match(source, /exceptionReason/);
+});
+
+test('the sum of the form follows the saved minimum and the leave of the creator as the server does', async () => {
+    const { api } = loadWorkflowApi();
+    await api.loadBookingMenuRuleContract({ force: true });
+    const due = (positionsSubtotal, room = 'Столик 4') => api.bookingMenuMinimumDue(api.bookingPreorderStatusFromFormData({
+        kitchenEnabled: true, room, positionsSubtotal, deposit: { provided: false }
+    }), positionsSubtotal);
+    const saved = (menuWorkflow, room = 'Столик 4') => api.hydrateBookingMenuWorkflowFromPackage({ room, extraData: { bookingPackage: { menuWorkflow } } });
+    const snapshot = { placeType: 'table', minimumAmount: 2400 };
+    saved({ mode: 'actual', status: 'finalized', minimumSnapshot: snapshot, creatorException: { positionsSubtotal: 1380 } });
+    assert.deepEqual([1080, 1380, 1680].map(sum => due(sum)), [2400, 0, 0]);
+    saved({ mode: 'actual', status: 'awaiting_actual', minimumSnapshot: snapshot });
+    assert.equal(due(1380), 2400, 'the saved minimum, not the one of today');
+    assert.equal(due(1380, 'Кімната 2'), api.bookingPreorderStatusFromFormData({ kitchenEnabled: true, room: 'Кімната 2', positionsSubtotal: 1380 }).requiredMenuMinimum);
+    saved({ mode: 'actual', status: 'awaiting_actual', minimumSnapshot: snapshot }, 'Кімната 2');
+    assert.equal(due(1380, 'Кімната 2'), 2400, 'the party has not moved in this form');
 });

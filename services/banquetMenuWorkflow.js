@@ -121,6 +121,7 @@ function buildMinimumSnapshot({ booking = {}, ruleContract = null, now = null } 
 function normalizeBanquetMenuWorkflow({
     booking = {},
     previousWorkflow = null,
+    reopen = false,
     ruleContract = null,
     actor = null,
     now = null
@@ -140,6 +141,7 @@ function normalizeBanquetMenuWorkflow({
     const previousStatus = cleanText(previous.status, 40);
     let status = cleanText(incoming?.status, 40) || previousStatus || (rawMode === 'actual' ? 'awaiting_actual' : null);
     if (rawMode === 'preorder') status = null;
+    else if (reopen) status = 'awaiting_actual';
     if (rawMode === 'actual' && !ACTUAL_MENU_WORKFLOW_STATUS_SET.has(status)) {
         throw workflowError('Invalid actual menu workflow status', 'MENU_WORKFLOW_INVALID_STATUS');
     }

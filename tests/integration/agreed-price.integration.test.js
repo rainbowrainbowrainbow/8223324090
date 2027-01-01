@@ -693,6 +693,10 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
         const answer = await api('POST', '/api/banquets/from-source/member-booking', { sourceBookingId: root.id, role: 'kitchen', banquetContext,
             booking: { ...await kitchenWith(root, {}), pinataMode: 'unknown' } });
         assert.equal(answer.status, 400, JSON.stringify(answer.data));
+        const { customerId } = await kitchenWith(root, {});
+        const activity = await api('POST', '/api/banquets/from-source/activity-booking', { sourceBookingId: root.id, banquetContext,
+            booking: programme(root.place, await product(700), root.place.hosts[1], '15:00', { customerId, pinataMode: 'unknown' }) });
+        assert.equal(activity.status, 400, JSON.stringify(activity.data));
     });
     await t.test('the price by hand of a real pinata of the client stays', async () => {
         const pinata = await one(`INSERT INTO products (id, code, timeline_code, label, name, category, duration, price)
@@ -723,13 +727,13 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
         }
         assert.deepEqual(charged, Array(3).fill(honest.menuChargedSubtotal));
     });
-    const saveKitchen = async ({ root, id }, workflow = saved => ({ mode: saved.mode, status: saved.status }), fields = {}) => {
+    const saveKitchen = async ({ root, id }, workflow = saved => ({ mode: saved.mode, status: saved.status }), fields = {}, place = {}) => {
         const { group } = await banquetOf(root.id);
         const [primary, kitchen] = [await detail(root.id), await detail(id)];
         ok(await api('PUT', `/api/banquets/${group.id}/booking-set`, {
             primaryBookingId: group.primaryBookingId, expectedGroupUpdatedAt: group.updatedAt, businessContext: CONTEXT,
             shownParts: { programme: false, kitchen: true, comment: 'kitchen' }, removedActivityIds: [], activities: [],
-            primaryPatch: { date: primary.date, room: primary.room, roomResourceId: primary.roomResourceId, status: primary.status, extraData: {} },
+            primaryPatch: { date: primary.date, room: primary.room, roomResourceId: primary.roomResourceId, status: primary.status, extraData: {}, ...place },
             packageOwnerBookingId: id,
             packageOwnerPatch: { date: kitchen.date, roomResourceId: kitchen.roomResourceId, room: kitchen.room, time: kitchen.time, programBasePrice: 0,
                 ...KITCHEN, ...fields, extraData: { bookingPackage: { ...kitchen.extraData.bookingPackage, menuWorkflow: workflow(kitchen.extraData.bookingPackage.menuWorkflow) } } }
@@ -752,25 +756,60 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
         const { id } = await actualMenu({ mode: 'actual' }, { banquetPlaceType: other });
         assert.deepEqual([(await packageOfRow(id)).menuWorkflow.minimumSnapshot.placeType, minimumOf(await packageOfRow(id))], [honest.placeType, honest.minimumAmount]);
     });
-    await t.test('the creator still waives the minimum with a reason, for this menu alone', async () => {
+    await t.test('the creator still waives the minimum with a reason, for a menu that is not cheaper', async () => {
         const party = await actualMenu();
         const { id } = party;
         const minimum = minimumOf(await packageOfRow(id));
         const close = body => api('POST', `/api/bookings/${id}/menu-workflow/finalize`, { actualMenuPositions: KITCHEN.menuPositions, ...body });
         const { role } = await one('SELECT role FROM users WHERE username = $1', [process.env.TEST_USER]);
-        await db.query("UPDATE users SET role = 'creator' WHERE username = $1", [process.env.TEST_USER]);
-        try {
+        const asCreator = async work => {
+            await db.query("UPDATE users SET role = 'creator' WHERE username = $1", [process.env.TEST_USER]);
+            try {
+                return await work();
+            } finally {
+                await db.query('UPDATE users SET role = $2 WHERE username = $1', [process.env.TEST_USER, role]);
+            }
+        };
+        const waive = { allowBelowMinimumException: true, exceptionReason: 'Домовились із клієнтом' };
+        await asCreator(async () => {
             assert.equal((await close({ allowBelowMinimumException: true })).status, 422, 'no reason');
-            ok(await close({ allowBelowMinimumException: true, exceptionReason: 'Домовились із клієнтом' }));
-        } finally {
-            await db.query('UPDATE users SET role = $2 WHERE username = $1', [process.env.TEST_USER, role]);
-        }
-        const saved = await packageOfRow(id);
-        assert.equal(saved.menuChargedSubtotal, saved.positionsSubtotal);
-        assert.equal((await saveKitchen(party)).menuChargedSubtotal, saved.positionsSubtotal, 'a note keeps the waived minimum');
-        const [first, ...rest] = KITCHEN.menuPositions;
-        const smaller = { ...first, unitPrice: 1, price: 1, subtotal: first.quantity };
-        assert.equal((await saveKitchen(party, undefined, { menuPositions: [smaller, ...rest] })).menuChargedSubtotal, minimum, 'another menu needs it again');
+            ok(await close(waive));
+        });
+        assert.equal((await packageOfRow(id)).menuChargedSubtotal, 1380);
+        assert.equal((await saveKitchen(party)).menuChargedSubtotal, 1380, 'a note');
+        const [pizza, ...rest] = KITCHEN.menuPositions;
+        const pizzas = quantity => ({ menuPositions: [{ ...pizza, quantity, subtotal: quantity * pizza.unitPrice }, ...rest] });
+        const dearer = await saveKitchen(party, undefined, pizzas(4));
+        assert.deepEqual([dearer.menuChargedSubtotal, dearer.menuWorkflow.status], [1680, 'finalized'], 'a dish more');
+        assert.equal((await saveKitchen(party)).menuChargedSubtotal, 1380, 'the menu that the creator has seen');
+        const cheaper = await saveKitchen(party, undefined, pizzas(2));
+        assert.deepEqual([cheaper.menuChargedSubtotal, cheaper.menuWorkflow.status], [minimum, 'awaiting_actual'], 'a cheaper menu is open again');
+        await asCreator(async () => ok(await close({ ...waive, actualMenuPositions: pizzas(2).menuPositions })));
+        assert.equal((await packageOfRow(id)).menuChargedSubtotal, 1080, 'and the creator can waive the minimum once more');
+    });
+    await t.test('a note keeps the minimum of the place where the party was booked, another place brings its own', async () => {
+        const party = await actualMenu();
+        const room = minimumOf(await packageOfRow(party.id));
+        const table = { id: 'agreed-table', name: 'Стіл 77' };
+        await db.query("INSERT INTO timeline_resources (business_context, resource_id, type, name, is_active) VALUES ($1, $2, 'room', $3, true)", [CONTEXT, table.id, table.name]);
+        const moveHidden = async place => {
+            const { group } = await banquetOf(party.root.id);
+            const primary = await detail(party.root.id);
+            ok(await api('PUT', `/api/banquets/${group.id}/booking-set`, {
+                primaryBookingId: group.primaryBookingId, expectedGroupUpdatedAt: group.updatedAt, businessContext: CONTEXT,
+                shownParts: { programme: true, kitchen: false, comment: 'activity' }, removedActivityIds: [], activities: [],
+                primaryPatch: { date: primary.date, time: primary.time, lineId: primary.lineId, programId: primary.programId, status: primary.status,
+                    room: place.name, roomResourceId: place.id, extraData: {} }
+            }));
+        };
+        await moveHidden(table);
+        assert.equal(minimumOf(await packageOfRow(party.id)), room, 'the kitchen was not on the screen');
+        assert.equal(minimumOf(await saveKitchen(party)), room, 'a note');
+        // With the kitchen on the screen the move is seen: the new place brings its minimum.
+        const other = await actualMenu();
+        const atTable = (await saveKitchen(other, undefined, {}, { room: table.name, roomResourceId: table.id })).menuWorkflow.minimumSnapshot;
+        assert.equal(atTable.placeType, 'table');
+        assert.ok(atTable.minimumAmount < room);
     });
 
     await t.test('a booking without a programme keeps no price of one', async () => {

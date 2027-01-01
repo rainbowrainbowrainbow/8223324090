@@ -2098,13 +2098,17 @@ function setProgrammePrice(booking, price) {
     if (hasBookingPackageInput(booking)) booking.programBasePrice = price;
 }
 
-// A new member with a programme of the catalogue costs what the catalogue says, whatever sum came with the request.
-// Without such a programme («Інше» is not one) the sum is the one agreed by hand.
-async function priceMemberProgramme(client, booking, businessContext) {
+function assertPinataMode(booking) {
     const mode = booking.pinataMode || booking.pinata_mode;
     if (mode && !['none', 'park', 'client'].includes(mode)) {
         throw new BanquetGroupError('Невідомий тип піньяти.', { status: 400, code: 'INVALID_PINATA_FIELDS' });
     }
+}
+
+// A new member with a programme of the catalogue costs what the catalogue says, whatever sum came with the request.
+// Without such a programme («Інше» is not one) the sum is the one agreed by hand.
+async function priceMemberProgramme(client, booking, businessContext) {
+    assertPinataMode(booking);
     if (!booking.programId || cleanId(booking.programId) === 'custom') return null;
     setProgrammePrice(booking, await clearForeignPinataMarks(client, booking, businessContext, { asInForm: false }));
     try {
@@ -2118,7 +2122,10 @@ async function priceMemberProgramme(client, booking, businessContext) {
 async function insertActivityWithLinks(client, root, linkedBookings, { businessContext, user, groupId, sourceBookingId }) {
     const children = (Array.isArray(linkedBookings) ? linkedBookings : []).map(item =>
         normalizeLinkedActivityBooking(item, root, { businessContext, user }));
-    for (const booking of [root, ...children]) sanitizeOffer(booking.extraData);
+    for (const booking of [root, ...children]) {
+        assertPinataMode(booking);
+        sanitizeOffer(booking.extraData);
+    }
     let host;
     setProgrammePrice(root, await clearForeignPinataMarks(client, root, businessContext));
     try {

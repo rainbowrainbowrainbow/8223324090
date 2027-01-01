@@ -10,6 +10,7 @@ const { installRevenueResponseShaper } = require('../services/revenueAccessPolic
 const costumeInventory = require('../services/costumeInventory');
 const warehousePhotoIntake = require('../services/warehousePhotoIntake');
 const { loadPinataServicePages } = require('../services/bookingPinataCatalog');
+const { normalizePriceDate } = require('../services/productPricing');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     businessContextFromRequest,
@@ -53,13 +54,13 @@ const VALID_UNITS = ['шт', 'рул', 'уп', 'кг', 'л', 'м', 'компл',
 const VALID_OWNERS = ['park', 'dar', 'shared'];
 const BUSINESS_SQL_DEFAULT = `'${DEFAULT_BUSINESS_CONTEXT}'`;
 
-async function loadBookingPinataCatalog() {
+async function loadBookingPinataCatalog(priceDate) {
     const [items, prices] = await Promise.all([
         pool.query(`SELECT id, name, price, subcategory, image_url, extra_data
                     FROM catalog_items
                     WHERE catalog_id = 'pinyata' AND status = 'active'
                     ORDER BY id`),
-        loadPinataServicePages(pool)
+        loadPinataServicePages(pool, { priceDate })
     ]);
     const models = items.rows.map(item => ({
         id: item.id,
@@ -625,6 +626,10 @@ router.get('/pinata-status', async (req, res) => {
     try {
         const businessContext = requestWarehouseBusinessContext(req, res);
         if (!businessContext) return;
+        const priceDate = normalizePriceDate(req.query.priceDate);
+        if (req.query.priceDate && !priceDate) {
+            return res.status(400).json({ error: 'Invalid priceDate format' });
+        }
         const [stock, upcoming, designs, bookingCatalog] = await Promise.all([
             pool.query(
                 `SELECT ws.id, ws.name, ws.quantity, ws.min_quantity, ws.unit,
@@ -656,7 +661,7 @@ router.get('/pinata-status', async (req, res) => {
             ),
             pool.query('SELECT * FROM pinata_designs WHERE is_active = true AND $1::boolean ORDER BY name',
                 [businessContext === DEFAULT_BUSINESS_CONTEXT]),
-            businessContext === DEFAULT_BUSINESS_CONTEXT ? loadBookingPinataCatalog() : null
+            businessContext === DEFAULT_BUSINESS_CONTEXT ? loadBookingPinataCatalog(priceDate) : null
         ]);
         const needed   = upcoming.rowCount;
         const minStock = stock.rows.length

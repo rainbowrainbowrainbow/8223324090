@@ -16,6 +16,7 @@ const { resolveCapability } = require('../services/accountAccessPolicy');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { buildAutoCatalog, isAutoCatalogType } = require('../services/autoCatalog');
 const { companyCardSaved, saveCatalogCompany } = require('../services/companyCard');
+const { PINATA_CATALOG_ID, withPinataServicePrices } = require('../services/bookingPinataCatalog');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Catalogs');
 function getTaskEngine() { return require('../services/taskEngine'); }
@@ -808,6 +809,11 @@ router.delete('/:id', requireAction('catalogs.manage'), async (req, res) => {
 // CATALOG PAGES — HTML pages with images (v38.12)
 // ═══════════════════════════════════════════════
 
+// Two pinata pages show prices that live in the price centre.
+function pagesWithCentrePrices(catalogId, pages) {
+    return catalogId === PINATA_CATALOG_ID ? withPinataServicePrices(pool, pages) : pages;
+}
+
 // GET /api/catalogs/:catalogId/pages — all pages for catalog
 router.get('/:catalogId/pages', async (req, res) => {
     try {
@@ -815,7 +821,7 @@ router.get('/:catalogId/pages', async (req, res) => {
             'SELECT * FROM catalog_pages WHERE catalog_id = $1 AND is_active = true ORDER BY page_number',
             [req.params.catalogId]
         );
-        res.json({ success: true, pages: pages.rows });
+        res.json({ success: true, pages: await pagesWithCentrePrices(req.params.catalogId, pages.rows) });
     } catch (err) {
         log.error('GET /pages error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -896,6 +902,16 @@ router.put('/:catalogId/pages/:pageNumber', requireAction('catalogs.manage'), as
         if (req.body.theme !== undefined) { sets.push(`theme=$${idx++}`); vals.push(req.body.theme); }
         if (req.body.reference_url !== undefined) { sets.push(`reference_url=$${idx++}`); vals.push(req.body.reference_url); }
         if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+        if (req.params.catalogId === PINATA_CATALOG_ID && (price !== undefined || pl !== undefined)) {
+            const target = await pool.query('SELECT * FROM catalog_pages WHERE catalog_id=$1 AND id=$2', [PINATA_CATALOG_ID, pageId]);
+            const [shown] = await pagesWithCentrePrices(PINATA_CATALOG_ID, target.rows);
+            if (shown?.price_in_center) {
+                return res.status(400).json({
+                    error: 'Ціну цієї сторінки змінюйте в Центрі керування, блок «Централізовані ціни». Каталог і бронювання візьмуть її звідти.',
+                    code: 'price_in_center', field: 'price'
+                });
+            }
+        }
         sets.push('updated_at=NOW()', 'version=COALESCE(version,1)+1');
         vals.push(version, pageId, req.user?.username || 'unknown');
         // One statement: a failed history insert rolls back the edit and the revision.
@@ -913,13 +929,16 @@ router.put('/:catalogId/pages/:pageNumber', requireAction('catalogs.manage'), as
                   FROM edited
              ) SELECT * FROM edited`, vals
         );
-        if (result.rowCount) return res.json({ success: true, page: result.rows[0] });
+        if (result.rowCount) {
+            const [page] = await pagesWithCentrePrices(req.params.catalogId, result.rows);
+            return res.json({ success: true, page });
+        }
         const current = await pool.query(
             'SELECT * FROM catalog_pages WHERE catalog_id=$1 AND is_active AND id=$2',
             [req.params.catalogId, pageId]
         );
         if (!current.rowCount) return res.status(404).json({ error: 'Сторінку не знайдено.' });
-        res.status(409).json({ error: 'Сторінку вже змінено.', code: 'page_conflict', page: current.rows[0] });
+        res.status(409).json({ error: 'Сторінку вже змінено.', code: 'page_conflict', page: (await pagesWithCentrePrices(req.params.catalogId, current.rows))[0] });
     } catch (err) {
         log.error('PUT /pages error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -1015,7 +1034,7 @@ router.post('/:catalogId/pages/:pageNumber/duplicate', requireAction('catalogs.m
         // Find next page number
         const maxR = await pool.query('SELECT COALESCE(MAX(page_number),0) as mx FROM catalog_pages WHERE catalog_id=$1', [catalogId]);
         const newNum = (maxR.rows[0].mx || 0) + 1;
-        const p = src.rows[0];
+        const [p] = await pagesWithCentrePrices(catalogId, src.rows);
         const r = await pool.query(
             `INSERT INTO catalog_pages (catalog_id, page_number, title, subtitle, description, price, price_label, image_url, background_url, details, items, theme, reference_url)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,

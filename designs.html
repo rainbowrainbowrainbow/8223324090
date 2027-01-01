@@ -2140,7 +2140,11 @@
             });
             if (!r?.ok) {
                 if (r?.status === 409 && host) showPageConflict(host, base);
-                else showNotification(r?.status === 409 ? 'Сторінку вже змінено. Перечитайте каталог.' : 'Не вдалося зберегти сторінку.', 'error');
+                else if (r?.status === 409) showNotification('Сторінку вже змінено. Перечитайте каталог.', 'error');
+                else {
+                    var problem = await r?.json().catch(function() { return null; });
+                    showNotification(problem?.code === 'price_in_center' ? problem.error : 'Не вдалося зберегти сторінку.', 'error');
+                }
                 return null;
             }
             var saved = (await r.json()).page;
@@ -2159,11 +2163,15 @@
         el.addEventListener('click', function(e) {
             if (el._editing) return;
             e.stopPropagation();
-            el._editing = true;
             var field = el.dataset.field;
             var catalogId = el.dataset.catalog;
             var pageNum = parseInt(el.dataset.page);
             var base = pageSnapshot(pageNum);
+            if (field === 'price_label' && base.price_in_center) {
+                showNotification('Ціну цієї сторінки змінюйте в Центрі керування, блок «Централізовані ціни».', 'info');
+                return;
+            }
+            el._editing = true;
             var display = el.textContent;
             var currentVal = (base[field] || '').trim();
             var isTextarea = field === 'description';

@@ -1,11 +1,14 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { after, before, describe, it } = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { authRequest } = require('../helpers');
+const { loadPinataServicePages } = require('../../services/bookingPinataCatalog');
 
 const date = '2099-03-14';
 const room = 'Жовтий стіл';
@@ -275,5 +278,73 @@ describe('Historical pinata pricing over HTTP and PostgreSQL', { skip: !isolated
         assert.equal(Number(saved.price), 1500);
         assert.equal(saved.extra_data.pinataCatalogQuote.filler, '1L');
         assert.equal(saved.extra_data.pinataCatalogQuote.total, 1500);
+    });
+
+    const PINATA_RULES = ['pinata_client_service', 'pinata_filler_m', 'pinata_filler_l'];
+    const seedSql = fs.readFileSync(path.join(__dirname, '../../db/migrations/541_pinata_service_price_rules.sql'), 'utf8');
+
+    async function seededPrices() {
+        const { rows } = await pool.query('SELECT code, value FROM price_rules WHERE code = ANY($1::text[])', [PINATA_RULES]);
+        const byCode = Object.fromEntries(rows.map(row => [row.code, row.value]));
+        return PINATA_RULES.map(code => byCode[code]);
+    }
+
+    it('copies the current page prices into the price centre without changing any amount', async () => {
+        await pool.query(`
+            INSERT INTO catalog_pages (catalog_id, page_number, title, price, price_label)
+            VALUES ('pinyata', 901, 'Допомога з вашою піньятою', 450, 'від 450 ₴'),
+                   ('pinyata', 902, 'Наповнення до піньят', NULL, NULL)
+        `);
+        try {
+            const labels = [
+                ['M 1\u00a0400 ₴ · L 1 600 ₴', [450, 1400, 1600]],
+                ['M 400 ₴ · L 600 ₴', [450, 400, 600]],
+                ['M 0 ₴ · L 700 ₴', [450, 400, 700]],
+                ['за домовленістю', [450, 400, 600]]
+            ];
+            for (const [label, expected] of labels) {
+                await pool.query("UPDATE catalog_pages SET price_label = $1 WHERE catalog_id = 'pinyata' AND page_number = 902", [label]);
+                await pool.query('DELETE FROM price_rules WHERE code = ANY($1::text[])', [PINATA_RULES]);
+                const before = await loadPinataServicePages(pool);
+                await pool.query(seedSql);
+                assert.deepEqual(await seededPrices(), expected, label);
+                assert.deepEqual(await loadPinataServicePages(pool), before, label);
+            }
+            await pool.query("UPDATE price_rules SET value = 777 WHERE code = 'pinata_filler_m'");
+            await pool.query(seedSql);
+            assert.equal((await seededPrices())[1], 777, 'an operator price survives a repeated seed');
+        } finally {
+            await pool.query("DELETE FROM catalog_pages WHERE catalog_id = 'pinyata' AND page_number IN (901, 902)");
+            await pool.query('DELETE FROM price_rules WHERE code = ANY($1::text[])', [PINATA_RULES]);
+            await pool.query(seedSql);
+        }
+    });
+
+    it('prices a booking by the price centre and keeps a scheduled price for its day', async () => {
+        const create = time => authRequest('POST', '/api/bookings?businessContext=event_genix', {
+            date, time, lineId, room, roomResourceId, programId: 'pinata', programCode: 'PIN',
+            label: 'Minecraft 2 №525', programName: 'Minecraft 2', category: 'pinata', duration: 15,
+            pinataMode: 'park', pinataNumber: '525', pinataFiller: '1M', price: 1,
+            extraData: { pinataCatalogQuote: { programId: 'pinata', number: '525', filler: '1M', total: 1 } },
+            skipNotification: true
+        });
+        const status = day => authRequest('GET', `/api/warehouse/pinata-status?businessContext=event_genix&priceDate=${day}`);
+        try {
+            await pool.query("UPDATE price_rules SET value = 450 WHERE code = 'pinata_filler_m'");
+            const current = await create('18:00');
+            assert.equal(current.status, 200, JSON.stringify(current.data));
+            assert.equal(Number((await readBooking(current.data.booking.id)).price), 1350);
+
+            // The new price starts the day after the event, so the event keeps the earlier amount.
+            await pool.query("UPDATE price_rules SET value = 500, effective_from = '2099-03-15' WHERE code = 'pinata_filler_m'");
+            assert.equal((await status('2099-03-14')).data.bookingCatalog.fillerPrices['1M'], 400);
+            assert.equal((await status('2099-03-15')).data.bookingCatalog.fillerPrices['1M'], 500);
+            assert.equal((await status('15.03.2099')).status, 400);
+            const scheduled = await create('18:30');
+            assert.equal(scheduled.status, 200, JSON.stringify(scheduled.data));
+            assert.equal(Number((await readBooking(scheduled.data.booking.id)).price), 1300);
+        } finally {
+            await pool.query("UPDATE price_rules SET value = 400, effective_from = NULL WHERE code = 'pinata_filler_m'");
+        }
     });
 });

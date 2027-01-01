@@ -327,7 +327,7 @@ async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
         const pinataQuote = extra.pinataCatalogQuote;
         const hasCatalogQuote = quoteMatchesPinata(pinataQuote, pinata);
         if ((hasCatalogQuote || options.existingBooking) && ['1M', '1L'].includes(pinata.filler)) {
-            const fillerPrice = (await loadPinataServicePages(queryable)).fillerPrices[pinata.filler];
+            const fillerPrice = (await loadPinataServicePages(queryable, { priceDate })).fillerPrices[pinata.filler];
             programBasePrice = toMoney(programBasePrice + fillerPrice);
         }
         if (hasCatalogQuote) {

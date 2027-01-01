@@ -70,7 +70,9 @@ const PINATA_PICKER_FALLBACK_DESIGNS = Array.from({ length: 36 }, (_, index) => 
 
 const PinataPickerState = {
     status: null,
+    statusDate: null,
     promise: null,
+    promiseDate: null,
     refreshPending: false,
     designChoices: [],
     fillerChoices: []
@@ -270,29 +272,45 @@ function renderPinataChoiceCard(choice, selectedValue) {
 }
 
 async function loadPinataPickerStatus() {
-    if (PinataPickerState.status) return PinataPickerState.status;
-    if (PinataPickerState.promise) return PinataPickerState.promise;
+    const priceDate = pinataPickerPriceDate();
+    if (hasCurrentPinataPickerStatus()) return PinataPickerState.status;
+    if (PinataPickerState.promise && PinataPickerState.promiseDate === priceDate) return PinataPickerState.promise;
+    PinataPickerState.promiseDate = priceDate;
     PinataPickerState.promise = (async () => {
+        let status;
         try {
-            const res = await fetch('/api/warehouse/pinata-status', {
+            const res = await fetch(`/api/warehouse/pinata-status${priceDate ? `?priceDate=${encodeURIComponent(priceDate)}` : ''}`, {
                 headers: typeof getAuthHeaders === 'function'
                     ? getAuthHeaders(false)
                     : { 'Authorization': `Bearer ${localStorage.getItem('pzp_token') || localStorage.getItem('pzp_access_token') || ''}` }
             });
             const data = await res.json();
-            PinataPickerState.status = data?.success ? data : { success: false };
+            status = data?.success ? data : { success: false };
         } catch {
-            PinataPickerState.status = { success: false };
-        } finally {
+            status = { success: false };
+        }
+        // The user may have opened another day while this answer was on its way.
+        if (PinataPickerState.promiseDate === priceDate) {
+            PinataPickerState.status = status;
+            PinataPickerState.statusDate = priceDate;
             PinataPickerState.promise = null;
         }
-        return PinataPickerState.status;
+        return status;
     })();
     return PinataPickerState.promise;
 }
 
+// Filler and service prices depend on the event day, like every other program price.
+function pinataPickerPriceDate() {
+    return typeof getTimelineProductsPriceDate === 'function' ? getTimelineProductsPriceDate() : '';
+}
+
+function hasCurrentPinataPickerStatus() {
+    return Boolean(PinataPickerState.status) && PinataPickerState.statusDate === pinataPickerPriceDate();
+}
+
 function refreshBookingPinataPickers() {
-    if (PinataPickerState.status || PinataPickerState.refreshPending) return;
+    if (hasCurrentPinataPickerStatus() || PinataPickerState.refreshPending) return;
     PinataPickerState.refreshPending = true;
     loadPinataPickerStatus().then(() => {
         renderPinataVisualPickers({ skipFetch: true });

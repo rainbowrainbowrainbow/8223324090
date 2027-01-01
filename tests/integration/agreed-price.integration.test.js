@@ -14,7 +14,7 @@ const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { redactRevenueFields } = require('../../services/revenueAccessPolicy');
 const { getToken, BASE_URL } = require('../helpers');
-const { createBanquetParties, CONTEXT, KITCHEN } = require('../helpers/banquet-party-fixture');
+const { createBanquetParties, CONTEXT, KITCHEN, SERVICE_LINE } = require('../helpers/banquet-party-fixture');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
     && process.env.REQUIRE_ISOLATED_TEST_TARGET === 'true';
@@ -387,6 +387,105 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
         await db.query("UPDATE bookings SET extra_data = extra_data #- '{bookingPackage,entryCharge}' WHERE id = $1", [made.booking.id]);
         await put(made.booking.id, { extraData: cheap });
         assert.notEqual((await entry(made.booking.id))?.unitPrice, 1);
+    });
+
+    // RED-EG-KITCHEN-PRICE-01: requests that no form of the site sends.
+    const kitchenWith = async (root, fields) => {
+        const { customer_id: customerId } = await one('SELECT customer_id FROM bookings WHERE id = $1', [root.id]);
+        return { date: root.place.date, time: '14:00', ...SERVICE_LINE, room: root.place.room.name, roomResourceId: root.place.room.id,
+            label: 'Кухня', category: 'custom', duration: 60, status: 'confirmed', customerId, kidsCount: 15, ...KITCHEN, ...fields };
+    };
+    const withProgramme = (root, item, base) => kitchenWith(root, { lineId: root.place.hosts[1].id, lineName: root.place.hosts[1].name,
+        programId: item.id, programCode: item.code, programName: item.name, label: item.label, category: item.category,
+        price: base + 1380, programBasePrice: base, extraData: { bookingPackage: packageOf(KITCHEN, base) } });
+    const packageOfRow = async id => (await one('SELECT extra_data FROM bookings WHERE id = $1', [id])).extra_data.bookingPackage;
+    const banquetContext = { mode: 'new', guestArrivalTime: '12:00' };
+    const firstKitchen = async (root, booking, role = 'kitchen') => {
+        const data = ok(await api('POST', '/api/banquets/from-source/member-booking', { sourceBookingId: root.id, role, banquetContext, booking }));
+        return (data.booking || data.memberBooking).id;
+    };
+
+    for (const [title, perChild, due] of [['one price', false, 1000], ['a price for a child', true, 1500]]) {
+        await t.test(`a kitchen created together with a programme takes its price from the catalogue: ${title}`, async () => {
+            const root = await book(await product(500));
+            const item = await product(perChild ? 100 : 1000, perChild);
+            const id = await firstKitchen(root, await withProgramme(root, item, 1));
+            const saved = await packageOfRow(id);
+            assert.equal(saved.programBasePrice, due);
+            assert.equal(await price(id), due + saved.positionsSubtotal + saved.entrySubtotal);
+        });
+    }
+
+    await t.test('no other mark of the request opens the same way', async () => {
+        const item = await product(1000);
+        for (const [fields, role] of [[{ pinataMode: 'client', clientPinataServicePrice: 1 }], [{ pinataMode: 'none', category: 'pinata' }],
+            [{}, 'manual'], [{}, 'service']]) {
+            const root = await book(await product(500));
+            const id = await firstKitchen(root, { ...await withProgramme(root, item, 1), ...fields }, role);
+            const saved = await packageOfRow(id);
+            assert.deepEqual([saved.programBasePrice, await price(id)], [1000, 1000 + saved.positionsSubtotal + saved.entrySubtotal], JSON.stringify(fields) + role);
+        }
+    });
+
+    await t.test('the price taken from the catalogue is then the agreed one', async () => {
+        const item = await product(1000);
+        const root = await book(await product(500));
+        const id = await firstKitchen(root, await withProgramme(root, item, 1000));
+        const sum = await price(id);
+        await reprice(item, 1200);
+        const { group } = await banquetOf(root.id);
+        const [primary, kitchen] = [await detail(root.id), await detail(id)];
+        assert.equal(kitchen.extraData.priceSnapshot.finalPrice, sum);
+        ok(await api('PUT', `/api/banquets/${group.id}/booking-set`, {
+            primaryBookingId: group.primaryBookingId, expectedGroupUpdatedAt: group.updatedAt, businessContext: CONTEXT,
+            shownParts: { programme: true, kitchen: true, comment: 'kitchen' }, removedActivityIds: [], activities: [],
+            primaryPatch: { date: primary.date, time: primary.time, programId: primary.programId, lineId: primary.lineId, room: primary.room,
+                roomResourceId: primary.roomResourceId, status: primary.status, extraData: {} },
+            packageOwnerBookingId: id,
+            packageOwnerPatch: { date: kitchen.date, roomResourceId: kitchen.roomResourceId, room: kitchen.room, time: kitchen.time, lineId: kitchen.lineId,
+                programId: item.id, notes: 'Тестова нотатка', ...KITCHEN, extraData: { bookingPackage: kitchen.extraData.bookingPackage } }
+        }));
+        assert.equal(await price(id), sum);
+    });
+
+    await t.test('a kitchen added to a banquet together with a programme takes its price from the catalogue', async () => {
+        const root = await book(await product(500));
+        const { customerId } = await kitchenWith(root, {});
+        ok(await api('POST', '/api/banquets/from-source/activity-booking', { sourceBookingId: root.id, banquetContext,
+            booking: programme(root.place, await product(700), root.place.hosts[1], '15:00', { customerId }) }));
+        const { group } = await banquetOf(root.id);
+        const data = ok(await api('POST', `/api/banquets/${group.id}/member-booking`, { sourceBookingId: group.primaryBookingId, role: 'kitchen',
+            booking: { ...await withProgramme(root, await product(1000), 1), lineId: root.place.hosts[2].id, lineName: root.place.hosts[2].name } }));
+        assert.equal((await packageOfRow((data.booking || data.memberBooking).id)).programBasePrice, 1000);
+    });
+
+    await t.test('the sum beside a saved entry charge is the saved one, whatever the request says', async () => {
+        const { ids } = await party({ first: 'programme' });
+        const before = await packageOfRow(ids.kitchen);
+        const sum = await price(ids.kitchen);
+        assert.ok(before.entrySubtotal > 1);
+        const { group } = await banquetOf(ids.programme);
+        const [primary, kitchen] = [await detail(ids.programme), await detail(ids.kitchen)];
+        ok(await api('PUT', `/api/banquets/${group.id}/booking-set`, {
+            primaryBookingId: group.primaryBookingId, expectedGroupUpdatedAt: group.updatedAt, businessContext: CONTEXT,
+            shownParts: { programme: false, kitchen: true, comment: 'kitchen' }, removedActivityIds: [], activities: [],
+            primaryPatch: { date: primary.date, room: primary.room, roomResourceId: primary.roomResourceId, status: primary.status, extraData: {} },
+            packageOwnerBookingId: ids.kitchen,
+            packageOwnerPatch: { date: kitchen.date, roomResourceId: kitchen.roomResourceId, room: kitchen.room, time: kitchen.time, programBasePrice: 0,
+                ...KITCHEN, extraData: { bookingPackage: { ...structuredClone(kitchen.extraData.bookingPackage), entrySubtotal: 1, finalTotal: 1381 } } }
+        }));
+        assert.deepEqual([(await packageOfRow(ids.kitchen)).entrySubtotal, await price(ids.kitchen)], [before.entrySubtotal, sum]);
+    });
+
+    await t.test('a sum agreed by hand stays where no programme of the catalogue is sold', async () => {
+        const custom = { programId: 'custom', programCode: 'Інше', programName: 'Квест від батьків', label: 'Квест від батьків(60)' };
+        for (const fields of [{ programCode: 'KITCHEN', programName: 'Кухонне замовлення' }, custom]) {
+            const root = await book(await product(500));
+            const id = await firstKitchen(root, await kitchenWith(root, { ...fields, price: 1880, programBasePrice: 500,
+                extraData: { bookingPackage: packageOf(KITCHEN, 500) } }));
+            const saved = await packageOfRow(id);
+            assert.deepEqual([saved.programBasePrice, await price(id)], [500, 500 + 1380 + saved.entrySubtotal]);
+        }
     });
 
     await t.test('a booking without a programme keeps no price of one', async () => {

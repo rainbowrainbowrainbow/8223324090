@@ -35,7 +35,7 @@ const {
 } = require('./admissionTickets');
 const { normalizePinataFields } = require('./pinataMode');
 const { sanitizeOffer, syncOffer } = require('./bookingPromotion');
-const { applyEffectiveBookingPrice } = require('./productPricing');
+const { applyEffectiveBookingPrice, resolveProductEffectivePrice } = require('./productPricing');
 const {
     followBanquet,
     followedStatus,
@@ -2047,6 +2047,24 @@ async function assertMemberRoomSlotAvailable(db, booking, businessContext, { gro
                 time: roomConflict.time || null
             }
         });
+    }
+}
+
+// A new member with a programme of the catalogue costs what the catalogue says, whatever sum came with the request.
+// Without such a programme («Інше» is not one) the sum is the one agreed by hand.
+async function priceMemberProgramme(client, booking, businessContext) {
+    if (!booking.programId || cleanId(booking.programId) === 'custom') return null;
+    const product = await resolveProductEffectivePrice(client, booking.programId, { priceDate: booking.date, businessContext });
+    if (product && product.category !== 'pinata') {
+        // Only a pinata may be the client's own and have a price by hand.
+        booking.pinataMode = null;
+        if (String(booking.category).trim().toLowerCase() === 'pinata') booking.category = product.category;
+    }
+    try {
+        return await applyEffectiveBookingPrice(client, booking, { businessContext });
+    } catch (err) {
+        if (!err.publicMessage) throw err;
+        throw new BanquetGroupError(err.publicMessage, { status: err.statusCode, code: err.code });
     }
 }
 
@@ -5436,11 +5454,13 @@ async function createMemberBookingFromSourceBooking({
             booking: rootMember,
             newBanquetFlow: true
         });
+        const priceSnapshot = await priceMemberProgramme(client, rootMember, context);
         await applyBookingPackageEntryCharge(client, rootMember, {
             businessContext: context,
             sourceBooking: source,
             primaryBooking: primary
         });
+        if (priceSnapshot) priceSnapshot.finalPrice = rootMember.price;
         await assertMemberRoomSlotAvailable(client, rootMember, context, {
             groupId: cleanGroupId,
             sourceBookingId: cleanSourceId
@@ -5821,11 +5841,13 @@ async function createMemberBookingInBanquetGroup({
             booking: rootMember,
             newBanquetFlow: true
         });
+        const priceSnapshot = await priceMemberProgramme(client, rootMember, businessContext);
         await applyBookingPackageEntryCharge(client, rootMember, {
             businessContext,
             sourceBooking: source,
             primaryBooking: primary
         });
+        if (priceSnapshot) priceSnapshot.finalPrice = rootMember.price;
         await assertMemberRoomSlotAvailable(client, rootMember, businessContext, {
             groupId: cleanGroupId,
             sourceBookingId: cleanSourceId

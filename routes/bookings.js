@@ -6556,9 +6556,8 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
     if (rejectBookingWriteAliasConflict(res, b)) return;
 
     // v40: Merge missing fields from existing booking (before pool.connect to avoid leaks)
-    const saved = await getScopedBookingById(pool, id, businessContext);
-    if (!saved) { return res.status(404).json({ error: 'Booking not found' }); }
-    const old = withoutTravelFee(saved);
+    const old = await getScopedBookingById(pool, id, businessContext).then(withoutTravelFee);
+    if (!old) { return res.status(404).json({ error: 'Booking not found' }); }
     // The form shows the programme of a booking or its kitchen, not always both. What it did not show stays as saved.
     const shownParts = readShownParts(b.shownParts) || shownInOldForm(b);
     if (!graduationEdit) b = await keepHiddenSums(pool, b, old, { user: req.user, businessContext });

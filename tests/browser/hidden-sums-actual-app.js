@@ -1,0 +1,145 @@
+'use strict';
+
+// Real app, disposable database, invented parties. Reception and an administrator work with bookings but may not see sums:
+// the card and the form say «приховано» where a sum did not come, never «0 ₴». A director sees the sums, and a dish that is free at zero.
+// Run: npm run test:browser:hidden-sums:isolated
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
+const { createBanquetParties, CONTEXT, SERVICE_LINE, KITCHEN } = require('../helpers/banquet-party-fixture');
+const requirePlaywright = require('../helpers/playwright');
+const { waitForQuietTimeline } = require('../helpers/browser-smoke-sync');
+const { trackPageErrors } = require('./page-error-tracker');
+
+const OUTPUT = process.env.HIDDEN_SUMS_SHOT_DIR || path.resolve(__dirname, '../../output/hidden-sums');
+const SCALE = Number(process.env.HIDDEN_SUMS_SHOT_SCALE) || 1;
+const ENGINE = process.env.MY_DAY_BROWSER || 'chromium';
+const SIZES = [{ name: '1440', width: 1440, height: 900 }, { name: '390', width: 390, height: 844, touch: true }];
+const ZERO = /(^|[^\d\s,])\s*0 ₴/;
+const HIDDEN = 'приховано';
+
+async function run() {
+    fs.mkdirSync(OUTPUT, { recursive: true });
+    const app = await createParkWorkFixture(['manager', 'director', 'reception', 'admin']);
+    const { db } = app;
+    const [manager, director, reception, admin] = app.actors;
+    const { party, freshDay, ok, customer, animation, programme } = await createBanquetParties(app, manager);
+    const browser = await requirePlaywright()[ENGINE].launch({ headless: true });
+
+    async function open(actor, size) {
+        const context = await browser.newContext({ locale: 'uk-UA', timezoneId: 'Europe/Kyiv', serviceWorkers: 'block', deviceScaleFactor: SCALE,
+            viewport: { width: size.width, height: size.height }, hasTouch: Boolean(size.touch), isMobile: Boolean(size.touch) });
+        context.setDefaultTimeout(15000);
+        await context.route(url => url.origin !== app.origin && url.protocol.startsWith('http'), route => route.abort());
+        await context.addInitScript(({ token, user }) => {
+            for (const [key, value] of Object.entries({ pzp_token: token, pzp_access_token: token, pzp_current_user: JSON.stringify(user),
+                pzp_crm_business_context: 'event_genix', pzp_crm_business_context_user: String(user.id), pzp_dark_mode: 'false' })) localStorage.setItem(key, value);
+        }, { token: actor.token, user: actor.user });
+        const page = await context.newPage();
+        const errors = trackPageErrors(page, { origin: app.origin });
+        page.unexpectedErrors = () => errors.unexpected();
+        page.press = locator => (size.touch ? locator.tap() : locator.click());
+        page.shot = async (name, locator) => {
+            await locator.evaluate(element => element.scrollIntoView({ block: 'center' }));
+            await page.waitForTimeout(350);
+            await page.screenshot({ path: path.join(OUTPUT, `${ENGINE}-${name}-${size.name}.png`) });
+        };
+        return page;
+    }
+    const text = async locator => (await locator.innerText()).replace(/\s+/g, ' ');
+    const card = page => page.locator('#bookingModal');
+    const summary = page => page.locator('#bookingPackageSummary');
+
+    /** The card of a booking by the link that tasks and chats use. */
+    async function openCard(page, { date, id }) {
+        await page.goto(`${app.origin}/?date=${date}&timelineView=rooms&open=booking-details&booking=${id}`, { waitUntil: 'load' });
+        await waitForQuietTimeline(page);
+        const button = card(page).getByRole('button', { name: 'Редагувати', exact: true }).first();
+        await button.waitFor();
+        return button;
+    }
+    async function edit(page, button) {
+        await page.press(button);
+        await page.waitForFunction(() => ['loaded', 'restricted', 'unavailable', 'failed'].includes(BookingDrawerState.depositHydration?.status));
+        await page.locator('#bookingPanel').getByText('Редагувати бронювання').first().waitFor();
+    }
+
+    const free = { ...KITCHEN, menuPositions: [{ ...KITCHEN.menuPositions[0] }, { ...KITCHEN.menuPositions[1], unitPrice: 0, subtotal: 0 }] };
+    const kitchen = async (fields = {}) => {
+        const event = await party({ first: 'programme' }, { kitchenFields: fields });
+        return { date: event.date, id: event.ids.kitchen };
+    };
+    const parties = {
+        ordinary: await kitchen(), actual: await kitchen({ menuWorkflow: { mode: 'actual' } }),
+        gift: await kitchen({ menuPositions: free.menuPositions })
+    };
+    const place = await freshDay();
+    parties.rental = { date: place.date, id: ok(await app.api(manager, 'POST', '/api/bookings', { date: place.date, time: '12:00', ...SERVICE_LINE, room: place.room.name,
+        roomResourceId: place.room.id, programCode: 'ROOM_RENTAL', programName: 'Оренда кімнати', label: 'Оренда кімнати', category: 'custom', duration: 60,
+        price: 3000, status: 'confirmed', customerId: customer.id, extraData: { roomReservation: { kind: 'rental', duration: 60, price: 3000 } } }, CONTEXT)).booking.id };
+
+    const day = await freshDay();
+    parties.programme = { date: day.date, id: ok(await app.api(manager, 'POST', '/api/bookings', programme(day, animation, day.hosts[0], '12:00'), CONTEXT)).booking.id };
+    const WITH_MENU = ['ordinary', 'actual', 'gift'];
+
+    async function hiddenSums(actor, role, size) {
+        const page = await open(actor, size);
+        for (const name of Object.keys(parties)) {
+            const button = await openCard(page, parties[name]);
+            const shown = await text(card(page));
+            assert.doesNotMatch(shown, ZERO, `${role}, the card: ${name}`);
+            if (WITH_MENU.includes(name)) {
+                assert.match(shown, /Загальна сума приховано/, `${role}, the card: ${name}`);
+                await page.shot(`${role}-${name}-card`, card(page).locator('.booking-detail-package-total').first());
+            }
+            await edit(page, button);
+            // The sum of a programme alone is counted from the catalogue and says so.
+            await summary(page).getByText(name === 'programme' ? 'Разом за каталогом' : HIDDEN).first().waitFor();
+            assert.doesNotMatch(await text(summary(page)), ZERO, `${role}, the form: ${name}`);
+            if (name !== 'programme') assert.match(await text(summary(page)), /(Разом|Попередня сума) ?приховано/, `${role}, the form: ${name}`);
+            assert.doesNotMatch(await text(summary(page)), /Меню нижче мінімуму/);
+            if (WITH_MENU.includes(name)) {
+                assert.doesNotMatch(await text(page.locator('#bookingMenuPositionsList')), ZERO);
+                assert.match(await text(page.locator('#bookingMenuCatalogEntrySummary')), /приховано/);
+            }
+            if (name === 'actual') assert.doesNotMatch(await text(page.locator('#bookingMenuWorkflowCard')), ZERO);
+            await page.shot(`${role}-${name}-form`, summary(page).locator('.booking-summary-total'));
+            console.log(`ok - ${size.name}, ${role}: ${name}`);
+        }
+        assert.deepEqual(page.unexpectedErrors(), []);
+        await page.context().close();
+    }
+
+    async function shownSums(size) {
+        const page = await open(director, size);
+        const button = await openCard(page, parties.gift);
+        const shown = await text(card(page));
+        assert.doesNotMatch(shown, new RegExp(HIDDEN));
+        assert.match(shown, /Компот.{0,80} 0 ₴ 0 ₴/, 'a free dish stays at zero');
+        await page.shot('director-gift-card', card(page).locator('.booking-detail-package-total').first());
+        await edit(page, button);
+        await summary(page).getByText('Компот').waitFor();
+        assert.doesNotMatch(await text(summary(page)), new RegExp(HIDDEN));
+        assert.match(await text(summary(page)), /Компот .{0,120}? 0 ₴ /);
+        assert.match(await text(summary(page)), /Меню 900 ₴/);
+        await page.shot('director-gift-form', summary(page).locator('.booking-summary-total'));
+        assert.deepEqual(page.unexpectedErrors(), []);
+        await page.context().close();
+        console.log(`ok - ${size.name}, a director sees the sums and a real zero`);
+    }
+
+    try {
+        await db.query("UPDATE businesses SET access_mode = 'compatibility' WHERE id = $1", [app.park.id]);
+        for (const size of SIZES) {
+            await Promise.all([hiddenSums(reception, 'reception', size), hiddenSums(admin, 'admin', size), shownSums(size)]);
+        }
+    } finally {
+        await browser.close();
+        await db.end();
+    }
+    console.log(`Hidden sums passed in ${ENGINE}.`);
+}
+
+run().then(() => process.exit(0), error => { console.error(error); process.exit(1); });

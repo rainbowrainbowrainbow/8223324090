@@ -634,6 +634,7 @@ function createBookingMenuCatalogHarness() {
     });
     context.window.BookingForm = context.BookingForm;
 
+    context.window.BookingPackageRenderer = { formatBookingMenuPositionMoney: (item, key = 'subtotal') => context.formatPrice(item[key] || 0) };
     vm.createContext(context);
     vm.runInContext(bookingJs.slice(start, end), context, { filename: 'js/booking.js' });
     context.refreshAnimatorSelectsForCurrentSlot = async () => {
@@ -1255,6 +1256,9 @@ function createBookingDrawerSummaryHarness(options = {}) {
         bookingActivityPriceValue: program => Math.round(Number(program?.price || 0) * 100) / 100,
         bookingActivityPriceLabel: program => `${Number(program?.price || 0)} грн`,
         formatBookingPackageEntryAmount: entry => `${Number(entry?.subtotal || 0)} грн`,
+        bookingMenuHiddenSum: () => '',
+        bookingRentalHiddenSum: () => '',
+        formatBookingMenuPositionMoney: (item, key = 'subtotal') => `${Number(item?.[key] || 0)} грн`,
         formatBookingMenuPositionQuantity: item => `${item.quantity} portions`,
         getSelectedActivityScheduleRows: () => options.scheduleRows || [
             { programId: 'pinata', program: programs[0], time: '13:00', endTime: '13:15' },

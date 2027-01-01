@@ -392,7 +392,7 @@ function functionSource(source, name) {
 }
 
 const FORMATTERS = [
-    ['js/config.js', 'formatPrice', ['normalizePriceAmount'], '₴'],
+    ['js/config.js', 'formatPrice', ['normalizePriceAmount', 'hiddenSumLabel'], '₴'],
     ['js/finance-page.js', 'formatMoney', [], '₴'],
     ['js/analytics-page.js', 'fmtMoney', [], '₴'],
     ['js/reports-page.js', 'formatAmount', [], '₴'],

@@ -118,6 +118,7 @@ function loadWorkflowApi(extraSandbox = {}) {
         fetch: async () => { throw new Error('unexpected fetch fallback'); },
         isBookingKitchenEnabled: () => true,
         bookingMenuPositionsSubtotal: () => 1900,
+        bookingMenuHiddenSum: () => '',
         renderBookingPackageSummary: () => {},
         updateBookingSubmitState: () => {},
         console: { warn() {} },

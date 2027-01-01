@@ -114,6 +114,7 @@ const MODES = {
     'menu-portions-browser': ['tests/browser/menu-portions-actual-app.js'],
     'banquet-save-browser': ['tests/browser/banquet-save-keeps-parts-actual-app.js'],
     'agreed-price': ['tests/integration/agreed-price.integration.test.js'],
+    'hidden-sums-browser': ['tests/browser/hidden-sums-actual-app.js'],
     'agreed-price-browser': ['tests/browser/agreed-price-actual-app.js'],
     hr: ['tests/integration/hr-disposable.integration.test.js', 'tests/integration/staff-substitution-actual-db.integration.test.js'],
     'staff-deletion': ['tests/integration/park-hr-staff-deletion-migrated.test.js'],

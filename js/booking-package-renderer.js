@@ -30,6 +30,16 @@ function groupedBookingMenuPositions(positions = []) {
     });
 }
 
+/** «приховано» when the server gave no sum because this person may not see it, otherwise nothing. */
+function bookingPackageHiddenSum(amount) {
+    return typeof hiddenSumLabel === 'function' ? hiddenSumLabel(amount) : '';
+}
+
+/** The price or the sum of one dish; `priceHidden` marks a dish that came without them. */
+function formatBookingMenuPositionMoney(item = {}, key = 'subtotal') {
+    return (item.priceHidden && bookingPackageHiddenSum(undefined)) || formatPrice(item[key] || 0);
+}
+
 function renderBookingPackageMenuRows(positions = [], options = {}) {
     if (!positions.length) return '';
     const showServingTitles = options.showServingTitles !== false;
@@ -48,8 +58,8 @@ function renderBookingPackageMenuRows(positions = [], options = {}) {
                         ${item.note || item.servingNote ? `<small>${item.note ? escapeHtml(item.note) : ''}${item.note && item.servingNote ? ' · ' : ''}${item.servingNote ? escapeHtml(item.servingNote) : ''}</small>` : ''}
                     </div>
                     <span role="cell">${escapeHtml(formatBookingMenuPositionQuantity(item))}</span>
-                    <span class="booking-detail-package-money" role="cell">${escapeHtml(formatPrice(item.unitPrice || 0))}</span>
-                    <strong class="booking-detail-package-money booking-detail-package-money--subtotal" role="cell">${escapeHtml(formatPrice(item.subtotal || 0))}</strong>
+                    <span class="booking-detail-package-money" role="cell">${escapeHtml(formatBookingMenuPositionMoney(item, 'unitPrice'))}</span>
+                    <strong class="booking-detail-package-money booking-detail-package-money--subtotal" role="cell">${escapeHtml(formatBookingMenuPositionMoney(item))}</strong>
                 </div>
     `;
     const groups = groupedBookingMenuPositions(positions);
@@ -274,11 +284,12 @@ function bookingPackageDateTimeLabel(value) {
 function renderBookingPackageMenuWorkflow(bookingPackage = {}) {
     const workflow = bookingPackageMenuWorkflowOf(bookingPackage);
     if (!workflow || workflow.mode !== 'actual') return '';
+    const hidden = bookingPackageHiddenSum(bookingPackage.positionsSubtotal ?? bookingPackage.positions_subtotal);
     const rows = [
-        ['Мінімум меню', formatPrice(workflow.minimumAmount)],
-        ['Попередня сума', formatPrice(workflow.positionsSubtotal)],
-        ['Різниця до мінімуму', formatPrice(workflow.adjustmentAmount)],
-        ['Сума меню до оплати', formatPrice(workflow.chargedSubtotal)]
+        ['Мінімум меню', hidden || formatPrice(workflow.minimumAmount)],
+        ['Попередня сума', hidden || formatPrice(workflow.positionsSubtotal)],
+        ['Різниця до мінімуму', hidden || formatPrice(workflow.adjustmentAmount)],
+        ['Сума меню до оплати', hidden || formatPrice(workflow.chargedSubtotal)]
     ];
     if (workflow.status === 'finalized') {
         const finalizedParts = [bookingPackageActorLabel(workflow.finalizedBy), bookingPackageDateTimeLabel(workflow.finalizedAt)].filter(Boolean).join(' · ');
@@ -449,7 +460,7 @@ function renderBookingPackageDetail(booking, options = {}) {
     const entertainmentSubtotal = entertainmentRows.reduce((total, row) => (
         row.includedInPackage ? total : total + bookingPackageMoneyValue(row.subtotal)
     ), 0);
-    const packageTotal = bookingPackage?.finalTotal ?? booking.price ?? 0;
+    const packageTotal = bookingPackage?.finalTotal ?? booking?.price;
     const displayTotal = bookingPackageMoneyValue(packageTotal) + bookingPackageMoneyValue(entertainmentSubtotal);
     const eventRows = includeServiceEvents && serviceEvents.length
         ? `
@@ -485,7 +496,7 @@ function renderBookingPackageDetail(booking, options = {}) {
             ${eventRows}
             <div class="booking-detail-package-row booking-detail-package-total">
                 <div>Загальна сума</div>
-                <strong class="booking-detail-package-money booking-detail-package-money--total">${escapeHtml(formatPrice(displayTotal))}</strong>
+                <strong class="booking-detail-package-money booking-detail-package-money--total">${escapeHtml(bookingPackageHiddenSum(packageTotal) || formatPrice(displayTotal))}</strong>
             </div>
         </div>
     `;
@@ -501,6 +512,8 @@ function renderBookingPackageDetail(booking, options = {}) {
         },
         bookingServingTimeLabel,
         groupedBookingMenuPositions,
+        bookingPackageHiddenSum,
+        formatBookingMenuPositionMoney,
         renderBookingPackageMenuRows,
         normalizeBookingPackageEntertainmentRows,
         renderBookingPackageEntertainmentRows,

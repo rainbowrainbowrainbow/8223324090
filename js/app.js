@@ -356,14 +356,33 @@ function _checkAutoOpen() {
     }, 800);
 }
 
-/** On a slow start the timeline may be drawn anew while the card reads its data. That read is dropped, so it starts again. */
-async function _openLinkedBooking(bookingId, attempts = 5) {
+/**
+ * On a slow start the timeline may be drawn anew while the card of a link reads its day. That read is dropped, so it starts
+ * again, but only while the person waits: not after they went to another day, pressed the timeline or opened a card or a form.
+ */
+async function _openLinkedBooking(bookingId) {
     if (typeof showBookingDetails !== 'function') return;
+    const shown = id => document.getElementById(id)?.classList.contains('hidden') === false;
+    const day = timelineDateKey(AppState.selectedDate);
+    const timeline = document.getElementById('timelineScroll');
+    let pressed = false;
+    const press = () => { pressed = true; };
+    const waits = () => !pressed && timelineDateKey(AppState.selectedDate) === day && !shown('bookingModal') && !shown('bookingPanel');
+    timeline?.addEventListener('click', press, true);
     try {
-        await showBookingDetails(bookingId);
-    } catch (error) {
-        if (attempts <= 1 || !isTimelineStaleRequestError(error)) throw error;
-        await _openLinkedBooking(bookingId, attempts - 1);
+        for (let attempt = 1; waits(); attempt++) {
+            try {
+                // The slow reads come first: the card then finds them ready, and is asked for only if it is still wanted.
+                await getBookingsForDate(AppState.selectedDate);
+                await getLinesForDate(AppState.selectedDate);
+                if (waits()) await showBookingDetails(bookingId);
+                return;
+            } catch (error) {
+                if (attempt === 5 || !isTimelineStaleRequestError(error)) throw error;
+            }
+        }
+    } finally {
+        timeline?.removeEventListener('click', press, true);
     }
 }
 

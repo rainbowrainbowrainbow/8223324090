@@ -201,10 +201,45 @@ async function run() {
         console.log(`ok - ${size.name}, a deposit in whole hryvnias`);
     }
 
+    /** The card of a link still reads its day, the timeline is drawn anew, and the person opens another booking: it stays. */
+    async function linkDoesNotCoverTheWork(size) {
+        const event = await party({ first: 'programme' });
+        const { kitchen: linked, programme: other } = event.ids;
+        for (const work of ['nothing', 'card', 'form']) {
+            const page = await open(director, size);
+            await page.goto(`${app.origin}/?date=${event.date}&timelineView=rooms`, { waitUntil: 'load' });
+            await waitForQuietTimeline(page);
+            let release;
+            const held = new Promise(resolve => { release = resolve; });
+            const asked = new Promise(resolve => {
+                page.route(url => url.pathname === `/api/bookings/${event.date}`, async route => { resolve(); await held; await route.continue(); }, { times: 1 });
+            });
+            await page.evaluate(id => { AppState.cachedBookings = {}; window.linkOpening = _openLinkedBooking(id); }, linked);
+            await asked;
+            await page.evaluate(() => renderTimeline());
+            const edits = card(page).getByRole('button', { name: 'Редагувати', exact: true }).first();
+            if (work !== 'nothing') {
+                await page.locator(`.booking-block[data-booking-id="${other}"]`).first().click();
+                await edits.waitFor();
+            }
+            if (work === 'form') await edit(page, edits);
+            release();
+            await page.evaluate(() => window.linkOpening);
+            if (work === 'nothing') await edits.waitFor();
+            assert.equal(await card(page).isVisible(), work !== 'form', `${work}: the card`);
+            assert.equal(await page.locator('#bookingPanel').isVisible(), work === 'form', `${work}: the form`);
+            if (work !== 'nothing') assert.match(await text(page.locator('#bookingDetails .booking-detail-header')), new RegExp(`#${other}\\b`), `${work}: what the person opened stays`);
+            assert.deepEqual(page.unexpectedErrors(), []);
+            await page.context().close();
+        }
+        console.log(`ok - ${size.name}, a link opens its card after a redraw, but not over the work of the person`);
+    }
+
     try {
         await db.query("UPDATE businesses SET access_mode = 'compatibility' WHERE id = $1", [app.park.id]);
         for (const size of SIZES) {
             await Promise.all([hiddenSums(reception, 'reception', size), hiddenSums(admin, 'admin', size), shownSums(size), wholeDeposit(size)]);
+            await linkDoesNotCoverTheWork(size);
         }
     } finally {
         await browser.close();

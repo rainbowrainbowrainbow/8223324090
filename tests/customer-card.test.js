@@ -189,29 +189,52 @@ test('C-05 timeline deep link only calls showBookingDetails', () => {
     assert.doesNotMatch(snippet, /bookingDetails'\)\.innerHTML|#bookingDetails/);
 });
 
-test('a link to a booking opens its card also when the timeline is drawn anew meanwhile', async () => {
+test('a link to a booking opens its card after a redraw of the timeline, but not over what the person opened meanwhile', async () => {
     const cut = (source, start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
     const timeline = fs.readFileSync(path.join(root, 'js/timeline.js'), 'utf8');
     const code = cut(appCode, 'function _checkAutoOpen()', 'function loadPreferences()')
         + cut(timeline, 'function timelineStaleRequestError(', 'function beginTimelineRenderRequest(');
-    const openLink = async (answers) => {
-        const calls = [];
+    const openLink = async ({ read = () => null, lines = () => null, show = () => null }) => {
+        const { document } = new JSDOM('<div id="timelineScroll"><b></b></div><div id="bookingModal" class="hidden"></div><div id="bookingPanel" class="hidden"></div>').window;
+        const AppState = { selectedDate: '2027-01-02' };
+        const person = {
+            opens: id => document.getElementById(id).classList.remove('hidden'),
+            presses: () => document.querySelector('#timelineScroll b').click(), goes: () => { AppState.selectedDate = '2027-01-03'; }
+        };
+        const count = { read: 0, lines: 0, show: 0 };
         let opening;
-        const context = vm.createContext({ URL, URLSearchParams, history: { replaceState() {} },
+        const step = (name, act) => async () => {
+            const failure = await act(++count[name], person);
+            if (failure === 'stale') throw context.timelineStaleRequestError({});
+            if (failure) throw new Error(failure);
+        };
+        const context = vm.createContext({ URL, URLSearchParams, AppState, document, history: { replaceState() {} }, timelineDateKey: String,
             window: { location: { search: '?open=booking-details&booking=BK-1', href: 'https://crm.test/?open=booking-details&booking=BK-1' } },
             setTimeout: callback => { opening = callback(); },
-            async showBookingDetails(id) { calls.push(id); const answer = answers(calls.length); if (answer) throw context[answer](); return true; },
-            offline: () => new Error('offline'), stale: () => context.timelineStaleRequestError({}) });
+            getBookingsForDate: step('read', read), getLinesForDate: step('lines', lines), showBookingDetails: step('show', show) });
         vm.runInContext(code, context);
         context._checkAutoOpen();
-        const error = await Promise.resolve(opening).then(() => null, reason => reason);
-        return { calls, error };
+        const error = await Promise.resolve(opening).then(() => null, reason => reason.message);
+        return { ...count, error };
     };
-    const slow = await openLink(call => call < 3 && 'stale');
-    assert.deepEqual(slow.calls, ['BK-1', 'BK-1', 'BK-1']);
-    assert.equal(slow.error, null);
-    assert.equal((await openLink(() => 'offline')).calls.length, 1, 'another failure is not repeated');
-    assert.equal((await openLink(() => 'stale')).calls.length, 5, 'it does not go on for ever');
+    const stale = until => call => (call <= until ? 'stale' : null);
+    assert.deepEqual(await openLink({}), { read: 1, lines: 1, show: 1, error: null });
+    assert.deepEqual(await openLink({ read: stale(2) }), { read: 3, lines: 1, show: 1, error: null });
+    assert.deepEqual(await openLink({ lines: stale(1) }), { read: 2, lines: 2, show: 1, error: null });
+    assert.deepEqual(await openLink({ show: stale(1) }), { read: 2, lines: 2, show: 2, error: null });
+    assert.deepEqual(await openLink({ read: () => 'offline' }), { read: 1, lines: 0, show: 0, error: 'offline' }, 'another failure is not repeated');
+    assert.equal((await openLink({ read: stale(99) })).read, 5, 'it does not go on for ever');
+
+    for (const [what, act] of Object.entries({
+        'another card': person => person.opens('bookingModal'), 'a form': person => person.opens('bookingPanel'),
+        'another booking, its card is not there yet': person => person.presses(), 'another day': person => person.goes()
+    })) {
+        assert.equal((await openLink({ read: (call, person) => { act(person); return 'stale'; } })).read, 1, `${what}: no new read`);
+        for (const during of ['read', 'lines']) {
+            assert.equal((await openLink({ [during]: (call, person) => { act(person); } })).show, 0, `${what}, opened during ${during}`);
+        }
+        assert.equal((await openLink({ read: (call, person) => { if (call === 2) act(person); return call === 1 ? 'stale' : null; } })).show, 0, `${what}, opened while it reads again`);
+    }
 });
 
 test('C-04 nearest celebration block shows only a planned booking', t => {

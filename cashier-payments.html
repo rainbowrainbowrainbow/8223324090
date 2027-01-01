@@ -6,7 +6,7 @@
     <script>(function(){try{var s=localStorage.getItem('pzp_dark_mode');var d=s!=='false';document.documentElement.setAttribute('data-theme',d?'dark':'light');document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}})();</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Event Genix | Оплата та чек</title>
-    <meta name="description" content="Продажі ПАРК і ДАР з контрольованою фіскалізацією Checkbox">
+    <meta name="description" content="Продажі <!-- company:cashier-names --> з контрольованою фіскалізацією Checkbox">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
@@ -53,12 +53,12 @@
             </section>
             <section class="cashier-hero cashier-context-bar" aria-labelledby="cashierPaymentsTitle">
                 <div class="cashier-title-block">
-                    <p id="cashierHeroKicker" class="cashier-kicker">Checkbox · парк · середня каса</p>
+                    <p id="cashierHeroKicker" class="cashier-kicker">Checkbox · <!-- company:cashier-name-small --> · середня каса</p>
                     <h1 id="cashierPaymentsTitle">Оплата та чек</h1>
                     <p id="cashierHeroDescription" class="cashier-muted">Новий продаж</p>
                 </div>
                 <dl class="cashier-scope-card" aria-label="Поточний контекст продажу">
-                    <div><dt>Напрямок</dt><dd id="cashierScopeBusiness">ПАРК</dd></div>
+                    <div><dt>Напрямок</dt><dd id="cashierScopeBusiness"><!-- company:cashier-name --></dd></div>
                     <div><dt>Каса</dt><dd id="cashierScopeRegister">середня каса</dd></div>
                     <div><dt>Касир</dt><dd id="cashierScopeCashier">не обрано</dd></div>
                     <div><dt>Оплата</dt><dd id="cashierScopeTender">готівка</dd></div>
@@ -68,7 +68,7 @@
             </section>
             <section id="cashierTerminalTopBar" class="cashier-card cashier-terminal-topbar hidden" aria-label="Поточний термінал каси" aria-hidden="true">
                 <div class="cashier-terminal-topbar-main">
-                    <span class="cashier-terminal-chip"><span>Бізнес</span><strong id="cashierTopBusiness">ПАРК</strong></span>
+                    <span class="cashier-terminal-chip"><span>Бізнес</span><strong id="cashierTopBusiness"><!-- company:cashier-name --></strong></span>
                     <span class="cashier-terminal-chip"><span>Каса</span><strong id="cashierTopRegister">—</strong></span>
                     <span class="cashier-terminal-chip"><span>Режим</span><strong id="cashierTopMode">—</strong></span>
                     <span class="cashier-terminal-chip is-cashier"><span>Активний касир</span><strong id="cashierTopActiveCashier">не обрано</strong></span>
@@ -97,8 +97,8 @@
                 <div class="cashier-route-grid">
                     <label class="cashier-field"><span>Напрямок</span>
                         <select id="paymentBusinessContext" name="businessContext" aria-describedby="paymentRouteHelp">
-                            <option value="event_genix">ПАРК</option>
-                            <option value="dar">ДАР</option>
+                            <option value="event_genix"><!-- company:cashier-name --></option><!-- company:first-only -->
+                            <option value="dar">ДАР</option><!-- company:first-only-end -->
                         </select>
                     </label>
                     <label class="cashier-field"><span>Каса</span>
@@ -334,7 +334,7 @@
                 </summary>
                 <div class="cashier-disclosure-body cashier-shift-console-body">
             <section id="sharedTestDayPanel" class="cashier-shift-action hidden" aria-labelledby="sharedTestDayTitle" aria-hidden="true">
-                <h2 id="sharedTestDayTitle">Тестовий день PARK / ДАР</h2>
+                <h2 id="sharedTestDayTitle">Тестовий день <!-- company:cashier-test-names --></h2>
                 <p id="sharedTestDayNotice" class="cashier-help" role="status" aria-live="polite"></p>
                 <div class="cashier-action-row">
                     <button type="button" id="sharedTestDrainBtn" class="btn-page-secondary cashier-primary-action" disabled aria-describedby="sharedTestDayNotice">Завершити роботу тестової каси</button>

@@ -9,6 +9,7 @@
  * The card is kept in memory: menus, pages and messages read it without waiting for the database.
  */
 const FIRST = require('../config/firstCompanyTexts');
+const { isSeparateCopy } = require('./separateCopy');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('CompanyCard');
@@ -16,6 +17,8 @@ const COMPANY_KEY = 'catalog_company:event_genix';
 const LOGO_KEY = 'company_logo:event_genix';
 const CATALOG_LIMITS = Object.freeze({ name: 60, address: 90, phone: 40 });
 const LIMITS = Object.freeze({ ...CATALOG_LIMITS, website: 120, email: 120, clarityId: 20 });
+// What the act of completed work prints in a buyer's separate copy. The first business keeps its own wording.
+const DOCUMENT_LIMITS = Object.freeze({ documentName: 120, documentCode: 10, documentIban: 29, documentAddress: 160 });
 const MAX_LOGO_BYTES = 300 * 1024;
 const REFRESH_MS = 60_000;
 const LOGO_FIRST = 'first';
@@ -25,7 +28,9 @@ const LOGO_NONE = 'none';
 const FIRST_CARD = Object.freeze({ ...FIRST.CARD, logo: LOGO_FIRST, logoData: '' });
 const UPSERT = 'INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value';
 
-let state = { card: FIRST_CARD, full: false, signature: '' };
+const NO_DOCUMENTS = Object.freeze(Object.fromEntries(Object.keys(DOCUMENT_LIMITS).map(field => [field, ''])));
+
+let state = { card: FIRST_CARD, documents: NO_DOCUMENTS, full: false, signature: '' };
 let texts = companyTexts(FIRST_CARD);
 let revision = 0;
 let loadedAt = 0;
@@ -45,6 +50,39 @@ function fields(input, limits) {
         if (result[field].length > limit) return null;
     }
     return result.name ? result : null;
+}
+
+/** Saved document details; anything unreadable counts as not filled in. */
+function storedDocuments(stored) {
+    return Object.freeze(Object.fromEntries(Object.entries(DOCUMENT_LIMITS).map(([field, limit]) => {
+        const value = typeof stored?.[field] === 'string' ? oneLine(stored[field]) : '';
+        return [field, value.length > limit ? '' : value];
+    })));
+}
+
+/** Ukrainian IBAN with its check digits, so a slip of one digit never reaches a printed act. */
+function validIban(value) {
+    if (!/^UA\d{27}$/.test(value)) return false;
+    const digits = `${value.slice(4)}3010${value.slice(2, 4)}`;
+    return [...digits].reduce((rest, digit) => (rest * 10 + Number(digit)) % 97, 0) === 1;
+}
+
+/** An absent field keeps the saved value, as a page opened before the update does not send it. */
+function documentsFromForm(input, current) {
+    const result = {};
+    for (const [field, limit] of Object.entries(DOCUMENT_LIMITS)) {
+        const value = input[field] ?? current[field];
+        if (typeof value !== 'string') throw cardError('Перевірте реквізити для документів.');
+        result[field] = field === 'documentIban' ? value.replace(/\s+/g, '').toUpperCase() : oneLine(value);
+        if (field === 'documentCode' && result[field] && !/^(\d{8}|\d{10})$/.test(result[field])) {
+            throw cardError('Код має 8 цифр для ТОВ або 10 цифр для ФОП.');
+        }
+        if (field === 'documentIban' && result[field] && !validIban(result[field])) {
+            throw cardError('Перевірте рахунок IBAN: UA і 27 цифр.');
+        }
+        if (result[field].length > limit) throw cardError('Назва для документів має бути до 120 символів, адреса до 160.');
+    }
+    return result;
 }
 
 function parse(raw) {
@@ -130,7 +168,7 @@ function apply(rows) {
     const stored = parse(values.get(COMPANY_KEY) ?? 'null');
     const card = stored?.full === true ? fullCard(stored, String(values.get(LOGO_KEY) || '')) : null;
     if (stored?.full === true && !card) log.error('The saved company card is not readable');
-    state = { card: card || FIRST_CARD, full: Boolean(card), signature };
+    state = { card: card || FIRST_CARD, documents: card ? storedDocuments(stored) : NO_DOCUMENTS, full: Boolean(card), signature };
     texts = companyTexts(state.card);
     revision += 1;
 }
@@ -174,7 +212,7 @@ async function saveCatalogCompany(db, input) {
 async function readCompanyCardForm(db) {
     const card = await loadCompanyCard(db);
     const { logoData, ...form } = state.full ? card : { ...card, ...await readCatalogCompany(db) };
-    return { ...form, logoData, saved: state.full };
+    return { ...form, ...(isSeparateCopy() ? state.documents : {}), logoData, saved: state.full };
 }
 
 function cardError(message) {
@@ -200,7 +238,8 @@ async function saveCompanyCard(db, input) {
         logo = input.logo ? LOGO_CUSTOM : LOGO_NONE;
         values.push(LOGO_KEY, input.logo || '');
     }
-    values.unshift(COMPANY_KEY, JSON.stringify({ ...card, logo, full: true }));
+    const documents = isSeparateCopy() ? documentsFromForm(input, state.documents) : {};
+    values.unshift(COMPANY_KEY, JSON.stringify({ ...card, ...documents, logo, full: true }));
     await db.query(values.length > 2 ? UPSERT.replace('($1, $2)', '($1, $2), ($3, $4)') : UPSERT, values);
     await loadCompanyCard(db);
     return readCompanyCardForm(db);
@@ -217,6 +256,11 @@ module.exports = {
     LOGO_CUSTOM,
     companyCard: () => state.card,
     companyCardSaved: () => state.full,
+    /** Read from the database: a printed act must carry the details saved a moment ago. */
+    readCompanyDocuments: async db => {
+        await loadCompanyCard(db);
+        return state.documents;
+    },
     companyLogoBytes: () => (state.card.logo === LOGO_CUSTOM ? logoImage(state.card.logoData) : null),
     companyRevision: () => revision,
     companyTexts: () => texts,

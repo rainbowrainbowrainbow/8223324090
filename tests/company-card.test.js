@@ -232,8 +232,7 @@ test('pages of a separate copy carry nothing of the first owner, ordinary pages 
     t.after(() => setSeparateCopy(false));
     setSeparateCopy(true);
     assert.equal(companyPageData().separateCopy, true);
-    // The cash desk changes only after the owner's own approval (money).
-    for (const name of PAGES.filter(page => page !== 'cashier-payments.html')) {
+    for (const name of PAGES) {
         const html = renderVersionedHtml(read(name));
         assert.doesNotMatch(html, /<!-- company:/, name);
         assert.equal(FIRST_OWNER.exec(visible(html))?.[0], undefined, name);

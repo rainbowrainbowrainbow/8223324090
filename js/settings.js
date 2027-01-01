@@ -2104,6 +2104,10 @@ function showCompanyLogo(src) {
 function fillCompanyCard(card) {
     const form = document.getElementById('settingsCompanyCardForm');
     for (const name of ['name', 'address', 'phone', 'website', 'email', 'clarityId']) form.elements[name].value = card[name] || '';
+    // Only a buyer's separate copy has these fields.
+    for (const name of ['documentName', 'documentCode', 'documentIban', 'documentAddress']) {
+        if (form.elements[name]) form.elements[name].value = card[name] || '';
+    }
     companyCardLogo = undefined;
     document.getElementById('settingsCompanyLogoFile').value = '';
     showCompanyLogo(card.logo === 'first' ? '/images/banquet-logo.png' : card.logoData);

@@ -1757,7 +1757,15 @@
                         <label>Телефон<input type="tel" name="phone" maxlength="40" autocomplete="tel"></label>
                         <label>Сайт<input type="url" name="website" maxlength="120" autocomplete="url" placeholder="example.com"></label>
                         <label>Електронна пошта<input type="email" name="email" maxlength="120" autocomplete="email"></label>
-                        <div class="settings-company-logo">
+                        <!-- company:copy-only --><fieldset class="settings-company-documents">
+                            <legend>Реквізити для документів</legend>
+                            <p class="digest-hint" id="settingsCompanyDocumentsHint">Їх друкує акт виконаних робіт. Без назви акт не друкується.</p>
+                            <label>Назва для документів (ФОП або ТОВ)<input type="text" name="documentName" maxlength="120" autocomplete="off" aria-describedby="settingsCompanyDocumentsHint"></label>
+                            <label>Код<input type="text" name="documentCode" maxlength="10" inputmode="numeric" autocomplete="off" placeholder="8 цифр для ТОВ, 10 для ФОП"></label>
+                            <label>Рахунок IBAN<input type="text" name="documentIban" maxlength="40" autocomplete="off" spellcheck="false" placeholder="UA і 27 цифр"></label>
+                            <label>Адреса для документів<input type="text" name="documentAddress" maxlength="160" autocomplete="off"></label>
+                        </fieldset>
+                        <!-- company:copy-only-end --><div class="settings-company-logo">
                             <img id="settingsCompanyLogoPreview" alt="Знак компанії" hidden>
                             <label>Знак, PNG або JPG до 300 КБ<input type="file" id="settingsCompanyLogoFile" accept="image/png,image/jpeg"></label>
                             <button type="button" class="btn btn-secondary btn-sm" id="settingsCompanyLogoRemove">Прибрати знак</button>

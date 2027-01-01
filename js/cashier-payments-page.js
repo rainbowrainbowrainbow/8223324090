@@ -2,10 +2,17 @@
 'use strict';
 
 (function () {
-    const BUSINESS_SCOPES = Object.freeze({
+    // A buyer's separate copy has one business with the buyer's own name.
+    const COPY_NAME = window.CrmCompany?.separateCopy === true ? String(window.CrmCompany.shortName || window.CrmCompany.name || 'Компанія') : '';
+    const businessName = first => (COPY_NAME ? COPY_NAME : first);
+    const BUSINESS_SCOPES = COPY_NAME ? Object.freeze({
+        event_genix: Object.freeze({ crmProfileKey: 'event_genix', businessLabel: COPY_NAME, locationLabel: COPY_NAME, registerLabel: 'Середня каса' })
+    }) : Object.freeze({
         event_genix: Object.freeze({ crmProfileKey: 'event_genix', businessLabel: 'ПАРК', locationLabel: 'ПАРК', registerLabel: 'Середня каса' }),
         dar: Object.freeze({ crmProfileKey: 'dar', businessLabel: 'ДАР', locationLabel: 'ДАР', registerLabel: 'Студія / Каса ДАР' })
     });
+    const SHARED_TEST_LABEL = businessName('PARK і ДАР');
+    const SHARED_REGISTER_LABEL = businessName('ПАРК і ДАР');
     const DiscountCalculator = window.CatalogDiscountCalculator;
     const pageParams = new URLSearchParams(window.location.search);
     const requestedBusinessContext = pageParams.get('businessContext');
@@ -415,7 +422,7 @@
 
     function formatCrmProfile(value) {
         const profile = String(value || '').trim();
-        return profile === 'event_genix' ? 'парк' : profile === 'dar' ? 'ДАР' : (profile || '—');
+        return profile === 'event_genix' ? businessName('парк') : profile === 'dar' ? 'ДАР' : (profile || '—');
     }
 
     function businessContextLabel(value) {
@@ -434,7 +441,7 @@
         const location = String(locationValue || '').trim();
         const register = String(registerValue || '').trim();
         const locationLabel = location.toLowerCase() === 'park'
-            ? 'парк'
+            ? businessName('парк')
             : (String(locationDisplayName || '').trim() || 'локація');
         const explicitRegisterLabel = String(registerDisplayName || '').trim();
         const registerLabel = PILOT_SCOPE.mode === 'test' && explicitRegisterLabel
@@ -2081,7 +2088,7 @@
         for (const businessContext of businesses) {
             const option = document.createElement('option');
             option.value = businessContext;
-            option.textContent = businessContext === 'dar' ? 'ДАР' : 'ПАРК';
+            option.textContent = BUSINESS_SCOPES[businessContext].businessLabel;
             businessSelect.appendChild(option);
         }
         businessSelect.value = PILOT_SCOPE.crmProfileKey;
@@ -3762,7 +3769,7 @@
             sales: 'продажі'
         }[permission] || permission));
         const messages = {
-            shared_test_register_draining: 'Нові оплати PARK і ДАР зупинені до початку наступного тестового дня.',
+            shared_test_register_draining: `Нові оплати ${SHARED_TEST_LABEL} зупинені до початку наступного тестового дня.`,
             shared_test_provider_read_access_required: 'Потрібен чинний доступ для перевірки Checkbox. Заборону не знято; відповідальний має перевірити підключення.',
             shared_test_provider_evidence_invalid: 'Свіже підтвердження стану Checkbox не отримано. Оновіть стан і повторіть перевірку.',
             shared_test_drain_not_closed: 'Спочатку дочекайтеся підтвердженого закриття зміни.',
@@ -3809,7 +3816,7 @@
             service_out_cancel_conflict: 'Стан службової видачі змінився під час скасування. Оновіть список.',
             service_out_idempotency_conflict: 'Повторний запит на службову видачу не збігається з попереднім. Оновіть сторінку перед новою дією.',
             service_out_route_scope_mismatch: 'Службова видача належить іншій касі або напрямку.',
-            park_dar_test_service_out_scope_invalid: 'Службова видача для тесту дозволена лише на спільній тестовій касі ПАРК і ДАР.',
+            park_dar_test_service_out_scope_invalid: `Службова видача для тесту дозволена лише на спільній тестовій касі ${SHARED_REGISTER_LABEL}.`,
             action_pin_required: 'Введіть PIN відповідального.',
             action_pin_format_invalid: 'PIN має містити тільки 4–12 цифр.',
             action_pin_confirmation_mismatch: 'Повтор PIN не збігається.',
@@ -3857,7 +3864,7 @@
             card_terminal_success_required: 'Перед підтвердженням поставте позначку: термінал показав успішну оплату.',
             payment_repeat_blocked: 'Повторна оплата заблокована: оплата вже підтверджена або чек очікує фіскалізації.',
             payment_order_cancel_denied: 'Скасувати можна тільки неоплачену чернетку.',
-            fiscal_mapping_ambiguous_or_missing: 'Парк і середня каса не налаштовані або мають неоднозначну відповідність.',
+            fiscal_mapping_ambiguous_or_missing: `${businessName('Парк')} і середня каса не налаштовані або мають неоднозначну відповідність.`,
             forbidden: 'Немає доступу до цієї каси або CRM профілю.',
             idempotency_key_required: 'Не вдалося створити ключ безпечного повтору запиту.',
             queue_unavailable: 'Черга незавершених чеків недоступна. Підтвердження грошей заблоковано.',
@@ -4557,7 +4564,7 @@
     }
 
     function receiptHistoryFilterLabel(snapshot) {
-        const scope = `${snapshot.businessContext === 'dar' ? 'ДАР' : 'ПАРК'} · ${PILOT_SCOPE.registerLabel || 'поточна каса'}`;
+        const scope = `${snapshot.businessContext === 'dar' ? 'ДАР' : businessName('ПАРК')} · ${PILOT_SCOPE.registerLabel || 'поточна каса'}`;
         const period = snapshot.period === 'today'
             ? `Сьогодні, ${formatIsoDate(snapshot.dateFrom)}`
             : snapshot.period === 'yesterday'
@@ -5007,11 +5014,11 @@
         const activeStatus = normalizeStatus(day?.activeDrain?.status);
         if (activeStatus === 'closed') {
             if (day.canResume === true) {
-                const text = 'Закриття тестової зміни підтверджене. Нові оплати PARK і ДАР зупинено до явної дії «Почати наступний тестовий день».';
+                const text = `Закриття тестової зміни підтверджене. Нові оплати ${SHARED_TEST_LABEL} зупинено до явної дії «Почати наступний тестовий день».`;
                 return { blocked: true, verifiedClosed: true, canResume: true, notice: text, reason: text };
             }
             if (reasonCode === 'shared_test_close_not_verified') {
-                const text = `Закриття тестової зміни очікує підтвердження Checkbox. Нові оплати PARK і ДАР зупинено; початок наступного тестового дня недоступний.${specificReason ? ` ${specificReason}` : ''}`;
+                const text = `Закриття тестової зміни очікує підтвердження Checkbox. Нові оплати ${SHARED_TEST_LABEL} зупинено; початок наступного тестового дня недоступний.${specificReason ? ` ${specificReason}` : ''}`;
                 return { blocked: true, pendingCloseProof: true, canResume: false, notice: text, reason: text };
             }
             const text = `Закриття тестової зміни зафіксоване локально, але початок наступного тестового дня зараз недоступний.${specificReason ? ` ${specificReason}` : ''}`;
@@ -5558,7 +5565,7 @@
         renderSharedTestDay();
         try {
             const confirmed = await window.confirmModal(action === 'drain'
-                ? 'Зупинити нові оплати ПАРК і ДАР на спільній тестовій касі? Уже прийняті чеки залишаться в черзі. Закриття зміни потрібно підтвердити окремо.'
+                ? `Зупинити нові оплати ${SHARED_REGISTER_LABEL} на спільній тестовій касі? Уже прийняті чеки залишаться в черзі. Закриття зміни потрібно підтвердити окремо.`
                 : 'Почати наступний тестовий день? Перед цим перевіримо, що зміну закрито, а черга порожня. Це лише зніме локальну заборону. Зміна не відкриється, інші серверні обмеження залишаться чинними.');
             if (!confirmed) return;
             await loadUnresolvedOrders({ silent: true });

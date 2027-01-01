@@ -3,6 +3,8 @@
 const { pool } = require('../../db');
 const { canUseAction } = require('../../middleware/auth');
 const { canAccessBusinessContext } = require('../businessContext');
+const { companyTexts } = require('../companyCard');
+const { isSeparateCopy } = require('../separateCopy');
 
 const ROUTE_OPTIONS = Object.freeze({
     park_production: Object.freeze({
@@ -40,6 +42,11 @@ const ROUTE_OPTIONS = Object.freeze({
         sharedTestRegister: true
     })
 });
+
+/** What people read. A buyer's separate copy shows the buyer's short name; routes and registers stay the same. */
+function businessLabelOf(route) {
+    return isSeparateCopy() ? companyTexts().shortName : route.businessLabel;
+}
 
 const CLIENT_FISCAL_FIELDS = Object.freeze([
     'fiscalProfileId', 'fiscal_profile_id',
@@ -427,7 +434,7 @@ async function resolveFiscalSaleRoute({
         return {
             routeOptionId: route.id,
             businessContext: route.businessContext,
-            businessLabel: route.businessLabel,
+            businessLabel: businessLabelOf(route),
             mode: route.mode,
             registerLabel: route.registerLabel,
             expectedIsTest,
@@ -452,7 +459,7 @@ function projectRouteOption(route, resolved = null, error = null, { salesAllowed
     return {
         id: route.id,
         businessContext: route.businessContext,
-        businessLabel: route.businessLabel,
+        businessLabel: businessLabelOf(route),
         mode: route.mode,
         registerLabel: route.mode === 'test' ? route.registerLabel : (mapping?.register_display_name || route.registerLabel),
         status: mapping?.route_status || (configured ? 'draft' : 'missing'),
@@ -483,6 +490,8 @@ async function listFiscalSaleRouteOptions({
 } = {}) {
     const options = [];
     for (const route of Object.values(ROUTE_OPTIONS)) {
+        // A buyer's separate copy has one business.
+        if (isSeparateCopy() && route.businessContext !== 'event_genix') continue;
         try {
             assertRouteVisibleToUser(route, user, { canUseActionFn, canAccessBusinessContextFn, allowTestPinManage, allowTestPinRead });
         } catch {

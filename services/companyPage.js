@@ -9,6 +9,8 @@ const { isSeparateCopy } = require('./separateCopy');
 
 // Options and examples that only the first business needs. A buyer's separate copy leaves them out.
 const FIRST_ONLY = /<!-- company:first-only -->([\s\S]*?)<!-- company:first-only-end -->/g;
+// The opposite: fields that only a buyer's separate copy has.
+const COPY_ONLY = /<!-- company:copy-only -->([\s\S]*?)<!-- company:copy-only-end -->/g;
 const PLACE = /<!-- company:([a-z-]+) -->/g;
 
 function escapeHtml(value) {
@@ -47,6 +49,8 @@ function contactSentence(prefix) {
     return contact ? `${prefix} надсилайте на ${contact}.` : `${prefix} надсилайте компанії ${escapeHtml(companyTexts().legalName)}.`;
 }
 
+const cashierName = first => (isSeparateCopy() ? escapeHtml(companyTexts().shortName) : first);
+
 const PLACES = {
     analytics: () => analytics(companyCard().clarityId),
     data: () => data(false),
@@ -69,6 +73,11 @@ const PLACES = {
     'copy-mark': () => (isSeparateCopy() ? ' data-separate-copy' : ''),
     'animator-example': () => (isSeparateCopy() ? 'Ім’я' : 'Женя'),
     'animators-example': () => (isSeparateCopy() ? 'Ім’я&#10;Ім’я&#10;...' : 'Женя&#10;Анлі&#10;Маша&#10;...'),
+    // The cash desk: the first business's short names, or the short name of the buyer.
+    'cashier-name': () => cashierName('ПАРК'),
+    'cashier-name-small': () => cashierName('парк'),
+    'cashier-names': () => cashierName('ПАРК і ДАР'),
+    'cashier-test-names': () => cashierName('PARK / ДАР'),
     'receipt-bot': () => {
         const { receiptBot } = companyTexts();
         return receiptBot ? `<a class="rpt-bot-link" href="https://t.me/${receiptBot}" target="_blank">@${receiptBot} — надсилай чеки боту!</a>` : '';
@@ -76,10 +85,13 @@ const PLACES = {
 };
 
 function renderCompanyPlaces(html) {
-    return String(html).replace(FIRST_ONLY, (_block, content) => (isSeparateCopy() ? '' : content)).replace(PLACE, (_marker, place) => {
-        if (!Object.hasOwn(PLACES, place)) throw new Error(`Unknown company place: ${place}`);
-        return PLACES[place]();
-    });
+    return String(html)
+        .replace(FIRST_ONLY, (_block, content) => (isSeparateCopy() ? '' : content))
+        .replace(COPY_ONLY, (_block, content) => (isSeparateCopy() ? content : ''))
+        .replace(PLACE, (_marker, place) => {
+            if (!Object.hasOwn(PLACES, place)) throw new Error(`Unknown company place: ${place}`);
+            return PLACES[place]();
+        });
 }
 
 module.exports = { companyPageData, renderCompanyPlaces };

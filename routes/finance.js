@@ -23,6 +23,8 @@ const { resolveFinanceQaAccess, createFinanceQaAccount, createFinanceQaCategory 
 const { businessBookingSql } = require('../services/financeQaReadScope');
 const { refreshAnalyticsAfterWrite } = require('../services/analyticsCache');
 const { BOOKING_PAYMENT_TYPE, readMoneySummary, mergeDailyMoney, readShiftCash } = require('../services/financeReceivedMoney');
+const { readCompanyDocuments } = require('../services/companyCard');
+const { isSeparateCopy } = require('../services/separateCopy');
 const { readDebts, readDebtSummary, recordBookingPayment, reverseBookingPayment, exactSql, collectedSql } = require('../services/bookingDebtPayments');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { classifyLegacyManualSalaryFinance } = require('../services/payrollSettlement');
@@ -1625,6 +1627,34 @@ router.post('/debts/:bookingId/mark-paid', async (req, res) => {
 // v30.6: ACT OF COMPLETED WORK (Акт виконаних робіт)
 // ==========================================
 
+const FIRST_ACT_PERFORMER = Object.freeze({
+    header: '<strong>ФОП "Парк Закревського Періоду"</strong><br>м. Київ, вул. Закревського',
+    sign: 'ФОП "Парк Закревського Періоду"'
+});
+
+/** Who did the work. A buyer's separate copy prints its own details; null until their name is filled in. */
+async function actPerformer() {
+    if (!isSeparateCopy()) return FIRST_ACT_PERFORMER;
+    const { documentName, documentCode, documentIban, documentAddress } = await readCompanyDocuments(pool);
+    if (!documentName) return null;
+    return {
+        header: [
+            `<strong>${_escH(documentName)}</strong>`,
+            documentCode && `Код: ${_escH(documentCode)}`,
+            documentIban && `Рахунок IBAN: ${_escH(documentIban)}`,
+            _escH(documentAddress)
+        ].filter(Boolean).join('<br>'),
+        sign: _escH(documentName)
+    };
+}
+
+const ACT_WITHOUT_PERFORMER = `<!DOCTYPE html>
+<html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Акт не надруковано</title></head>
+<body style="font-family:'Nunito',Arial,sans-serif;max-width:36rem;margin:40px auto;padding:0 16px;line-height:1.6">
+<h1 style="font-size:20px">Акт поки не можна надрукувати</h1>
+<p>Не вказано, хто виконав роботи. Відкрийте «Налаштування», розділ «Компанія», і заповніть «Назва для документів (ФОП або ТОВ)».</p>
+</body></html>`;
+
 router.get('/act/:bookingId', requireFinanceExport, async (req, res) => {
     try {
         const businessContext = requestFinanceBusinessContext(req, res);
@@ -1639,6 +1669,9 @@ router.get('/act/:bookingId', requireFinanceExport, async (req, res) => {
 
         if (booking.rows.length === 0) return res.status(404).json({ error: 'Бронювання не знайдено' });
         const b = booking.rows[0];
+
+        const performer = await actPerformer();
+        if (!performer) return res.status(409).type('html').send(ACT_WITHOUT_PERFORMER);
 
         const actNumber = _escH(`ACT-${b.id}`);
         const actDate = new Date().toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' });
@@ -1659,7 +1692,7 @@ th{background:#f8f9fa;font-weight:700}
 .company{margin-bottom:20px}
 @media print{body{margin:20px}button{display:none}}
 </style></head><body>
-<div class="company"><strong>ФОП "Парк Закревського Періоду"</strong><br>м. Київ, вул. Закревського</div>
+<div class="company">${performer.header}</div>
 <h1>АКТ ВИКОНАНИХ РОБІТ</h1>
 <div class="subtitle">${actNumber} від ${actDate}</div>
 <p><strong>Замовник:</strong> ${_escH(b.customer_name) || 'Не вказано'}</p>
@@ -1675,7 +1708,7 @@ ${financeBookingDateLineHtml(b)}
 </table>
 <p>Роботи виконані в повному обсязі. Замовник претензій до якості та обсягу наданих послуг не має.</p>
 <div class="signatures">
-<div class="sign-block">Виконавець<br><br>_______________<br>ФОП "Парк Закревського Періоду"</div>
+<div class="sign-block">Виконавець<br><br>_______________<br>${performer.sign}</div>
 <div class="sign-block">Замовник<br><br>_______________<br>${_escH(b.customer_name) || '_______________'}</div>
 </div>
 <br><button onclick="window.print()" style="padding:12px 24px;background:#10B981;color:white;border:none;border-radius:8px;font-size:16px;cursor:pointer">Друкувати</button>

@@ -297,6 +297,21 @@
     border-radius: 8px;
 }
 
+.settings-company-documents {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    margin: 0;
+    padding: 12px;
+    border: 1px solid var(--gray-300);
+    border-radius: 8px;
+}
+
+.settings-company-documents legend {
+    padding: 0 4px;
+    font-weight: 700;
+}
+
 .settings-company-logo {
     display: flex;
     flex-wrap: wrap;

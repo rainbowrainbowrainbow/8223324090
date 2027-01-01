@@ -66,12 +66,12 @@ async function run() {
             const event = await party({ first: 'programme' }, { kitchenFields: fields });
             return { date: event.date, id: event.ids.kitchen };
         },
-        async kitchenAlone() {
+        async kitchenAlone(fields = {}) {
             const { date, room } = await freshDay();
             const menu = { menuPositions: KITCHEN.menuPositions, serviceEvents: KITCHEN.serviceEvents };
             const body = { date, time: '14:00', ...SERVICE_LINE, room: room.name, roomResourceId: room.id, programCode: 'KITCHEN', programName: 'Кухонне замовлення',
                 label: 'Кухня', category: 'custom', duration: 60, price: 1380, kidsCount: 20, status: 'confirmed', customerId: customer.id, programBasePrice: 0, ...KITCHEN,
-                menuWorkflow: { mode: 'actual' }, extraData: { bookingPackage: packageOf({ ...menu }), bookingWorkspace: workspace('kitchen_only') } };
+                menuWorkflow: { mode: 'actual' }, extraData: { bookingPackage: packageOf({ ...menu }), bookingWorkspace: workspace('kitchen_only') }, ...fields };
             return { date, id: await post(body) };
         },
         async rental() {
@@ -135,6 +135,25 @@ async function run() {
             await save(page);
             assert.deepEqual(await sums(booking.id), before);
             assert.match(await noteOf(booking.id), new RegExp(NOTE));
+        },
+        async 'the sums inside the texts of a kitchen'(page) {
+            const menuPositions = KITCHEN.menuPositions.map(dish => ({ ...dish, note: 'Доплата 301 грн за тісто' }));
+            const serviceEvents = KITCHEN.serviceEvents.map(event => ({ ...event, title: 'Винос торта 303 грн', note: 'Свічки 304 грн' }));
+            const fields = { menuPositions, serviceEvents, notes: 'Домовились про 305 грн', extraData: {
+                bookingPackage: packageOf({ menuPositions, serviceEvents }), bookingWorkspace: workspace('kitchen_only', { kitchen: null, activity: null, internal: null }) } };
+            for (const booking of [await make.kitchenAlone({ ...fields, menuWorkflow: undefined }), await make.kitchen(fields)]) {
+                await openForm(page, booking);
+                const comment = page.locator('#bookingNotes');
+                await comment.scrollIntoViewIfNeeded();
+                await page.press(comment);
+                await page.keyboard.press('Control+End');
+                await page.keyboard.type(` ${NOTE}`);
+                await save(page);
+                const { rows: [row] } = await db.query('SELECT notes, banquet_menu, extra_data FROM bookings WHERE id = $1', [booking.id]);
+                const all = JSON.stringify(row);
+                assert.doesNotMatch(all, /сума прихована/);
+                for (const sum of ['Доплата 301 грн', 'Винос торта 303 грн', 'Свічки 304 грн', `Домовились про 305 грн ${NOTE}`]) assert.ok(all.includes(sum), `${sum}: ${all}`);
+            }
         },
         async 'a rented room is saved without its price'(page, role) {
             const booking = await make.rental();

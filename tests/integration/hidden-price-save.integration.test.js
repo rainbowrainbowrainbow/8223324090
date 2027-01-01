@@ -150,6 +150,15 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
             ok(await as(reception, 'PUT', `/api/recurring/${template.id}`, body));
             assert.equal(await saved(), Number(item.price), JSON.stringify(body));
         }
+        // The window of a repeated booking shows the comment of the programme in its notes.
+        const talked = await post(programme(place, item, place.hosts[1], '15:00', { extraData: { bookingWorkspace: workspace('event', { activity: 'Ведучому 308 грн' }) } }));
+        const shown = (await read(talked)).extraData.bookingWorkspace.comments.activity;
+        assert.match(shown, /сума прихована/);
+        const { template: second } = ok(await as(reception, 'POST', '/api/recurring', { pattern: 'weekly', daysOfWeek: [1], startDate: booking.date, endDate: booking.date,
+            timeStart: booking.time, productId: booking.programId, duration: booking.duration, hosts: 1, kidsCount: 15, notes: shown, sumsFromBookingId: talked }));
+        ok(await as(reception, 'PUT', `/api/recurring/${second.id}`, { notes: `${shown} Щотижня` }));
+        assert.equal((await one('SELECT notes FROM recurring_templates WHERE id = $1', [second.id])).notes, 'Ведучому 308 грн Щотижня');
+        await db.query('DELETE FROM recurring_templates WHERE id = $1', [second.id]);
         const list = ok(await as(reception, 'GET', '/api/recurring'));
         assert.equal(list.length, 1);
         assert.doesNotMatch(JSON.stringify([list, template]), /"(price|finalPrice|clientPinataServicePrice)"/);
@@ -301,6 +310,57 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
         assert.equal(await saved(), 'Аніматору 500 грн готівкою. Торт привезуть, 1 200 ₴. Подзвонити.');
         ok(await as(reception, 'PUT', `/api/bookings/${id}`, { notes: 'Торт привезуть, [сума прихована].' }));
         assert.equal(await saved(), 'Торт привезуть, 1 200 ₴.');
+    });
+
+    // The form sends the dishes and the events beside the package, and shows `notes` where an old booking has no comment.
+    const NOTED = { menuPositions: KITCHEN.menuPositions.map((dish, index) => (index ? dish : { ...dish, title: 'Піца 302 грн', note: 'Доплата 301 грн за тісто' })),
+        serviceEvents: [{ ...KITCHEN.serviceEvents[0], title: 'Винос торта 303 грн', note: 'Свічки 304 грн' }] };
+    const notedKitchen = (comments = {}, notes = 'Домовились про 305 грн') => kitchen({ ...NOTED, notes, extraData: {
+        bookingPackage: packageOf({ ...KITCHEN, ...NOTED }), bookingWorkspace: workspace('kitchen_only', { kitchen: null, activity: null, internal: null, ...comments }) } });
+    const fromForm = (booking, type = 'kitchen') => {
+        const { bookingPackage, bookingWorkspace } = booking.extraData;
+        const text = `${bookingWorkspace.comments?.[type] || booking.notes} Подзвонити.`;
+        return { ...booking, menuPositions: bookingPackage.menuPositions, serviceEvents: bookingPackage.serviceEvents,
+            extraData: { ...booking.extraData, bookingWorkspace: { ...bookingWorkspace, comments: { ...bookingWorkspace.comments, [type]: text } } } };
+    };
+    const textsOf = async id => {
+        const row = await one('SELECT notes, banquet_menu, extra_data FROM bookings WHERE id = $1', [id]);
+        const { bookingPackage: { menuPositions: [dish], serviceEvents: [event] }, bookingWorkspace: { comments } } = row.extra_data;
+        assert.doesNotMatch(JSON.stringify(row), /сума прихована/);
+        return [dish.title, dish.note, event.title, event.note, row.notes, comments.kitchen, /302 грн.*301 грн/.test(row.banquet_menu)];
+    };
+    const KEPT = ['Піца 302 грн', 'Доплата 301 грн за тісто', 'Винос торта 303 грн', 'Свічки 304 грн', 'Домовились про 305 грн'];
+    await t.test('the sums inside the texts of dishes, of events and of an old comment stay when reception saves the form', async () => {
+        const id = await notedKitchen();
+        ok(await as(reception, 'PUT', `/api/bookings/${id}`, fromForm(await read(id))));
+        assert.deepEqual(await textsOf(id), [...KEPT, 'Домовились про 305 грн Подзвонити.', true]);
+        const other = await notedKitchen({ kitchen: 'Торт 306 грн' });
+        ok(await as(reception, 'PUT', `/api/bookings/${other}`, fromForm(await read(other))));
+        assert.deepEqual(await textsOf(other), [...KEPT, 'Торт 306 грн Подзвонити.', true]);
+    });
+    await t.test('the same in a copy', async () => {
+        const source = await notedKitchen();
+        const { id, updatedAt, updatedAtVersion, ...booking } = fromForm(await read(source));
+        const { date, room } = await freshDay();
+        const copy = ok(await as(reception, 'POST', '/api/bookings', { ...booking, date, room: room.name, roomResourceId: room.id, sumsFromBookingId: source })).booking.id;
+        assert.deepEqual(await textsOf(copy), [...KEPT, 'Домовились про 305 грн Подзвонити.', true]);
+    });
+    await t.test('the same in a banquet, also for the comment of a programme that moves into the main booking', async () => {
+        const { ids } = await party({ first: 'programme', second: true }, { kitchenFields: NOTED, secondFields: { notes: 'Слайм 307 грн', extraData: {} } });
+        const { group } = await banquetOf(ids.programme);
+        const [primary, owner, second] = [await read(ids.programme), await read(ids.kitchen), await read(ids.second)];
+        const workspaceWith = (booking, comments) => ({ ...booking.extraData?.bookingWorkspace, comments: { ...booking.extraData?.bookingWorkspace?.comments, ...comments } });
+        ok(await as(reception, 'PUT', `/api/banquets/${group.id}/booking-set`, {
+            primaryBookingId: primary.id, expectedGroupUpdatedAt: group.updatedAt, businessContext: CONTEXT, activities: [], removedActivityIds: [second.id],
+            shownParts: { programme: true, kitchen: true, comment: 'kitchen' },
+            primaryPatch: { date: primary.date, time: second.time, room: primary.room, roomResourceId: primary.roomResourceId, status: primary.status,
+                programId: second.programId, programCode: second.programCode, programName: second.programName, label: second.label, category: second.category,
+                duration: second.duration, kidsCount: second.kidsCount, extraData: { bookingWorkspace: workspaceWith(primary, { activity: second.notes }) } },
+            packageOwnerBookingId: owner.id, packageOwnerPatch: fromForm(owner)
+        }));
+        assert.deepEqual((await textsOf(ids.kitchen)).slice(0, 4), KEPT.slice(0, 4));
+        const moved = (await one('SELECT extra_data FROM bookings WHERE id = $1', [primary.id])).extra_data;
+        assert.equal(moved.bookingWorkspace.comments.activity, 'Слайм 307 грн');
     });
 
     await t.test('a copy has the sums that the copy of a manager has', async () => {

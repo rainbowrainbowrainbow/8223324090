@@ -2021,6 +2021,9 @@ const CRM_BUSINESS_SCOPE_WRITE_EXEMPT_PATHS = new Set([
     '/api/auth/security/revoke-sessions',
     '/api/auth/impersonate',
     '/api/auth/log-action',
+    // The pages of the dashboard belong to the person; the address names the business they are for.
+    '/api/dashboard/pages',
+    '/api/dashboard/pages/view',
     '/auth/login',
     '/auth/refresh',
     '/auth/logout',

@@ -205,6 +205,80 @@
         return [...groups.values()];
     }
 
+    // «Прихід на роботу»: who has marked the arrival. The source is the HR journal, GET /api/hr/today, read as is.
+    // Being online in the CRM and being in the plan of shifts are other questions with their own cards; nothing is
+    // matched by a name. The states come from the server (js/hr-attendance-rule.js).
+    const ARRIVED_STATES = Object.freeze(['on_shift', 'unclosed', 'left', 'after_shift']);
+    const ATTENDANCE_ORDER = Object.freeze(['absent', 'on_shift', 'after_shift', 'unclosed', 'left', 'expected', 'excused']);
+    const ATTENDANCE_ROW_LIMIT = 8;
+
+    function kyivTime(value) {
+        const instant = value ? new Date(value) : null;
+        return instant && !Number.isNaN(instant.getTime())
+            ? instant.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' }) : '';
+    }
+
+    /** The answer also holds personal details for the HR page: only what the card shows is kept. */
+    function buildAttendancePayload(json = {}) {
+        const people = (Array.isArray(json.data) ? json.data : []).filter(item => ATTENDANCE_ORDER.includes(item?.attendance_state)).map(item => ({
+            staffId: Number(item.staff_id),
+            name: String(item.staff_name || ''),
+            group: String(item.display_group_label || ''),
+            state: item.attendance_state,
+            start: String(item.shift?.planned_start || item.record?.planned_start || '').slice(0, 5),
+            end: String(item.shift?.planned_end || item.record?.planned_end || '').slice(0, 5),
+            arrived: kyivTime(item.record?.clock_in),
+            left: kyivTime(item.record?.clock_out),
+            lateMinutes: Number(item.record?.late_minutes) || 0
+        })).sort((a, b) => ATTENDANCE_ORDER.indexOf(a.state) - ATTENDANCE_ORDER.indexOf(b.state)
+            || a.start.localeCompare(b.start) || a.name.localeCompare(b.name, 'uk'));
+        const count = states => people.filter(person => states.includes(person.state)).length;
+        const arrived = count(ARRIVED_STATES);
+        const absent = count(['absent']);
+        return {
+            date: json.date || null,
+            href: '/hr#today',
+            people,
+            // `due`: those who should be here by now. A shift that has not begun is not a missing mark.
+            counts: { arrived, absent, due: arrived + absent, expected: count(['expected']), excused: count(['excused']) },
+            meta: {
+                source: '/api/hr/today', timeZone: 'Europe/Kyiv',
+                // Without the plan nobody can tell who is missing, so the card says that it failed.
+                sourceStates: { marks: 'ready', plan: json.scheduleAvailable === false ? 'error' : 'ready' }
+            }
+        };
+    }
+
+    function attendanceText(person) {
+        if (person.state === 'absent') return `без позначки, зміна з ${person.start || 'невідомого часу'}`;
+        if (person.state === 'expected') return `зміна з ${person.start || 'невідомого часу'}`;
+        if (person.state === 'excused') return 'відсутність погоджено';
+        const late = person.lateMinutes > 0 ? `, запізнення ${person.lateMinutes} хв` : '';
+        return person.left ? `${person.arrived}–${person.left}${late}` : `прихід ${person.arrived}${late}`;
+    }
+
+    function renderAttendance(container, data) {
+        const { arrived = 0, absent = 0, due = 0, expected = 0 } = data.counts || {};
+        const people = Array.isArray(data.people) ? data.people : [];
+        const footer = moreCount => ui.footer({ moreCount, href: data.href || '/hr#today', label: 'HR: сьогодні →' });
+        if (!people.length) {
+            container.innerHTML = ui.empty('На сьогодні змін немає, позначок приходу теж.', { icon: 'calendar' }) + footer(0);
+            return;
+        }
+        const rows = people.slice(0, ATTENDANCE_ROW_LIMIT).map(person => ui.row({
+            avatar: ui.initials(person.name),
+            title: person.name || 'Без імені',
+            muted: ['expected', 'excused', 'left'].includes(person.state),
+            tone: person.state === 'absent' ? 'warning' : undefined,
+            meta: [person.group, attendanceText(person)]
+        }));
+        container.innerHTML = `<div class="dw-summary">
+                <span>Позначили прихід: <strong>${arrived} із ${due}</strong></span>
+                ${absent ? `<span>Без позначки: <strong>${absent}</strong></span>` : ''}
+                ${expected ? `<span>Зміна попереду: <strong>${expected}</strong></span>` : ''}
+            </div>${ui.list(rows, { label: 'Прихід на роботу' })}${footer(people.length - rows.length)}`;
+    }
+
     const LEAVE_TYPE_LABELS = Object.freeze({ vacation: 'відпустка', sick: 'лікарняний', day_off: 'вихідний', dayoff: 'вихідний', unpaid: 'за свій рахунок' });
 
     function shortDate(value) {
@@ -260,6 +334,10 @@
     DW.registry.register('my_schedule', renderSchedule, { family: 'people', title: 'Мій тиждень' });
     DW.registry.register('team_online', renderTeamOnline, { family: 'people', title: 'Команда онлайн' });
     DW.registry.register('staff_today', renderStaffToday, { family: 'people', title: 'Хто на зміні' });
+    DW.registry.register('attendance_today', renderAttendance, {
+        family: 'people', title: 'Прихід на роботу',
+        source: { path: () => '/api/hr/today', parse: buildAttendancePayload, business: 'event_genix' }
+    });
     DW.registry.register('hr_overview', renderHrOverview, { family: 'people', title: 'HR дайджест' });
 
     DW.people = Object.freeze({
@@ -267,6 +345,9 @@
         renderSchedule,
         renderTeamOnline,
         renderStaffToday,
+        buildAttendancePayload,
+        attendanceText,
+        renderAttendance,
         renderHrOverview
     });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -291,6 +291,36 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
             }
             assert.equal((await call('POST', '/settings', { key: 'installation_profile', value: 'x' })).status, 403);
 
+            // Attendance marks carry the rate only for holders of the payroll right (services/staffPayFieldAccess.js).
+            const today = (await clean.query("SELECT (NOW() AT TIME ZONE 'Europe/Kyiv')::date::text AS day")).rows[0].day;
+            const { rows: [second] } = await clean.query(`INSERT INTO staff (name, department, position, role_type)
+                VALUES ('Copy Second', 'animators', 'Animator', 'animator') RETURNING id`);
+            await clean.query("UPDATE staff SET hourly_rate = 914771, rate_unit = 'hour' WHERE id = ANY($1)", [[person.id, second.id]]);
+            const { rows: [admin] } = await clean.query(`INSERT INTO users (username, password_hash, role, name)
+                SELECT 'copy_admin', password_hash, 'admin', 'Copy Admin' FROM users WHERE username = $1 RETURNING id`, [OWNER.BOOTSTRAP_CREATOR_USERNAME]);
+            await clean.query(`INSERT INTO organization_memberships (organization_id, user_id, role)
+                SELECT id, $1, 'member' FROM organizations`, [admin.id]);
+            await clean.query(`INSERT INTO business_memberships (organization_id, business_id, user_id, role, is_default)
+                SELECT organization_id, id, $1, 'admin', true FROM businesses`, [admin.id]);
+            const ownerToken = token;
+            const adminToken = (await call('POST', '/auth/login', { username: 'copy_admin', password: OWNER.BOOTSTRAP_CREATOR_PASSWORD })).data.token;
+            assert.ok(adminToken);
+            const marks = async who => {
+                token = who;
+                await clean.query('DELETE FROM hr_time_records');
+                const answers = [
+                    await call('PUT', '/staff/schedule', { staffId: person.id, date: today, status: 'working', shiftStart: '09:00', shiftEnd: '21:00' }),
+                    await call('POST', '/hr/clock-in', { staff_id: person.id }),
+                    await call('POST', '/hr/clock-out', { staff_id: person.id }),
+                    await call('POST', '/hr/mark-absent', { staff_id: second.id, status: 'sick' })
+                ];
+                for (const answer of answers) assert.equal(answer.status, 200, JSON.stringify(answer.data));
+                return JSON.stringify(answers.map(answer => answer.data));
+            };
+            assert.doesNotMatch(await marks(adminToken), /914771|hourly_?rate|compensation_?(snapshot|allocations)/i);
+            assert.match(await marks(ownerToken), /914771/);
+            token = ownerToken;
+
             await clean.query("INSERT INTO organizations (slug, name) VALUES ('second', 'Second')");
             assert.equal((await call('GET', '/hr/kpi')).data.code, 'staff_not_migrated');
             assert.equal((await call('POST', '/hr/attendance/close-by-plan', {})).data.code, 'staff_not_migrated');

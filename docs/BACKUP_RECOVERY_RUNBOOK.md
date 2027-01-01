@@ -13,7 +13,8 @@ Policy baseline:
 - legacy raw SQL restore: disabled by policy;
 - named selective restore set: `attendance-v1`;
 - restore confirmation header: `X-Backup-Restore-Confirmed: true`;
-- scheduled/Telegram delivery: authenticated AES-256-GCM envelope only;
+- scheduled/Telegram delivery: switched off since 2027-01-01, the CRM itself makes
+  no automatic copy; when on, authenticated AES-256-GCM envelope only;
 - live smoke restore: prohibited.
 
 ## Recovery scope and limitations
@@ -88,7 +89,7 @@ Current endpoint inventory:
 
 | Method and path | Purpose | Version 2 operator use |
 | --- | --- | --- |
-| `POST /api/backup/create` | Trigger configured encrypted backup delivery. | Sends only an AES-256-GCM version 2 envelope and fails closed without a key. |
+| `POST /api/backup/create` | Trigger configured encrypted backup delivery. | Switched off together with Telegram (`services/telegramWork.js`): answers 409, and the daily job sends nothing. When on, sends only an AES-256-GCM version 2 envelope and fails closed without a key. |
 | `GET /api/backup/download` | Download the structured version 2 database artifact. | Valid source for full or named selective restore after integrity validation. |
 | `GET /api/backup/download-encrypted` | Download the encrypted structured version 2 artifact. | Valid after decryption and integrity validation. Do not put encryption keys in URLs or logs. |
 | `GET /api/backup/verify` | Generate and inspect backup metadata without restoring. | Read-only verification only; it is not a recovery proof. |

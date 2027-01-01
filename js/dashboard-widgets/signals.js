@@ -204,12 +204,17 @@
         cleaning_sla: 'broom', late_unconfirmed: 'calendar', hr_reminder: 'user'
     });
 
-    function signalRow(item = {}, fallbackHref = '/dashboard') {
+    function signalLook(item = {}) {
         const tone = LEVEL_TONES[item.level] || 'info';
+        return { tone, icon: SIGNAL_ICONS[item.type] || (tone === 'danger' ? 'alert' : 'info') };
+    }
+
+    function signalRow(item = {}, fallbackHref = '/dashboard') {
+        const { tone, icon } = signalLook(item);
         return ui.row({
             href: item.href || item.link || fallbackHref,
             fallbackHref,
-            icon: SIGNAL_ICONS[item.type] || (tone === 'danger' ? 'alert' : 'info'),
+            icon,
             tone,
             title: item.title || 'Сигнал',
             meta: [item.owner ? `Відповідальний: ${item.owner}` : ''],
@@ -328,6 +333,7 @@
         FUNNEL_STAGE_LABELS,
         funnelHref,
         funnelStageLabel,
+        signalLook,
         renderCompactFunnelWidget,
         renderQuickStats,
         renderEventRiskSummary,

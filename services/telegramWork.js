@@ -8,13 +8,14 @@
  * Nothing else was removed: the code, the settings and the stored data are intact.
  * TELEGRAM_WORK=on turns the server side on for one process; the tests of the old code use it.
  *
+ * The database copy for Telegram is off as well; GET /api/backup/download stays for a copy by hand.
+ *
  * Off means default deny: a send goes out only when its caller names one of KEPT_PURPOSES.
  */
 const TELEGRAM_WORK_ENABLED = false;
 
 const KEPT_PURPOSES = Object.freeze({
     CUSTOMER: 'customer',       // correspondence with customers, leads and their ratings
-    BACKUP: 'backup',           // the database copy outside of the server and the alert about its failure
     CREDENTIALS: 'credentials', // the secure handoff of a login, part of the sign-in area
     SANTA: 'santa'              // the Secret Santa game, which lives in its own bot
 });

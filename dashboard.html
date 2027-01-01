@@ -27,6 +27,7 @@
     <link rel="stylesheet" href="css/dashboard-day.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/dashboard-settings.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/dashboard-legacy.css?v=__APP_VERSION__">
+    <link rel="stylesheet" href="css/dashboard-puzzle.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/chat-write.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/dark-mode.css?v=__APP_VERSION__">
     <link rel="stylesheet" href="css/responsive.css?v=__APP_VERSION__">
@@ -114,6 +115,7 @@
                             </button>
                             <div class="dashboard-role-preview-menu hidden" id="dashboardRolePreviewMenu" role="menu" onclick="DashboardPage.handleRolePreviewMenuClick(event)"></div>
                         </div>
+                        <button type="button" class="dashboard-btn primary" id="dashboardPuzzleButton" hidden>Спробувати «Пазл»</button>
                         <button type="button" class="dashboard-btn" id="dashboardRefreshButton" onclick="DashboardPage.refreshDashboard()" aria-label="Оновити всі дані дашборду">Оновити</button>
                         <button type="button" class="dashboard-btn" id="dashboardCustomizeButton" aria-haspopup="dialog" onclick="DashboardPage.openWidgetManager()">Налаштувати</button>
                     </div>
@@ -139,6 +141,7 @@
                     <div class="widget-loading">Завантаження...</div>
                 </div>
             </div>
+            <section class="puzzle" id="dashboardPuzzle" aria-label="Дашборд «Пазл»" hidden></section>
         </main>
     </div>
 
@@ -177,6 +180,11 @@
     <script src="js/dashboard-widgets/ambient.js?v=__APP_VERSION__"></script>
     <script src="js/dashboard-widgets/day.js?v=__APP_VERSION__"></script>
     <script src="js/dashboard-widgets/afisha.js?v=__APP_VERSION__"></script>
+    <script src="js/dashboard-pages-model.js?v=__APP_VERSION__"></script>
+    <script src="js/dashboard-pages-store.js?v=__APP_VERSION__"></script>
+    <script src="js/dashboard-mosaic.js?v=__APP_VERSION__"></script>
+    <script src="js/dashboard-puzzle-cards.js?v=__APP_VERSION__"></script>
+    <script src="js/dashboard-puzzle.js?v=__APP_VERSION__"></script>
     <script src="js/dashboard-page.js?v=__APP_VERSION__"></script>
     <script src="js/ui.js?v=__APP_VERSION__"></script>
     <script>

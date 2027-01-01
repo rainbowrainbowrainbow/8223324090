@@ -4861,7 +4861,8 @@ function professionConditionDraftFromPerson(person = {}) {
     const professionKey = professionWorkspaceState.data?.profession?.key;
     const weekday = professionConditionPreference(person, 'weekday', professionKey);
     const weekend = professionConditionPreference(person, 'weekend', professionKey);
-    const rateEditable = String(person.rateUnit || 'hour') === 'hour';
+    // Without the payroll right the server sends no rate, so saving hours must leave it unchanged.
+    const rateEditable = canViewPayrollWorkspace() && String(person.rateUnit || 'hour') === 'hour';
     return {
         rateMode: rateEditable
             ? (person.rateMode === 'explicit' || person.rateSource === 'staff_profession_rates.hourly_rate' ? 'explicit' : 'fallback')
@@ -4994,7 +4995,8 @@ function renderProfessionWorkspacePeople(people = []) {
         const saveKey = professionConditionSaveKey(professionKey, person.id);
         const saving = rowState.status === 'saving' || professionConditionSavePromises.has(saveKey);
         const draft = rowState.draft || professionConditionDraftFromPerson(person);
-        const hourlyUnit = String(person.rateUnit || 'hour') === 'hour';
+        const payVisible = canViewPayrollWorkspace();
+        const hourlyUnit = payVisible && String(person.rateUnit || 'hour') === 'hour';
         const weekdayPreference = professionConditionPreference(person, 'weekday', professionKey);
         const weekendPreference = professionConditionPreference(person, 'weekend', professionKey);
         const explicit = draft.rateMode === 'explicit';
@@ -5031,12 +5033,12 @@ function renderProfessionWorkspacePeople(people = []) {
                 <span>${escapeHtml(professionConditionStatusLabel('admission', person.admissionStatus))}</span>
                 <span>${escapeHtml(professionConditionStatusLabel('internship', person.internshipStatus))}</span>
             </div>
-            <div class="hr-profession-condition-grid">
-                <fieldset class="hr-profession-condition-rate"><legend>Ставка для цієї професії</legend>
+            <div class="hr-profession-condition-grid${payVisible ? '' : ' is-hours-only'}">
+                ${payVisible ? `<fieldset class="hr-profession-condition-rate"><legend>Ставка для цієї професії</legend>
                     ${rateModeControl}
                     <label><span>Сума</span><input type="number" min="0.01" max="1000000" step="0.01" inputmode="decimal" data-condition-rate value="${escapeHtml(draft.rate)}"${rateDisabled}></label>
                     <small>${escapeHtml(professionRateUnitLabel(person.rateUnit))} · ${escapeHtml(rateSource)}</small>
-                </fieldset>
+                </fieldset>` : ''}
                 <fieldset><legend>Будні</legend><div class="hr-profession-condition-times"><label><span>Початок</span><input type="time" data-condition-weekday-start value="${escapeHtml(draft.weekdayStart)}"${timeDisabled}></label><label><span>Кінець</span><input type="time" data-condition-weekday-end value="${escapeHtml(draft.weekdayEnd)}"${timeDisabled}></label></div><small>${(draft.weekdaySource || weekdayPreference.source) === 'staff_shift_preferences' ? 'Збережено для цього працівника' : 'Типовий час; збережеться, лише коли ви його зміните'}</small></fieldset>
                 <fieldset><legend>Вихідні</legend><div class="hr-profession-condition-times"><label><span>Початок</span><input type="time" data-condition-weekend-start value="${escapeHtml(draft.weekendStart)}"${timeDisabled}></label><label><span>Кінець</span><input type="time" data-condition-weekend-end value="${escapeHtml(draft.weekendEnd)}"${timeDisabled}></label></div><small>${(draft.weekendSource || weekendPreference.source) === 'staff_shift_preferences' ? 'Збережено для цього працівника' : 'Типовий час; збережеться, лише коли ви його зміните'}</small></fieldset>
             </div>
@@ -5115,7 +5117,7 @@ function syncSavedProfessionConditionCaches(condition) {
         if (catalogIndex >= 0) catalogProfession.people[catalogIndex] = mergeSavedProfessionCondition(catalogProfession.people[catalogIndex], condition);
     }
     const staff = teamStaff.find(item => Number(item.id) === staffId);
-    if (staff) {
+    if (staff && canViewPayrollWorkspace()) {
         const rates = (Array.isArray(staff.profession_rates) ? staff.profession_rates : [])
             .filter(item => normalizeProfessionKey(item.profession_key) !== professionKey);
         if (condition.rateMode === 'explicit') rates.push({ profession_key: professionKey, hourly_rate: condition.explicitRate });
@@ -5168,7 +5170,7 @@ async function saveProfessionConditionRow(row) {
             body: {
                 rateMode: draft.rateMode,
                 rate: draft.rateMode === 'explicit' ? Number(draft.rate) : null,
-                rateUnit: person.rateUnit || 'hour',
+                ...(draft.rateMode === 'unchanged' ? {} : { rateUnit: person.rateUnit || 'hour' }),
                 shiftPreferences: [
                     professionConditionTimePayload(draft, 'weekday'),
                     professionConditionTimePayload(draft, 'weekend')

@@ -31,6 +31,7 @@ const MODES = {
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js'
     ],
+    'staff-pay-visibility': ['tests/integration/staff-pay-visibility.integration.test.js'],
     'task-created-once': ['tests/integration/task-created-once.integration.test.js'],
     'automatic-task-repairs': ['tests/integration/automatic-task-repairs-postgres.integration.test.js'],
     'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
@@ -114,6 +115,10 @@ const MODES = {
     'menu-portions-browser': ['tests/browser/menu-portions-actual-app.js'],
     'banquet-save-browser': ['tests/browser/banquet-save-keeps-parts-actual-app.js'],
     'agreed-price': ['tests/integration/agreed-price.integration.test.js'],
+    'hidden-sums': ['tests/integration/hidden-sums-answers.integration.test.js'],
+    'hidden-sums-browser': ['tests/browser/hidden-sums-actual-app.js'],
+    'hidden-price-save': ['tests/integration/hidden-price-save.integration.test.js'],
+    'hidden-price-save-browser': ['tests/browser/hidden-price-save-actual-app.js'],
     'agreed-price-browser': ['tests/browser/agreed-price-actual-app.js'],
     hr: ['tests/integration/hr-disposable.integration.test.js', 'tests/integration/staff-substitution-actual-db.integration.test.js'],
     'staff-deletion': ['tests/integration/park-hr-staff-deletion-migrated.test.js'],
@@ -255,9 +260,12 @@ const MODES = {
         'tests/integration/task-outcomes-postgres.integration.test.js',
         'tests/integration/task-outcome-chat-postgres.integration.test.js',
         'tests/integration/task-created-once.integration.test.js',
+        'tests/integration/staff-pay-visibility.integration.test.js',
         // A saved banquet shares this CI step: the banquet-save mode is not run in CI.
         'tests/integration/banquet-save-keeps-parts.integration.test.js',
         'tests/integration/agreed-price.integration.test.js',
+        'tests/integration/hidden-sums-answers.integration.test.js',
+        'tests/integration/hidden-price-save.integration.test.js',
         'tests/integration/menu-portions.integration.test.js',
         'tests/integration/automatic-task-repairs-postgres.integration.test.js',
         'tests/integration/recurring-task-recovery.integration.test.js'

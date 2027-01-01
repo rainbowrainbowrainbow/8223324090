@@ -89,6 +89,7 @@ function loadWorkflowApi(extraSandbox = {}) {
             menuRuleError: null
         },
         AppState: { editingBookingId: null },
+        BookingDrawerState: {},
         API_BASE: '/api',
         formatPrice: value => `${Number(value).toLocaleString('uk-UA')} ₴`,
         escapeHtml: value => String(value)
@@ -118,6 +119,7 @@ function loadWorkflowApi(extraSandbox = {}) {
         fetch: async () => { throw new Error('unexpected fetch fallback'); },
         isBookingKitchenEnabled: () => true,
         bookingMenuPositionsSubtotal: () => 1900,
+        bookingMenuHiddenSum: () => '',
         renderBookingPackageSummary: () => {},
         updateBookingSubmitState: () => {},
         console: { warn() {} },
@@ -183,6 +185,19 @@ test('preorder below minimum keeps menu and deposit warnings separate', async ()
     assert.match(warningHtml, /booking-preorder-warning--deposit/);
     assert.match(warningHtml, /2\s?500|2&nbsp;500/);
     assert.equal(sandbox.BookingPackageState.menuRuleContract.menuMinimums.table.requiredMenuMinimum, 2500);
+});
+
+test('a saved deposit that the person may not see is not called missing', async () => {
+    const { api, sandbox } = loadWorkflowApi();
+    await api.loadBookingMenuRuleContract({ force: true });
+    sandbox.BookingDrawerState.depositHydration = { status: 'restricted' };
+    const depositOf = (editing, deposit) => {
+        sandbox.AppState.editingBookingId = editing;
+        return api.bookingPreorderStatusFromFormData({ kitchenEnabled: true, room: 'Столик 4', positionsSubtotal: 1900, deposit, menuWorkflow: { mode: 'preorder' } })
+            .depositWarnings.map(warning => warning.code).join();
+    };
+    assert.equal(depositOf('BK-1', { provided: false }), 'banquet_deposit_hidden');
+    assert.equal(depositOf(null, { provided: false }), 'banquet_deposit_missing');
 });
 
 test('actual awaiting mode suppresses menu save modal warning but keeps deposit warning and status card', async () => {

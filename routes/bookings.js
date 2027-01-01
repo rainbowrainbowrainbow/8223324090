@@ -163,6 +163,7 @@ const {
 } = require('../services/bookingVisibility');
 const { createLogger } = require('../utils/logger');
 const { shapeBanquetSummaryForRevenueAccess } = require('../services/revenueAccessPolicy');
+const { keepCopiedSums, keepHiddenDishPrices, keepHiddenSums } = require('../services/hiddenSums');
 
 const { requireAction, canUseAction, authenticateToken, userHasAnyRole, pageCapabilityDecision } = require('../middleware/auth');
 const log = createLogger('Bookings');
@@ -174,6 +175,7 @@ const { readLesson, overlapsBookingTime, findTeacherConflict } = require('../ser
 router.use(authenticateToken);
 router.use(require('../services/gameZoneAccess').loadGameZoneAccess);
 router.use(require('../services/bookingFieldAccess').installBookingFieldAccess);
+router.use(require('../services/bookingFieldAccess').installSavedBookingAccess);
 
 function ticketBusinessContextFromAuthenticatedRequest(req) {
     return businessContextFromRequest({
@@ -3804,11 +3806,11 @@ router.delete('/:id/banquet-links/:targetId', requireAction('edit_booking'), asy
 // Create booking — requires create_booking action permission
 router.post('/', requireAction('create_booking'), async (req, res) => {
     // v39.9: Validate BEFORE pool.connect() to prevent connection leaks on early returns
-    const b = req.body;
     const businessContext = timelineContextFromRequest(req);
     const timelineView = timelineViewFromRequest(req);
     if (!requireTimelineContext(req, res, businessContext)) return;
     if (!requireTimelineAction(req, res, businessContext, 'create')) return;
+    const b = await keepCopiedSums(pool, req.body, { user: req.user, businessContext });
     b.businessContext = businessContext;
     if (rejectBookingWriteAliasConflict(res, b)) return;
     if (rejectExplicitBanquetAddToExistingGenericCreate(res, b)) return;
@@ -4688,7 +4690,7 @@ router.post('/education-series', requireAction('create_booking'), async (req, re
 router.post('/full', requireAction('create_booking'), async (req, res) => {
     const client = await pool.connect();
     try {
-        const { main } = req.body;
+        let { main } = req.body;
         const linked = Array.isArray(req.body?.linked) ? req.body.linked : [];
         const banquetActivities = Array.isArray(req.body?.banquetActivities) ? req.body.banquetActivities : [];
         if ([req.body, main, ...linked, ...banquetActivities].some(item => item?.certificateCode)) {
@@ -4701,6 +4703,7 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
         const timelineView = timelineViewFromRequest(req);
         if (!requireTimelineContext(req, res, businessContext)) return;
         if (!requireTimelineAction(req, res, businessContext, 'create')) return;
+        main = await keepCopiedSums(client, main, { user: req.user, businessContext });
         if (!main || !main.date || !main.time || !main.lineId) {
             return res.status(400).json({ error: 'Missing required fields: date, time, lineId' });
         }
@@ -5529,9 +5532,11 @@ router.post('/:id/menu-workflow/finalize', requireAction('edit_booking'), async 
         } else if (typeof booking.extra_data === 'string' && booking.extra_data.trim()) {
             extraData = JSON.parse(booking.extra_data);
         }
+        const actualPositions = await keepHiddenDishPrices(client, body.actualMenuPositions || body.actual_menu_positions
+            || body.menuPositions || body.menu_positions || [], booking, { user: req.user, businessContext });
         const finalizeResult = buildFinalizedBanquetMenuPackage({
             booking: { ...booking, extraData },
-            actualPositions: body.actualMenuPositions || body.actual_menu_positions || body.menuPositions || body.menu_positions || [],
+            actualPositions,
             actor: req.user,
             now: new Date(),
             allowBelowMinimumException: body.allowBelowMinimumException === true || body.allow_below_minimum_exception === true,
@@ -6533,6 +6538,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
     if (!old) { return res.status(404).json({ error: 'Booking not found' }); }
     // The form shows the programme of a booking or its kitchen, not always both. What it did not show stays as saved.
     const shownParts = readShownParts(b.shownParts) || shownInOldForm(b);
+    if (!graduationEdit) b = await keepHiddenSums(pool, b, old, { user: req.user, businessContext });
     const formPatch = withoutHiddenParts(old, b, shownParts);
     delete formPatch.shownParts;
     b = { ...formPatch, businessContext };

@@ -161,7 +161,7 @@ function formatMoney(value, currency = 'UAH') {
     const number = nullableNumber(value);
     if (number === null) return '—';
     const suffix = String(currency || 'UAH').toUpperCase() === 'UAH' ? 'грн' : String(currency || 'UAH').toUpperCase();
-    return `${new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(number)} ${suffix}`;
+    return `${new Intl.NumberFormat('uk-UA', { minimumFractionDigits: Number.isInteger(number) ? 0 : 2, maximumFractionDigits: 2 }).format(number)} ${suffix}`;
 }
 
 function formatQuantity(value) {

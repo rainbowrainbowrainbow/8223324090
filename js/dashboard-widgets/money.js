@@ -29,7 +29,7 @@
     function compactAmount(value) {
         const number = Number(value || 0);
         if (Math.abs(number) >= 1000) return (number / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
-        return String(Math.round(number));
+        return formatCurrency(number);
     }
 
     function renderReportsToday(container, data) {

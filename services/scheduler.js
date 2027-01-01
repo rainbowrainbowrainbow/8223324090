@@ -30,6 +30,7 @@ const { shouldTemplateRunOnDate } = require('./afishaRecurrence');
 const { formatAfishaBlock } = require('./templates');
 const { CLIENT_PINATA_FILLER_LABEL, isClientOwnedPinataFiller } = require('./pinataMode');
 const { createLogger } = require('../utils/logger');
+const { averageUahSql, uahText } = require('../utils/financeAmounts');
 const { canViewBooking, getVisibleBookingScope } = require('./bookingVisibility');
 const { processMissedSlots } = require('./taskScheduling');
 const {
@@ -1038,7 +1039,7 @@ async function checkBirthdayGreetings() {
             if (customer.phone) text += ` · 📞 ${customer.phone}`;
             text += `\n`;
             if (customer.total_bookings > 0) {
-                text += `   📊 Візитів: ${customer.total_bookings} · Витрачено: ${customer.total_spent || 0} ₴\n`;
+                text += `   📊 Візитів: ${customer.total_bookings} · Витрачено: ${uahText(customer.total_spent)} ₴\n`;
             }
             text += `\n`;
         }
@@ -1149,7 +1150,7 @@ async function checkDormantCustomers() {
             const days = Math.floor((Date.now() - new Date(c.last_visit).getTime()) / (1000*60*60*24));
             text += `👤 <b>${c.name}</b> — ${days} днів\n`;
             if (c.phone) text += `   📞 ${c.phone}`;
-            text += ` · ${c.total_bookings} візит. · ${c.total_spent} ₴\n\n`;
+            text += ` · ${c.total_bookings} візит. · ${uahText(c.total_spent)} ₴\n\n`;
         }
         text += `💡 <i>Зателефонуйте або надішліть пропозицію!</i>`;
 
@@ -1490,7 +1491,7 @@ async function checkAutoReport() {
         const reportBookingBusinessScope = pushDefaultTimelineBusinessContext(reportBookingParams, 'b');
         const bookingsResult = await pool.query(
             "SELECT COUNT(*)::int AS total, SUM(CASE WHEN status='confirmed' THEN 1 ELSE 0 END)::int AS confirmed, " +
-            "COALESCE(SUM(price),0)::numeric AS revenue, COALESCE(AVG(price),0)::numeric AS avg_check " +
+            `COALESCE(SUM(price),0)::numeric AS revenue, ${averageUahSql('price')} AS avg_check ` +
             `FROM bookings b WHERE b.date = $1 AND b.linked_to IS NULL AND b.status != 'cancelled' AND ${TRUSTED_QA_BOOKING_EXCLUSION} AND ${reportBookingBusinessScope} ${reportBookingVisibility.sql}`,
             reportBookingParams
         );
@@ -1523,11 +1524,15 @@ async function checkAutoReport() {
             topProgramParams
         );
 
+        // Whole sums keep the look they have in this report. A comma before kopecks must not also split thousands,
+        // so one sum with kopecks switches the message to the common look.
+        const whole = [stats.revenue, stats.avg_check].every(value => Number.isInteger(Number(value)));
+        const sumText = value => whole ? Number(value).toLocaleString() : uahText(value, { grouped: true });
         let text = `📊 <b>ЩОДЕННИЙ ЗВІТ — ${dateFormatted}</b>\n`;
         text += `━━━━━━━━━━━━━━━━━\n\n`;
         text += `📅 Бронювань: <b>${stats.total}</b> (підтверджено: ${stats.confirmed})\n`;
-        text += `💰 Виручка: <b>${Number(stats.revenue).toLocaleString()} ₴</b>\n`;
-        text += `📈 Сер. чек: <b>${Math.round(stats.avg_check).toLocaleString()} ₴</b>\n\n`;
+        text += `💰 Виручка: <b>${sumText(stats.revenue)} ₴</b>\n`;
+        text += `📈 Сер. чек: <b>${sumText(stats.avg_check)} ₴</b>\n\n`;
 
         if (topProgramResult.rows.length > 0) {
             text += `🏆 <b>Топ програми:</b>\n`;

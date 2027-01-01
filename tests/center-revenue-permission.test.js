@@ -67,7 +67,7 @@ test('Center mixed operational views remove financial fragments without fake zer
     assert.match(page, /\$\{renderOpsSummaryTile\('Оплати'/);
     assert.match(route, /const bookingRevenueState = new Map\(\);/);
     assert.match(route, /pendingPayments: pendingPayments\.length/);
-    assert.match(route, /canViewRevenue \? `Борг \$\{booking\.debtAmount\} грн` : 'Є непогашений залишок'/);
+    assert.match(route, /canViewRevenue \? `Борг \$\{uahText\(booking\.debtAmount\)\} грн` : 'Є непогашений залишок'/);
 });
 
 test('Admission tariff and price editing require center.prices.manage and revenue capability', () => {

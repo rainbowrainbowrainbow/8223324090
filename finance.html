@@ -1863,10 +1863,11 @@
             <button type="button" class="modal-close" aria-label="Закрити">&times;</button>
             <h3 id="debtPaymentTitle">Записати оплату</h3>
             <p id="debtPaymentBooking" class="fin-category-note"></p>
+            <dl id="debtPaymentSums" class="fin-debt-sums"></dl>
             <form id="debtPaymentForm" novalidate>
                 <div class="form-group">
                     <label for="debtPaymentAmount">Скільки отримали, ₴ *</label>
-                    <input type="number" id="debtPaymentAmount" min="1" step="1" inputmode="numeric" required>
+                    <input type="text" id="debtPaymentAmount" inputmode="numeric" autocomplete="off" required>
                 </div>
                 <div class="form-group">
                     <label for="debtPaymentMethod">Як отримали *</label>

@@ -76,6 +76,18 @@ test('money sums use confirmed bookings only and never divide by zero', () => {
     assert.deepEqual(plain(centerMoneyCumulative(daily, range)), [500, 500, 1200, 1200]);
 });
 
+test('the average booking keeps kopecks when a price has them and stays whole otherwise', () => {
+    const { centerMoneySum } = createMoney();
+    const range = { from: '2026-12-01', to: '2026-12-04' };
+    const sum = (...days) => plain(centerMoneySum(days.map(([confirmedRevenue, confirmedCount, confirmedHasKopecks], index) =>
+        ({ date: `2026-12-0${index + 1}`, confirmedRevenue, confirmedCount, confirmedHasKopecks })), range));
+    // 90.90 and 90.10 in one day reach the page as a whole 181, so the server has to say that there were kopecks.
+    assert.deepEqual(sum([181, 2, true]), { value: 181, count: 2, average: 90.5 });
+    assert.deepEqual(sum([181, 2]), { value: 181, count: 2, average: 91 });
+    assert.deepEqual(sum([101, 1], [88.38, 1, true], [90.9, 1, true]), { value: 280.28, count: 3, average: 93.43 });
+    assert.deepEqual(sum([0.1, 1, true], [0.2, 1, true]), { value: 0.3, count: 2, average: 0.15 }, 'days are added in kopecks');
+});
+
 test('money change is honest about zero and missing previous values', () => {
     const { centerMoneyDelta } = createMoney();
     const text = (...args) => centerMoneyDelta(...args).text;

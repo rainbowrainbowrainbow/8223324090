@@ -38,13 +38,19 @@ async function validateRule(req,res,next) {
     try {
         const {id} = req.params;
         const context=req.promoContext;
-        const old=id ? (await pool.query('SELECT *,valid_from::text,valid_until::text FROM discount_codes WHERE id=$1 AND business_context=$2',[id,context])).rows[0] : {};
+        const old=id ? (await pool.query('SELECT *,value::float8 AS value,valid_from::text,valid_until::text FROM discount_codes WHERE id=$1 AND business_context=$2',[id,context])).rows[0] : {};
         if (!old) return res.status(404).json({error:'Промокод не знайдено.'});
         const body=req.body;
         const rule={...old,...body};
         const code=promo.cleanCode(body.code ?? old.public_code ?? old.code);
         if (!/^[\p{L}0-9_-]{1,40}$/u.test(code) || !String(rule.name || '').trim() || String(rule.name).length>200) promo.fail('name','Вкажіть назву й код без пробілів (до 40 символів).');
-        if (!['percent','fixed'].includes(rule.type) || !Number.isInteger(rule.value) || rule.value < 1 || rule.value > (rule.type==='percent'?100:10000000)) promo.fail('value','Перевірте розмір знижки.');
+        const {exactDiscounts}=await promo.loadSettings(pool,context);
+        // With the switch off again, a stored 12.5% may still be renamed or paused, only not entered anew.
+        const keptPercent=exactDiscounts===false && old.type==='percent' && rule.value===old.value;
+        if (rule.type==='percent' && (exactDiscounts || keptPercent)) {
+            rule.value=promo.percentBps(rule.value)/100;
+            if (hasOwnBodyField(req,'value')) body.value=rule.value;
+        } else if (!['percent','fixed'].includes(rule.type) || !Number.isInteger(rule.value) || rule.value < 1 || rule.value > (rule.type==='percent'?100:10000000)) promo.fail('value','Перевірте розмір знижки.');
         for (const key of ['min_order','max_uses','per_customer']) {
             if (rule[key]!=null && (!Number.isInteger(rule[key]) || rule[key]<(key==='min_order'?0:1) || rule[key]>100000000)) promo.fail('limit','Перевірте мінімальну суму й ліміти.');
         }
@@ -172,11 +178,12 @@ router.use(shapeLoyaltyRevenueResponse);
 router.get('/promos', requireLoyaltyRevenue, report, async (req,res) => {
     try {
         const args=[req.promoContext];
-        const settings=await pool.query('SELECT cap_percent FROM promotion_settings WHERE business_context=$1',args);
+        const settings=await promo.loadSettings(pool,req.promoContext);
         const history=await pool.query(`SELECT changed_at,actor,previous,current_value FROM promotion_history
             WHERE business_context=$1 AND rule_id IS NULL ORDER BY id DESC LIMIT 20`,args);
-        res.json({today:promo.todayKyiv(),capPercent:settings.rows[0]?.cap_percent || 20,
-            canManage:canUseAction(req.user,'promos.manage'),history:history.rows});
+        res.json({today:promo.todayKyiv(),...settings,
+            canManage:canUseAction(req.user,'promos.manage'),
+            canSwitchExact:canUseAction(req.user,'promos.manage') && canUseAction(req.user,'manage_settings'),history:history.rows});
     } catch(err) { replyError(res,err); }
 });
 
@@ -187,6 +194,20 @@ router.put('/promos/cap', requireLoyaltyRevenue, manage, async (req,res) => {
         await pool.query(`INSERT INTO promotion_settings(business_context,cap_percent,changed_by) VALUES($1,$2,$3)
           ON CONFLICT(business_context) DO UPDATE SET cap_percent=$2, changed_by=$3`,[req.promoContext,capPercent,actor(req)]);
         res.json({capPercent});
+    } catch(err) { replyError(res,err); }
+});
+
+// Whole-hryvnia or exact percentages for new discounts of one business. Saved bookings keep the rule they were priced with.
+// It changes how money is rounded, so editing codes is not enough: this is a setting of the owner and the director.
+router.put('/promos/exact', requireLoyaltyRevenue, manage, requireAction('manage_settings'), async (req,res) => {
+    try {
+        const {enabled}=req.body;
+        if (typeof enabled!=='boolean') promo.fail('exact','Вкажіть, увімкнути чи вимкнути копійки.');
+        const {exactDiscounts}=await promo.loadSettings(pool,req.promoContext);
+        if (exactDiscounts===null) promo.fail('exact','База ще не вміє зберігати копійки. Спершу потрібне оновлення.',409);
+        await pool.query(`INSERT INTO promotion_settings(business_context,exact_discounts,changed_by) VALUES($1,$2,$3)
+          ON CONFLICT(business_context) DO UPDATE SET exact_discounts=$2, changed_by=$3`,[req.promoContext,enabled,actor(req)]);
+        res.json({exactDiscounts:enabled});
     } catch(err) { replyError(res,err); }
 });
 
@@ -366,7 +387,7 @@ router.get('/customers', requirePageCapability('/customers'), customerScope, asy
             : 'c.updated_at DESC NULLS LAST, c.id DESC';
 
         const result = await pool.query(
-            `SELECT c.*, lt.name AS tier_name, lt.discount_percent, lt.color AS tier_color
+            `SELECT c.*, c.total_spent::float8 AS total_spent, lt.name AS tier_name, lt.discount_percent, lt.color AS tier_color
              FROM customers c
              LEFT JOIN loyalty_tiers lt ON c.loyalty_tier_id = lt.id
              ${where}
@@ -445,7 +466,7 @@ router.post('/recalculate', requireLoyaltyRevenue, customerScope, async (req, re
 // GET /api/loyalty/discounts — Get all discount codes with usage stats
 router.get('/discounts', requireLoyaltyRevenue, report, scoped, async (req,res) => {
     try {
-        const result=await pool.query(`SELECT d.*,COALESCE(public_code,d.code) AS code,
+        const result=await pool.query(`SELECT d.*,d.value::float8 AS value,COALESCE(public_code,d.code) AS code,
               d.valid_from::text, d.valid_until::text,
               COALESCE(old.n,0)+COALESCE(u.paid,0) AS usage_count, COALESCE(u.holds,0) AS holds,
               COALESCE(old.savings,0)+COALESCE(u.savings,0)/100 AS total_discount_given
@@ -466,7 +487,7 @@ router.post('/discounts', requireLoyaltyRevenue, manage, scoped, validateRule, a
         const { name,type,value,min_order,max_uses,valid_from,valid_until,category,per_customer }=req.body;
         const result=await pool.query(`INSERT INTO discount_codes (code,name,type,value,min_order,max_uses,valid_from,valid_until,category,
            per_customer,business_context,public_code,created_by,changed_by)
-           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::text,$13::text) RETURNING *,public_code AS code`,
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::text,$13::text) RETURNING *,value::float8 AS value,public_code AS code`,
            [req.storageCode,name.trim(),type,value,min_order || 0,max_uses,valid_from,valid_until,category,per_customer,req.promoContext,req.publicCode,actor(req)]);
         res.status(201).json(result.rows[0]);
     } catch(err) { replyError(res,err); }
@@ -494,7 +515,7 @@ router.put('/discounts/:id', requireLoyaltyRevenue, manage, scoped, validateRule
                 updated_at = NOW()
              WHERE id = $15 AND business_context=$20
                AND type = $21 AND value = $22
-             RETURNING *, public_code AS code`,
+             RETURNING *, value::float8 AS value, public_code AS code`,
             [
                 req.storageCode, name, type, value, min_order,
                 hasOwnBodyField(req, 'max_uses'), max_uses,
@@ -561,7 +582,7 @@ router.get('/proposals', report, scoped, async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT dp.*, COALESCE(dc.public_code,dc.code) AS discount_code, dc.type AS discount_type,
-                    dc.value AS discount_value, dc.name AS discount_name
+                    dc.value::float8 AS discount_value, dc.name AS discount_name
              FROM discount_proposals dp
              LEFT JOIN discount_codes dc ON dp.discount_code_id = dc.id AND dc.business_context=dp.business_context
              WHERE dp.business_context=$1 ORDER BY dp.created_at DESC`,[req.promoContext]

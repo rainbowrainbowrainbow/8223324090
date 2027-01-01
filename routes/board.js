@@ -93,7 +93,7 @@ router.get('/stats', async (req, res) => {
             // 3: Revenue today (only with view_revenue capability)
             canViewRevenue ?
                 pool.query(
-                    `SELECT COALESCE(SUM(b.price), 0)::int as revenue FROM bookings b
+                    `SELECT COALESCE(SUM(b.price), 0)::float8 as revenue FROM bookings b
                      WHERE ${businessBookingSql('b')} AND b.date = $1 AND b.linked_to IS NULL AND b.status != 'cancelled'
                      AND ${revenueBusinessCondition}
                      ${revenueScope.sql}`, revenueParams

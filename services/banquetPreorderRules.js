@@ -1,5 +1,7 @@
 'use strict';
 
+const { uahText } = require('../utils/financeAmounts');
+
 const BANQUET_MENU_PRICE_RULE_CODES = Object.freeze({
     room: 'banquet_menu_minimum_room',
     table: 'banquet_menu_minimum_table',
@@ -243,8 +245,7 @@ function depositAmountFromSource(source = null) {
 }
 
 function formatRuleMoney(value) {
-    const amount = money(value, 0);
-    return Number.isInteger(amount) ? String(amount) : String(amount).replace('.', ',');
+    return uahText(money(value, 0));
 }
 
 function isBanquetPreorderApplicable(booking = {}, bookingPackage = {}, options = {}) {

@@ -39,7 +39,12 @@ body.dark-mode .fin-table td.fin-amount-payment { color: #93C5FD; }
 [data-chart="dailyFinance"] .an-chart-readout-item, [data-chart="dailyFinanceLegacy"] .fin-chart-readout-item { max-width: none; }
 .an-money-positive, .an-comp-table td:not(:first-child) { white-space: nowrap; }
 .an-comp-table td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
-#debtPaymentBooking { margin: 0 0 16px; }
+#debtPaymentBooking { margin: 0 0 12px; }
+.fin-debt-sums { display: grid; gap: 4px; margin: 0 0 16px; }
+.fin-debt-sums > div { display: flex; justify-content: space-between; gap: 12px; }
+.fin-debt-sums dt { color: var(--gray-500); }
+.fin-debt-sums dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-debt-sums > div:last-child { padding-top: 6px; border-top: 1px solid var(--gray-200); }
 #tabDashboard .fa-scope-note { margin-bottom: 12px; }
 @media(max-width:600px) {
     .an-comp-table th, .an-comp-table td { padding-inline: 5px; }

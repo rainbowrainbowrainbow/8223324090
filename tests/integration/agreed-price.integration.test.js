@@ -389,7 +389,7 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
         assert.notEqual((await entry(made.booking.id))?.unitPrice, 1);
     });
 
-    // RED-EG-KITCHEN-PRICE-01: the same answer for a request that no form of the site sends.
+    // RED-EG-KITCHEN-PRICE-01: requests that no form of the site sends.
     const kitchenWith = async (root, fields) => {
         const { customer_id: customerId } = await one('SELECT customer_id FROM bookings WHERE id = $1', [root.id]);
         return { date: root.place.date, time: '14:00', ...SERVICE_LINE, room: root.place.room.name, roomResourceId: root.place.room.id,
@@ -400,8 +400,8 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
         price: base + 1380, programBasePrice: base, extraData: { bookingPackage: packageOf(KITCHEN, base) } });
     const packageOfRow = async id => (await one('SELECT extra_data FROM bookings WHERE id = $1', [id])).extra_data.bookingPackage;
     const banquetContext = { mode: 'new', guestArrivalTime: '12:00' };
-    const firstKitchen = async (root, booking) => {
-        const data = ok(await api('POST', '/api/banquets/from-source/member-booking', { sourceBookingId: root.id, role: 'kitchen', banquetContext, booking }));
+    const firstKitchen = async (root, booking, role = 'kitchen') => {
+        const data = ok(await api('POST', '/api/banquets/from-source/member-booking', { sourceBookingId: root.id, role, banquetContext, booking }));
         return (data.booking || data.memberBooking).id;
     };
 
@@ -415,6 +415,38 @@ test('a booked party keeps its agreed price', { skip: !enabled, timeout: 300000 
             assert.equal(await price(id), due + saved.positionsSubtotal + saved.entrySubtotal);
         });
     }
+
+    await t.test('no other mark of the request opens the same way', async () => {
+        const item = await product(1000);
+        for (const [fields, role] of [[{ pinataMode: 'client', clientPinataServicePrice: 1 }], [{ pinataMode: 'none', category: 'pinata' }],
+            [{}, 'manual'], [{}, 'service']]) {
+            const root = await book(await product(500));
+            const id = await firstKitchen(root, { ...await withProgramme(root, item, 1), ...fields }, role);
+            const saved = await packageOfRow(id);
+            assert.deepEqual([saved.programBasePrice, await price(id)], [1000, 1000 + saved.positionsSubtotal + saved.entrySubtotal], JSON.stringify(fields) + role);
+        }
+    });
+
+    await t.test('the price taken from the catalogue is then the agreed one', async () => {
+        const item = await product(1000);
+        const root = await book(await product(500));
+        const id = await firstKitchen(root, await withProgramme(root, item, 1000));
+        const sum = await price(id);
+        await reprice(item, 1200);
+        const { group } = await banquetOf(root.id);
+        const [primary, kitchen] = [await detail(root.id), await detail(id)];
+        assert.equal(kitchen.extraData.priceSnapshot.finalPrice, sum);
+        ok(await api('PUT', `/api/banquets/${group.id}/booking-set`, {
+            primaryBookingId: group.primaryBookingId, expectedGroupUpdatedAt: group.updatedAt, businessContext: CONTEXT,
+            shownParts: { programme: true, kitchen: true, comment: 'kitchen' }, removedActivityIds: [], activities: [],
+            primaryPatch: { date: primary.date, time: primary.time, programId: primary.programId, lineId: primary.lineId, room: primary.room,
+                roomResourceId: primary.roomResourceId, status: primary.status, extraData: {} },
+            packageOwnerBookingId: id,
+            packageOwnerPatch: { date: kitchen.date, roomResourceId: kitchen.roomResourceId, room: kitchen.room, time: kitchen.time, lineId: kitchen.lineId,
+                programId: item.id, notes: 'Тестова нотатка', ...KITCHEN, extraData: { bookingPackage: kitchen.extraData.bookingPackage } }
+        }));
+        assert.equal(await price(id), sum);
+    });
 
     await t.test('a kitchen added to a banquet together with a programme takes its price from the catalogue', async () => {
         const root = await book(await product(500));

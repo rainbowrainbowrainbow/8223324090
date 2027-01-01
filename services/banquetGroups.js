@@ -54,7 +54,7 @@ const {
 } = require('./banquetFormParts');
 const { hostParticipation } = require('../js/booking-activity-schedule');
 const extraHostService = require('./bookingExtraHost');
-const { BanquetDepositError, upsertManagerBookingDeposit, syncDepositEventDate } = require('./banquetDeposits');
+const { BanquetDepositError, depositOfSavedBooking, upsertManagerBookingDeposit, syncDepositEventDate } = require('./banquetDeposits');
 const { syncBanquetActualMenuTask } = require('./banquetMenuTaskSync');
 const { syncBookingPreparationTasks } = require('./bookingPreparationTaskSync');
 const { announceFirstConfirmation } = require('./bookingFirstConfirmation');
@@ -4513,6 +4513,8 @@ async function updateBanquetBookingSet({
                 businessContext: context,
                 previousBooking: existingRow,
                 sourceBooking: existingRow,
+                savedDeposit: existingRow && (() => depositOfSavedBooking(client, existingRow.id, context, {
+                    user, sent: managerDepositPayloadFromBookingInput(resolvedPrimaryPatch) })),
                 primaryBooking: primaryRow,
                 preserveNoTicketPackage: Boolean(ticketResolution?.preserveNoTicketPackage)
             });

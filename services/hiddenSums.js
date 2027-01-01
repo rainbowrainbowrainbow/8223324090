@@ -50,7 +50,11 @@ function textWithSums(sent, saved) {
         return sums[best];
     });
     let index = 0;
-    return sent.replaceAll(HIDDEN_SUM_TEXT, mark => found[index++] ?? mark);
+    return sent.replaceAll(HIDDEN_SUM_TEXT, (mark, at) => {
+        const sum = found[index++];
+        // Together with the digits before it such a sum would be read as another one.
+        return !sum || (/^[₴$€]/.test(sum) && /\d\s*$/.test(sent.slice(0, at))) ? mark : sum;
+    });
 }
 
 function restoreTexts(sent, saved) {
@@ -287,7 +291,8 @@ async function keepRepeatedSums(queryable, template, saved, { user, businessCont
     const { sumsFromBookingId, ...next } = template;
     // A saved template has the names of the request.
     let row = saved && { ...Object.fromEntries(PINATA_MARKS.map(mark => [snake(mark), saved[mark]])),
-        program_id: saved.productId, category: saved.category, price: saved.price, notes: saved.notes, extra_data: saved.extraData };
+        program_id: saved.productId, program_name: saved.productName, label: saved.productLabel, category: saved.category, price: saved.price,
+        costume: saved.costume, group_name: saved.groupName, notes: saved.notes, extra_data: saved.extraData };
     if (!row && clean(sumsFromBookingId)) row = await savedBooking(queryable, sumsFromBookingId, businessContext);
     const product = await resolveProductEffectivePrice(queryable, next.productId, { businessContext, priceDate: next.startDate || saved?.startDate });
     const price = money(product?.price);
@@ -297,7 +302,7 @@ async function keepRepeatedSums(queryable, template, saved, { user, businessCont
     await keepPinataMarks(queryable, next, same ? row : null, clean(next.productId), businessContext);
     if (row) {
         const texts = savedTexts(next, row);
-        for (const key of ['notes', 'extraData']) if (next[key]) next[key] = restoreTexts(next[key], texts[key]);
+        Object.assign(next, restoreTexts(next, { ...texts, productName: texts.programName, productLabel: texts.label }));
     }
     if (same) {
         next.price = row.price;

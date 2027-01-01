@@ -32,8 +32,9 @@ const script = new vm.Script([
     declaration(booking, 'shiftBookingTime'),
     declaration(api, 'apiUpdateBooking'),
     declaration(api, 'apiUpdateLinkedBookingsAtomic'),
+    between(booking, 'function bookingUndoLosesHiddenSum(', '\n}') + '\n}',
     'function rememberEdit(oldBooking, booking, updateResult, editPath = {kind: "single_booking_update"}) {',
-    between(booking, "if (oldBooking && editPath.kind !== 'banquet_booking_set')", 'restoreTimelineDateAfterBookingSave('),
+    between(booking, 'const undoLosesSum = ', 'restoreTimelineDateAfterBookingSave('),
     '}'
 ].join('\n'));
 

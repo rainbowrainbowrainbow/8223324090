@@ -22,7 +22,8 @@ const {
     validateBanquetCreationContext,
     validateBookingWithinWorkingHours
 } = require('./booking');
-const { settleVisits, shareVisitBeforeLeaving } = require('./bookingVisits');
+const { settleFees, settleVisits, shareVisitBeforeLeaving } = require('./bookingVisits');
+const { withoutTravelFee } = require('../js/booking-form-parts');
 const { DEFAULT_TIMELINE_CONTEXT } = require('./timelineContext');
 const { isCustomProgramCategory } = require('../js/timeline-interaction-model');
 const { canEditBooking } = require('./bookingVisibility');
@@ -4208,10 +4209,14 @@ async function updateBanquetBookingSet({
             });
         }
 
-        const primaryRow = await getScopedBookingForUpdate(client, cleanPrimaryBookingId, context);
-        if (!primaryRow) {
+        const savedPrimaryRow = await getScopedBookingForUpdate(client, cleanPrimaryBookingId, context);
+        if (!savedPrimaryRow) {
             throw new BanquetGroupError('Primary booking not found', { status: 409, code: 'PRIMARY_BOOKING_NOT_FOUND' });
         }
+        // Prices are counted without the travel fee; settleFees puts it back. Nobody counts an agreed graduation again.
+        const forPricing = row => (isAgreedGraduation(row) ? row : withoutTravelFee(row));
+        const savedRowsById = new Map([[cleanPrimaryBookingId, savedPrimaryRow]]);
+        const primaryRow = forPricing(savedPrimaryRow);
         assertEditableBooking(user, primaryRow);
         assertRootBooking(primaryRow, 'PRIMARY_BOOKING_MUST_BE_ROOT');
         assertActiveBooking(primaryRow);
@@ -4231,7 +4236,8 @@ async function updateBanquetBookingSet({
                     details: { groupId: cleanGroupId, bookingId }
                 });
             }
-            memberRowsById.set(bookingId, row);
+            savedRowsById.set(bookingId, row);
+            memberRowsById.set(bookingId, forPricing(row));
         }
         const packageOwner = resolveBookingSetPackageOwner({
             group,
@@ -4553,7 +4559,7 @@ async function updateBanquetBookingSet({
             ...banquetMove, status: listedGraduationStatuses.get(bookingId), technicalRows
         }));
         const agreedPlans = [primaryPlan, ...graduationPlans].filter(Boolean);
-        const keptPlans = keptBookingIds.map(bookingId => planKeptMember(memberRowsById.get(bookingId), {
+        const keptPlans = keptBookingIds.map(bookingId => planKeptMember(savedRowsById.get(bookingId), {
             ...banquetMove, technicalRows
         }));
         await lockBookingConflictResources(
@@ -4605,7 +4611,7 @@ async function updateBanquetBookingSet({
             await logBanquetHistory(client, context, 'banquet_booking_set_primary_updated', user, {
                 group_id: cleanGroupId,
                 booking_id: cleanPrimaryBookingId,
-                previous: mapBookingRow(primaryRow),
+                previous: mapBookingRow(savedPrimaryRow),
                 updated: mapBookingRow(updatedPrimaryRow)
             });
         }
@@ -4726,7 +4732,7 @@ async function updateBanquetBookingSet({
 
         let updatedPackageOwnerRow = primaryOwnsPackage ? updatedPrimaryRow : null;
         if (ownerIsKept) {
-            updatedPackageOwnerRow = [...followedRows.values(), ...savedActivityRows, packageOwner.row]
+            updatedPackageOwnerRow = [...followedRows.values(), ...savedActivityRows, savedRowsById.get(canonicalPackageOwnerBookingId)]
                 .find(row => cleanId(row.id) === canonicalPackageOwnerBookingId);
         } else if (!primaryOwnsPackage) {
             updatedPackageOwnerRow = await updateBookingSetRoot(
@@ -4752,7 +4758,7 @@ async function updateBanquetBookingSet({
                 group_id: cleanGroupId,
                 primary_booking_id: cleanPrimaryBookingId,
                 booking_id: canonicalPackageOwnerBookingId,
-                previous: mapBookingRow(packageOwner.row),
+                previous: mapBookingRow(savedRowsById.get(canonicalPackageOwnerBookingId)),
                 updated: mapBookingRow(updatedPackageOwnerRow)
             });
         }
@@ -4766,7 +4772,7 @@ async function updateBanquetBookingSet({
         const previousFinanceRowsById = new Map(
             [primaryRow, packageOwner.row, ...existingActivityRows.values()]
                 .filter(Boolean)
-                .map(row => [cleanId(row.id), row])
+                .map(row => [cleanId(row.id), savedRowsById.get(cleanId(row.id))])
         );
         for (const [bookingId, row] of financeRowsById) {
             if (!followedRows.has(bookingId) && !isAgreedGraduation(row) && (row.extra_data?.promotion || row.discount_code_id)) {
@@ -4774,6 +4780,12 @@ async function updateBanquetBookingSet({
                 if (!entry) throw new BanquetGroupError('Перевірте знижку на програму.', { status: 409, code: 'PROMO_SOURCE_MISSING' });
                 await syncOffer(client, row, user, entry.booking, entry.catalogSnapshot, context);
             }
+        }
+        const savedRows = [updatedPrimaryRow, updatedPackageOwnerRow, ...financeRowsById.values()];
+        await settleFees(client, [cleanPrimaryBookingId], {
+            visit, rows: savedRows, financeLater: [...financeRowsById.keys()], user, businessContext: context
+        });
+        for (const [bookingId, row] of financeRowsById) {
             await syncGroupMenuTask(client, row, context, user, previousFinanceRowsById.get(bookingId));
             await syncBookingPreparationTasks(client, row, {
                 businessContext: context, actor: user, previous: previousFinanceRowsById.get(bookingId)
@@ -4886,7 +4898,7 @@ async function updateBanquetBookingSet({
             return diff && (row.program_name || row.label) + ' · ' + diff;
         });
         if (removedActivityIds.length) relatedChanges.push('Прибрано програм ' + removedActivityIds.length);
-        const changes = await notifications.queueChange(client, primaryRow, updatedPrimaryRow, user, relatedChanges);
+        const changes = await notifications.queueChange(client, savedPrimaryRow, updatedPrimaryRow, user, relatedChanges);
         const confirmed = await notifications.queueBanquetConfirmation(client, primaryRow, updatedPrimaryRow, user);
         if (!updatedPrimaryRow.skip_notification) {
             for (const [bookingId, row] of financeRowsById) {
@@ -4895,7 +4907,7 @@ async function updateBanquetBookingSet({
                 });
             }
         }
-        await settleVisits(client, { bookingIds: [cleanPrimaryBookingId], visit, user, businessContext: context });
+        await settleVisits(client, { bookingIds: [cleanPrimaryBookingId], rows: savedRows, user, businessContext: context });
         await client.query('COMMIT');
         if (confirmed) notifications.sendNotice(updatedPrimaryRow, user, 'create');
         else notifications.notifyBanquet(updatedPrimaryRow, user, 'edit', changes);
@@ -5368,6 +5380,7 @@ async function detachBookingFromBanquetGroup({
             role: membership.role || null,
             compatibility_link_deleted: Boolean(deletedLink)
         });
+        await settleFees(client, [cleanBookingId, primaryBookingId], { user, businessContext });
         await client.query('COMMIT');
         return {
             success: true,
@@ -5582,8 +5595,8 @@ async function createMemberBookingFromSourceBooking({
             optional: false,
             label: 'Banquet member finance creation'
         });
+        await settleVisits(client, { bookingIds: [memberRow.id], visit, rows: [memberRow], user, businessContext: context });
         const snapshot = await loadBanquetGroupById({ db: client, groupId: cleanGroupId, businessContext: context });
-        await settleVisits(client, { bookingIds: [memberRow.id], visit, user, businessContext: context });
         await client.query('COMMIT');
 
         const mappedBooking = mapBookingRow(memberRow);
@@ -5774,8 +5787,8 @@ async function createActivityBookingFromSourceBooking({
             optional: false,
             label: 'Banquet activity finance creation'
         });
+        await settleVisits(client, { bookingIds: [activityRow.id, ...linkedRows.map(row => row.id)], visit, rows: [activityRow, ...linkedRows], user, businessContext: context });
         const snapshot = await loadBanquetGroupById({ db: client, groupId: cleanGroupId, businessContext: context });
-        await settleVisits(client, { bookingIds: [activityRow.id, ...linkedRows.map(row => row.id)], visit, user, businessContext: context });
         await client.query('COMMIT');
 
         const mappedBooking = mapBookingRow(activityRow);
@@ -5972,8 +5985,8 @@ async function createMemberBookingInBanquetGroup({
             optional: false,
             label: 'Banquet member finance creation'
         });
+        await settleVisits(client, { bookingIds: [memberRow.id], visit, rows: [memberRow], user, businessContext });
         const snapshot = await loadBanquetGroupById({ db: client, groupId: cleanGroupId, businessContext });
-        await settleVisits(client, { bookingIds: [memberRow.id], visit, user, businessContext });
         await client.query('COMMIT');
 
         const mappedBooking = mapBookingRow(memberRow);
@@ -6123,8 +6136,8 @@ async function createActivityBookingInBanquetGroup({
             optional: false,
             label: 'Banquet activity finance creation'
         });
+        await settleVisits(client, { bookingIds: [activityRow.id, ...linkedRows.map(row => row.id)], visit, rows: [activityRow, ...linkedRows], user, businessContext });
         const snapshot = await loadBanquetGroupById({ db: client, groupId: cleanGroupId, businessContext });
-        await settleVisits(client, { bookingIds: [activityRow.id, ...linkedRows.map(row => row.id)], visit, user, businessContext });
         await client.query('COMMIT');
 
         const booking = mapBookingRow(activityRow);

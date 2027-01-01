@@ -9,23 +9,38 @@
  *
  * The amount is the one saved with the address (booking_visits), not the one of the zone today.
  */
-const { travelFee } = require('../js/booking-form-parts');
+const { travelFee, withoutTravelFee } = require('../js/booking-form-parts');
 const { syncBookingFinanceInTransaction } = require('./bookingFinanceSync');
 const { sameText } = require('./visitRoad');
 
-const addTo = (part, key, change) => (part && typeof part === 'object' && Number.isFinite(Number(part[key])) && part[key] !== null
-    ? { ...part, [key]: Math.round((Number(part[key]) + change) * 100) / 100 } : part);
+const plus = (value, amount) => Math.round(((Number(value) || 0) + amount) * 100) / 100;
+const addTo = (part, key, amount) => (part && typeof part === 'object' && Number.isFinite(Number(part[key])) && part[key] !== null
+    ? { ...part, [key]: plus(part[key], amount) } : part);
 
-async function setFee(client, row, amount, { user, businessContext }) {
-    const change = amount - travelFee(row);
-    if (!change) return null;
-    const { travelFee: _previous, ...extra } = row.extra_data || {};
-    if (extra.bookingPackage) extra.bookingPackage = addTo(extra.bookingPackage, 'finalTotal', change);
-    if (extra.priceSnapshot) extra.priceSnapshot = addTo(extra.priceSnapshot, 'finalPrice', change);
-    if (amount) extra.travelFee = { amount };
+/** The opposite of withoutTravelFee, for a saved row and for a booking of a request. */
+function withTravelFee(booking, amount) {
+    const net = withoutTravelFee(booking);
+    if (!amount) return net;
+    const key = Object.hasOwn(net, 'extraData') ? 'extraData' : 'extra_data';
+    const extra = { ...net[key], travelFee: { amount } };
+    if (extra.bookingPackage) extra.bookingPackage = addTo(extra.bookingPackage, 'finalTotal', amount);
+    if (extra.priceSnapshot) extra.priceSnapshot = addTo(extra.priceSnapshot, 'finalPrice', amount);
+    return { ...net, price: plus(net.price, amount), [key]: extra };
+}
+
+/**
+ * `financeLater`: ids of the bookings whose finance row the caller synchronizes after this, with the booking as it was
+ * before the whole change. Only that comparison shows whether the accountant has corrected the amount by hand.
+ */
+async function setTravelFee(client, row, amount, { user, businessContext, financeLater = [] }) {
+    if (amount === travelFee(row)) return null;
+    const next = withTravelFee(row, amount);
     const { rows: [saved] } = await client.query(
-        `UPDATE bookings SET price = COALESCE(price, 0) + $1, extra_data = $2::jsonb, updated_at = NOW()
-          WHERE id = $3 AND business_context = $4 RETURNING *`, [change, JSON.stringify(extra), row.id, businessContext]);
+        `UPDATE bookings SET price = $1, extra_data = $2::jsonb, updated_at = NOW()
+          WHERE id = $3 AND business_context = $4
+          RETURNING *, to_char(date_trunc('milliseconds', updated_at), 'YYYY-MM-DD HH24:MI:SS.MS') AS updated_at_version_token`,
+        [next.price, JSON.stringify(next.extra_data), row.id, businessContext]);
+    if (financeLater.includes(saved.id)) return saved;
     // A certificate is how the booking is paid, as in the creation of a booking.
     const paidBy = saved.payment_method || (saved.certificate_id ? 'certificate' : null);
     await syncBookingFinanceInTransaction(client, { ...saved, payment_method: paidBy }, {
@@ -60,8 +75,8 @@ async function settleTravelFee(client, parts, options) {
     const { rows } = await client.query('SELECT * FROM bookings WHERE id = ANY($1::text[]) AND business_context = $2 ORDER BY id FOR UPDATE',
         [roots.map(part => part.id), options.businessContext]);
     const changed = [];
-    for (const row of rows) changed.push(await setFee(client, row, fees.get(row.id) || 0, options));
+    for (const row of rows) changed.push(await setTravelFee(client, row, fees.get(row.id) || 0, options));
     return changed.filter(Boolean);
 }
 
-module.exports = { settleTravelFee };
+module.exports = { setTravelFee, settleTravelFee, withTravelFee };

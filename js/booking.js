@@ -21031,8 +21031,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const bookingId = document.getElementById('recurringBookingId')?.value;
             const bookings = await getBookingsForDate(AppState.selectedDate);
             if (context !== window.getLegacyBusinessSurfaceContextKey?.('recurring') || !syncRecurringAvailability().available) return;
-            const booking = bookings.find(b => b.id === bookingId);
-            if (!booking) return;
+            const saved = bookings.find(b => b.id === bookingId);
+            if (!saved) return;
+            // A repeated booking has no address, so it has no travel fee either.
+            const booking = BookingFormParts.withoutTravelFee(saved);
 
             const pattern = document.getElementById('recurringPattern')?.value;
             const endDate = document.getElementById('recurringEndDate')?.value;

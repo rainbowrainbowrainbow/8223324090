@@ -7,7 +7,7 @@
  */
 
 const { isDeepStrictEqual } = require('node:util');
-const { clean, extraOf, hasProgramme, mentions, money, packageOf, plain, read, snake, storedMoney, workspaceOf } = require('../js/booking-form-parts');
+const { clean, extraOf, hasProgramme, mentions, money, packageOf, plain, read, snake, storedMoney, withoutTravelFee, workspaceOf } = require('../js/booking-form-parts');
 const { resolveCapability } = require('./accountAccessPolicy');
 const { isPinataInForm } = require('./pinataMode');
 const { resolveProductEffectivePrice } = require('./productPricing');
@@ -202,14 +202,15 @@ function keepMenuWorkflow(next, holders, saved) {
 }
 
 /**
- * Returns the request with the sums of the saved booking `row`.
+ * Returns the request with the sums of the `saved` booking, without its travel fee: that one is never counted from a request.
  *
  * `others`: the other programmes of the banquet.
- * `copy`: the request makes a new booking out of `row`. It takes the prices of its dishes and of its rented room, as the
+ * `copy`: the request makes a new booking out of `saved`. It takes the prices of its dishes and of its rented room, as the
  * form of a person who sees them does, while a programme of a new booking is priced by the catalogue.
  */
-async function keepHiddenSums(queryable, patch, row, { user, businessContext, copy = false, others } = {}) {
-    if (!isObject(patch) || !row || seesSums(user)) return patch;
+async function keepHiddenSums(queryable, patch, saved, { user, businessContext, copy = false, others } = {}) {
+    if (!isObject(patch) || !saved || seesSums(user)) return patch;
+    const row = withoutTravelFee(saved);
     const savedExtra = extraOf(row);
     const savedPackage = packageOf(row);
     const next = restoreTexts(patch, savedTexts(patch, row, others));
@@ -267,7 +268,7 @@ function setField(target, key, value) {
 async function savedBooking(queryable, id, businessContext) {
     const { rows: [row] } = await queryable.query("SELECT * FROM bookings WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2",
         [clean(id), businessContext || 'event_genix']);
-    return row || null;
+    return row ? withoutTravelFee(row) : null;
 }
 
 /** A new booking that the form made out of a saved one, `sumsFromBookingId`. Other new bookings are left as they are. */

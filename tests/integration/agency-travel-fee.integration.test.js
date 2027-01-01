@@ -138,7 +138,18 @@ test('the travel fee is a part of the sum of a party', { skip: !enabled && 'Run 
         const summary = sheet.summary || sheet;
         assert.deepEqual(summary.orderRows.filter(row => row.title === 'Виїзд').map(row => row.subtotal), [650]);
         assert.equal(summary.totals.orderTotal, 6650);
-        done(await put(second, { notes: 'Друга програма' }));
+        // The form sends every programme back, and the programme of the main booking is counted again.
+        const sent = async id => { const { extraData: { travelFee, ...extraData }, ...saved } = await load(id); return { ...saved, price: 3000, extraData: body().extraData }; };
+        await db.query("UPDATE finance_transactions SET amount = 3000 WHERE booking_id = $1", [first.id]);
+        const answer = done(await set({
+            shownParts: { programme: true, kitchen: false }, primaryPatch: await sent(first.id),
+            activities: [{ ...(await sent(second)), bookingId: second, notes: 'Друга програма' }]
+        })).data;
+        assert.equal(Number(answer.primaryBooking.price), 3650, 'the answer has the whole sum');
+        const { rows: [corrected] } = await db.query('SELECT amount FROM finance_transactions WHERE booking_id = $1', [first.id]);
+        assert.equal(Number(corrected.amount), 3000, 'the correction of the accountant stays');
+        await db.query('UPDATE finance_transactions SET amount = 3650 WHERE booking_id = $1', [first.id]);
+        await money(first.id, 3650, 650);
         await money(second, 3000, 0);
         done(await api(manager, 'DELETE', `/api/banquets/${(await group()).id}/bookings/${second}`));
         await money(first.id, 3650, 650);
@@ -180,4 +191,101 @@ test('the travel fee is a part of the sum of a party', { skip: !enabled && 'Run 
         done(await put(booking.id, { notes: 'Зі знижкою' }));
         await money(booking.id, 3100, 400);
     });
+
+    await t.test('an extra host is paid beside the fee, in every save', async () => {
+        await clear();
+        const booking = await created({});
+        done(await put(booking.id, { extraHost: { lineId: lev.lineId } }));
+        await money(booking.id, 4100, 400);
+        done(await put(booking.id, { notes: 'З другим ведучим' }));
+        await money(booking.id, 4100, 400);
+        done(await put(booking.id, { extraHost: null, visit: visit({ travelFee: 500 }) }));
+        await money(booking.id, 3500, 500);
+    });
+
+    await t.test('the real menu is counted without the fee', async () => {
+        await clear();
+        const menuPositions = quantity => [{ id: 'pizza', title: 'Піца', quantity, unitPrice: 300, subtotal: quantity * 300 }];
+        const booking = await created({ price: 3000 });
+        const { extraData: { travelFee, ...extraData }, ...saved } = await load(booking.id);
+        done(await api(manager, 'PUT', `/api/bookings/${booking.id}`, { ...saved, price: 9000, programBasePrice: 3000, extraData: {
+            ...extraData, menuPositions: menuPositions(20), menuWorkflow: { mode: 'actual' },
+            bookingPackage: { schemaVersion: 2, programBasePrice: 3000, positionsSubtotal: 6000, finalTotal: 9000, menuPositions: menuPositions(20), menuWorkflow: { mode: 'actual' } }
+        } }));
+        // Until the menu is closed its minimum is charged, 4000.
+        await money(booking.id, 7400, 400);
+        const closed = done(await api(manager, 'POST', `/api/bookings/${booking.id}/menu-workflow/finalize`, { actualMenuPositions: menuPositions(24) })).data;
+        assert.deepEqual([Number(closed.booking.price), closed.calculation.finalTotal], [10600, 10600]);
+        // Closing a menu does not rewrite the snapshot of the programme, with a fee or without one.
+        const { rows: [row] } = await db.query(`SELECT b.price, b.extra_data AS extra, f.amount FROM bookings b
+            JOIN finance_transactions f ON f.booking_id = b.id AND f.type = 'income' WHERE b.id = $1`, [booking.id]);
+        assert.deepEqual([row.price, row.extra.bookingPackage.finalTotal, row.amount].map(Number), [10600, 10600, 10600]);
+        assert.equal(row.extra.travelFee.amount, 400);
+    });
+
+    await t.test('a cancelled booking keeps its sum; a party keeps its fee when a part is deleted for good', async () => {
+        await clear();
+        const booking = await created({});
+        done(await put(booking.id, { status: 'cancelled' }));
+        await money(booking.id, 3400, 400);
+        for (const permanent of ['', '?permanent=true']) {
+            await clear();
+            const party = done(await api(manager, 'POST', '/api/bookings/full', {
+                main: body({ customerId, visit: undefined }), visit: visit(), linked: [], banquetActivities: [body({ customerId, time: '13:30', visit: undefined })]
+            })).data;
+            const [first, second] = [party.mainBooking, party.activityBookings[0]];
+            assert.deepEqual([first, second].map(item => Number(item.price)), [3400, 3000], 'the answer');
+            await money(second.id, 3000, 0);
+            done(await api(owner, 'DELETE', `/api/bookings/${first.id}${permanent}`));
+            await money(second.id, 3400, 400);
+        }
+    });
+
+    await t.test('a preliminary party is confirmed with its fee, and the events say the whole sum', async () => {
+        await clear();
+        const booking = await created({ status: 'preliminary' });
+        await money(booking.id, 3400, 400);
+        const confirmed = done(await api(manager, 'POST', `/api/bookings/${booking.id}/confirm`, {})).data;
+        assert.equal(Number(confirmed.booking.price), 3400);
+        await money(booking.id, 3400, 400);
+        const next = await created({ time: '16:00' });
+        const { rows: [event] } = await db.query("SELECT payload FROM outbox_events WHERE payload->>'booking_id' = $1 AND event_type = 'booking.created'", [next.id]);
+        assert.equal(Number(event.payload.price), 3400);
+    });
+
+    await t.test('reception saves a banquet and copies a booking: the fee stays one and unseen', async () => {
+        await clear();
+        const first = await created({ customerId });
+        done(await api(manager, 'POST', '/api/banquets/from-source/activity-booking', {
+            sourceBookingId: first.id, linkedBookings: [], banquetContext: { mode: 'new', guestArrivalTime: '12:00' },
+            booking: body({ customerId, time: '13:30', lineId: lev.lineId, visit: undefined })
+        }));
+        const { rows: [group] } = await db.query('SELECT id, primary_booking_id AS main, updated_at FROM banquet_groups');
+        const saved = done(await api(reception, 'PUT', `/api/banquets/${group.id}/booking-set`, {
+            primaryBookingId: group.main, expectedGroupUpdatedAt: group.updated_at, activities: [], removedActivityIds: [],
+            shownParts: { programme: true, kitchen: false }, primaryPatch: { ...(await load(first.id, reception)), notes: 'Рецепція' }
+        }));
+        assert.ok(!/3400|3000|"travelFee"/.test(saved.text), saved.text);
+        await money(first.id, 3400, 400);
+        const copy = await created({ sumsFromBookingId: first.id, time: '17:00', price: 0, visit: visit({ travelFee: undefined }) }, reception);
+        await money(copy.id, 3000, 0);
+    });
+});
+
+test('a company with its own venue has no travel fee', { skip: !enabled && 'Run through scripts/run-isolated-postgres-tests.js' }, async t => {
+    const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
+    const { createBanquetParties, CONTEXT } = require('../helpers/banquet-party-fixture');
+    const app = await createParkWorkFixture(['manager']);
+    t.after(() => app.db.end());
+    const [manager] = app.actors;
+    const { ok, animation, freshDay, programme } = await createBanquetParties(app, manager);
+    const day = await freshDay();
+    const visit = { address: 'вул. Тестова, 1', travelFee: 400 };
+    const save = async (method, path, body) => ok(await app.api(manager, method, path, { ...body, visit }, CONTEXT)).booking;
+    const created = await save('POST', '/api/bookings', programme(day, animation, day.hosts[0], '12:00'));
+    const changed = await save('PUT', `/api/bookings/${created.id}`, { notes: 'Дзвонити' });
+    for (const booking of [created, changed]) {
+        assert.equal(Number(booking.price), Number(animation.price));
+        assert.ok(!booking.extraData?.travelFee);
+    }
 });

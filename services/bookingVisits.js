@@ -214,46 +214,58 @@ async function assertVisits(client, bookingIds, businessContext = DEFAULT_TIMELI
 
 /**
  * What a booking write does last, before its commit: keeps the address from the request, checks the roads and puts the
- * travel fee into the sum. Returns the bookings whose sum has changed here.
+ * travel fee into the sum. `rows` are the saved bookings that the caller goes on with: they get the new sum too.
  */
-async function settleVisits(client, { bookingIds, visit = null, user, businessContext }) {
-    if (!isAgency(businessContext)) return [];
+async function settleVisits(client, { bookingIds, visit = null, rows, user, businessContext }) {
+    if (!isAgency(businessContext)) return;
     await saveVisit(client, [bookingIds].flat()[0], visit, user, businessContext);
     await assertVisits(client, bookingIds, businessContext);
-    return settleFees(client, bookingIds, { user, businessContext });
+    await settleFees(client, bookingIds, { rows, user, businessContext });
 }
 
-/** The fee of the parties of these bookings. Also after a cancellation: then it moves to a part that is left. */
-async function settleFees(client, bookingIds, { user, businessContext }) {
+/**
+ * The fee of the parties of these bookings. Also after a cancellation: then it moves to a part that is left.
+ * A save that counts the price again calls this with the `visit` before its finance step (`financeLater`, see
+ * services/travelFee.js) and settleVisits at the end.
+ */
+async function settleFees(client, bookingIds, { visit = null, rows = [], financeLater, user, businessContext }) {
     const context = normalizeTimelineContext(businessContext);
-    if (!isAgency(context)) return [];
+    if (!isAgency(context)) return;
+    await saveVisit(client, [bookingIds].flat()[0], visit, user, context);
     const ids = [...new Set([bookingIds].flat().filter(Boolean).map(String))];
     const touched = await loadEntries(client, context, { ids }, { cancelled: true });
     const all = key => [...new Set(touched.map(item => item[key]).filter(Boolean))];
     const parts = await loadEntries(client, context, { roots: all('rootId'), groups: all('groupId'), parties: all('partyId') });
-    return settleTravelFee(client, parts, { user, businessContext: context });
+    for (const changed of await settleTravelFee(client, parts, { financeLater, user, businessContext: context })) {
+        for (const row of rows) if (row?.id === changed.id) Object.assign(row, changed);
+    }
 }
 
 /**
  * Before a part leaves its banquet: both sides keep the address, whichever of them held it. The fee stays one: with the
  * booking that had it in its sum. Only when that booking is cancelled already, the fee goes to the part that is left;
- * settleFees puts it there after the part has left.
+ * settleFees puts it there after the part has left. The same when the booking is about to be `deleted` for good: then
+ * `groupId` is empty and the other parts are those of its party. Returns the part that took the address over.
  */
-async function shareVisitBeforeLeaving(client, groupId, bookingId, businessContext) {
+async function shareVisitBeforeLeaving(client, groupId, bookingId, businessContext, { deleted = false } = {}) {
     const context = normalizeTimelineContext(businessContext);
-    if (!isAgency(context)) return;
-    const members = await loadEntries(client, context, { roots: [], groups: [groupId], parties: [] }, { cancelled: true });
+    if (!isAgency(context)) return null;
+    const [own] = groupId ? [] : await loadEntries(client, context, { ids: [bookingId] }, { cancelled: true });
+    const members = await loadEntries(client, context, {
+        roots: [], groups: [groupId || own?.groupId].filter(Boolean), parties: [own?.partyId].filter(Boolean)
+    }, { cancelled: true });
     const leaving = members.find(item => item.id === bookingId);
     const orphan = members.find(item => item.rootId !== bookingId && item.status !== 'cancelled' && item.visit?.bookingId === bookingId);
-    const copies = [[leaving, leaving?.visit?.bookingId], [orphan, bookingId]].filter(([to, from]) => to && from && to.rootId !== from);
+    const copies = [[deleted ? null : leaving, leaving?.visit?.bookingId], [orphan, bookingId]].filter(([to, from]) => to && from && to.rootId !== from);
     const columns = ['business_context', 'place_kind', 'address', 'access_note', 'contact_name', 'contact_phone', 'zone_name',
         'road_minutes', 'setup_minutes', 'pack_minutes', 'updated_by_user_id'];
     for (const [to, from] of copies) {
-        const fee = to === orphan && leaving?.status === 'cancelled' ? 'travel_fee' : '0';
+        const fee = to === orphan && (deleted || leaving?.status === 'cancelled') ? 'travel_fee' : '0';
         await client.query(
             `INSERT INTO booking_visits (booking_id, travel_fee, ${columns.join(', ')}) SELECT $1, ${fee}, ${columns.join(', ')} FROM booking_visits WHERE booking_id = $2
              ON CONFLICT (booking_id) DO UPDATE SET travel_fee = EXCLUDED.travel_fee, ${columns.map(name => `${name} = EXCLUDED.${name}`).join(', ')}`, [to.rootId, from]);
     }
+    return orphan?.rootId || null;
 }
 
 const forReader = (visit, { fee }) => {

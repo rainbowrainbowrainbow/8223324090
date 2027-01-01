@@ -39,7 +39,9 @@ const { assertBookingLinkedParent } = require('../services/bookingLinkOwnership'
 const party = require('../services/bookingParty');
 const { syncOffer, sanitizeOffer } = require('../services/bookingPromotion');
 const bookingNotifications = require('../services/bookingNotifications');
-const { detachVisit, settleVisits, shareVisitBeforeLeaving } = require('../services/bookingVisits');
+const { detachVisit, settleFees, settleVisits, shareVisitBeforeLeaving } = require('../services/bookingVisits');
+const { setTravelFee, withTravelFee } = require('../services/travelFee');
+const { travelFee, withoutTravelFee } = require('../js/booking-form-parts');
 const { notifyTelegram } = require('../services/telegram');
 const { processBookingAutomation } = require('../services/bookingAutomation');
 const { insertHistory } = require('../services/historyLog');
@@ -2793,7 +2795,7 @@ async function changeEntireParty(client, req, res, anchor, scope, context, move 
         if (cancelled) await bookingNotifications.queueCancellation(client, primary, actor);
         else changes = await bookingNotifications.queueChange(client, primary, current, actor, ['Усе свято · програм ' + owners.length]);
     }
-    if (move) await settleVisits(client, { bookingIds: saved.map(row => row.id), user: actor, businessContext: context });
+    if (move) await settleVisits(client, { bookingIds: saved.map(row => row.id), rows: saved, user: actor, businessContext: context });
     await client.query('COMMIT');
     if (primary) bookingNotifications.notifyBanquet(cancelled ? primary : current, actor, cancelled ? 'delete' : 'edit', changes);
     for (const [index, row] of saved.entries()) {
@@ -3804,7 +3806,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
     const timelineView = timelineViewFromRequest(req);
     if (!requireTimelineContext(req, res, businessContext)) return;
     if (!requireTimelineAction(req, res, businessContext, 'create')) return;
-    const b = await keepCopiedSums(pool, req.body, { user: req.user, businessContext });
+    let b = await keepCopiedSums(pool, req.body, { user: req.user, businessContext });
     b.businessContext = businessContext;
     if (rejectBookingWriteAliasConflict(res, b)) return;
     if (rejectExplicitBanquetAddToExistingGenericCreate(res, b)) return;
@@ -4107,6 +4109,11 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         if (bookingCreateSideEffectsAllowed()) {
             await syncBanquetActualMenuTask(client, createdBookingRow, { businessContext, actor: req.user });
         }
+        const createdRows = [createdBookingRow, ...linkedInsertedRows];
+        await settleFees(client, createdRows.map(row => row.id), {
+            visit: req.bookingVisit, rows: createdRows, financeLater: [createdBookingRow.id], user: req.user, businessContext
+        });
+        if (travelFee(createdBookingRow)) b = withTravelFee(b, travelFee(createdBookingRow));
         // A certificate is how this booking is paid, not a second income: one row per booking.
         if (parkBookingCreateSideEffectsAllowed() && !b.linkedTo) {
             const strictTicketFinance = bookingRequiresStrictFinanceSync(createdBookingRow);
@@ -4167,7 +4174,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
         if (parkBookingCreateSideEffectsAllowed() && isStandaloneRoomBooking(b)) {
             await syncRoomReminder(client, b, null, req.user);
         }
-        await settleVisits(client, { bookingIds: [b.id, ...linkedInsertedRows.map(row => row.id)], visit: req.bookingVisit, user: req.user, businessContext });
+        await settleVisits(client, { bookingIds: createdRows.map(row => row.id), rows: createdRows, user: req.user, businessContext });
         await commitBookingTransaction(client, 'booking create');
 
         const durableRows = await assertDurableCreatedBookings(
@@ -5277,6 +5284,11 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             }
         }
 
+        const createdRows = [mainInsert.rows[0], ...activityRows, ...linkedRows];
+        await settleFees(client, createdRows.map(row => row.id), {
+            visit: req.bookingVisit, rows: createdRows, financeLater: [mainInsert.rows[0], ...activityRows].map(row => row.id), user: req.user, businessContext
+        });
+        if (travelFee(mainInsert.rows[0])) main = withTravelFee(main, travelFee(mainInsert.rows[0]));
         if (parkFullCreateSideEffectsAllowed()) {
             const strictMainTicketFinance = bookingRequiresStrictFinanceSync(mainInsert.rows[0]);
             await syncBookingFinanceInTransaction(client, mainInsert.rows[0], {
@@ -5368,9 +5380,7 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             });
         }
 
-        await settleVisits(client, {
-            bookingIds: [main.id, ...[...activityRows, ...linkedRows].map(row => row.id)], visit: req.bookingVisit, user: req.user, businessContext
-        });
+        await settleVisits(client, { bookingIds: createdRows.map(row => row.id), rows: createdRows, user: req.user, businessContext });
         await commitBookingTransaction(client, 'booking create/full');
 
         const durableRows = await assertDurableCreatedBookings(
@@ -5530,10 +5540,12 @@ router.post('/:id/menu-workflow/finalize', requireAction('edit_booking'), async 
         } else if (typeof booking.extra_data === 'string' && booking.extra_data.trim()) {
             extraData = JSON.parse(booking.extra_data);
         }
+        const netBooking = { ...withoutTravelFee({ ...booking, extra_data: extraData }) };
+        extraData = netBooking.extra_data;
         const actualPositions = await keepHiddenDishPrices(client, body.actualMenuPositions || body.actual_menu_positions
             || body.menuPositions || body.menu_positions || [], booking, { user: req.user, businessContext });
         const finalizeResult = buildFinalizedBanquetMenuPackage({
-            booking: { ...booking, extraData },
+            booking: { ...netBooking, extraData },
             actualPositions,
             actor: req.user,
             now: new Date(),
@@ -5598,6 +5610,12 @@ router.post('/:id/menu-workflow/finalize', requireAction('edit_booking'), async 
                 }
                 throw err;
             }
+            finalizeResult.nextTotal = Number(updatedBooking.price);
+            finalizeResult.calculation.finalTotal = finalizeResult.nextTotal;
+        }
+        await settleFees(client, [id], { rows: [updatedBooking], financeLater: [id], user: req.user, businessContext });
+        if (travelFee(updatedBooking)) {
+            finalizeResult.previousTotal = Number(booking.price);
             finalizeResult.nextTotal = Number(updatedBooking.price);
             finalizeResult.calculation.finalTotal = finalizeResult.nextTotal;
         }
@@ -5734,10 +5752,12 @@ router.delete('/:id', requireAction('delete_booking'), async (req, res) => {
                     [id, businessContext]
                 );
             }
+            const heirId = await shareVisitBeforeLeaving(client, null, id, businessContext, { deleted: true });
             await client.query(
                 `DELETE FROM bookings WHERE (id = $1 OR linked_to = $1) AND ${bookingContextSql('', '$2')}`,
                 [id, businessContext]
             );
+            await settleFees(client, [heirId], { user: req.user, businessContext });
         } else {
             const cancelledRows = await client.query(
                 `UPDATE bookings SET status = 'cancelled', updated_at = NOW()
@@ -5758,7 +5778,8 @@ router.delete('/:id', requireAction('delete_booking'), async (req, res) => {
                 );
             } else {
                 // Keep inactive/legacy banquet read models consistent for old detached members.
-                await detachBanquetMembershipOnSoftDelete(client, id, businessContext, req.user);
+                const { membership } = await detachBanquetMembershipOnSoftDelete(client, id, businessContext, req.user) || {};
+                await settleFees(client, [id, membership?.primary_booking_id], { user: req.user, businessContext });
             }
         }
         // v19.10: CRM aggregates now handled by DB trigger (trg_booking_customer_aggregates)
@@ -6174,7 +6195,8 @@ router.post('/:id/linked-atomic', requireAction('edit_booking'), async (req, res
                 await syncBookingFinanceInTransaction(client, savedMainRow, { businessContext, previousBooking: oldMain, createdBy: req.user.username, optional: false });
             }
         }
-        await settleVisits(client, { bookingIds: [id, ...savedLinkedRows.map(row => row.id)], visit: req.bookingVisit, user: req.user, businessContext });
+        await settleVisits(client, { bookingIds: [id, ...savedLinkedRows.map(row => row.id)], visit: req.bookingVisit,
+            rows: [savedMainRow, ...savedLinkedRows], user: req.user, businessContext });
         const changeSummary = await bookingNotifications.queueChange(client, oldMain, savedMainRow, req.user);
         await client.query('COMMIT');
 
@@ -6334,7 +6356,7 @@ router.post('/:id/confirm', requireAction('edit_booking'), async (req, res) => {
             label: 'Booking confirmation finance synchronization'
         });
         await announceFirstConfirmation(client, current, confirmedRow);
-        await settleVisits(client, { bookingIds: confirmedRows.map(row => row.id), user: actor, businessContext });
+        await settleVisits(client, { bookingIds: confirmedRows.map(row => row.id), rows: [confirmedRow, ...confirmedRows], user: actor, businessContext });
         if (!confirmedRow.linked_to) {
             await syncBookingLeadStagesAfterChange(client, confirmedRow.id, businessContext, actor, 'booking_confirm');
         }
@@ -6534,8 +6556,9 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
     if (rejectBookingWriteAliasConflict(res, b)) return;
 
     // v40: Merge missing fields from existing booking (before pool.connect to avoid leaks)
-    const old = await getScopedBookingById(pool, id, businessContext);
-    if (!old) { return res.status(404).json({ error: 'Booking not found' }); }
+    const saved = await getScopedBookingById(pool, id, businessContext);
+    if (!saved) { return res.status(404).json({ error: 'Booking not found' }); }
+    const old = withoutTravelFee(saved);
     // The form shows the programme of a booking or its kitchen, not always both. What it did not show stays as saved.
     const shownParts = readShownParts(b.shownParts) || shownInOldForm(b);
     if (!graduationEdit) b = await keepHiddenSums(pool, b, old, { user: req.user, businessContext });
@@ -6648,11 +6671,13 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         await client.query('BEGIN');
 
         const banquetMembership = await getBanquetMembershipForDelete(client, id, businessContext);
-        const oldBooking = await getScopedBookingById(client, id, businessContext, { forUpdate: true });
-        if (!oldBooking) {
+        const lockedBooking = await getScopedBookingById(client, id, businessContext, { forUpdate: true });
+        if (!lockedBooking) {
             await client.query('ROLLBACK');
             return res.status(404).json({ error: 'Бронювання не знайдено' });
         }
+        // The price is counted without the travel fee; settleFees puts the fee back before the finance step.
+        const oldBooking = withoutTravelFee(lockedBooking);
         if (graduationEdit && (oldBooking.category !== 'graduation' || oldBooking.status === 'cancelled'
             || String(oldBooking.updated_at) !== String(old.updated_at))) {
             await client.query('ROLLBACK');
@@ -7004,7 +7029,6 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         await syncOffer(client, updateResult.rows[0], req.user, b, catalogSnapshot, businessContext);
         await syncBanquetActualMenuTask(client, updateResult.rows[0], { businessContext, actor: req.user });
         await syncBookingPreparationTasks(client, updateResult.rows[0], { businessContext, actor: req.user, previous: oldBooking });
-        const savedBooking = mapBookingRowWithVersion(updateResult.rows[0]);
         if (readAdmissionTicketSnapshot(updateResult.rows[0])?.kind === 'v3') {
             const ticketMembership = await client.query(
                 `SELECT group_id
@@ -7121,9 +7145,18 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             }
         }
 
+        const savedRow = updateResult.rows[0];
+        // A cancelled booking keeps its sum, the other parts of its party may take the fee over.
+        const cancelsBooking = newStatus === 'cancelled';
+        const feeOptions = { rows: [savedRow], financeLater: [id], user: req.user, businessContext };
+        if (cancelsBooking) Object.assign(savedRow, await setTravelFee(client, savedRow, travelFee(lockedBooking), feeOptions));
+        await settleFees(client, [id], { ...feeOptions, visit: cancelsBooking ? null : req.bookingVisit });
+        if (travelFee(savedRow)) b = withTravelFee(b, travelFee(savedRow));
+        const savedBooking = mapBookingRowWithVersion(savedRow);
+
         await insertScopedHistory(client, 'edit', req.user?.username, {
                 ...b,
-                audit: bookingPackageAudit(oldBooking, b)
+                audit: bookingPackageAudit(lockedBooking, b)
             },
             businessContext
         );
@@ -7133,7 +7166,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             await syncBookingFinanceInTransaction(client, updateResult.rows[0], {
                 businessContext,
                 createdBy: req.user?.username,
-                previousBooking: oldBooking,
+                previousBooking: lockedBooking,
                 optional: !strictUpdatedTicketFinance,
                 label: strictUpdatedTicketFinance
                     ? 'Admission ticket booking finance synchronization'
@@ -7141,13 +7174,13 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             });
         }
 
-        const changeSummary = await bookingNotifications.queueChange(client, oldBooking, updateResult.rows[0], req.user);
+        const changeSummary = await bookingNotifications.queueChange(client, lockedBooking, savedRow, req.user);
         if (businessContext === 'event_genix' && !hasTrustedQaBookingMarker(oldBooking)
             && (isStandaloneRoomBooking(oldBooking) || isStandaloneRoomBooking(b))) {
             await syncRoomReminder(client, { ...b, id, status: newStatus }, oldBooking, req.user);
         }
         await announceFirstConfirmation(client, oldBooking, updateResult.rows[0]);
-        if (newStatus !== 'cancelled') await settleVisits(client, { bookingIds: [id], visit: req.bookingVisit, user: req.user, businessContext });
+        if (!cancelsBooking) await settleVisits(client, { bookingIds: [id], user: req.user, businessContext });
         if (!b.linkedTo && (oldBooking.status !== newStatus || String(oldBooking.date || '') !== String(b.date || ''))) {
             await syncBookingLeadStagesAfterChange(client, id, businessContext, req.user, 'booking_update');
         }
@@ -7190,7 +7223,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         if (managerDepositResult?.projection) savedBooking.banquetDeposit = managerDepositResult.projection;
         broadcastBookingEvent('booking:updated', savedBooking, req.user?.id?.toString(), {
             businessContext,
-            previousBooking: mapBookingRowWithVersion(oldBooking)
+            previousBooking: mapBookingRowWithVersion(lockedBooking)
         });
 
         // v19.1: Publish status change events to event queue

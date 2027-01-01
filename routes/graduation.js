@@ -1716,7 +1716,7 @@ async function bookGraduationQuote(client, id, input, user, businessContext) {
          RETURNING *`,
         [bookingId, event.date, event.time, event.endTime, JSON.stringify(serviceTiming), q.id, businessContext]
     );
-    await settleVisits(client, { bookingIds: [bookingId], user, businessContext });
+    await settleVisits(client, { bookingIds: [bookingId], rows: [booking], user, businessContext });
     await insertHistory(client, {
         businessContext, action: 'create', username: user.username, data: { ...mapBookingRowWithVersion(booking), source: 'graduation_quote' }
     });

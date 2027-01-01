@@ -1,7 +1,7 @@
 'use strict';
 
 const { resolveCapability } = require('./accountAccessPolicy');
-const { redactRevenueFields } = require('./revenueAccessPolicy');
+const { redactRevenueFields, shapeBanquetGroupForRevenueAccess } = require('./revenueAccessPolicy');
 
 // Keep canonical booking identities untouched. Unstructured notes/packages may
 // contain customer contacts, so they are never part of the coordination DTO.
@@ -65,4 +65,15 @@ function installBookingFieldAccess(req, res, next) {
     return next();
 }
 
-module.exports = { shapeBookingFields, shapeBookingResponse, installBookingFieldAccess };
+/**
+ * A save answers with the booking it saved, and a person who may not see sums gets it without them, as when reading it.
+ * An error and a ticket quote stay whole: the person repeats the request with the count that they carry.
+ */
+function installSavedBookingAccess(req, res, next) {
+    if (['GET', 'HEAD'].includes(req.method) || resolveCapability(req.user, 'view_revenue', { type: 'action' }).allowed) return next();
+    const json = res.json.bind(res);
+    res.json = value => json(res.statusCode >= 400 || value?.quote ? value : shapeBanquetGroupForRevenueAccess(value, false));
+    return next();
+}
+
+module.exports = { shapeBookingFields, shapeBookingResponse, installBookingFieldAccess, installSavedBookingAccess };

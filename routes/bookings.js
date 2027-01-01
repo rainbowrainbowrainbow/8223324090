@@ -172,6 +172,7 @@ const { readLesson, overlapsBookingTime, findTeacherConflict } = require('../ser
 router.use(authenticateToken);
 router.use(require('../services/gameZoneAccess').loadGameZoneAccess);
 router.use(require('../services/bookingFieldAccess').installBookingFieldAccess);
+router.use(require('../services/bookingFieldAccess').installSavedBookingAccess);
 
 function ticketBusinessContextFromAuthenticatedRequest(req) {
     return businessContextFromRequest({

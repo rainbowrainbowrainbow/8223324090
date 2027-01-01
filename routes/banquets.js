@@ -51,6 +51,7 @@ const { isAfishaSubstitutionConflict } = require('../services/afishaBirthdaySlot
 const log = createLogger('Banquets');
 
 router.use(authenticateToken);
+router.use(require('../services/bookingFieldAccess').installSavedBookingAccess);
 
 function parsePositiveInteger(value) {
     const text = String(value || '').trim();

@@ -18,14 +18,16 @@
     const escape = value => global.escapeHtml(String(value ?? ''));
 
     function composerMarkup() {
+        // The first owner watches the repairs of the trial run. A buyer's separate copy has no such person.
+        const pilot = global.CrmCompany?.separateCopy === true ? '' : `
+            <label data-inspection-pilot-label hidden><input type="checkbox" data-inspection-pilot> Додати Сергія спостерігачем за поломками під час цього обходу</label>`;
         return `<details class="task-inspection-composer">
             <summary>Додати чек-лист</summary>
             <div class="task-inspection-buttons">
                 <button type="button" data-inspection-template>${morningTitle}</button>
                 <button type="button" data-inspection-add>Додати пункт</button>
             </div>
-            <ol data-inspection-draft></ol>
-            <label data-inspection-pilot-label hidden><input type="checkbox" data-inspection-pilot> Додати Сергія спостерігачем за поломками під час цього обходу</label>
+            <ol data-inspection-draft></ol>${pilot}
             <p role="status" data-inspection-draft-status></p>
         </details>`;
     }
@@ -60,7 +62,8 @@
             add.disabled = list.children.length >= 100;
             template.disabled = list.children.length > 0;
             const pilot = form.querySelector('[data-inspection-pilot-label]');
-            pilot.hidden = !list.children.length || global.CrmCompany?.separateCopy === true;
+            if (!pilot) return;
+            pilot.hidden = !list.children.length;
             if (pilot.hidden) pilot.querySelector('input').checked = false;
         }
         function append(title = '') {

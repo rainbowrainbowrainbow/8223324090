@@ -306,6 +306,8 @@
         if (!key) return null;
         const businessProfile = profile || profileForContext(key);
         if (!businessProfile && !KNOWN_CRM_CONTEXT_KEYS.has(key)) return null;
+        // A buyer's separate copy knows only the businesses that the server names.
+        if (!businessProfile && key !== 'event_genix' && window.CrmCompany?.separateCopy === true) return null;
         const fallbackContext = !businessProfile ? fallbackContextForBusinessKey(key) : null;
         if (fallbackContext) return fallbackContext;
         if (CONTEXTS[key] && (!businessProfile || (STATIC_CONTEXT_KEYS.has(key) && businessProfile.accessMode !== 'membership'))) return CONTEXTS[key];

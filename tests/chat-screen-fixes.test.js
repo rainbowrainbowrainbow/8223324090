@@ -307,7 +307,7 @@ describe('two people with the same short name', () => {
         await chat.open(dm, [message(100, 1, { userId: OTHER, displayName: 'Іра Коваленко' })]);
         await chat.flush(20);
         const name = chat.doc.querySelector('.chat-channel-item[data-channel-id="7"] .chat-channel-name');
-        assert.equal(name.textContent, 'Іра К. Аніматор');
+        assert.equal(name.textContent, 'Іра Коваленко Аніматор');
         assert.equal(name.title, 'Іра Коваленко');
         assert.match(chat.bubble(100).querySelector('.chat-bubble-header').textContent, /^Іра К\. Аніматор/);
     });

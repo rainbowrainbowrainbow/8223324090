@@ -91,7 +91,7 @@ function json(route, payload, status = 200) {
 }
 
 const LONG_CHANNEL = 'Дуже довга назва каналу відділу організації свят та позашкільних подій для всієї команди';
-// Stored family name first, as on staff cards; the chat shows people by the short name.
+// The list shows the full stored name. The DM header uses the short form.
 const LONG_DM = 'Тестова-Довгопрізвищенко Олександра-Вікторія';
 const LONG_DM_SHORT = 'Олександра-Вікторія Т.';
 const CHANNELS = [
@@ -189,10 +189,26 @@ async function openList(page) {
     await page.waitForTimeout(450);
 }
 
-async function openChat(page, name) {
+async function openChat(page, name, { channelId, headerName = name } = {}) {
     await openList(page);
-    await page.locator('#chatChannelsList .chat-channel-item', { hasText: name }).first().click();
-    await page.waitForFunction(n => document.getElementById('chatHeaderName').textContent.indexOf(n) === 0, name);
+    const rows = page.locator('#chatChannelsList .chat-channel-item', { hasText: name });
+    if (channelId != null) {
+        assert.equal(await rows.count(), 1, 'the full name identifies a single conversation');
+        assert.equal(await rows.getAttribute('data-channel-id'), String(channelId));
+        const title = rows.locator('.chat-channel-name');
+        assert.ok(await title.isVisible(), 'the full DM name is visible in the list');
+        assert.equal(await title.innerText(), name);
+        assert.ok(await title.evaluate(el => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1),
+            'the long DM name wraps without clipping');
+    }
+    await rows.first().click();
+    await page.waitForFunction(n => document.getElementById('chatHeaderName').textContent.indexOf(n) === 0, headerName);
+    if (channelId != null) {
+        assert.equal(await page.locator('#chatChannelsList .chat-channel-item.active').getAttribute('data-channel-id'), String(channelId));
+        const header = page.locator('#chatHeaderName');
+        assert.ok(await header.isVisible());
+        assert.equal(await header.innerText(), headerName);
+    }
     await page.waitForSelector('.chat-message');
     await page.waitForTimeout(300);
 }
@@ -378,9 +394,14 @@ async function runViewport(chromium, fixture, device) {
         await shot(page, `${label}-3-context-menu`);
         await page.click('.chat-context-menu [data-action="readers"]');
         await page.waitForSelector('#chatInfoPanel.open .chat-readers');
+        const readerRows = page.locator('#chatInfoPanel.open .chat-readers-item');
+        assert.deepEqual(await readerRows.allInnerTexts(), ['Анна Тестова'], `${label}: only the exact reader is shown`);
+        assert.ok(await readerRows.isVisible());
+        assert.equal(await readerRows.filter({ hasText: 'Іван Тестовий' }).count(), 0, `${label}: no row for the non-reader`);
         const readersText = await page.textContent('.chat-readers');
         assert.match(readersText, /Анна Тестова/, `${label}: readers lists who read`);
-        assert.match(readersText, /Іван Тестовий/, `${label}: readers lists who has not read`);
+        assert.match(readersText, /Прочитали \(1\)/, `${label}: count only readers`);
+        assert.doesNotMatch(readersText, /Іван Тестовий|Ще не прочитали/, `${label}: omit non-readers and their section`);
         await page.waitForTimeout(500);
         await shot(page, `${label}-3-readers`);
         await page.keyboard.press('Escape');
@@ -415,7 +436,7 @@ async function runViewport(chromium, fixture, device) {
         assert.ok(state.writes.includes('POST /api/chat/messages/forward 1003'), `${label}: a file without caption is forwarded through the file endpoint`);
 
         // 5. DM header: profile instead of members, no «Хто прочитав».
-        await openChat(page, LONG_DM_SHORT);
+        await openChat(page, LONG_DM, { channelId: 3, headerName: LONG_DM_SHORT });
         await checkHeader(page, label, 'dm');
         await shot(page, `${label}-5-dm-header`);
         await checkMoreMenu(page, label, 'dm');

@@ -4,6 +4,9 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { PARK_SCHEDULE_DEADLINE_SOURCE, MANUAL_SCHEDULE_TASK_SOURCE } = require('./taskAutomationPolicy');
 const { parkScheduleResponsibility, isStaffInParkScheduleResponsibility } = require('./parkScheduleResponsibilities');
 const { scheduleableStaffWhere } = require('./staffOperationalFilters');
+const { loadPrimaryStaffShiftPreferencesBulk, staffProfessionKeys } = require('./professions');
+const { OVERNIGHT_CONDITION_SQL } = require('./staffScheduleOvernight');
+const { staffProfessionCategoryRule } = require('./staffDisplayGroups');
 const { loadParkScheduleRule, ownerScopes } = require('./parkScheduleRule');
 
 const EMPTY_SCOPE = Object.freeze({ professions: [], receptionPosition: null, label: '', optionalLabels: [] });
@@ -44,7 +47,7 @@ const PERSON_DAYS_SQL = " FROM generate_series($1::date, $2::date, interval '1 d
     + " OR s.hire_date <= d.day::date::text)";
 
 // Schedule edits lock the affected staff cards before changing their day plans.
-async function loadScheduleStaff(db, from, responsibility, { lock = false } = {}) {
+async function loadScheduleStaffCards(db, from, responsibility, { lock = false } = {}) {
     const { rows } = await db.query(
         "SELECT s.id, s.role_type, s.position, s.secondary_professions FROM staff s WHERE "
         + scheduleableStaffWhere('s', { dateExpression: '$1' })
@@ -52,7 +55,12 @@ async function loadScheduleStaff(db, from, responsibility, { lock = false } = {}
         + " OR (s.role_type = 'reception' AND $3::boolean)) ORDER BY s.id" + (lock ? ' FOR SHARE OF s' : ''),
         [from, responsibility.professions, Boolean(responsibility.receptionPosition)]
     );
-    return rows.filter(staff => isStaffInParkScheduleResponsibility(staff, responsibility)).map(staff => staff.id);
+    return rows.filter(staff => isStaffInParkScheduleResponsibility(staff, responsibility));
+}
+
+async function loadScheduleStaff(db, from, responsibility, options) {
+    const cards = await loadScheduleStaffCards(db, from, responsibility, options);
+    return cards.map(staff => staff.id);
 }
 
 /** People of the list who still have at least one day without a plan in the period. */
@@ -77,6 +85,27 @@ async function loadScheduleTaskTarget(db, task) {
     return { period, profession };
 }
 
+// Mirror the grid's typical cells for live task progress only. An explicit row,
+// an overnight carry, and a past date never inherit today's HR preference.
+const TYPICAL_CANDIDATES_SQL = `ARRAY_AGG(s.id) FILTER (WHERE ss.id IS NULL AND hs.id IS NULL
+    AND d.day::date >= (statement_timestamp() AT TIME ZONE 'Europe/Kyiv')::date
+    AND NOT EXISTS (
+        SELECT 1 FROM staff_schedule prev
+        LEFT JOIN hr_shifts prior ON prior.staff_id = prev.staff_id AND prior.shift_date = d.day::date - 1
+        LEFT JOIN hr_shift_segments seg ON seg.hr_shift_id = prior.id
+        WHERE prev.staff_id = s.id AND prev.date = (d.day::date - 1)::text
+          AND ${OVERNIGHT_CONDITION_SQL}
+    )) AS typical_candidates`;
+
+// A group has one row. The active primary assignment determines its typical
+// hours, even if the card lists that profession second in the same group.
+function hasVisibleTypicalRow(card, plan) {
+    if (!plan) return false;
+    const keys = staffProfessionKeys(card);
+    return keys[0] === plan.professionKey
+        || (keys.includes(plan.professionKey) && Boolean(staffProfessionCategoryRule(plan.professionKey)?.displayGroup));
+}
+
 async function loadParkScheduleTaskProgress(db, task, { lock = false } = {}) {
     if (!isParkScheduleTask(task)) return null;
     const target = await loadScheduleTaskTarget(db, task);
@@ -85,16 +114,27 @@ async function loadParkScheduleTaskProgress(db, task, { lock = false } = {}) {
     const owner = parkScheduleResponsibility(profession);
     if (!owner) return { ...period, unavailable: true, complete: false };
     const responsibility = await parkScheduleTaskScope(db, profession, owner);
-    const ids = await loadScheduleStaff(db, period.from, responsibility, { lock });
+    const cards = await loadScheduleStaffCards(db, period.from, responsibility, { lock });
+    const ids = cards.map(staff => staff.id);
     const { rows } = await db.query(
-        "SELECT d.day::date::text AS day, COUNT(*)::int AS total, COUNT(*) FILTER (WHERE " + DAY_FILLED_SQL + ")::int AS filled"
+        "SELECT d.day::date::text AS day, COUNT(*)::int AS total, COUNT(*) FILTER (WHERE " + DAY_FILLED_SQL + ")::int AS filled, "
+        + TYPICAL_CANDIDATES_SQL
         + PERSON_DAYS_SQL + " GROUP BY d.day ORDER BY d.day",
         [period.from, period.through, ids]
     );
-    const total = rows.reduce((sum, day) => sum + day.total, 0);
-    const filled = rows.reduce((sum, day) => sum + day.filled, 0);
+    const plans = await loadPrimaryStaffShiftPreferencesBulk(db, rows.flatMap(day => day.typical_candidates || []));
+    const visible = new Set(cards.filter(card => hasVisibleTypicalRow(card, plans[card.id]))
+        .map(card => card.id));
+    const days = rows.map(day => {
+        const weekday = new Date(day.day + 'T00:00:00Z').getUTCDay();
+        const type = weekday === 0 || weekday === 6 ? 'weekend' : 'weekday';
+        const typical = (day.typical_candidates || []).filter(id => visible.has(id) && plans[id][type]).length;
+        return { day: day.day, total: day.total, filled: day.filled + typical };
+    });
+    const total = days.reduce((sum, day) => sum + day.total, 0);
+    const filled = days.reduce((sum, day) => sum + day.filled, 0);
     return { ...period, label: responsibility.label, optionalLabels: responsibility.optionalLabels, total, filled, complete: total === filled,
-        missingDays: rows.filter(day => day.total > day.filled).map(day => ({ date: day.day, missing: day.total - day.filled })) };
+        missingDays: days.filter(day => day.total > day.filled).map(day => ({ date: day.day, missing: day.total - day.filled })) };
 }
 
 async function assertParkScheduleTaskComplete(db, task) {

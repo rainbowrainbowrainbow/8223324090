@@ -7,6 +7,10 @@
 
     var API_BASE = '/api/chat';
     var _currentChannel = null;
+    var _pendingPushLookup = null;
+    var _pushReceiver = null;
+    var _pushDelivery = null;
+    var _lastPushOrder = 0;
     var _channels = [];
     var _chatUsers = [];
     var _chatActionError = 'Чат ще завантажується. Дочекайтеся завершення.';
@@ -19,6 +23,8 @@
     function _invalidateChatWorkspace(reload) {
         _resetChatMenus();
         _chatContextEpoch++;
+        _forgetPushReceiver();
+        _pendingPushLookup = null;
         clearTimeout(_channelListRefreshTimer);
         _channelListRefreshTimer = 0;
         _voiceAbort();
@@ -1321,6 +1327,7 @@
     }
 
     function _rememberPendingDialogOpen(channelId) {
+        if (_toPositiveId(channelId)) _supersedePush();
         window.__chatPendingOpenChannelId = _toPositiveId(channelId);
     }
 
@@ -1447,12 +1454,14 @@
         if (_currentChannel) _leaveChannelUnlessListed(_currentChannel.id);
         _resetChatMenus();
         _currentChannel = null;
+        _pendingPushLookup = null;
         _setChatComposerEnabled(false);
     }
 
     // The archived channel leaves the screen, and no other conversation opens by itself:
     // it would be marked read, and the next words would go to the wrong people.
     function _showChatList(channel) {
+        _supersedePush();
         var name = (channel && channel.name) || '';
         var focused = document.activeElement;
         if (focused && focused.id === 'chatInput') focused.blur(); // before the composer is disabled
@@ -1723,6 +1732,8 @@
         function openMenu(focusIndex) {
             var summaryItem = document.getElementById('chatMoreSummary');
             if (summaryItem) summaryItem.hidden = !_canGenerateSummary();
+            var editItem = document.getElementById('chatMoreEdit');
+            if (editItem) editItem.hidden = !(_currentChannel && _currentChannel.canManage === true && !_currentChannel.isDm);
             moreMenu.removeAttribute('hidden');
             _keepPopupInView(moreMenu, { shrink: true });
             moreBtn.setAttribute('aria-expanded', 'true');
@@ -1778,6 +1789,14 @@
             if (!btn) return;
             var target = document.getElementById(actionTargets[btn.dataset.chatMoreAction] || '');
             closeMenu(true);
+            if (btn.dataset.chatMoreAction === 'edit') {
+                if (_chatPanelState.active !== 'info') _infoBtn.click();
+                else {
+                    window._switchInfoTab('members');
+                    document.getElementById('_infoPanelName')?.focus();
+                }
+                return;
+            }
             if (btn.dataset.chatMoreAction === 'scheduled') {
                 _openScheduledList();
                 return;
@@ -2138,6 +2157,8 @@
         _applyChannelCreateVisibility();
         if (_redirectLegacyOmniPanelLink()) return;
         _initAssistantReturnBridge();
+        await _registerPushReceiver(verified);
+        if (!_chatScopeReady || _chatBoundScope !== _chatScopeKey()) return;
 
         // Connect WebSocket
         if (typeof ParkWS !== 'undefined') ParkWS.connect();
@@ -2177,20 +2198,23 @@
 
     // Sidebar toggle (mobile)
     var _toggleBtn = document.getElementById('chatToggleSidebar');
+    var _listBack = document.getElementById('chatListBack');
     var _sidebar = document.getElementById('chatSidebar');
     var _overlay = document.getElementById('chatSidebarOverlay');
     if (_toggleBtn) {
         _toggleBtn.addEventListener('click', function () {
             _sidebar.classList.toggle('open');
             _overlay.classList.toggle('visible');
+            if (_sidebar.classList.contains('open') && _listBack) _listBack.focus({ preventScroll: true });
         });
     }
-    if (_overlay) {
-        _overlay.addEventListener('click', function () {
-            _sidebar.classList.remove('open');
-            _overlay.classList.remove('visible');
-        });
+    function _closeConversationList() {
+        if (_sidebar) _sidebar.classList.remove('open');
+        if (_overlay) _overlay.classList.remove('visible');
+        _focusOpener(_toggleBtn);
     }
+    if (_listBack) _listBack.addEventListener('click', _closeConversationList);
+    if (_overlay) _overlay.addEventListener('click', _closeConversationList);
 
     // Channel search
     var _searchInput = document.getElementById('chatSearchInput');
@@ -3426,6 +3450,35 @@
         if (String(userId) === String(_currentUserId)) _renderMyStatus();
     }
 
+    // A device can miss user:status while it is asleep or disconnected. Only
+    // reconcile the status fields. New events and local saves beat a late GET.
+    var _statusChangesDuringRefresh = null;
+    async function _refreshUserStatuses() {
+        if (!_chatUsers.length) return;
+        var changed = _statusChangesDuringRefresh = new Set();
+        try {
+            var fresh = await _api('GET', '/users');
+            if (changed !== _statusChangesDuringRefresh || !Array.isArray(fresh)) return;
+            var known = new Map(_chatUsers.map(function (user) { return [String(user.id), user]; }));
+            fresh.forEach(function (next) {
+                var id = String(next.id);
+                var user = known.get(id);
+                if (!user || changed.has(id) || !Object.hasOwn(next, 'chatStatus')) return;
+                if (user.chatStatus === next.chatStatus && user.chatStatusUntil === next.chatStatusUntil &&
+                    user.chatStatusEmoji === next.chatStatusEmoji) return;
+                user.chatStatus = next.chatStatus;
+                user.chatStatusEmoji = next.chatStatusEmoji || null;
+                user.chatStatusUntil = next.chatStatusUntil || null;
+                _paintUserStatus(user.id);
+            });
+            _watchStatusExpiry();
+        } catch (_) {
+            // Keep the last known state until a live event or the next reconnect.
+        } finally {
+            if (_statusChangesDuringRefresh === changed) _statusChangesDuringRefresh = null;
+        }
+    }
+
     // Temporary statuses leave the page by themselves when their time is over.
     var _statusExpiryTimer = null;
     function _watchStatusExpiry() {
@@ -3477,6 +3530,7 @@
         var bot = login === 'guardian' ? 'Модерація' : login === 'openclaw' ? 'Помічник' : '';
         return {
             id: ref.id != null ? ref.id : user.id,
+            listName: bot || ref.displayName || user.displayName,
             name: bot || ref.shortName || user.shortName ||
                 ChatUiHelpers.shortPersonName(user.displayName || ref.displayName || ref.username || user.username),
             job: bot ? '' : ref.position || user.position || '',
@@ -3493,11 +3547,11 @@
         return same ? ' <small class="chat-name-job">' + _esc(person.job) + '</small>' : '';
     }
 
-    // A direct chat is called by the short name of the person; the full name is in the hint and the profile.
-    function _channelNameHtml(ch) {
+    // The list has room for the full name. Keep the compact header and bot aliases.
+    function _channelNameHtml(ch, inList) {
         if (!ch.isDm || ch.dmOtherUserId == null) return _esc(ch.name || '');
         var person = _person({ id: ch.dmOtherUserId, displayName: ch.name });
-        return _esc(person.name) + _namesakeHtml(person);
+        return _esc((inList && person.listName) || person.name) + _namesakeHtml(person);
     }
 
     // «@Сергій К.» for a login in a text; empty when nobody has such a login.
@@ -3769,7 +3823,7 @@
         }
     }
 
-    // «Хто прочитав» for one message in a channel. The server answers only the author and moderators.
+    // «Хто прочитав» for one message in a channel. Only the author can request the list.
     function _readerListHtml(title, people, emptyText) {
         var html = '<h4 class="chat-readers-title">' + _esc(title) + ' (' + people.length + ')</h4>';
         if (!people.length) return html + '<div class="chat-pinned-empty">' + _esc(emptyText) + '</div>';
@@ -3791,13 +3845,12 @@
             var body = document.getElementById('chatInfoPanelBody');
             body.innerHTML = '<div class="chat-readers">' +
                 _readerListHtml('Прочитали', data.readBy || [], 'Поки ніхто не прочитав') +
-                _readerListHtml('Ще не прочитали', data.unreadBy || [], 'Усі прочитали') +
                 '</div>';
             _activateChatPanel('readers');
         } catch (err) {
             console.error('[Chat] Readers error:', err);
             if (typeof showNotification === 'function') {
-                showNotification(err && err.status === 403 ? 'Список доступний лише автору та керівництву' : 'Не вдалося завантажити список', 'error');
+                showNotification(err && err.status === 403 ? 'Список доступний лише автору повідомлення' : 'Не вдалося завантажити список', 'error');
             }
         }
     }
@@ -4214,16 +4267,20 @@
         _openSchedulePopup(popup, host, moreBtn);
     }
 
-    async function _toggleChannelPinned(ch) {
+    async function _toggleChannelPinned(ch, button) {
+        var sameChat = _sameChat();
+        var startedFocused = document.activeElement === button;
         var pinned = !ch.pinned;
         try {
             var result = await _api('PUT', '/channels/' + ch.id + '/list-pin', { pinned: pinned });
             var listed = _channels.find(function (c) { return String(c.id) === String(ch.id); });
             if (listed) listed.pinned = !!(result && result.pinned);
+            // Restore focus only if this redraw displaced the original button.
+            var restoreFocus = startedFocused && sameChat() && document.activeElement === button;
             _renderChannels();
-            // The list is drawn anew, so give the keyboard back to the same button.
+            if (!restoreFocus || document.activeElement !== document.body) return;
             var pinBtn = document.querySelector('#chatChannelsList .chat-channel-item[data-channel-id="' + ch.id + '"] .chat-channel-pin');
-            if (pinBtn) pinBtn.focus({ preventScroll: true });
+            if (pinBtn) pinBtn.focus();
         } catch (err) {
             console.error('[Chat] Pin channel error:', err);
             showNotification(pinned ? 'Не вдалося закріпити чат' : 'Не вдалося відкріпити чат', 'error');
@@ -6034,11 +6091,19 @@
         // ─── Edit section (admin only, not DM) ───
         if (isAdmin && !isDm) {
             html += '<div class="chat-info-edit-section">' +
+                '<div class="chat-photo-row">' +
+                    '<span id="chatAvatarPreview" aria-hidden="true"></span>' +
+                    '<input id="chatAvatarInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>' +
+                    '<button type="button" id="chatAvatarPick" aria-describedby="chatAvatarHint">Вибрати фото</button>' +
+                    '<button type="button" id="chatAvatarRemove">Прибрати</button>' +
+                '</div>' +
+                '<div id="chatAvatarHint">JPG, PNG або WebP до 5 МБ · квадрат по центру</div>' +
+                '<div id="chatEditStatus" role="alert"></div>' +
                 '<div class="chat-info-field"><label for="_infoPanelName">Назва</label>' +
                     '<input type="text" id="_infoPanelName" value="' + _esc((_currentChannel.name || '').replace(/^#/, '')) + '" maxlength="40" aria-describedby="_infoPanelNameHint _infoPanelNameCount">' +
                     '<div class="chat-name-meta"><span class="chat-name-hint" id="_infoPanelNameHint" role="alert"></span><span class="chat-name-count" id="_infoPanelNameCount"></span></div>' +
                 '</div>' +
-                '<div class="chat-info-field"><label>Опис</label>' +
+                '<div class="chat-info-field"><label for="_infoPanelDesc">Опис</label>' +
                     '<input type="text" id="_infoPanelDesc" value="' + _esc(_currentChannel.description || '') + '" maxlength="200">' +
                 '</div>' +
                 '<button class="chat-info-save-btn" id="_infoPanelSave">Зберегти</button>' +
@@ -6109,22 +6174,86 @@
         if (saveBtn) {
             var nameField = _bindChannelNameField(body.querySelector('#_infoPanelName'),
                 body.querySelector('#_infoPanelNameCount'), body.querySelector('#_infoPanelNameHint'));
-            saveBtn.addEventListener('click', async function() {
-                var newName = nameField.require();
-                var newDesc = (body.querySelector('#_infoPanelDesc') || {}).value || '';
-                if (!newName) return;
+            var picker = body.querySelector('#chatAvatarPick');
+            var input = body.querySelector('#chatAvatarInput');
+            var remove = body.querySelector('#chatAvatarRemove');
+            var preview = body.querySelector('#chatAvatarPreview');
+            var status = body.querySelector('#chatEditStatus');
+            var nameInput = body.querySelector('#_infoPanelName');
+            var descInput = body.querySelector('#_infoPanelDesc');
+            var photo, revision = 0;
+            function stillHere() { return _currentChannel === infoChannel && body.contains(saveBtn); }
+            function paintPhoto() {
+                var img = _channelPhoto(photo === undefined ? infoChannel.avatarUrl : photo);
+                preview.innerHTML = img || _esc(_channelInitial(nameInput.value));
+                picker.textContent = img ? 'Замінити фото' : 'Вибрати фото';
+                remove.hidden = !img;
+                remove.textContent = 'Прибрати';
+            }
+            paintPhoto();
+            nameInput.addEventListener('input', function () { if (!saveBtn.disabled) paintPhoto(); });
+            picker.addEventListener('click', function () { input.click(); });
+            input.addEventListener('change', async function () {
+                var file = input.files[0];
+                if (!file) return;
+                input.value = '';
+                var token = ++revision;
+                saveBtn.disabled = true;
+                status.textContent = 'Готуємо фото…';
                 try {
-                    await _api('PATCH', '/channels/' + _currentChannel.id, {
-                        name: '#' + newName.trim(),
-                        description: newDesc.trim()
+                    var url = await _prepareChannelPhoto(file);
+                    if (token !== revision || !stillHere()) return;
+                    photo = url;
+                    paintPhoto();
+                    status.textContent = '';
+                    saveBtn.disabled = false;
+                } catch (_) {
+                    if (token !== revision || !stillHere()) return;
+                    status.textContent = 'Не вдалося відкрити фото. Виберіть інше або скасуйте вибір.';
+                    remove.hidden = false;
+                    remove.textContent = 'Скасувати';
+                }
+            });
+            remove.addEventListener('click', function () {
+                ++revision;
+                photo = saveBtn.disabled ? undefined : null;
+                status.textContent = '';
+                saveBtn.disabled = false;
+                paintPhoto();
+                picker.focus();
+            });
+            saveBtn.addEventListener('click', async function() {
+                if (!stillHere() || saveBtn.disabled) return;
+                var newName = nameField.require();
+                if (!newName) return;
+                var changes = {};
+                if (newName.trim() !== (infoChannel.name || '').replace(/^#/, '')) changes.name = '#' + newName.trim();
+                if (descInput.value.trim() !== (infoChannel.description || '')) changes.description = descInput.value.trim();
+                if (photo !== undefined) changes.avatarUrl = photo;
+                if (!Object.keys(changes).length) return;
+                var controls = [saveBtn, picker, remove, nameInput, descInput];
+                controls.forEach(function (control) { control.disabled = true; });
+                status.textContent = '';
+                try {
+                    var saved = await _api('PATCH', '/channels/' + infoChannel.id, changes);
+                    if (!saved || String(saved.id) !== String(infoChannel.id)) throw new Error('channel');
+                    var listed = _channels.find(function (c) { return String(c.id) === String(infoChannel.id); });
+                    Object.keys(changes).forEach(function (field) {
+                        infoChannel[field] = saved[field];
+                        if (listed) listed[field] = saved[field];
                     });
-                    _currentChannel.name = '#' + newName.trim();
-                    _currentChannel.description = newDesc.trim();
-                    _renderChatHeader(_currentChannel);
-                    _setInfoPanelTitle('#' + newName.trim());
-                    _loadChannels();
-                    if (typeof showNotification === 'function') showNotification('Канал оновлено', 'success');
-                } catch(e) { if (typeof showNotification === 'function') showNotification('Помилка збереження', 'error'); }
+                    _renderChannels();
+                    if (!stillHere()) return;
+                    photo = undefined;
+                    paintPhoto();
+                    _renderChatHeader(infoChannel);
+                    _setInfoPanelTitle(infoChannel.name);
+                    if (typeof showNotification === 'function') showNotification('Зміни збережено', 'success');
+                } catch(e) {
+                    if (stillHere()) status.textContent = 'Не вдалося зберегти зміни. Спробуйте ще раз.';
+                } finally {
+                    controls.forEach(function (control) { control.disabled = false; });
+                }
             });
         }
 
@@ -6318,18 +6447,21 @@
             _stopPolling();
             _drainOutbox();
             _syncChannelSubscriptions();
+            _refreshUserStatuses();
             _catchUp();
         } else _pollUntilLive();
     });
-    window.addEventListener('online', function () { _catchUp(); });
+    window.addEventListener('online', function () { _refreshUserStatuses(); _catchUp(); });
     // Back in the window: what arrived meanwhile is read now. A touch covers phones that skip the focus event.
     window.addEventListener('focus', function () { _flushPendingRead(); });
     document.addEventListener('visibilitychange', function () { _flushPendingRead(); });
     document.addEventListener('pointerdown', function () { _flushPendingRead(); }, { capture: true, passive: true });
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState !== 'visible') return;
-        if (Date.now() - _lastCatchUpAt > CATCH_UP_MIN_GAP_MS) _catchUp();
-        else _scheduleChannelListRefresh();
+        if (Date.now() - _lastCatchUpAt > CATCH_UP_MIN_GAP_MS) {
+            _refreshUserStatuses();
+            _catchUp();
+        } else _scheduleChannelListRefresh();
     });
 
     // Init
@@ -6507,6 +6639,7 @@
             var until = text ? ChatUiHelpers.statusUntil(_statusFor || endsIn, new Date()) : null;
             await _api('PATCH', '/users/me/status', { status: text || null, emoji: emoji || null, until: until ? until.toISOString() : null });
             var me = (_chatUsers || []).find(function (u) { return String(u.id) === String(_currentUserId); });
+            if (_statusChangesDuringRefresh) _statusChangesDuringRefresh.add(String(_currentUserId));
             if (me) { me.chatStatus = text || null; me.chatStatusEmoji = emoji || null; me.chatStatusUntil = until; }
             _renderMyStatus();
             _closeStatusPicker(true);
@@ -6761,6 +6894,7 @@
     // ==========================================
 
     async function _init() {
+        var openingChannel = _currentChannel;
         _startShiftRefresh();
         try {
             _setChatActionError('Чат ще завантажується. Дочекайтеся завершення.');
@@ -6779,11 +6913,21 @@
             _syncChannelSubscriptions();
 
             var assistantChannel = await _ensureAssistantDialogChannelFromBridge(_channels);
+            // A click or manual selection may have won while the list was loading.
+            if (_currentChannel !== openingChannel || _pendingPushLookup) return;
+            if (_pushDelivery && _pushDelivery.expires <= Date.now()) _endPush('cancel');
+            if (_pushDelivery) {
+                await _openPushedChannel(_pushDelivery.channelId, _pushDelivery);
+                return;
+            }
             var initialChannel = assistantChannel || _resolveInitialChannelTarget(_channels);
             if (initialChannel) {
                 var linked = _takeUrlMessage();
                 await _selectChannel(initialChannel);
-                if (linked && String(linked.channelId) === String(initialChannel.id)) await _openSearchHit(linked);
+                // A tap while history loaded may already have opened another chat.
+                if (linked && _isOpenChannel(linked.channelId) && String(linked.channelId) === String(initialChannel.id)) {
+                    await _openSearchHit(linked);
+                }
             } else {
                 _renderDialogEmptyState(_getInitialDialogEmptyState(_channels));
             }
@@ -6881,6 +7025,26 @@
 
     // First visible letter of a channel name. Skips "#", spaces and emoji and
     // never splits a surrogate pair (charAt(1) used to draw "�" or nothing).
+    function _channelPhoto(url) {
+        return typeof url === 'string' && url.length <= 65536 && /^data:image\/(?:webp|jpeg);base64,[a-z0-9+/]+=*$/i.test(url)
+            ? '<img class="chat-channel-photo" alt="" src="' + url + '">' : '';
+    }
+
+    async function _prepareChannelPhoto(file) {
+        if (!/^image\/(jpeg|png|webp)$/.test(file.type) || !file.size || file.size > 5 * 1024 * 1024) throw new Error('file');
+        var bitmap = await createImageBitmap(file);
+        try {
+            var canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 128;
+            var side = Math.min(bitmap.width, bitmap.height);
+            canvas.getContext('2d').drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 128, 128);
+            var url = canvas.toDataURL('image/webp', 0.82);
+            if (!_channelPhoto(url)) url = canvas.toDataURL('image/jpeg', 0.84);
+            if (!_channelPhoto(url)) throw new Error('format');
+            return url;
+        } finally { bitmap.close(); }
+    }
+
     function _channelInitial(name) {
         var chars = Array.from(String(name || ''));
         for (var i = 0; i < chars.length; i++) {
@@ -6968,7 +7132,7 @@
         var dmUser = isDm && _chatUsers.find(user => String(user.id) === String(ch.dmOtherUserId));
         var icon = isDm
             ? renderPersonAvatar(dmUser?.avatarUrl, dmUser?.displayName || ch.name)
-            : _esc(_channelInitial(ch.name));
+            : _channelPhoto(ch.avatarUrl) || _esc(_channelInitial(ch.name));
         var preview = _channelPreviewText(ch);
         var unsentVoice = _voiceStaysIn(ch.id);
         var draft = _channelDraftHtml(ch, isActive);
@@ -6985,17 +7149,17 @@
 
         var html =
             '<div class="' + iconClass + ' ' + colorClass + '">' + icon + dmOnlineDot + '</div>' +
-            '<div class="chat-channel-info">' +
+            '<div class="chat-channel-info" role="button" tabindex="0">' +
                 '<div class="chat-channel-name-row">' +
-                    '<div class="chat-channel-name"' + (isDm ? ' title="' + _esc(ch.name) + '"' : '') + '>' + _channelNameHtml(ch) + '</div>' +
-                    (isDm && ch.dmOtherUserId ? '<span class="chat-peer-status" data-user-id="' + _esc(String(ch.dmOtherUserId)) + '">' + _esc(_chatUserStatusLabel(ch.dmOtherUserId)) + '</span>' : '') +
+                    '<div class="chat-channel-name"' + (isDm ? ' title="' + _esc(ch.name) + '"' : '') + '>' + _channelNameHtml(ch, true) + '</div>' +
                     (ch.muted ? '<span class="chat-channel-muted-icon" title="Сповіщення вимкнено" aria-label="Сповіщення вимкнено"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.9 17.9 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg></span>' : '') +
-                    (timeStr ? '<span class="chat-channel-time">' + timeStr + '</span>' : '') +
                 '</div>' +
+                (isDm && ch.dmOtherUserId ? '<span class="chat-peer-status" data-user-id="' + _esc(String(ch.dmOtherUserId)) + '">' + _esc(_chatUserStatusLabel(ch.dmOtherUserId)) + '</span>' : '') +
                 '<div class="chat-channel-preview-row">' +
                     (unsentVoice
                         ? '<div class="chat-channel-preview is-unsent-voice">Голосове не надіслано</div>'
                         : draft || '<div class="chat-channel-preview">' + _esc(_truncate(preview, 35)) + '</div>') +
+                    (timeStr ? '<span class="chat-channel-time">' + timeStr + '</span>' : '') +
                     (mentioned ? '<span class="chat-channel-mention" role="img" aria-label="Вас згадали" title="Вас згадали">@</span>' : '') +
                     (hasUnread ? '<div class="chat-channel-badge' + (ch.muted ? ' is-muted' : '') + '">' + ch.unreadCount + '</div>' : '') +
                 '</div>' +
@@ -7016,7 +7180,7 @@
 
         el.querySelector('.chat-channel-pin').addEventListener('click', function (e) {
             e.stopPropagation();
-            _toggleChannelPinned(ch);
+            _toggleChannelPinned(ch, e.currentTarget);
         });
         el.addEventListener('click', function () {
             _rememberPendingDialogOpen(ch.id);
@@ -7075,7 +7239,7 @@
         var isDm = Boolean(channel.isDm);
         if (header) header.setAttribute('data-chat-kind', isDm ? 'dm' : 'channel');
         if (nameEl) {
-            nameEl.innerHTML = _channelNameHtml(channel);
+            nameEl.innerHTML = (isDm ? '' : _channelPhoto(channel.avatarUrl)) + _channelNameHtml(channel);
             nameEl.title = channel.name || '';
         }
         _renderHeaderStatus(channel);
@@ -7132,8 +7296,10 @@
         _setHeaderDescText(label + (channel.description ? ' · ' + channel.description : ''), channel.description || '');
     }
 
-    async function _selectChannel(channel) {
+    async function _selectChannel(channel, delivery) {
         if (!channel) return;
+        if (_pushDelivery && _pushDelivery !== delivery) _endPush('cancel');
+        _pendingPushLookup = null;
         // Keep the unfinished draft, attachment, reply and edit of the chat we leave.
         _composerSaveCurrent();
         // Listed conversations stay on the live feed; only one that left the list leaves it.
@@ -7149,7 +7315,12 @@
         var openingToken = {};
         _openingToken = openingToken;
         _openedAs = openingToken;
-        var sameChat = _sameChat();
+        var sameOpening = _sameChat();
+        // Session replacement can race a pending history/read-boundary fetch.
+        function sameChat() {
+            return sameOpening() && (!delivery || (delivery === _pushDelivery &&
+                _pushReceiver?.generation === _pushGeneration()));
+        }
         _oldestSeq = 0; // nothing older to ask for until this history is on screen
         _loadingMore = false;
         _changesCursor = null;
@@ -7265,6 +7436,7 @@
                 if (!_pendingReadSeq) channel.unreadCount = 0;
                 _renderChannels();
             }
+            if (delivery && delivery === _pushDelivery && sameChat()) _endPush('opened');
             _checkMentionsSoon();
             _scheduleHistorySave();
             // Anything sent between the page load and now, plus the cursor for later catch-ups.
@@ -10152,6 +10324,7 @@
                 _onUserMuted(payload);
                 break;
             case 'user:status': {
+                if (_statusChangesDuringRefresh) _statusChangesDuringRefresh.add(String(payload.userId));
                 var statusUser = (_chatUsers || []).find(function (u) { return String(u.id) === String(payload.userId); });
                 if (statusUser) { statusUser.chatStatus = payload.status || null; statusUser.chatStatusEmoji = payload.emoji || null; statusUser.chatStatusUntil = payload.until || null; }
                 _paintUserStatus(payload.userId);
@@ -12163,32 +12336,154 @@
     // Subscribing lives in js/push-client.js and starts only from a user action
     // (the "Увімкнути" banner). Here we only open the conversation a tapped push
     // points to, and only when it is in this user's own channel list.
+    function _pushReceipt(type, delivery, initial) {
+        if (!_pushReceiver) return;
+        try {
+            navigator.serviceWorker.controller?.postMessage({
+                type: 'crm:chat-push-' + type, receiver: _pushReceiver.id, initial: initial === true,
+                consumed: _lastPushOrder, order: delivery?.order, channelId: delivery?.channelId
+            });
+        } catch (_) { /* The worker may have been replaced. */ }
+    }
+
+    function _pushGeneration() {
+        // Only observe the existing revision. Never create or change an auth session.
+        try { return localStorage.getItem('pzp_auth_session_generation') || ''; }
+        catch (_) { return ''; }
+    }
+
+    function _savePushReceiver() {
+        var current = _pushReceiver;
+        try {
+            sessionStorage.setItem(current.key, JSON.stringify({ id: current.id, consumed: _lastPushOrder }));
+        } catch (_) {
+            // Do not leave a reusable previous id if storage ran out of space.
+            try { sessionStorage.removeItem(current.key); } catch (_) {}
+        }
+    }
+
+    async function _registerPushReceiver(user) {
+        if (!navigator.serviceWorker?.controller || !_currentUserId) return;
+        // Only an opaque scope fingerprint, random receiver and consumed sequence
+        // survive a reload. No user, session revision or target is written here.
+        try {
+            var generation = _pushGeneration();
+            var scope = JSON.stringify([_currentUserId, user.companyId || user.company_id || null,
+                _chatBoundScope, generation]);
+            var bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(scope));
+            if (!_chatScopeReady || _chatBoundScope !== _chatScopeKey() || generation !== _pushGeneration()) return;
+            var key = 'crm:chat-push-window:' + Array.from(new Uint8Array(bytes),
+                function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+            var reload = generation && performance.getEntriesByType('navigation')[0]?.type === 'reload';
+            var prior = reload && JSON.parse(sessionStorage.getItem(key) || 'null');
+            var resume = prior && /^[0-9a-f-]{36}$/.test(prior.id) && Number.isSafeInteger(prior.consumed) && prior.consumed >= 0;
+            _lastPushOrder = resume ? prior.consumed : 0;
+            _pushReceiver = { key: key, id: resume ? prior.id : crypto.randomUUID(), generation: generation };
+            _savePushReceiver();
+            _pushReceipt('ready', null, true);
+        } catch (_) { /* Storage disabled: keep ordinary in-page delivery. */ }
+    }
+
+    function _supersedePush() {
+        // Commit the new identity synchronously, before navigating or doing I/O.
+        // This also fences a message not yet received, so no order is known.
+        _pendingPushLookup = null;
+        if (!_pushReceiver) return;
+        var previous = _pushDelivery;
+        _pushDelivery = null;
+        if (previous) _pushReceipt('cancel', previous);
+        _pushReceiver.rotatedAt = performance.timeOrigin + performance.now();
+        _pushReceiver.id = crypto.randomUUID();
+        _lastPushOrder = 0;
+        _savePushReceiver();
+        _pushReceipt('ready');
+    }
+
+    // A worker can stop before this document's ready message is persisted.
+    // Only prove a manual rotation completed before the querying worker started.
+    // No channel, user or session data crosses the private return port.
+    if (typeof navigator !== 'undefined') navigator.serviceWorker?.addEventListener?.('message', function (event) {
+        if (event.data?.type !== 'crm:verify-chat-window' || !event.ports?.[0] ||
+            !event.source || event.source !== navigator.serviceWorker.controller) return;
+        var port = event.ports[0];
+        var current = _pushReceiver;
+        var eligible = current && _chatScopeReady && !_chatContextEpoch && _chatBoundScope === _chatScopeKey() &&
+            current.generation === _pushGeneration() && Number.isFinite(current.rotatedAt) &&
+            Number.isFinite(event.data.started) && current.rotatedAt + 1 < event.data.started;
+        port.postMessage(eligible ? { receiver: current.id, consumed: _lastPushOrder } : null);
+        port.close();
+    });
+
+    function _endPush(type) {
+        if (!_pushDelivery) return;
+        if (_pushReceiver) _savePushReceiver();
+        _pushReceipt(type, _pushDelivery);
+        _pushDelivery = null;
+    }
+
+    function _forgetPushReceiver() {
+        _endPush('cancel');
+        if (!_pushReceiver) return;
+        _pushReceipt('leave');
+        try { sessionStorage.removeItem(_pushReceiver.key); } catch (_) {}
+        _pushReceiver = null;
+    }
+
     window.addEventListener('crm:push-open-chat', function (e) {
-        // Still loading: nothing to keep here, so let push-client.js load the page with the conversation.
+        if (_chatContextEpoch || (_pushReceiver && _pushReceiver.generation !== _pushGeneration())) {
+            e.preventDefault();
+            return;
+        }
+        var incoming = e.detail?.delivery;
+        if (incoming !== undefined) {
+            e.preventDefault();
+            if (!incoming || !_chatScopeReady || _chatBoundScope !== _chatScopeKey() ||
+                !_pushReceiver || incoming.receiver !== _pushReceiver.id ||
+                !Number.isSafeInteger(incoming.order) || incoming.order <= _lastPushOrder ||
+                !Number.isSafeInteger(incoming.expires) || incoming.expires <= Date.now() ||
+                incoming.expires > Date.now() + 15000 || !Number.isSafeInteger(e.detail.channelId) ||
+                e.detail.channelId <= 0) return;
+            _lastPushOrder = incoming.order;
+            _pushDelivery = { order: incoming.order, expires: incoming.expires, channelId: e.detail.channelId };
+            if (_channels?.length) _openPushedChannel(e.detail.channelId, _pushDelivery);
+            return;
+        }
+        // A legacy worker uses the initial URL while this list loads.
         if (!_channels || !_channels.length) return;
         e.preventDefault();
         var channelId = e.detail && e.detail.channelId;
         if (channelId) _openPushedChannel(channelId);
     });
 
-    async function _openPushedChannel(channelId) {
+    async function _openPushedChannel(channelId, delivery) {
         var channel = _findChannelById(_channels, channelId);
         if (!channel) {
-            // A conversation created while the app slept is not in the list yet.
+            // A later tap or a manual selection supersedes this lookup and its list snapshot.
+            var lookup = {};
+            _pendingPushLookup = lookup;
             try {
                 var fresh = await _api('GET', '/channels');
+                if (_pendingPushLookup !== lookup) return;
                 if (Array.isArray(fresh)) {
                     _channels = fresh;
                     _renderChannels();
                     _syncChannelSubscriptions();
                 }
             } catch (err) {
+                if (_pendingPushLookup !== lookup) return;
                 console.warn('[Chat] Channel list refresh after a push tap failed:', err);
             }
+            _pendingPushLookup = null;
             channel = _findChannelById(_channels, channelId);
         }
-        if (channel) _selectChannel(channel);
-        else if (typeof showNotification === 'function') showNotification('Цей діалог недоступний', 'error');
+        if (delivery && delivery !== _pushDelivery) return;
+        if (delivery && (delivery.expires <= Date.now() || _pushReceiver?.generation !== _pushGeneration())) {
+            _endPush('cancel');
+            return;
+        }
+        if (channel) return _selectChannel(channel, delivery);
+        if (delivery) _endPush('cancel');
+        if (typeof showNotification === 'function') showNotification('Цей діалог недоступний', 'error');
     }
 
     if (_messagesEl) {
@@ -12375,22 +12670,29 @@
     // ==========================================
     // Add roles to channel list
     var channelsList = document.getElementById('chatChannelsList');
-    if (channelsList) channelsList.setAttribute('role', 'listbox');
-
-    // Keyboard nav for channels (Up/Down arrows)
     if (channelsList) {
+        channelsList.setAttribute('role', 'group');
+        channelsList.setAttribute('aria-label', 'Розмови');
+        // The pin is a separate native button. Arrows skip rows hidden by search.
         channelsList.addEventListener('keydown', function (e) {
-            var items = channelsList.querySelectorAll('.chat-channel-item');
+            if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
             var focused = document.activeElement;
-            var idx = Array.prototype.indexOf.call(items, focused);
+            if (!focused || !focused.classList.contains('chat-channel-info')) return;
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter' && e.key !== ' ') return;
+            var items = Array.from(channelsList.querySelectorAll('.chat-channel-info')).filter(function (item) {
+                return item.getClientRects().length;
+            });
+            var idx = items.indexOf(focused);
             if (e.key === 'ArrowDown' && idx < items.length - 1) {
                 e.preventDefault();
                 items[idx + 1].focus();
             } else if (e.key === 'ArrowUp' && idx > 0) {
                 e.preventDefault();
                 items[idx - 1].focus();
-            } else if (e.key === 'Enter' && focused.classList.contains('chat-channel-item')) {
+            } else if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
                 focused.click();
+                if (_isPhoneLayout()) _focusOpener(_toggleBtn);
             }
         });
     }
@@ -12469,11 +12771,7 @@
                 {
                     name: 'chat-list',
                     isOpen: function () { return Boolean(_sidebar && _sidebar.classList.contains('open')); },
-                    close: function () {
-                        _sidebar.classList.remove('open');
-                        if (_overlay) _overlay.classList.remove('visible');
-                        _focusOpener(_toggleBtn);
-                    }
+                    close: _closeConversationList
                 },
                 {
                     name: 'mentions',

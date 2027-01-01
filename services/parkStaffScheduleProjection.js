@@ -109,6 +109,17 @@ function projectTypicalPlans(value) {
     )]));
 }
 
+// Boundary times may describe a day outside the requested range. Never introduce
+// a staff identity or forward arbitrary metadata through this field.
+function projectOvernightEnds(value, schedule) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    const known = new Set(Object.keys(schedule.typicalPlans || {}));
+    for (const row of schedule.data) known.add(String(row.staff_id));
+    return Object.fromEntries(Object.entries(value).filter(([id, end]) =>
+        known.has(id) && /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id))
+        && typeof end === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(end) && end !== '00:00'));
+}
+
 function projectShiftTemplates(value) {
     if (!value || typeof value !== 'object') return {};
     return Object.fromEntries(Object.entries(value)
@@ -329,6 +340,7 @@ function projectParkStaffSchedulePayload(routerId, routePath, payload, options =
                 row => pick(row, ['id', 'date', 'staff_id', 'role', 'partial']));
         }
         if (Object.hasOwn(payload, 'typicalPlans')) projected.typicalPlans = projectTypicalPlans(payload.typicalPlans);
+        if (Object.hasOwn(payload, 'overnightEnds')) projected.overnightEnds = projectOvernightEnds(payload.overnightEnds, projected);
         if (Object.hasOwn(payload, 'shiftTemplates')) projected.shiftTemplates = projectShiftTemplates(payload.shiftTemplates);
     }
     else if (path === '/attendance') {

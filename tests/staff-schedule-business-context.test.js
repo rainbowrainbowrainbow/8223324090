@@ -80,6 +80,7 @@ window.scheduleReads = {
     fetchStaff,
     fetchSchedule,
     fetchScheduleAttendance,
+    renderScheduleGroupDayCounts,
     fetchScheduleHistory,
     saveScheduleEntry,
     replaceScheduleEntry,
@@ -182,6 +183,47 @@ test('denied attendance remains unavailable and never supplies stale attendance'
     assert.equal(result.unavailable, true);
     assert.deepEqual(Object.keys(result.attendance), []);
     assert.equal(result.attendanceSummary, null);
+});
+
+test('department counts distinguish unavailable attendance, no arrival yet and a recorded arrival', async () => {
+    const today = dateRange[0];
+    const source = 'hr_time_records+staff_checkins';
+    const staff = [{ id: 1 }, { id: '1' }, { id: 2 }];
+    const row = { staff_id: 1, date: today };
+    let reply;
+    const { api } = loadSchedule(async () => reply);
+    api.state.schedule = { ['1_' + today]: { status: 'working' }, ['2_' + today]: { status: 'dayoff' } };
+    const header = (day = today) => api.renderScheduleGroupDayCounts('cafe', staff, [new Date(day + 'T12:00:00')], day);
+    async function read(body, status = 200) {
+        reply = response(status, body);
+        const result = await api.fetchScheduleAttendance(...dateRange);
+        assert.equal(result.success, true);
+        api.state.attendance = result.attendance;
+        api.state.attendanceUnavailable = result.unavailable;
+        return header();
+    }
+
+    const planned = await read({ success: true, source, data: [] });
+    assert.match(planned, />0\/1</);
+    assert.doesNotMatch(planned, /запізн|відсутн/i);
+    for (const field of ['clock_in', 'checkin_at']) {
+        assert.match(await read({ success: true, source, data: [{ ...row, [field]: today + 'T07:00:00Z' }] }), />1\/1</);
+    }
+    for (const html of [
+        await read({ success: false }, 403),
+        await read({ success: true, source: 'missing_attendance_tables', data: [] }),
+        await read({ success: true, data: [] }),
+        await read({ success: true, data: null }),
+        await read({ success: true, source, data: [{}] })
+    ]) {
+        assert.match(html, />\?\/1</);
+        assert.match(html, /aria-label="[^"]*невідомо/);
+        assert.doesNotMatch(html, /is-empty|is-full|is-partial/);
+    }
+    const future = api.renderScheduleGroupDayCounts('cafe', staff, [new Date(today + 'T12:00:00')], '2026-09-12');
+    assert.match(future, />1</);
+    assert.match(header(dateRange[1]), /aria-hidden="true"/);
+    assert.match(await read({ success: true, source, data: [] }), />0\/1</);
 });
 
 for (const name of ['fetchStaff', 'fetchSchedule']) {

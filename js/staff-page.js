@@ -65,6 +65,7 @@ const StaffState = {
     freelanceReserveSchedule: {},
     scheduleLoadedRange: null,
     scheduleRawEntries: [], // raw rows for health duplicate/overlap checks
+    scheduleBoundaryCarries: {}, // overnight labels only, outside the selected range
     shiftSubstitutionLabels: {},
     typicalPlans: {},    // { staffId: { professionKey, weekday?, weekend? } } — Г24 pale typical plan
     shiftTemplates: {},  // { professionKey: [{ id, name, start, end, weekdays }] } — Г13 «Кастомна зміна»
@@ -539,6 +540,9 @@ function normalizeSchedulePlanTime(value) {
 function normalizeSchedulePlanTimeInput(input) {
     const value = input?.value.trim() || '';
     if (!input?.hasAttribute('data-plan-time')) return normalizeSchedulePlanTime(value);
+    if (input.matches?.('[data-marker-start], [data-marker-end]') && /^\d{1,2}$/.test(value)) {
+        return normalizeSchedulePlanTime(value + ':00');
+    }
     const match = value.match(/^(\d{1,2}):?(\d{2})$/);
     return match ? normalizeSchedulePlanTime(match[1] + ':' + match[2]) : '';
 }
@@ -767,6 +771,7 @@ function scheduleOvernightCarry(staffId, date) {
     if (!parsed) return null;
     const previous = formatDateStr(shiftScheduleDate(parsed, -1));
     const entry = StaffState.schedule?.[`${staffId}_${previous}`];
+    if (!entry) return StaffState.scheduleBoundaryCarries?.[`${staffId}_${date}`] || null;
     if (!entry || !['working', 'remote'].includes(normalizeScheduleStatus(entry.status))) return null;
     const segment = scheduleEntrySegmentsForUi(entry, entry.profession_key)
         .filter(scheduleSegmentEndsNextDay)
@@ -848,7 +853,7 @@ function scheduleEntryTitle(emp, date, entry, shiftStart, shiftEnd, dayEntry = n
 function scheduleCellAriaLabel(emp, date, entry, status, shiftStart, shiftEnd, attendanceDetails = {}, healthIssues = [], substitutionLabels = [], overnightCarry = null, dayEntry = null, typicalHint = '') {
     const employeeName = String(emp.display_name || emp.name || '').trim() || 'Співробітник';
     const statusLabel = status === 'unset'
-        ? 'Не заповнено'
+        ? (typicalHint ? 'Типова зміна' : 'Не заповнено')
         : (STAFF_SCHEDULE_STATUS_LABELS[status] || status);
     const parts = [
         `Графік: ${employeeName}`,
@@ -2529,9 +2534,9 @@ function setScheduleRangeLoadState(state, options = {}) {
         if (title) title.textContent = 'Період не завантажено';
         if (message) message.textContent = `Не вдалося завантажити ${requestedLabel || 'вибраний період'}.${confirmedCopy}${errorCopy ? ` ${errorCopy}` : ''}`;
     } else if (normalizedState === 'empty') {
-        if (title) title.textContent = 'За цей період змін ще немає';
+        if (title) title.textContent = 'Графік завантажено';
         if (message) message.textContent = StaffState.canManageSchedule
-            ? 'Графік успішно завантажено. Клітинки можна заповнювати.' : '';
+            ? 'Заповніть лише порожні дні. Типові зміни з часом враховуються автоматично.' : '';
     } else {
         if (title) title.textContent = '';
         if (message) message.textContent = '';
@@ -2996,7 +3001,8 @@ async function fetchFreelanceReserve(options = {}) {
 async function fetchSchedule(from, to, options = {}) {
     const context = staffScheduleRequestContext();
     try {
-        const res = await staffApiFetch(`/api/staff/schedule?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&include_freelance_reserve=true`, {
+        const carryOption = options.includeOvernight ? '&include_overnight=true' : '';
+        const res = await staffApiFetch(`/api/staff/schedule?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&include_freelance_reserve=true${carryOption}`, {
             signal: options.signal
         });
         const parsed = await parseScheduleReadResponse(res, 'Не вдалося завантажити графік');
@@ -3007,6 +3013,12 @@ async function fetchSchedule(from, to, options = {}) {
         const schedule = {};
         const freelanceReserveSchedule = {};
         const scheduleRawEntries = [];
+        const scheduleBoundaryCarries = {};
+        for (const [id, end] of Object.entries(parsed.data.overnightEnds || {})) {
+            if (/^[1-9]\d*$/.test(id) && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(end) && end !== '00:00') {
+                scheduleBoundaryCarries[`${id}_${from}`] = { end, label: `з нічної до ${end}` };
+            }
+        }
         const entries = parsed.data.data || [];
         const reserveIds = new Set();
         if (StaffState.canManageSchedule && entries.some(entry => entry.hr_pool_status == null
@@ -3038,6 +3050,7 @@ async function fetchSchedule(from, to, options = {}) {
             schedule,
             freelanceReserveSchedule,
             scheduleRawEntries,
+            scheduleBoundaryCarries,
             shiftSubstitutionLabels,
             typicalPlans: parsed.data.typicalPlans && typeof parsed.data.typicalPlans === 'object' ? parsed.data.typicalPlans : {},
             shiftTemplates: parsed.data.shiftTemplates && typeof parsed.data.shiftTemplates === 'object' ? parsed.data.shiftTemplates : {},
@@ -3062,28 +3075,31 @@ async function fetchScheduleAttendance(from, to, options = {}) {
         const res = await staffApiFetch(`/api/staff/attendance?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, {
             signal: options.signal
         });
-        if (res.status === 403) {
-            return {
-                success: true,
-                attendance: {},
-                attendanceSummary: null,
-                unavailable: true
-            };
-        }
+        const unavailable = { success: true, attendance: {}, attendanceSummary: null, unavailable: true };
+        if (res.status === 403) return unavailable;
         const parsed = await parseScheduleReadResponse(res, 'Не вдалося завантажити attendance');
         if (!parsed.success) return parsed;
 
+        // Only the regular range response confirms that an empty list means no check-ins.
+        const { data: rows, source } = parsed.data;
+        if (!Array.isArray(rows) || source === 'missing_attendance_tables'
+            || (!rows.length && source !== 'hr_time_records+staff_checkins')) return unavailable;
+
         const attendance = {};
-        for (const row of (parsed.data.data || [])) {
-            const date = String(row.date || '').slice(0, 10);
-            if (!row.staff_id || !date) continue;
+        let incomplete = false;
+        for (const row of rows) {
+            const date = String(row?.date || '').slice(0, 10);
+            if (!normalizeScheduleStaffId(row?.staff_id) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+                incomplete = true;
+                continue;
+            }
             attendance[`${row.staff_id}_${date}`] = { ...row, date };
         }
         return {
             success: true,
             attendance,
             attendanceSummary: parsed.data.summary || null,
-            unavailable: false
+            unavailable: incomplete
         };
     } catch (err) {
         if (isScheduleAbortError(err)) return { success: false, aborted: true };
@@ -4183,13 +4199,18 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
     const avatarColor = emp.color || (isFreelance ? '#94A3B8' : '#6366F1');
     const focusClass = Number(StaffState.focusedStaffId) === Number(emp.id) ? 'is-schedule-focus' : '';
     const departmentKey = normalizeScheduleDisplayGroupKey(options.department || '');
-    const scheduleProfessionKey = scheduleProfessionKeyForDepartment(emp, departmentKey);
+    const rowProfessionKey = scheduleProfessionKeyForDepartment(emp, departmentKey);
+    // The HR primary assignment can be second on the card. Keep the existing
+    // row, explicit shifts, and days without an active plan on their own roles.
+    const assigned = StaffState.typicalPlans?.[emp.id]?.professionKey;
+    const typicalProfession = assigned && scheduleSubGroupProfessionCandidates(emp, departmentKey).includes(assigned)
+        ? assigned : rowProfessionKey;
     const splitDepartmentKey = departmentKey && staffScheduleDepartmentKeys(emp).length > 1 ? departmentKey : '';
     const departmentAttributes = departmentKey
         ? ` data-schedule-department="${escapeHtml(departmentKey)}"`
         : '';
-    const professionAttributes = scheduleProfessionKey
-        ? ` data-schedule-profession="${escapeHtml(scheduleProfessionKey)}"`
+    const professionAttributes = rowProfessionKey
+        ? ` data-schedule-profession="${escapeHtml(rowProfessionKey)}"`
         : '';
     const subGroup = options.subGroup || null;
     const subGroupIdentity = scheduleSubGroupIdentity(subGroup || {});
@@ -4236,12 +4257,13 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         const overnightCarry = scheduleOvernightCarry(emp.id, ds);
         let primaryContent = '';
         let typicalHint = '';
+        let cellProfessionAttributes = professionAttributes;
         const metaContent = [];
         if ((status === 'working' || status === 'remote') && (shiftStart && shiftEnd || entry?.segments?.length)) {
             primaryContent = renderScheduleCellSegments(
                 entry,
                 entry?.profession_key || emp.role_type,
-                scheduleProfessionKey,
+                rowProfessionKey,
                 isScheduleCompactMonth(dates.length),
                 ds,
                 dayEntry
@@ -4254,9 +4276,11 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         } else if (status === 'working') {
             primaryContent = `<span class="sch-label"><span class="sch-icon">${icon}</span> Роб.</span>`;
         } else if (status === 'unset') {
+            const scheduleProfessionKey = typicalProfession;
             const typicalPlan = overnightCarry || busyElsewhere ? null : scheduleTypicalPlanForCell(emp.id, ds, scheduleProfessionKey);
             if (typicalPlan) {
-                typicalHint = `Типовий план, ще не підтверджено · ${typicalPlan.startTime}–${typicalPlan.endTime}`;
+                cellProfessionAttributes = ' data-schedule-profession="' + escapeHtml(scheduleProfessionKey) + '"';
+                typicalHint = `Враховано для готовності графіка · ${typicalPlan.startTime}–${typicalPlan.endTime}`;
             }
             primaryContent = overnightCarry ? '' : typicalPlan
                 ? `<span class="sch-label sch-typical-plan" title="${escapeHtml(typicalHint)}"><span class="sch-time">${escapeHtml(scheduleShortTimeRange(typicalPlan.startTime, typicalPlan.endTime))}</span> <span class="sch-typical-tag">типова</span></span>`
@@ -4292,7 +4316,7 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         html += `<td class="schedule-day-cell status-${status} ${dayClasses} ${cellHealthClass}">
             <div class="sch-cell status-${status} ${loadClass} ${dayClasses} ${cellHealthClass}"
                  role="button" tabindex="0" aria-label="${escapeHtml(cellAriaLabel)}"
-                 data-staff="${emp.id}" data-date="${ds}"${departmentAttributes}${professionAttributes}
+                 data-staff="${emp.id}" data-date="${ds}"${departmentAttributes}${cellProfessionAttributes}
                  data-shift-load="${loadMeta.bucket || ''}" data-shift-ratio="${loadMeta.label || ''}"
                  data-schedule-id="${entry?.id || ''}" data-hr-shift="${entry?.hr_shift_id || ''}"
                  title="${escapeHtml(cellTitle)}">
@@ -4542,17 +4566,17 @@ function scheduleDayFillCells(dates = [], today = todayStr(), className = 'sched
     }).join('');
 }
 
-// Per-day header of a group: «3/4» on shift out of planned (today and past), «4» planned for future days.
+// Per-day header of a group: «3/4» recorded arrivals out of planned (today and past), «4» planned for future days.
 function scheduleGroupDayCount(deptStaff = [], date, today = todayStr(), department = '') {
     let planned = 0;
-    let present = 0;
+    let present = StaffState.attendanceUnavailable ? null : 0;
     for (const staff of uniqueScheduleStaffById(deptStaff)) {
         // Г16: a person in two departments counts only where that day's blocks are.
         const splitDepartment = department && staffScheduleDepartmentKeys(staff).length > 1 ? department : '';
         const entry = scheduleEntryForDepartmentRow(StaffState.schedule[`${staff.id}_${date}`], staff, splitDepartment);
         if (!scheduleAttendanceIsWork(entry)) continue;
         planned += 1;
-        if (date > today) continue;
+        if (date > today || present === null) continue;
         const record = scheduleAttendanceRecord(staff.id, date);
         if (record?.clock_in || record?.checkin_at) present += 1;
     }
@@ -4568,11 +4592,16 @@ function renderScheduleGroupDayCounts(department, deptStaff = [], dates = [], to
         const { planned, present, future } = scheduleGroupDayCount(deptStaff, date, today, department);
         const classes = `schedule-group-fill-cell schedule-group-day-cell ${isToday ? 'today-col' : ''} ${isWeekend ? 'is-weekend' : ''}`;
         if (!planned) return `<td class="${classes}" aria-hidden="true"></td>`;
-        const text = future ? String(planned) : `${present}/${planned}`;
-        const title = future
-            ? `${label}, ${date}: ${planned} у плані`
-            : `${label}, ${date}: ${present} з ${planned} на зміні`;
-        const tone = future ? 'is-future' : (present >= planned ? 'is-full' : (present ? 'is-partial' : 'is-empty'));
+        const text = future ? String(planned) : `${present ?? '?'}/${planned}`;
+        let title = `${label}, ${date}: ${planned} у плані`;
+        let tone = 'is-future';
+        if (!future && present === null) {
+            title += ', скільки вийшло — невідомо';
+            tone = 'is-unknown';
+        } else if (!future) {
+            title = `${label}, ${date}: відмітили прихід — ${present} з ${planned}`;
+            tone = present >= planned ? 'is-full' : (present ? 'is-partial' : 'is-empty');
+        }
         return `<td class="${classes}"><span class="schedule-group-day-count ${tone}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${escapeHtml(text)}</span></td>`;
     }).join('');
 }
@@ -5046,9 +5075,12 @@ async function chooseFreelanceStaff(button, fixed = null) {
     freelancePayMode.onchange = updatePayMode;
     updatePayMode();
     const pinned = fixed && { staff: fixed.staff, professionKey: fixed.professionKey, isReserve: Boolean(fixed.reserve) };
+    const shownTypical = pinned && !pinned.isReserve && !original && mode.value === 'regular'
+        && !StaffState.schedule[`${pinned.staff.id}_${fixedDate}`] && !scheduleOvernightCarry(pinned.staff.id, fixedDate)
+        && scheduleTypicalPlanForCell(pinned.staff.id, fixedDate, pinned.professionKey);
     document.getElementById('scheduleFreelanceStaffTitle').textContent = mode.value === 'freelance'
         ? (original ? 'Редагувати фріланс' : 'Додати фріланс')
-        : (original ? 'Редагувати зміну' : 'Додати зміну');
+        : (original || shownTypical ? 'Редагувати зміну' : 'Додати зміну');
     const disclosure = !fixed && mode.value === 'freelance';
     const toggle = form.querySelector('[data-candidate-toggle]');
     const listGroup = results.closest('.form-group');
@@ -5230,7 +5262,9 @@ async function chooseFreelanceStaff(button, fixed = null) {
         form.querySelector('[data-shift-role]').hidden = availableRoles.length < 2;
         renderScheduleRolePills(form.querySelector('[data-shift-role-pills]'), profession);
         const segments = candidate ? scheduleEntrySegmentsForUi(currentEntry(candidate), candidate.professionKey) : [];
-        existing.textContent = candidate ? (segments.length ? 'У графіку: ' + scheduleDaySegmentsSummary(segments) : 'На цей день виходів ще немає.') : '';
+        existing.textContent = shownTypical
+            ? `Типова зміна ${shownTypical.startTime}–${shownTypical.endTime} вже врахована. Повторно зберігати її не потрібно.`
+            : candidate ? (segments.length ? 'У графіку: ' + scheduleDaySegmentsSummary(segments) : 'На цей день виходів ще немає.') : '';
         selectionReady = Boolean(candidate);
         // Г13: the header «Додати зміну» fills in the person's typical shift once they are picked.
         if (!pinned && candidate && !candidate.isReserve && !original && !hoursEdited && mode.value === 'regular') {
@@ -6204,7 +6238,7 @@ const SCHEDULE_LEGEND_ITEMS = [
     { sample: '<span class="sch-attendance tone-ok">Закрито 10:02–19:01</span>', text: 'Зміну завершено: прихід і вихід' },
     { sample: '<span class="sch-attendance tone-off">Поважна причина</span>', text: 'Відсутність з поважної причини (відмітка за день)' },
     { sample: '<span class="sch-label">○ Вихідний</span>', text: 'Вихідний за графіком — це не відсутність' },
-    { sample: '<span class="schedule-group-day-count is-partial">3/4</span>', text: 'У заголовку відділу: на зміні / у плані (майбутні дні — лише план)' },
+    { sample: '<span class="schedule-group-day-count is-partial">3/4</span>', text: 'Вийшли / у плані. «?/4» — невідомо, скільки з чотирьох вийшло. На майбутні дні показано лише план.' },
     { sample: '<span class="schedule-legend-today">сьогодні</span>', text: 'Колонка сьогоднішнього дня обведена' },
     { sample: '<span class="schedule-legend-weekend">сб, нд</span>', text: 'Субота і неділя мають теплий фон' }
 ];
@@ -6480,7 +6514,7 @@ function renderSchedule() {
         const deptKey = escapeHtml(dept);
         const showFreelanceAdd = StaffState.workModeFilter !== 'regular' && StaffState.canManageSchedule;
 
-        // Department header: one line, per-day «на зміні / у плані» in the day columns.
+        // Department header: one line, per-day «вийшли / у плані» in the day columns.
         bodyHtml += `<tr class="dept-row ${groupStateClass}" data-dept="${escapeHtml(dept)}"><td class="schedule-category-sticky-cell schedule-group-sticky-cell">
             <span class="schedule-group-head">
             <button type="button" class="schedule-group-toggle" data-schedule-group-toggle="${escapeHtml(dept)}" aria-expanded="${groupExpanded ? 'true' : 'false'}" aria-label="${escapeHtml(groupToggleLabel)}" title="${escapeHtml(deptLabel)}">
@@ -10236,7 +10270,7 @@ async function goToScheduleRange(startValue, endValue, mode = 'custom', options 
     const requestOptions = controller ? { signal: controller.signal } : {};
     try {
         const [scheduleResult, attendanceResult, wishes] = await Promise.all([
-            fetchSchedule(target.from, target.to, requestOptions),
+            fetchSchedule(target.from, target.to, { ...requestOptions, includeOvernight: true }),
             fetchScheduleAttendance(target.from, target.to, requestOptions),
             StaffState.canManageSchedule ? window.ScheduleWishes?.load(target.from, target.to, staffApiFetch, requestOptions) : null
         ]);
@@ -10264,6 +10298,7 @@ async function goToScheduleRange(startValue, endValue, mode = 'custom', options 
         StaffState.schedule = scheduleResult.schedule;
         StaffState.freelanceReserveSchedule = scheduleResult.freelanceReserveSchedule;
         StaffState.scheduleRawEntries = scheduleResult.scheduleRawEntries;
+        StaffState.scheduleBoundaryCarries = scheduleResult.scheduleBoundaryCarries || {};
         StaffState.shiftSubstitutionLabels = scheduleResult.shiftSubstitutionLabels;
         StaffState.typicalPlans = scheduleResult.typicalPlans || {};
         StaffState.shiftTemplates = scheduleResult.shiftTemplates || {};
@@ -10909,6 +10944,15 @@ function bindScheduleMarkerBar() {
     const wrapper = document.getElementById('scheduleWrapper');
     if (!bar || !wrapper || bar.dataset.bound === 'true') return;
     bar.dataset.bound = 'true';
+    bar.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || !event.target.matches('[data-marker-start], [data-marker-end]')) return;
+        event.preventDefault();
+        const time = normalizeSchedulePlanTimeInput(event.target);
+        if (!time) return;
+        event.target.value = time;
+        if (event.target.matches('[data-marker-start]')) bar.querySelector('[data-marker-end]').focus();
+        else event.target.blur();
+    });
     bar.addEventListener('change', event => {
         const radio = event.target.closest('input[name="scheduleMarker"]');
         if (radio) setScheduleMarker(radio.value);
@@ -10988,6 +11032,7 @@ function renderScheduleBrushStrip(strip) {
         const chips = document.createElement('div');
         chips.className = 'schedule-brush-chips';
         chips.append(scheduleBrushChip('typical', 'Типова', 'з HR-картки', 'is-typical'));
+        chips.append(scheduleBrushChip('custom', 'Свій час', 'ГГ:ХХ'));
         for (const key of professions) {
             const group = document.createElement('span');
             group.className = 'schedule-brush-group';
@@ -12446,7 +12491,7 @@ function clearStaffScheduleAccessState() {
     closeLinkModal();
     Object.assign(StaffState, {
         staff: [], professions: [], departments: {}, displayGroups: [], scheduleCategoryContract: null,
-        schedule: {}, freelanceReserveSchedule: {}, scheduleRawEntries: [], shiftSubstitutionLabels: {}, typicalPlans: {}, shiftTemplates: {}, wishes: null, scheduleLoadedRange: null, attendance: {}, attendanceSummary: null,
+        schedule: {}, freelanceReserveSchedule: {}, scheduleRawEntries: [], scheduleBoundaryCarries: {}, shiftSubstitutionLabels: {}, typicalPlans: {}, shiftTemplates: {}, wishes: null, scheduleLoadedRange: null, attendance: {}, attendanceSummary: null,
         attendanceUnavailable: true, scheduleHistory: {}, shiftPreferences: {},
         linkData: [], linkStats: null, allUsers: [],
         rangePending: null, rangeRetry: null, self: null, initialSelfScrollPending: false

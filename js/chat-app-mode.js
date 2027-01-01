@@ -89,10 +89,12 @@
         dishwasher: STAFF_TABS,
         maintenance: STAFF_TABS
     };
-    // More tabs than this scroll sideways; a set longer than that many scrolls keeps its tail under "Ще".
-    const TABS_WITHOUT_SCROLL = 5;
-    const TABS_BEFORE_MORE = 4;
-    const TABS_MAX_IN_ROW = 10;
+    // The phone dock may share its width with CRM. Allow five compact slots on a phone,
+    // then budget room for longer section names as the row grows.
+    function tabSlots(width) {
+        if (!width) return 5; // Hidden until the app finishes signing in.
+        return Math.max(2, Math.min(5, Math.floor(width / 72)), Math.floor(width / 86));
+    }
 
     /** Tab keys of a role in their order; an unknown role gets the two sections everybody has. */
     function tabsForRole(role) {
@@ -221,8 +223,10 @@
         tabs.setAttribute('aria-label', 'Genix Чат');
         const row = document.createElement('div');
         row.className = 'chat-app-tabs-row';
-        row.addEventListener('scroll', syncFades, { passive: true });
         tabs.appendChild(row);
+        if (typeof global.ResizeObserver === 'function') {
+            new global.ResizeObserver(resizeTabs).observe(row);
+        }
         return tabs;
     }
 
@@ -262,18 +266,63 @@
         return keys;
     }
 
+    let currentKeys = [];
     let drawnTabs = '';
     let closeMore = () => {};
+
+    // More opens above the dock or below the header. Keep its entire scrollport visible.
+    function fitMore(tabs) {
+        const panel = tabs.querySelector('.chat-app-more:not([hidden])');
+        if (!panel) return;
+        const bar = tabs.getBoundingClientRect();
+        const above = panel.getBoundingClientRect().top < bar.top;
+        const room = above ? bar.top : global.innerHeight - bar.bottom;
+        panel.style.setProperty('--chat-more-room', Math.max(0, Math.floor(room)) + 'px');
+        // A height-only resize keeps the same links, so the browser will not refocus them.
+        const item = document.activeElement;
+        if (panel.contains(item)) {
+            const bottom = item.offsetTop + item.offsetHeight;
+            if (item.offsetTop < panel.scrollTop) panel.scrollTop = item.offsetTop;
+            else if (bottom > panel.scrollTop + panel.clientHeight) panel.scrollTop = bottom - panel.clientHeight;
+        }
+    }
+
+    function resizeTabs() {
+        const tabs = document.getElementById('chatAppTabs');
+        if (!tabs) return;
+        if (drawTabs(tabs, currentKeys)) markCurrent(tabs);
+        fitMore(tabs);
+    }
+
     function drawTabs(tabs, keys) {
         const row = tabs.firstElementChild;
-        const withMore = keys.length > TABS_MAX_IN_ROW;
-        const inRow = withMore ? keys.slice(0, TABS_BEFORE_MORE) : keys;
+        const slots = tabSlots(row.clientWidth);
+        const count = keys.length <= slots ? keys.length : slots - 1;
+        const signature = count + ':' + keys.join(' ');
+        if (signature === drawnTabs) return false;
+        drawnTabs = signature;
+
+        const focused = tabs.contains(document.activeElement) ? document.activeElement : null;
+        const oldPanel = tabs.querySelector('.chat-app-more');
+        const wasOpen = oldPanel && !oldPanel.hidden;
+        const focusKey = focused?.dataset.tab;
+        const firstExtra = oldPanel?.firstElementChild?.dataset.tab;
         closeMore();
         closeMore = () => {};
-        tabs.querySelector('.chat-app-more')?.remove();
-        row.replaceChildren(...inRow.map(createTab));
-        row.classList.toggle('is-scrolling', inRow.length > TABS_WITHOUT_SCROLL);
-        if (withMore) addMore(tabs, row, keys.slice(TABS_BEFORE_MORE));
+        oldPanel?.remove();
+        row.replaceChildren(...keys.slice(0, count).map(createTab));
+        const openMore = count < keys.length ? addMore(tabs, row, keys.slice(count)) : null;
+
+        // Follow a focused link across the fold. If the trigger disappears, focus the
+        // first link it used to reveal. Never take focus from the conversation.
+        const link = focusKey && tabs.querySelector('[data-tab="' + focusKey + '"]');
+        if (link ? !row.contains(link) : wasOpen) openMore?.();
+        if (focused) {
+            const target = link || row.querySelector('button')
+                || row.querySelector('[data-tab="' + firstExtra + '"]') || row.firstElementChild;
+            target?.focus();
+        }
+        return true;
     }
 
     function addMore(tabs, row, keys) {
@@ -301,14 +350,16 @@
             document.removeEventListener('click', outside);
             document.removeEventListener('keydown', escape);
         };
-        button.addEventListener('click', () => {
-            if (!panel.hidden) return closeMore();
+        const openMore = () => {
             show(true);
+            fitMore(tabs);
             document.addEventListener('click', outside);
             document.addEventListener('keydown', escape);
-        });
+        };
+        button.addEventListener('click', () => panel.hidden ? openMore() : closeMore());
         row.appendChild(button);
         tabs.appendChild(panel);
+        return openMore;
     }
 
     /** "Мій день" and "Зарплата" are sections of one page, so the address needs its tab too. */
@@ -319,13 +370,6 @@
         return !wanted || wanted === (new URLSearchParams(global.location.search).get('tab') || 'myday');
     }
 
-    function syncFades() {
-        const row = document.querySelector('.chat-app-tabs-row');
-        if (!row) return;
-        row.classList.toggle('has-left', row.scrollLeft > 4);
-        row.classList.toggle('has-right', row.scrollWidth - row.clientWidth - row.scrollLeft > 4);
-    }
-
     function markCurrent(tabs) {
         for (const link of document.querySelectorAll('#chatAppTabs a, .chat-app-profile')) {
             if (isCurrent(link)) link.setAttribute('aria-current', 'page');
@@ -333,9 +377,6 @@
         }
         const row = tabs.firstElementChild;
         row.querySelector('button')?.classList.toggle('has-current', Boolean(tabs.querySelector('.chat-app-more [aria-current]')));
-        const active = row.querySelector('[aria-current]');
-        if (active) row.scrollLeft = active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2;
-        syncFades();
     }
 
     function syncProfile() {
@@ -359,11 +400,8 @@
     function syncTabs() {
         const tabs = document.getElementById('chatAppTabs');
         if (!tabs) return;
-        const keys = wantedTabs();
-        if (drawnTabs !== keys.join(' ')) {
-            drawnTabs = keys.join(' ');
-            drawTabs(tabs, keys);
-        }
+        currentKeys = wantedTabs();
+        drawTabs(tabs, currentKeys);
         markCurrent(tabs);
         syncProfile();
     }
@@ -389,6 +427,7 @@
     function setMenuEnabled(enabled) {
         if (enabled === menuEnabled) return;
         menuEnabled = enabled;
+        if (typeof Sidebar !== 'undefined') Sidebar.setProfileMenuActive?.(enabled);
         document.documentElement.classList.toggle('chat-with-menu', enabled);
         if (enabled) {
             for (const { node, anchor } of saved.values()) anchor.after(node);
@@ -417,7 +456,7 @@
         'crmBusinessContextChanged', 'crmBusinessProfileChanged', 'popstate']) {
         global.addEventListener(event, syncTabs);
     }
-    global.addEventListener('resize', syncFades);
+    global.addEventListener('resize', resizeTabs);
     global.addEventListener('crm:auth-cleared', () => forget('sessionStorage', TABS_KEY));
 
     // ---------- CRM mode: the person's choice behind the "CRM" button ----------

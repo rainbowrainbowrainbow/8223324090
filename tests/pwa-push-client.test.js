@@ -10,7 +10,26 @@ const ROOT = path.join(__dirname, '..');
 const pushClient = require('../js/push-client.js');
 const installHint = require('../js/install-hint.js');
 
-function loadServiceWorker({ clients = [] } = {}) {
+function loadServiceWorker({ clients = [], failWrite = false } = {}) {
+    // Worker startup reads and reserves the click in the existing window cache.
+    const stores = new Map();
+    const caches = {
+        async open(name) {
+            if (!stores.has(name)) stores.set(name, new Map());
+            const store = stores.get(name);
+            return {
+                match: async key => store.get(key)?.clone(),
+                put: async (key, response) => {
+                    if (failWrite) throw new Error('Cache write unavailable');
+                    store.set(key, response.clone());
+                },
+                delete: async key => store.delete(key)
+            };
+        },
+        keys: async () => [...stores.keys()],
+        match: async () => null,
+        delete: async name => stores.delete(name)
+    };
     const listeners = {};
     const shown = [];
     const opened = [];
@@ -22,7 +41,8 @@ function loadServiceWorker({ clients = [] } = {}) {
         setTimeout,
         clearTimeout,
         Promise,
-        caches: { open: async () => ({}), keys: async () => [], match: async () => null, delete: async () => true },
+        Response,
+        caches,
         indexedDB: { deleteDatabase: () => ({}) },
         fetch: async () => ({ ok: true }),
         self: {
@@ -134,6 +154,20 @@ describe('service worker push', () => {
             notification: { close() {}, data: { kind: 'chat', channelId: 3 } }
         });
         assert.deepEqual(opened, ['/chat.html?channelId=3']);
+    });
+
+    it('does not deliver an unbound tap when the browser rejects the reservation', async () => {
+        const messages = [];
+        const clients = [{
+            id: 'tab', url: 'https://crm.test/chat.html',
+            postMessage: message => messages.push(message), focus: async () => {}
+        }];
+        const { listeners, opened } = loadServiceWorker({ clients, failWrite: true });
+        await fire(listeners.notificationclick, {
+            notification: { close() {}, data: { kind: 'chat', channelId: 3 } }
+        });
+        assert.deepEqual(messages, []);
+        assert.deepEqual(opened, []);
     });
 
     it('hands the tap to an open chat page instead of reloading it', async () => {

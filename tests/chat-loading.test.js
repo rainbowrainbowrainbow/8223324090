@@ -392,3 +392,35 @@ test('templates that did not load are asked for again on the next slash', async 
     assert.equal(asked, 3);
     assert.match(chat.doc.querySelector('.chat-slash-popup').textContent, /адреса/);
 });
+
+test('a late list from the first push cannot reopen the chat after the second tap', async () => {
+    const chat = loadChat();
+    await chat.ready;
+    const a = channel(7);
+    const b = channel(8, { unreadCount: 1 });
+    chat.route('GET', /\/guardian\/mutes\/active$/, []);
+    await chat.open(a, [message(701, 1)]);
+    chat.serve(b, [message(801, 1, { channelId: 8 })]);
+    // The foreground refresh omitted the still visible chat. Its tap must look it up.
+    chat.receive.setChannels([b]);
+    const gate = hold();
+    chat.route('GET', /\/channels$/, async () => {
+        await gate.promise;
+        return jsonResponse(200, [a, channel(8, { unreadCount: 1 })]);
+    });
+    const tap = channelId => chat.window.dispatchEvent(new chat.window.CustomEvent('crm:push-open-chat', {
+        cancelable: true, detail: { channelId }
+    }));
+    tap(7);
+    await chat.flush();
+    assert.equal(chat.sent('GET', /\/channels$/).length, 1);
+    tap(8);
+    await chat.flush();
+    assert.deepEqual(ids(chat), ['801']);
+    gate.release();
+    await chat.flush();
+    assert.deepEqual(ids(chat), ['801']);
+    assert.equal(new URL(chat.window.location.href).searchParams.get('channelId'), '8');
+    assert.equal(chat.receive.channels().find(ch => ch.id === 8).unreadCount, 0);
+    assert.equal(chat.sent('GET', /\/channels\/7\/messages$/).length, 1);
+});

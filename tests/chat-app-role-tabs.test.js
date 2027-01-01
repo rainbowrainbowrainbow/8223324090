@@ -86,12 +86,77 @@ test('a page switched off for the business has no tab, also when it is outside t
     assert.equal(asked.find((item) => item.href === '/game').access, 'all', 'the menu item itself is asked about');
 });
 
-test('tabs scroll when there are more than five, and only the creator has "Ще"', async (t) => {
-    const row = async (role) => (await openApp(t, { role })).document.querySelector('.chat-app-tabs-row');
-    assert.equal((await row('animator')).classList.contains('is-scrolling'), false);
-    assert.equal((await row('manager')).classList.contains('is-scrolling'), true);
-    assert.equal((await row('manager')).children.length, 8);
+function resize(window, width) {
+    const row = window.document.querySelector('.chat-app-tabs-row');
+    Object.defineProperty(row, 'clientWidth', { configurable: true, value: width });
+    window.dispatchEvent(new window.Event('resize'));
+}
+
+test('only the permitted tabs are split at the available width, in role order', async (t) => {
+    for (const n of [4, 10, 11, 26]) {
+        const keys = n === 4 ? tabsForRole('waiter') : tabsForRole('creator').slice(0, n);
+        const window = await openApp(t, { role: 'creator', allowed: page => keys.some(key => pathOf(key) === page) });
+        for (const [width, slots] of [[390, 5], [820, 9], [1392, 16], [2000, 23], [195, 2], [390, 5]]) {
+            resize(window, width);
+            assert.deepEqual(tabs(window), n > slots
+                ? [...keys.slice(0, slots - 1).map(key => TABS[key][0]), 'Ще']
+                : keys.map(key => TABS[key][0]));
+            const links = window.document.querySelectorAll('#chatAppTabs a');
+            assert.deepEqual([...links].map(link => link.dataset.tab), keys);
+            assert.equal(Boolean(window.document.getElementById('chatAppMore')), n > slots);
+        }
+    }
+});
+
+test('the active route and keyboard focus follow a tab into and out of More', async (t) => {
+    const window = await openApp(t, { role: 'manager', url: '/profile?tab=salary&source=chat-app' });
+    const { document } = window;
+    resize(window, 820);
+    const salary = document.querySelector('[data-tab="salary"]');
+    salary.focus();
+    resize(window, 819);
+    assert.equal(document.activeElement, salary, 'no rebuild for an unchanged split');
+    resize(window, 321);
+    assert.equal(document.activeElement.dataset.tab, 'salary');
+    assert.equal(document.querySelector('#chatAppMore').hidden, false);
+    assert.ok(document.querySelector('.chat-app-tabs-row button.has-current'));
+    assert.deepEqual(current(window), ['Зарплата']);
+    resize(window, 820);
+    assert.equal(document.activeElement.dataset.tab, 'salary');
+    assert.deepEqual(current(window), ['Зарплата']);
+    assert.equal(document.getElementById('chatAppMore'), null);
+    resize(window, 390);
+    document.querySelector('.chat-app-tabs-row button').focus();
+    resize(window, 820);
+    assert.equal(document.activeElement.dataset.tab, 'omni');
+    document.getElementById('logoutBtn').focus();
+    resize(window, 390);
+    assert.equal(document.activeElement.id, 'logoutBtn');
+});
+
+test('More stays inside the viewport when height changes or the dock opens', async (t) => {
     const window = await openApp(t, { role: 'creator' });
+    const tabs = window.document.getElementById('chatAppTabs');
+    resize(window, 422);
+    const panel = tabs.querySelector('#chatAppMore');
+    window.innerHeight = 195;
+    tabs.getBoundingClientRect = () => ({ top: 48, bottom: 105 });
+    panel.getBoundingClientRect = () => ({ top: 105 });
+    tabs.querySelector('button').click();
+    const room = () => panel.style.getPropertyValue('--chat-more-room');
+    assert.equal(room(), '90px');
+    window.innerHeight = 220;
+    resize(window, 422);
+    assert.equal(room(), '115px');
+    tabs.getBoundingClientRect = () => ({ top: 163, bottom: 220 });
+    panel.getBoundingClientRect = () => ({ top: 31 });
+    resize(window, 422);
+    assert.equal(room(), '163px');
+});
+
+test('More closes on Escape or an outside click', async (t) => {
+    const window = await openApp(t, { role: 'creator' });
+    resize(window, 390);
     const { document } = window;
     assert.deepEqual(tabs(window), ['Чати', 'Мій день', 'Таймлайн', 'Графік', 'Ще']);
     const more = document.getElementById('chatAppMore');
@@ -140,4 +205,31 @@ test('a page without the CRM menu gets the bar in its own header', async (t) => 
 
 test('every role that may open the chats has its own set', () => {
     assert.deepEqual(PAGE_ACCESS['/chat'].filter((role) => !Object.hasOwn(ROLE_TABS, role)), []);
+});
+
+test('CRM profile menu returns the same bound sign-out button to the chat header', async (t) => {
+    const window = await openApp(t, { header: `<aside id="sidebarNav" class="sidebar-nav">
+        <button id="sidebarIdentityCard"><span id="sidebarIdentityAvatar"></span><span id="sidebarIdentityName"></span><span id="sidebarIdentityRole"></span></button></aside>
+        <header class="header"><div class="header-content"><button id="sidebarToggle"></button>
+        <div class="user-panel"><button type="button" id="logoutBtn" class="btn-logout"><span>Вийти</span></button>
+        <i id="tail"></i></div></div></header>` });
+    const { document, CrmChatApp } = window;
+    const button = document.getElementById('logoutBtn');
+    const label = button.firstElementChild;
+    let clicks = 0;
+    button.addEventListener('click', () => clicks++);
+    window.eval(read('js/components/sidebar.js') + '\nwindow.Sidebar = Sidebar;');
+    for (let i = 0; i < 2; i++) {
+        CrmChatApp.setMenuEnabled(true);
+        window.Sidebar.initUserCard();
+        assert.equal(document.querySelector('#sidebarProfileMenu #logoutBtn[role="menuitem"]'), button);
+        assert.equal(document.querySelectorAll('#logoutBtn').length, 1);
+        CrmChatApp.setMenuEnabled(false);
+        assert.equal(document.querySelector('.user-panel .btn-logout'), button);
+        assert.equal(button.nextElementSibling.id, 'tail');
+        assert.equal(button.hasAttribute('role'), false);
+        assert.equal(button.firstElementChild, label);
+        button.click();
+    }
+    assert.equal(clicks, 2);
 });

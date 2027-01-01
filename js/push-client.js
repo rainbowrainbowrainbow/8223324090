@@ -412,13 +412,24 @@
         global.location.assign(taskOpenUrl(id, businessContext));
     }
 
-    function handlePushTarget(target) {
+    function handlePushTarget(target, delivery) {
         if (!target || typeof target !== 'object') return;
         if (target.kind === 'chat') {
             const channelId = positiveId(target.channelId);
-            const unhandled = global.dispatchEvent(new CustomEvent('crm:push-open-chat', { cancelable: true, detail: { channelId } }));
-            // The chat page cancels the event when it takes the conversation. Elsewhere (My Day) go to the chat.
-            if (unhandled) global.location.assign(channelId ? `/chat?channelId=${channelId}` : '/chat');
+            if (otherBusinessIsOpen()) return;
+            const unhandled = global.dispatchEvent(new CustomEvent('crm:push-open-chat', { cancelable: true, detail: { channelId, delivery } }));
+            if (!unhandled || delivery) return;
+            // During bootstrap the chat reads its initial target from the URL after loading
+            // the authorized list. Replacing the document here loses the next worker message.
+            if (channelId && /^\/chat(?:\.html)?\/?$/.test(global.location.pathname)) {
+                const url = new URL(global.location.href);
+                url.searchParams.set('channelId', String(channelId));
+                for (const key of ['messageId', 'seq', 'threadRootId']) url.searchParams.delete(key);
+                global.history.replaceState(global.history.state, '', url.pathname + url.search + url.hash);
+                return;
+            }
+            // Elsewhere (My Day) go to the chat.
+            global.location.assign(channelId ? `/chat?channelId=${channelId}` : '/chat');
             return;
         }
         if (target.kind === 'task') void openTaskFromPush(target.taskId, target.businessContext);
@@ -440,7 +451,7 @@
 
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', (event) => {
-            if (event.data && event.data.type === 'crm:push-open') handlePushTarget(event.data.target);
+            if (event.data && event.data.type === 'crm:push-open') handlePushTarget(event.data.target, event.data.delivery);
         });
     }
 

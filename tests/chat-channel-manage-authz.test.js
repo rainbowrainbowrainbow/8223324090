@@ -62,6 +62,10 @@ function fakePool() {
         query: async (sql, params = []) => {
             const text = String(sql).replace(/\s+/g, ' ').trim();
             let rows = null;
+            if (text.startsWith('INSERT INTO admin_audit_log')) {
+                state.audit.push([...params.slice(0, 4), JSON.parse(params[4])]);
+                return { rows: [], rowCount: 1 };
+            }
             if (text.includes('FROM users u JOIN business_memberships bm')) {
                 // Recipient roster for loadParkWorkParticipants.
                 const ids = params[1] || Object.keys(PARTICIPANTS).map(Number);
@@ -111,7 +115,7 @@ function fakeChatService() {
         },
         createChannel: async (slug, name, description, userId) => { state.calls.push(['createChannel', slug, userId]); return { id: 99, slug, name }; },
         archiveChannel: async channelId => state.calls.push(['archiveChannel', channelId]),
-        updateChannel: async channelId => { state.calls.push(['updateChannel', channelId]); return { id: channelId }; },
+        updateChannel: async (channelId, changes) => { state.calls.push(['updateChannel', channelId]); return { id: channelId, ...changes }; },
         updateActivityStats: async () => {},
         mapMessageRow: row => row
     };
@@ -159,7 +163,7 @@ describe('AC-19 chat channel management authorization', () => {
     beforeEach(() => {
         state = {
             actorId: null,
-            calls: [],
+            calls: [], audit: [],
             memberships: new Set(['1:20', '1:21', '1:30', '1:31', '1:32', '2:20', '2:21', '2:30', '2:31', '2:32', '3:20', '3:21'])
         };
     });
@@ -205,6 +209,39 @@ describe('AC-19 chat channel management authorization', () => {
         const del = await request(21, 'DELETE', '/api/chat/channels/2');
         for (const res of [rename, archive, del]) assert.equal(res.status, 403);
         assert.deepEqual(state.calls, []);
+    });
+
+    it('normalizes a creator photo, lets an admin remove it and audits fields without content', async () => {
+        const sharp = require('sharp');
+        const file = await sharp({ create: { width: 180, height: 100, channels: 3, background: 'red' } })
+            .withMetadata().png().toBuffer();
+        const payload = { name: '#Example', description: 'Confidential text', avatarUrl: 'data:image/png;base64,' + file.toString('base64') };
+        const result = await request(20, 'PATCH', '/api/chat/channels/2', payload);
+        assert.equal(result.status, 200);
+        assert.match(result.data.avatarUrl, /^data:image\/webp;base64,/);
+        const meta = await sharp(Buffer.from(result.data.avatarUrl.split(',')[1], 'base64')).metadata();
+        assert.deepEqual([meta.width, meta.height, meta.format, meta.exif], [128, 128, 'webp', undefined]);
+        assert.deepEqual(state.audit, [['chat_channel_update', 'chat', 'owner-user', '2',
+            { fields: ['name', 'description', 'avatarUrl'] }]]);
+        const removed = await request(30, 'PATCH', '/api/chat/channels/2', { avatarUrl: null });
+        assert.equal(removed.data.avatarUrl, null);
+        assert.equal(state.audit[1][4].photoRemoved, true);
+        assert.equal(state.audit[1][2], 'admin-user');
+        const unchanged = await request(20, 'PATCH', '/api/chat/channels/2', { description: 'New' });
+        assert.ok(!Object.hasOwn(unchanged.data, 'avatarUrl'));
+    });
+
+    it('refuses invalid images, an outsider, member or DM without writing or fetching URLs', async () => {
+        const patch = (actor, avatarUrl, id = 2) => request(actor, 'PATCH', '/api/chat/channels/' + id, { avatarUrl });
+        for (const bad of [false, '', 'https://example.invalid/x', 'data:image/svg+xml;base64,PHN2Zy8+',
+            'data:image/png;base64,YQ==', 'data:image/png;base64,' + 'A'.repeat(65536)]) {
+            assert.equal((await patch(20, bad)).status, 400);
+        }
+        assert.equal((await patch(21, null)).status, 403);
+        assert.equal((await patch(22, null)).status, 403);
+        assert.equal((await patch(20, null, 3)).status, 403);
+        assert.deepEqual(state.calls, []);
+        assert.deepEqual(state.audit, []);
     });
 
     it('a member may always leave a channel', async () => {

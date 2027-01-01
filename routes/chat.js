@@ -1859,7 +1859,23 @@ router.patch('/users/me/avatar', async (req, res) => {
     }
 });
 
-// PATCH /api/chat/channels/:id — update channel name/description
+// The client sends a small cropped preview. Never fetch URLs or store the original file.
+async function normalizeChannelPhoto(value) {
+    if (value === null) return null;
+    if (typeof value !== 'string' || value.length > 65536) throw new Error('size');
+    const match = /^data:image\/(webp|jpeg|png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+    if (!match) throw new Error('format');
+    const input = Buffer.from(match[2], 'base64');
+    if (input.toString('base64') !== match[2]) throw new Error('encoding');
+    const image = require('sharp')(input, { limitInputPixels: 512 * 512, failOn: 'warning' });
+    const meta = await image.metadata();
+    if (meta.format !== match[1] || (meta.pages || 1) !== 1) throw new Error('image');
+    const buffer = await image.rotate().resize(128, 128, { fit: 'cover' }).webp({ quality: 80 }).toBuffer();
+    if (buffer.length > 16384) throw new Error('output');
+    return 'data:image/webp;base64,' + buffer.toString('base64');
+}
+
+// PATCH /api/chat/channels/:id — update channel details
 router.patch('/channels/:id', requireChannelMember, async (req, res) => {
     try {
         const channelId = req.chatChannelId;
@@ -1883,8 +1899,20 @@ router.patch('/channels/:id', requireChannelMember, async (req, res) => {
             notifyChannelArchiveChange(require('../db').pool, channelId, true);
             return res.json({ success: true });
         }
-        const updated = await chat.updateChannel(channelId, { name, description, taskOutcomesEnabled });
+        const changes = { name, description, taskOutcomesEnabled };
+        if (req.body.avatarUrl !== undefined) {
+            try { changes.avatarUrl = await normalizeChannelPhoto(req.body.avatarUrl); }
+            catch { return res.status(400).json({ error: 'invalid_channel_photo' }); }
+        }
+        const updated = await chat.updateChannel(channelId, changes);
         if (!updated) return res.status(404).json({ error: 'Channel not found' });
+        const fields = ['name', 'description', 'avatarUrl'].filter(field => changes[field] !== undefined);
+        if (fields.length) {
+            require('../services/adminAudit').logAdminAction('chat_channel_update', 'chat', {
+                username: req.user.username, target: String(channelId),
+                details: { fields, ...(changes.avatarUrl === null ? { photoRemoved: true } : {}) }
+            });
+        }
         res.json(updated);
     } catch (err) {
         log.error('Error updating channel', err);

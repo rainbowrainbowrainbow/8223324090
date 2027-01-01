@@ -18,7 +18,8 @@ const {
     ACTION_PERMISSION_BY_KEY,
     PAGE_PERMISSION_BY_KEY,
     PAGE_PERMISSION_GROUP_LABELS,
-    HR_TABS
+    HR_TABS,
+    getPublicPagePermissionMetadata
 } = require('../config/permissionRegistry');
 const { NON_DELEGABLE_ACTIONS } = require('./accountAccessPolicy');
 const { applyMembershipAccess, loadMembershipAccess } = require('./businessMembership');
@@ -147,9 +148,18 @@ function hasCyrillic(value) {
     return /[А-Яа-яІіЇїЄєҐґ]/.test(String(value || ''));
 }
 
+// Labels that name the first business are said without it in a buyer's separate copy.
+const COPY_ACTION_LABELS = Object.freeze({ 'hr.staff.accounts.onboard': 'Оформляти CRM-акаунти працівників' });
+
+/** The registry label of an action as this installation shows it. */
+function publicActionLabel(action) {
+    return (isSeparateCopy() && COPY_ACTION_LABELS[action.key]) || action.label;
+}
+
 function capabilityLabel(type, key) {
     const definition = type === 'page' ? PAGE_PERMISSION_BY_KEY[key] : ACTION_PERMISSION_BY_KEY[key];
     if (!definition) return key;
+    if (type === 'action' && isSeparateCopy() && COPY_ACTION_LABELS[key]) return COPY_ACTION_LABELS[key];
     if (type === 'action' && !hasCyrillic(definition.label) && UKRAINIAN_LABELS[key]) return UKRAINIAN_LABELS[key];
     return definition.label || key;
 }
@@ -184,6 +194,11 @@ function isConfigurable(entry) {
  */
 // The page of the first owner's other business: a buyer's separate copy must not offer it.
 const FIRST_OWNER_PAGES = new Set(['/maysternya-doli']);
+
+/** Page list for the account screens, without the pages this installation does not have. */
+function publicPagePermissions() {
+    return getPublicPagePermissionMetadata().filter(entry => !(isSeparateCopy() && FIRST_OWNER_PAGES.has(entry.key)));
+}
 
 function buildAccessCatalog() {
     const configurableActions = ACTION_PERMISSIONS.filter(isConfigurable);
@@ -566,5 +581,7 @@ module.exports = {
     explainEffectiveAccess,
     explainItem,
     historyChanges,
-    listAccessHistory
+    listAccessHistory,
+    publicActionLabel,
+    publicPagePermissions
 };

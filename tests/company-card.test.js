@@ -299,6 +299,22 @@ test('the install code and the sales site follow the copy', async t => {
     assert.ok(server_js.indexOf('separateCopyPages)') < server_js.indexOf('createChangelogRouter()'), 'the copy answers before the changelog');
 });
 
+test('account screens and Telegram settings of a separate copy do not name the first businesses', async t => {
+    t.after(() => setSeparateCopy(false));
+    const { ACTION_PERMISSION_BY_KEY, getPublicPagePermissionMetadata } = require('../config/permissionRegistry');
+    const { buildAccessCatalog, publicActionLabel, publicPagePermissions } = require('../services/accessExplain');
+    const { listCompanyGroups } = require('../services/outgoingCompany');
+    const labels = () => Object.values(ACTION_PERMISSION_BY_KEY).map(publicActionLabel);
+    assert.deepEqual(labels(), Object.values(ACTION_PERMISSION_BY_KEY).map(action => action.label), 'the first business keeps its labels');
+    assert.deepEqual(publicPagePermissions(), getPublicPagePermissionMetadata());
+    setSeparateCopy(true);
+    for (const shown of [labels(), publicPagePermissions(), buildAccessCatalog()]) {
+        assert.doesNotMatch(JSON.stringify(shown), /(?<!\p{L})ПАРК(?!\p{L})|МД|Майстерн|maysternya/u);
+    }
+    assert.deepEqual(await listCompanyGroups(), [], 'one company has no groups of other companies');
+    assert.doesNotMatch(read('routes/users.js'), /getPublicPagePermissionMetadata|label: action\.label/);
+});
+
 test('search, the access list and the assistant of a separate copy do not know the other business', t => {
     t.after(() => setSeparateCopy(false));
     const { buildAccessCatalog } = require('../services/accessExplain');

@@ -8,6 +8,7 @@
 const { pool } = require('../db');
 const { BUSINESS_CONTEXTS, DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { listTelegramDirectory, parseTelegramAddress, telegramAddressKey } = require('./telegramDirectory');
+const { isSeparateCopy } = require('./separateCopy');
 const { createLogger } = require('../utils/logger');
 
 const { TELEGRAM_OFF_ERROR, isTelegramWorkOn } = require('./telegramWork');
@@ -150,6 +151,8 @@ async function moveCompanyGroup(oldChatId, newChatId, company) {
 }
 
 async function listCompanyGroups() {
+    // A buyer's separate copy has one company.
+    if (isSeparateCopy()) return [];
     const groups = await companyGroups();
     return STANDARD_NOTICE_PAIRS.map(({ company }) => {
         const group = groups.find(item => item.company === company);

@@ -30,6 +30,7 @@ const code = new vm.Script([
     block(app, "const undoBtn = document.getElementById('undoBtn');", "const menuToggle = document.getElementById('menuToggleBtn');"),
     block(app, "if (typeof initKeyboardShortcuts === 'function') initKeyboardShortcuts();", 'AppState.nowLineInterval ='),
     '})();',
+    fn(booking, 'bookingUndoLosesHiddenSum'),
     // Exercise the success / rejection branches of the actual submit handler.
     'async function submit(oldBooking, booking, editPath) { const formData = {};',
     block(booking, 'const banquetEditContext = BookingDrawerState.banquetEditContext;\n            if (banquetEditContext?.unresolvedActivityProgramIds', 'restoreTimelineDateAfterBookingSave(selectedDateBeforeSave'),
@@ -287,4 +288,23 @@ test('Ctrl+Z ignores auto-repeat while A is being undone', async t => {
     await flush();
     assert.deepEqual(h.calls, [['A']]);
     assert.equal(h.state.redoStack.length, 1);
+});
+
+test('an edit that took out a hidden sum has no undo, and only for a person who may not see sums', () => {
+    const loses = label => vm.runInNewContext(`${fn(booking, 'bookingUndoLosesHiddenSum')}; bookingUndoLosesHiddenSum`, { hiddenSumLabel: () => label });
+    const mark = '[сума прихована]';
+    const before = { programId: 'pinata', pinataMode: 'client', notes: `Домовились ${mark}`, extraData: {
+        bookingWorkspace: { comments: { kitchen: `Торт ${mark}` } }, bookingPackage: { menuWorkflow: { mode: 'actual' }, serviceEvents: [{ id: 'e', title: 'Торт', note: mark }],
+            menuPositions: [{ id: 'a', title: 'Торт на замовлення', quantity: 1, note: `Тісто ${mark}` }, { id: 'b', productId: 'salad', title: 'Салат', quantity: 2 }] } } };
+    const edited = change => { const copy = structuredClone(before); change(copy, copy.extraData.bookingPackage); return copy; };
+    const KEEPS = [edited(() => {}), edited(copy => { copy.notes += ' Подзвонити.'; copy.time = '15:00'; }),
+        edited((_, pack) => { pack.menuPositions[1].quantity = 5; pack.menuPositions.push({ id: 'c', title: 'Сік' }); })];
+    const LOSES = [edited((_, pack) => pack.menuPositions.shift()), edited((_, pack) => { pack.menuPositions[1].productId = 'soup'; }),
+        edited(copy => { copy.pinataMode = 'park'; }), edited(copy => { copy.programId = null; }), edited(copy => { copy.notes = ''; }),
+        edited(copy => { copy.extraData.bookingWorkspace.comments.kitchen = 'Торт'; }), edited((_, pack) => { pack.menuPositions[0].note = null; }),
+        edited((_, pack) => { pack.serviceEvents = []; }), edited((_, pack) => { pack.menuWorkflow.mode = 'preorder'; }), undefined];
+    assert.deepEqual(KEEPS.map(saved => loses('приховано')(before, saved)), KEEPS.map(() => false));
+    assert.deepEqual(LOSES.map(saved => loses('приховано')(before, saved)), LOSES.map(() => true));
+    assert.deepEqual(LOSES.map(saved => loses('')(before, saved)), LOSES.map(() => false));
+    assert.equal(loses('приховано')({ extraData: { roomReservation: { kind: 'rental' } } }, { extraData: {} }), true);
 });

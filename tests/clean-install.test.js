@@ -71,24 +71,20 @@ describe('sections of a separate copy', () => {
     const HR_EDITORS = ['creator', 'director', 'vice_director', 'hr'];
     const STAFF_MANAGERS = ['creator', 'director', 'vice_director', 'manager', 'hr', 'admin'];
     const SCHEDULE_MANAGERS = [...STAFF_MANAGERS, 'art_director', 'head_chef'];
-    const TERMINAL = ['creator', 'director', 'vice_director', 'manager', 'hr', 'admin', 'accountant', 'security'];
+    const STAFF_VIEWERS = ['creator', 'director', 'vice_director', 'manager', 'hr', 'admin', 'accountant', 'security'];
     const OPEN = [
         ['hr', 'POST', '/professions', STAFF_MANAGERS],
         ['hr', 'PUT', '/professions/5', HR_EDITORS],
         ['hr', 'GET', '/professions/workspace/animator', HR_EDITORS],
         ['hr', 'PUT', '/professions/animator/checklist/items/chk_1', HR_EDITORS],
-        ['hr', 'GET', '/professions/animator/shift-templates', TERMINAL],
+        ['hr', 'GET', '/professions/animator/shift-templates', STAFF_VIEWERS],
         ['hr', 'POST', '/professions/animator/shift-templates', ['creator', 'director', 'hr']],
         ['hr', 'POST', '/attendance/close-by-plan', SCHEDULE_MANAGERS],
         ['hr', 'POST', '/records/5/cancel-absence', SCHEDULE_MANAGERS],
         ['hr', 'POST', '/records/5/confirm-after-shift', SCHEDULE_MANAGERS],
         ['hr', 'GET', '/kpi', ['creator', 'director', 'vice_director', 'hr', 'accountant']],
-        ['hr', 'GET', '/report/export', TERMINAL.filter(role => role !== 'accountant')],
-        ['staff', 'GET', '/schedule/check/2027-01-01', ROLES],
-        ['staff', 'GET', '/face-descriptors', TERMINAL],
-        ['staff', 'POST', '/checkin', TERMINAL],
-        ['staff', 'POST', '/checkout', TERMINAL],
-        ['staff', 'POST', '/5/face-descriptor', STAFF_MANAGERS]
+        ['hr', 'GET', '/report/export', STAFF_VIEWERS.filter(role => role !== 'accountant')],
+        ['staff', 'GET', '/schedule/check/2027-01-01', ROLES]
     ];
 
     it('opens each listed route only to the roles that have its rights', () => {
@@ -110,14 +106,15 @@ describe('sections of a separate copy', () => {
         assert.notEqual(pass('hr', copyRequest('creator', 'GET', '/kpi', { context: 'dar' })), 'open');
     });
 
-    it('keeps salary, test tools and routes without a screen closed for the owner', () => {
+    it('keeps salary, face data, test tools and routes without a screen closed for the owner', () => {
         setSeparateCopy(true);
         for (const [router, method, path] of [
             ['hr', 'POST', '/salary/commit'], ['hr', 'POST', '/salary/reverse'], ['hr', 'POST', '/salary/period-lock'],
             ['hr', 'POST', '/salary/adjustment'], ['hr', 'GET', '/salary/adjustments'], ['hr', 'POST', '/salary/installments/calculate'],
             ['hr', 'POST', '/payroll-profiles/bulk/apply'], ['hr', 'GET', '/depremium-summary'], ['staff', 'GET', '/payroll'],
             ['hr', 'POST', '/qa/multi-segment/attendance'], ['hr', 'GET', '/leave-requests'], ['hr', 'GET', '/pool'],
-            ['staff', 'POST', '/5/unlink'], ['staff', 'PUT', '/5'], ['staff', 'DELETE', '/5'], ['staff', 'POST', '/schedule/ocr-apply']
+            ['staff', 'POST', '/5/unlink'], ['staff', 'PUT', '/5'], ['staff', 'DELETE', '/5'], ['staff', 'POST', '/schedule/ocr-apply'],
+            ['staff', 'GET', '/face-descriptors'], ['staff', 'POST', '/5/face-descriptor'], ['staff', 'POST', '/checkin'], ['staff', 'POST', '/checkout']
         ]) assert.equal(pass(router, copyRequest('creator', method, path)), 'staff_not_migrated', `${method} ${path}`);
     });
 
@@ -139,13 +136,12 @@ describe('sections of a separate copy', () => {
     });
 
     it('gives «Today» what closing by plan and undoing an absence need, only in a separate copy', () => {
-        const today = () => projectParkStaffSchedulePayload('hr', '/today', { success: true, data: [], summary: {},
+        const today = separateCopy => projectParkStaffSchedulePayload('hr', '/today', { success: true, data: [], summary: {},
             capabilities: { markAbsentCancel: true, breakDelete: true },
-            unclosed: { rows: [{ record_id: 9, record_version: 'v1', proposed_clock_out: { time: '20:00' }, phone: 'x' }] } });
+            unclosed: { rows: [{ record_id: 9, record_version: 'v1', proposed_clock_out: { time: '20:00' }, phone: 'x' }] } }, { separateCopy });
         assert.deepEqual(today().unclosed.rows, [{ record_id: 9 }]);
         assert.equal(today().capabilities, undefined);
-        setSeparateCopy(true);
-        assert.deepEqual(today().unclosed.rows, [{ record_id: 9, record_version: 'v1', proposed_clock_out: { time: '20:00' } }]);
-        assert.deepEqual(today().capabilities, { markAbsentCancel: true });
+        assert.deepEqual(today(true).unclosed.rows, [{ record_id: 9, record_version: 'v1', proposed_clock_out: { time: '20:00' } }]);
+        assert.deepEqual(today(true).capabilities, { markAbsentCancel: true });
     });
 });

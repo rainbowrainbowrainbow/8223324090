@@ -2,7 +2,7 @@
 
 - Finding: a copy prepared for another park starts with one registered company, and older code then closes HR sections
   whose records have no company owner, although there is nobody to separate
-- Area: HR, staff, check-in · Severity: High
+- Area: HR, staff · Severity: High
 - Red: no. Salary, accounts, sign-in and real records are not touched
 - Decided: 2026-12-31, by the owner, answer 17a: open all closed sections in the buyer's copy, except salary
 - Source: `claude/park-copy`
@@ -24,10 +24,9 @@ Who can now see or do what in a buyer's copy (default roles; a personal allow or
 | Close a shift by plan, cancel an absence, confirm a late mark | those who manage the schedule, inside their own part of it | `hr.schedule.manage` |
 | KPI | creator, director, vice director, HR, accountant | `hr.payroll.view` |
 | Export of the hours report (pay columns only with `hr.payroll.view`) | creator, director, vice director, manager, HR, admin, security | `hr.reports.export` |
-| Check-in terminal | roles with the page | page `/checkin` |
-| Register a face | creator, director, vice director, manager, HR, admin | page `/checkin` + `hr.staff.manage` |
 | Free animators of a day, while booking | everybody who sees the schedule | `hr.schedule.view` |
 
+The check-in terminal and the face data stay closed for everybody, as in the first park since 2026-09-13.
 What stays closed and why: the table in `docs/specs/clean-start.md`.
 
 ## Rollback

@@ -38,7 +38,7 @@ How it works:
 | Professions: create, edit, checklist, shift templates | open | |
 | «Today»: close by plan, cancel absence, confirm after shift | open | |
 | KPI, hours report export | open | |
-| Check-in terminal: faces, arrival, departure | open | |
+| Check-in terminal: faces, arrival, departure, register a face | closed | It works only by faces, and who may read face data waits for the owner's decision. Arrival and departure are marked in «Today» |
 | Free animators of a day in the booking form | open | |
 | Contractors, procurement | open for every registered Park company already | |
 | Salary: finance report, generate, settlement, installments, commit, reverse, period lock, adjustments, depremium summary, bulk profiles, `/staff/payroll` | closed | Owner decision; Red in `AGENTS.md` |

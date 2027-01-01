@@ -1,6 +1,5 @@
 'use strict';
 
-const { isSeparateCopy } = require('./separateCopy');
 
 // Only the explicitly authorized Park schedule recovery lane uses these views.
 // Keep compensation, account details and unrelated HR records outside that lane.
@@ -62,13 +61,13 @@ const UNCLOSED_ROW_FIELDS = ['record_id', 'staff_id', 'staff_name', 'date', 'pla
 const HR_TODAY_SUMMARY_FIELDS = ['total_staff', 'scheduled', 'present', 'late', 'absent', 'on_vacation', 'sick',
     'not_arrived', 'absent_marked', 'expected', 'excused', 'on_shift', 'unclosed', 'left', 'day_off', 'unpaid'];
 
-function projectUnclosed(value) {
+function projectUnclosed(value, separateCopy) {
     if (!value || typeof value !== 'object') return value ?? null;
     return {
         ...pick(value, ['today', 'days', 'count', 'past_count', 'today_count']),
         ...(value.previous ? { previous: pick(value.previous, ['date', 'count']) } : {}),
         // «Закрити всі за планом» is open only in a separate copy and needs these two to save.
-        rows: mapRows(value.rows, row => pick(row, isSeparateCopy()
+        rows: mapRows(value.rows, row => pick(row, separateCopy
             ? [...UNCLOSED_ROW_FIELDS, 'record_version', 'proposed_clock_out'] : UNCLOSED_ROW_FIELDS))
     };
 }
@@ -276,9 +275,9 @@ function projectParkStaffSchedulePayload(routerId, routePath, payload, options =
         return { ...pick(payload, ['success', 'date', 'displayGroups', 'scheduleAvailable', 'reviewDates']), data: mapRows(payload.data, projectToday),
             summary: pick(payload.summary, HR_TODAY_SUMMARY_FIELDS),
             ...(Object.hasOwn(payload, 'attendance_rule') ? { attendance_rule: pick(payload.attendance_rule, ATTENDANCE_RULE_FIELDS) } : {}),
-            ...(Object.hasOwn(payload, 'unclosed') ? { unclosed: projectUnclosed(payload.unclosed) } : {}),
+            ...(Object.hasOwn(payload, 'unclosed') ? { unclosed: projectUnclosed(payload.unclosed, options.separateCopy === true) } : {}),
             // Undo of «Не прийде…» is open only in a separate copy; the screen offers it when it is listed here.
-            ...(isSeparateCopy() ? { capabilities: pick(payload.capabilities, ['markAbsentUnexcused', 'markAbsentCancel', 'markAbsentPastDays']) } : {}) };
+            ...(options.separateCopy === true ? { capabilities: pick(payload.capabilities, ['markAbsentUnexcused', 'markAbsentCancel', 'markAbsentPastDays']) } : {}) };
     }
     if (routerId !== 'staff') throw new TypeError('Unknown Park schedule projection route');
     const method = String(options.method || 'GET').toUpperCase();

@@ -4,6 +4,7 @@ const { resolveCapability } = require('./accountAccessPolicy');
 const { resolveBusinessScope, DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { hasCurrentParkScheduleMembership, parkStaffScheduleRoutePath } = require('./parkStaffScheduleAccess');
 const { projectParkStaffSchedulePayload } = require('./parkStaffScheduleProjection');
+const { onlyCompanyOfSeparateCopy } = require('./separateCopySections');
 const { isProfessionOnlyRoleAssignmentBody } = require('./staffProfessionAssignments');
 
 const VIEW = ['hr.payroll.view'];
@@ -136,7 +137,7 @@ function requireParkHrPayrollAccess(routerId, legacyGuard, db) {
             const sendJson = res.json.bind(res);
             res.json = payload => {
                 const projected = projectParkStaffSchedulePayload('hr', '/today', payload, {
-                    method: req.method, includePayroll: allowed(req, VIEW)
+                    method: req.method, includePayroll: allowed(req, VIEW), separateCopy: onlyCompanyOfSeparateCopy(req.user)
                 });
                 return sendJson(projected?.success === true ? { ...projected, todayAccess: {
                     readOnly: !allowed(req, ['hr.schedule.manage']) || resolveBusinessScope(req).canWrite === false,

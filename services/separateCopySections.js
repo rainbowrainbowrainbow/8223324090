@@ -40,18 +40,12 @@ const SECTIONS = Object.freeze({
         route('GET', '/report/export', 'hr.reports.export')
     ],
     staff: [
-        route('GET', '/schedule/check/\\d{4}-\\d{2}-\\d{2}', 'hr.schedule.view'),
-        // The check-in terminal. Its handlers have no right of their own, so the page is the right.
-        route('GET', '/face-descriptors', 'page:/checkin'),
-        route('POST', '/checkin', 'page:/checkin'),
-        route('POST', '/checkout', 'page:/checkin'),
-        route('POST', '/:id/face-descriptor', 'page:/checkin', 'hr.staff.manage')
+        route('GET', '/schedule/check/\\d{4}-\\d{2}-\\d{2}', 'hr.schedule.view')
+        // The check-in terminal stays closed: it works only by faces, and who may read face data is not decided.
     ]
 });
 
-const has = (user, right) => (right.startsWith('page:')
-    ? resolveCapability(user, right.slice(5), { type: 'page' }).allowed
-    : resolveCapability(user, right, { type: 'action' }).allowed);
+const has = (user, right) => resolveCapability(user, right, { type: 'action' }).allowed;
 
 function onlyCompanyOfSeparateCopy(user) {
     return isSeparateCopy() && user?.businessMembershipAccess?.onlyCompany === true;

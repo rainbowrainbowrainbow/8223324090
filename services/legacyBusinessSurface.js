@@ -16,7 +16,7 @@ const { canUseParkLegacySurface } = require('./parkLegacyModuleAccess');
 const { resolveCapability } = require('./accountAccessPolicy');
 const { canDeleteParkHrStaff } = require('./parkHrStaffDeletionAccess');
 const { canUseParkHrStaffWorkflow, staffWorkflowAvailability } = require('./parkHrStaffWorkflowAccess');
-const { opensFullProfessions, separateCopySectionAccess } = require('./separateCopySections');
+const { onlyCompanyOfSeparateCopy, opensFullProfessions, separateCopySectionAccess } = require('./separateCopySections');
 
 const SURFACES = Object.freeze({
     catalogs: { code: 'catalogs_not_migrated', label: 'Спільні каталоги' },
@@ -231,6 +231,7 @@ function requireLegacyBusinessSurface(surface, { parkScheduleRouter = null, park
             res.json = payload => {
                 const projected = projectParkStaffSchedulePayload(parkScheduleRouter, routePath, payload, {
                     method: req.method,
+                    separateCopy: onlyCompanyOfSeparateCopy(req.user),
                     includePayroll: resolveCapability(req.user, 'hr.payroll.view', { type: 'action' }).allowed
                 });
                 if (projected?.success === true && req.method === 'GET' && parkScheduleRouter === 'staff' && ['/', '/schedule'].includes(routePath)) {

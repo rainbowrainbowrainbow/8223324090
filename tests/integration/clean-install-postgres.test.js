@@ -273,18 +273,15 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
             assert.equal((await call('POST', '/hr/professions/copy_guide/shift-templates',
                 { name: 'Morning', start: '10:00', end: '15:00', weekdays: [1] })).data.success, true);
 
-            const arrived = await call('POST', '/staff/checkin', { staffId: person.id });
-            assert.equal(arrived.data.success, true, JSON.stringify(arrived.data));
-            const left = await call('POST', '/staff/checkout', { staffId: person.id });
-            assert.equal(left.data.success, true, JSON.stringify(left.data));
             assert.equal((await call('GET', '/hr/kpi')).data.success, true);
-            const exported = await call('GET', `/hr/report/export?from=${arrived.data.checkin.date.slice(0, 7)}-01&to=${arrived.data.checkin.date.slice(0, 7)}-28`);
+            const exported = await call('GET', '/hr/report/export?from=2027-01-01&to=2027-01-28');
             assert.equal(exported.status, 200);
 
             for (const [method, route, code] of [
                 ['GET', '/finance/report/salary', 'finance_salary_not_migrated'], ['POST', '/payroll/generate', 'payroll_not_migrated'],
                 ['POST', '/hr/salary/commit', 'staff_not_migrated'], ['POST', '/hr/salary/adjustment', 'staff_not_migrated'],
-                ['GET', '/staff/payroll', 'staff_not_migrated'], ['GET', '/recurring', 'recurring_not_migrated'],
+                ['GET', '/staff/payroll', 'staff_not_migrated'], ['GET', '/staff/face-descriptors', 'staff_not_migrated'],
+                ['POST', '/staff/checkin', 'staff_not_migrated'], ['POST', `/staff/${person.id}/face-descriptor`, 'staff_not_migrated'], ['GET', '/recurring', 'recurring_not_migrated'],
                 ['GET', '/booking-templates', 'booking_templates_not_migrated'],
                 ['GET', '/warehouse/photo-intake', 'warehouse_photo_intake_not_migrated']
             ]) {
@@ -296,7 +293,7 @@ describe('clean install on PostgreSQL', { skip: !enabled && 'Run through scripts
 
             await clean.query("INSERT INTO organizations (slug, name) VALUES ('second', 'Second')");
             assert.equal((await call('GET', '/hr/kpi')).data.code, 'staff_not_migrated');
-            assert.equal((await call('POST', '/staff/checkin', { staffId: person.id })).data.code, 'staff_not_migrated');
+            assert.equal((await call('POST', '/hr/attendance/close-by-plan', {})).data.code, 'staff_not_migrated');
         } finally {
             const stopped = new Promise(resolve => server.once('exit', resolve));
             if (server.exitCode === null) { server.kill('SIGKILL'); await stopped; }

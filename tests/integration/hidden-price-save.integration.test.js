@@ -115,7 +115,8 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
         const { ids } = await party({ first: 'programme' }, { kitchenFields: { menuWorkflow: { mode: 'actual' } } });
         const before = await sums(ids.kitchen);
         const { menuPositions } = (await read(ids.kitchen)).extraData.bookingPackage;
-        ok(await as(reception, 'POST', `/api/bookings/${ids.kitchen}/menu-workflow/finalize`, { actualMenuPositions: menuPositions }));
+        ok(await as(reception, 'POST', `/api/bookings/${ids.kitchen}/menu-workflow/finalize`, { actualMenuPositions: menuPositions.map(({ productId, ...dish }) => ({
+            ...dish, productId: '', product_id: productId, unitPrice: 1 })) }));
         assert.deepEqual((await sums(ids.kitchen)).dishes, before.dishes);
     });
 
@@ -144,8 +145,15 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
             duration: booking.duration, price: booking.price, hosts: 1, kidsCount: booking.kidsCount }));
         assert.equal(Number((await one('SELECT price FROM recurring_templates WHERE id = $1', [template.id])).price), Number(item.price));
         const saved = async () => Number((await one('SELECT price FROM recurring_templates WHERE id = $1', [template.id])).price);
-        ok(await as(reception, 'PUT', `/api/recurring/${template.id}`, { price: 0, notes: 'Щотижня' }));
-        assert.equal(await saved(), Number(item.price));
+        for (const body of [{ price: 0, notes: 'Щотижня' }, { price: 5, productId: '' }, { price: 5, productId: 'zzz' },
+            { pinataMode: 'client', clientPinataServicePrice: 5 }, { price: 5, category: 'pinata', pinataMode: 'none' }]) {
+            ok(await as(reception, 'PUT', `/api/recurring/${template.id}`, body));
+            assert.equal(await saved(), Number(item.price), JSON.stringify(body));
+        }
+        const list = ok(await as(reception, 'GET', '/api/recurring'));
+        assert.equal(list.length, 1);
+        assert.doesNotMatch(JSON.stringify([list, template]), /"(price|finalPrice|clientPinataServicePrice)"/);
+        assert.equal(Number(ok(await as(manager, 'GET', '/api/recurring'))[0].price), Number(item.price));
     });
 
     await t.test('admin has the same rule, and other names of the same fields do not go around it', async () => {
@@ -161,6 +169,96 @@ test('a save by a person who does not see the sums keeps them', { skip: !enabled
             if (answer.status < 400) assert.deepEqual(await sums(id), before, Object.keys(body)[0]);
             else assert.deepEqual(await sums(id), before, `${answer.status} ${answer.data.error}`);
         }
+    });
+
+    // A request past the form: each shape must leave every sum as it was, or be refused.
+    const both = async () => (await party({ first: 'both' }, {})).ids.programme;
+    const actual = async () => kitchen({ menuWorkflow: { mode: 'actual' }, menuPositions: [KITCHEN.menuPositions[0]],
+        extraData: { bookingPackage: packageOf({ ...KITCHEN, menuPositions: [KITCHEN.menuPositions[0]] }), bookingWorkspace: workspace('kitchen_only') } });
+    const listed = async () => {
+        const { rows } = await db.query("SELECT id, name FROM products WHERE category = 'menu' AND is_active AND price > 0 ORDER BY id LIMIT 2");
+        const menuPositions = KITCHEN.menuPositions.map((dish, index) => ({ ...dish, productId: rows[index].id, title: rows[index].name }));
+        return kitchen({ menuPositions, extraData: { bookingPackage: packageOf({ ...KITCHEN, menuPositions }), bookingWorkspace: workspace('kitchen_only') } });
+    };
+    const animated = async () => {
+        const place = await freshDay();
+        return post(programme(place, await one("SELECT * FROM products WHERE id = 'anim60'"), place.hosts[0], '12:00'));
+    };
+    const withPackage = change => booking => {
+        const bookingPackage = change(booking.extraData.bookingPackage);
+        return { ...booking, bookingPackage, menuPositions: bookingPackage.menuPositions, extraData: { ...booking.extraData, bookingPackage } };
+    };
+    const dishes = change => withPackage(pack => ({ ...pack, menuPositions: pack.menuPositions.map(dish => ({ ...change(dish), unitPrice: 1, subtotal: 1 })) }));
+    const workflow = change => withPackage(({ menuWorkflow, ...pack }) => ({ ...pack, ...change(menuWorkflow) }));
+    const base = { price: 5, programBasePrice: 5 };
+    const AROUND = {
+        'a dish with a blank product': [listed, dishes(({ productId, ...dish }) => ({ ...dish, productId: '', product_id: productId }))],
+        'a dish with a space for a product': [listed, dishes(({ productId, ...dish }) => ({ ...dish, productId: ' ', product_id: productId }))],
+        'a dish without its product': [listed, dishes(({ productId, ...dish }) => dish)],
+        'a dish by hand that says it has a product': [kitchen, dishes(dish => ({ ...dish, productId: 'zzz' }))],
+        'a dish with an unknown product': [listed, dishes(dish => ({ ...dish, productId: 'zzz' }))],
+        'a minimum of one hryvnia': [actual, workflow(saved => ({ menuWorkflow: { ...saved, minimumSnapshot: { minimumAmount: 1 } } }))],
+        'an empty minimum': [actual, workflow(saved => ({ menuWorkflow: { ...saved, minimumSnapshot: {} } }))],
+        'an exception of its own': [actual, workflow(saved => ({ menuWorkflow: { ...saved, creatorException: { reason: 'x' } } }))],
+        'a menu without its workflow': [actual, workflow(() => ({}))],
+        'a table in the place of a room': [actual, booking => ({ ...workflow(({ minimumSnapshot, ...saved }) => ({ menuWorkflow: saved }))(booking), placeType: 'table' })],
+        'two workflows that do not agree': [actual, booking => ({ ...workflow(() => ({ menuWorkflow: { mode: 'preorder' } }))(booking),
+            menuWorkflow: { mode: 'actual', status: 'awaiting_actual' }, placeType: 'table' })],
+        'an unknown code of a kitchen': [kitchen, booking => ({ ...booking, ...base, programCode: 'X' })],
+        'an unknown programme of a kitchen': [kitchen, booking => ({ ...booking, ...base, programId: 'zzz' })],
+        'an unknown programme under the other name': [kitchen, ({ programId, ...booking }) => ({ ...booking, ...base, program_id: 'zzz' })],
+        "a kitchen that says it is a client's pinata": [kitchen, booking => ({ ...booking, ...base, pinataMode: 'client', clientPinataServicePrice: 5 })],
+        'a programme with a blank id': [both, booking => ({ ...booking, ...base, programId: '' })],
+        'a programme with an unknown id': [both, booking => ({ ...booking, ...base, programId: 'zzz' })],
+        "a programme that says it is a client's pinata": [animated, booking => ({ ...booking, ...base, pinataMode: 'client', clientPinataServicePrice: 5 })],
+        "the same with the client's filler": [animated, ({ pinataMode, ...booking }) => ({ ...booking, ...base, pinataFiller: 'client', client_pinata_service_price: 5 })],
+        'a programme that says it is a pinata left out': [animated, booking => ({ ...booking, ...base, category: 'pinata', pinataMode: 'none' })],
+        'a programme alone with an unknown id': [animated, booking => ({ ...booking, ...base, programId: 'zzz' })],
+        'a promotion and an extra host of its own': [animated, booking => ({ ...booking, ...base, originalPrice: 5, extraData: { ...booking.extraData,
+            promotion: { originalPrice: 5, discountAmount: 4 }, extraHost: { amount: -5 }, priceSnapshot: { productId: 'anim60', price: 5 } } })],
+        'a rental that turns into a reserve': [rental, booking => ({ ...booking, ...base, extraData: { roomReservation: { kind: 'reserve', duration: 60 } } })]
+    };
+    const send = async (actor, id, body) => {
+        const { rows: [member] } = await db.query('SELECT group_id FROM banquet_group_bookings WHERE booking_id = $1', [id]);
+        if (!member) return as(actor, 'PUT', `/api/bookings/${id}`, body);
+        const { group } = await banquetOf(id);
+        return as(actor, 'PUT', `/api/banquets/${group.id}/booking-set`, { primaryBookingId: group.primaryBookingId, expectedGroupUpdatedAt: group.updatedAt,
+            businessContext: CONTEXT, activities: [], removedActivityIds: [], shownParts: { programme: true, kitchen: true, comment: 'all' },
+            primaryPatch: body, packageOwnerBookingId: id, packageOwnerPatch: {} });
+    };
+    for (const [title, [make, change]] of Object.entries(AROUND)) {
+        await t.test(`past the form: ${title}`, async () => {
+            const id = await make();
+            const before = await sums(id);
+            const answer = await send(reception, id, { ...change(await read(id)), notes: 'Гості приїдуть раніше' });
+            assert.ok(answer.status < 500, JSON.stringify(answer.data));
+            assert.deepEqual(await sums(id), before, `${answer.status} ${answer.data.error || ''}`);
+            if (!/rental/.test(title)) assert.equal(answer.status, 200, JSON.stringify(answer.data));
+        });
+    }
+    await t.test('a programme that is taken off leaves with its sum, another one costs what the catalogue says', async () => {
+        const id = await animated();
+        const show = await one("SELECT id, code, name, price FROM products WHERE category = 'show' AND is_active AND NOT is_per_child AND price > 0 ORDER BY id LIMIT 1");
+        ok(await send(reception, id, { ...await read(id), ...base, programId: show.id, programCode: show.code, programName: show.name }));
+        assert.equal((await sums(id)).price, Number(show.price));
+        const whole = await both();
+        const before = await sums(whole);
+        ok(await send(reception, whole, { ...await read(whole), ...base, programId: null, programCode: 'KITCHEN' }));
+        const after = await sums(whole);
+        assert.deepEqual([after.programme, after.dishes, after.price], [0, before.dishes, before.price - before.programme]);
+    });
+    await t.test('a menu counted in another way gets its minimum from the rules, as from a manager', async () => {
+        const saved = [];
+        for (const actor of [manager, reception]) {
+            const id = await kitchen();
+            const booking = await (actor === manager ? detail(id) : read(id));
+            ok(await send(actor, id, { ...booking, menuWorkflow: { mode: 'actual', status: 'awaiting_actual',
+                ...(actor === reception ? { minimumSnapshot: { minimumAmount: 1 }, creatorException: { reason: 'x' } } : {}) } }));
+            const { minimum, price, entry } = await sums(id);
+            saved.push([minimum, price - entry]);
+        }
+        assert.ok(saved[0][0] > 1);
+        assert.deepEqual(saved[1], saved[0]);
     });
 
     await t.test('a dish that leaves takes its sum with it, a swapped one is priced by the catalogue', async () => {

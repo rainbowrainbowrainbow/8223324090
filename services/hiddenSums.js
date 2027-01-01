@@ -7,12 +7,15 @@
  */
 
 const { isDeepStrictEqual } = require('node:util');
-const { clean, extraOf, mentions, money, packageOf, plain, read, snake, storedMoney } = require('../js/booking-form-parts');
+const { clean, extraOf, hasProgramme, mentions, money, packageOf, plain, read, snake, storedMoney } = require('../js/booking-form-parts');
 const { resolveCapability } = require('./accountAccessPolicy');
+const { isPinataInForm } = require('./pinataMode');
 const { resolveProductEffectivePrice } = require('./productPricing');
 const { HIDDEN_SUM_TEXT, redactMoneyText, redactRevenueFields, sumsInText } = require('./revenueAccessPolicy');
 
 const DISH_PRICE_FIELDS = ['unitPrice', 'unit_price', 'price', 'subtotal'];
+const DISH_PRODUCT_FIELDS = ['productId', 'product_id', 'sourceItemId'];
+const PINATA_MARKS = ['pinataMode', 'pinataNumber', 'pinataFiller', 'pinataFillerNumber', 'clientPinataServicePrice', 'clientPinataServiceNote'];
 
 // Without a user it is the server that saves.
 const seesSums = user => !user || resolveCapability(user, 'view_revenue', { type: 'action' }).allowed;
@@ -63,10 +66,19 @@ function restoreTexts(sent, saved) {
 /** A part that came back exactly as it was shown is the saved part. */
 const unchanged = (sent, saved) => saved !== undefined && isDeepStrictEqual(sent, JSON.parse(JSON.stringify(redactRevenueFields(saved))));
 
+/** The first name of a field that says something: the package reads the dishes of a request in the same way. */
+const firstOf = (source, ...keys) => keys.map(key => clean(source?.[key])).find(Boolean) || '';
+
 const dishOf = dish => ({
-    id: clean(dish?.id), product: clean(dish?.productId ?? dish?.product_id ?? dish?.sourceItemId),
-    title: clean(dish?.title ?? dish?.label ?? dish?.name ?? dish?.productName), quantity: Number(dish?.quantity ?? dish?.qty ?? 1)
+    id: firstOf(dish, 'id', 'lineId', 'uid'), product: firstOf(dish, ...DISH_PRODUCT_FIELDS),
+    title: firstOf(dish, 'title', 'label', 'name', 'productName'), quantity: Number(dish?.quantity ?? dish?.qty ?? 1)
 });
+
+/** A dish that came back without its product is still the saved one while its line or its name says so. */
+function savedDish(dish, saved) {
+    return saved.find(item => item.id && item.id === dish.id && (!dish.product || item.product === dish.product))
+        || saved.find(item => (dish.product ? item.product === dish.product : item.title === dish.title));
+}
 
 /** The saved dish keeps its price, a new one takes the price of the catalogue; without one the typed price counts. */
 async function dishesWithSums(sent, savedDishes, catalogPrice) {
@@ -74,14 +86,17 @@ async function dishesWithSums(sent, savedDishes, catalogPrice) {
     const dishes = [];
     for (const raw of sent) {
         const dish = dishOf(raw);
-        const same = saved.find(item => item.id && item.id === dish.id && item.product === dish.product)
-            || saved.find(item => (dish.product ? item.product === dish.product : !item.product && item.title === dish.title));
-        const price = same ? money(read(same.row, 'unitPrice') ?? same.row.price) ?? 0 : dish.product ? await catalogPrice(dish.product) : null;
+        let same = savedDish(dish, saved);
+        const offered = !same && dish.product ? await catalogPrice(dish.product) : null;
+        if (!same && dish.product && offered === null) same = savedDish({ ...dish, product: '' }, saved);
+        const price = same ? money(read(same.row, 'unitPrice') ?? same.row.price) ?? 0 : offered;
         if (!isObject(raw) || price === null) {
             dishes.push(raw);
             continue;
         }
-        const kept = Object.fromEntries(Object.entries(raw).filter(([key]) => !DISH_PRICE_FIELDS.includes(key)));
+        const kept = Object.fromEntries(Object.entries(raw).filter(([key]) => ![...DISH_PRICE_FIELDS, ...DISH_PRODUCT_FIELDS].includes(key)));
+        const product = same ? same.product : dish.product;
+        if (product) kept.productId = product;
         const subtotal = same && same.quantity === dish.quantity ? money(same.row.subtotal) : null;
         dishes.push({ ...kept, unitPrice: price, ...(subtotal === null ? {} : { subtotal }) });
     }
@@ -107,18 +122,61 @@ async function restoreDishes(holder, savedDishes, catalogPrice) {
 function restorePackage(sent, saved, { sameProgramme }) {
     const kept = { ...sent };
     const shown = redactRevenueFields(saved);
+    delete kept.program_base_price;
+    if (!sameProgramme && mentions(sent, 'programBasePrice')) kept.programBasePrice = 0;
     for (const [key, value] of Object.entries(saved)) {
         if (/^ticket/i.test(key) || /^menu_?positions$/i.test(key)) continue;
         if (!(key in shown)) {
-            if (sameProgramme || !/^program_?base_?price$/i.test(key)) kept[key] = value;
+            if (sameProgramme || !/^program_?base_?price$/i.test(key)) setField(kept, key, value);
         } else if (key in sent && unchanged(sent[key], value)) kept[key] = value;
     }
     return kept;
 }
 
-function isSameProgramme(row, patch) {
-    return ['programId', 'programCode'].every(key => !mentions(patch, key)
-        || clean(read(patch, key)).toUpperCase() === clean(row[snake(key)]).toUpperCase());
+/**
+ * Another programme of the catalogue has a price of its own, and a programme may be taken off. Any other programme of a
+ * request has no price that the server knows: the booking stays with the programme that it has.
+ */
+async function keepProgramme(queryable, next, row, { businessContext, priceDate }) {
+    const before = clean(row.program_id);
+    const after = mentions(next, 'programId') ? firstOf(next, 'programId', 'program_id') : before;
+    const offered = after && after !== before ? await resolveProductEffectivePrice(queryable, after, { businessContext, priceDate }) : null;
+    const code = firstOf(next, 'programCode', 'program_code');
+    const removed = Boolean(!after && before && code) && !hasProgramme({ programCode: code });
+    const same = !removed && money(offered?.price) === null;
+    const programId = same ? row.program_id : after || null;
+    if (mentions(next, 'programId')) setField(next, 'programId', programId);
+    if (removed) for (const key of ['price', 'programBasePrice']) if (mentions(next, key)) setField(next, key, 0);
+    await keepPinataMarks(queryable, next, same ? row : null, programId, businessContext);
+    return same;
+}
+
+/** Only a pinata can be the client's own, with a price by hand, or be left out for nothing. */
+async function keepPinataMarks(queryable, next, row, programId, businessContext) {
+    const { rows: [product] } = programId ? await queryable.query(
+        "SELECT id, category, code, label, name FROM products WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2",
+        [programId, businessContext || 'event_genix']
+    ) : { rows: [] };
+    if (product && isPinataInForm(product)) return;
+    for (const mark of PINATA_MARKS) if (mentions(next, mark)) setField(next, mark, row?.[snake(mark)] ?? (mark === 'pinataMode' ? 'none' : null));
+    if (clean(next.category).toLowerCase() === 'pinata') next.category = (row || product)?.category || 'custom';
+}
+
+/**
+ * The minimum of a menu is a sum too: the saved menu keeps the one that it was booked with. A menu that is counted in
+ * another way from now on gets its minimum from the rules of the server.
+ */
+function keepMenuWorkflow(next, holders, saved) {
+    const sent = [next, ...holders].map(holder => plain(read(holder, 'menuWorkflow'))).filter(item => Object.keys(item).length);
+    const mode = clean(sent.find(item => clean(item.mode))?.mode) || clean(saved.mode);
+    const same = mode === clean(saved.mode);
+    const asked = () => Object.fromEntries(['mode', 'status'].filter(key => clean(sent[0]?.[key])).map(key => [key, sent[0][key]]));
+    for (const holder of holders) {
+        if (saved.mode) setField(holder, 'menuWorkflow', saved);
+        else if (mentions(holder, 'menuWorkflow') && read(holder, 'menuWorkflow')) setField(holder, 'menuWorkflow', asked());
+    }
+    if (saved.mode && !same) setField(next, 'menuWorkflow', { ...asked(), mode });
+    else if (read(next, 'menuWorkflow')) setField(next, 'menuWorkflow', saved.mode ? saved : asked());
 }
 
 /**
@@ -134,8 +192,9 @@ async function keepHiddenSums(queryable, patch, row, { user, businessContext, co
     const columns = Object.fromEntries(['notes', 'label', 'groupName', 'programName', 'banquetMenu', 'costume', 'clientPinataServiceNote']
         .map(key => [key, row[snake(key)]]));
     const next = restoreTexts(patch, { ...columns, ...savedExtra, extraData: savedExtra, bookingPackage: savedPackage });
-    const sameProgramme = isSameProgramme(row, next);
-    const catalogPrice = catalogPrices(queryable, { businessContext, priceDate: next.date || row.date });
+    const priceDate = next.date || row.date;
+    const sameProgramme = copy || await keepProgramme(queryable, next, row, { businessContext, priceDate });
+    const catalogPrice = catalogPrices(queryable, { businessContext, priceDate });
     const savedDishes = dishesOf(row);
 
     if (mentions(next, 'extraData')) {
@@ -150,33 +209,36 @@ async function keepHiddenSums(queryable, patch, row, { user, businessContext, co
             const { zeroConfirmed, zeroReason } = rental;
             extra.roomReservation = { ...extra.roomReservation, price: money(rental.price ?? row.price) ?? 0, zeroConfirmed, zeroReason };
             next.price = extra.roomReservation.price;
-            if (mentions(next, 'programBasePrice')) setMoney(next, 'programBasePrice', next.price);
+            if (mentions(next, 'programBasePrice')) setField(next, 'programBasePrice', next.price);
         }
         await restoreDishes(extra, savedDishes, catalogPrice);
     }
+    const packages = [];
     for (const holder of [next, extraOf(next)]) {
         for (const key of ['bookingPackage', 'booking_package']) {
             if (!isObject(holder[key])) continue;
             holder[key] = copy ? { ...holder[key] } : restorePackage(holder[key], savedPackage, { sameProgramme });
             await restoreDishes(holder[key], savedDishes, catalogPrice);
+            packages.push(holder[key]);
         }
     }
     await restoreDishes(next, savedDishes, catalogPrice);
+    keepMenuWorkflow(next, packages, copy ? {} : plain(read(savedPackage, 'menuWorkflow')));
     if (copy) return next;
 
     if (mentions(next, 'clientPinataServicePrice') && clean(row.pinata_mode) === 'client' && row.client_pinata_service_price !== null) {
-        setMoney(next, 'clientPinataServicePrice', money(row.client_pinata_service_price));
+        setField(next, 'clientPinataServicePrice', money(row.client_pinata_service_price));
     }
     if (sameProgramme) {
         const hasPackage = Object.keys(savedPackage).length > 0;
         const pricesProgramme = mentions(next, 'programBasePrice') || (mentions(next, 'price') && hasPackage);
         if (mentions(next, 'price')) next.price = row.price;
-        if (pricesProgramme) setMoney(next, 'programBasePrice', storedMoney(row).programme);
+        if (pricesProgramme) setField(next, 'programBasePrice', storedMoney(row).programme);
     }
     return next;
 }
 
-function setMoney(target, key, value) {
+function setField(target, key, value) {
     delete target[snake(key)];
     target[key] = value;
 }
@@ -198,26 +260,28 @@ async function keepCopiedSums(queryable, booking, { user, businessContext } = {}
 
 /**
  * The price of a repeated booking: the one of the booking it repeats or of the saved template, otherwise of the catalogue.
- * `saved` has the sums under the names of the request.
  */
 async function keepRepeatedSums(queryable, template, saved, { user, businessContext } = {}) {
     if (seesSums(user)) return template;
     const { sumsFromBookingId, ...next } = template;
-    let source = saved;
-    if (!source && clean(sumsFromBookingId)) {
-        const row = await savedBooking(queryable, sumsFromBookingId, businessContext);
-        source = row && { productId: row.program_id, price: row.price, pinataMode: row.pinata_mode,
-            clientPinataServicePrice: row.client_pinata_service_price, notes: row.notes, extraData: extraOf(row) };
-    }
-    if (source && clean(source.productId) === clean(next.productId)) {
-        for (const key of ['notes', 'extraData']) if (next[key]) next[key] = restoreTexts(next[key], source[key]);
-        next.price = source.price;
-        if (clean(next.pinataMode) === 'client' && clean(source.pinataMode) === 'client') next.clientPinataServicePrice = source.clientPinataServicePrice;
+    // A saved template has the names of the request.
+    let row = saved && { ...Object.fromEntries(PINATA_MARKS.map(mark => [snake(mark), saved[mark]])),
+        program_id: saved.productId, category: saved.category, price: saved.price, notes: saved.notes, extra_data: saved.extraData };
+    if (!row && clean(sumsFromBookingId)) row = await savedBooking(queryable, sumsFromBookingId, businessContext);
+    const product = await resolveProductEffectivePrice(queryable, next.productId, { businessContext, priceDate: next.startDate || saved?.startDate });
+    const price = money(product?.price);
+    // Without a programme of the catalogue the template stays with the one that it has.
+    if (saved && price === null) next.productId = saved.productId;
+    const same = row && clean(row.program_id) === clean(next.productId);
+    await keepPinataMarks(queryable, next, same ? row : null, clean(next.productId), businessContext);
+    if (same) {
+        for (const [key, text] of [['notes', row.notes], ['extraData', extraOf(row)]]) if (next[key]) next[key] = restoreTexts(next[key], text);
+        next.price = row.price;
+        if (clean(next.pinataMode) === 'client' && clean(row.pinata_mode) === 'client') next.clientPinataServicePrice = row.client_pinata_service_price;
         return next;
     }
-    const product = await resolveProductEffectivePrice(queryable, next.productId, { businessContext, priceDate: next.startDate });
-    const price = money(product?.price);
-    if (price) next.price = product.isPerChild && Number(next.kidsCount) > 0 ? money(price * Number(next.kidsCount)) : price;
+    if (price === null) next.price = null;
+    else next.price = product.isPerChild && Number(next.kidsCount) > 0 ? money(price * Number(next.kidsCount)) : price;
     return next;
 }
 

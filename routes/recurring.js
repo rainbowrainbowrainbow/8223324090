@@ -41,7 +41,8 @@ const {
     isBookingCancellationConcurrencyError,
     lockBookingCancellationSet
 } = require('../services/bookingCancellationGuard');
-const { keepRepeatedSums } = require('../services/hiddenSums');
+const { keepRepeatedSums, seesSums } = require('../services/hiddenSums');
+const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const {
     hasTicketQuoteInput,
     hasTicketSnapshotFields,
@@ -53,6 +54,8 @@ const log = createLogger('RecurringAPI');
 // All recurring routes require authentication
 router.use(authenticateToken);
 router.use(requireLegacyBusinessSurface('recurring'));
+// A template carries the sum of its bookings: a person who does not see sums gets it without them.
+router.use((req, res, next) => installRevenueResponseShaper(req, res, next, seesSums(req.user), { redactText: true }));
 
 function normalizeRecurringPinataFields(body) {
     const normalized = normalizePinataFields({

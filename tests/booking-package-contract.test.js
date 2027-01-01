@@ -950,6 +950,7 @@ function createMultiActivityScheduleHarness(options = {}) {
         bookingChildrenCountFromBooking: booking => booking?.kidsCount || null,
         buildExtraData: programId => ({ productId: programId }),
         buildBookingWorkspaceExtraData: () => ({ source: 'test_schedule_harness' }),
+        pinataServiceSumHidden: () => false,
         formatDate: value => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10)),
         normalizeBookingDateKey: value => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10)),
         timeToMinutes: value => {

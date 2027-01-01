@@ -846,11 +846,17 @@ router.get('/departments', async (req, res) => {
 
 // GET /api/staff/display-groups — canonical operational staff filter groups
 router.get('/display-groups', async (req, res) => {
-    res.json({
-        success: true,
-        data: listStaffDisplayGroups(),
-        scheduleCategoryContract: listStaffScheduleCategoryContract()
-    });
+    try {
+        const displayGroupContext = await loadStaffDisplayGroupContext(pool);
+        res.json({
+            success: true,
+            data: listStaffDisplayGroups(),
+            scheduleCategoryContract: listStaffScheduleCategoryContract(displayGroupContext)
+        });
+    } catch (err) {
+        log.error('Error loading staff display groups', err);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
 });
 
 // ==========================================
@@ -982,7 +988,7 @@ router.get('/schedule', requireStaffScheduleRead, async (req, res) => {
             shiftTemplates,
             shiftSubstitutions: shiftSubstitutions.rows,
             displayGroups: listStaffDisplayGroups(),
-            scheduleCategoryContract: listStaffScheduleCategoryContract()
+            scheduleCategoryContract: listStaffScheduleCategoryContract(displayGroupContext)
         });
     } catch (err) {
         log.error('GET /staff/schedule error', err);
@@ -2506,7 +2512,7 @@ router.get('/', async (req, res) => {
             departments: DEPARTMENTS,
             displayGroups: listStaffDisplayGroups(),
             displayGroupOptions: buildStaffDisplayGroupOptions(result.rows, { displayGroupContext }),
-            scheduleCategoryContract: listStaffScheduleCategoryContract()
+            scheduleCategoryContract: listStaffScheduleCategoryContract(displayGroupContext)
         });
     } catch (err) {
         log.error('GET /staff error', err);

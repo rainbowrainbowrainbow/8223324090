@@ -1,7 +1,9 @@
 'use strict';
 
 const { scheduleableStaffWhere } = require('./staffOperationalFilters');
-const { professionSchedulePlacement, staffDisplayGroupContextFromCompanyStructure } = require('./staffDisplayGroups');
+const {
+    listProfessionScheduleGroupOptions, professionSchedulePlacements, staffDisplayGroupContextFromCompanyStructure
+} = require('./staffDisplayGroups');
 
 function parseJsonArray(value, fallback = []) {
     if (Array.isArray(value)) return value;
@@ -222,6 +224,8 @@ function normalizeProfessionCatalogRow(row = {}) {
         structure_node_id: row.structure_node_id || row.structureNodeId || null,
         structureNodeId: row.structure_node_id || row.structureNodeId || null,
         color: row.color || null,
+        schedule_group: row.schedule_group || row.scheduleGroup || null,
+        scheduleGroup: row.schedule_group || row.scheduleGroup || null,
         break_max_count: row.break_max_count ?? row.breakMaxCount ?? null,
         breakMaxCount: row.break_max_count ?? row.breakMaxCount ?? null,
         break_max_total_minutes: row.break_max_total_minutes ?? row.breakMaxTotalMinutes ?? null,
@@ -701,7 +705,7 @@ async function loadProfessionWorkspaceCatalog(db, options = {}) {
     const [professionResult, peopleResult, preferenceResult, progressResult, checklistItemResult, trainingResult, structureResult] = await Promise.all([
         db.query(
             `SELECT id, key, title, department, short_info, responsibilities, checklist,
-                    color, structure_node_id, sort_order, is_active, break_max_count, break_max_total_minutes,
+                    color, structure_node_id, sort_order, is_active, break_max_count, break_max_total_minutes, schedule_group,
                     created_at, updated_at
              FROM hr_professions
              ORDER BY is_active DESC, sort_order ASC, title ASC`
@@ -880,7 +884,7 @@ async function loadProfessionWorkspaceCatalog(db, options = {}) {
     }
     const professionRows = safeRows(professionResult);
     const displayGroupContext = staffDisplayGroupContextFromCompanyStructure(safeRows(structureResult)[0]?.value || {}, {
-        professions: professionRows.filter(profession => profession.is_active !== false)
+        professions: professionRows
     });
     const { companyStructure: structure, structureNodeById } = displayGroupContext;
 
@@ -932,7 +936,7 @@ async function loadProfessionWorkspaceCatalog(db, options = {}) {
             hasChecklist: checklist.length > 0,
             checklistCount: checklist.length,
             structureNode: structureNode ? { id: structureNode.id, title: structureNode.title } : null,
-            schedulePlacement: professionSchedulePlacement(profession, displayGroupContext),
+            ...professionSchedulePlacements(profession, displayGroupContext),
             people,
             checklistProgress: progressByKey.get(key) || {
                 records: 0,
@@ -953,6 +957,7 @@ async function loadProfessionWorkspaceCatalog(db, options = {}) {
     return {
         items,
         displayGroupContext,
+        scheduleGroupOptions: listProfessionScheduleGroupOptions(),
         structureNodes: structure.nodes.map(node => ({ id: node.id, title: node.title })),
         inventory: professionCatalogInventory()
     };
@@ -964,12 +969,14 @@ async function loadProfessionWorkspace(db, identity = {}, options = {}) {
     if (!profession) return null;
     return {
         profession,
+        displayGroupContext: catalog.displayGroupContext,
         people: profession.people,
         checklist: profession.checklist,
         checklistTemplate: profession.checklistTemplate,
         checklistProgress: profession.checklistProgress,
         trainingUsage: profession.trainingUsage,
         structureNode: profession.structureNode,
+        scheduleGroupOptions: catalog.scheduleGroupOptions,
         inventory: catalog.inventory
     };
 }

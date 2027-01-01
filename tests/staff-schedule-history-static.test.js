@@ -1347,7 +1347,7 @@ describe('staff schedule safety guards', () => {
         assert.match(staffRoute, /require\('\.\.\/services\/staffDisplayGroups'\)/);
         assert.match(staffRoute, /router\.get\('\/display-groups'/);
         assert.match(staffRoute, /displayGroups: listStaffDisplayGroups\(\)/);
-        assert.match(staffRoute, /scheduleCategoryContract: listStaffScheduleCategoryContract\(\)/);
+        assert.match(staffRoute, /scheduleCategoryContract: listStaffScheduleCategoryContract\(displayGroupContext\)/);
         assert.match(staffRoute, /'Мийка біла та чорна': \{ dept: 'cafe', role: 'dishwasher' \}/);
         assert.match(staffRoute, /'Охорона': \{ dept: 'security', role: 'security' \}/);
         assert.doesNotMatch(staffRoute, /'Охорона': \{[^}]*role: 'maintenance'/);

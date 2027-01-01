@@ -105,6 +105,7 @@ const {
     CANCEL_ARRIVAL_BLOCKED_TEXT
 } = require('../services/hrAttendanceBreaks');
 const { normalizeBreakLimitInput, recordBreakWarnings } = require('../services/hrBreakLimits');
+const { normalizeProfessionScheduleGroupInput } = require('../services/staffDisplayGroups');
 const { classifyAttendance: classifyHrAttendance, describeRule: describeHrAttendanceRule, kyivNow: hrKyivNow } = require('../js/hr-attendance-rule');
 const { loadUnclosedShifts, normalizeUnclosedDays, DEFAULT_UNCLOSED_DAYS } = require('../services/hrAttendanceUnclosed');
 const { notArrivedDaysSql } = require('../services/hrAttendanceRuleSql');
@@ -3715,6 +3716,7 @@ router.get('/professions', async (req, res) => {
             success: true,
             data: catalog.items,
             structureNodes: catalog.structureNodes,
+            scheduleGroupOptions: catalog.scheduleGroupOptions,
             inventory: catalog.inventory,
             peopleScope: includeInactivePeople ? 'all' : 'current_core'
         });
@@ -3738,9 +3740,11 @@ router.post('/professions', requireHrManage, async (req, res) => {
         }
         const breakLimits = normalizeBreakLimitInput(req.body);
         if (breakLimits.error) return res.status(400).json({ success: false, error: breakLimits.error });
+        const scheduleGroup = normalizeProfessionScheduleGroupInput(req.body);
+        if (scheduleGroup.error) return res.status(400).json({ success: false, error: scheduleGroup.error });
         const result = await pool.query(
-            `INSERT INTO hr_professions (key, title, department, short_info, responsibilities, checklist, color, structure_node_id, sort_order, is_active, break_max_count, break_max_total_minutes)
-             VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9, $10, $11, $12)
+            `INSERT INTO hr_professions (key, title, department, short_info, responsibilities, checklist, color, structure_node_id, sort_order, is_active, break_max_count, break_max_total_minutes, schedule_group)
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9, $10, $11, $12, $13)
              RETURNING *`,
             [
                 payload.key,
@@ -3754,7 +3758,8 @@ router.post('/professions', requireHrManage, async (req, res) => {
                 payload.sortOrder,
                 payload.isActive,
                 breakLimits.limits.break_max_count,
-                breakLimits.limits.break_max_total_minutes
+                breakLimits.limits.break_max_total_minutes,
+                scheduleGroup.value
             ]
         );
         await auditLog('profession_create', null, req.user?.username, { key: payload.key }, req.ip);
@@ -3785,6 +3790,8 @@ router.put('/professions/:id', requireHrManage, async (req, res) => {
         }
         const breakLimits = normalizeBreakLimitInput(req.body, current.rows[0]);
         if (breakLimits.error) return res.status(400).json({ success: false, error: breakLimits.error });
+        const scheduleGroup = normalizeProfessionScheduleGroupInput(req.body, current.rows[0].schedule_group);
+        if (scheduleGroup.error) return res.status(400).json({ success: false, error: scheduleGroup.error });
         const result = await pool.query(
             `UPDATE hr_professions SET
                 title = $1,
@@ -3797,8 +3804,9 @@ router.put('/professions/:id', requireHrManage, async (req, res) => {
                 is_active = $8,
                 break_max_count = $9,
                 break_max_total_minutes = $10,
+                schedule_group = $11,
                 updated_at = NOW()
-             WHERE id = $11
+             WHERE id = $12
              RETURNING *`,
             [
                 payload.title,
@@ -3811,6 +3819,7 @@ router.put('/professions/:id', requireHrManage, async (req, res) => {
                 payload.isActive,
                 breakLimits.limits.break_max_count,
                 breakLimits.limits.break_max_total_minutes,
+                scheduleGroup.value,
                 req.params.id
             ]
         );
@@ -4289,7 +4298,9 @@ router.get('/professions/workspace/:identity', async (req, res) => {
             || req.query.includeInactivePeople === 'true';
         const workspace = await loadProfessionWorkspace(pool, identity, { includeInactivePeople });
         if (!workspace) return res.status(404).json({ success: false, error: 'Професію не знайдено' });
-        res.json({ success: true, data: workspace });
+        const { displayGroupContext, ...data } = workspace;
+        res.locals.professionDisplayGroupContext = displayGroupContext;
+        res.json({ success: true, data });
     } catch (err) {
         log.error('GET /hr/professions/workspace/:identity error', err);
         res.status(500).json({ success: false, error: 'Помилка завантаження картки професії' });

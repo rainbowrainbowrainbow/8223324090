@@ -1502,6 +1502,7 @@ function normalizeScheduleCategoryContract(value = {}) {
 
     return {
         version: Number(source.version) || 0,
+        hasSavedGroups: source.hasSavedGroups === true,
         professionRules,
         subGroups
     };
@@ -1965,7 +1966,9 @@ function toggleScheduleGroup(departmentKey = '') {
 
 function scheduleCopyWeekModeForDepartment(department = StaffState.activeDept) {
     if (department === 'all') return 'all';
-    if (SCHEDULE_COPY_RAW_DEPARTMENT_SAFE.has(department)) return 'raw_department';
+    // A group chosen in a profession card moves people without changing their department: copy who is on screen.
+    if (SCHEDULE_COPY_RAW_DEPARTMENT_SAFE.has(department)
+        && !StaffState.scheduleCategoryContract?.hasSavedGroups) return 'raw_department';
     return 'explicit_staff_ids';
 }
 

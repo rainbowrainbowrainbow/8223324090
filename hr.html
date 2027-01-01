@@ -430,6 +430,11 @@
                                     <label class="hr-profession-workspace-wide">Короткий опис<textarea id="professionWorkspaceShortInfo"></textarea></label>
                                     <label class="hr-profession-workspace-wide">Відповідальності<textarea id="professionWorkspaceResponsibilities" placeholder="Кожен пункт з нового рядка"></textarea></label>
                                     <label>Вузол структури<select id="professionWorkspaceStructureNode"></select></label>
+                                    <div id="professionWorkspaceScheduleGroupField" class="hr-profession-schedule-group">
+                                        <label>Група в графіку<select id="professionWorkspaceScheduleGroup" aria-describedby="professionWorkspaceScheduleGroupHint"></select></label>
+                                        <small id="professionWorkspaceScheduleGroupHint">Де показувати людей цієї професії в графіку. Права й зарплата не змінюються.</small>
+                                        <button type="button" id="professionWorkspaceSaveScheduleGroup" class="btn-secondary" hidden>Зберегти групу</button>
+                                    </div>
                                     <label>Колір<input id="professionWorkspaceColor" type="color"></label>
                                     <label>Порядок<input id="professionWorkspaceSortOrder" type="number" value="100"></label>
                                     <div id="professionWorkspaceBreakLimits" class="hr-profession-workspace-wide hr-profession-break-limits">

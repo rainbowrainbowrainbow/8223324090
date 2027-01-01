@@ -122,7 +122,7 @@ function createPoolFixture() {
                 }];
             } else if (normalized.includes("FROM settings WHERE key = 'hr_company_structure'")) {
                 rows = [{ value: { nodes: scenario.structureNodes || [] } }];
-            } else if (normalized.startsWith('SELECT key, structure_node_id FROM hr_professions')) {
+            } else if (normalized.startsWith('SELECT key, structure_node_id, schedule_group')) {
                 rows = [];
             } else if (normalized.includes('FROM hr_professions ORDER BY')) {
                 rows = [{ id: 9201, key: 'animator', title: 'Animator', department: 'animators',

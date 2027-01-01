@@ -906,6 +906,19 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
                 [{ department: 'Кухня' }]);
             await page.getByText('Відділ у Парк збережено.', { exact: true }).waitFor();
             await page.screenshot({ path: path.join(output, 'desktop-profession-department.png') });
+            for (const scheduleGroup of ['animators', null]) {
+                await page.locator('#professionWorkspaceScheduleGroup').selectOption(scheduleGroup || '');
+                const [savedGroup] = await Promise.all([
+                    waitForResponse(page, 'PATCH', `/api/hr/professions/${profession.id}/schedule-group`),
+                    page.locator('#professionWorkspaceSaveScheduleGroup').click()
+                ]);
+                assert.equal(savedGroup.status(), 200, 'Park can choose and clear the schedule group');
+                assert.equal((await pool.query('SELECT schedule_group FROM hr_professions WHERE id = $1', [profession.id])).rows[0].schedule_group, scheduleGroup);
+                await page.waitForFunction(() => !document.getElementById('professionWorkspaceSaveScheduleGroup').disabled);
+            }
+            assert.deepEqual((await pool.query(
+                "SELECT details->'schedule_group' AS value FROM hr_audit_log WHERE action = 'profession_update' AND details->>'key' = $1 ORDER BY id", [professionKey]
+            )).rows.map(row => row.value), ['animators', null], 'both changes are in the HR log');
             await page.locator('#professionWorkspaceClose').click();
             await page.evaluate(() => ensureProfessionsLoaded({ force: true, silent: true }));
             await page.evaluate(() => activateHrTab('team', { updateHash: true }));

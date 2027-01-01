@@ -42,7 +42,7 @@ async function listChatDepartments(db) {
         }
     }
 
-    const { groups, subGroups } = listStaffScheduleCategoryContract();
+    const { groups, subGroups } = listStaffScheduleCategoryContract(displayGroupContext);
     const departments = [];
     const push = (key, label, parentKey) => {
         if (people.has(key)) departments.push({ key, label, parentKey, userIds: [...people.get(key)].sort((a, b) => a - b) });

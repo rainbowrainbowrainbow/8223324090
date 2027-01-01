@@ -499,6 +499,7 @@ let todayDisplayGroups = [];
 let pollTimer = null;
 let hrProfessions = [];
 let professionCatalogStructureNodes = [];
+let professionCatalogScheduleGroupOptions = [];
 let professionCatalogInventory = null;
 let professionCatalogAccess = null;
 let professionCatalogLoadState = 'idle';
@@ -4229,6 +4230,7 @@ function bindProfessionWorkspaceControls() {
     if (!overlay || overlay.dataset.bound === 'true') return;
     overlay.dataset.bound = 'true';
     document.getElementById('professionWorkspaceSaveDepartment')?.addEventListener('click', saveParkProfessionDepartment);
+    document.getElementById('professionWorkspaceSaveScheduleGroup')?.addEventListener('click', saveParkProfessionScheduleGroup);
     document.getElementById('professionWorkspaceForm')?.addEventListener('submit', event => event.preventDefault());
     document.getElementById('professionWorkspaceBack')?.addEventListener('click', closeProfessionWorkspace);
     document.getElementById('professionWorkspaceClose')?.addEventListener('click', closeProfessionWorkspace);
@@ -4340,6 +4342,7 @@ async function loadProfessionCatalog(options = {}) {
     const requestSeq = ++professionCatalogRequestSeq;
     hrProfessions = [];
     professionCatalogStructureNodes = [];
+    professionCatalogScheduleGroupOptions = [];
     professionCatalogInventory = null;
     professionCatalogLoadState = 'loading';
     professionCatalogLoadError = '';
@@ -4355,6 +4358,7 @@ async function loadProfessionCatalog(options = {}) {
     }
     hrProfessions = Array.isArray(data.data) ? data.data : [];
     professionCatalogStructureNodes = Array.isArray(data.structureNodes) ? data.structureNodes : [];
+    professionCatalogScheduleGroupOptions = Array.isArray(data.scheduleGroupOptions) ? data.scheduleGroupOptions : [];
     professionCatalogInventory = data.inventory || null;
     professionCatalogAccess = data.professionCatalogAccess || data.catalogAccess || null;
     professionCatalogLoadState = 'ready';
@@ -4787,6 +4791,7 @@ for (const eventName of ['crmBusinessContextChanged', 'crmBusinessScopeChanged',
             hrProfessions = [];
             professionCatalogAccess = null;
             professionCatalogStructureNodes = [];
+            professionCatalogScheduleGroupOptions = [];
             professionCatalogInventory = null;
             professionCatalogLoadState = 'error';
             professionCatalogLoadError = 'Бізнес або доступ змінився. Оновіть професії.';
@@ -4827,6 +4832,25 @@ function professionWorkspaceStructureOptions(selected = '') {
         ? professionCatalogStructureNodes
         : companyStructureNodes.map(node => ({ id: node.id, title: node.title }));
     return '<option value="">Без вузла</option>' + visibleCompanyStructureSubdivisionNodes(nodes).map(node => `<option value="${escapeHtml(node.id)}"${node.id === selected ? ' selected' : ''}>${escapeHtml(node.title)}</option>`).join('');
+}
+
+// The saved choice wins over the automatic placement, so the empty option names where the profession would stand without it.
+function renderProfessionWorkspaceScheduleGroup(data, profession, isNew) {
+    const field = document.getElementById('professionWorkspaceScheduleGroupField');
+    const select = document.getElementById('professionWorkspaceScheduleGroup');
+    if (!field || !select) return;
+    const options = data.scheduleGroupOptions?.length ? data.scheduleGroupOptions : professionCatalogScheduleGroupOptions;
+    field.hidden = !options.length || (!isNew && profession.scheduleGroup === undefined);
+    const automatic = profession.automaticSchedulePlacement || {};
+    const automaticLabel = [automatic.groupLabel, automatic.subgroupLabel].filter((label, index, all) => label && all.indexOf(label) === index).join(' → ');
+    const saved = profession.scheduleGroup || '';
+    select.replaceChildren(
+        new Option(automaticLabel ? `Автоматично (${automaticLabel})` : 'Автоматично', ''),
+        ...options.map(option => new Option(option.label, option.value))
+    );
+    select.value = saved;
+    // A saved group that no longer exists is ignored by the schedule, so the card shows it as automatic.
+    if (select.selectedIndex < 0) select.value = '';
 }
 
 function canManageProfessionConditions(data = professionWorkspaceState.data) {
@@ -5842,6 +5866,7 @@ function renderProfessionWorkspace() {
     document.getElementById('professionWorkspaceResponsibilities').value = (profession.responsibilities || []).join('\n');
     const nodeId = profession.structureNodeId || profession.structure_node_id || '';
     document.getElementById('professionWorkspaceStructureNode').innerHTML = professionWorkspaceStructureOptions(nodeId);
+    renderProfessionWorkspaceScheduleGroup(data, profession, isNew);
     document.getElementById('professionWorkspaceColor').value = /^#[0-9a-f]{6}$/i.test(profession.color || '') ? profession.color : '#10b981';
     document.getElementById('professionWorkspaceSortOrder').value = profession.sortOrder ?? profession.sort_order ?? 100;
     // The reduced view does not receive the limits, so an empty field there would read as «без обмеження».
@@ -5872,6 +5897,9 @@ function renderProfessionWorkspace() {
     const departmentActions = document.getElementById('professionWorkspaceDepartmentActions');
     if (departmentActions) departmentActions.hidden = !canEditDepartment;
     if (canEditDepartment) document.getElementById('professionWorkspaceDepartment').disabled = false;
+    const saveScheduleGroup = document.getElementById('professionWorkspaceSaveScheduleGroup');
+    if (saveScheduleGroup) saveScheduleGroup.hidden = !canEditDepartment;
+    if (canEditDepartment) document.getElementById('professionWorkspaceScheduleGroup').disabled = false;
     const archive = document.getElementById('professionWorkspaceArchive');
     if (archive) {
         archive.classList.toggle('hidden', isNew);
@@ -6007,6 +6035,41 @@ async function saveParkProfessionDepartment(event) {
     }
 }
 
+async function saveParkProfessionScheduleGroup(event) {
+    const state = professionWorkspaceState;
+    const profession = state.data?.profession;
+    if (!state.open || !profession?.id || state.data.parkDepartmentEditable !== true || !canEditProfessionCatalog()) return;
+    const context = salaryAccessContext();
+    const scheduleGroup = document.getElementById('professionWorkspaceScheduleGroup').value || null;
+    const button = event.currentTarget;
+    button.disabled = true;
+    setProfessionWorkspaceBanner('Збереження групи…', 'saving');
+    try {
+        const response = await hrFetch(`/professions/${profession.id}/schedule-group`, {
+            method: 'PATCH', body: { scheduleGroup }, allowForbiddenResponse: true
+        }).catch(() => null);
+        if (state !== professionWorkspaceState || context !== salaryAccessContext()) return;
+        if (!response?.success) {
+            setProfessionWorkspaceBanner(response?.error || 'Не вдалося зберегти групу в графіку.', 'error');
+            return;
+        }
+        profession.scheduleGroup = response.data.scheduleGroup;
+        await ensureProfessionsLoaded({ force: true, silent: true });
+        if (state !== professionWorkspaceState || context !== salaryAccessContext()) return;
+        renderProfessions();
+        // Only this field changed: a full redraw would drop a department typed but not saved yet.
+        renderProfessionWorkspaceScheduleGroup(state.data, profession, false);
+        const payConditions = document.getElementById('professionWorkspacePayConditions');
+        if (payConditions?.dataset.baseline) {
+            payConditions.dataset.baseline = JSON.stringify(JSON.parse(payConditions.dataset.baseline)
+                .map(([id, value]) => [id, id === 'professionWorkspaceScheduleGroup' ? document.getElementById(id).value : value]));
+        }
+        setProfessionWorkspaceBanner('Групу в графіку збережено.', 'ready');
+    } finally {
+        button.disabled = false;
+    }
+}
+
 async function saveProfessionWorkspace(options = {}) {
     if (!professionWorkspaceState.open || professionWorkspaceReadOnly()) return false;
     const profession = professionWorkspaceState.data?.profession || {};
@@ -6020,6 +6083,8 @@ async function saveProfessionWorkspace(options = {}) {
         shortInfo: document.getElementById('professionWorkspaceShortInfo')?.value || '',
         responsibilities: normalizeProfessionTextList(document.getElementById('professionWorkspaceResponsibilities')?.value),
         structureNodeId: document.getElementById('professionWorkspaceStructureNode')?.value || null,
+        ...(document.getElementById('professionWorkspaceScheduleGroupField')?.hidden === false
+            ? { scheduleGroup: document.getElementById('professionWorkspaceScheduleGroup').value || null } : {}),
         color: document.getElementById('professionWorkspaceColor')?.value || null,
         sortOrder: parseInt(document.getElementById('professionWorkspaceSortOrder')?.value, 10) || 100,
         breakMaxCount: document.getElementById('professionWorkspaceBreakMaxCount')?.value || null,

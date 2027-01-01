@@ -2,7 +2,7 @@
 
 const { canReassignTask } = require('./taskPolicy');
 const { businessUserAccessSql } = require('./businessUserAccess');
-const { STAFF_SCHEDULE_SUBGROUPS, listStaffDisplayGroups, resolveStaffDisplayGroup, staffProfessionCategoryRule } = require('./staffDisplayGroups');
+const { STAFF_SCHEDULE_SUBGROUPS, listStaffDisplayGroups, loadStaffDisplayGroupContext, resolveStaffDisplayGroup, staffProfessionCategoryRule } = require('./staffDisplayGroups');
 const { canUseParkStaffSchedule } = require('./parkStaffScheduleAccess');
 const { legacyBusinessSurfaceAccess } = require('./legacyBusinessSurface');
 const { resolveCapability } = require('./accountAccessPolicy');
@@ -87,10 +87,11 @@ async function listTaskShiftGroups(db, req, scope, date) {
     const ids = [...new Set(rows.map(row => Number(row.user_id)).filter(Boolean))];
     const owners = await getAssignableTaskOwners(ids, { pool: db, actor: req.user, businessScope: scope });
     const eligible = new Set(owners.map(owner => Number(owner.id)));
+    const displayGroupContext = await loadStaffDisplayGroupContext(db);
     for (const row of rows) {
         const professions = [row.segment_profession || row.profession_key || row.role_type, ...(row.role_keys || [])];
         const keys = professions.flatMap(profession => {
-            const rule = staffProfessionCategoryRule(profession);
+            const rule = staffProfessionCategoryRule(profession, displayGroupContext);
             const group = rule?.displayGroup || resolveStaffDisplayGroup({ role_type: profession, department: row.department });
             return rule?.subgroupKey ? [group, group + '.' + rule.subgroupKey] : [group];
         });

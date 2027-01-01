@@ -66,6 +66,26 @@ const STAFF_PROFESSION_CATEGORY_RULES = Object.freeze(Object.fromEntries(
     ))
 ));
 
+// What HR may pick in the profession card. A group whose first subgroup repeats its
+// own name (animators, trampoline, reception) is offered once, as that subgroup.
+const PROFESSION_SCHEDULE_GROUP_CHOICES = new Map(
+    STAFF_DISPLAY_GROUPS.filter(group => group.key !== 'ungrouped').flatMap(group => {
+        const subGroups = STAFF_SCHEDULE_SUBGROUPS[group.key] || [];
+        const own = subGroups.find(subGroup => subGroup.label === group.label) || null;
+        const choice = subGroup => Object.freeze({
+            displayGroup: group.key,
+            subgroupKey: subGroup?.key || '',
+            subgroupLabel: subGroup?.label || ''
+        });
+        return [
+            [group.key, choice(own)],
+            ...subGroups
+                .filter(subGroup => subGroup !== own)
+                .map(subGroup => [`${group.key}/${subGroup.key}`, choice(subGroup)])
+        ];
+    })
+);
+
 const COMPANY_STRUCTURE_DISPLAY_GROUP_DEFAULTS = Object.freeze({
     director: 'admin',
     deputy_director: 'admin',
@@ -112,6 +132,27 @@ function normalizeStaffDisplayToken(value) {
 function normalizeStaffDisplayGroupKey(value) {
     const key = normalizeStaffDisplayToken(value);
     return STAFF_DISPLAY_GROUP_KEYS.has(key) ? key : '';
+}
+
+function listProfessionScheduleGroupOptions() {
+    return [...PROFESSION_SCHEDULE_GROUP_CHOICES].map(([value, choice]) => {
+        const groupLabel = STAFF_DISPLAY_GROUP_BY_KEY[choice.displayGroup].label;
+        return {
+            value,
+            label: value.includes('/') ? `${groupLabel} → ${choice.subgroupLabel}` : groupLabel
+        };
+    });
+}
+
+// An omitted field keeps the saved choice; an empty one returns to the automatic group.
+function normalizeProfessionScheduleGroupInput(body = {}, current = null) {
+    const raw = body.schedule_group !== undefined ? body.schedule_group : body.scheduleGroup;
+    if (raw === undefined) return { value: current || null };
+    if (raw === null || raw === '') return { value: null };
+    if (typeof raw !== 'string' || !PROFESSION_SCHEDULE_GROUP_CHOICES.has(raw)) {
+        return { error: 'Такої групи графіка немає. Оберіть групу зі списку.' };
+    }
+    return { value: raw };
 }
 
 function sanitizeStaffCompanyStructureString(value, limit) {
@@ -248,11 +289,16 @@ function staffDisplayGroupContextFromCompanyStructure(value = {}, options = {}) 
     const companyStructure = normalizeStaffCompanyStructurePayload(value);
     const structureNodeById = new Map(companyStructure.nodes.map(node => [node.id, node]));
     const professionStructureNodeByKey = new Map();
+    const professionScheduleRuleByKey = new Map();
     const professions = Array.isArray(options.professions || options.professionRows)
         ? (options.professions || options.professionRows)
         : [];
     for (const profession of professions) {
         const key = normalizeStaffDisplayToken(profession?.key || profession?.profession_key || profession?.professionKey);
+        // An archived profession keeps its choice, so its people do not move in the schedule.
+        const choice = PROFESSION_SCHEDULE_GROUP_CHOICES.get(profession?.schedule_group || profession?.scheduleGroup);
+        if (key && choice) professionScheduleRuleByKey.set(key, { professionKey: key, ...choice });
+        if (profession?.is_active === false) continue;
         const nodeId = normalizeStaffCompanyStructureNodeRef(
             profession?.structure_node_id
             || profession?.structureNodeId
@@ -265,7 +311,8 @@ function staffDisplayGroupContextFromCompanyStructure(value = {}, options = {}) 
     return {
         companyStructure,
         structureNodeById,
-        professionStructureNodeByKey
+        professionStructureNodeByKey,
+        professionScheduleRuleByKey
     };
 }
 
@@ -277,10 +324,9 @@ async function loadStaffDisplayGroupContext(db) {
     let professionRows = [];
     try {
         const professionResult = await db.query(
-            `SELECT key, structure_node_id
+            `SELECT key, structure_node_id, schedule_group, COALESCE(is_active, true) AS is_active
              FROM hr_professions
-             WHERE structure_node_id IS NOT NULL
-               AND COALESCE(is_active, true) = true`
+             WHERE structure_node_id IS NOT NULL OR schedule_group IS NOT NULL`
         );
         professionRows = professionResult.rows || [];
     } catch (err) {
@@ -308,8 +354,12 @@ function staffProfessionStructureNodeForDisplayGroup(staff = {}, context = {}) {
     return null;
 }
 
-function staffProfessionCategoryRule(value) {
+// The group saved in the profession card wins over the built-in rule. Callers without
+// a context get the built-in rule only.
+function staffProfessionCategoryRule(value, context = null) {
     const professionKey = normalizeStaffDisplayToken(value);
+    const saved = context?.professionScheduleRuleByKey?.get(professionKey);
+    if (saved) return saved;
     return STAFF_PROFESSION_CATEGORY_RULES[professionKey] || null;
 }
 
@@ -324,7 +374,7 @@ function resolveStaffDisplayPlacement(staff = {}, options = {}) {
     const explicitStaffGroup = normalizeStaffDisplayGroupKey(staff.display_group || staff.displayGroup);
     if (explicitStaffGroup && options.preferExisting !== false) return { displayGroup: explicitStaffGroup };
 
-    const primaryProfessionRule = staffProfessionCategoryRule(staff.role_type || staff.roleType);
+    const primaryProfessionRule = staffProfessionCategoryRule(staff.role_type || staff.roleType, options.displayGroupContext);
     if (primaryProfessionRule) return primaryProfessionRule;
 
     const structureGroup = staffStructureDisplayGroupKey(options.structureNode || options.companyStructureNode);
@@ -363,7 +413,7 @@ function staffScheduleCategoryMemberships(staff = {}, options = {}) {
     const seen = new Set();
 
     for (const professionKey of staffCategoryProfessionKeys(staff)) {
-        const rule = staffProfessionCategoryRule(professionKey);
+        const rule = staffProfessionCategoryRule(professionKey, options.displayGroupContext);
         if (!rule) continue;
         const identity = `${rule.displayGroup}:${professionKey}`;
         if (seen.has(identity)) continue;
@@ -405,7 +455,7 @@ function listStaffDisplayGroups() {
     return STAFF_DISPLAY_GROUPS.map(group => ({ ...group }));
 }
 
-function listStaffScheduleCategoryContract() {
+function listStaffScheduleCategoryContract(displayGroupContext = null) {
     const subGroups = Object.fromEntries(
         Object.entries(STAFF_SCHEDULE_SUBGROUPS).map(([displayGroup, groups]) => [
             displayGroup,
@@ -423,11 +473,21 @@ function listStaffScheduleCategoryContract() {
             { ...rule }
         ])
     );
+    for (const [professionKey, rule] of displayGroupContext?.professionScheduleRuleByKey || []) {
+        for (const subGroup of Object.values(subGroups).flat()) {
+            subGroup.professionKeys = subGroup.professionKeys.filter(key => key !== professionKey);
+        }
+        subGroups[rule.displayGroup].find(group => group.key === rule.subgroupKey)?.professionKeys.push(professionKey);
+        professionRules[professionKey] = { ...rule };
+    }
+    const hasSavedGroups = Boolean(displayGroupContext?.professionScheduleRuleByKey?.size);
     return {
         version: STAFF_SCHEDULE_CATEGORY_CONTRACT_VERSION,
         groups: listStaffDisplayGroups(),
         subGroups,
-        professionRules
+        professionRules,
+        // staff.department no longer tells who stands in a group once one was chosen by hand.
+        ...(hasSavedGroups ? { hasSavedGroups } : {})
     };
 }
 
@@ -435,6 +495,7 @@ function decorateStaffWithDisplayGroup(staff = {}, options = {}) {
     const context = options.displayGroupContext || options.staffDisplayGroupContext || options.context || {};
     const resolutionOptions = {
         ...options,
+        displayGroupContext: context,
         structureNode: options.structureNode || options.companyStructureNode || staffStructureNodeForDisplayGroup(staff, context),
         professionStructureNode: options.professionStructureNode || staffProfessionStructureNodeForDisplayGroup(staff, context)
     };
@@ -464,7 +525,8 @@ function decorateStaffWithDisplayGroup(staff = {}, options = {}) {
     };
 }
 
-function professionSchedulePlacement(profession, displayGroupContext) {
+function professionSchedulePlacement(profession, displayGroupContext, { ignoreSavedGroup = false } = {}) {
+    if (ignoreSavedGroup) displayGroupContext = { ...displayGroupContext, professionScheduleRuleByKey: null };
     const placement = decorateStaffWithDisplayGroup({
         role_type: profession.key,
         department: profession.department
@@ -472,6 +534,14 @@ function professionSchedulePlacement(profession, displayGroupContext) {
     return {
         groupLabel: placement.display_group_label,
         subgroupLabel: placement.display_subgroup_label
+    };
+}
+
+// Where the profession stands now, and where it would stand without the group saved in its card.
+function professionSchedulePlacements(profession, displayGroupContext) {
+    return {
+        schedulePlacement: professionSchedulePlacement(profession, displayGroupContext),
+        automaticSchedulePlacement: professionSchedulePlacement(profession, displayGroupContext, { ignoreSavedGroup: true })
     };
 }
 
@@ -503,11 +573,14 @@ module.exports = {
     buildStaffDisplayGroupOptions,
     decorateStaffRowsWithDisplayGroups,
     decorateStaffWithDisplayGroup,
+    listProfessionScheduleGroupOptions,
     listStaffDisplayGroups,
     listStaffScheduleCategoryContract,
     loadStaffDisplayGroupContext,
+    normalizeProfessionScheduleGroupInput,
     normalizeStaffCompanyStructurePayload,
     professionSchedulePlacement,
+    professionSchedulePlacements,
     resolveStaffDisplayGroup,
     staffProfessionCategoryRule,
     staffDisplayGroupContextFromCompanyStructure,

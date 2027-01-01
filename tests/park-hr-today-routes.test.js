@@ -70,7 +70,7 @@ function createPoolFixture(state) {
                     ...(record.id === 9402 ? { auto_closed: true, status: 'manual_review' } : {}) })) : records;
             } else if (normalized === "SELECT value FROM settings WHERE key = 'hr_company_structure'") {
                 rows = [{ value: { nodes: [] } }];
-            } else if (normalized.startsWith('SELECT key, structure_node_id FROM hr_professions')) {
+            } else if (normalized.startsWith('SELECT key, structure_node_id, schedule_group')) {
                 rows = [];
             } else {
                 throw new Error(`Unexpected Park Today fixture query: ${normalized}`);
